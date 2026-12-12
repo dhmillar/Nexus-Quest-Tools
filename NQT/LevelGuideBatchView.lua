@@ -3012,7 +3012,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1],true)end)
     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
     desk.compare=click("Compare plans",function()
-        if picker.planBoard then picker.planBoard:Open() end
+        if not picker.planBoard then return end
+        if w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput() then
+            if not w:RefreshJourneyEvidence() then return end
+            frame:Update()
+        end
+        picker.planBoard:Open()
     end)
     desk.StyleAction(desk.compare,false)
     desk.compare:Hide()
@@ -8461,10 +8466,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
-    -- Explicit Leveling-tab entry can precede QUEST_* notifications.
-    -- Check only positive evidence that changes the old Auto census; one
-    -- bad/empty chart response does not revoke a confirmed old offer.
-    function w:HasFreshLevelingProspectInput()
+    local function autoProspectSnapshot(self)
         local s,Q=self.result,C_QuestLog
         local stamp=s and s.levelingOfferIdentity
         if not (desk and Q and stamp and AT.db and AT.db.enabled
@@ -8475,7 +8477,49 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap
             and id(s.rawPlayerMap) and stamp.rawMapID==s.rawPlayerMap
             and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return false end
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+        return s,Q
+    end
+    -- An explicit Leveling/Compare click can arrive before any QUEST_*
+    -- event even though an existing offer's by-ID total has loaded. Probe
+    -- the displayed Auto comparison only; the normal census still owns all
+    -- eligibility, dialog rewards, estimates and ordering.
+    function w:HasFreshLevelingRewardInput()
+        local s,Q=autoProspectSnapshot(self)
+        local reward=_G.GetQuestLogRewardXP
+        if not s or prospectCensus~=s or type(reward)~="function" then return false end
+        local panel,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+        local open=panel and accept and read(panel.IsVisible,panel)==true
+            and read(accept.IsVisible,accept)==true and read(GetQuestID) or nil
+        local seen,n={},0
+        for i=1,math.min(4,#(prospectRank or {})) do
+            local area=prospectRank[i]
+            local perArea=0
+            for j,row in ipairs(area.rows) do
+                if j>16 or n>=24 or perArea>=6 then break end
+                local q=row.id
+                local src=id(q) and area.sources[q]
+                local prior=src and src.quest
+                local method=prior and prior.journeyOffers and prior.journeyOffers[src.offerPlaceID]
+                if q~=open and not seen[q] and row.actionable and row.action=="pick_up" and not row.partyDeferred
+                    and prior and prior.status=="Pick up" and not prior.held and not prior.lowXP
+                    and not prior.levelingNoPayout and not prior.levelingPayoutDelay and id(src.offerMap)
+                    and (method=="map_offer" or method=="gossip" or method=="greeting")
+                    and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+                    and read(Q.IsQuestDisabledForSession,q)~=true then
+                    seen[q],n,perArea=true,n+1,perArea+1
+                    local total=read(reward,q) -- first result is the player's total, not base XP
+                    if id(total) and total~=prior.exactXP then return true end
+                end
+            end
+        end
+        return false
+    end
+    -- Explicit Leveling-tab entry can precede QUEST_* notifications.
+    -- A bad/empty chart response does not revoke a confirmed old offer.
+    function w:HasFreshLevelingProspectInput()
+        local s,Q=autoProspectSnapshot(self)
+        if not s then return false end
         local function gainedLocalOffer(chart,previous)
             if type(previous)~="string" or #previous>32768 then return false end
             local list=read(Q.GetQuestsOnMap,chart)

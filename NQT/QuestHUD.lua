@@ -3210,7 +3210,7 @@ end
 -- A vendor portrait belongs to one unfinished native item counter, not the
 -- entire quest. Snapshot who needs what at render, then check it at hover
 -- and the existing secure click without relying on a later redraw.
-function lifecycle.vendorObjectiveProof(qid,o,item)
+function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption)
     if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
     local label=field(o,"text")
     if not is(label,"string") or #label>240 then return end
@@ -3233,7 +3233,9 @@ function lifecycle.vendorObjectiveProof(qid,o,item)
     for linked in label:gmatch("|Hitem:(%d+)") do
         if tonumber(linked)~=item then return end
     end
-    if objectiveDropItem(qid,o,label)~=item then return end
+    if signedCaption then
+        if caption:lower()~=signedCaption:lower() then return end
+    elseif objectiveDropItem(qid,o,label)~=item then return end
     local have,need=o.numFulfilled,o.numRequired
     if not ordinary(have) or not ordinary(need)
         or have~=nil and (not is(have,"number") or have<0 or have%1~=0)
@@ -3275,6 +3277,256 @@ function AT.IsRankQuestVendorActionCurrent(qid,owner)
     end
     local name,npc=call(AT.GetQuestObjectiveVendor,qid,owner.vendorItem)
     return name==owner.mobName and npc==owner.npcID
+end
+
+-- Native prepared-goods/cloth turn-ins only. Objective, exact item, amount,
+-- and signed build mask (71139=1, 71309=2, 71346=4).
+-- Efficient Games (CC BY 4.0) quest templates, fixed 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- This is not an eligibility rule, a bag readiness estimate, or an inventory scan.
+lifecycle.bankTurnInProfiles={
+    [7791]={384071,2592,60,7},
+    [7792]={383879,2592,60,7},
+    [7793]={381168,4306,60,7},
+    [7794]={384137,4338,60,7},
+    [7795]={381659,14047,60,5},
+    [7798]={382946,4306,60,7},
+    [7799]={383109,4338,60,7},
+    [7800]={384203,14047,60,7},
+    [7802]={383806,2592,60,7},
+    [7803]={383510,4306,60,7},
+    [7804]={380879,4338,60,7},
+    [7805]={380807,14047,60,3},
+    [7807]={384039,2592,60,7},
+    [7808]={384241,4306,60,7},
+    [7809]={383916,4338,60,7},
+    [7811]={384676,14047,60,7},
+    [7813]={383981,2592,60,7},
+    [7814]={383867,4306,60,7},
+    [7817]={384325,4338,60,7},
+    [7818]={384316,14047,60,3},
+    [7820]={384262,2592,60,7},
+    [7821]={384226,4306,60,3},
+    [7822]={383956,4338,60,7},
+    [7823]={384147,14047,60,7},
+    [7824]={384181,14047,60,3},
+    [7826]={384422,2592,60,7},
+    [7827]={384098,4306,60,7},
+    [7831]={384281,4338,60,7},
+    [7833]={384081,2592,60,7},
+    [7834]={384036,4306,60,3},
+    [7835]={384082,4338,60,7},
+    [7836]={383915,14047,60,3},
+    [94004]={468048,3391,1,7,"Elixir of Ogre Strength"},
+    [94212]={468132,3383,1,7},
+    [94213]={468134,3385,1,7},
+    [94214]={468140,6048,1,7},
+    [94215]={468142,5634,1,7},
+    [94216]={468144,3390,1,7},
+    [94217]={468146,3388,1,7},
+    [94218]={468148,8951,1,7},
+    [94219]={468150,5996,1,7},
+    [94220]={468152,5540,1,7,"Pearl-handled Dagger"},
+    [94221]={468154,11128,1,7},
+    [94222]={468156,5541,1,7},
+    [94223]={468158,15869,1,7},
+    [94224]={468160,3491,1,7},
+    [94225]={468162,2865,1,7},
+    [94226]={468164,3485,1,7},
+    [94227]={468166,3848,1,7},
+    [94228]={468168,3484,1,7},
+    [94229]={468170,5507,1,7},
+    [94230]={468172,4384,1,7},
+    [94231]={468174,4383,1,7},
+    [94232]={468176,4381,1,7},
+    [94233]={468178,6712,1,7},
+    [94234]={468180,4373,1,7},
+    [94235]={468182,7506,1,7},
+    [94236]={468184,4380,1,7},
+    [94237]={468186,8069,200,7},
+    [94238]={468188,18662,1,7},
+    [94239]={468190,5958,1,3},
+    [94240]={468192,7349,1,7},
+    [94241]={468194,2317,1,7},
+    [94242]={468196,7358,1,3},
+    [94243]={468198,7371,1,7},
+    [94244]={468200,4252,1,7},
+    [94245]={468202,4254,1,7},
+    [94246]={468204,7284,1,7},
+    [94247]={468206,5766,1,7},
+    [94248]={468208,6263,1,7},
+    [94249]={468210,7048,1,7},
+    [94250]={468212,4245,1,7},
+    [94251]={468214,4317,1,7},
+    [94252]={468216,4313,1,7},
+    [94253]={468218,10048,1,7},
+    [94254]={468220,6264,1,7},
+    [94255]={468222,4321,1,7},
+    [94256]={468224,6050,1,7},
+    [94257]={468226,3823,1,3},
+    [94258]={468228,4623,1,7},
+    [94259]={468230,6052,1,7},
+    [94260]={468232,10592,1,3},
+    [94261]={468234,5633,1,3},
+    [94262]={468236,3827,1,7},
+    [94263]={468238,6049,1,7},
+    [94264]={468240,3824,1,7},
+    [94265]={468242,9061,1,7},
+    [94266]={468244,8949,1,7},
+    [94267]={468246,9144,1,3},
+    [94268]={468248,7922,1,7},
+    [94269]={468250,9060,1,3},
+    [94270]={468252,6041,1,7},
+    [94271]={468254,7928,1,3},
+    [94272]={468256,7942,1,7},
+    [94273]={468258,3853,1,7},
+    [94274]={468260,3837,1,3},
+    [94275]={468262,7964,1,7},
+    [94276]={468264,7943,1,3},
+    [94277]={468266,11144,1,3},
+    [94278]={468268,9366,1,7},
+    [94279]={468270,7941,1,3},
+    [94280]={468272,4396,1,7},
+    [94281]={468274,4392,1,3},
+    [94282]={468276,4393,1,7},
+    [94283]={468278,4395,1,7},
+    [94284]={468280,10501,1,7},
+    [94285]={468282,10560,1,7},
+    [94286]={468284,4852,1,7},
+    [94287]={468286,10500,1,7},
+    [94288]={468288,10514,1,3},
+    [94289]={468290,10498,1,7,"Gyromatic Micro-Adjustor"},
+    [94290]={468292,11590,1,3},
+    [94291]={468294,16005,1,7},
+    [94292]={468296,8174,1,7},
+    [94293]={468298,5965,1,3},
+    [94294]={468300,7378,1,7},
+    [94295]={468302,8214,1,7},
+    [94296]={468304,8210,1,7},
+    [94297]={468306,8217,1,7},
+    [94298]={468308,7391,1,3},
+    [94299]={468310,8192,1,7},
+    [94300]={468312,8201,1,7},
+    [94301]={468314,8200,1,3},
+    [94302]={468316,8189,1,3},
+    [94303]={468318,8218,1,7},
+    [94304]={468320,10050,1,7},
+    [94305]={468322,10023,1,3},
+    [94306]={468324,7063,1,6},
+    [94307]={468326,10004,1,7},
+    [94308]={468328,22246,1,3},
+    [94309]={468330,4329,1,7},
+    [94310]={468332,9998,1,7},
+    [94311]={468334,10009,1,3},
+    [94312]={468336,10052,1,3},
+    [94313]={468338,10008,1,7},
+    [94314]={468340,10042,1,3},
+    [94315]={468342,7061,1,7},
+    [94316]={468344,9224,1,3,"Potion of Demon Slaying"},
+    [94317]={468346,12190,1,3},
+    [94318]={468348,13457,1,7},
+    [94319]={468350,9233,1,3},
+    [94320]={468352,9088,1,3},
+    [94321]={468354,13513,1,7},
+    [94322]={468356,3387,1,3},
+    [94323]={468358,18253,1,7},
+    [94324]={468360,246948,1,3},
+    [94325]={468362,12417,1,7},
+    [94326]={468364,12416,1,7},
+    [94327]={468366,7929,1,7},
+    [94328]={468368,7969,1,3},
+    [94329]={468370,12422,1,3},
+    [94330]={468372,20549,1,7},
+    [94331]={468374,12775,1,7},
+    [94332]={468376,15872,1,7},
+    [94333]={468378,7947,1,7},
+    [94334]={468380,16023,1,3},
+    [94335]={468382,10504,1,3},
+    [94336]={468384,15996,1,7},
+    [94337]={468386,18645,1,7},
+    [94338]={468388,18587,1,3},
+    [94339]={468390,18232,1,3},
+    [94340]={468392,18631,1,7},
+    [94341]={468394,10548,1,7},
+    [94342]={468396,21277,1,7},
+    [94343]={468398,15087,1,7},
+    [94344]={468400,18258,1,3},
+    [94345]={468402,15053,1,3},
+    [94346]={468404,15094,1,7},
+    [94347]={468406,15084,1,7},
+    [94348]={468408,15075,1,7},
+    [94349]={468410,15080,1,7},
+    [94350]={468412,15092,1,7},
+    [94351]={468414,15071,1,3},
+    [94352]={468416,14130,1,7},
+    [94353]={468418,14046,1,7},
+    [94354]={468420,13864,1,7},
+    [94355]={468422,10036,1,7},
+    [94356]={468424,14108,1,3},
+    [94357]={468426,22251,1,7},
+    [94358]={468428,10025,1,3},
+    [94359]={468430,14141,1,3},
+    [94360]={468432,21340,1,7},
+    [99191]={479591,2592,60,7},
+    [99192]={479592,4306,60,7},
+    [99193]={479594,4338,60,3},
+    [99194]={479597,14047,60,3},
+    [99196]={479599,2592,60,7},
+    [99197]={479600,4306,60,3},
+    [99198]={479601,4338,60,3},
+    [99199]={479602,14047,60,7},
+}
+lifecycle.bankClothNames={[2592]="Wool Cloth",[4306]="Silk Cloth",[4338]="Mageweave Cloth",[14047]="Runecloth"}
+lifecycle.bankBuildBits={[71139]=1,[71309]=2,[71346]=4}
+function lifecycle.bankReadQuantity(value)
+    return is(value,"number") and value>=0 and value<2^53 and value%1==0 and value or nil
+end
+function lifecycle.bankTurnInHint(row,o,item)
+    local p=lifecycle.bankTurnInProfiles[row.id]
+    if not p or item and p[2]~=item or row.partyOnly or lifecycle.bankCountPass==nil then return end
+    item=p[2]
+    local locale=call(GetLocale)
+    if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+    local version,build=call(GetBuildInfo)
+    local bit=(is(build,"string") or id(build)) and lifecycle.bankBuildBits[tonumber(build)]
+    if not is(version,"string") or version~="1.60.1" or not bit or math.floor(p[4]/bit)%2~=1 then return end
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+    local title=call(Q.GetTitleForQuestID,row.id)
+    if not q or not is(title,"string") or q[9]~=row.title or title~=q[9] then return end
+    if q[5]~="ffffffffffffffff" then
+        local faction=call(UnitFactionGroup,"player")
+        local _,_,race=call(UnitRace,"player")
+        local side=is(faction,"string") and (faction=="Alliance" and 1 or faction=="Horde" and 2)
+        if not side or not id(race) or call(AT.QuestCatalogRaceAllows,q[5],race,side)~=true then return end
+    end
+    local expected=p[5] or lifecycle.bankClothNames[item] or q[9]:match("^Craftsman's Writ: (.+)$")
+    if not expected then return end
+    local caption,record,need=lifecycle.vendorObjectiveProof(row.id,o,item,expected)
+    if not caption or need~=p[3] or record and record~=p[1] then return end
+    -- Bank is useful only when the native progress and carried counts agree.
+    -- If the native snapshot is delayed, unknown, or counts a different
+    -- storage scope, leave the original quest guidance entirely untouched.
+    local have=lifecycle.bankReadQuantity(field(o,"numFulfilled"))
+    if not have or have>=need or not lifecycle.currentVendorQuest(row.id) then return end
+    lifecycle.bankInterest=true
+    local getCount=C_Item and C_Item.GetItemCount
+    if type(getCount)~="function" then return end
+    local cache=lifecycle.bankCountPass
+    if not cache then cache={};lifecycle.bankCountPass=cache end
+    local state=cache[item]
+    if not state then
+        state={carried=lifecycle.bankReadQuantity(call(getCount,item,false,false,false,false))}
+        cache[item]=state
+    end
+    if state.carried~=have then return end
+    if not state.checkedBank then
+        state.checkedBank=true
+        local total=lifecycle.bankReadQuantity(call(getCount,item,true,false,false,false))
+        if total and total>have then state.banked=total-have end
+    end
+    if state.banked then
+        local scope=lifecycle.bankOpen and "shared" or "last known, shared"
+        return ("Bank stock: %d (%s) · retrieve first"):format(state.banked,scope)
+    end
 end
 
 function lifecycle.overflowSignature(objective)
@@ -4144,6 +4396,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                     add(bullet..label,0)
                 end
+                if not done and not ready and not row.partyOnly then
+                    local bankNote=lifecycle.bankTurnInHint(row,o,item)
+                    if bankNote then add(bankNote,0,.72,.86,1) end
+                end
                 if not done and not row.partyOnly and id(item) then
                     local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
                     if count>0 then
@@ -4870,6 +5126,8 @@ end
 
 local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
+    lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
+    if not AT.db.questHUDCollapsed then lifecycle.bankCountPass=false end
     local activeID,source=call(AT.GetQuestNavigationID)
     local automaticTurnIn=lifecycle.localAutomaticTurnIn(activeID,source)
     renderedNavigationID=activeID
@@ -5286,6 +5544,7 @@ local function arrange()
             b:Show()
         end
     end
+    lifecycle.bankCountPass=nil
     lifecycle.standingSet(lifecycle.standingView and next(lifecycle.standingView.pointGoals)~=nil or false)
     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
     for n=shownRows+1,#hud.rows do
@@ -5503,6 +5762,7 @@ function AT.RefreshQuestHUD()
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.clockStop()
         lifecycle.feeView=nil
+        lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
         lifecycle.standingStop()
     end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
@@ -6024,11 +6284,17 @@ function AT.InitQuestHUD()
     local watcher=CreateFrame("Frame")
     lifecycle.watcher=watcher
     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
-        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
+        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
+        if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
+            if event~="PLAYERBANKSLOTS_CHANGED" then lifecycle.bankOpen=event=="BANKFRAME_OPENED" end
+            if lifecycle.bankInterest and hud:IsShown() and not AT.db.questHUDCollapsed then pushRefresh() end
+            return
+        end
+        if event=="PLAYER_ENTERING_WORLD" then lifecycle.bankOpen=nil end
         local material=lifecycle.openedReceiptOwner
         if material and material.recentKind=="material" and (event=="GROUP_ROSTER_UPDATE"
             or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
