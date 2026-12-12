@@ -1,455 +1,387 @@
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -726,6 +726,13 @@
- function AT.IsLevelingUpperBlackrockPrep(questID,placeID)
-     return placeID=="dungeon:blackrock spire" and (questID==6502 or questID==6602 or questID==7761)
- end
-+local function comparePrepContact(p,owner,guid,map)
-+    local method=field(p,"method")
-+    return field(p,"kind")=="point" and field(p,"map")==map and field(p,"owner")==owner
-+        and field(p,"guid")==guid and positive(field(p,"entity")) and title(field(p,"actor"))
-+        and xy(field(p,"x"),field(p,"y")) and (method=="gossip" or method=="greeting" or method=="detail" or method=="map_offer")
-+end
-+
- function AT.CollectLevelingDungeonActivities(snapshot,context)
-     local list={}
-     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
-@@ -782,6 +789,58 @@
-                         rawMapID=above and snapshot.rawPlayerMap or nil,prepAboveBand=above or nil,
-                         exactPickupXP=above and exact or nil} or nil}
-                 local primary=list[#list]
-+                if checked and not above and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
-+                    and comparePrepContact(p,owner,guid,map) and not mixed
-+                    and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
-+                    -- Already-assessed rows only. A different giver on the
-+                    -- same native chart is a distinct pickup, not a stack.
-+                    -- Retain one signed candidate per known contact; a higher
-+                    -- game-reported payout is not a shorter walk or an entry.
-+                    local contacts,grouped={},{}
-+                    for _,row in ipairs(plan.rows) do
-+                        local proof,qid=row.proof,row.questID
-+                        if qid~=step.questID and row.state=="pickup" and row.stillUnheld
-+                            and comparePrepContact(proof,owner,guid,map)
-+                            and proof.entity~=p.entity and proof.actor~=p.actor
-+                            and (proof.x~=p.x or proof.y~=p.y)
-+                            and not AT.IsLevelingUpperBlackrockPrep(qid,place.id)
-+                            and safe(AT.IsLevelingRazorfenExteriorQuest,qid,place.id)~=true then
-+                            local groups=safe(AT.ForeverDungeonsForQuest,qid)
-+                            if usable(groups,"table") and #groups==1 and groups[1]==place.name then
-+                                local xp,est=field(row.quest,"exactXP"),field(row.quest,"estimatedXP")
-+                                local old=contacts[proof.entity]
-+                                local atContact=proof.method~="map_offer"
-+                                if not old or atContact and not old.atContact or atContact==old.atContact
-+                                    and (number(xp) and xp or -1)>old.payout then
-+                                    contacts[proof.entity]={qid=qid,proof=proof,name=row.name,xp=xp,est=est,
-+                                        atContact=atContact,payout=number(xp) and xp or -1}
-+                                end
-+                            end
-+                        end
-+                    end
-+                    for _,r in pairs(contacts) do grouped[#grouped+1]=r end
-+                    table.sort(grouped,function(a,b)
-+                        if a.atContact~=b.atContact then return a.atContact end
-+                        if a.payout~=b.payout then return a.payout>b.payout end
-+                        return a.qid<b.qid
-+                    end)
-+                    for j=1,math.min(4,#grouped) do
-+                        local r=grouped[j]
-+                        local q=r.proof
-+                        primary.otherContacts=primary.otherContacts or {}
-+                        primary.otherContacts[j]={kind="dungeon",stage="prep",id=place.id..":"..r.qid,
-+                            title=place.name,mapID=map,disposition="actionable",readiness=primary.readiness,
-+                            evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
-+                                reportedXP=number(r.xp) and r.xp or 0,estimatedXP=not number(r.xp) and number(r.est) and r.est or 0,
-+                                unknownRewards=not (number(r.xp) or number(r.est)) and 1 or 0,scouts=plan.scouts},
-+                            steps={{kind="pickup",actionable=true,title="Pick up "..r.name.." from "..q.actor..".",
-+                                questID=r.qid,mapID=map,x=q.x,y=q.y,actor=q.actor,routeEvidence="scene"}},
-+                            blockers=primary.blockers,provenance=primary.provenance,
-+                            token={owner=owner,guid=guid,placeID=place.id,questID=r.qid,mapID=map,rawMapID=context.rawMapID,
-+                                actor=q.actor,entity=q.entity,x=q.x,y=q.y,level=context.level,faction=context.faction,
-+                                method=q.method,prepContactCompare=true,exactPickupXP=number(r.xp) and r.xp or nil}}
-+                    end
-+                end
-                 if checked and not above and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
-                     -- Same confirmed pickup stop, not the same objective or
-                     -- an entrance. Every alternative was assessed independently.
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -1918,6 +1918,8 @@
-         desk.pickupHandoff=nil;desk.contactGroup=nil
-         if desk.CloseOverlaps then desk.CloseOverlaps() end
-         if desk.CloseLegPreview then desk:CloseLegPreview() end
-+        if desk.herePress then desk.herePress=false end
-+        desk.localPickup,desk.localPickupNotice=nil,nil
-     end)
-     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
-     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
-@@ -2001,7 +2003,7 @@
-             desk.focusStamp=explicit and {id=item.id,name=item.name,giver=item.giver,action=item.action,
-                 offered=item.actionable,party=item.partyDeferred,map=e.map,x=e.x,y=e.y,
-                 area=desk.area.id,level=w.result.level,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player")} or nil
--            desk.reading,desk.legNotice=nil,nil;clearNotice();frame:Update()
-+            desk.reading,desk.legNotice,desk.localPickupNotice=nil,nil,nil;clearNotice();frame:Update()
-         end
-     end
-     local function selectArea(a)
-@@ -2018,6 +2020,8 @@
-         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
-         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
-         self.followHere,self.localArea=nil,nil
-+        if self.herePress then self.herePress=false end
-+        self.localPickup,self.localPickupNotice=nil,nil
-         self.reading=nil
-         self.active,self.companion,self.alternate=nil,nil,nil
-         self.pickupHandoff,self.contactGroup,self.roadbook=nil,nil,nil
-@@ -2218,6 +2222,39 @@
-         end
-         return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note}
-     end
-+    -- Areas score where qualifying work happens. This narrow, passive
-+    -- arrival cue uses the separately verified pickup on the chart the
-+    -- player has actually reached; it never moves a quest's zone reward.
-+    local function localPickupPreview(zones,snap,localArea)
-+        if localArea and (localArea.preferredCount or 0)>0 then return end
-+        local known=snap and snap.levelingOfferIdentity
-+        local now=snap and snap.currentMap
-+        local who=characterKey()
-+        local slots=questlogSlots(C_QuestLog,snap)
-+        if not (AT.db and AT.db.enabled and id(now) and who and id(slots)
-+            and type(known)=="table" and known.owner==AT.char and known.guid==who
-+            and known.level==snap.level and known.level==read(AT.GetLiveLevelGuideLevel)
-+            and known.faction==read(UnitFactionGroup,"player") and known.rawMapID==now
-+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==now
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+            and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())) then return end
-+        for _,a in ipairs(zones or {}) do
-+            if a.map~=now then
-+                for _,item in ipairs(a.rows) do
-+                    local src=item.crossChartWork and item.actionable and not item.partyDeferred and a.sources[item.id]
-+                    if src and src.offerMap==now then
-+                        local contact=pickupContact(a,item,now) or stockPreviewContact(a,item,snap)
-+                        if contact then return {areaID=a.id,quest=item.id,title=item.name,zone=a.name,contact=contact,
-+                            character=who,owner=AT.char,level=snap.level} end
-+                    end
-+                end
-+            end
-+        end
-+    end
-+    local function sameLocalPickup(a,b)
-+        return a and b and a.areaID==b.areaID and a.quest==b.quest and a.title==b.title and a.zone==b.zone
-+            and a.character==b.character and a.owner==b.owner and a.level==b.level and sameContact(a.contact,b.contact)
-+    end
-     function desk:Choice(zones,areas)
-         if not w.result then self:Reset();return end
-         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
-@@ -2225,6 +2262,8 @@
-         for _,a in ipairs(areas) do
-             if a.here and a.map==w.result.currentMap then self.localArea=a;break end
-         end
-+        self.localPickup=localPickupPreview(zones,w.result,self.localArea)
-+        if self.localPickupNotice and self.localPickupNotice.map~=w.result.currentMap then self.localPickupNotice=nil end
-         if self.census and self.census.currentMap~=w.result.currentMap and not self.preview then
-             self.focus,self.focusStamp,self.reading=nil,nil,nil
-         end
-@@ -2372,15 +2411,86 @@
-             desk:Reset();clearNotice();frame:Update()
-         end
-     end)
-+    local function ordinaryHereStamp()
-+        local place,snap=desk.localArea,w.result
-+        local who=characterKey()
-+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
-+        local faction=read(UnitFactionGroup,"player")
-+        if not (place and snap and who and id(raw) and faction and id(snap.currentMap)) then return end
-+        return {ordinary=true,place=place.id,map=snap.currentMap,raw=raw,level=snap.level,
-+            owner=AT.char,character=who,faction=faction}
-+    end
-+    local function sameOrdinaryHere(a,b)
-+        return a and b and b.ordinary and a.place==b.place and a.map==b.map and a.raw==b.raw
-+            and a.level==b.level and a.owner==b.owner and a.character==b.character and a.faction==b.faction
-+    end
-+    local function changedPickupPreview(ordinary)
-+        if desk:IsShown() then
-+            desk.localPickupNotice={map=w.result and w.result.currentMap,
-+                text=ordinary and "Your local options changed. Review the current choice." or "Local pickup changed. Review the current offer."}
-+            frame:Update()
-+        end
-+    end
-     desk.here=click("Here",function()
--        local place=desk.localArea
--        if not place or not w:RefreshJourneyEvidence() then return end
-+        local press=desk.herePress
-+        desk.herePress=nil
-+        local localPickup=desk.localPickup
-+        local ordinaryPress=type(press)=="table" and press.ordinary
-+        if ordinaryPress and localPickup then changedPickupPreview(true);return end
-+        if not ordinaryPress and (press~=nil or localPickup) then
-+            if desk.reading or (press~=nil and not sameLocalPickup(press,localPickup)) or not localPickup then
-+                changedPickupPreview();return
-+            end
-+            if read(w.RefreshJourneyEvidence,w)~=true then changedPickupPreview();return end
-+            frame:Update()
-+            local latest=desk.localPickup
-+            if not sameLocalPickup(localPickup,latest) or not desk:IsShown() or desk.reading
-+                or desk.census~=w.result then changedPickupPreview();return end
-+            if desk.area and desk.area.id==latest.areaID and desk.item and desk.item.id==latest.quest then return end
-+            -- This is an Atlas inspection only. Preserve a selected course
-+            -- and any already accepted Follow, unlike deliberately changing
-+            -- to the ordinary moving Here view.
-+            desk.preview,desk.followHere,desk.roadbook,desk.pickupHandoff=latest.areaID,nil,nil,nil
-+            desk.focus,desk.focusStamp,desk.reading,desk.localPickupNotice=nil,nil,nil,nil
-+            if desk.CloseLegPreview then desk:CloseLegPreview() end
-+            frame:Update()
-+            local entry=desk.area and desk.area.id==latest.areaID and desk.plan and desk.plan.byID[latest.quest]
-+            if entry and sameContact(entry.previewContact,latest.contact) then
-+                selectEntry(entry,true)
-+            end
-+            return
-+        end
-+        local before=ordinaryPress and press or ordinaryHereStamp()
-+        if not (before and sameOrdinaryHere(before,ordinaryHereStamp()) and read(w.RefreshJourneyEvidence,w)==true)
-+            then changedPickupPreview(true);return end
-+        frame:Update()
-+        if not (desk:IsShown() and not desk.reading and not desk.localPickup
-+            and sameOrdinaryHere(before,ordinaryHereStamp())) then changedPickupPreview(true);return end
-         if picker.expeditionFollow then picker.expeditionFollow:Clear() end
-         desk:Reset();clearNotice()
--        if w.result.currentPlaceID==place.id then desk.followHere=true end
-+        if w.result.currentPlaceID==before.place then desk.followHere=true end
-         frame:Update()
-     end)
-     desk.here.caption:SetWordWrap(false)
-+    desk.here:SetScript("OnMouseDown",function(_,mouse)
-+        -- Both appearances share a physical hitbox. Never execute the other
-+        -- action when an offer/zone update repaints between press and release.
-+        if mouse=="LeftButton" then desk.herePress=desk.localPickup or ordinaryHereStamp() or false end
-+    end)
-+    desk.here:SetScript("OnEnter",function(b)
-+        local q=desk.localPickup
-+        if not (q and GameTooltip and desk.census==w.result and not desk.reading) then return end
-+        GameTooltip:SetOwner(b,"ANCHOR_BOTTOM")
-+        GameTooltip:SetText(q.title)
-+        GameTooltip:AddLine(("Pick up from %s. Do the objectives in %s."):format(q.contact.actor,q.zone),1,.92,.79,true)
-+        GameTooltip:AddLine("Preview only. Your current pins and tracking stay put.",.73,.88,.84,true)
-+        GameTooltip:Show()
-+    end)
-+    local function hideLocalPickupHint(b)
-+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
-+    end
-+    desk.here:SetScript("OnLeave",hideLocalPickupHint)
-+    desk.here:SetScript("OnHide",hideLocalPickupHint)
-     desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1],true)end)
-     desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1],true)end)
-     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
-@@ -3111,16 +3221,20 @@
-         local travel=e.directActor or at and (e.hub or e.place) or verb
-         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
-         local here=safeTitle(w.result.currentPlaceName)
--        local canSwitch=self.localArea and not self.followHere
-+        local pickup=self.localPickup
-+        local atPickup=pickup and pickup.areaID==a.id and pickup.quest==item.id
-+        local canSwitch=not self.reading and (pickup and not atPickup or not pickup and self.localArea and not self.followHere)
-         local location=here and ("Here: "..here) or "Locating player..."
--        local suffix=not here and "" or not self.localArea and "  /  No starts"
-+        local suffix=pickup and (atPickup and "  /  Pickup here" or "  /  Review local pickup >")
-+            or not here and "" or not self.localArea and "  /  No starts"
-             or canSwitch and "  /  View >" or "  /  Following"
-         box(self.here,self,120,bodyTop,left-126,20)
-         self.here.caption:SetWidth(left-136)
-         self.here.caption:SetText(location..suffix)
-         if (read(self.here.caption.GetUnboundedStringWidth,self.here.caption) or 0)>left-136 then
--            self.here.caption:SetText(location)
--        end
-+            self.here.caption:SetText(pickup and (atPickup and "Here: Pickup confirmed" or "Here: Review local pickup >") or location)
-+        end
-+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.here)==true then GameTooltip:Hide() end
-         self.here:EnableMouse(not not canSwitch)
-         self.here.wash:SetShown(not not canSwitch)
-         desk.StyleAction(self.here,false)
-@@ -3197,7 +3311,8 @@
-             ..(group and ("  /  "..group) or xp))
-         local line=headline+(short and 99 or 109)
-         box(rule,self,x,line,r,1)
--        local noticeText=self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
-+        local noticeText=self.localPickupNotice and self.localPickupNotice.text
-+            or self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
-         local buttons=foot-40
-         local goalY=line+(short and 23 or 31)
-         local goal=read(AT.GetLevelingFieldGoal,item.id)
-@@ -7183,7 +7298,7 @@
-                 if raw then
-                     local options={primary}
-                     for _,alt in ipairs(raw) do options[#options+1]=dungeonBoardCard(alt) end
--                    return primary,options
-+                    return primary,options,activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]
-                 end
-                 return primary
-             end
-@@ -7198,7 +7313,7 @@
-         local snapshot=w.result or {}
-         local known=id(snapshot.currentMap)
-         local activity=self.activityDecision
--        local dungeonPlan,dungeonOptions=nextDungeonAlternatives(activity)
-+        local dungeonPlan,dungeonOptions,differentContacts=nextDungeonAlternatives(activity)
-         -- A local dungeon pickup is a distinct alternative, not a reason
-         -- to erase the answer to the next-level vs longer-zone question.
-         local comparison=activity and activity.comparison
-@@ -7302,7 +7417,7 @@
-             local r=AT.GetLevelingDecisionReceipt(zones[1],zones,self.levelingProspectAreas,snapshot)
-             d.reason=AT.FormatLevelingDecisionLine(r) or d.reason
-         end
--        d.prepOptions=dungeonOptions
-+        d.prepOptions,d.prepDifferentContacts=dungeonOptions,differentContacts
-         d.payout=activity and activity.payout
-         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
-         d.bagPlans=activity and activity.bags
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -52,9 +52,10 @@
-     local p,q=a.token,b.token
-     if p or q then
-         if type(p)~="table" or type(q)~="table" then return false end
--        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID"}) do
-+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare"}) do
-             if p[k]~=q[k] then return false end
-         end
-+        if p.prepContactCompare and p.exactPickupXP~=q.exactPickupXP then return false end
-     end
-     -- Match all four displayed steps, including grouped pickup labels.
-     -- A new member or later contact is a new preview even if the first
-@@ -304,6 +305,7 @@
-         local preview
-         self.payout=decision.payout
-         local prepOptions=decision.prepOptions
-+        local prepContacts=decision.prepDifferentContacts
-         if self.preview then
-             local before=self.preview
-             local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans
-@@ -402,13 +404,15 @@
-                     if preview and prepOptions and #prepOptions>1 and mode~="unknownLocation" then
-                         for j,localPick in ipairs(prepOptions) do
-                             if samePlan(p,localPick) then
--                                avail=("Same contact / pickup %d of %d"):format(j,#prepOptions)
-+                                avail=(prepContacts and "Same chart / pickup %d of %d" or
-+                                    "Same contact / pickup %d of %d"):format(j,#prepOptions)
-                                 c.prepSibling=prepOptions[j%#prepOptions+1]
-                                 break
-                             end
-                         end
-                     elseif not preview and prepOptions and samePlan(p,prepOptions[1]) then
--                        avail=("Compare %d pickups at this contact"):format(#prepOptions)
-+                        avail=(prepContacts and "Compare %d pickups on this map" or
-+                            "Compare %d pickups at this contact"):format(#prepOptions)
-                     end
-                 elseif short then
-                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -283,24 +283,57 @@
-     return t
- end
- 
-+local function comparePrepContacts(context,base,raw,options)
-+    local t=prepIdentity(context,base)
-+    if not (t and type(raw)=="table" and context.rawMapID==context.mapID and context.inInstance==false
-+        and context.onTaxi==false and context.raid==false and not base.readiness.prepAboveBand) then return base end
-+    local chosen,count=base,0
-+    local seen={}
-+    for i=1,min(4,#raw) do
-+        local alt=normalize(context,raw[i])
-+        local u=prepIdentity(context,alt)
-+        if u and u.prepContactCompare==true and u.rawMapID==context.rawMapID and t.placeID==u.placeID
-+            and t.mapID==u.mapID and t.questID~=u.questID and t.entity~=u.entity and t.actor~=u.actor
-+            and (t.x~=u.x or t.y~=u.y) and not seen[u.entity] and not alt.readiness.prepAboveBand then
-+            count=count+1
-+            seen[u.entity]=true
-+            options[#options+1]=alt
-+            local e,current=alt.evidence,chosen.evidence
-+            local known=e.rewardScope=="after_dungeon_quest" and e.reportedXP>0 and u.exactPickupXP==e.reportedXP
-+                and e.unknownRewards==0 and e.estimatedXP==0
-+            local better=known and (current.reportedXP==0 or e.coversNextLevel and not current.coversNextLevel)
-+            local atContact=u.method~="map_offer"
-+            -- A currently open giver is immediate evidence. Do not send a
-+            -- player away from that offer on payout alone, nor claim that
-+            -- a different payout is faster. The other offers stay inspectable.
-+            if chosen.token.method=="map_offer" and (atContact or better) then chosen=alt end
-+        end
-+    end
-+    if count==0 then return base end
-+    if chosen~=base then
-+        for i,o in ipairs(options) do if o==chosen then table.remove(options,i);break end end
-+        table.insert(options,1,base)
-+    end
-+    return chosen,true,chosen~=base and chosen.token.method=="map_offer" or nil
-+end
-+
- -- Input is observation, not a capability. Decisions are stateless: the
- -- same inputs return the same reason and ordering without a saved plan.
- function AT.DecideLevelingActivity(context,candidates)
--    local out={alternatives={},ranked={},bags={},prepOptions={},reasonCode="waiting",reason="Waiting for current character evidence."}
-+    local out={alternatives={},ranked={},bags={},prepOptions={},prepDifferentContacts={},reasonCode="waiting",reason="Waiting for current character evidence."}
-     if not validCharacter(context) then
-         if type(context)=="table" and context.level==60 then out.reasonCode,out.reason="capped","Level cap reached." end
-         return out
-     end
--    local admitted,unique={},{}
-+    local admitted,unique,comparedPrep={},{},{}
-     for _,p in ipairs(type(candidates)=="table" and candidates or {}) do
-         local nextPlan=normalize(context,p)
-         if nextPlan and (nextPlan.kind~="dungeon" or context.dungeons==true) and not unique[nextPlan.id] then
-             unique[nextPlan.id]=true
--            admitted[#admitted+1]=nextPlan
--            if nextPlan.stage=="prep" and nextPlan.disposition=="actionable" and type(p.sameContact)=="table" then
-+            if nextPlan.stage=="prep" and nextPlan.disposition=="actionable" then
-                 local t=prepIdentity(context,nextPlan)
-                 local seen,options={},{}
--                for i=1,t and min(3,#p.sameContact) or 0 do
-+                for i=1,t and type(p.sameContact)=="table" and min(3,#p.sameContact) or 0 do
-                     local alt=normalize(context,p.sameContact[i])
-                     local u=prepIdentity(context,alt)
-                     if u and t.entity==u.entity and t.actor==u.actor and t.placeID==u.placeID and t.mapID==u.mapID
-@@ -314,8 +347,13 @@
-                     if a.evidence.reportedXP~=b.evidence.reportedXP then return a.evidence.reportedXP>b.evidence.reportedXP end
-                     return a.id<b.id
-                 end)
--                if #options>0 then out.prepOptions[nextPlan.id]=options end
--            end
-+                local chosen,different,pay=comparePrepContacts(context,nextPlan,p.otherContacts,options)
-+                if pay then comparedPrep[chosen.id]=true end
-+                if #options>0 then out.prepOptions[chosen.id]=options end
-+                if different then out.prepDifferentContacts[chosen.id]=true end
-+                nextPlan=chosen
-+            end
-+            admitted[#admitted+1]=nextPlan
-         end
-     end
-     table.sort(admitted,function(a,b)
-@@ -366,6 +404,8 @@
-     elseif first.stage=="prep" then
-         if first.readiness.prepAboveBand then
-             out.reasonCode,out.reason="local_prep_above_band","This quest still pays XP. The dungeon run is outside your recommended level range."
-+        elseif comparedPrep[first.id] then
-+            out.reasonCode,out.reason="local_prep_reported","This pickup has a reported quest reward after hand-in. Party, entry and travel still need checking."
-         else
-             out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
-         end
-@@ -1167,7 +1207,7 @@
-     local a,b=before.token,after.token
-     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
-         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
--    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","exactPickupXP"}) do
-+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepContactCompare","exactPickupXP"}) do
-         if a[key]~=b[key] then return false end
-     end
-     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1680
-+## Version: 1.5.1681
+-## Version: 1.5.1681
++## Version: 1.5.1682
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -773,6 +773,7 @@
+     local contours,needsBridge
+     if validated then contours,needsBridge=validated,not validated.nativePinExact
+     elseif not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
++    local walkCell=contours and contours.walkCell or bits
+     local via=contours and not estimateOnly and {}
+     local lastTileX,lastTileY,rows,avoided
+     local function encode(x,y)return x*W+y end
+@@ -1067,7 +1068,7 @@
+                     local old=g[nextKey]
+                     -- Reject already dominated relaxations before reading
+                     -- the terrain tile; improving moves still check it.
+-                    if (old==nil or v<old) and bits(D,X,Y) then
++                    if (old==nil or v<old) and walkCell(D,X,Y) then
+                         local safe=true
+                         if rows then
+                             local wx,wy=cellCenter(D,x,y)
+@@ -6734,7 +6735,311 @@
+     return (x-A)^2+(y-B)^2<=6^2
+ end
+ 
++-- SPF 1.51.1 GPL-3.0-or-later derived terrain: World 1 tile 1185,
++-- exact raw cell/layer pairs (4028/0,4095/1,4162/1,4229/1,4296/0).
++-- Only its four explicitly reciprocal dry links, with no clearance flags.
++-- Layer 1 is LOWER here; the packed base at these three positions is not
++-- this walk. Never add those positions to the ordinary cell graph.
++local durotarArc={6,8,8,6,2}
++local durotarArcPaths=setmetatable({},{__mode="k"})
++local function durotarCellKey(a,b)
++    return (a+2048)*4096+b+2048
++end
++-- Independently decoded base ground on the existing packed approaches:
++-- type 2 stacked base with the other raw dry floor at least 16 yd away;
++-- type 3 vetted narrow centerline with no second floor. Do not enable
++-- any of these as a start or destination. The three lower lane cells
++-- are deliberately absent; the pre-existing higher edges are not used.
++local durotarTransit={
++    [8594851]={14,2},
++    [8594852]={14,3},
++    [8598946]={14,3},
++    [8603041]={20,2},
++    [8619426]={34,3},
++    [8623522]={34,3},
++    [8627619]={34,3},
++    [8578471]={12,3},
++    [8578472]={12,3},
++    [8578473]={12,3},
++    [8586663]={14,3},
++    [8586664]={12,2},
++    [8586665]={12,2},
++    [8586666]={12,2},
++    [8586667]={10,2},
++    [8590757]={14,2},
++    [8594861]={10,2},
++    [8598957]={10,2},
++    [8603053]={10,2},
++    [8603055]={10,2},
++    [8607151]={10,2},
++    [8611245]={10,2},
++    [8611246]={10,2},
++    [8615341]={8,2},
++    [8615342]={10,2},
++    [8619437]={8,2},
++    [8619438]={8,3},
++    [8623533]={8,2},
++    [8627629]={8,2},
++    [8631725]={6,2},
++    [8660397]={0,2},
++    [8664493]={-2,2},
++}
++-- Directed component-distance filter, generated independently on exactly
++-- this scoped typed graph and Horde guard. It can only reject expensive
++-- dead ends before A*; each route is still solved/revalidated normally.
++local durotarAdmission={
++    [1]={
++        [33]={-622,"A7xA7QA6vA6OA5tA5MA4rA5MA5tA6OA6vA7+---------------------------------AjqAjJAioAiHAhm---------------AksAlNAluAm9AoN"},
++        [34]={-622,"A6hA6AA5fA4+A4dA38A3bA38A4dA4+---------------------------------------AiaAh5AhYAg3AgWAg3------------AjcAj9AlNAmc"},
++        [35]={-622,"A5SA4xA4QA3vA3OA2tA2MA2tA3OA3v---------------------------------------AhKAgpAgIAfoAfH---------------AiMAjc"},
++        [36]={-622,"A4CA3hA3AA2fA1+A1dA08A1dA1+------------------------------------------Af7AfaAe5AeYAd3AeYAe5---Af7AgcAhr"},
++        [37]={-622,"A3hA2RA1wA1PA0uA0NAzsA0N---------------------------------------------AerAeKAdpAdIAcnAdIAdpAeKAerAf7"},
++        [38]={-622,"A3AA1wA0hA0AAzfAy+AydAy+---------------------------------------------AdcAc7Aca---AbYAb5AcaAc7"},
++        [39]={-622,"A2fA1PA0AAywAyPAxuAxN------------------------------------------------AcMAbrAbKAapAaIAapAbK"},
++        [40]={-622,"A1+A0uAzfAyPAxAAwfAv+---------------------------------------------------AabAZ6AZaAY5AZaAap"},
++        [41]={-622,"A1dA0NAy+AxuAwfAvPAuu---------------------------------------------------AZMAYrAYKAXp"},
++        [42]={-622,"A08AzsAydAxNAv+AuuAteAs9---------------------------------------------AZMAX8AXbAW6AWZAW6"},
++        [43]={-622,"A0bAzLAx8AwsAvdAuNAs9Aru---------------------------------------------AYrAXbAWMAVrAVKAVr"},
++        [44]={-621,"Azs------Au8AtsAsdArNAp9Aou---------------------------AaOAY+AYdAY+AZM------AUbAT6AUbAU8"},
++        [45]={-618,"AubAtLAr8AqsApcAoNAm9------------------------AZtAYdAXO------------ATMASrATM"},
++        [46]={-618,"At6AsqArbAqLAo7AnsAmcAlNAj9---------------------------------AS+ASdAR8ARbAR8"},
++        [47]={-618,"AtZAsJAq6ApqAoaAnLAl7AksAjcAiM------------------------------ASdARNAQsAQL"},
++        [48]={-616,"AqZApJAn5AmqAlaAkLAi7AhrAgcAfMAd9Adc---AYKAW6---------------APdAO8APd"},
++        [49]={-616,"Ap4AooAnYAmJAk5AjqAiaAhKAf7AerAdcAcM---------------------------ANsAONAOu"},
++        [50]={-617,"AqmApXAoHAm3AloAkYAjJAh5AgpAfaAeKAc7---------------------------------AM9ANeAN/"},
++        [51]={-618,"AsXArHAp4AooAnYAmJAk5AjqAiaAhKAf7Aer------------------------------------ALuAMPAMw"},
++        [52]={-619,"AuHAs4AroAqZApJAn5AmqAlaAkLAi7AhrAgc---------------------------------------AKe"},
++        [53]={-622,"AzZ------AuoAtZAsJAq6ApqAoaAnLAl7AksAjcAiMAhr------------------------------------AIuAJP"},
++        [54]={-622,"Ay4AxpAwZAvJAt6AsqArbAqLAo7AnsAmcAlNAj9AjcAi7AkL"},
++        [55]={-622,"AzZAyKAw6AvqAubAtLAr8AqsApcAoNAm9AluAlNAksAkLAks"},
++        [56]={-622,"Az6AyrAxbAwLAu8AtsAsdArNAp9AouAneAm9AmcAl7AlaAl7"},
++        [57]={-622,"A0bAzLAx8AwsAvdAuNAs9AruAqeApPAou------AnLAmqAnL"},
++        [58]={-622,"A08AzsAydAxNAv+AuuAteAsPAq/AqeAp9Aqe---AoaAn5AoaAo7"},
++        [59]={-622,"A1dA0NAy+AxuAwfAvPAt/AswAsPAruArNAru---ApqApJApqAqLAqs"},
++        [60]={-620,"AzfAyPAxAAvwAugAt/AteAs9Asd------Aq6AqZAq6ArbAr8---------------------------AAA"},
++        [61]={-620,"A0AAywAxhAwRAvwAvPAuuAuNAts------AsJAroAsJAsqAtL"},
++        [62]={-619,"AzRAyCAxhAxAAwfAv+AvdAu8------AtZAs4AtZAt6Aub"},
++        [63]={-618,"AzRAywAyPAxuAxNAwsAwLAwZAvJAuoAuHAuoAvJAvq"},
++        [64]={-618,"A0hA0AAzfAy+---Ax8Axb------------Av4AwZAw6"},
++        [65]={-619,"A2RA1wA1PA0u"},
++    },
++    [2]={
++        [64]={-595,"AAA"},
++        [65]={-595,"ABQ"},
++        [68]={-595,"AE/"},
++        [69]={-595,"AGP"},
++        [70]={-595,"AHe"},
++        [71]={-596,"AJPAIu"},
++        [72]={-595,"AJ9"},
++    },
++}
++local function durotarEntry(side,x,y)
++    local row=durotarAdmission[side][x]
++    if not row then return end
++    local n=(y-row[1])*3+1
++    local t=row[2]
++    if n<1 or n+2>#t then return end
++    local a,b,c=t:byte(n,n+2)
++    if digits[a] and digits[b] and digits[c] then return (digits[a]*64+digits[b])*64+digits[c] end
++end
++local function durotarTransitCell(D,i,j)
++    local mask,z,layer,narrow=bits(D,i,j)
++    if not mask then return end
++    if not layer and not narrow then return mask end
++    local a=durotarTransit[durotarCellKey(i+D.tx*67,j+D.ty*67)]
++    if a and a[1]==z and (a[2]==2 and layer or a[2]==3 and narrow and not layer) then return mask end
++end
++local function durotarArcState(mark)
++    local maps=mark.maps
++    if not rawequal(maps,C_Map) or not rawequal(mark.character,AT.char)
++        or not rawequal(mark.db,AT.db) or AT.db.enabled==false or AT.db.showQuestRoute==false
++        or not rawequal(mark.read,maps.GetUserWaypoint) or not rawequal(mark.position,maps.GetPlayerMapPosition)
++        or not rawequal(mark.forward,maps.GetWorldPosFromMapPos) or not rawequal(mark.inverse,maps.GetMapPosFromWorldPos)
++        or not rawequal(mark.info,maps.GetMapInfo) or not rawequal(mark.body,UnitPosition)
++        or not rawequal(mark.has,maps.HasUserWaypoint) or not rawequal(mark.best,maps.GetBestMapForUnit)
++        or geometryEvidenceBuild()~="71139" or playerSide()~=2 then return end
++    local function outside(f,...)
++        local z=call(f,...)
++        return (not issecretvalue or not issecretvalue(z)) and z==false
++    end
++    if not (outside(IsIndoors) and outside(IsInInstance) and outside(IsSwimming)
++        and outside(IsFlying) and outside(UnitOnTaxi,"player") and outside(UnitInVehicle,"player")
++        and outside(IsFalling) and outside(UnitIsDeadOrGhost,"player") and outside(InCombatLockdown)) then return end
++    local m=call(maps.GetBestMapForUnit,"player")
++    local id,kind=call(AT.GetWalkingNavigationID)
++    local selected=call(AT.GetNativeUserWaypoint)
++    local present=call(mark.has)
++    local function clean(v) return not issecretvalue or not issecretvalue(v) end
++    local raw=mark.raw
++    local info=call(mark.info,1411)
++    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++    if not (finite(m) and m==1411 and finite(id) and id==-1 and clean(kind) and kind=="waypoint"
++        and clean(present) and present==true and clean(selected) and type(selected)=="table"
++        and finite(selected.map) and finite(selected.x) and finite(selected.y)
++        and selected.map==raw.map and selected.x==raw.x and selected.y==raw.y
++        and clean(info) and type(info)=="table" and finite(info.mapID) and info.mapID==1411
++        and finite(info.mapType) and info.mapType==zone
++        and finite(info.parentMapID) and info.parentMapID==1414) then return end
++    return true
++end
++local function durotarArcPose(mark,point)
++    if not durotarArcState(mark) then return end
++    local X,Y,z,w=call(mark.body,"player")
++    if not (finite(w) and w==1 and finite(X) and finite(Y) and finite(z)) then return end
++    local mapPose=call(mark.position,1411,"player")
++    if not mapPose or issecretvalue and issecretvalue(mapPose) then return end
++    local a,b=call(mapPose.GetXY,mapPose)
++    if not (finite(a) and finite(b) and a>=0 and a<=1 and b>=0 and b<=1) then return end
++    if point and (point.map~=1411 or abs(a-point.x)>1e-7 or abs(b-point.y)>1e-7) then return end
++    local p=point or {map=1411,x=a,y=b}
++    local world,x,y=project(p)
++    if not (world==w and (x-X)^2+(y-Y)^2<=.10^2) then return end
++    return p,X,Y,z
++end
++function AT.IsDurotarFloorArcCurrent(path,point)
++    local mark=durotarArcPaths[path]
++    if not mark then return false end
++    local p,x,y,z=durotarArcPose(mark,point)
++    if not p then return false end
++    local D=mark.atlas
++    local A,B=floor(x/TILE*67),floor(y/TILE*67)
++    local floor=mark.floors[durotarCellKey(A,B)]
++    if floor then
++        -- Retention only, never sample a new start or draw a connector.
++        -- Use native XY/Z along either of this exact trace vertex's
++        -- signed edges and forbid the competing stacked floor.
++        if z<floor.low or z>floor.high then return false end
++        local function on(other)
++            if not other then return false end
++            local U,V=other[1]-floor.x,other[2]-floor.y
++            local E,F=x-floor.x,y-floor.y
++            local length=U*U+V*V
++            if length<=.001 then return false end
++            local u=math.max(0,math.min(1,(E*U+F*V)/length))
++            return (E-u*U)^2+(F-u*V)^2<=.90^2
++        end
++        return on(floor.before) or on(floor.after)
++    end
++    return call(AT.IsRecoveredWaypointOriginGround,p,1,x,y,z)==true
++end
++local function durotarFloorCrossing(from,to,callback,onWork)
++    if playerSide()~=2 or geometryEvidenceBuild()~="71139" then return end
++    local D=data(from)
++    if not D or D.world~=1 or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2
++        or D.topologyProof~=dryFeederTopology[1] then return end
++    local side=factionHazards(1)
++    if not side then return end
++    local ox,oy=D.tx*67,D.ty*67
++    local a,b,e=60-ox,-595-oy,64-ox
++    local u,v=cellCenter(D,a,b)
++    local U,V=cellCenter(D,e,b)
++    local w,x,y=project(from)
++    local world,X,Y=project(to)
++    if w~=1 or world~=1 or abs(x-u)>175 or abs(y-v)>175 or abs(X-U)>175 or abs(Y-V)>175 then return end
++    local A,B,I,J=floor(x/TILE*67),floor(y/TILE*67),floor(X/TILE*67),floor(Y/TILE*67)
++    local s,g=durotarEntry(1,A,B),durotarEntry(2,I,J)
++    if not s or not g then s,g=durotarEntry(2,A,B),durotarEntry(1,I,J) end
++    if not s or not g or s+g+319>4200 then return end -- all rounded up, including 31.84 yd gate
++    local sx,sy=transform(D,from,true,true)
++    local tx,ty=transform(D,to,false)
++    if not sx or not tx then return end
++    local function dry(i,j)
++        local mask,z,l,n=bits(D,i,j)
++        return mask and not l and not n and z
++    end
++    local z1,z2=dry(a,b),dry(e,b)
++    if z1~=durotarArc[1] or z2~=durotarArc[5] or not dry(sx,sy) or not dry(tx,ty)
++        or not approachSafe(D,side,from,sx,sy) or not approachSafe(D,side,to,tx,ty)
++        or cutSeparated(D,sx,sy,tx,ty) then return end
++    local first,last=component(D,a,b),component(D,e,b)
++    local src,dst=component(D,sx,sy),component(D,tx,ty)
++    -- Stable atlas identities independently read from the exact
++    -- packaged open endpoints; no assumption based on chart alone.
++    if first~=5422 or last~=13221 then return end
++    if not (src==first and dst==last or src==last and dst==first) then return end
++    local authority=directProjectionOwner(D,from,to)
++    if not authority then return end
++    local maps=C_Map
++    local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,raw={map=to.map,x=to.x,y=to.y},
++        read=maps.GetUserWaypoint,position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
++        inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,body=UnitPosition,
++        has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit}
++    local p=durotarArcPose(mark,from)
++    if not p then return end
++    local fwd=src==first
++    local stride=D.ny*D.cells
++    local ai,bi=(fwd and a or e)*stride+b,(fwd and e or a)*stride+b
++    local segments={}
++    local traversed={}
++    local prevX,prevY=cellCenter(D,fwd and a or e,b)
++    for k=1,4 do
++        local j=fwd and a+k or e-k
++        local qx,qy=cellCenter(D,j,b)
++        if intersects(side.rows,prevX,prevY,qx,qy) then return end
++        if k<4 then segments[k]={qx,qy,k*UNIT};traversed[k]={qx,qy} end
++        prevX,prevY=qx,qy
++    end
++    local contours={[ai]={{bi,4*UNIT,segments}},walkCell=durotarTransitCell}
++    return beginPath(D,sx,sy,tx,ty,from,{to},function(path,reason)
++        if not path then return callback(nil,"unreachable") end
++        local pose,px,py,z=durotarArcPose(mark)
++        if not pose or (px-x)^2+(py-y)^2>12^2 or not authority() or not rawequal(side,factionHazards(1))
++            or call(AT.IsRecoveredWaypointOriginGround,pose,1,px,py,z)~=true
++            or #path.waypoints>128 or path.yards>420 then
++            return callback(nil,"unreachable")
++        end
++        local k,poses=1,{}
++        for _,q in ipairs(path.waypoints) do
++            local w,x,y=project(q)
++            if w~=1 then return callback(nil,"unreachable") end
++            local a=traversed[k]
++            local A,B=floor(x/TILE*67),floor(y/TILE*67)
++            local m,h,layer,narrow=bits(D,A-ox,B-oy)
++            local typed=durotarTransit[durotarCellKey(A,B)]
++            local z,proof
++            if a and (x-a[1])^2+(y-a[2])^2<=.01^2 then
++                z,proof=durotarArc[fwd and k+1 or 5-k],true
++                k=k+1
++            elseif m and (layer or narrow) then
++                if not typed or typed[1]~=h then return callback(nil,"unreachable") end
++                z,proof=h,true
++            elseif m then z=h end
++            if not z then return callback(nil,"unreachable") end
++            poses[#poses+1]={x,y,z,proof,A,B}
++        end
++        if k~=4 then return callback(nil,"unreachable") end
++        mark.floors={}
++        for i,p in ipairs(poses) do if p[4] then
++            local prev,next=poses[i-1],poses[i+1]
++            -- Maintain the measured compatible height band between
++            -- adjacent source samples, not an assigned player Z.
++            local z=p[3]
++            local lo=math.max(z-4,math.min(z,prev and prev[3] or z,next and next[3] or z)-1)
++            local hi=math.min(z+4,math.max(z,prev and prev[3] or z,next and next[3] or z)+1)
++            mark.floors[durotarCellKey(p[5],p[6])]={x=p[1],y=p[2],low=lo,high=hi,before=prev,after=next}
++        end end
++        path.durotarFloorArc=true
++        durotarArcPaths[path]=mark
++        return callback(path)
++    end,nil,onWork,contours,nil,nil,3500,true)
++end
++
+ function api.WalkPinnedPath(owner,from,to,callback,onWork)
++    if from and to and from.map==1411 and to.map==1411 then
++        local stopped,job=false,nil
++        local function resolved(path,why,...)
++            if stopped then return end
++            if path or why~="unreachable" then return callback(path,why,...) end
++            local bridge=durotarFloorCrossing(from,to,callback,onWork)
++            if bridge then job=bridge;return end
++            return callback(nil,why,...)
++        end
++        local normal,why=walkPinnedStock(owner,from,to,resolved,onWork)
++        if not normal and why=="unreachable" then normal=durotarFloorCrossing(from,to,callback,onWork) end
++        if not normal then return nil,why end
++        job=job or normal
++        return function() stopped=true;if job then job() end end
++    end
+     if from and to and from.map==1434 and to.map==1411 then
+         local function resolved(path,why,...)
+             if not path and why=="offmesh" then
+--- a/NQT/RouteData.Notice.md
++++ b/NQT/RouteData.Notice.md
+@@ -26,3 +26,20 @@
+ 14,368 direct file identifiers remain unchanged, as do the map, liquid,
+ display, and trigger table exports checked for routing. This does not
+ allow an unknown client build or prove live gameplay coverage.
++
++## Scoped Durotar floor link
++
++The four reciprocal links on the lower dry strip in World 1, tile 1185,
++and the limited typed approach samples in tiles 1184, 1185 and 1234
++derive from the same attributed GPL-3.0-or-later SPF v1.51.1 terrain
++bake. The source chunks are `Nav1_16.lua`
++(`b973ca915fb9fadc901b0610deac3a229069f63c`) and `Nav1_17.lua`
++(`e3352874b521c87b6a66156005de7d3d072e7fda`). All 63 archived Nav
++blob IDs match the pinned source manifest exactly. The addon does
++not install or import the upstream router, transports, or client files.
++Only the explicitly named reciprocal dry layer-to-layer steps are
++admitted, and the competing higher faces remain separate. Ordinary
++start/destination admission is unchanged; isolated traces require
++compatible live floor evidence. Local admission scores derive from
++the exact converted terrain, these typed approaches, and faction
++restrictions. This is not generic cave, swimming or phase coverage.
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1340,7 +1340,8 @@
+ function AT.IsPublishedWaypointFloorCurrent(path,map)
+     local saved=lastPublished
+     if saved and saved.path==path and saved.quest==WAYPOINT_ID
+-        and publishedPinChangedFloor(saved,WAYPOINT_ID,finite(map) and map or saved.map) then
++        and (path.durotarFloorArc and (not AT.IsDurotarFloorArcCurrent or not AT.IsDurotarFloorArcCurrent(path))
++            or publishedPinChangedFloor(saved,WAYPOINT_ID,finite(map) and map or saved.map)) then
+         AT.ReplanQuestWalking(path)
+         return false
+     end
+@@ -1978,7 +1979,8 @@
+             if pinChangedFloor(state) then clear() end
+         end
+     end
+-    if saved and (saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true
++    if saved and (saved.path.durotarFloorArc and safe(AT.IsDurotarFloorArcCurrent,saved.path,from)~=true
++        or saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true
+         or saved.path.gromgolApproach and safe(AT.IsGromgolWalkStageCurrent,saved.path,from)~=true) then
+         AT.CancelQuestWalking()
+         saved=nil
