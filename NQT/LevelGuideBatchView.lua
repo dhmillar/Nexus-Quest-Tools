@@ -4474,10 +4474,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not cached or cached.snapshot~=w.result or not c.guid or cached.owner~=c.owner or cached.guid~=c.guid
             or cached.mapID~=c.mapID or cached.level~=c.level or cached.rawMapID~=c.rawMapID
             or cached.faction~=c.faction or cached.slots~=c.slots or cached.partyCount~=c.partyCount or cached.raid~=c.raid
-            or cached.inInstance~=c.inInstance then
+            or cached.inInstance~=c.inInstance or cached.onTaxi~=c.onTaxi or cached.bagFlavor~=c.bagFlavor then
             c.snapshot=w.result
             c.dungeon=id(c.level) and c.level<60 and id(c.mapID) and c.guid and type(AT.CollectLevelingDungeonActivities)=="function"
                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
+            c.bag=read(AT.CollectLevelingBagActivities,w.result,c) or {}
             self.activityCache,cached=c,c
         end
         local zones=self.activityBoardZones
@@ -4503,7 +4504,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             c.outdoorOptions=memo.choices
         else cached.outdoors=nil end
-        self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon)
+        self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
         return self.activityDecision
     end
     function frame:UpdateAreaProgress()
@@ -4899,6 +4900,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         planBoard=AT.CreateLevelGuidePlanBoard(areaPicker,theme,{
             allowed=function() return w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling" end,
             refresh=function() frame:Update() end,
+            inspectBag=function(before)
+                local owner,character=AT.char,characterKey()
+                if not character or not refreshEvidence() or owner~=AT.char or character~=characterKey() then return end
+                local decision=frame:RefreshLevelingActivity(true)
+                for _,after in ipairs(decision and decision.bags or {}) do
+                    if read(AT.SameLevelingActivityChoice,before,after)==true then return after end
+                end
+            end,
+            refreshBag=function()
+                local starts=w.result and w.result.carriedStarts
+                -- A board open with no bag evidence needs no extra census.
+                if type(starts)=="table" and next(starts) and refreshEvidence() then frame:RefreshLevelingActivity(true) end
+            end,
             close=function() if planBoard then planBoard.notice,planBoard.owner,planBoard.character=nil,nil,nil end end,
             dungeons=function()
                 local b=w.tabs and w.tabs.dungeons
@@ -4906,6 +4920,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if fn and b:IsShown() then fn(b,"LeftButton") end
             end,
             use=function(p)
+                if p.kind=="bag" then return end -- informational; use the item yourself in the native bags
                 local t=p.token
                 if p.kind=="dungeon" then
                     -- Use chooses the exact local preparation step, not an
@@ -5100,6 +5115,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
             d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
         end
+        d.bagPlans=activity and activity.bags
+        local bag=d.bagPlans and d.bagPlans[1]
+        if bag and not d.winner then
+            if bag.disposition=="actionable" then
+                d.winner=bag
+                d.reason="This quest starts from an item in your bags. No travel is needed to start."
+            elseif not dungeonPlan then
+                table.insert(d.alternatives,1,bag)
+            end
+        end
         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
             notice=planBoard.notice,mode=known and "normal" or "unknownLocation"})
@@ -5252,13 +5277,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Keep the wider Top 10 back control and pane outside one another.
             if top then areaBack:Hide() end
             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
-            local dungeonPlan=planner and knownLocation and not capped and nextDungeonAlternatives(frame.activityDecision)
-            if dungeonPlan and emptyPane.compare then
+            local live=planner and knownLocation and not capped and frame.activityDecision
+            local bag=live and live.bags and live.bags[1]
+            local dungeonPlan=live and nextDungeonAlternatives(live)
+            if bag and emptyPane.compare and (not dungeonPlan or bag.disposition=="actionable" and not live.winner) then
+                local ready=bag.disposition=="actionable"
+                emptyPane.title:SetText(ready and "Quest starter in your bags" or "Bag quest not ready")
+                emptyPane.summary:SetText(ready and ("Open "..bag.steps[1].title.." in your bags to start "..bag.title..".")
+                    or (bag.title.." can be started from an item in your bags."))
+                if ready then emptyPane.next:SetText("No travel is needed to open it. Complete the quest before collecting XP.")
+                else emptyPane.next:SetText(bag.blockers[1] or "Quest availability needs to be checked.") end
+                emptyPane.compare.caption:SetText("Inspect bag quest")
+                emptyPane.compare:Show()
+            elseif dungeonPlan and emptyPane.compare then
                 -- This is not an outdoor quest start. A dungeon quest
                 -- plan can be assessed without claiming an instance route.
                 emptyPane.title:SetText("Dungeon preparation available")
                 emptyPane.summary:SetText("No confirmed outdoor start is shown. Review the next pickup for "..dungeonPlan.title..".")
                 emptyPane.next:SetText("Requirements, entrance and the route still need to be checked.")
+                emptyPane.compare.caption:SetText("Inspect plans")
                 emptyPane.compare:Show()
             end
         end

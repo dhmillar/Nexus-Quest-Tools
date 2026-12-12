@@ -1560,6 +1560,90 @@ function AT.GetRankQuestHeldItemStep(qid,list)
     end
 end
 
+-- The Lost Pages has three output objectives, not twelve quest objectives.
+-- Exact Forever item casts and spell/reagent records:
+-- https://foreverdb.net/spell/20529, /20530 and /20531 (71139--71346 templates).
+-- Bag-only readiness and display, never a recipe cast or a quest-start action.
+function AT.GetRankQuestShredderChapters(qid,list)
+    if not pos(qid) or qid~=6504 or not english() or not public(list,"table") or #list~=3 then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346)
+        or value(UnitFactionGroup,"player")~="Horde" then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.ReadyForTurnIn,qid)==true
+        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local catalog=def and def[10]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~="The Lost Pages" or title~=nil and title~=def[9]
+        or not public(catalog,"table") or #catalog~=3 then return end
+    local count=C_Item and C_Item.GetItemCount or GetItemCount
+    local spell=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if type(count)~="function" or type(spell)~="function" then return end
+    local result={tiles={},requests={}}
+    local parts, unfinished={},false
+    for chapter=1,3 do
+        local record,output,cast=383975+chapter,16641+chapter,20528+chapter
+        local caption="shredder operating manual - chapter "..chapter
+        local template=catalog[chapter]
+        if not template or template[1]~=2 or template[2]~=output or template[3]~=1 then return end
+        local complete
+        for _,o in ipairs(list) do
+            if not public(o,"table") then return end
+            local oid=public(o.objectiveID,"nil") and o.objectiveId or o.objectiveID
+            if pos(oid) and oid==record or cleanObjective(o.text)==caption then
+                if complete~=nil or not nativeActionIdentity(o,nativeActionRecords,record)
+                    or not public(o.type,"string") or o.type~="item"
+                    or not nativeActionIdentity(o,{"itemID","itemId","objectID","objectId"},output) then return end
+                for _,k in ipairs({"npcID","npcId","creatureID","monsterID","gameObjectID","areaTriggerID","spellID"}) do
+                    if not public(o[k],"nil") then return end
+                end
+                local need,got=o.numRequired,o.numFulfilled
+                if not pos(need) or need~=1 or not public(got,"number") or got~=math.floor(got) or got<0
+                    or not public(o.finished,"boolean") or o.finished~=(got>=need) then return end
+                if public(o.text,"string") then
+                    local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
+                    if left and (tonumber(left)~=got or tonumber(right)~=need) then return end
+                end
+                complete=o.finished
+            end
+        end
+        if complete==nil then return end
+        if not complete then
+            local held=value(count,output,false,false,false,false)
+            if not public(held,"number") or held<0 or held%1~=0 then return end
+            complete=held>0
+        end
+        if complete then parts[#parts+1]="Ch. "..chapter.." bound"
+        else
+            unfinished=true
+            local missing={}
+            local first=(chapter-1)*4+1
+            for page=first,first+3 do
+                local held=value(count,16644+page,false,false,false,false)
+                if not public(held,"number") or held<0 or held%1~=0 then return end
+                if held==0 then missing[#missing+1]=page end
+            end
+            if #missing>0 then
+                parts[#parts+1]="Ch. "..chapter.." needs "..table.concat(missing,", ")
+            else
+                local usable
+                for page=first,first+3 do
+                    local item=16644+page
+                    local ok,_,castID=pcall(spell,item)
+                    if ok and pos(castID) and castID==cast then usable=item;break end
+                    if ok and public(castID,"nil") then result.requests[#result.requests+1]=item end
+                end
+                if usable then result.tiles[#result.tiles+1]=usable end
+                parts[#parts+1]="Ch. "..chapter..(usable and " ready to bind" or " has all pages; binding unverified")
+            end
+        end
+    end
+    if unfinished then result.hint="Manual pages in bags: "..table.concat(parts," / ") end
+    return result
+end
+
 function AT.GetNativeQuestObjectAction(qid,item,o)
     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
     if not set or not english() or not public(item,"nil") or not public(o,"table")

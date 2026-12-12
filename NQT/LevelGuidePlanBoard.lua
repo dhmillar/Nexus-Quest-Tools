@@ -12,9 +12,9 @@ end
 local function numbers(n)
     return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
 end
-local verbs={pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
+local verbs={open_item="Open from your bags",pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
 local route={verified="Travel connection verified",scene="Map location known, route not checked",unknown="Travel path not verified"}
-local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN"}
+local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN",bag="IN YOUR BAGS"}
 local function box(o,target,x,y,w,h)
     o:ClearAllPoints();o:SetPoint("TOPLEFT",target,"TOPLEFT",x,-y);o:SetSize(math.max(1,w),math.max(1,h))
 end
@@ -41,13 +41,13 @@ local function samePreview(a,b)
     local p,q=a.token,b.token
     if p or q then
         if type(p)~="table" or type(q)~="table" then return false end
-        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","mapID","placeID"}) do
+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID"}) do
             if p[k]~=q[k] then return false end
         end
     end
     local x,y=a.steps[1],b.steps[1]
     return x and y and x.kind==y.kind and x.questID==y.questID and x.actor==y.actor
-        and x.mapID==y.mapID and x.x==y.x and x.y==y.y
+        and x.itemID==y.itemID and x.mapID==y.mapID and x.x==y.x and x.y==y.y
 end
 local function brief(value,cap)
     if not text(value) or #value<=cap then return value end
@@ -97,9 +97,24 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end)
     end
     sheet.close=button(sheet,"Back",82,function()
-        if sheet.preview then sheet.preview=nil;handlers.refresh() else sheet:Close() end
+        if sheet.preview then sheet.preview=nil;handlers.refresh()
+        elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
+        else sheet:Close() end
     end)
     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
+    sheet.bags=button(sheet,"Bag quests",113,function()
+        sheet.preview=nil
+        sheet.bagOnly,sheet.bagOffset=not sheet.bagOnly or nil,1
+        if sheet.bagOnly and handlers.refreshBag then handlers.refreshBag() end
+        handlers.refresh()
+    end)
+    sheet.bagMore=button(sheet,"More bag quests",145,function()
+        if sheet.bagOnly then
+            sheet.bagOffset=sheet.bagOffset+2
+            handlers.refresh()
+        end
+    end)
+    sheet.bags:Hide();sheet.bagMore:Hide()
     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
         if not sheet.preview then
             sheet.compareOutdoor=not sheet.compareOutdoor or nil
@@ -121,37 +136,59 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             c.steps[i]=s
         end
         c.preview=button(c,"Preview",82,function()
-            if c.plan then sheet.preview=c.plan;handlers.refresh() end
+            if not c.plan then return end
+            if c.plan.kind=="bag" then
+                sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
+                if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
+            else sheet.preview=c.plan end
+            handlers.refresh()
         end)
         c.use=button(c,"Use this plan",112,function()
-            if not c.plan or c.plan.disposition~="actionable" then return end
+            if not c.plan or c.plan.kind=="bag" or c.plan.disposition~="actionable" then return end
             handlers.use(c.plan)
         end)
         return c
     end
     sheet.cards={card(),card()}
     function sheet:Close()
-        self.preview,self.compareOutdoor=nil,nil;self:Hide()
+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset=nil,nil,nil,nil;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
-        if handlers.allowed() then self.preview,self.compareOutdoor=nil,nil;self:Show();handlers.refresh() end
+        if handlers.allowed() then
+            self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset=nil,nil,nil,nil;self:Show()
+            if handlers.refreshBag then handlers.refreshBag() end
+            handlers.refresh()
+        end
     end
     function sheet:Paint(decision,context)
         if not self:IsShown() then return end
         local w,h=context.width,context.height
         local choices=sortedDecision(decision)
+        local bagPlans=type(decision.bagPlans)=="table" and decision.bagPlans or {}
+        if #bagPlans==0 then self.bagOnly,self.bagOffset=nil,nil end
+        if self.bagOnly then
+            if not self.bagOffset or self.bagOffset>#bagPlans then self.bagOffset=1 end
+            choices={bagPlans[self.bagOffset],bagPlans[self.bagOffset+1]}
+        end
         local preview
         if self.preview then
-            for _,p in ipairs(choices) do if samePreview(self.preview,p) then preview=p;break end end
+            for _,p in ipairs(self.preview.kind=="bag" and bagPlans or choices) do
+                if samePreview(self.preview,p) then preview=p;break end
+            end
             self.preview=preview
         end
         local empty=#choices==0
-        local heading=preview and "Review before you go" or "Choose your next plan"
+        local heading=preview and (preview.kind=="bag" and "Review a bag quest" or "Review before you go")
+            or self.bagOnly and "Quest starters in your bags" or "Choose your next plan"
         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
         fieldText(self.title,self,14,25,w-120,27,heading)
         box(self.close,self,w-94,11,82,24)
-        local hint=text(context.notice) or text(decision.reason)
+        box(self.bags,self,w-215,11,113,24)
+        self.bags.caption:SetText(self.bagOnly and "World plans" or ("Bag quests (%d)"):format(#bagPlans))
+        self.bags:SetShown(#bagPlans>0 and not preview)
+        local hint=text(context.notice) or self.bagOnly and "Open a quest-starting item yourself. An item is not an entrance, route or XP payout."
+            or text(decision.reason)
             or "Compare the next steps before committing. Preview does not change your current guide or pin."
         fieldText(self.caption,self,14,53,w-28,32,hint)
         box(self.line,self,14,79,w-28,1)
@@ -160,7 +197,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local cardW=math.floor((w-38)/2)
         local mode=context.mode
         local outdoor,dungeon
-        if decision.compareAlternatives and choices[1] and choices[1].kind=="outdoor" then
+        if not self.bagOnly and decision.compareAlternatives and choices[1] and choices[1].kind=="outdoor" then
             for i=2,#choices do
                 local a=choices[i]
                 if a.disposition=="actionable" and a.kind=="outdoor" and not outdoor then outdoor=a
@@ -181,6 +218,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.accent,c,9,4,33,2)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
+                local bag=p and p.kind=="bag"
                 local h=p and p.horizon
                 local short=h and h.kind=="quick_level"
                 local steady=h and h.kind=="sustained"
@@ -201,6 +239,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
+                if bag then
+                    avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
+                    risk="Payout only after completing the quest"
+                end
                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
                 fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
@@ -214,6 +256,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
                     note=party..". Entry and travel not verified."
                 end
+                if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
                 if short then note="Returns to Auto after the quest closes or you level." end
                 if steady then note="Stays selected until you switch or run out of eligible starts." end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
@@ -238,10 +281,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
                 box(c.preview,c,12,actionY,82,24)
                 box(c.use,c,width-124,actionY,112,24)
-                c.preview:SetShown(not not p and not preview)
+                c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
                 c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
                     or steady and "Use zone plan" or "Use this plan")
-                c.use:SetShown(not not p and p.disposition=="actionable" and mode~="unknownLocation")
+                c.use:SetShown(not not p and not bag and p.disposition=="actionable" and mode~="unknownLocation")
             end
         end
         box(self.dungeons,self,w-102,h-33,88,24)
@@ -251,9 +294,16 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             box(self.compareAlternative,self,14,h-33,145,24)
             self.compareAlternative.caption:SetText(self.compareOutdoor and "Compare dungeon" or "Compare zone plan")
         end
-        local x=showSwitch and 170 or 14
+        local showMore=self.bagOnly and #bagPlans>2 and not preview
+        self.bagMore:SetShown(not not showMore)
+        if showMore then
+            box(self.bagMore,self,14,h-33,145,24)
+            self.bagMore.caption:SetText(self.bagOffset+1>=#bagPlans and "First bag quests" or "More bag quests")
+        end
+        local x=(showSwitch or showMore) and 170 or 14
         fieldText(self.foot,self,x,h-31,w-x-112,24,
-            showSwitch and "Preview keeps your guide and pin unchanged."
+            (self.bagOnly or preview and preview.kind=="bag") and "Bag quests never change your map pin, route or tracking."
+                or showSwitch and "Preview keeps your guide and pin unchanged."
                 or "Use a plan to open its next step. Track is separate and never runs from Preview.")
     end
     return sheet

@@ -1359,7 +1359,7 @@ local function liveQuestBagActions()
     return questBagActions
 end
 
-local function questItemList(qid,index)
+local function questItemList(qid,index,chapterState)
     local results,seen={},{}
     if not Q then return results end
     local liveIndex=call(Q.GetLogIndexForQuestID,qid)
@@ -1406,13 +1406,20 @@ local function questItemList(qid,index)
             elseif id(count) and not id(actual) then requestRankQuestItemData(item) end
         end
     end
+    if qid==6504 then
+        if chapterState==nil then
+            chapterState=call(AT.GetRankQuestShredderChapters,qid,call(Q.GetQuestObjectives,qid))
+        end
+        for _,item in ipairs(chapterState and chapterState.tiles or {}) do add("item:"..item,nil,1) end
+        for _,item in ipairs(chapterState and chapterState.requests or {}) do requestRankQuestItemData(item) end
+    end
     local held=liveQuestBagActions()[qid]
     if held then
         local ids={}
         for item in pairs(held) do ids[#ids+1]=item end
         table.sort(ids)
         for _,item in ipairs(ids) do
-            if not seen[item] then
+            if not seen[item] and not (qid==6504 and item>=16645 and item<=16656) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then add(held[item],nil,count) end
             end
@@ -1973,7 +1980,7 @@ local function resetObjectiveMobButtons(buttons,first)
     end
 end
 
-local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
+local function renderObjectives(b,row,width,theme,hasItem,hasDetail,chapterState)
     local ready=row.complete and not row.partyOnly
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
     local offset=math.max(0,fontOffset())
@@ -2219,6 +2226,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         if is(nextAction,"string") and nextAction~="" then
             add("|cff9bd6d4Next: "..nextAction.."|r",0)
         end
+        if chapterState and chapterState.hint then add("|cff9bd6d4"..chapterState.hint.."|r",0) end
         for _,part in ipairs(call(AT.GetMissingQuestVendorComponents,row.id,list) or {}) do
             addObjectiveWithNPC("Buy "..part.name,part.vendor,part.npc,part.display,part.item,false)
         end
@@ -2969,7 +2977,9 @@ local function arrange()
             b.turnInLabel,b.turnInName=nil,nil
             b.npcHit:Hide()
             b:ClearAllPoints();b:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
-            local items=not q.partyOnly and questItemList(q.id,q.logIndex) or {}
+            local chapterState=q.id==6504 and not q.partyOnly and not q.complete
+                and (call(AT.GetRankQuestShredderChapters,q.id,call(Q.GetQuestObjectives,q.id)) or false)
+            local items=not q.partyOnly and questItemList(q.id,q.logIndex,chapterState) or {}
             for i=1,math.max(#items,#b.itemTiles) do
                 local tile=b.itemTiles[i] or makeQuestItemTile(b,i)
                 b.itemTiles[i]=tile
@@ -3061,7 +3071,7 @@ local function arrange()
                 resetObjectiveMobButtons(b.objectiveMobHits)
                 for _,objective in ipairs(b.objectives) do objective:Hide();objective:SetText("") end
                 rowHeight=link and 66 or (detail and 49 or 30+offset)
-            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil) end
+            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,chapterState) end
             if #items>0 then rowHeight=math.max(rowHeight,64+(#items-1)*33) end
             b:SetSize(width,rowHeight)
             yOffset=yOffset+rowHeight+3

@@ -690,6 +690,80 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
     return used > 0 and used or nil
 end
 
+-- Local retread paint, not a new route or a new arrival proof. The
+-- current sample must fit one already signed earlier edge and be well
+-- separated from the nearby forward run. This prevents a short off-side
+-- line to the old high-water point from shortcutting a genuine bend.
+local function minimapRetread(d,high,highFraction,knownSeg,knownFraction)
+    if not high or high<=1 or not finite(highFraction) then return end
+    local points=d.path.waypoints
+    local function edge(i)
+        local a,b=points[i],points[i+1]
+        -- This local proof is intentionally same-chart. Never bridge a
+        -- missing projection, chart boundary, or movement onto a new floor.
+        if not a or not b or a.map~=d.origin.map or b.map~=d.origin.map then return end
+        local ax,ay=offset(d,i)
+        local bx,by=offset(d,i+1)
+        if ax and bx then return ax,ay,bx-ax,by-ay end
+    end
+    local ax,ay,dx,dy=edge(high)
+    if not ax then return end
+    local hx,hy=ax+dx*highFraction,ay+dy*highFraction
+    local gap=hx*hx+hy*hy
+    if gap<6^2 or gap>50^2+.000001 then return end
+    -- A parallel/self-intersecting forward branch wins against retreading.
+    for j=high,math.min(high+4,#points-1) do
+        local x,y,u,v=edge(j)
+        if not x then return end
+        local n=u*u+v*v
+        if n>.001 then
+            local floor=j==high and highFraction or 0
+            local t=math.max(floor,math.min(1,-(x*u+y*v)/n))
+            local a,b=x+t*u,y+t*v
+            if a*a+b*b<6^2-.000001 then return end
+        end
+    end
+
+    local arc=0
+    local best,bestFraction,bestDistance,bestBack,matches
+    for j=high,math.max(high-12,1),-1 do
+        local x,y,u,v=edge(j)
+        if not x then break end
+        local n=u*u+v*v
+        if n>.001 then
+            local length=math.sqrt(n)
+            local ceil=j==high and highFraction or 1
+            local t=math.max(0,math.min(ceil,-(x*u+y*v)/n))
+            local a,b=x+t*u,y+t*v
+            local distance=a*a+b*b
+            local back=arc+(ceil-t)*length
+            if distance<=2^2 and back>=8 and back<=46 then
+                matches=matches or {}
+                matches[j]=back
+                -- A real bend, not a straight segment or heading jitter.
+                -- The old chord has to disagree with the first signed edge.
+                local gx,gy=hx-a,hy-b
+                local chord=math.sqrt(gx*gx+gy*gy)
+                if t<.999 and chord>=6 and (gx*u+gy*v)<.88*chord*length
+                    and (not knownSeg or j==knownSeg and math.abs(t-knownFraction)<.02)
+                    and (not bestDistance or distance<bestDistance-.000001) then
+                    best,bestFraction,bestDistance,bestBack=j,t,distance,back
+                end
+            end
+            arc=arc+ceil*length
+            if arc>46 then break end
+        end
+    end
+    if best and matches then
+        for j,back in pairs(matches) do
+            -- Compare competing fits to the best edge. Its two adjacent
+            -- sampled corners (or short arcs) do not form another branch.
+            if math.abs(j-best)>1 and math.abs(back-bestBack)>4.5 then return end
+        end
+    end
+    return best,bestFraction,bestDistance
+end
+
 local function walk(d, scale, xLimit, yLimit, mask)
     if d.path ~= currentPath then
         currentPath,cursor,currentProjectionMap=d.path,1,nil
@@ -809,6 +883,9 @@ local function walk(d, scale, xLimit, yLimit, mask)
             local jx,jy=a+(c-a)*fraction,b+(e-b)*fraction
             local limit=painted and painted.snapshot.path==d.path and painted.minimapRecovering and 12 or offPathYards
             if jx*jx+jy*jy>limit^2+.000001 then
+                candidate,fraction=liveSegment,liveFraction
+                d.minimapRecovering=true
+            elseif best<=2^2 and minimapRetread(d,candidate,fraction,liveSegment,liveFraction) then
                 candidate,fraction=liveSegment,liveFraction
                 d.minimapRecovering=true
             end
@@ -1493,9 +1570,20 @@ local function fastMinimap()
         and math.sqrt(initialDistance)-math.sqrt(best)<=1 then
         segment,pct,best=visualSegment,initialFraction,initialDistance
     end
+    local earlier,oldFraction,oldDistance
+    -- Once back on a verified retread, use the unchanged world high-water
+    -- point, not the last painted sub-edge, to keep following fine corners.
+    -- The original same-chart, uniqueness and forward-fit checks still run.
+    if p.minimapRecovering then
+        earlier,oldFraction,oldDistance=minimapRetread(d,trimSegment,trimFraction)
+    elseif best and best>=6^2-.000001 then
+        earlier,oldFraction,oldDistance=minimapRetread(d,visualSegment,visualFraction)
+    end
+    if earlier then segment,pct,best=earlier,oldFraction,oldDistance end
     if not best or best>offPathYards^2+.000001 then return false end
     local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct,mask)
     if not count then return false end
+    if earlier then p.minimapRecovering=true end
     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
     p.minimapSegment,p.minimapFraction=segment,pct
     clearLines(count+1)

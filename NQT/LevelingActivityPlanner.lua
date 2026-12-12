@@ -25,9 +25,9 @@ local function validCharacter(c)
     return type(c)=="table" and id(c.level) and c.level<60 and id(c.mapID)
         and type(c.owner)=="table" and guid(c.guid) and officialSide(c.faction)
 end
-local kinds={pickup=true,travel=true,enter=true,objectives=true,turnin=true,scout=true}
-local routes={verified=true,scene=true,unknown=true,blocked=true}
-local stages={expedition=true,prep=true,run=true}
+local kinds={open_item=true,pickup=true,travel=true,enter=true,objectives=true,turnin=true,scout=true}
+local routes={verified=true,scene=true,unknown=true,blocked=true,none=true}
+local stages={expedition=true,prep=true,run=true,bag_start=true}
 local states={actionable=true,blocked=true,preview=true}
 local function publishedPayout(step)
     return step=="after_outdoor_quest" or step=="after_dungeon_quest" or step=="observed_ready_turnin"
@@ -62,15 +62,16 @@ local function firstPickupCost(c,p,first)
     return t.seconds
 end
 local function normalize(context,p)
-    if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon") or not stages[p.stage]
+    if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon" or p.kind=="bag") or not stages[p.stage]
         or not text(p.id) or not text(p.title) or type(p.steps)~="table" or type(p.evidence)~="table"
-        or not states[p.disposition] or not (p.kind=="outdoor" and p.stage=="expedition" or p.kind=="dungeon" and p.stage~="expedition") then return end
+        or not states[p.disposition] or not (p.kind=="outdoor" and p.stage=="expedition"
+            or p.kind=="dungeon" and (p.stage=="prep" or p.stage=="run") or p.kind=="bag" and p.stage=="bag_start") then return end
     local steps={}
     for i=1,min(8,#p.steps) do
         local s=p.steps[i]
         if type(s)~="table" or not kinds[s.kind] or not text(s.title) then return end
         local copy={kind=s.kind,title=s.title,detail=text(s.detail),actor=text(s.actor),questID=id(s.questID) and s.questID or nil,
-            mapID=id(s.mapID) and s.mapID or nil,routeEvidence=routes[s.routeEvidence] and s.routeEvidence or "unknown",
+            mapID=id(s.mapID) and s.mapID or nil,itemID=id(s.itemID) and s.itemID or nil,routeEvidence=routes[s.routeEvidence] and s.routeEvidence or "unknown",
             actionable=s.actionable==true and not s.prerequisiteUnknown}
         if copy.mapID and (copy.routeEvidence=="scene" or copy.routeEvidence=="verified")
             and ordinary(s.x) and type(s.x)=="number" and s.x>0 and s.x<1
@@ -89,11 +90,19 @@ local function normalize(context,p)
         travel=(r.travel=="here" or r.travel=="accessible" or r.travel=="blocked") and r.travel or "unknown"}
     local first=steps[1]
     local action=p.disposition=="actionable" and first.actionable and e.available>0
-    if first.kind=="pickup" then
+    if first.kind=="pickup" or first.kind=="open_item" then
         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
         elseif not id(context.slots) then action=false;blockers[#blockers+1]="Quest-log space is not readable." end
     end
-    if p.stage=="prep" then
+    if p.stage=="bag_start" then
+        local t=p.token
+        local exact=type(t)=="table" and t.method=="native_bag_item" and t.owner==context.owner
+            and t.guid==context.guid and t.faction==context.faction and t.mapID==context.mapID and t.rawMapID==context.rawMapID
+            and t.level==context.level and context.bagFlavor==true and t.itemID==first.itemID and t.questID==first.questID and first.routeEvidence=="none"
+            and first.kind=="open_item" and first.itemID and first.questID and not first.mapID and not first.x
+            and context.inInstance==false and context.onTaxi==false
+        if not exact then return end
+    elseif p.stage=="prep" then
         -- C1 can offer a genuine current-chart pickup. A remote lead
         -- is not an instruction to set out or proof of a passable route.
         action=action and context.inInstance==false and first.kind=="pickup" and first.mapID==context.mapID and first.routeEvidence=="scene"
@@ -128,7 +137,7 @@ end
 local function priority(p)
     if p.disposition=="actionable" then
         if p.stage=="run" then return 5 end
-        return p.kind=="outdoor" and 4 or 3
+        return p.kind=="outdoor" and 4 or p.kind=="dungeon" and 3 or 2.5
     end
     return p.disposition=="preview" and 2 or 1
 end
@@ -177,7 +186,7 @@ end
 -- Input is observation, not a capability. Decisions are stateless: the
 -- same inputs return the same reason and ordering without a saved plan.
 function AT.DecideLevelingActivity(context,candidates)
-    local out={alternatives={},ranked={},reasonCode="waiting",reason="Waiting for current character evidence."}
+    local out={alternatives={},ranked={},bags={},reasonCode="waiting",reason="Waiting for current character evidence."}
     if not validCharacter(context) then
         if type(context)=="table" and context.level==60 then out.reasonCode,out.reason="capped","Level cap reached." end
         return out
@@ -202,6 +211,9 @@ function AT.DecideLevelingActivity(context,candidates)
         return a.id<b.id
     end)
     out.comparison=chooseNextOutdoor(admitted)
+    for _,p in ipairs(admitted) do
+        if p.kind=="bag" and #out.bags<25 then out.bags[#out.bags+1]=p end
+    end
     for i=1,min(8,#admitted) do out.ranked[i]=admitted[i] end
     local first=admitted[1]
     if first and first.disposition=="actionable" then out.winner=first end
@@ -215,6 +227,8 @@ function AT.DecideLevelingActivity(context,candidates)
         else
             out.reason=("Verified first pickup is closer in travel time. %s is the longer plan."):format(c.referenceTitle)
         end
+    elseif first.stage=="bag_start" then
+        out.reasonCode,out.reason="bag_start","Open the verified quest-starting item in your bags. No travel is needed to start."
     elseif first.stage=="prep" then
         out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
     elseif first.stage=="run" then
@@ -226,17 +240,23 @@ function AT.DecideLevelingActivity(context,candidates)
     -- one expedition would otherwise crowd out a real second choice.
     if out.winner then
         for _,p in ipairs(admitted) do
-            if p.kind~=out.winner.kind then out.alternatives[1]=p;break end
+            if p.kind~=out.winner.kind and p.kind~="bag" then out.alternatives[1]=p;break end
         end
     end
     for _,p in ipairs(admitted) do
-        if p~=out.winner and p~=out.alternatives[1] and #out.alternatives<2 then
+        if p~=out.winner and p~=out.alternatives[1] and #out.alternatives<2 and p.kind~="bag" then
             out.alternatives[#out.alternatives+1]=p
         end
     end
     return out
 end
 
+local function foreverBagSchema()
+    if type(GetBuildInfo)~="function" then return false end
+    local ok,version,_,_,interface=pcall(GetBuildInfo)
+    return ok and ordinary(version) and ordinary(interface) and type(version)=="string"
+        and version:match("^1%.60%.%d+$")~=nil and id(interface) and interface>=16000 and interface<16100
+end
 function AT.ReadLevelingActivityContext(snapshot)
     if type(snapshot)~="table" then return {} end
     local live=get(UnitLevel,"player")
@@ -248,7 +268,7 @@ function AT.ReadLevelingActivityContext(snapshot)
     return {level=live,mapID=snapshot.currentMap,rawMapID=raw,guid=guid(get(UnitGUID,"player")),owner=AT.char,
         faction=get(UnitFactionGroup,"player"),slots=get(AT.GetLevelGuideFreeSlots,C_QuestLog,snapshot),
         xp=get(UnitXP,"player"),xpMax=get(UnitXPMax,"player"),partyCount=n(party) and party or nil,
-        raid=get(IsInRaid),inInstance=get(IsInInstance),dungeons=true}
+        raid=get(IsInRaid),inInstance=get(IsInInstance),onTaxi=get(UnitOnTaxi,"player"),bagFlavor=foreverBagSchema(),dungeons=true}
 end
 local function outdoorActivity(c,a,item,sourceRank)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
@@ -292,9 +312,57 @@ local function outdoorActivity(c,a,item,sourceRank)
         blockers=blockers,token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=chart,
             placeID=a.id,questID=item.id,actor=item.giver,method=observed}}
 end
+-- Item starts offer a real action from the player's bags, not a route or
+-- evidence about where its objectives, attunement, or eventual reward are.
+-- Reuse the proven native bag census; never add these payouts to a zone.
+function AT.CollectLevelingBagActivities(snapshot,c)
+    local out={}
+    local carried=snapshot and snapshot.carriedStarts
+    local stamp=snapshot and snapshot.levelingOfferIdentity
+    if not (validCharacter(c) and c.bagFlavor==true and c.inInstance==false and c.onTaxi==false and type(stamp)=="table"
+        and stamp.owner==c.owner and stamp.guid==c.guid and stamp.faction==c.faction
+        and stamp.rawMapID==c.rawMapID and stamp.level==c.level and type(carried)=="table" and next(carried)
+        and snapshot.currentPlaceID=="zone:"..c.mapID) then return out end
+    local seen={}
+    for _,place in ipairs(snapshot.places or {}) do
+        for _,q in ipairs(place.quests or {}) do
+            local item=carried[q.id]
+            local record=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+            if not seen[q.id] and id(q.id) and id(item) and type(record)=="table" and id(record[1]) and c.level>=record[1]
+                and q.journeyCarriedStartItem==item and not q.journeyUnlistedBag and q.held~=true
+                and q.confirmed==true and q.status=="Pick up" and q.availableHere==true and q.eligible==true
+                and not q.lowXP and not q.locked and not q.journeyUnavailable and not q.levelingReputationDelay
+                and q.journeyOffers and q.journeyOffers[snapshot.currentPlaceID]=="carried_item"
+                and text(q.name) and (place.kind=="zone" or place.kind=="dungeon") then
+                seen[q.id]=true
+                local itemName=text(get(C_Item and C_Item.GetItemNameByID,item)) or text(get(GetItemInfo,item))
+                    or text(AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]) or ("item #"..item)
+                local ready=id(c.slots)
+                local reward=id(q.exactXP) and q.exactXP or 0
+                local goal=text(get(AT.GetLevelingFieldGoal,q.id))
+                local dungeon=place.kind=="dungeon"
+                out[#out+1]={kind="bag",stage="bag_start",id="bag:"..q.id..":"..item,title=q.name,
+                    disposition=ready and "actionable" or "blocked",sourceRank=q.id,
+                    evidence={available=ready and 1 or 0,reportedXP=reward,unknownRewards=reward==0 and 1 or 0,
+                        rewardScope=dungeon and "after_dungeon_quest" or "after_outdoor_quest"},
+                    provenance={offer="native_bag_item",reward=reward>0 and "verified" or "unknown"},
+                    steps={{kind="open_item",title=itemName,detail=ready and "Use this item in your bags to open the quest."
+                        or "This item starts a quest once there is room in your quest log.",
+                        questID=q.id,itemID=item,actionable=ready,routeEvidence="none"},
+                        {kind="objectives",title="Review the objectives after accepting",detail=goal or "Read the quest in your quest log.",routeEvidence="unknown"},
+                        {kind="turnin",title="Complete the quest before collecting XP",detail=dungeon
+                            and "This is not a verification of dungeon entry or party readiness." or nil,routeEvidence="unknown"}},
+                    token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=c.mapID,rawMapID=c.rawMapID,
+                        placeID=snapshot.currentPlaceID,questID=q.id,itemID=item,method="native_bag_item"}}
+            end
+        end
+    end
+    return out
+end
+
 -- Narrow adapter for the Leveling view. Existing outdoor rank and dungeon
 -- proof providers supply distinct, auditable cohorts; no new quest scan.
-function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates)
+function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates,bagCandidates)
     local c=context or AT.ReadLevelingActivityContext(snapshot)
     if not validCharacter(c) then return AT.DecideLevelingActivity(c,{}) end
     local candidates={}
@@ -315,6 +383,8 @@ function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,du
         dungeonCandidates=AT.CollectLevelingDungeonActivities(snapshot,c)
     end
     for _,plan in ipairs(type(dungeonCandidates)=="table" and dungeonCandidates or {}) do candidates[#candidates+1]=plan end
+    local bags=bagCandidates or AT.CollectLevelingBagActivities(snapshot,c)
+    for _,plan in ipairs(bags) do candidates[#candidates+1]=plan end
     return AT.DecideLevelingActivity(c,candidates)
 end
 -- Check the entire exact stage identity after the user explicitly clicks
@@ -326,10 +396,10 @@ function AT.SameLevelingActivityChoice(before,after)
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
-    for _,key in ipairs({"owner","guid","faction","level","mapID","placeID","questID","actor","entity","method","x","y"}) do
+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y"}) do
         if a[key]~=b[key] then return false end
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
     return x and y and x.actionable==true and y.actionable==true and x.kind==y.kind
-        and x.questID==y.questID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
+        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
 end

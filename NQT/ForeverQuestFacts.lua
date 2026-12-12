@@ -9905,7 +9905,7 @@ AT.ForeverObservedQuestUses={
  [6129]={{15826,19512}},
  [6381]={{16208,20269}},
  [6395]={{16333,20364}},
- [6504]={{16645,20529},{16649,20530},{16655,20531}},
+ -- #6504 binding buttons require fully carried exact chapter sets. See GetRankQuestShredderChapters.
  [6622]={{16991,20804}},
  [7029]={{17693,21884}},
  [7067]={{17765,21957}},
