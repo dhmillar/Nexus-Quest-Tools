@@ -1818,7 +1818,18 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                     if side==alt[5] and bw==world and (wx-bx)^2+(wy-by)^2<=16*16 then
                         for _,p in ipairs(alt[6]) do
                             local w,px,py=worldPosition(m,p[1],p[2])
-                            if w==world and (wx-px)^2+(wy-py)^2<=16*16 then capture(p[1],p[2],m,backups) end
+                            if w==world and (wx-px)^2+(wy-py)^2<=16*16 then
+                                local before=#backups
+                                capture(p[1],p[2],m,backups)
+                                -- Keep the exact Jorn turn-in marker, not the nearby dry stand.
+                                if #backups>before and (id==907 or id==913) and m==1413
+                                   and source~="waypoint" and x==.4483 and y==.5913
+                                   and first[5]==3387 and first[6]==2 and first[7]=="Jorn Skyseer"
+                                   and call(IsIndoors)==false and call(IsInInstance)==false
+                                   and select(2,call(GetBuildInfo))=="71139" then
+                                    backups[#backups].keepTurnInMarker=true
+                                end
+                            end
                         end
                     end
                 end
