@@ -1,4 +1,2 @@
-- Rebuilt Level Guide as a map-led expedition with numbered quest stops, a clear first action, nearby pickups you can combine, and objective guidance before accepting.
-- Reorders local stops as you move and updates the next step as quests are accepted or completed. Top 10 previews open the same itinerary; Dungeons remains separate.
-- Clearly distinguishes live offers and recorded leads. Preview and tracking preserve existing manual pins; no guessed walking lines or travel times.
-- Tightened faction checks for several faction-specific donor and trainer quests with stale anonymous markers.
+- The ready Lok's Skull hand-in reuses four existing collision-surveyed walks to Thork's interaction stand when the canonical quest marker would otherwise show no route. The original marker stays in place. Unsurveyed starts and personal pins don't acquire an inferred path.
+- Teldrassil's Webwood Venom, Webwood Egg, Timberling Seeds, and Timberling Sprouts now give concrete source and recipient instructions in the Level Guide itinerary. Webwood Egg still requires the earlier quest.
