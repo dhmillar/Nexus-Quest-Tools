@@ -764,6 +764,14 @@ local function mapSet()
         local n=field(mapInfo(d[2]),"name") or d[5]
         categories[d[1]]=addMap(d[2],n,d[3],d[4])
     end
+    -- Forever chart 2482 is an outdoor child of Kalimdor (1414).
+    -- Its name/children can load late and it is absent from OpenMap's
+    -- published bands. Do not invent a band or use area 616 as an offer.
+    local hyjal=mapInfo(2482)
+    if not field(hyjal,"mapType") or field(hyjal,"mapType")==3 then
+        local name=field(hyjal,"name")
+        addMap(2482,validName(name) and name or "Mount Hyjal")
+    end
     local additionalNames={[2548]="Riverglades",[2521]="Zephras Isle"}
     for map in pairs(AT.LevelGuideZoneRanges or {}) do
         addMap(map,field(mapInfo(map),"name") or additionalNames[map])
@@ -1391,6 +1399,29 @@ function AT.ReadLevelGuideGroupAdvice(q)
         return true -- group-tagged, size unavailable
     end
 end
+-- A comparison key for a few post-arrival checks, never an eligibility
+-- decision. Snapshot primitives now: the client can reuse/mutate a POI list.
+-- Ignore log progress and list order; preserve conflicting duplicate starts.
+function AT.LevelingOfferKey(list)
+    local rows={}
+    if type(list)=="table" and plain(list) then
+        for _,v in ipairs(list) do
+            local q=field(v,"questID")
+            if positive(q) and field(v,"isQuestStart")==true then
+                local actor=field(v,"questGiverName")
+                local function token(key)
+                    local x=field(v,key)
+                    return number(x) and tostring(x) or x==true and "y" or "-"
+                end
+                rows[#rows+1]=table.concat({tostring(q),token("startMapID"),token("x"),token("y"),
+                    token("isHidden"),token("inProgress"),token("isOnQuest"),token("isAccountCompleted"),
+                    validName(actor) and actor or ""},":")
+            end
+        end
+    end
+    table.sort(rows)
+    return table.concat(rows,"\n")
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1618,7 +1649,9 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- the verified parent, but never carry microchart XY into zone routes.
     if currentArea and currentArea.kind=="zone" and positive(rawCurrent) and rawCurrent~=currentMap
         and field(mapInfo(rawCurrent),"mapType")==5 and outdoor(rawCurrent)==currentMap then
-        pinStarts(safe(Q and Q.GetQuestsOnMap,rawCurrent),currentArea,false,rawCurrent,true)
+        local micro=safe(Q and Q.GetQuestsOnMap,rawCurrent)
+        handoffPOIs.microKey=AT.LevelingOfferKey(micro)
+        pinStarts(micro,currentArea,false,rawCurrent,true)
     end
     -- Only query the NPC offer list while its gossip window is actually
     -- open. Never cache a conversation or suppose an old catalog entry is
@@ -2707,6 +2740,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         return a.name<b.name
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
+        rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
+        offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
@@ -12439,6 +12474,39 @@ local function trackBrowseQuest(self,row)
     -- A refreshed different actor is a new choice, not permission to route.
     render()
 end
+-- A zone notification can precede the actual map change. The visible
+-- guide checks only the player's chart, never the user's world map.
+-- For a few seconds after arrival, compare just local starter witnesses
+-- so a late POI batch can recover even without a second game event.
+function AT.FollowLevelingLocation(self)
+    local snap=self.result
+    if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
+    local raw=safe(M and M.GetBestMapForUnit,"player")
+    local probe=self.levelingProbe
+    if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
+        probe={map=snap.currentMap,raw=snap.rawPlayerMap,left=5};self.levelingProbe=probe
+    end
+    local changed=raw~=snap.rawPlayerMap
+    if changed and not positive(raw) and not probe.transient then
+        probe.transient=true;return true -- tolerate one nil frame during a handoff
+    end
+    probe.transient=nil
+    if not changed and positive(raw) then
+        local zone,name=outdoor(raw)
+        changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
+            or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
+                and snap.currentPlaceID:match("^zone:")
+    end
+    if not changed and probe.left>0 and positive(snap.currentMap) then
+        probe.left=probe.left-1
+        local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
+        changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
+    end
+    if changed then
+        if self:RefreshJourneyEvidence() then render() end
+        return true
+    end
+end
 local function buildWindow()
     if not CreateFrame or not UIParent then return end
     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
@@ -13349,6 +13417,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.levelingProbe=nil
         if w.batchView then safe(w.batchView.RememberClosedBagOffer,w.batchView) end
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
