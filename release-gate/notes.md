@@ -1,7 +1,8 @@
-## Nexus Quest Tools 1.5.1736
+## Nexus Quest Tools 1.5.1737
 
-- Auto Focus restores the verified route on both maps when a new quest destination and trusted world position return before the direct map position.
-- Level Guide uses one current position for the Atlas and Compare when you open Compare in Auto. Manual selections, quest counts and XP are unchanged.
-- Rank Quest restores orange mob badges, progress tooltips and verified landmarks for 25 combat objectives across 16 quests.
+- Auto Focus restores the route to the next ready hand-in after a short position dropout. Invalid map indicators no longer start a route calculation.
+- Added 274 verified map-pin walking routes in Feralas, the Hinterlands, Desolace, Felwood, Moonglade and Winterspring.
+- Level Guide stops counting 11 alternate introductions that have already been completed through a verified equivalent. Confirmed offers from the actual giver still take priority.
+- Rank Quest portrait and objective hovers now show recorded combat locations for 235 objective and creature pairs across 136 quests.
 
-Verified offline across supported Forever build profiles. This does not establish complete routing coverage or live-client performance.
+These are offline-verified cases, not complete route coverage or live-client performance measurements.
