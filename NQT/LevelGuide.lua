@@ -591,7 +591,11 @@ end
 local recordedClassMask={[80411]=8,[82084]=128}
 local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
-    [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde"}
+    [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde",
+    -- Both the exact donor and the exact trainer are faction-restricted;
+    -- the native quest race mask alone permits these cross-faction rows.
+    [7792]="Alliance",[7798]="Alliance",[7820]="Horde",[7821]="Horde",
+    [95817]="Alliance",[95818]="Alliance",[95819]="Horde",[95820]="Horde",[95821]="Horde"}
 -- Recorded stock is a local, faction-compatible option, not proof of current
 -- stock/price, a quest offer, or a drop rate. Avoid the generic item/vendor table.
 local function shopOptions(item,map,side,shops)
@@ -1420,7 +1424,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local dialogQuest,dialogActor
     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
-    local offerEvidence,nativeOfferActors={},{}
+    local offerEvidence,nativeOfferActors,fieldPoints={},{},{}
     local db=AT.NQTDB or {}
     local strictChains=db.RecordedStartPrerequisites or {}
     local documentedChains=db.GuideChainPredecessors or {}
@@ -1534,6 +1538,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local seen=names[p.id]
                     local usable=validName(actor) and actor:find("%S") and actor
                     names[p.id]=usable and (seen==nil or seen==usable) and usable or false
+                    -- Preview-only pickup points are keyed to the chosen
+                    -- offer chart, never to its work zone. Conflicting
+                    -- duplicates invalidate the point for this census.
+                    local points=fieldPoints[q] or {}
+                    fieldPoints[q]=points
+                    local prior=points[p.id]
+                    if prior==nil then points[p.id]={map=nativeMap,x=x,y=y}
+                    elseif prior and (prior.x~=x or prior.y~=y) then points[p.id]=false end
                 end
                 if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)
                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
@@ -2332,6 +2344,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
+                    score.levelingOfferPoints=liveOffer and not h and fieldPoints[q] or nil
                     score.journeyNativeOfferActors=liveOffer and not h and nativeOfferActors[q] or nil
                     score.journeyLiveOfferActor=liveOffer and gossipOffer and gossipOffer.name or nil
                     if liveOffer and gossipOffer then score.journeyLiveOfferEntity=gossipOffer.entity end
@@ -3036,6 +3049,7 @@ local function zoomGuideMap(frame,steps)
     frame.zoom=max(1,min(6,(frame.zoom or 1)*1.3^steps))
     if frame.zoom==1 then frame.centerX,frame.centerY=.5,.5 end
     drawGuideMap(frame)
+    if frame.DrawStops then frame:DrawStops() end
 end
 local function rangeEntry(parent,x,y,width,limit,numeric)
     local e=CreateFrame("EditBox",nil,parent,"InputBoxTemplate")
@@ -8390,6 +8404,15 @@ function AT.GetHeldSwarmReportMap(id)
         and r[7]=="Belgrom Rockmaul" and validPoint(r[2],r[3]) then return 1454 end
 end
 
+-- Read-only objective preview, keyed to a quest ID rather than a
+-- shared title. Never claim progress or derive a destination from prose.
+function AT.GetLevelingFieldGoal(qid)
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local text=exactColdGoals[qid] or AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[qid]
+    if type(text)=="string" and text~="" and not text:find("[|$%c]") then return text end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -12067,6 +12090,26 @@ local function createJourneyChart(parent)
     f.caption:SetPoint("BOTTOMLEFT",9,8);f.caption:SetWordWrap(false)
     f.artMessage=label(f,"GameFontHighlightSmall","",palette.dim)
     f.artMessage:SetPoint("CENTER",0,-23)
+    function f:ShowFieldMap(map,x,y)
+        -- Same native tile renderer, independent viewport and zoom. The
+        -- field desk paints advisory markers, never a native quest pin.
+        self.caption:Hide()
+        self.shownMap=map
+        if not self.baseArt then self.artKey=nil end
+        local key=tostring(map)..":"..tostring(x)..":"..tostring(y)
+        if self.pinKey~=key or self.lastWidth~=self:GetWidth() or self.lastHeight~=self:GetHeight()
+            or not self.baseArt then
+            self.lastWidth,self.lastHeight=self:GetWidth(),self:GetHeight()
+            art(self,map,nil,nil,key)
+            if self.baseArt and x and y then
+                self.centerX,self.centerY=x,y
+                if self.zoom>1 then drawGuideMap(self) end
+            end
+        end
+        self.artMessage:SetText("Map art unavailable")
+        self.artMessage:SetShown(not self.baseArt)
+        self:DrawStops()
+    end
     function f:ShowStep(q,phase,area,snapshot)
         local qid=type(q)=="table" and q.id
         if self.census~=snapshot or self.questID~=qid or self.phase~=phase or self.area~=area then

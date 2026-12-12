@@ -762,6 +762,449 @@ local function transitionMatchesOffer(spec,q)
     local locale=read(GetLocale)
     return (locale==nil or locale=="enUS" or locale=="enGB") and q.journeyLiveOfferActor==spec.actor
 end
+-- The expedition is a view of the UNACCEPTED outdoor forecast. Camp
+-- numbers express a suggested visit order, never a traversable polyline.
+-- No scan of the active log, waypoint call or saved quest state lives here.
+-- Named stops require a matching chart, actor and recorded location.
+-- Other contacts can share a *nearby* stop, never inherit a name by title.
+local fieldHubs={
+    [1444]={
+        ["Jangdor Swiftstrider"]={.7445,.4297,"Camp Mojache"},
+        ["Orwin Gizzmick"]={.7565,.443,"Camp Mojache"},
+        ["Hadoken Swiftstrider"]={.7489,.4259,"Camp Mojache"},
+        ["Rok Orhan"]={.741,.4496,"Camp Mojache"},
+        ["Krueg Skullsplitter"]={.7598,.4279,"Camp Mojache"},
+        ["Talo Thornhoof"]={.7612,.4377,"Camp Mojache"},
+    },
+    [1446]={
+        ["Haughty Modiste"]={.6658,.2236,"Steamwheedle Port"},
+        ["Security Chief Bilgewhizzle"]={.6703,.2392,"Steamwheedle Port"},
+        ["Stoley"]={.6706,.2398,"Steamwheedle Port"},
+    },
+}
+local function expedition(area,snapshot)
+    local points,camps,entries,dimensions={},{},{},{}
+    local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
+    local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
+    local function distance(a,b)
+        if not (a and b and a.x and b.x and a.map==b.map) then return end
+        if a.x==b.x and a.y==b.y then return 0 end
+        local d=dimensions[a.map]
+        if d==nil then
+            local x,y=read(C_Map and C_Map.GetMapWorldSize,a.map)
+            d=type(x)=="number" and x>0 and x<1000000 and type(y)=="number" and y>0 and y<1000000 and {x,y} or false
+            dimensions[a.map]=d
+        end
+        if d then return math.sqrt(((a.x-b.x)*d[1])^2+((a.y-b.y)*d[2])^2) end
+    end
+    for _,item in ipairs(area.rows) do
+        local src=area.sources[item.id]
+        local q=src.quest
+        local map=src.offerMap or area.map
+        local live=item.actionable and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
+        local p=live and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+            or not item.actionable and q.giver
+        local e={item=item,map=map,place=item.offerPlaceName or area.name}
+        if p and p.map==map and valid(p.x) and valid(p.y) then
+            e.x,e.y=p.x,p.y
+            e.coords=("%.1f, %.1f"):format(p.x*100,p.y*100)
+            e.from=distance(e,origin)
+            local anchor=fieldHubs[map] and fieldHubs[map][item.giver]
+            if anchor and math.abs(e.x-anchor[1])<.001 and math.abs(e.y-anchor[2])<.001 then e.hub=anchor[3] end
+        end
+        points[#points+1]=e
+    end
+    -- Prefer a confirmed stop the character can already visit. Group only
+    -- actual points on the SAME chart. Complete linkage bounds every pair:
+    -- a procession of neighboring starts cannot bridge two towns.
+    local function priority(e)
+        return (e.item.actionable and 4 or 0)+(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
+    end
+    local function better(a,b)
+        local x,y=priority(a),priority(b)
+        if x~=y then return x>y end
+        if a.from and b.from and a.from~=b.from then return a.from<b.from end
+        if a.item.order~=b.item.order then return a.item.order>b.item.order end
+        return a.item.id<b.item.id
+    end
+    table.sort(points,better)
+    for _,e in ipairs(points) do
+        local choice,best
+        for _,camp in ipairs(camps) do
+            local d=distance(e,camp.first)
+            if not d and e.hub and e.hub==camp.first.hub and e.map==camp.first.map then d=0 end
+            if d and d<=150 and (not best or d<best) then
+                local close=true
+                for _,other in ipairs(camp.group) do
+                    local gap=distance(e,other)
+                    if gap and gap>150 or not gap and not (e.hub and e.hub==other.hub and e.map==other.map) then
+                        close=false;break
+                    end
+                end
+                if close then choice,best=camp,d end
+            end
+        end
+        if not choice then
+            choice={first=e,group={},value=0,confirmed=0}
+            camps[#camps+1]=choice
+        end
+        local group=choice.group
+        group[#group+1]=e;e.camp=choice;e.index=#group
+        choice.value=choice.value+e.item.order*(e.item.actionable and 1 or .55)
+        if e.item.actionable then choice.confirmed=choice.confirmed+1 end
+    end
+    -- Keep the first leg practical. After it, favor other nearby stops
+    -- on this chart within the same confidence tier, not numeric quest IDs.
+    local stops={}
+    local last=origin
+    while #camps>0 do
+        local pick,score=1,nil
+        for i,c in ipairs(camps) do
+            local e=c.first
+            local d=distance(e,last)
+            local value=priority(e)+(d and .72/(1+d/500) or 0)+.25*c.value/(c.value+20)
+            if not score or value>score then pick,score=i,value end
+        end
+        local c=table.remove(camps,pick)
+        stops[#stops+1]=c;c.number=#stops
+        for _,e in ipairs(c.group) do entries[#entries+1]=e;e.ordinal=#entries end
+        last=c.first
+    end
+    return {stops=stops,entries=entries,origin=origin}
+end
+
+local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,chartFor,clearNotice)
+    local desk=CreateFrame("Frame",nil,picker)
+    picker.fieldGuide=desk
+    desk:SetFrameLevel(picker:GetFrameLevel()+2)
+    desk:Hide()
+    local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
+    local dark,slate={.052,.067,.074,1},{.085,.109,.117,1}
+    local function box(o,parent,x,y,width,height)
+        o:ClearAllPoints();o:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+        o:SetSize(math.max(1,width),math.max(1,height))
+    end
+    local function ink(parent,sz,c,wrap)
+        local o=theme.label(parent,"GameFontHighlight","",c)
+        local face,_,flags=read(o.GetFont,o)
+        if face then o:SetFont(face,sz,flags) end
+        o:SetWordWrap(wrap==true)
+        if o.SetJustifyV then o:SetJustifyV("TOP") end
+        return o
+    end
+    local function label(o,parent,x,y,width,height,value)
+        box(o,parent,x,y,width,height);o:SetText(value)
+    end
+    local function paint(parent,c)
+        return theme.fill(parent,"BORDER",c)
+    end
+    local function click(name,fn)
+        return theme.button(desk,name,85,24,0,0,function(btn)
+            if btn:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
+                and frame.areaMode=="leveling" and desk.census==w.result
+                and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then fn() end
+        end)
+    end
+    local function selectEntry(e)
+        if e then
+            desk.focus=e.item.id;clearNotice();frame:Update()
+        end
+    end
+    local function selectArea(a)
+        if a then
+            desk.preview=a.id;desk.focus=nil;clearNotice();frame:Update()
+        end
+    end
+    function desk:Reset()
+        self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
+        self.active,self.companion,self.alternate=nil,nil,nil
+        for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
+    end
+    -- Reorder known starts only after meaningful movement. No new
+    -- census or route solve on the movement timer.
+    function desk:Moved()
+        if not self:IsShown() or not self.plan or self.census~=w.result or not self.area then return end
+        local map=self.census.currentMap
+        if not id(map) or self.active.map~=map or self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then return end
+        local from=currentRankingPosition(map)
+        local p=self.plan.origin
+        if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
+            self.plan=expedition(self.area,w.result)
+            frame:Update()
+        end
+    end
+    function desk:Choice(zones)
+        if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
+        if self.preview then
+            for i,a in ipairs(zones) do if a.id==self.preview then return a,i end end
+            self.preview,self.focus=nil,nil
+        end
+        return zones[1],1
+    end
+    paint(desk,dark):SetAllPoints()
+    local band=paint(desk,{.103,.124,.128,1})
+    local right=paint(desk,slate)
+    local rim=paint(desk,gold)
+    local rule=paint(desk,{.23,.27,.26,1})
+    local trackGold=paint(desk,gold)
+    local trackLive=paint(desk,mint)
+    desk.rank=ink(desk,12,mint);desk.zone=ink(desk,24,white)
+    desk.mix=ink(desk,13,white);desk.risk=ink(desk,12,gold)
+    desk.reward=ink(desk,18,gold);desk.gain=ink(desk,13,muted)
+    desk.head=ink(desk,12,mint);desk.leg=ink(desk,17,white)
+    desk.compass=ink(desk,13,muted)
+    desk.flag=ink(desk,12,mint);desk.order=ink(desk,19,gold,true)
+    desk.contact=ink(desk,14,white,true);desk.detail=ink(desk,12,mint)
+    desk.goalLabel=ink(desk,12,gold);desk.goal=ink(desk,15,white,true)
+    desk.note=ink(desk,13,gold,true)
+    local inset=paint(desk,{.057,.084,.089,1})
+    local divider=paint(desk,mint)
+    desk.bundle=ink(desk,12,mint)
+    desk.buddy=ink(desk,15,white)
+    desk.buddyGoal=ink(desk,14,muted,true)
+    desk.questHint=CreateFrame("Frame",nil,desk)
+    desk.questHint:EnableMouse(true)
+    desk.questHint:SetScript("OnEnter",function(self)
+        if not GameTooltip or not desk.active then return end
+        GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+        GameTooltip:SetText(desk.item.name)
+        GameTooltip:AddLine(desk.contact:GetText(),1,.85,.58,true)
+        GameTooltip:AddLine(desk.goal:GetText(),1,1,1,true)
+        if desk.buddy:IsShown() then
+            GameTooltip:AddLine(desk.buddy:GetText(),.5,.88,.78,true)
+            GameTooltip:AddLine(desk.buddyGoal:GetText(),1,1,1,true)
+        end
+        GameTooltip:Show()
+    end)
+    desk.questHint:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    desk.chartFrame=theme.journeyChart and theme.journeyChart(desk)
+    desk.map=click("Open map",function() openMap(desk) end)
+    desk.browse=click("Track",function() track(desk) end)
+    desk.browse.bg:SetColorTexture(.11,.28,.24,1)
+    desk.first=click("Back to plan",function()desk:Reset();clearNotice();frame:Update()end)
+    desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1])end)
+    desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1])end)
+    desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
+    local function panel(color,action)
+        local b=click("",action)
+        b.bg:SetColorTexture(.104,.119,.126,1)
+        b.accent=paint(b,color);b.tag=ink(b,12,color);b.title=ink(b,15,white);b.body=ink(b,12,muted)
+        return b
+    end
+    desk.reason=panel(mint,function()selectEntry(desk.plan.entries[1])end)
+    desk.partner=panel(gold,function()selectEntry(desk.companion)end)
+    desk.option=panel(mint,function()selectArea(desk.alternate)end)
+    local function card(b,x,y,width,title,main,body,active)
+        box(b,desk,x,y,width,70);box(b.accent,b,0,0,3,70)
+        label(b.tag,b,12,8,width-20,15,title)
+        label(b.title,b,12,26,width-20,18,main)
+        label(b.body,b,12,48,width-20,17,body)
+        b:EnableMouse(active);b.wash:SetShown(active)
+    end
+    local chart=desk.chartFrame
+    if chart then
+        chart.badges={}
+        chart.you=theme.label(chart,"GameFontNormal","You",white)
+        chart.you:SetWordWrap(false)
+        chart.you:Hide()
+        function chart:DrawStops()
+            for _,b in ipairs(self.badges) do b:Hide();b.entry=nil end
+            self.you:Hide()
+            local g=self.mapGeometry
+            if not (g and self.baseArt and desk.active) then return end
+            local taken={}
+            local function mark(e)
+                if not e.x or e.map~=desk.active.map or #taken>=15 then return end
+                local x,y=g.x+e.x*g.w,g.y+e.y*g.h
+                if x<12 or x>self:GetWidth()-12 or y<12 or y>self:GetHeight()-12
+                    or x>self:GetWidth()-70 and y<39 then return end
+                for _,p in ipairs(taken) do if math.abs(x-p[1])<26 and math.abs(y-p[2])<26 then return end end
+                local i=#taken+1;taken[i]={x,y}
+                local b=self.badges[i]
+                if not b then
+                    b=theme.button(self,"",24,24,0,0,function(btn)
+                        if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
+                            and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown()
+                            and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry) end
+                    end)
+                    b:SetFrameLevel(self:GetFrameLevel()+2)
+                    b.core=paint(b,dark);box(b.core,b,2,2,20,20)
+                    if theme.wheel then theme.wheel(b,function(_,d) self:GetScript("OnMouseWheel")(self,d) end) end
+                    self.badges[i]=b
+                end
+                b.entry=e
+                local col=e.item.actionable and mint or gold
+                b.bg:SetColorTexture(unpack(col))
+                b.core:SetShown(i~=1)
+                b.caption:SetTextColor(unpack(i==1 and dark or col))
+                b.caption:SetText(tostring(e.camp.number))
+                box(b,self,x-12,y-12,24,24);b:Show()
+            end
+            mark(desk.active)
+            for _,c in ipairs(desk.plan.stops) do if c~=desk.active.camp then mark(c.first) end end
+            local p=desk.plan.origin
+            if p and p.map==desk.active.map then
+                local x,y=g.x+p.x*g.w,g.y+p.y*g.h
+                local ok=x>=22 and x<=self:GetWidth()-22 and y>=12 and y<=self:GetHeight()-12
+                    and not (x>self:GetWidth()-78 and y<43)
+                for _,v in ipairs(taken) do if math.abs(x-v[1])<34 and math.abs(y-v[2])<24 then ok=false end end
+                if ok then
+                    box(self.you,self,x-22,y-10,44,20);self.you:SetJustifyH("CENTER")
+                    if self.you.SetShadowOffset then self.you:SetShadowOffset(1,-1) end
+                    self.you:Show()
+                end
+            end
+        end
+    end
+    local function fmt(n)
+        return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
+    end
+    local function reward(a)
+        local total=a.verified+a.estimated
+        return total>0 and fmt(total)..(a.estimated>0 and " projected XP" or " verified XP") or "XP not reported"
+    end
+    function desk:Progress()
+        local a=self.area
+        if not a or not self:IsShown() then return end
+        local xp=a.verified+a.estimated
+        local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,w.result.level,xp)
+        local projection=gain and xp>0 and (ending==60 and "Est. level 60" or not full and "At least level "..ending
+            or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
+        local missing=a.unknownXP>0 and (a.unknownXP.." unknown") or nil
+        self.gain:SetText(projection and (projection..(missing and ("  /  "..missing) or "")) or missing or "Quest rewards only")
+    end
+    function desk:Paint(a,zones,rank,notice)
+        local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
+        local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
+        box(self,picker,0,0,width,height);self:Show()
+        if not self.area or self.area.id~=a.id then self.focus=nil end
+        if self.census~=w.result or self.area~=a then
+            self.plan=expedition(a,w.result);self.census=w.result
+        end
+        local plan=self.plan
+        local e=plan.entries[1]
+        for _,v in ipairs(plan.entries) do if v.item.id==self.focus then e=v;break end end
+        if e==plan.entries[1] then self.focus=nil end
+        local item,camp=e.item,e.camp
+        self.area,self.item,self.active=a,item,e
+        self.mapOwner,self.mapCharacter=AT.char,characterKey()
+        self.browseOwner,self.browseCharacter=AT.char,self.mapCharacter
+        self.chart=item.actionable and chartFor(a,item) or not item.actionable and a.map
+        local cap=questlogSlots(C_QuestLog,w.result)
+        local trackState=canTrack(a,item)
+        local short=height<440
+        local bodyTop,foot=65,height-78
+        local left=math.floor(width*.54)
+        local pane=width-left-8
+        local x,r=left+22,pane-28
+        local split=math.floor(width*.39)
+        local rightKey=math.floor(width*.72)
+        box(band,self,0,0,width,59)
+        local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
+        label(self.rank,self,14,8,split-21,16,(self.preview and "PREVIEW" or "RECOMMENDED").."   #"..rank..bandText)
+        label(self.zone,self,13,25,split-21,30,a.name)
+        label(self.mix,self,split,9,rightKey-split-12,17,("%d starts   /   %d follow-ups"):format(a.starts,a.followups))
+        label(self.risk,self,split,31,rightKey-split-12,16,("%d confirmed   /   %d to check"):format(a.confirmed,a.leads))
+        label(self.reward,self,rightKey,8,width-rightKey-8,23,reward(a))
+        box(self.gain,self,rightKey,33,width-rightKey-8,18);self:Progress()
+        local n=#a.rows
+        box(trackGold,self,0,57,width,2)
+        box(trackLive,self,0,57,math.floor(width*a.confirmed/n),2)
+        trackLive:SetShown(a.confirmed>0)
+        box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
+        box(rim,self,left+8,bodyTop,3,foot-bodyTop-7)
+        local at=e.map==w.result.currentMap
+        local verb=(item.actionable and "Travel to " or "Scout ")..(e.hub and (e.hub..", ") or "")..e.place
+        local point=e.coords or "Area only"
+        local travel=at and (e.hub or e.place) or verb
+        label(self.head,self,12,bodyTop+4,left-22,16,("STOP %02d / %02d    %s"):format(camp.number,#plan.stops,
+            #camp.group>1 and (#camp.group.." nearby starts") or "Single start"))
+        label(self.leg,self,12,bodyTop+22,left-20,23,travel.."   |   "..point)
+        local chartHeight=foot-bodyTop-80
+        if chart then
+            box(chart,self,0,bodyTop+48,left,chartHeight)
+            chart:ShowFieldMap(e.map,e.x,e.y)
+        end
+        local info=e.from and (e.from<8 and "  /  At the marker" or ("  /  ~%d yd direct"):format(math.floor(e.from+.5))) or ""
+        label(self.compass,self,12,foot-27,left-18,18,(e.coords and
+            (item.actionable and "Live start" or "Recorded location") or "No exact start located")..info.."   /   Not a walking route")
+        local top=bodyTop+(short and 7 or 13)
+        local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
+            or (item.actionable and "Pick up " or "Check for ")..item.name
+        label(self.flag,self,x,top,r-112,16,(self.focus and "STEP PREVIEW" or at and "START HERE" or "ON ARRIVAL")..
+            (item.chain and "   /   FOLLOW-UP" or ""))
+        box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
+        self.prev:SetShown(e.ordinal>1);self.next:SetShown(e.ordinal<#plan.entries)
+        label(self.step,self,x+r-82,top+1,58,16,e.ordinal.." / "..#plan.entries)
+        local headline=top+22
+        label(self.order,self,x,headline,r,47,text)
+        local actor=item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
+        local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
+        label(self.contact,self,x,headline+48,r,33,details)
+        local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
+        self.detail:SetTextColor(unpack(item.actionable and mint or gold))
+        label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")..xp)
+        local line=headline+(short and 100 or 109)
+        box(rule,self,x,line,r,1)
+        local noticeText=notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+        local buttons=foot-40
+        local goalY=line+(short and 23 or 31)
+        local goal=read(AT.GetLevelingFieldGoal,item.id)
+        label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON")
+        local goalBottom=buttons-(noticeText and 36 or 7)
+        local nextEntry=plan.entries[e.ordinal+1]
+        local same=nextEntry and nextEntry.camp==camp
+        local extra=goalBottom-goalY
+        local buddy=nextEntry and cap and cap>1 and extra>=150
+        local insetHeight=buddy and math.min(160,math.floor(extra*.55)) or 0
+        for _,o in ipairs({inset,divider,self.bundle,self.buddy,self.buddyGoal}) do o:SetShown(not not buddy) end
+        if buddy then
+            local by=goalBottom-insetHeight
+            local other=nextEntry.item
+            box(inset,self,x,by,r,insetHeight);box(divider,self,x,by,2,insetHeight)
+            label(self.bundle,self,x+12,by+10,r-20,16,same and "BEFORE YOU LEAVE" or "NEXT STOP")
+            label(self.buddy,self,x+12,by+30,r-20,20,(other.actionable and "Pick up " or "Check for ")..other.name)
+            local contact=(other.giver or nextEntry.place)..(nextEntry.coords and ("  /  "..nextEntry.coords) or "")
+            if nextEntry.map~=e.map then contact=nextEntry.place.."  /  "..contact end
+            local objective=insetHeight>=135 and read(AT.GetLevelingFieldGoal,other.id)
+            label(self.buddyGoal,self,x+12,by+52,r-20,insetHeight-56,contact..(objective and ("\n"..objective) or ""))
+            goalBottom=by-5
+        end
+        box(self.questHint,self,x,headline,r,buttons-headline-3)
+        label(self.goal,self,x,goalY,r,goalBottom-goalY,goal or
+            (item.actionable and "Read the objective at the giver before setting out." or "Verify the offer with this NPC before planning the objective."))
+        label(self.note,self,x,buttons-31,r,30,noticeText or "")
+        self.note:SetShown(not not noticeText)
+        box(self.map,self,x,buttons,98,25);self.map:SetShown(id(self.chart))
+        box(self.browse,self,x+105,buttons,89,25)
+        self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
+        self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
+        box(self.first,self,x+r-114,buttons,114,25);self.first:SetShown(not not (self.focus or self.preview))
+        local cw=math.floor((width-16)/3)
+        local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
+        local alt=zones[rank==1 and 2 or 1]
+        local comparison=a.here and "Already in this zone" or match and ("Fits level "..w.result.level) or "Reward and effort"
+        if alt and a.unknownXP==0 and alt.unknownXP==0 then
+            local diff=(a.verified+a.estimated)-(alt.verified+alt.estimated)
+            if diff>0 then comparison=("+"..fmt(diff)..(a.estimated+alt.estimated>0 and " est. XP" or " XP").." vs "..alt.name)
+            elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed than "..alt.name end
+        end
+        card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
+            ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
+        self.companion=nextEntry
+        card(self.partner,cw+8,foot,cw,nextEntry and (same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
+            nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
+            nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
+        self.alternate=alt
+        card(self.option,2*cw+16,foot,width-2*cw-16,alt and (rank==1 and "COMPARE   /   #2   >" or "RECOMMENDED   /   #1   >") or "ZONE OUTLOOK",
+            alt and alt.name or (a.leads>0 and "Check recorded offers" or "No other ranked zones"),
+            alt and (#alt.rows..(#alt.rows==1 and " quest" or " quests").."   /   "..reward(alt)) or ("Level "..w.result.level.."   /   "..#zones.." ranked zone"),alt~=nil)
+    end
+    return desk
+end
+
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if not model() then return end
     local dynamic=w.dynamicLevelGuide==true
@@ -1686,6 +2129,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
     end
     function frame:ShowLeveling()
+        if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
     end
@@ -2231,6 +2675,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local g=q and q.giver
         local native=q and q.journeyNativePickupPoint
         local from=location(w.result)
+        local proof=q and q.levelingOfferPoints and q.levelingOfferPoints[source.offerPlaceID]
+        if proof==false or proof and (not native or proof.map~=native.map or proof.x~=native.x or proof.y~=native.y) then return end
         if not (g and native and native.nativeStart==true and source.offerMap==from and g.map==from
             and native.map==from and native.x==g.x and native.y==g.y) then return end
         local state=read(AT.GetLevelGuideJourneyTrackState,q,"pick_up")
@@ -2247,8 +2693,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,step in ipairs(fresh and fresh.rows or {}) do
             if step.id==item.id and step.action==item.action then
                 local state,q=forecastTrack(fresh,step)
+                local old=area.sources[item.id].quest.journeyNativePickupPoint
+                local now=q and q.journeyNativePickupPoint
                 if state=="active" then success=true
-                elseif state=="available" and slots and slots>0 then
+                elseif state=="available" and slots and slots>0 and old and now and old.map==now.map
+                    and old.x==now.x and old.y==now.y and step.giver==item.giver then
                     success=read(AT.TrackLevelGuideJourneyStep,q,"pick_up",false)
                 end
                 break
@@ -2282,6 +2731,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
+        if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
+            areaProgress:Hide();areaPicker.fieldGuide:Progress();return
+        end
         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
         if focusedArea and not focusedArea.heldOnly then
             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
@@ -2539,6 +2991,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     areaPicker.planHere=planHere
     planHere:ClearAllPoints();planHere:SetPoint("LEFT",browseArea,"RIGHT",6,0);planHere:Hide()
+    local desk=dynamic and newFieldGuide(areaPicker,frame,w,canvas,theme,openRankedMap,trackProspect,
+        forecastTrack,shownRankedMap,function() areaNotice=nil end)
+    if desk then
+        desk.explore=theme.button(areaPicker,"View itinerary",125,21,0,0,function()
+            if not (frame.areaMode=="topZones" and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
+                and desk.explore:IsShown() and focusedArea and focusedArea.prospects and #focusedArea.rows>0
+                and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()) then return end
+            local desired=focusedArea.id
+            if not refreshEvidence() then return end
+            areaChoice,areaPage,areaNotice=nil,1,nil
+            frame.areaMode="leveling"
+            desk.preview=desired
+            frame:Update()
+            if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
+        end)
+        desk.explore:ClearAllPoints();desk.explore:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-111,-12)
+        desk.explore:Hide()
+    end
     local prospectCensus,prospectAreas,prospectRank
     local function updateAreas()
         local capped=w.result and id(w.result.level) and w.result.level>=60
@@ -2566,8 +3036,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
         end
         local recordedOnly
-        local selected
-        if areaChoice then
+        local selected,rank
+        if planner and desk then selected,rank=desk:Choice(topZones)
+        elseif areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
             selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,
                 lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview,prospects=prospectView}
@@ -2581,6 +3052,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPicker.planHereOwner=canPlan and characterKey() or nil
         planHere:SetShown(areaPicker.planHereOwner~=nil)
         focusedArea=selected
+        if desk then
+            desk.explore:SetShown(not not (top and selected and #selected.rows>0))
+            if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
+            areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
+        end
+        if desk and planner and selected then
+            for _,row in ipairs(list) do row:Hide();row.item=nil;row.area=nil end
+            for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
+            desk:Paint(selected,topZones,rank,areaNotice)
+            return
+        end
+        if desk then desk:Hide();desk:Reset() end
+        areaTitle:Show();areaHint:Show()
         local output={}
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         local leadButton=areaPicker.leadToggle
@@ -2742,8 +3226,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
-    local adviceElapsed=0
+    local adviceElapsed,fieldElapsed=0,0
     frame:SetScript("OnUpdate",function(_,delta)
+        if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then
+            fieldElapsed=fieldElapsed+delta
+            if fieldElapsed>=3 then fieldElapsed=0;desk:Moved() end
+        end
         -- Distance to an already known payout changes without a quest, XP
         -- or zone event. Only repaint while that lightweight check can help.
         if dynamic and w:IsShown() and frame:IsShown() and not areaPicker:IsShown()
