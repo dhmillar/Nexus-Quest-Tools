@@ -1,217 +1,1074 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index 0ed15bb..a953535 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -764,6 +764,14 @@ local function mapSet()
+         local n=field(mapInfo(d[2]),"name") or d[5]
+         categories[d[1]]=addMap(d[2],n,d[3],d[4])
+     end
++    -- Forever chart 2482 is an outdoor child of Kalimdor (1414).
++    -- Its name/children can load late and it is absent from OpenMap's
++    -- published bands. Do not invent a band or use area 616 as an offer.
++    local hyjal=mapInfo(2482)
++    if not field(hyjal,"mapType") or field(hyjal,"mapType")==3 then
++        local name=field(hyjal,"name")
++        addMap(2482,validName(name) and name or "Mount Hyjal")
++    end
+     local additionalNames={[2548]="Riverglades",[2521]="Zephras Isle"}
+     for map in pairs(AT.LevelGuideZoneRanges or {}) do
+         addMap(map,field(mapInfo(map),"name") or additionalNames[map])
+@@ -1391,6 +1399,29 @@ function AT.ReadLevelGuideGroupAdvice(q)
+         return true -- group-tagged, size unavailable
+     end
+ end
++-- A comparison key for a few post-arrival checks, never an eligibility
++-- decision. Snapshot primitives now: the client can reuse/mutate a POI list.
++-- Ignore log progress and list order; preserve conflicting duplicate starts.
++function AT.LevelingOfferKey(list)
++    local rows={}
++    if type(list)=="table" and plain(list) then
++        for _,v in ipairs(list) do
++            local q=field(v,"questID")
++            if positive(q) and field(v,"isQuestStart")==true then
++                local actor=field(v,"questGiverName")
++                local function token(key)
++                    local x=field(v,key)
++                    return number(x) and tostring(x) or x==true and "y" or "-"
++                end
++                rows[#rows+1]=table.concat({tostring(q),token("startMapID"),token("x"),token("y"),
++                    token("isHidden"),token("inProgress"),token("isOnQuest"),token("isAccountCompleted"),
++                    validName(actor) and actor or ""},":")
++            end
++        end
++    end
++    table.sort(rows)
++    return table.concat(rows,"\n")
++end
+ function AT.BuildLevelGuide(playerLevel,size)
+     local function knownLevel(v)
+         if positive(v) and v==floor(v) then return v end
+@@ -1618,7 +1649,9 @@ function AT.BuildLevelGuide(playerLevel,size)
+     -- the verified parent, but never carry microchart XY into zone routes.
+     if currentArea and currentArea.kind=="zone" and positive(rawCurrent) and rawCurrent~=currentMap
+         and field(mapInfo(rawCurrent),"mapType")==5 and outdoor(rawCurrent)==currentMap then
+-        pinStarts(safe(Q and Q.GetQuestsOnMap,rawCurrent),currentArea,false,rawCurrent,true)
++        local micro=safe(Q and Q.GetQuestsOnMap,rawCurrent)
++        handoffPOIs.microKey=AT.LevelingOfferKey(micro)
++        pinStarts(micro,currentArea,false,rawCurrent,true)
+     end
+     -- Only query the NPC offer list while its gossip window is actually
+     -- open. Never cache a conversation or suppose an old catalog entry is
+@@ -2707,6 +2740,8 @@ function AT.BuildLevelGuide(playerLevel,size)
+         return a.name<b.name
+     end)
+     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
++        rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
++        offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
+         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
+         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
+@@ -12439,6 +12474,39 @@ local function trackBrowseQuest(self,row)
+     -- A refreshed different actor is a new choice, not permission to route.
+     render()
+ end
++-- A zone notification can precede the actual map change. The visible
++-- guide checks only the player's chart, never the user's world map.
++-- For a few seconds after arrival, compare just local starter witnesses
++-- so a late POI batch can recover even without a second game event.
++function AT.FollowLevelingLocation(self)
++    local snap=self.result
++    if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
++    local raw=safe(M and M.GetBestMapForUnit,"player")
++    local probe=self.levelingProbe
++    if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
++        probe={map=snap.currentMap,raw=snap.rawPlayerMap,left=5};self.levelingProbe=probe
++    end
++    local changed=raw~=snap.rawPlayerMap
++    if changed and not positive(raw) and not probe.transient then
++        probe.transient=true;return true -- tolerate one nil frame during a handoff
++    end
++    probe.transient=nil
++    if not changed and positive(raw) then
++        local zone,name=outdoor(raw)
++        changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
++            or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
++                and snap.currentPlaceID:match("^zone:")
++    end
++    if not changed and probe.left>0 and positive(snap.currentMap) then
++        probe.left=probe.left-1
++        local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
++        changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
++    end
++    if changed then
++        if self:RefreshJourneyEvidence() then render() end
++        return true
++    end
++end
+ local function buildWindow()
+     if not CreateFrame or not UIParent then return end
+     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
+@@ -13349,6 +13417,7 @@ local function buildWindow()
+         refreshLayout()
+     end
+     w:SetScript("OnHide",function()
++        w.levelingProbe=nil
+         if w.batchView then safe(w.batchView.RememberClosedBagOffer,w.batchView) end
+         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+     end)
+diff --git a/NQT/LevelGuideAtlas.tga b/NQT/LevelGuideAtlas.tga
+new file mode 100644
+index 0000000000000000000000000000000000000000..8203d6e3a1d078b5c0f5e272298df2ea37bf11fd
+GIT binary patch
+literal 262162
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index 3541422..99de947 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -984,7 +984,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     desk:SetFrameLevel(picker:GetFrameLevel()+2)
+     desk:Hide()
+     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
+-    local dark,slate={.052,.067,.074,1},{.085,.109,.117,1}
++    local dark,slate={.035,.064,.085,1},{.071,.123,.147,1}
+     local function box(o,parent,x,y,width,height)
+         o:ClearAllPoints();o:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+         o:SetSize(math.max(1,width),math.max(1,height))
+@@ -1003,6 +1003,32 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     local function paint(parent,c)
+         return theme.fill(parent,"BORDER",c)
+     end
++    -- Original field atlas: 8 individual seals, 4 controls and a panel.
++    -- Crop to texel centres; transparent gutters keep neighbouring sprites out.
++    local function face(o,size)
++        local f,_,flags=read(o.GetFont,o)
++        if f then o:SetFont(f,size,flags) end
++    end
++    local function atlas(t,k)
++        local width,height=k<8 and 64 or k<12 and 128 or 256,k<8 and 64 or k<12 and 32 or 64
++        local x,y=(k%(256/width))*width,k<8 and math.floor(k/4)*64 or k<12 and 128+math.floor((k-8)/2)*32 or 192
++        t:SetTexture("Interface\\AddOns\\NQT\\LevelGuideAtlas.tga")
++        t:SetTexCoord((x+.5)/256,(x+width-.5)/256,(y+.5)/256,(y+height-.5)/256)
++    end
++    local function seal(parent,k)
++        local t=parent:CreateTexture(nil,"ARTWORK")
++        atlas(t,k)
++        return t
++    end
++    function desk.StyleAction(b,primary)
++        atlas(b.bg,primary and 10 or 8)
++        -- The hover rim must not switch a dark foreground onto a dark fill.
++        atlas(b.wash,primary and 10 or 11)
++        if primary and b.wash.SetVertexColor then b.wash:SetVertexColor(.86,1,.9,1) end
++        if b.wash.SetAlpha then b.wash:SetAlpha(.18) end
++        b.caption:SetTextColor(unpack(primary and dark or white))
++        face(b.caption,13)
++    end
+     local function click(name,fn)
+         return theme.button(desk,name,85,24,0,0,function(btn)
+             if btn:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
+@@ -1017,11 +1043,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     end
+     local function selectArea(a)
+         if a then
++            desk.followHere=nil
+             desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
+         end
+     end
+     function desk:Reset()
+         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
++        self.followHere,self.localArea=nil,nil
+         self.reading=nil
+         self.active,self.companion,self.alternate=nil,nil,nil
+         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
+@@ -1039,26 +1067,43 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             frame:Update()
+         end
+     end
+-    function desk:Choice(zones)
++    function desk:Choice(zones,areas)
++        if not w.result then self:Reset();return end
+         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
+-        if self.preview then
+-            for i,a in ipairs(zones) do if a.id==self.preview then return a,i end end
+-            self.preview,self.focus=nil,nil
++        self.localArea=nil
++        for _,a in ipairs(areas) do
++            if a.here and a.map==w.result.currentMap then self.localArea=a;break end
++        end
++        if self.census and self.census.currentMap~=w.result.currentMap and not self.preview then
++            self.focus,self.reading=nil,nil
++        end
++        -- Here follows a moving character. An explicit Top 10 comparison
++        -- stays a preview until dismissed or its offers are exhausted.
++        local desired=self.followHere and self.localArea and self.localArea.id or self.preview
++        if desired then
++            for i,a in ipairs(zones) do if a.id==desired then return a,i end end
++            for _,a in ipairs(areas) do if a.id==desired then return a,0 end end
++        end
++        if self.preview or self.followHere then
++            self.preview,self.followHere,self.focus,self.reading=nil,nil,nil,nil
+         end
+         return zones[1],1
+     end
+     paint(desk,dark):SetAllPoints()
+-    local band=paint(desk,{.103,.124,.128,1})
++    local band=paint(desk,{.075,.142,.162,1})
++    local rose=seal(desk,6)
++    local bearing=seal(desk,7)
++    local seam1,seam2=paint(desk,{.19,.31,.33,1}),paint(desk,{.19,.31,.33,1})
+     local right=paint(desk,slate)
+     local rim=paint(desk,gold)
+     local rule=paint(desk,{.23,.27,.26,1})
+     local trackGold=paint(desk,gold)
+     local trackLive=paint(desk,mint)
+-    desk.rank=ink(desk,12,mint);desk.zone=ink(desk,24,white)
++    desk.rank=ink(desk,12,mint);desk.zone=ink(desk,23,white)
+     desk.mix=ink(desk,13,white);desk.risk=ink(desk,12,gold)
+     desk.reward=ink(desk,18,gold);desk.gain=ink(desk,13,muted)
+     desk.head=ink(desk,12,mint);desk.leg=ink(desk,17,white)
+-    desk.compass=ink(desk,13,muted)
++    desk.compass=ink(desk,12,muted)
+     desk.flag=ink(desk,12,mint);desk.order=ink(desk,19,gold,true)
+     desk.contact=ink(desk,14,white,true);desk.detail=ink(desk,12,mint)
+     desk.goalLabel=ink(desk,12,gold);desk.goal=ink(desk,15,white,true)
+@@ -1088,14 +1133,27 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     desk.chartFrame=theme.journeyChart and theme.journeyChart(desk)
+     desk.map=click("Open map",function() openMap(desk) end)
+     desk.browse=click("Track",function() track(desk) end)
+-    desk.browse.bg:SetColorTexture(.11,.28,.24,1)
+-    desk.first=click("Back to plan",function()desk:Reset();clearNotice();frame:Update()end)
++    desk.first=click("Resume auto",function()
++        if w:RefreshJourneyEvidence() then desk:Reset();clearNotice();frame:Update() end
++    end)
++    desk.here=click("Here",function()
++        local place=desk.localArea
++        if not place or not w:RefreshJourneyEvidence() then return end
++        desk:Reset();clearNotice()
++        if w.result.currentPlaceID==place.id then desk.followHere=true end
++        frame:Update()
++    end)
++    desk.here.caption:SetWordWrap(false)
+     desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1])end)
+     desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1])end)
+     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
+     local function panel(color,action)
+         local b=click("",action)
+-        b.bg:SetColorTexture(.104,.119,.126,1)
++        atlas(b.bg,12)
++        atlas(b.wash,12)
++        if b.wash.SetVertexColor then b.wash:SetVertexColor(.55,.94,1,1) end
++        if b.wash.SetAlpha then b.wash:SetAlpha(.20) end
++        b.chevron=ink(b,18,color)
+         b.accent=paint(b,color);b.tag=ink(b,12,color);b.title=ink(b,15,white);b.body=ink(b,12,muted)
+         return b
+     end
+@@ -1103,11 +1161,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     desk.partner=panel(gold,function()selectEntry(desk.companion)end)
+     desk.option=panel(mint,function()selectArea(desk.alternate)end)
+     local function card(b,x,y,width,title,main,body,active)
+-        box(b,desk,x,y,width,70);box(b.accent,b,0,0,3,70)
+-        label(b.tag,b,12,8,width-20,15,title)
+-        label(b.title,b,12,26,width-20,18,main)
+-        label(b.body,b,12,48,width-20,17,body)
+-        b:EnableMouse(active);b.wash:SetShown(active)
++        box(b,desk,x,y,width,70);box(b.accent,b,14,3,30,2)
++        label(b.tag,b,14,9,width-42,15,(title:gsub("%s*>$","")))
++        label(b.chevron,b,width-25,5,18,20,">")
++        label(b.title,b,14,26,width-26,18,main)
++        label(b.body,b,14,47,width-26,17,body)
++        b:EnableMouse(active);b.chevron:SetShown(active);b.wash:SetShown(active)
+     end
+     local details=CreateFrame("Frame",nil,desk)
+     details:SetFrameLevel(desk:GetFrameLevel()+8)
+@@ -1135,59 +1194,124 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         desk.reading=nil;frame:Update()
+     end)
+     details:Hide()
++    desk.StyleAction(desk.map,false);desk.StyleAction(desk.first,false)
++    desk.StyleAction(desk.read,true);desk.StyleAction(details.close,true)
++    desk.StyleAction(desk.browse,false);atlas(desk.browse.bg,9)
++    for _,b in ipairs({desk.prev,desk.next}) do
++        atlas(b.bg,1);atlas(b.wash,4);b.caption:SetTextColor(unpack(mint));face(b.caption,13)
++    end
+     local chart=desk.chartFrame
+     if chart then
+         chart.badges={}
+-        chart.you=theme.label(chart,"GameFontNormal","You",white)
+-        chart.you:SetWordWrap(false)
++        for _,b in ipairs({chart.zoomOut,chart.zoomIn}) do
++            atlas(b.bg,1);atlas(b.wash,4);b.caption:SetTextColor(unpack(white));face(b.caption,14)
++        end
++        chart.you=seal(chart,5)
++        chart.you:SetDrawLayer("OVERLAY",3)
+         chart.you:Hide()
++        chart.key={}
++        for i,v in ipairs({{1,"Confirmed",mint},{3,"Scout",gold},{5,"You",{.57,.84,1,1}}}) do
++            chart.key[i]={icon=seal(desk,v[1]),label=ink(desk,12,v[3]),text=v[2]}
++        end
++        chart.status=ink(desk,12,muted)
++        chart.status:SetJustifyH("RIGHT")
++        local function leave(b)
++            if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
++        end
++        local function over(b)
++            local e=b.entry
++            if not e or not GameTooltip or desk.census~=w.result or not b:IsShown()
++                or desk.mapOwner~=AT.char or desk.mapCharacter~=characterKey() then return end
++            GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
++            GameTooltip:SetText(("Stop %02d   /   %s"):format(e.camp.number,e.hub or e.place))
++            GameTooltip:AddLine(e.item.name,1,.94,.79,true)
++            if e.item.giver then GameTooltip:AddLine(e.item.giver,1,1,1,true) end
++            local c=e.item.actionable and mint or gold
++            GameTooltip:AddLine((e.item.actionable and "Confirmed offer" or "Scout only").."   /   "..e.coords,c[1],c[2],c[3],true)
++            if #e.camp.group>1 then GameTooltip:AddLine(#e.camp.group.." starts at this stop",.79,.84,.85,true) end
++            GameTooltip:AddLine(e==desk.active and "Selected" or "Click to preview",.79,.84,.85,true)
++            GameTooltip:Show()
++        end
++        local function newBadge(self)
++            local b=theme.button(self,"",24,24,0,0,function(btn)
++                if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
++                    and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown()
++                    and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry) end
++            end)
++            atlas(b.wash,4)
++            b:SetScript("OnEnter",over);b:SetScript("OnLeave",leave);b:SetScript("OnHide",function()leave(b)end)
++            if theme.wheel then theme.wheel(b,function(_,d) self:GetScript("OnMouseWheel")(self,d) end) end
++            return b
++        end
+         function chart:DrawStops()
+             for _,b in ipairs(self.badges) do b:Hide();b.entry=nil end
+             self.you:Hide()
+             local g=self.mapGeometry
+-            if not (g and self.baseArt and desk.active) then return end
++            local fw,fh=self:GetWidth(),self:GetHeight()
++            local ready=g and self.baseArt and desk.active
++            local function legend(txt)
++                local rail=self.railTop
++                local y=fh+rail+3
++                local pos={10,112,187}
++                for i,t in ipairs(self.key) do
++                    local show=not not (ready and (i~=3 or self.you:IsShown()))
++                    t.icon:SetShown(show);t.label:SetShown(show)
++                    if show then
++                        box(t.icon,desk,pos[i],y,18,18)
++                        label(t.label,desk,pos[i]+22,y+1,i==1 and 78 or 48,16,t.text)
++                    end
++                end
++                local edge=ready and (self.you:IsShown() and 255 or 187) or 10
++                label(self.status,desk,edge,y+1,fw-edge-10,16,txt)
++            end
++            if not ready then legend("No chart  /  Use Steps");return end
++            -- Keep zoom buttons out of the selected stop, even at the edge.
++            local ax=desk.active.x and g.x+desk.active.x*g.w
++            local ay=desk.active.y and g.y+desk.active.y*g.h
++            local west=ax and ax>fw-78 and ay<51
++            for i,b in ipairs({self.zoomOut,self.zoomIn}) do
++                b:ClearAllPoints()
++                box(b,self,west and (6+(i-1)*27) or (fw-56+(i-1)*27),6,24,24)
++            end
++            local function clear(x,y,r)
++                return x>=r and x<=fw-r and y>=r and y<=fh-r
++                    and not (y<32+r and (west and x<59+r or not west and x>fw-59-r))
++            end
+             local taken={}
++            local selected=false
+             local function mark(e)
+-                if not e.x or e.map~=desk.active.map or #taken>=15 then return end
++                if not e.x or not e.y or e.map~=desk.active.map or #taken>=15 then return end
+                 local x,y=g.x+e.x*g.w,g.y+e.y*g.h
+-                if x<12 or x>self:GetWidth()-12 or y<12 or y>self:GetHeight()-12
+-                    or x>self:GetWidth()-70 and y<39 then return end
+-                for _,p in ipairs(taken) do if math.abs(x-p[1])<26 and math.abs(y-p[2])<26 then return end end
+-                local i=#taken+1;taken[i]={x,y}
+-                local b=self.badges[i]
+-                if not b then
+-                    b=theme.button(self,"",24,24,0,0,function(btn)
+-                        if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
+-                            and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown()
+-                            and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry) end
+-                    end)
+-                    b:SetFrameLevel(self:GetFrameLevel()+2)
+-                    b.core=paint(b,dark);box(b.core,b,2,2,20,20)
+-                    if theme.wheel then theme.wheel(b,function(_,d) self:GetScript("OnMouseWheel")(self,d) end) end
+-                    self.badges[i]=b
++                local active=e==desk.active
++                local radius=active and (fh<210 and 17 or 20) or (fh<210 and 13 or 15)
++                radius=math.min(radius,math.floor(math.min(x,y,fw-x,fh-y)))
++                if radius<12 or not clear(x,y,radius) then return end
++                for _,p in ipairs(taken) do
++                    if math.abs(x-p[1])<radius+p[3]+1 and math.abs(y-p[2])<radius+p[3]+1 then return end
+                 end
+-                b.entry=e
++                local i=#taken+1;taken[i]={x,y,radius}
++                local b=self.badges[i] or newBadge(self)
++                self.badges[i]=b;b.entry=e
++                selected=selected or active
++                b:SetFrameLevel(self:GetFrameLevel()+(active and 3 or 2))
++                atlas(b.bg,(e.item.actionable and 0 or 2)+(active and 0 or 1))
+                 local col=e.item.actionable and mint or gold
+-                b.bg:SetColorTexture(unpack(col))
+-                b.core:SetShown(i~=1)
+-                b.caption:SetTextColor(unpack(i==1 and dark or col))
+-                b.caption:SetText(tostring(e.camp.number))
+-                box(b,self,x-12,y-12,24,24);b:Show()
++                b.caption:SetTextColor(unpack(active and dark or col))
++                local number=tostring(e.camp.number)
++                face(b.caption,math.max(9,math.min(active and 15 or 13,math.floor(radius*(active and 1 or 1.25)/(.71*#number)))))
++                b.caption:SetText(number)
++                box(b,self,x-radius,y-radius,2*radius,2*radius);b:Show()
+             end
+             mark(desk.active)
+             for _,c in ipairs(desk.plan.stops) do if c~=desk.active.camp then mark(c.first) end end
+             local p=desk.plan.origin
+             if p and p.map==desk.active.map then
+                 local x,y=g.x+p.x*g.w,g.y+p.y*g.h
+-                local ok=x>=22 and x<=self:GetWidth()-22 and y>=12 and y<=self:GetHeight()-12
+-                    and not (x>self:GetWidth()-78 and y<43)
+-                for _,v in ipairs(taken) do if math.abs(x-v[1])<34 and math.abs(y-v[2])<24 then ok=false end end
+-                if ok then
+-                    box(self.you,self,x-22,y-10,44,20);self.you:SetJustifyH("CENTER")
+-                    if self.you.SetShadowOffset then self.you:SetShadowOffset(1,-1) end
+-                    self.you:Show()
+-                end
++                local ok=clear(x,y,10)
++                for _,v in ipairs(taken) do if math.abs(x-v[1])<v[3]+9 and math.abs(y-v[2])<v[3]+9 then ok=false end end
++                if ok then box(self.you,self,x-10,y-10,20,20);self.you:Show() end
+             end
++            legend(not ax and "Area only" or not selected and "Stop off view" or #taken>1 and "Select a stop" or "Wheel to zoom")
+         end
+     end
+     function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact)
+@@ -1262,9 +1386,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         local split=math.floor(width*.39)
+         local rightKey=math.floor(width*.72)
+         box(band,self,0,0,width,59)
++        box(rose,self,6,5,48,48)
++        box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
+         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
+-        label(self.rank,self,14,8,split-21,16,(self.preview and "PREVIEW" or "RECOMMENDED").."   #"..rank..bandText)
+-        label(self.zone,self,13,25,split-21,30,a.name)
++        local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL" or "RECOMMENDED"
++        label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
++        label(self.zone,self,59,25,split-75,30,a.name)
+         label(self.mix,self,split,9,rightKey-split-12,17,("%d starts   /   %d follow-ups"):format(a.starts,a.followups))
+         label(self.risk,self,split,31,rightKey-split-12,16,("%d confirmed   /   %d to check"):format(a.confirmed,a.leads))
+         label(self.reward,self,rightKey,8,width-rightKey-8,23,reward(a))
+@@ -1274,22 +1401,37 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         box(trackLive,self,0,57,math.floor(width*a.confirmed/n),2)
+         trackLive:SetShown(a.confirmed>0)
+         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
+-        box(rim,self,left+8,bodyTop,3,foot-bodyTop-7)
++        box(rim,self,left+8,bodyTop,2,50)
+         local at=e.map==w.result.currentMap
+         local verb=(item.actionable and "Travel to " or "Scout ")..(e.hub and (e.hub..", ") or "")..e.place
+         local point=e.coords or "Area only"
+         local travel=at and (e.hub or e.place) or verb
+-        label(self.head,self,12,bodyTop+4,left-22,16,("STOP %02d / %02d    %s"):format(camp.number,#plan.stops,
+-            #camp.group>1 and (#camp.group.." nearby starts") or "Single start"))
++        label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
++        local here=safeTitle(w.result.currentPlaceName)
++        local canSwitch=self.localArea and not self.followHere
++        local location=here and ("Here: "..here) or "Locating player..."
++        local suffix=not here and "" or not self.localArea and "  /  No starts"
++            or canSwitch and "  /  View >" or "  /  Following"
++        box(self.here,self,120,bodyTop,left-126,20)
++        self.here.caption:SetWidth(left-136)
++        self.here.caption:SetText(location..suffix)
++        if (read(self.here.caption.GetUnboundedStringWidth,self.here.caption) or 0)>left-136 then
++            self.here.caption:SetText(location)
++        end
++        self.here:EnableMouse(not not canSwitch)
++        self.here.wash:SetShown(not not canSwitch)
++        desk.StyleAction(self.here,false)
++        self.here.caption:SetTextColor(unpack(canSwitch and mint or muted))
+         label(self.leg,self,12,bodyTop+22,left-20,23,travel.."   |   "..point)
+-        local chartHeight=foot-bodyTop-80
++        local chartHeight=foot-bodyTop-103
+         if chart then
++            chart.railTop=bodyTop+48
+             box(chart,self,0,bodyTop+48,left,chartHeight)
+             chart:ShowFieldMap(e.map,e.x,e.y)
+         end
+-        local info=e.from and (e.from<8 and "  /  At the marker" or ("  /  ~%d yd direct"):format(math.floor(e.from+.5))) or ""
+-        label(self.compass,self,12,foot-27,left-18,18,(e.coords and
+-            (item.actionable and (at and "Local offer" or "Remote offer") or "Recorded location") or "No exact start located")..info.."   /   Not a walking route")
++        local info=e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
++            or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
++        label(self.compass,self,12,foot-25,left-22,18,info.."   /   Not a walking route")
+         local top=bodyTop+(short and 7 or 13)
+         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
+         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
+@@ -1324,11 +1466,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         local buddy=nextEntry and cap and cap>1 and extra>=150
+         local insetHeight=buddy and math.min(160,math.floor(extra*.55)) or 0
+         for _,o in ipairs({inset,divider,self.bundle,self.buddy,self.buddyGoal}) do o:SetShown(not not buddy) end
++        bearing:SetShown(not not buddy)
+         if buddy then
+             local by=goalBottom-insetHeight
+             local other=nextEntry.item
+             box(inset,self,x,by,r,insetHeight);box(divider,self,x,by,2,insetHeight)
+-            label(self.bundle,self,x+12,by+10,r-20,16,shared and "SHARED FIELD WORK"
++            box(bearing,self,x+10,by+5,22,22)
++            label(self.bundle,self,x+36,by+10,r-42,16,shared and "SHARED FIELD WORK"
+                 or same and "BEFORE YOU LEAVE" or "NEXT STOP")
+             label(self.buddy,self,x+12,by+30,r-20,20,(other.actionable and "Pick up " or "Check for ")..other.name)
+             local contact=(other.giver or nextEntry.place)..(nextEntry.coords and ("  /  "..nextEntry.coords) or "")
+@@ -1353,12 +1497,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         self.goal:SetShown(goalBottom-goalY>=20)
+         label(self.note,self,x,buttons-31,r,30,noticeText or "")
+         self.note:SetShown(not not noticeText)
+-        box(self.map,self,x,buttons,98,25);self.map:SetShown(id(self.chart))
+-        box(self.browse,self,x+105,buttons,89,25)
++        self.map:SetShown(id(self.chart))
+         self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
+         self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
+-        box(self.read,self,x+201,buttons,66,25);self.read:Show()
+-        box(self.first,self,x+r-96,buttons,96,25);self.first:SetShown(not not (self.focus or self.preview))
++        self.read:Show();self.first:SetShown(not not (self.focus or self.preview or self.followHere))
++        local offset=0
++        for _,b in ipairs({self.read,self.browse,self.map,self.first}) do
++            if b:IsShown() then
++                local wide=math.min(16,math.max(0,math.floor((r-351)/4)))
++                local span=(b==self.read and 69 or b==self.browse and 75 or b==self.map and 89 or 103)+wide
++                box(b,self,x+offset,buttons-1,span,32)
++                offset=offset+span+4
++            end
++        end
+         self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor)
+         local cw=math.floor((width-16)/3)
+         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
+@@ -3257,7 +3408,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         end
+         local recordedOnly
+         local selected,rank
+-        if planner and desk then selected,rank=desk:Choice(topZones)
++        if planner and desk then selected,rank=desk:Choice(topZones,areas)
+         elseif areaChoice then
+             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
+             selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,
+@@ -3308,7 +3459,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
+             end
+         else output=recordedOnly or topZones or areas end
+-        areaTitle:SetText(planner and (selected and ("Level next: "..selected.name) or "Level Guide")
++        areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
++                or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
+             or showLeads and ("Recorded starts: "..selected.name)
+             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
+             or (top and "Top 10 leveling zones" or "Best areas to level"))
+@@ -3453,8 +3605,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             end
+         end
+     end
+-    local adviceElapsed,fieldElapsed=0,0
++    local adviceElapsed,fieldElapsed,locationElapsed=0,0,0
+     frame:SetScript("OnUpdate",function(_,delta)
++        if desk and areaPicker:IsShown() and w:IsShown() and frame:IsShown()
++            and (frame.areaMode=="leveling" or frame.areaMode=="topZones") and AT.FollowLevelingLocation then
++            locationElapsed=locationElapsed+delta
++            if locationElapsed>=1 then
++                locationElapsed=0
++                if AT.FollowLevelingLocation(w) then fieldElapsed=0;return end
++            end
++        else locationElapsed=0 end
+         if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then
+             fieldElapsed=fieldElapsed+delta
+             if fieldElapsed>=3 then fieldElapsed=0;desk:Moved() end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 104ad8a..f416211 100644
+index f416211..3dc47f0 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1612
-+## Version: 1.5.1613
+-## Version: 1.5.1613
++## Version: 1.5.1614
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDB.lua b/NQT/NQTDB.lua
-index ce5338b..df54f13 100644
---- a/NQT/NQTDB.lua
-+++ b/NQT/NQTDB.lua
-@@ -7870,6 +7870,17 @@ refs[780][2]=refs[780][2] or {"item",4849,8,{{1412,0.558,0.875},{1412,0.5519,0.8
- 
- end
- 
-+-- Ordered proof points on existing ordinary reciprocal edges. Stage
-+-- costs are exact integer graph costs independently recomputed at release.
-+-- This is not a bridge, transit permission, or a stored rendered line.
-+db.MapPinOrdinaryCorridor={
-+ build="71139",topology="709e75820390ed725deb8c41be51b9042ec78ba3b7a3ce0c290f4cbbec0a6b6b",component=5422,
-+ a={1445,-373,-379,35.664546966552734},b={1411,-20,-587,34.78797149658203},
-+ guards="1,9502,1850,10269,2969;2,1308,-5114,2304,-3650;2,-1576,-558,-819,547;1,9741,902,9874,1040;1,2700,-374,2884,-223;2,182,-4875,448,-4556;2,-502,-2767,-343,-2534;2,-2451,-2053,-2312,-1836;2,-2424,-463,-2226,-288;1,6281,458,6468,620;2,3282,931,3434,1083;2,2244,-2624,2400,-2457;2,-5537,-2521,-5345,-2355;2,834,864,1065,1100;2,-1832,3086,-1534,3324;2,-4518,132,-4335,304;2,-3212,-2945,-3048,-2766;2,3538,-4480,3720,-4330",
-+ [1]={{-373,-379,0},{-443,-311,197823408},{-285,-317,397889458},{-108,-363,593943302},{29,-458,791381928},{149,-597,987501822},{-20,-587,1187354662}},
-+ [2]={{-373,-379,0},{-428,-287,148438626},{-303,-313,297463038},{-173,-356,445274240},{-29,-369,594659022},{33,-484,743239788},{-20,-587,891423566}},
-+}
-+
- -- BEGIN 71139 verified manual-pin standing approaches
- -- Actual selected pin is never changed; its separate visible walking approach stops on stable ground.
- db.MapPinApproachWitnesses = {[1]={build="71139",charts={[1446]=true,[1449]=true},map=1449,rows={
-diff --git a/NQT/NQTDBRouteWorld1.lua b/NQT/NQTDBRouteWorld1.lua
-index acacb11..069e1f1 100644
---- a/NQT/NQTDBRouteWorld1.lua
-+++ b/NQT/NQTDBRouteWorld1.lua
-@@ -650,3 +650,6 @@ AT.NQTDB.RouteWorlds[1]={world=1,cells=67,nx=56,ny=49,tx=-24,ty=-17,
-  [2226]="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",
-  [2227]="AADBC/AFUAABBBIABCBCaABFBh/AC4BhVBhTAA/CE4CKYCnTB7XB1VB5bAA+CE0COeCfVE/bD/bD9eB5bAA+CWkEffEfjE/bD/bD5bBxWAA8BUmDehEejEffE/bE/bD/bD9bB5aAA7DAnDUiEOlEebE/bE/fE/bD/bD5eAA7BEfDMiCMdEOjEfbEejEffD/XD5hBhUAA7BEiBcdBejDdfEejEffE/bD7bAA9DEZDehDdfEenEffDKjDhWAA9BEODenDchDejENfBreAA/DESDMjEOhBKdAHABBgABCBTnABCBTjDRSABBBTzDTRDBVABABS/ABEDSRDTVABABR/ABcDRRDSPDRVAA9BR/ACuBRPBSMDTTDRTDTPDBVAA8Bb/ACwDTTDRTDSPDTTDSPDTVAA8D3/ACwDfXDbXDRTDTPDRTDDRDAPAA7D//AC4D/XDaXDTTDTTDDTDCRAA8E//ACwD/fDpfDTPDTTDDTBBSAA8Ef/ACoE/jD7fB3TDbXDTRBDQAA8EX/ACoE/fE/fD/bD7XDTVDDPAA8Ee9EfjEfnE/XD7bDTTDDVAA8DdpDfnEfnE/fD/bD7bDCVAA8DWbDflEfnEfnE/bD/jD5aAA9DSODWpEfjEfnE/fD/bDphAA7DQ/ABEAABDA3DWrEPlEfnE/fD7dAA7DI/AAkDArAACDC/ACUCWxE/bD/fD5iAA/CEXEemEfhD/fDpeABAEWjEfcD7bABBEGiDPYDpdABBCGbBPbBpXABBCGfBPVBpZBhQBROBBTAA+CG/ABgCrXBzTBXTDbZAA+CE7CeZB/bDrXDXTDpZAA9BUtCcjEOnD7XC3TD/fBZZAA8BEjDchEdjC/jE/fD/bDfbDZdAA9EWnEfdE/jD/jD/bD/bDJZAA8BUbEblEXrE/fE/fDrfDjVAA9DXbEflEfnE/bE/fB7XAA9BWZDflEfnE/fE/fDrbDgVAA9DGfEelEfjEvfErbABAEGdEOfBKbAPZ",
-  }}
-+
-+-- Identity of the exact packaged tile payload, excluding this descriptor.
-+AT.NQTDB.RouteWorlds[1].topologyProof="709e75820390ed725deb8c41be51b9042ec78ba3b7a3ce0c290f4cbbec0a6b6b"
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
-index 0de9adf..d2fcca7 100644
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -1042,7 +1042,7 @@ local function startCell(from)
-     verified[from]=nil
-     return D,sx,sy,witness
- end
--local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap)
-+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly)
-     -- The origin proof belongs to this request, not future player movement or a later objective.
-     local witness
-     if witnessOrigin then
-@@ -1165,7 +1165,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
-             C_Timer.After(0,projectBatch)
-         end
-         projectBatch()
--    end,false,goals,onWork,nil,verifiedContours,visitCap)
-+    end,false,goals,onWork,ordinaryOnly,verifiedContours,visitCap)
-     return function() stopped=true;cancel() end
- end
- -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
-@@ -4976,6 +4976,126 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap
-     return contours
- end
- 
-+local function ordinaryCorridorGuards(source,world)
-+    local guard=source and source[world]
-+    if not guard then return end
-+    local signature={}
-+    for i,r in ipairs(guard) do signature[i]=table.concat(r,",") end
-+    return table.concat(signature,";")
-+end
-+
-+local function ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
-+    local rule=AT.NQTDB and AT.NQTDB.MapPinOrdinaryCorridor
-+    if not rule or not D or D.world~=1 or D.cells~=67 or not D.endpointFlags2
-+        or D.navigationBuild~=tonumber(build) or rule.build~=build
-+        or rule.topology~=D.topologyProof then return end
-+    local A,B=rule.a,rule.b
-+    local X,Y=D.tx*D.cells,D.ty*D.cells
-+    local function endpoint(p,i,j,r)
-+        return p.map==r[1] and i+X==r[2] and j+Y==r[3]
-+    end
-+    local forward=endpoint(from,sx,sy,A) and endpoint(to,tx,ty,B)
-+    if not forward and not (endpoint(from,sx,sy,B) and endpoint(to,tx,ty,A)) then return end
-+    local side=playerSide()
-+    local plan=rule[side]
-+    local w,x,y=project(from)
-+    local px,py,pz,pw=call(UnitPosition,"player")
-+    local indoors,instance=call(IsIndoors),call(IsInInstance)
-+    if not plan or #plan~=7 or issecretvalue and (issecretvalue(indoors) or issecretvalue(instance))
-+        or indoors~=false or instance~=false or w~=D.world or not finite(pw) or pw~=w
-+        or not (finite(px) and finite(py) and finite(pz)) or (px-x)^2+(py-y)^2>.5^2
-+        or abs(pz-(forward and A or B)[4])>2 then return end
-+    local function nativeZone(point,u,v)
-+        local info=call(C_Map.GetMapInfo,point.map)
-+        local kind=(not issecretvalue or not issecretvalue(info)) and type(info)=="table" and rawget(info,"mapType")
-+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+        if not finite(kind) or kind~=zone then return false end
-+        local back=projectOut(D.world,u,v,point.map)
-+        return back~=nil and abs(back.x-point.x)<=.000001 and abs(back.y-point.y)<=.000001
-+    end
-+    local goalWorld,goalX,goalY=project(to)
-+    if goalWorld~=w or not nativeZone(from,x,y) or not nativeZone(to,goalX,goalY) then return end
-+    local raw=AT.NQTDB.FactionSettlementHazards
-+    if ordinaryCorridorGuards(raw,D.world)~=rule.guards then return end
-+    local watched=factionHazards(D.world)
-+    if not watched or not approachSafe(D,watched,from,sx,sy)
-+        or not approachSafe(D,watched,to,tx,ty) or localContours(D,sx,sy,tx,ty) then return end
-+    for _,r in ipairs(plan) do
-+        local i,j=r[1]-X,r[2]-Y
-+        local mask,_,layer,narrow=bits(D,i,j)
-+        if not mask or layer or narrow or component(D,i,j)~=rule.component then return end
-+    end
-+    return plan,forward,side,raw
-+end
-+
-+local function solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guardSource,callback,onWork)
-+    local stopped,sub=false,nil
-+    local points,cumulative={},{}
-+    local index=forward and 1 or #plan
-+    local direction=forward and 1 or -1
-+    local total=plan[#plan][3]/UNIT*TILE/D.cells
-+    local offset=0
-+    local X,Y=D.tx*D.cells,D.ty*D.cells
-+    local tiles,seal,guardSeal=D.tiles,D.topologyProof,AT.NQTDB.MapPinOrdinaryCorridor.guards
-+    local function contextValid()
-+        return not stopped and playerSide()==side and rawequal(D.tiles,tiles) and D.topologyProof==seal
-+            and rawequal(AT.NQTDB.FactionSettlementHazards,guardSource)
-+    end
-+    local step
-+    step=function()
-+        if not contextValid() or ordinaryCorridorGuards(guardSource,D.world)~=guardSeal then
-+            if not stopped then callback(nil,"unavailable") end
-+            return
-+        end
-+        local a,b=plan[index],plan[index+direction]
-+        if not b then
-+            if #points<2 or abs(offset-total)>.00001 then callback(nil,"unavailable");return end
-+            cumulative[#cumulative]=total
-+            callback({waypoints=points,cumulativeYards=cumulative,yards=total,
-+                navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
-+            return
-+        end
-+        -- Six stages share no more than the original long-route ceiling.
-+        -- Only ordinary atlas edges are allowed; do not restart a stage
-+        -- internally to drop a shortcut or take a second visit budget.
-+        sub=beginPath(D,a[1]-X,a[2]-Y,b[1]-X,b[2]-Y,from,{to},function(path,why,winner,ready)
-+            if stopped then return end
-+            if not contextValid() then callback(nil,"unavailable");return end
-+            if not path then callback(nil,why,winner,ready);return end
-+            local leg=abs(b[3]-a[3])/UNIT*TILE/D.cells
-+            if abs(path.yards-leg)>.00001 or #path.waypoints<2 then callback(nil,"unavailable");return end
-+            local k=1
-+            if #points>0 then
-+                local wa,ax,ay=project(points[#points])
-+                local wb,bx,by=project(path.waypoints[1])
-+                if wa~=D.world or wb~=wa or (ax-bx)^2+(ay-by)^2>.05^2 then
-+                    callback(nil,"projection");return
-+                end
-+                k=2 -- one verified shared checkpoint, not another movement edge
-+            end
-+            local function append()
-+                if stopped then return end
-+                if not contextValid() then callback(nil,"unavailable");return end
-+                if onWork then onWork() end
-+                for _=1,64 do
-+                    local point=path.waypoints[k]
-+                    if not point then
-+                        index,offset=index+direction,offset+leg
-+                        step();return
-+                    end
-+                    points[#points+1]=point
-+                    cumulative[#cumulative+1]=offset+path.cumulativeYards[k]
-+                    k=k+1
-+                end
-+                C_Timer.After(0,append)
-+            end
-+            append()
-+        end,nil,onWork,nil,true,nil,floor(DISTANT_CONNECTED_VISITS/(#plan-1)),true)
-+    end
-+    step()
-+    return function() stopped=true;if sub then sub() end end
-+end
-+
- local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
-     if not coastObjective then
-         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
-@@ -5036,7 +5156,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
-     else
-         shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
-     end
--    if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork,true) end
-+    local corridor=not coastObjective and D and D.world==1 and from and to
-+        and (from.map==1445 and to.map==1411 or from.map==1411 and to.map==1445)
-+    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor) then return api.WalkPath(owner,from,to,callback,onWork,true) end
-     local saved=verified[from]
-     local _,sx,sy=startCell(from)
-     local tx,ty=transform(D,to,false)
-@@ -5059,6 +5181,10 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
-         end
-     end
-     if not (sx and tx) then return existing() end
-+    if corridor then
-+        local plan,forward,side,guards=ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
-+        if plan then return solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guards,callback,onWork) end
-+    end
-     if shortcut then
-         local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack,shortcutEndcap)
-         if contours then return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours) end
