@@ -1,9 +1,10 @@
-## Level Guide
-- Follow tells you when to choose a reward in the open quest panel. After your selection, it confirms that a reward is selected and leaves the turn-in to you.
-- A verified zero-XP offer shows 0 XP in the Atlas and Plan Board. It no longer counts as an unknown reward that can incorrectly push a zone ahead of another.
-
 ## Routing
-- Walking lines now recover for exact held objectives when WoW lists multiple legitimate locations and the selected location already has a verified route. Recovered 75 distinct endpoint pairs in testing without changing their surveyed geometry or existing pins.
+- Restores existing verified walks when WoW reports five to eight legitimate objective locations and an exact signed route is available. Recovered 73 distinct paths in tests without creating new terrain.
+- Improved selection between verified alternatives in 13 replay cases. The routes saved about 17–277 yards in those tests.
+
+## Level Guide and Rank Quest
+- **Focus quest** starts navigation for a verified local objective or hand-in only when clicked, without replacing an existing pin or manually focused quest.
+- Rank Quest tells you when a tool needed for the current quest step really is missing from your carried bags. It leaves item use to you.
 
 ## Dungeons
-- Wailing Caverns shows the remaining Fang and Deviate objectives separately, clearer quest hand-ins, and the Glowing Shard's Ratchet clue. It identifies the Falla Sagewind handoff only when the correct live quest dialog is confirmed.
+- Maraudon now distinguishes the remaining scepter pieces, Celebras's ritual, faction-specific vial quests, and Woodwyrd's outdoor objective.
