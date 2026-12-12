@@ -511,6 +511,8 @@ The Rank Quest quest-item button hover shows the exact use context when a record
 
 ### Rank Quest additional loot sources
 
+Hover the creature's portrait (or its entry under the extra targets button) to see its already-recorded exact same-mode Forever sample when the previous tooltip had only historical information or none. The same **Recent creature observations** panel remains available; current observations do not create a new target or claim a drop chance. Same-named alternatives without a resolved NPC ID still retain their separately labeled records in that panel.
+
 Rank Quest shows additional exact **Recorded object sources** for current held item objectives, with the named object and its observed solo or party opening sample. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The sample is not a drop chance, spawn promise or route. Existing receipts retain their dates and mode.
 
 

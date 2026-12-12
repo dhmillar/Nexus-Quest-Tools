@@ -703,7 +703,8 @@ local function data(quest)
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
         readyBody=readyBody,
-        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY}
+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,
+        rawPlayerChart=rawChart}
 end
 
 local function place(line, x1, y1, x2, y2)
@@ -1781,14 +1782,14 @@ local function minimapProjectionMatches(p)
     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
 end
 
-local function heldMinimapProjectionMatches(p)
+local function heldMinimapProjectionMatches(p,strict)
     if not minimapProjectionMatches(p) then return false end
     local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then return true end
+    if not ordinary(rotating) or type(rotating)~="boolean" then return not strict end
     if rotating~=p.minimapRotating then return false end
     if not rotating then return true end
     local heading=call(GetPlayerFacing)
-    if not finite(heading) then return true end -- tolerate a brief unknown, not known stale pixels
+    if not finite(heading) then return not strict end -- tolerate brief unknown only on the usual hold
     return finite(p.minimapCosine) and finite(p.minimapSine)
         and math.abs(math.cos(heading)-p.minimapCosine)<.008
         and math.abs(math.sin(heading)-p.minimapSine)<.008
@@ -1836,8 +1837,12 @@ local function holdPainted(quest,from)
     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
         or not routeFloorCurrent(painted.snapshot.path,from) then return false end
     local now=call(GetTime) or 0
-    if now<painted.at or now-painted.at>1.25 then return false end
+    if not finite(now) then return false end
+    local age=now-painted.at
+    local extended=age>1.25
+    if age<0 or extended and (from or not scopeWaypoint or age>3) then return false end
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if extended and (not ordinary(map) or map~=nil) then return false end
     if finite(map) and map~=painted.map
         and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
     if call(IsIndoors)==true or call(IsInInstance)==true then return false end
@@ -1847,6 +1852,11 @@ local function holdPainted(quest,from)
         if not goal or not prior or goal.map~=prior.map or goal.x~=prior.x or goal.y~=prior.y
             or call(AT.DoesPublishedWaypointMatch,painted.snapshot.path,openOwner,rawChart)==false
             or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
+        if extended then
+            local data=painted.minimapData
+            if openOwner or not data or data.rawPlayerChart~=painted.map
+                or call(AT.CanHoldStationaryNativePin,painted.snapshot.path,data.origin,goal,rawChart)~=true then return false end
+        end
     elseif scopeGuide then
         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end
     elseif scopeTurnIn then
@@ -1857,7 +1867,8 @@ local function holdPainted(quest,from)
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
     -- pixels no longer describe it after a zoom or mask/size change.
-    if painted.bodyX or not painted.minimapAt or now-painted.minimapAt>1.25 or not heldMinimapProjectionMatches(painted) then
+    if painted.bodyX or not painted.minimapAt or now-painted.minimapAt>(extended and 3 or 1.25)
+        or not heldMinimapProjectionMatches(painted,extended) then
         painted.minimapAt=nil
         frame:Hide()
     end
@@ -2715,6 +2726,7 @@ function AT.InitQuestRoute()
         -- A manual clear/re-pin at the same coordinates is still a new
         -- destination. Invalidate synchronously, before coalescing paint.
         if event=="USER_WAYPOINT_UPDATED" then
+            call(AT.RevokeStationaryNativePinHold)
             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end

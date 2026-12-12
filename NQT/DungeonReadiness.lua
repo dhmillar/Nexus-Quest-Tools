@@ -299,6 +299,74 @@ function AT.GetLevelGuideCurrentDungeonVisit(result)
     end
 end
 
+-- An actually open pickup inside the current instance is neither a
+-- preparation trip nor a held objective. Do not convert its actor into
+-- route, entrance, or general instance readiness evidence.
+function AT.GetLevelGuideCurrentDungeonOffer(result)
+    local placeID,floor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+    local Q=_G.C_QuestLog
+    if not (placeID and positive(floor) and raid==false and plain(result.level) and positive(result.level)
+        and result.level<60 and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    local locale=safe(GetLocale)
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
+        or not (build==71139 or build==71309 or build==71346) then return end
+    local panel,accept,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+    local reward=field(info,"rewardsFrame")
+    local xpFrame=field(reward,"XPFrame")
+    if not (panel and accept and field(info,"acceptButton")==accept and plain(info.questLog) and info.questLog~=true
+        and plain(info.mapView) and info.mapView~=true and safe(panel.IsVisible,panel)==true and safe(accept.IsVisible,accept)==true
+        and reward and reward==_G.QuestInfoRewardsFrame and safe(field(reward,"IsVisible"),reward)==true
+        and safe(field(xpFrame,"IsShown"),xpFrame)==true and safe(UnitExists,"questnpc")==true
+        and safe(UnitIsPlayer,"questnpc")==false and positive(safe(AT.GetLevelGuideFreeSlots,Q,result))) then return end
+    local id,actor,spawn=safe(GetQuestID),safe(UnitName,"questnpc"),safe(UnitGUID,"questnpc")
+    local entity=title(spawn) and #spawn<=128 and tonumber(spawn:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+    local record=positive(id) and field(AT.ForeverLevelGuideQuests,id)
+    local name=safe(GetTitleText)
+    local membership=safe(AT.ForeverDungeonsForQuest,id)
+    if not (positive(id) and record and title(name) and name==field(record,9)
+        and title(actor) and positive(entity) and actor==field(field(field(AT.QuestMobData,"creatures"),entity),1)
+        and usable(membership,"table") and #membership==1
+        and positive(field(record,1)) and result.level>=record[1]
+        and field(field(result,"hiddenQuestIDs"),id)~=true and field(field(result,"retiredPending"),id)~=true
+        and field(field(result,"pendingAccepted"),id)~=true and field(field(result,"listedQuestIDs"),id)~=true
+        and field(field(result,"completed"),id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+        and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestDisabledForSession,id)==false
+        and safe(Q and Q.IsQuestTrivial,id)==false and safe(Q and Q.ShouldShowQuestRewards,id)==true
+        and type(Q.GetLogIndexForQuestID)=="function") then return end
+    local ok,index=pcall(Q.GetLogIndexForQuestID,id)
+    -- A pending or contradictory native index does not prove a new pickup.
+    if not ok or not plain(index) or (index~=nil and index~=0) then return end
+    local xp=safe(GetRewardXP)
+    if not positive(xp) or xp>2147483647 then return end
+    for _,place in ipairs(result.places or {}) do
+        if place.id==placeID and place.kind=="dungeon" and place.name==membership[1] then
+            if AT.IsLevelingUpperBlackrockPrep(id,placeID) then return end
+            for _,q in ipairs(safe(AT.GetDungeonGuideQuestList,place,false) or {}) do
+                if q.id==id and q.name==name and q.confirmed and not (q.held or q.lowXP or q.locked or q.dungeonNeedsPrior
+                    or q.waitingForSpace or q.journeyUnavailable or q.journeyFailed or q.journeyCarriedStartItem)
+                    and q.status=="Pick up" and q.min==record[1] and q.verifiedLevel
+                    and q.exactXP==xp and q.journeyLiveOfferActor==actor and q.journeyLiveOfferEntity==entity
+                    and field(q.journeyOffers,placeID)=="detail" then
+                    local stamp=offerScope(result)
+                    if stamp and safe(GetQuestID)==id and safe(UnitGUID,"questnpc")==spawn
+                        and safe(UnitName,"questnpc")==actor and safe(panel.IsVisible,panel)==true
+                        and safe(accept.IsVisible,accept)==true and safe(GetRewardXP)==xp
+                        and safe(AT.GetLevelGuideCurrentDungeonVisit,result)==placeID then
+                        return {place=place,quest=q,mapID=floor,stage="pickup",questID=id,actor=actor,spawn=spawn,xp=xp,
+                            owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,
+                            label=name==actor and ("Review "..actor.."'s open quest.")
+                                or "Pick up "..name.." from "..actor.."."}
+                    end
+                    return
+                end
+            end
+            return
+        end
+    end
+end
+
 -- The native Accept panel can establish an offer in front of the player
 -- even when no POI gives us a point. This proof is for review only.
 local function openPickupDetail(row,result,scope,plan)

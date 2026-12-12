@@ -690,7 +690,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
                     table.insert(candidates,1,pick)
                     pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
                         count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil,
-                        timed=kind=="timed" or nil}
+                        timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil}
                 end
             end
             break
@@ -1421,7 +1421,10 @@ function AT.FormatLevelingDecisionLine(receipt)
     local a,b=receipt.recommended,receipt.compared
     if not b then return a.name..": "..receiptScope(a).."." end
     local r=receipt.localPayout
-    if r and r.timed then
+    if r and r.carriedPreparation then
+        return ("%s: %s XP reported; materials already in bags. %s: %s XP; %s unverified.")
+            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),r.timed and "timed work" or "onward travel")
+    elseif r and r.timed then
         return ("%s: %s reported XP from work here. %s: %s reported XP from timed quests; work time unverified.")
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
     elseif r then
@@ -1459,6 +1462,9 @@ local function showDecisionReceipt(button)
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),
                 r.report and (r.destination and ("hand-in in "..r.destination) or "hand-in on other charts")
                     or r.destination and ("delivery to "..r.destination) or "delivery to other charts"),.85,.84,.75,true)
+    end
+    if r and r.carriedPreparation then
+        tip:AddLine("The required materials for one quest are already in your bags. Accept it and verify credit before handing it in.",.85,.84,.75,true)
     end
     if decision.incompleteComparison then
         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
@@ -6232,7 +6238,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         return type(a)=="table" and type(b)=="table" and a.owner==b.owner and a.guid==b.guid
             and a.level==b.level and a.faction==b.faction and a.mapID==b.mapID
             and a.place.id==b.place.id and a.questID==b.questID and a.label==b.label and a.roster==b.roster
-            and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee
+            and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
     end
     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
         local before,pressed=pane.dungeonReview,pane.dungeonPress
@@ -6325,10 +6331,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText("HERE / "..work.place.name)
         self.title:SetText("Your current dungeon")
         self.summary:SetText(work.label)
-        local handin=work.stage=="turn_in"
+        local handin,pickup=work.stage=="turn_in",work.stage=="pickup"
         self.next:SetText(handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
+            or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
-        self.dungeonWork.caption:SetText(handin and "Review hand-in" or "Review current quest")
+        self.dungeonWork.caption:SetText(handin and "Review hand-in" or pickup and "Review current pickup" or "Review current quest")
         self.action:Hide()
         place(self.dungeonWork,self,15,154,160,28)
         self.dungeonWork:Show()
@@ -9541,12 +9548,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local gate=live and not autoNext and scoutRecovery~="full"
                 and desk and not (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
                 and emptyPane.GetGate(w.result,areas,live)
-            local canReviewDungeon=live and not (chapterReview or autoNext or payout or bag or gate or dungeonPlan
-                or frame.dungeonManualOwner)
+            local freeReview=live and not (chapterReview or autoNext or payout or bag or gate or frame.dungeonManualOwner)
+            local canReviewDungeon=freeReview and not dungeonPlan
+            local pickup=freeReview and (not dungeonPlan or dungeonPlan.disposition~="actionable")
+                and frame.activityContextForBoard and frame.activityContextForBoard.aboveBandDungeonPrep~=false
+                and read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
             local handin,fees
-            if canReviewDungeon then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
+            if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
             emptyPane.dungeonFees=fees
-            local partyWork=handin or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result)
+            local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result)
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif partyWork then

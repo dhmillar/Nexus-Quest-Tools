@@ -824,7 +824,7 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
         and (build=="71139" or build=="71309" or build=="71346")
         and (ordinary(interface) and (interface==16000 or interface==16001))) then return end
     local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
-    local sum,count=0,0
+    local sum,count,prepared=0,0,0
     for _,row in ipairs(area.rows) do
         if row.actionable and not row.partyDeferred and row.xp>0 then
             local from=area.sources[row.id]
@@ -839,26 +839,67 @@ function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
             -- get() returns just the first value. Independently match the
             -- observed point to the recorded starter, including faction.
             local matched=get(AT.MatchLevelGuideMapOfferContact,row.id,area.map,point.x,point.y,side)
-            if not (text(actor) and matched==actor and AT.GetLevelingSameChartPayout(row.id,area.map,s)) then return end
+            local payer=AT.GetLevelingSameChartPayout(row.id,area.map,s)
+            if not (text(actor) and payer) or matched and matched~=actor then return end
             local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
             local goals=def and def[10]
             local spots=source and source[row.id]
-            if not (def and def[4]==0 and type(goals)=="table" and #goals>0 and #goals<=8
-                and type(spots)=="table" and #spots==#goals) then return end
+            if not (def and type(goals)=="table" and #goals>0 and #goals<=8 and type(spots)=="table") then return end
+            local localWork,elsewhere=matched==actor and def[4]==0 and #spots==#goals,false
             for i,o in ipairs(goals) do
                 local record=spots[i]
                 local kind=o[1]==1 and "monster" or o[1]==2 and "item"
                 if not (kind and id(o[2]) and id(o[3]) and record and record[1]==kind
-                    and record[2]==o[2] and record[3]==o[3] and type(record[4])=="table" and #record[4]>0) then return end
-                for _,p in ipairs(record[4]) do
-                    if not (p[1]==area.map and coordinate(p[2]) and coordinate(p[3])) then return end
+                    and record[2]==o[2] and record[3]==o[3] and type(record[4])=="table" and #record[4]>0) then
+                    localWork=false
+                else
+                    for _,p in ipairs(record[4]) do
+                        local good=coordinate(p[2]) and coordinate(p[3])
+                        if not (p[1]==area.map and good) then localWork=false end
+                        if not elsewhere and kind=="item" and good and id(p[1]) and p[1]~=area.map then
+                            local other=get(C_Map and C_Map.GetMapInfo,p[1])
+                            elsewhere=type(other)=="table" and ordinary(other.mapType) and other.mapType==3
+                        end
+                    end
                 end
+            end
+            if not localWork then
+                -- A known loot source on another chart is not a trip the
+                -- player must make when they already carry every item.
+                -- Bounded to ONE exact substitution; do not credit the
+                -- same materials to two preparations in one course.
+                local Q=C_QuestLog
+                if not (elsewhere and prepared==0 and row.materialsReady
+                    and (def[4]==0 or def[4]==1 and id(row.groupAdvice) and row.groupAdvice>1)
+                    and get(IsInRaid)==false and get(Q and Q.IsOnQuest,row.id)==false
+                    and get(Q and Q.IsQuestFlaggedCompleted,row.id)==false
+                    and get(Q and Q.IsQuestDisabledForSession,row.id)==false) then return end
+                local material=get(AT.GetLevelingMaterialPrep,q,area,s,{})
+                if not (material and material.actor==actor and material.map==area.map and id(material.entity)
+                    and material.entity==payer.entity and payer.actor==actor
+                    and material.x==point.x and material.y==point.y) then return end
+                if not matched then
+                    -- Some C34 author-signed contacts predate the general
+                    -- start table. Absence can use the exact material
+                    -- witness, never a nearby conflicting catalog row.
+                    local function agrees(rows)
+                        for _,r in ipairs(rows and rows[row.id] or {}) do
+                            if r[1]==area.map and coordinate(r[2]) and coordinate(r[3])
+                                and math.abs(r[2]-point.x)+math.abs(r[3]-point.y)<=.004
+                                and (r[7]==1 or r[4]~=0 and r[4]~=side
+                                    or r[5]~=material.entity or r[6]~=actor) then return false end
+                        end
+                        return true
+                    end
+                    if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers)) then return end
+                end
+                prepared=1
             end
             sum,count=sum+row.xp,count+1
         end
     end
     if count>0 and sum==area.preferredVerified and count==area.preferredCount-area.preferredZero then
-        return {reported=sum,count=count}
+        return {reported=sum,count=count,carriedPreparation=prepared>0 or nil}
     end
 end
 
@@ -941,7 +982,7 @@ function AT.GetLevelingMaterialPrep(q,offer,s,counts)
     if not all then return end
     local labels={}
     for i,need in ipairs(r[12]) do labels[i]=("%d %s"):format(need[2],need[3]) end
-    return {actor=r[11],map=r[7],list=table.concat(labels,", "),x=point and point.x,y=point and point.y}
+    return {actor=r[11],entity=r[10],map=r[7],list=table.concat(labels,", "),x=point and point.x,y=point and point.y}
 end
 
 -- Same-chart proximity only. It never proves a route, elapsed time,

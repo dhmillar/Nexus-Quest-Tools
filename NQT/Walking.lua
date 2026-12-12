@@ -2292,6 +2292,117 @@ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
 end
 
+function AT.RevokeStationaryNativePinHold()
+    if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end
+end
+
+-- Do not substitute a guessed zone when the best-map reader is blank.
+-- This verifies only a stationary, previously published native pin. It
+-- never publishes, advances, clears or starts a route.
+function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
+    local saved=lastPublished
+    local token=saved and saved.stationaryStock
+    local maps=C_Map
+    if not (token and maps and goodPlace(origin) and goodPlace(goal)
+        and saved.path==path and saved.map==origin.map and saved.quest==WAYPOINT_ID
+        and saved.road==false and path.roadAware==false and not saved.openOwner
+        and saved.nativeRawChart==rawChart and rawChart==goal.map
+        and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
+        and not path.freewindApproach and not path.gromgolApproach
+        and not path.durotarFloorArc and not path.teldrassilFloorArc
+        and not path.signedAlternative and not path.nearbyApproach
+        and not path.observedApproach and not path.verifiedTurnInApproach
+        and saved.target and saved.target.map==goal.map
+        and saved.target.x==goal.x and saved.target.y==goal.y
+        and finite(saved.floorX) and finite(saved.floorY) and finite(saved.floorZ)
+        and (saved.floorWorld==0 or saved.floorWorld==1)) then return false end
+    local points=path.waypoints
+    local last=type(points)=="table" and points[#points]
+    if not (goodPlace(last) and last.map==goal.map and math.abs(last.x-goal.x)<=.000001
+        and math.abs(last.y-goal.y)<=.000001) then return false end
+    local side=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
+    if not side then return false end
+    local function providerCurrent()
+        return lastPublished==saved and saved.stationaryStock==token and rawequal(token.maps,C_Map)
+            and rawequal(token.maps,maps) and rawequal(token.db,AT.db)
+            and rawequal(token.character,AT.char)
+            and rawequal(token.best,maps.GetBestMapForUnit)
+            and rawequal(token.pose,maps.GetPlayerMapPosition)
+            and rawequal(token.forward,maps.GetWorldPosFromMapPos)
+            and rawequal(token.inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(token.info,maps.GetMapInfo)
+            and rawequal(token.body,UnitPosition)
+            and rawequal(token.get,maps.GetUserWaypoint)
+            and rawequal(token.has,maps.HasUserWaypoint)
+            and rawequal(token.vector,CreateVector2D)
+            and AT.DoesPublishedWaypointMatch(path,nil,rawChart)==true
+    end
+    local function context()
+        if not providerCurrent() then return false end
+        local _,build=safe(GetBuildInfo)
+        local currentSide=safe(UnitFactionGroup,"player")
+        return clean(build) and build==token.build and clean(currentSide) and currentSide==side
+    end
+    local function bestAbsent()
+        if type(token.best)~="function" then return false end
+        local ok,chart=pcall(token.best,"player")
+        return ok and clean(chart) and chart==nil
+    end
+    local function onGround()
+        local function off(fn,...)
+            local value=safe(fn,...)
+            return clean(value) and value==false
+        end
+        return verifiedOutdoors() and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+            and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+    end
+    local function stockPinCurrent()
+        local exists=safe(token.has)
+        local service=safe(AT.IsActiveTownServiceWaypoint,goal)
+        if not clean(exists) or exists~=true or not clean(service) or service==true then return false end
+        local raw=rawNativeWaypoint()
+        return goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
+    end
+    if not (context() and bestAbsent() and onGround() and stockPinCurrent()) then return false end
+    local world=saved.floorWorld
+    local parent=world==0 and 1415 or 1414
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local function ordinaryZone(id)
+        local info=safe(token.info,id)
+        return clean(info) and type(info)=="table" and finite(rawget(info,"mapID"))
+            and rawget(info,"mapID")==id and finite(rawget(info,"mapType"))
+            and rawget(info,"mapType")==zone and finite(rawget(info,"parentMapID"))
+            and rawget(info,"parentMapID")==parent
+    end
+    if not ordinaryZone(origin.map) or not ordinaryZone(rawChart) then return false end
+    local z,w,x,y=currentFloorSample()
+    if not (finite(z) and w==world and (x-saved.floorX)^2+(y-saved.floorY)^2<=.03^2
+        and math.abs(z-saved.floorZ)<=.10) then return false end
+    local function coords(pos)
+        if clean(pos) and pos then return safe(function()return pos:GetXY()end) end
+    end
+    local vec=safe(token.pose,origin.map,"player")
+    local u,v=coords(vec)
+    local point={map=origin.map,x=u,y=v}
+    if not (goodPlace(point) and (u~=0 or v~=0)
+        and math.abs(u-origin.x)<=.000001 and math.abs(v-origin.y)<=.000001) then return false end
+    local W,position=safe(token.forward,origin.map,vec)
+    local X,Y=coords(position)
+    if not (finite(W) and W==world and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.03^2) then return false end
+    local worldPoint=safe(CreateVector2D,x,y)
+    if not clean(worldPoint) or not worldPoint then return false end
+    local chart,inverse=safe(token.inverse,world,worldPoint,origin.map)
+    local a,b=coords(inverse)
+    if not (finite(chart) and chart==origin.map and finite(a) and finite(b)
+        and math.abs(a-u)<=.000001 and math.abs(b-v)<=.000001
+        and safe(AT.IsRecoveredWaypointOriginGround,point,world,x,y,z)==true) then return false end
+    local zz,ww,xx,yy=currentFloorSample()
+    return finite(zz) and ww==world and math.abs(zz-z)<=.01
+        and (xx-x)^2+(yy-y)^2<=.01^2 and onGround() and bestAbsent()
+        and context() and stockPinCurrent() and providerCurrent()
+end
+
 -- A held paint can outlive map coordinates briefly, but not positive
 -- evidence that its current pin path belongs to a different floor.
 local leavesSurveyedNarrowOrigin
@@ -3571,6 +3682,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
+        if quest==WAYPOINT_ID and state.road==false and state.nativeOwner and not state.openOwner
+            and state.best and state.nativeRawChart==state.best.map then
+            local maps=C_Map
+            local _,build=safe(GetBuildInfo)
+            if maps and clean(build) and (build=="71139" or build=="71309" or build=="71346") then
+                lastPublished.stationaryStock={maps=maps,db=AT.db,character=AT.char,build=build,
+                    best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
+                    forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
+                    body=UnitPosition,vector=CreateVector2D,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
+            end
+        end
         if not state.turnIn and not state.road and exactDryRetryGoal(state.autoAuthority,state.best) then
             safe(AT.NoteSolvedNativeObjectiveChart,quest,state.best)
         end

@@ -3212,11 +3212,13 @@ local function showObjectiveMobTip(owner,liveCombat)
     tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
-    local recorded
-    if not sample and owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait
-        and lifecycle.hasExactChoiceOpenedEvidence(qid,item) then
-        local live=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
-        if live then recorded=lifecycle.exactChoiceOpenedTip(qid,item,live,npc) end
+    local recorded,liveEvidence
+    local hasRecent=AT.db.rankQuestDropRates~=false and (not sample or sample[5]<71346)
+        and lifecycle.hasRecentPortraitEvidence(qid,item)
+    if owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait
+        and (hasRecent or not sample and lifecycle.hasExactChoiceOpenedEvidence(qid,item)) then
+        liveEvidence=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
+        if not sample and liveEvidence then recorded=lifecycle.exactChoiceOpenedTip(qid,item,liveEvidence,npc) end
     end
     local source
     if not sample and not recorded and owner.lootWitnessObjective and id(npc) and not owner.sharedDropPortrait then
@@ -3228,12 +3230,14 @@ local function showObjectiveMobTip(owner,liveCombat)
                 region,build,kind==1 and "party" or "solo")
         end
     end
-    local sparse
+    local sparse,sparseBuild
     if not sample and not recorded and not source and owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait then
-        local live=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
-        if live then sparse=lifecycle.sparseOpenedTip(qid,item,live,npc) end
+        local live=liveEvidence or lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
+        if live then sparse,sparseBuild=lifecycle.sparseOpenedTip(qid,item,live,npc) end
     end
-    local loot=sample and openedLootText(sample,mode,false) or recorded or source or sparse
+    local recent=hasRecent and not recorded and sparseBuild~=71346 and liveEvidence
+        and lifecycle.currentPortraitOpenedTip(qid,item,liveEvidence,npc)
+    local loot=recent or (sample and openedLootText(sample,mode,false) or recorded or source or sparse)
     local alternate,alternateMode
     if loot==nil and alternateObjective then
         alternate,alternateMode=lifecycle.otherModeOpenedSample(qid,item,alternateObjective,npc)
@@ -3242,9 +3246,9 @@ local function showObjectiveMobTip(owner,liveCombat)
     if showComparison then
         loot,itemContext=otherModeLootText(alternate,alternateMode),alternateContext
     end
-    tip.sparseOpenedReceipt=recorded~=nil or sparse~=nil
-    tip.exactChoiceOpenedReceipt=recorded~=nil
-    tip.publishedLootReceipt=sample~=nil or showComparison
+    tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
+    tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
+    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison
     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
     tip.combatAreaReceipt=combatArea~=nil
     local context=itemContext or combatArea
@@ -4098,6 +4102,33 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
     if rows then return rows,mode,b end
 end
 
+-- One existing ledger serves both the full receipt and its exact source
+-- hover. It never supplies a portrait ID, a macro choice, or a waypoint.
+function lifecycle.hasRecentPortraitEvidence(qid,item)
+    local data=AT.RankQuestRecentCreatureEvidence
+    local q=data and id(qid) and data[qid]
+    return q and id(item) and q[item]
+end
+
+function lifecycle.currentPortraitOpenedTip(qid,item,live,npc)
+    if not id(npc) or not lifecycle.hasRecentPortraitEvidence(qid,item) then return end
+    local rows,mode,build=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,live,"creature")
+    local exact
+    for _,r in ipairs(rows or {}) do
+        if r[1]==npc then
+            if exact then return end
+            exact=r
+        end
+    end
+    if exact then
+        local region=mapName(exact[4])
+        if not is(region,"string") or region=="" or #region>80 or region:find("[|%c]") then region=nil end
+        return ("Recorded loot%s · Forever b%d · %s\n%d item slot%s / %d opened loot window%s\nDec 9–%d, 2026 · Not a drop chance."):format(
+            region and (" in "..region) or "",build,mode==1 and "party" or "solo",
+            exact[2],exact[2]==1 and "" or "s",exact[3],exact[3]==1 and "" or "s",exact[7] or 11)
+    end
+end
+
 function lifecycle.hasExactChoiceOpenedEvidence(qid,item)
     local bucket=AT.RankQuestExactChoiceOpenedEvidence
     return bucket and id(qid) and id(item) and bucket[qid] and bucket[qid][item]
@@ -4125,7 +4156,7 @@ function lifecycle.sparseOpenedTip(qid,item,o,npc)
     for _,r in ipairs(rows or {}) do
         if r[1]==npc and r[5]<=b then
             return ("Recorded source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nToo little evidence for a drop-rate estimate."):format(
-                r[5],r[2],r[2]==1 and "" or "s",r[3],mode==1 and "party" or "solo",r[3]==1 and "" or "s")
+                r[5],r[2],r[2]==1 and "" or "s",r[3],mode==1 and "party" or "solo",r[3]==1 and "" or "s"),r[5]
         end
     end
     local archived,oldMode,newBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestArchivedOpenedEvidence,qid,item,o,"archived")
@@ -4310,11 +4341,15 @@ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
     if not id(npc) or shared then return end
     local sample,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true)
     if rejected then return end
-    if sample then return openedLootText(sample,mode,false) end
-    local recorded=lifecycle.exactChoiceOpenedTip(qid,item,objective,npc)
+    if sample and sample[5]>=build then return openedLootText(sample,mode,false) end
+    local recorded=not sample and lifecycle.exactChoiceOpenedTip(qid,item,objective,npc)
     if recorded then return recorded end
     local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
-    local sparse=not seen and lifecycle.sparseOpenedTip(qid,item,objective,npc)
+    local sparse,sparseBuild
+    if not sample and not seen then sparse,sparseBuild=lifecycle.sparseOpenedTip(qid,item,objective,npc) end
+    local recent=sparseBuild~=71346 and lifecycle.currentPortraitOpenedTip(qid,item,objective,npc)
+    if recent then return recent,true end
+    if sample then return openedLootText(sample,mode,false) end
     if sparse then return sparse end
     local region=id(map) and mapName(map)
     if id(seen) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
@@ -4371,10 +4406,10 @@ end
 
 local function wireObjectiveMobHover(button,b)
     button:SetScript("OnEnter",function(self)
-        if not objectiveMobIsCurrent(self,b) then return end
+        if not objectiveMobIsCurrent(self,b) then hideObjectiveMobTip(self);return end
         local current,live=lifecycle.combatClickCurrent(self,nil,true)
         if not current or self.authoredMobIDs and self.mobName and self.authoredMobIDs[self.mobName]
-                and not lifecycle.lootClickCurrent(self) then return end
+                and not lifecycle.lootClickCurrent(self) then hideObjectiveMobTip(self);return end
         if self.vendorItem and not AT.IsRankQuestVendorActionCurrent(b.qid,self) then
             hideObjectiveMobTip(self);return
         end
@@ -4406,7 +4441,8 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     local exact=AT.RankQuestSparseOpenedEvidence and AT.RankQuestSparseOpenedEvidence[qid]
     local archive=AT.RankQuestArchivedOpenedEvidence and AT.RankQuestArchivedOpenedEvidence[qid]
     if allowLoot and id(npc) and not shared
-        and (exact and exact[sourceItem] or archive and archive[sourceItem] or lifecycle.hasExactChoiceOpenedEvidence(qid,sourceItem)) then
+        and (exact and exact[sourceItem] or archive and archive[sourceItem] or lifecycle.hasExactChoiceOpenedEvidence(qid,sourceItem)
+            or lifecycle.hasRecentPortraitEvidence(qid,sourceItem)) then
         button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
     end
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
