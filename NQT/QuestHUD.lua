@@ -1391,13 +1391,14 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         local _,item=call(AT.GetRankQuestHeldLandmark,qid)
         landmarkSuppression=item
     end
+    local retiredTool=call(AT.GetRankQuestRetiredToolTile,qid)
     local seaLion=qid==30 or qid==272
     local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
     local assemblyLast=qid==6504 and 16656 or seaLion and 15883
     local function addVerifiedUses(pack)
         for _,record in ipairs(pack and pack[qid] or {}) do
             local item,expectedSpell=unpack(record)
-            if item~=landmarkSuppression and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=landmarkSuppression and item~=retiredTool and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
@@ -1432,7 +1433,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         for item in pairs(held) do ids[#ids+1]=item end
         table.sort(ids)
         for _,item in ipairs(ids) do
-            if item~=landmarkSuppression and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=landmarkSuppression and item~=retiredTool and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then add(held[item],nil,count) end
             end

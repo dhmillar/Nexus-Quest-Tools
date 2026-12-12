@@ -3280,6 +3280,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return fee and fee.short and fee.short>0
             and (phase=="turn_in" or phase=="at_hand_in" or phase=="objectives_settled")
     end
+    local function retireReading()
+        follow.readingScope,follow.readingMember,follow.readingStage,follow.readingPhase,follow.readingChart=nil,nil,nil,nil,nil
+        follow.scrollMax,follow.readMeasure=0,nil
+        if follow.scrollUp then
+            follow.scrollUp:Hide();follow.scrollDown:Hide();follow.scrollRail:Hide();follow.scrollThumb:Hide()
+            follow.scrollHint:Hide()
+        end
+    end
     local previewPress={}
     local function cancelPassivePreviewInput()
         -- A queued release may outlive the visible drawer. Keep a
@@ -3289,6 +3297,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local function clear()
         cancelPassivePreviewInput()
+        retireReading()
         run,opened,mapNote,reviewing,acceptedPreview=nil,nil,nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
@@ -3383,6 +3392,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     sheet:SetScript("OnHide",function()
         cancelPassivePreviewInput()
+        retireReading()
         watchBag(false);watchFee(nil);watchFocus(false)
         follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
         if follow.focus then follow.focus:Hide() end
@@ -3430,11 +3440,49 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     follow.body:SetPoint("TOPLEFT",content,"TOPLEFT")
     follow.body:SetWordWrap(true)
     if follow.body.SetJustifyV then follow.body:SetJustifyV("TOP") end
+    follow.scrollHint=theme.label(sheet,"GameFontHighlightSmall","",accent)
+    follow.scrollHint:SetJustifyH("RIGHT")
+    follow.scrollRail=theme.fill(sheet,"BORDER",{.20,.30,.28,1})
+    follow.scrollThumb=theme.fill(sheet,"ARTWORK",{.48,.85,.72,1})
+    function follow:PaintReadingMeter(offset)
+        local range=self.scrollMax or 0
+        if range<=0 or not self.readRailH then return end
+        local frac=math.max(0,math.min(1,offset/range))
+        local rail=self.readRailH
+        local thumb=math.min(rail,math.max(13,rail*rail/(rail+range)))
+        position(self.scrollThumb,sheet,self.readRailX,self.readRailY+(rail-thumb)*frac,5,thumb)
+        self.scrollHint:SetText(frac==0 and "Scroll for more" or frac>=.999 and "End of details"
+            or ("Reading %d%%"):format(math.floor(frac*100+.5)))
+        self.scrollUp:SetShown(frac>0)
+        self.scrollDown:SetShown(frac<1)
+    end
+    function follow:SetReadingOffset(value)
+        if not ordinary(value) or type(value)~="number" or value~=value then return end
+        local offset=math.min(self.scrollMax or 0,math.max(0,value))
+        if self.scroll:GetVerticalScroll()~=offset then self.scroll:SetVerticalScroll(offset) end
+        self:PaintReadingMeter(offset)
+    end
+    follow.scroll:SetScript("OnVerticalScroll",function(_,value)
+        if ordinary(value) and type(value)=="number" and value==value then follow:PaintReadingMeter(value) end
+    end)
+    local function readPage(delta,b)
+        if b:IsShown() and sheet:IsShown() and opened==run and owns() then
+            follow:SetReadingOffset(follow.scroll:GetVerticalScroll()+delta*math.max(38,follow.scroll:GetHeight()-22))
+        end
+    end
+    follow.scrollUp=theme.button(sheet,"^",22,20,0,0,function(b) readPage(-1,b) end)
+    follow.scrollDown=theme.button(sheet,"v",22,20,0,0,function(b) readPage(1,b) end)
+    if desk.StyleAction then
+        desk.StyleAction(follow.scrollUp,false);desk.StyleAction(follow.scrollDown,false)
+    end
     if theme.wheel then
         theme.wheel(follow.scroll,function(self,delta)
-            self:SetVerticalScroll(math.max(0,math.min(follow.scrollMax or 0,self:GetVerticalScroll()-delta*40)))
+            if sheet:IsShown() and opened==run and owns() then
+                follow:SetReadingOffset(self:GetVerticalScroll()-delta*40)
+            end
         end)
     end
+    retireReading()
     local function trackedRecord(qid,previouslyObserved)
         local snap=w.result
         if not snap or type(snap.listedQuestIDs)~="table" or snap.listedQuestIDs[qid]~=true
@@ -4336,15 +4384,57 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local y=grouped and (inspecting and 132 or 104) or 82
         local sw,sh=ww-32,hh-y-61
         position(self.scroll,sheet,16,y,sw,sh)
-        return sw,sh,ww
+        return sw,sh,ww,y
     end
-    local function body(self,text,sw,sh)
-        self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
-        local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
-        self.body:SetHeight(contentHeight);content:SetSize(sw,contentHeight)
+    local function body(self,text,sw,sh,y,member,stage,phase)
+        local chart=w.result and w.result.currentMap
+        local same=self.readingScope==run and self.readingMember==member and self.readingStage==stage
+            and self.readingPhase==phase and self.readingChart==chart
+        local offset=same and self.scroll:GetVerticalScroll() or 0
+        self.readingScope,self.readingMember,self.readingStage,self.readingPhase,self.readingChart=run,member,stage,phase,chart
+        local function measure(width)
+            self.body:SetWidth(width);self.body:SetHeight(0)
+            if self.body:GetText()~=text then self.body:SetText(text) end
+            local h=read(self.body.GetStringHeight,self.body)
+            if type(h)=="number" and h>0 and h<16000 then return math.ceil(h)+3,true end
+            return sh,false
+        end
+        local prior=self.readMeasure
+        local width,contentHeight
+        if prior and prior.text==text and prior.sw==sw and prior.sh==sh then
+            width,contentHeight=prior.width,prior.height
+        else
+            local reliable
+            width=sw;contentHeight,reliable=measure(width)
+            -- Short cards keep the full width. Only an overflowing card
+            -- reserves a separate click rail and remeasures wrapped lines.
+            if contentHeight>sh and sh>=52 then
+                width=sw-29;contentHeight,reliable=measure(width)
+                if not reliable then self.body:SetWidth(sw);width=sw end
+            end
+            contentHeight=math.max(sh,contentHeight)
+            self.body:SetHeight(contentHeight);content:SetSize(width,contentHeight)
+            -- A first paint or temporarily unavailable font layout should
+            -- not prevent later, valid native measurements.
+            self.readMeasure=reliable and {text=text,sw=sw,sh=sh,width=width,height=contentHeight} or nil
+        end
+        self.scroll:SetWidth(width)
         self.scrollMax=math.max(0,contentHeight-sh)
-        if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
-        self.lastText=text
+        local overflow=width<sw and self.scrollMax>0
+        self.scrollRail:SetShown(overflow);self.scrollThumb:SetShown(overflow);self.scrollHint:SetShown(overflow)
+        if overflow then
+            local x=16+sw-22
+            position(self.scrollUp,sheet,x,y,22,20)
+            position(self.scrollDown,sheet,x,y+sh-20,22,20)
+            self.readRailX,self.readRailY,self.readRailH=x+9,y+23,sh-46
+            position(self.scrollRail,sheet,self.readRailX-1,self.readRailY,7,self.readRailH)
+            self.phase:SetWidth(sw-109)
+            position(self.scrollHint,sheet,sw-82,14,98,16)
+        else
+            self.readRailH=nil
+            self.scrollUp:Hide();self.scrollDown:Hide()
+        end
+        self:SetReadingOffset(offset)
     end
     function follow:Moved()
         -- Reuse the Atlas movement tick. Closed drawers and stops with
@@ -4384,7 +4474,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 button.caption:SetText(completed and (run.quickOutcome and "Review turn-in" or "Quest complete")
                     or grouped and "Continue stop" or "Continue quest")
                 if presenting then
-                    local sw,sh=drawerLayout(self,width,height,false)
+                    local sw,sh,_,y=drawerLayout(self,width,height,false)
                     self.phase:SetText(waiting)
                     self.title:SetText(grouped and run.contact.actor or run.item.name)
                     self.stop.caption:SetText(completed and "Dismiss" or "Stop following")
@@ -4392,7 +4482,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     local copy=completed and "Turn-in confirmed. The guide will update when the game confirms "
                         or grouped and "This stop is still followed. Its next step will appear when the game confirms "
                         or "Your quest is still followed. Its next step will appear when the game confirms "
-                    body(self,copy..context..".",sw,sh)
+                    body(self,copy..context..".",sw,sh,y,nil,waiting,nil)
                 end
             elseif pendingQuick() or pauseRun(true) or waitingForReoffer() or run and run.members and ownsSession() then
                 if pendingQuick() then run.quickReady=nil end
@@ -4438,6 +4528,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         sheet:SetShown(not not presenting)
         if not presenting then
             cancelPassivePreviewInput()
+            retireReading()
             hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
             self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
@@ -4477,7 +4568,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if run.memberReview and not inspected then run.memberReview,mapNote=nil,nil end
         end
         local navigating=siblings and (#siblings>1 or inspected~=nil)
-        local sw,sh,ww=drawerLayout(self,width,height,grouped,navigating)
+        local sw,sh,ww,y=drawerLayout(self,width,height,grouped,navigating)
         if navigating then
             local next=nextSibling(siblings,step and step.member)
             self.siblingChoice=next and {from=step and step.member,to=next} or nil
@@ -4580,7 +4671,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             text=text.."\n\n"..milestone.."Leveling is back on Auto."
         end
         self.phase:SetText(stage);self.title:SetText(title)
-        body(self,text,sw,sh)
+        body(self,text,sw,sh,y,member or run,stage,mapPhase)
     end
     button:Hide();sheet:Hide()
     return follow

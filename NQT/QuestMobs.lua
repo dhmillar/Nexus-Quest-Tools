@@ -2521,9 +2521,10 @@ local exactQuestToolPrep={
 }
 local questToolItemFields={"itemID","itemId","objectID","objectId"}
 local questToolNPCFields={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","objectID","objectId"}
-local function questToolPending(o,r,build)
+local function questToolPending(o,r,build,complete)
+    complete=complete==true
     if not r[6][build] or not public(o,"table") or not public(o.type,"string")
-        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string") or #o.text>190 then return false end
+        or not public(o.finished,"boolean") or o.finished~=complete or not public(o.text,"string") or #o.text>190 then return false end
     local k,typ=o.type,o.objectiveType
     local idType=r[4]
     if not (public(typ,"nil") or public(typ,"number") and typ==idType) then return false end
@@ -2552,12 +2553,12 @@ local function questToolPending(o,r,build)
     if not line or line:gsub("[%.!]+$","")~=r[3] then return false end
     local n,got=o.numRequired,o.numFulfilled
     local count,total=raw:match("(%d+)%s*/%s*(%d+)")
-    if not public(n,"number") or not public(got,"number") or n~=r[5] or got%1~=0 or got<0 or got>=n
+    if not public(n,"number") or not public(got,"number") or n~=r[5] or got%1~=0 or got<0 or (complete and got~=n or not complete and got>=n)
         or count and (tonumber(count)~=got or tonumber(total)~=n) then return false end
     for rawID in raw:gmatch("|Hitem:(%d+)") do if idType~=1 or tonumber(rawID)~=r[2] then return false end end
     return true
 end
-function AT.GetRankQuestMissingToolHint(qid,list)
+local function rankQuestToolProfile(qid,list)
     local p=pos(qid) and exactQuestToolPrep[qid]
     if not p or not english() or not public(list,"table") or #list<1 or #list>25 then return end
     local build,v=cohortClientBuild()
@@ -2577,6 +2578,11 @@ function AT.GetRankQuestMissingToolHint(qid,list)
         if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
             or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
     end
+    return p,build
+end
+function AT.GetRankQuestMissingToolHint(qid,list)
+    local p,build=rankQuestToolProfile(qid,list)
+    if not p then return end
     local missing
     for _,r in ipairs(p[8]) do
         local n=0
@@ -2593,6 +2599,85 @@ function AT.GetRankQuestMissingToolHint(qid,list)
     local name=value(C_Item and C_Item.GetItemNameByID,p[5])
     if not public(name,"string") or name=="" or #name>120 or name:find("[|\n\r]") then name=p[6] end
     return "Quest tool not in bags: "..name.."."
+end
+
+-- Exact manually used, stage-bound tools from the same reviewed native ledger.
+-- Captions describe the use context but do not guess cast range or permissions.
+local exactQuestToolTiles={
+    [553]={1538,false,"Charge the rod at a pyre not yet charged for your quest: Azel and Veraz are in the Foothill Caverns; Uzel is in the cave farther north."},
+    [592]={3607,true,"Use the Soul Gem on Yenniku at the Ruins of Aboraz along the Crystal Shore to capture his soul."},
+    [924]={5099,true,"Bring the Flawed Power Stone to the Altar of Fire on Dreadmist Peak before it expires."},
+    [974]={16378,true,"Take temperature readings at the hot spots on Fire Plume Ridge until you find the hottest one."},
+    [1861]={8919,true,"Fill the flask at the foot of Mirror Lake's waterfall, southwest of Stormwind."},
+    [3123]={11886,true,"Defeat a Wildkin in the Hinterlands, then use the vessel on its remains to capture its muisek."},
+    [3124]={11887,true,"Use the vessel on fallen Frayfeather Hippogryphs in the High Wilderness."},
+    [3126]={11885,true,"Defeat Wandering Forest Walkers, then use the vessel on their remains."},
+    [3127]={11889,true,"Use the vessel on fallen Land Walkers or Cliff Giants."},
+    [3883]={13630,true,"Scrape the hive wall beside the hanging larvae in a Gorishi hatchery in southern Un'Goro."},
+    [4024]={13982,true,"After defeating Bael'Gar in Blackrock Depths, use the molt on his remains to collect his inner flame."},
+    [4201]={14929,true,"Fill the empty vial at Golakka Springs in Un'Goro. The other potion ingredients are separate steps."},
+    [4505]={15649,true,"Fill the container at the Jadefire moonwell in the Ruins of Constellas, south of Bloodvenom Post."},
+    [4726]={16007,true,"Use the device on a living broodling in the Burning Steppes before defeating it for the essence."},
+    [4729]={15998,true,"Use the cage on a Bloodaxe Worg Pup in Blackrock Spire."},
+    [4735]={15958,true,"Freeze a dragon egg in the Rookery before using the Collectronic Module to collect it."},
+    [5098]={17016,false,"Stand in the doorway of a still-unmarked Andorhal watchtower before using the Beacon Torch."},
+    [5157]={17161,true,"Fill the Empty Canteen at the moonwell in the middle of Jaedenar, not the Ruins of Constellas."},
+    [6122]={19564,true,"Take a water sample at the cave entrance beside Cliffspring Falls in Darkshore."},
+    [6395]={20364,true,"Bury Samuel's remains at Marla's grave in the first row of the Deathknell graveyard."},
+    [7003]={23359,true,"Shrink a living Feralas giant before defeating it for Miniaturization Residue."},
+    [7029]={21884,true,"Fill this coated vial at the orange crystal pool in Maraudon; the filled vial is the separate tool for the vines."},
+    [76160]={412428,true,"Carry eight Windfury Cones to make Pine Salve with the Mortar and Pestle."},
+    [91770]={1246026,true,"Apply the poultice to Fraxinus where his bark is split and leaking sap."},
+    [92753]={1258822,true,"Plant the explosives beside the hidden forge in the Deadmines, then meet Alba Fairmoon at the exit."},
+    [93747]={1287099,true,"Plant the seeds beside a ruined war machine whose reclamation counter is still unfinished."},
+    [95165]={1282576,true,"Plant each remaining charge in a ship's hull near its cannons. Leave the ships after all three are placed."},
+    [96241]={1291549,true,"Use the extractor on Gnawed Corpses in Gloomrise, not on living creatures nearby."},
+    [96435]={1292052,true,"Follow the road west from Felflick and throw the bones onto the bone pile by the slime pools."},
+    [99134]={1319421,true,"Use the disciplinary rod on Deathguards to advance the motivation counter."},
+}
+local function exactToolTilePhase(qid)
+    local rule=pos(qid) and exactQuestToolTiles[qid]
+    if not rule then return end
+    local list=value(C_QuestLog and C_QuestLog.GetQuestObjectives,qid)
+    local p,build=rankQuestToolProfile(qid,list)
+    if not p then return end
+    local pending=false
+    for _,r in ipairs(p[8]) do
+        local seen
+        for _,o in ipairs(list) do
+            local open=questToolPending(o,r,build,false)
+            local done=not open and questToolPending(o,r,build,true)
+            if not public(o,"table") then return end
+            local identified=pos(o.objectiveID) and o.objectiveID==r[1]
+                or pos(o.objectiveId) and o.objectiveId==r[1]
+            local named=public(o.text,"string") and cleanObjective(o.text)==r[3]
+            if (identified or named) and not open and not done then return end
+            if open or done then
+                if seen then return end
+                seen=true
+                if open then pending=true end
+            end
+        end
+        if not seen then return end
+    end
+    return rule,p[5],pending
+end
+function AT.GetRankQuestRetiredToolTile(qid)
+    local rule,item,pending=exactToolTilePhase(qid)
+    if rule and rule[2] and not pending then return item end
+end
+
+function AT.GetRankQuestToolTileHint(qid,item)
+    if not AT.db or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed or not pos(item) then return end
+    local rule,actual,pending=exactToolTilePhase(qid)
+    if not rule or actual~=item or not pending then return end
+    local count=value(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+    if not pos(count) then return end
+    local spell=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if type(spell)~="function" then return end
+    local ok,_,cast=pcall(spell,item)
+    if not ok or not pos(cast) or cast~=rule[1] then return end
+    return rule[3]
 end
 
 -- Read-only authored scouting/contact instructions from exact native quests.

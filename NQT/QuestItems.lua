@@ -84,6 +84,12 @@ local function tooltip(button)
         return
     end
     if GameTooltip.SetHyperlink then pcall(GameTooltip.SetHyperlink,GameTooltip,binding.link) end
+    if not suspended and binding.row and binding.tile and not binding.row.partyOnly and binding.row.qid==binding.qid
+        and binding.tile.link==binding.link and call(binding.tile.IsVisible,binding.tile)==true then
+        local item=readable(binding.token,"string") and tonumber(binding.token:match("^item:(%d+)$"))
+        local hint=item and call(AT.GetRankQuestToolTileHint,binding.qid,item)
+        if readable(hint,"string") and hint~="" then GameTooltip:AddLine(hint,.67,.86,.91,true) end
+    end
     GameTooltip:AddLine("Click to use",.54,.95,.73)
     GameTooltip:Show()
 end

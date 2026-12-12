@@ -627,6 +627,26 @@ local templeClass={
     [9051]={1024,"Toxic Test",1},[9052]={1024,"Bloodpetal Poison"},
     [9053]={1024,"A Better Ingredient",81},[9063]={1024,"Torwa Pathfinder"},
 }
+-- Early Forever training classes from exact 1.60.1 client-cache quest
+-- requirements. The exported guide rows omit these masks. Do not infer
+-- a restriction from a shared title (e.g. #92466 is class-neutral), a
+-- matching contact, an item, a prerequisite, or the quest's prose.
+local earlyTrainingClass={
+    [63]={64,20,23,"Call of Water"},[96]={64,20,23,"Call of Water"},[220]={64,20,23,"Call of Water"},
+    [1504]={256,10,11,"The Binding"},
+    [1516]={64,4,4,"Call of Earth"},[1517]={64,4,4,"Call of Earth"},[1518]={64,4,4,"Call of Earth"},
+    [1524]={64,10,11,"Call of Fire"},[1525]={64,10,12,"Call of Fire"},[1526]={64,10,13,"Call of Fire"},
+    [1529]={64,20,20,"Call of Water"},[1530]={64,20,22,"Call of Water"},
+    [1534]={64,20,23,"Call of Water"},[1535]={64,20,22,"Call of Water"},[1536]={64,20,22,"Call of Water"},
+    [2983]={64,10,10,"Call of Fire"},
+    [6061]={4,10,10,"Taming the Beast"},[6062]={4,10,10,"Taming the Beast"},[6063]={4,10,10,"Taming the Beast"},
+    [6081]={4,10,10,"Training the Beast"},[6082]={4,10,10,"Taming the Beast"},[6083]={4,10,10,"Taming the Beast"},
+    [6087]={4,10,10,"Taming the Beast"},[6088]={4,10,10,"Taming the Beast"},
+    [6101]={4,10,10,"Taming the Beast"},[6102]={4,10,10,"Taming the Beast"},[6103]={4,10,10,"Training the Beast"},
+    [94013]={4,10,10,"Taming the Beast"},
+    [94427]={2,12,12,"A Lesson in Divinity"},[94434]={2,12,12,"A Lesson in Divinity"},[94435]={2,12,12,"A Lesson in Divinity"},
+    [94792]={4,10,10,"Taming the Beast"},[94978]={4,10,10,"Taming the Beast"},[94979]={4,10,10,"Taming the Beast"},
+}
 local guideClassTokens={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
     SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
 local function validGuideClass(v)
@@ -644,6 +664,9 @@ function AT.GetLevelingGuideClassMask(q,d)
     if authored then return authored end
     local supplied=field(d,8)
     if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
+    local early=earlyTrainingClass[q]
+    if early and d and d[1]==early[2] and d[2]==early[3] and d[3]==0 and d[4]==0 and d[9]==early[4]
+        then return early[1] end
     local reference=templeClass[q]
     if reference and d and d[1]==50 and d[2]==52 and d[3]==0 and d[4]==(reference[3] or 0)
         and d[9]==reference[2] then return reference[1] end
