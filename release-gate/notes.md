@@ -1,3 +1,3 @@
-- The Level Guide labels **Next Level** and **Sustained** plans separately. A chosen quick plan returns to Auto after a verified level-up or after its selected quest closes. A chosen long-term plan stays selected, and neither changes the existing map pin.
-- City of Dalaran now shows the actual character's attunement step, carried Sewer Key status, and faction-specific turn-in when verified. It does not assume the party is ready or the entrance is unlocked.
-- Restored Rut'theran ferry guidance for inland Kalimdor destinations and the missing Teldrassil leg for overseas travel. Shows the Auberdine pier transfer separately. Verified in offline route and arrival replays, not live boat schedules or walking coverage.
+- Followed quests now offer **Objective Map** or **Hand-in Map** once the guide can verify the current target. Viewing a map does not change your existing pin or count as arrival.
+- Recognizes the stock Forever quest-start pin format and matches verified quest-giver records. Verified against 22 outdoor pickup contacts and four dungeon prep pickups, with ambiguous or wrong-map markers withheld.
+- Added named recipients and zones for 26 previously missing outdoor turn-in previews. A preview does not mark the quest ready or add an unverified waypoint.

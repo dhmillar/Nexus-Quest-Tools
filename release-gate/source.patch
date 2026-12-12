@@ -1,784 +1,507 @@
---- /dev/null
-+++ b/NQT/DalaranAccessEvidence.lua
-@@ -0,0 +1,180 @@
-+local _,AT=...
-+-- Read-only evidence for the visible Dungeon Browse readiness panel.
-+-- Official overview: Blizzard article 24301455. The finer identities
-+-- below must agree with the already bundled Forever 71139 catalog.
-+local entranceID,keyID,grimyKeyID,arcaneMoteID=2959,277507,279469,251961
-+local modera,voidglare,jacques="Image of Archmage Modera","Magus Wordeen Voidglare","Emissary Jacques"
-+local definitions={
-+    Alliance={mask="55155555b1354c4d",side=1,opening={{92432,1424,247264,jacques,1}},
-+        terminal={92458,1421,269127,modera,0},returnActor=modera,returnMap=1421},
-+    Horde={mask="aa2aaaaa4e0ab3b2",side=2,opening={{93680,1424,2410,voidglare,2},{544,1424,2410,voidglare,2}},
-+        observedOnly={{92434,1424,2410,voidglare,2},{545,1424,2410,voidglare,2}},
-+        terminal={96984,1421,269127,modera,0},returnActor=voidglare,returnMap=1424},
-+}
-+local function public(x) return not issecretvalue or not issecretvalue(x) end
-+local function field(r,k) if public(r) and type(r)=="table" and k~=nil and public(r[k]) then return r[k] end end
-+local function safe(fn,...)
-+    if type(fn)~="function" then return end
-+    local ok,a,b,c,d,e,f,g,h=pcall(fn,...)
-+    if ok then
-+        if not public(a) then a=nil end;if not public(b) then b=nil end;if not public(c) then c=nil end
-+        if not public(d) then d=nil end;if not public(e) then e=nil end;if not public(f) then f=nil end
-+        if not public(g) then g=nil end;if not public(h) then h=nil end
-+        return a,b,c,d,e,f,g,h
-+    end
-+end
-+local function integer(v,min) return public(v) and type(v)=="number" and v>=min and v<1e9 and v%1==0 end
-+local function name(v) return public(v) and type(v)=="string" and #v>0 and #v<=150 and not v:find("[%c|]") end
-+local function chart(id)
-+    local info=safe(C_Map and C_Map.GetMapInfo,id)
-+    if field(info,"mapType")==3 and name(field(info,"name")) then return id end
-+end
-+local function itemCount(id)
-+    local api=C_Item and C_Item.GetItemCount
-+    local count=type(api)=="function" and safe(api,id,false,false,false,false)
-+        or type(api)~="function" and safe(GetItemCount,id,false,false,false)
-+    if integer(count,0) then return count end
-+end
-+function AT.GetLevelGuideDalaranKeyState()
-+    return integer(itemCount(keyID),1) and "owned" or "not_verified"
-+end
-+local function witness(spec,faction)
-+    local q=field(AT.ForeverLevelGuideQuests,spec[1])
-+    if not name(field(q,9)) or not integer(field(q,1),1) or
-+        not (q[5]==faction.mask or spec[5]==faction.side and q[5]=="ffffffffffffffff") then return end
-+    local found=false
-+    local sources=field(AT.LevelGuideQuestGivers,spec[1])
-+    for _,r in ipairs(sources or {}) do
-+        if r[1]==spec[2] and r[4]==spec[5] and r[5]==spec[3] and r[6]==spec[4] then found=true;break end
-+    end
-+    if found then return q end
-+end
-+local function matchesKeyPair()
-+    for _,side in pairs(definitions) do
-+        local q=witness(side.terminal,side)
-+        local item=field(AT.LevelGuideItemStarts,side.terminal[1])
-+        local objective=q and field(field(q,10),1)
-+        if not q or field(item,1)~=keyID or field(objective,1)~=2
-+            or field(objective,2)~=arcaneMoteID or field(objective,3)~=1 then return false end
-+    end
-+    -- The earlier Horde quest item is unambiguously not the provided key.
-+    local intro=field(AT.ForeverLevelGuideQuests,93680)
-+    local objective=field(field(intro,10),1)
-+    return field(objective,2)==grimyKeyID and field(field(AT.LevelGuideItemStarts,92434),1)==grimyKeyID
-+end
-+local function snapQuest(snapshot,place,id)
-+    if field(place,"id")~="dungeon:city of dalaran" then return end
-+    for _,q in ipairs(field(place,"quests") or {}) do if field(q,"id")==id then return q end end
-+end
-+local function turnIn(id,isTerminal)
-+    local Q=C_QuestLog
-+    if isTerminal then
-+        -- A readable still-missing exact requirement beats a completion flag.
-+        local list=safe(Q and Q.GetQuestObjectives,id)
-+        for _,r in ipairs(type(list)=="table" and list or {}) do
-+            local item=field(r,"itemID") or field(r,"itemId")
-+            if item==arcaneMoteID and (field(r,"finished")==false or field(r,"numFulfilled")==0) then return false end
-+        end
-+    end
-+    return safe(Q and Q.ReadyForTurnIn,id)==true or safe(Q and Q.IsComplete,id)==true
-+end
-+local function phase(spec,snapshot,place,isTerminal)
-+    local id,Q=spec[1],C_QuestLog
-+    local row=snapQuest(snapshot,place,id)
-+    if field(field(snapshot,"hiddenQuestIDs"),id)==true or field(field(snapshot,"retiredPending"),id)==true
-+        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "blocked" end
-+    local held=safe(Q and Q.IsOnQuest,id)==true
-+    if held then
-+        if field(row,"journeyFailed") or field(row,"journeyUnavailable") or safe(Q and Q.IsFailed,id)==true then return "retry" end
-+        if not field(row,"journeyLiveIncomplete") and turnIn(id,isTerminal) then return "turn_in" end
-+        return "held"
-+    end
-+    if safe(Q and Q.IsQuestFlaggedCompleted,id)==true or safe(_G.IsQuestFlaggedCompleted,id)==true then return "completed" end
-+    -- Cold/cross-map/anonymous POIs are not a current offer. Only accept
-+    -- this actual open native NPC dialogue for our exact local phase actor.
-+    if isTerminal and field(row,"confirmed")==true and field(row,"status")=="Pick up" then
-+        local proof=safe(AT.GetDungeonBrowsePickupProof,row,place,snapshot)
-+        local method=field(proof,"method")
-+        local npc=safe(UnitGUID,"npc")
-+        local creature=name(npc) and tonumber(npc:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-+        local available=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
-+        local stillOpen=false
-+        for _,offer in ipairs(type(available)=="table" and available or {}) do
-+            if field(offer,"questID")==id then stillOpen=true;break end
-+        end
-+        if method=="gossip" and creature==spec[3] and stillOpen and field(proof,"actor")==spec[4]
-+            and field(proof,"entity")==spec[3] and field(proof,"owner")==AT.char
-+            and field(proof,"guid")==safe(UnitGUID,"player") and field(proof,"map")==spec[2]
-+            and safe(C_Map and C_Map.GetBestMapForUnit,"player")==spec[2] then return "offered" end
-+    end
-+    return "unknown"
-+end
+--- a/NQT/ForeverQuestFacts.lua
++++ b/NQT/ForeverQuestFacts.lua
+@@ -5632,6 +5632,41 @@
+  [99435]={50,60},
+  [99670]={54,60},
+ }
 +
-+function AT.GetLevelGuideDalaranAccessEvidence(snapshot,place,keyState)
-+    if field(place,"id")~="dungeon:city of dalaran" or field(place,"kind")~="dungeon" then return end
-+    local faction=safe(UnitFactionGroup,"player")
-+    local side=definitions[faction]
-+    if not side or not matchesKeyPair() then return end
-+    local inside,kind=safe(IsInInstance)
-+    local _,_,_,_,_,_,_,instanceID=safe(GetInstanceInfo)
-+    local arrived=inside==true and kind=="party" and instanceID==entranceID
-+    if keyState~="owned" and keyState~="not_verified" then keyState=AT.GetLevelGuideDalaranKeyState() end
-+    local key=keyState=="owned"
-+    local result={faction=faction,access=arrived and "inside_this_visit" or "unverified",
-+        personalKey={state=key and "owned" or "not_verified",itemID=keyID},entry={evidenceKind="no_portal_proof"},
-+        arrival={instanceID=entranceID,inside=arrived},terminalQuestID=side.terminal[1]}
-+    local function next(kind,q,label,actor,map,method)
-+        result.next={kind=kind,questID=q,label=label,actor=actor,mapID=chart(map),
-+            evidenceKind=method or "advice_only",canRoute=false}
-+        return result
-+    end
-+    local t=side.terminal
-+    local state=phase(t,snapshot,place,true)
-+    result.terminalState=state
-+    local quest=AT.ForeverLevelGuideQuests[t[1]][9]
-+    if state=="turn_in" then
-+        return next("turn_in",t[1],"Turn in "..quest.." to "..side.returnActor..".",side.returnActor,side.returnMap,"recipient_area")
-+    end
-+    if state=="retry" then return next("retry",t[1],"Check how to retry "..quest..".") end
-+    if arrived then
-+        return next(state=="held" and "objectives" or "inside",state=="held" and t[1] or nil,
-+            state=="held" and "Continue Heart of Disruption inside the City of Dalaran." or "You are inside the City of Dalaran.")
-+    end
-+    if key then
-+        return next("check_entrance",state=="held" and t[1] or nil,
-+            "You have a Dalaran Sewer Key. Check the sewer gate with your group; access is not verified.")
-+    end
-+    if state=="held" then return next("check_key",t[1],"Heart of Disruption is in your log. Check for your Dalaran Sewer Key before heading to the gate.") end
-+    if state=="completed" then return next("check_key",t[1],"Heart of Disruption is complete. Verify your group can open the sewer gate before returning.") end
-+    if state=="offered" then
-+        return next("verify_offer",t[1],"Speak to the Image of Archmage Modera about Heart of Disruption and the Dalaran Sewer Key.",
-+            modera,t[2],"native_contact_here")
-+    end
-+    if state=="blocked" then return next("check_entrance",t[1],"Heart of Disruption is unavailable in this session. Check sewer access separately.") end
-+    local allOpened=true
-+    for _,p in ipairs(side.opening) do
-+        if not witness(p,side) or phase(p,snapshot,place)~="completed" then allOpened=false end
-+    end
-+    for _,p in ipairs(side.observedOnly or {}) do
-+        local native=witness(p,side)
-+        local s=native and phase(p,snapshot,place)
-+        if s=="held" or s=="turn_in" or s=="retry" then
-+            if s=="retry" then return next("retry",p[1],"Check how to retry "..native[9]..".") end
-+            if p[1]==545 and s=="turn_in" then
-+                return next("turn_in",p[1],"Turn in Dalaran Patrols to "..voidglare..".",voidglare,1424,"recipient_area")
-+            end
-+            if p[1]==92434 and s=="turn_in" then return next("turn_in",p[1],"Turn in Blood in the Streets. Check the recipient in your quest log.") end
-+            return next("continue_prep",p[1],"Continue "..native[9].." in your quest log.")
-+        end
-+    end
-+    -- The Alliance opener explicitly names Modera as the next contact.
-+    -- Horde merely doing the two introductory quests says nothing about
-+    -- later prerequisites, so only the evidenced active branches above apply.
-+    if allOpened and faction=="Alliance" then
-+        return next("check_contact",t[1],"Ask the Image of Archmage Modera about Heart of Disruption. A current offer is not verified.",
-+            modera,t[2],"recorded_contact_area")
-+    end
-+    if allOpened then return next("check_contact",nil,"Check the next attunement step with Magus Wordeen Voidglare in Tarren Mill.",
-+        voidglare,1424,"recorded_contact_area") end
-+    return nil -- Keep the existing verified faction intro instructions.
-+end
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -185,7 +185,8 @@
-         if chart(map,true) and field(result,"currentPlaceID")==place.id and
-             (field(result,"rawPlayerMap")==map or field(result,"currentMap")==map) then floorID=map end
-     end
--    local prep=spec[2]==2959 and not isHere and safe(AT.GetLevelGuideDungeonPrep,result,place) or nil
-+    local prep=spec[2]==2959 and not isHere
-+        and (opts.entryPrep or safe(AT.GetLevelGuideDungeonPrep,result,place)) or nil
-     if field(prep,"stage")=="inside" then prep={action="Check attunement; the actual instance is not verified."} end
-     local accessStatus=isHere and "inside" or spec[2]==2959 and "requires_attunement_check" or "not_verified"
-     local plan={id=place.id,kind="dungeon",title=place.name,entry=entry,partyRequired=true,
-@@ -196,6 +197,9 @@
-         aboveBand=number(result.level) and positive(place.hi) and result.level>place.hi or false,
-         rewardKnowledge={verifiedXP=0,estimatedXP=0,unknown=0,deferred=0,readyVerifiedXP=0},
-         next=nil}
-+    -- Optional observer from the open Browse panel. A key/quest witness
-+    -- cannot upgrade portal, floor, route or group evidence.
-+    if spec[2]==2959 and field(field(opts,"accessEvidence"),"next") then plan.accessEvidence=opts.accessEvidence end
-     local intents=opts.intent==true
-     local seen={}
-     local paymentWaits=safe(AT.GetLevelGuidePaymentWaits,place,function(id)
++-- Corroborated named hand-in previews only: no positions, live completion,
++-- pin, navigation, targeting or offer authority. Efficient Games, CC BY 4.0.
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
++-- [quest][1 Alliance or 2 Horde] = {NPC, outdoor chart, enUS name,
++--    first observed build, exact packaged quest title, evidenced class or 0}.
++AT.ForeverNamedHandInPreviews={
++ [116]={[1]={346,1433,"Barkeep Daniels",71346,"Dry Times",0}},
++ [161]={[1]={1073,1437,"Ashlan Stonesmirk",71346,"A Dark Threat Looms",0}},
++ [202]={[1]={469,1434,"Lieutenant Doren",71139,"Colonel Kurzen",0}},
++ [454]={[1]={1379,1432,"Miran",71346,"After the Ambush",0}},
++ [463]={[1]={1244,1437,"Rethiel the Greenwarden",71139,"The Greenwarden",0}},
++ [876]={[2]={3449,1413,"Darsok Swiftdagger",71139,"Serena Bloodfeather",0}},
++ [966]={[1]={3661,1439,"Balthule Shadowstrike",71139,"The Tower of Althalaxx",0}},
++ [1132]={[1]={4456,1445,"Fiora Longears",71346,"Fiora Longears",0}},
++ [1949]={[2]={6548,1441,"Magus Tirth",71309,"Hidden Secrets",8}},
++ [2139]={[1]={3701,1439,"Tharnariun Treetender",71139,"Tharnariun's Hope",0}},
++ [2178]={[1]={3702,1439,"Alanndarian Nightsong",71139,"Easy Strider Living",0}},
++ [3128]={[2]={8115,1444,"Witch Doctor Uzer'i",71139,"Natural Materials",0}},
++ [3783]={[2]={10305,1452,"Umi Rumplesnicker",71139,"Are We There, Yeti?",0}},
++ [4296]={[1]={9536,1428,"Maxwort Uberglint",71139,"Tablet of the Seven",0},[2]={9536,1428,"Maxwort Uberglint",71139,"Tablet of the Seven",0}},
++ [4507]={[2]={5594,1446,"Alchemist Pestlezugg",71139,"Pawn Captures Queen",0}},
++ [4741]={[2]={10306,1448,"Trull Failbane",71309,"Wild Guardians",0}},
++ [4763]={[1]={3649,1439,"Thundris Windweaver",71139,"The Blackwood Corrupted",0}},
++ [5055]={[2]={10303,1452,"Storm Shadowhoof",71139,"Brumeran of the Chillwind",0}},
++ [5406]={[2]={10839,1420,"Argent Officer Garush",71309,"Corruptor's Scourgestones",0}},
++ [5407]={[2]={10839,1420,"Argent Officer Garush",71139,"Invader's Scourgestones",0}},
++ [9063]={[2]={9619,1449,"Torwa Pathfinder",71139,"Torwa Pathfinder",11}},
++ [81924]={[2]={221985,1444,"Tyrisius",71309,"Wisdom of the Guardians",11}},
++ [94887]={[1]={257250,2548,"Marshal Ryan",71139,"Saving Marshal Ryan",0}},
++ [95184]={[1]={260080,2548,"Ember Bladewhisper",71139,"The Sharpest of Blades",0}},
++ [96083]={[1]={262031,2548,"Sister Rowland",71139,"Clerical Quarantine",0}},
++ [98071]={[1]={2705,1424,"Brewmeister Bilger",71139,"Brewer's Trade",0}},
++}
++
+ -- Quest rewards and provided items are protected from cleanup markers.
+ AT.ForeverProtectedQuestItems={
+  [60]=true,[61]=true,[79]=true,[80]=true,[117]=true,[118]=true,[159]=true,[414]=true,[422]=true,[710]=true,
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -12160,7 +12160,9 @@
- -- 71139 catalog. Completing the intro is never proof of instance access.
- function AT.GetLevelGuideDungeonPrep(result,place)
-     if not (place and place.id=="dungeon:city of dalaran" and place.kind=="dungeon" and result) then return end
--    if result.currentPlaceID==place.id and safe(IsInInstance)==true then
-+    local inside,kind=safe(IsInInstance)
-+    local instanceID=type(GetInstanceInfo)=="function" and safe(function() return select(8,GetInstanceInfo()) end)
-+    if inside==true and kind=="party" and instanceID==2959 then
-         return {stage="inside",fact="Inside City of Dalaran",action="You are already inside. Use the dungeon quest list.",
-             note="Entry verified for this visit only."}
+@@ -1088,6 +1088,53 @@
+         if known and not ambiguous then known.startReference=true;return known end
      end
-@@ -12253,7 +12255,7 @@
-     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
-         or w.mode=="dungeons" and "Dungeons" or "Zone details"
-     w.headerSub:SetText(section.."   /   "..levelText)
--    if journey then w.batchView:Update();return end
-+    if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
-     local manual=w.mode~="forYou"
-     local browseChoice=manual and rememberedBrowseQuest(w,result)
-     for _,f in ipairs(w.filters) do f:SetShown(manual) end
-@@ -12412,13 +12414,30 @@
-     end
-     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
-     local entryPrep=w.mode=="dungeons" and AT.GetLevelGuideDungeonPrep(result,chosen)
-+    local access
-+    if w.mode=="dungeons" and chosen and chosen.id=="dungeon:city of dalaran" then
-+        local cached=w.dalaranBrowseAccess
-+        if not cached or cached.result~=result or cached.place~=chosen then
-+            local keyState=safe(AT.GetLevelGuideDalaranKeyState)
-+            cached={result=result,place=chosen,keyState=keyState,
-+                detail=safe(AT.GetLevelGuideDalaranAccessEvidence,result,chosen,keyState)}
-+            w.dalaranBrowseAccess=cached
+     return pickup
++end
++-- Stock Forever QuestPOIMapInfo does not include a giver name. Supply a
++-- contact only where the exact quest's recorded NPC independently matches
++-- this chart and native point. Classic/historical starts, objects and
++-- incompatible faction variants are not a substitute for that evidence.
++function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
++    if not (positive(q) and positive(map) and validPoint(x,y) and (side==1 or side==2)) then return end
++    local who,entity,conflict
++    local function consider(rows)
++        for _,r in ipairs(rows or {}) do
++            if r[1]==map and validPoint(r[2],r[3]) and abs(r[2]-x)+abs(r[3]-y)<=.004
++                and positive(r[5]) and validName(r[6]) and r[6]:find("%S") then
++                if (r[4]~=0 and r[4]~=side) or r[7]==1 or (entity and (entity~=r[5] or key(who)~=key(r[6]))) then
++                    conflict=true
++                else who,entity=r[6],r[5] end
++            end
 +        end
-+        access=cached.detail
-+    else w.dalaranBrowseAccess=nil end
-     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
--        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil})
-+        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
-+    local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
-+    local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
-+        and not (browseChoice and browseChoice.pending) and accessStep.label or nil
-     if dungeonPlan then
-         local shown=dungeonPlan
-         local counts=("%d pickup  |  %d active  |  %d ready  |  %d locked"):format(shown.readyPickupCount,
-             shown.inLogCount,shown.readyToTurnIn,shown.locked)
--        local state=entryPrep and entryPrep.fact or shown.arrival.inside and "Inside this dungeon"
-+        local state=shown.arrival.inside and (entryPrep and entryPrep.fact or "Inside this dungeon")
-+            or access and access.personalKey.state=="owned" and "Sewer key carried"
-+            or accessStep and accessStep.questID==access.terminalQuestID and "Attunement quest"
-+            or entryPrep and entryPrep.fact
-             or (shown.belowBand or shown.aboveBand) and "Outside level band"
-         fact=state and (state.."  |  "..counts) or counts
-         w.dungeonPlan=shown
-@@ -12471,11 +12490,11 @@
-     else w.heldBrowse=nil end
-     if selectedQuest then
-         local start=dungeonPrep and location or startDescription(selectedStart)
--        w.heroAction:SetText(dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
-+        w.heroAction:SetText(accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
-             or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
-     else
-         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
--            or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
-+            or accessAction or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
-             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
-             or offers>0 and ("Start with %d ready to pick up."):format(offers)
-             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
-@@ -12486,7 +12505,8 @@
-             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
-             or suggestion(nil))
-     end
--    w.heroNote:SetText(entryPrep and entryPrep.note or chosen and chosen.note or "")
-+    w.heroNote:SetText(access and not access.arrival.inside and "Instance access is not verified."
-+        or entryPrep and entryPrep.note or chosen and chosen.note or "")
-     for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP,w.heroNote}) do fitLine(line,w.hero:GetWidth()-25) end
-     for _,badge in ipairs(w.badges) do
-         local value=mix[badge.key]
-@@ -12504,14 +12524,16 @@
-         drawGuideObjectives(w,selectedQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
-     else
-         w.objectives.title:SetText(entryPrep and "Dungeon preparation" or "Quest Details")
--        w.objectives.empty:SetText(entryPrep and (entryPrep.explain or entryPrep.action)
-+        w.objectives.empty:SetText(accessAction or entryPrep and (entryPrep.explain or entryPrep.action)
-             or "Select a quest to see its starting point and objectives.")
-         fitLine(w.objectives.title,w.questWidth-18)
-     end
-     w.art:SetHeight(w.mapHeight)
-     local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
-     if pickupProof then map=pickupProof.map end
--    local prepMap=entryPrep and not selectedQuest and not (browseChoice and browseChoice.pending) and entryPrep.map
-+    -- Do not reuse the old faction starter's map for a newer attunement
-+    -- step. Access advice is not a verified point or an instruction to route.
-+    local prepMap=not accessAction and entryPrep and not selectedQuest and not (browseChoice and browseChoice.pending) and entryPrep.map
-     if prepMap then map=prepMap end
-     local mixedSelection=selectedHeld and mixedDungeonQuests[selectedQuest.id] and selectedQuest.status=="In log"
-     if mixedSelection then map=heldPreview end
-@@ -13907,6 +13929,7 @@
-     end
-     w:SetScript("OnHide",function()
-         w.levelingProbe=nil
-+        w.dalaranBrowseAccess=nil
-         local who=safe(UnitGUID,"player")
-         local section=w.sectionNav.current
-         -- Remember only the visible section within this character/session.
-@@ -13950,6 +13973,16 @@
-             safe(AT.InvalidateLevelGuideBagStarts)
-             local result=w.result
-             if w:IsShown() and result then
-+                local access=w.dalaranBrowseAccess
-+                if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
-+                    and not (w.batchView and w.batchView:IsShown()) then
-+                    local keyState=safe(AT.GetLevelGuideDalaranKeyState)
-+                    if keyState~=access.keyState then
-+                        access.keyState=keyState
-+                        access.detail=safe(AT.GetLevelGuideDalaranAccessEvidence,result,access.place,keyState)
-+                        queueRefresh(false,true) -- update the open panel, not the quest census
++    end
++    consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
++    consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
++    if not conflict then return who,entity end
++end
++function AT.GetLevelGuideOfferActor(q,placeID)
++    local points=q and q.levelingOfferPoints
++    local point=points and points[placeID]
++    local name=q and q.journeyNativeOfferActors and q.journeyNativeOfferActors[placeID]
++    if validName(name) and name:find("%S") then return name,"native_actor" end
++    local source=q and q.journeyOffers and q.journeyOffers[placeID]
++    if point and validName(point.catalogActor) and (source=="map_offer"
++        or (source=="gossip" or source=="greeting" or source=="detail")
++            and q.journeyLiveOfferActor==point.catalogActor and q.journeyLiveOfferEntity==point.catalogEntity) then
++        return point.catalogActor,"catalog_match",point.catalogEntity
++    end
++end
++-- A parent query may return child-map display pins: do not treat them as
++-- locally corresponding starter points. Legacy fields still work where
++-- no stock scope is provided. Never copy coordinates to another chart.
++function AT.LevelGuideMapOfferOwnsChart(v,chart,areaMap)
++    if type(v)~="table" or not plain(v) then return false end
++    local actual=field(v,"startMapID")
++    if not plain(v.mapID) or not plain(v.isMapIndicatorQuest) or v.isMapIndicatorQuest==true then return false end
++    if v.mapID~=nil then
++        return positive(v.mapID) and v.mapID%1==0 and v.mapID==chart and v.isMapIndicatorQuest==false
++            and plain(v.childDepth) and (v.childDepth==nil or v.childDepth==0)
++            and plain(v.startMapID) and (v.startMapID==nil or actual==chart)
++    end
++    return not positive(actual) or actual==chart or actual==areaMap
+ end
+ -- Proven local work can cross the quest's original catalog boundary.
+ -- Keep this evidence-scoped: #633's Wetlands entry has an independently
+@@ -1425,7 +1472,8 @@
+                     local x=field(v,key)
+                     return number(x) and tostring(x) or x==true and "y" or "-"
+                 end
+-                rows[#rows+1]=table.concat({tostring(q),token("startMapID"),token("x"),token("y"),
++                rows[#rows+1]=table.concat({tostring(q),token("startMapID"),token("mapID"),token("childDepth"),
++                    token("isMapIndicatorQuest"),token("x"),token("y"),
+                     token("isHidden"),token("inProgress"),token("isOnQuest"),token("isAccountCompleted"),
+                     validName(actor) and actor or ""},":")
+             end
+@@ -1626,7 +1674,8 @@
+         if not questLines then
+             for _,v in ipairs(list) do
+                 local q=field(v,"questID")
+-                if positive(q) and strictChains[q] and field(v,"isQuestStart")==true then
++                if positive(q) and strictChains[q] and field(v,"isQuestStart")==true
++                    and AT.LevelGuideMapOfferOwnsChart(v,nativeMap,p.map) then
+                     local proof=strictProof[q] or {}
+                     strictProof[q]=proof
+                     local g=chooseGiver(q,p,side)
+@@ -1645,9 +1694,11 @@
+         for _,v in ipairs(list) do
+             local q=field(v,"questID")
+             local actual=field(v,"startMapID")
+-            local localMap=not positive(actual) or actual==p.map or actual==nativeMap
++            local localMap=questLines and (not positive(actual) or actual==p.map or actual==nativeMap)
++                or not questLines and AT.LevelGuideMapOfferOwnsChart(v,nativeMap,p.map)
+             local valid=field(v,"isQuestStart")==true and localMap
+             if valid then
++                if not questLines and v.mapID~=nil and (not plain(v.inProgress) or v.inProgress~=false) then valid=false end
+                 for _,k in ipairs({"startMapID","isHidden","inProgress","isOnQuest","isAccountCompleted"}) do
+                     if not plain(v[k]) or k~="startMapID" and v[k]~=nil and v[k]~=false then valid=false;break end
+                 end
+@@ -1683,9 +1734,20 @@
+                     -- duplicates invalidate the point for this census.
+                     local points=fieldPoints[q] or {}
+                     fieldPoints[q]=points
++                    local name,entity
++                    -- In this shape the point and availability are native;
++                    -- the corroborated contact stays separately attributed.
++                    if actor==nil and plain(v.questGiverName) and v.mapID==nativeMap and v.inProgress==false
++                        and v.isMapIndicatorQuest==false and plain(v.childDepth)
++                        and (v.childDepth==nil or v.childDepth==0) then
++                        name,entity=AT.MatchLevelGuideMapOfferContact(q,nativeMap,x,y,side)
 +                    end
-+                end
-                 local previous=result.carriedStarts or {}
-                 local current=safe(AT.GetLevelGuideCarriedStarts) or {}
-                 local changed
+                     local prior=points[p.id]
+-                    if prior==nil then points[p.id]={map=nativeMap,x=x,y=y}
+-                    elseif prior and (prior.x~=x or prior.y~=y) then points[p.id]=false end
++                    if prior==nil then points[p.id]={map=nativeMap,x=x,y=y,catalogActor=name,catalogEntity=entity}
++                    elseif prior and (prior.x~=x or prior.y~=y) then points[p.id]=false
++                    elseif prior and (prior.catalogActor~=name or prior.catalogEntity~=entity) then
++                        prior.catalogActor,prior.catalogEntity=nil,nil
++                    end
+                 end
+                 if not admissionOnly and positive(q) and positive(nativeMap) and validPoint(x,y)
+                     and (not previous or nativeMap==currentMap and previous.map~=currentMap) then
+@@ -2432,8 +2494,9 @@
+                 local canOffer=canConsider and strictReady
+                 -- An in-person offer can override incomplete local history; a map preview cannot.
+                 local observedStart=nativeStarts[q]
+-                local exactAdvisoryOffer=not strictChains[q] and observedStart
+-                    and observedStart.map==currentMap and validName(observedStart.name)
++                local namedPoint=currentArea and fieldPoints[q] and fieldPoints[q][currentArea.id]
++                local exactAdvisoryOffer=not strictChains[q] and observedStart and observedStart.map==currentMap
++                    and (validName(observedStart.name) or namedPoint and validName(namedPoint.catalogActor))
+                 -- An unlabelled or remote POI can outlive the last character
+                 -- state. Keep linked outdoor quests locked until the prior
+                 -- step or an exact current offer is witnessed.
+@@ -3894,6 +3957,34 @@
+     return type(now)=="table" and now[place]==true
+ end
+ 
++-- The Follow sheet only opens charts backed by this exact held phase.
++-- In particular a catalog/pickup chart is not an objective destination
++-- and the earlier objective chart is not a hand-in witness.
++function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
++    if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
++        or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)
++        or outdoorForPlayer()~=snapshot.currentMap
++        or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
++        or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
++    local chart,x,y,actor
++    if phase=="objectives" and q.status=="In log" then
++        chart,x,y=journeyDestination(q,phase)
++        if not (positive(chart) and validPoint(x,y)) then
++            chart,x,y=AT.GetLevelGuideLoreTravelChart(q),nil,nil
++        end
++    elseif phase=="turn_in" and q.status=="Turn in" then
++        chart,actor,x,y=AT.GetLevelGuideReadyHandoff(q,snapshot.currentMap,snapshot,true,true)
++        if not validName(actor) then return end
++    end
++    local info=positive(chart) and mapInfo(chart)
++    local name,kind=field(info,"name"),field(info,"mapType")
++    if not validName(name) or (kind~=2 and kind~=3) then return end
++    -- Any exact XY is returned only for proof reconciliation. This helper
++    -- neither draws a new marker nor starts navigation.
++    return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,
++        x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil}
++end
++
+ local function heldGuideLivePhase(quest,status)
+     local held,row=logIdentity(quest,true)
+     if not held then return end
+@@ -3984,8 +4075,8 @@
+     if not (q and positive(q.id) and not q.held and not q.locked and not q.dungeonNeedsPrior
+         and not q.journeyUnavailable and not q.journeyFailed and place and place.kind=="dungeon") then return end
+     local g=q.giver
+-    local function proof(kind,map,method,actor,x,y,entity)
+-        return {id=q.id,place=place.id,kind=kind,map=map,method=method,actor=actor,x=x,y=y,entity=entity,
++    local function proof(kind,map,method,actor,x,y,entity,actorEvidence)
++        return {id=q.id,place=place.id,kind=kind,map=map,method=method,actor=actor,x=x,y=y,entity=entity,actorEvidence=actorEvidence,
+             owner=AT.char,guid=safe(UnitGUID,"player")}
+     end
+     if not q.confirmed then
+@@ -4001,7 +4092,7 @@
+         local chart=field(point,"map") or (type(key)=="string" and tonumber(key:match("^zone:(%d+)$")))
+         if positive(chart) and field(mapInfo(chart),"name") then
+             local live=method=="gossip" or method=="greeting" or method=="detail"
+-            local actor=field(q.journeyNativeOfferActors,key)
++            local actor,actorEvidence,catalogEntity=AT.GetLevelGuideOfferActor(q,key)
+             local x,y=field(point,"x"),field(point,"y")
+             local sameActor=validName(actor) and (not live or actor==q.journeyLiveOfferActor)
+             local exact=sameActor and validPoint(x,y)
+@@ -4010,10 +4101,11 @@
+             if tested then
+                 local rank=(chart==result.currentMap and 4 or 0)+(exact and 2 or 0)+(live and 1 or 0)
+                 if not weight or rank>weight then
+-                    local e=live and q.journeyLiveOfferEntity
++                    local e=live and q.journeyLiveOfferEntity or exact and catalogEntity
+                         or exact and field(g,"map")==chart and field(g,"name")==actor and field(g,"entity") or nil
+                     candidate=proof(exact and "point" or "area",chart,method,
+-                        live and q.journeyLiveOfferActor or actor,exact and x or nil,exact and y or nil,e)
++                        live and q.journeyLiveOfferActor or actor,exact and x or nil,exact and y or nil,e,
++                        live and "dialog_actor" or actorEvidence)
+                     weight,ambiguous=rank,false
+                 elseif rank==weight and chart~=candidate.map then ambiguous=true end
+             end
+@@ -4031,7 +4123,7 @@
+                 if q.id==shown.id then
+                     local fresh=AT.GetDungeonBrowsePickupProof(q,p,w.result)
+                     if fresh and fresh.kind==shown.kind and fresh.map==shown.map and fresh.method==shown.method
+-                        and fresh.actor==shown.actor and fresh.entity==shown.entity
++                        and fresh.actor==shown.actor and fresh.entity==shown.entity and fresh.actorEvidence==shown.actorEvidence
+                         and fresh.x==shown.x and fresh.y==shown.y then return fresh,q end
+                     break
+                 end
+@@ -8856,12 +8948,66 @@
+ end
+ 
+ 
+--- Extend the planning sheet with independently corroborated, authored
+--- hand-in descriptions. The chapter name may be more useful than its map
+--- label (for example Feathermoon Stronghold vs Feralas). It is never a pin.
++-- A newly corroborated native completion contact is a Steps preview only.
++-- Older packaged endpoints or a live incompatible context can veto it.
++function AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap)
++    if not positive(qid) or qid~=floor(qid) or finisher~=nil or finishMap~=nil then return end
++    local profiles=field(AT.ForeverNamedHandInPreviews,qid)
++    if type(profiles)~="table" then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local version,rawBuild=safe(GetBuildInfo)
++    local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
++    if not plain(version) or version~="1.60.1" or not positive(build) or build~=floor(build)
++        or (build~=71139 and build~=71309 and build~=71346) then return end
++    local side=safe(UnitFactionGroup,"player")
++    side=side=="Alliance" and 1 or side=="Horde" and 2
++    local r=side and field(profiles,side)
++    if type(r)~="table" or build<r[4] then return end
++    local _,_,class=safe(UnitClass,"player")
++    local _,_,race=safe(UnitRace,"player")
++    local def=field(AT.ForeverLevelGuideQuests,qid)
++    if type(def)~="table" or field(def,9)~=r[5] or not positive(class) or class~=floor(class) or not positive(race)
++        or race~=floor(race) or not AT.QuestCatalogRaceAllows(def[5],race,side)
++        or (r[6]>0 and class~=r[6]) or not maskHas(recordedClassMask[qid] or def[8],class)
++        or safe(Q and Q.IsOnQuest,qid)~=false or completionFlag(qid)~=false
++        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true
++        or safe(Q and Q.ReadyForTurnIn,qid)==true then return end
++    local npc,m,actor=r[1],r[2],r[3]
++    local chart=mapInfo(m)
++    local label=field(chart,"name")
++    if field(chart,"mapType")~=3 or not validName(actor) or not validName(label)
++        or #actor>92 or #label>72 or actor:find("[|$%c]") or label:find("[|$%c]") then return end
++    local function agrees(records)
++        local list=field(records,qid)
++        for _,x in ipairs(type(list)=="table" and list or {}) do
++            local owner=field(x,6)
++            if owner==side or owner==0 then
++                local expected=field(x,7)
++                if field(x,1)~=m or field(x,4)~=1 or field(x,5)~=npc
++                    or validName(expected) and expected~=actor then return false end
++            elseif owner~=1 and owner~=2 then return false end
++        end
++        return true
++    end
++    local db=AT.NQTDB
++    if not agrees(AT.ObservedQuestTurnIns) or not agrees(AT.ForeverVerifiedEndpointReferences)
++        or not agrees(field(db,"VerifiedCompletionTurnIns")) or not agrees(field(db,"TurnIns"))
++        or not agrees(AT.ForeverSupplementalTurnInReferences) or not agrees(AT.ForeverQuestNPCReferences)
++        or not agrees(AT.ForeverATTQuestNPCReferences) then return end
++    local old=field(AT.ForeverTurnInAreaReferences,qid)
++    local oldSide=field(old,4)
++    local oldName=field(old,2)
++    if (oldSide==side or oldSide==0) and validName(oldName) and oldName~=actor then return end
++    return actor.." in "..label,m
++end
++
++-- Keep existing authored descriptions first. Their neighborhood label can
++-- be more useful than the chart (Feathermoon Stronghold instead of Feralas).
+ function AT.GetLevelingFieldHandoff(qid,finisher,finishMap)
+     local handoff=positive(qid) and exactColdHandoffs[qid]
+-    if not handoff or not positive(handoff[1]) then return end
++    if not handoff then return AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap) end
++    if not positive(handoff[1]) then return end
+     -- The Fallen Hero's old border wording names the Blasted Lands while
+     -- this exact recorded recipient is on the Swamp of Sorrows chart.
+     -- Keep the planning claim withheld instead of choosing a side.
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1444,7 +1444,7 @@
-         end
+@@ -735,8 +735,11 @@
+                                 order=order/challenge
+                                 if pace then pace=pace/challenge end
+                             end
+-                            local actor=proof and type(q.journeyNativeOfferActors)=="table"
+-                                and safeTitle(q.journeyNativeOfferActors[offer.id]) or nil
++                            local actor,actorEvidence
++                            if proof then
++                                actor,actorEvidence=read(AT.GetLevelGuideOfferActor,q,offer.id)
++                                actor=safeTitle(actor)
++                            end
+                             if proof and not actor then
+                                 local method=q.journeyOffers and q.journeyOffers[offer.id]
+                                 if method=="gossip" or method=="greeting" or method=="detail" then
+@@ -752,7 +755,7 @@
+                                 -- Rank-only unitless evidence, never billed as XP
+                                 -- or reused to infer pickup/route availability.
+                                 catalogPace=pace,
+-                                groupAdvice=advice,partyDeferred=partyDeferred or nil,
++                                actorEvidence=actorEvidence,groupAdvice=advice,partyDeferred=partyDeferred or nil,
+                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
+                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
+                             a.rows[#a.rows+1]=row
+@@ -2177,7 +2180,7 @@
+ -- An optional in-session handoff from one exact outdoor expedition pickup.
+ -- It owns no quest watch, route, saved plan, or active-log listing.
+ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
+-    local run,opened
++    local run,opened,mapNote
+     local follow={}
+     local accent={.48,.88,.78,1}
+     local function showable()
+@@ -2192,7 +2195,8 @@
+         if f=="Alliance" or f=="Horde" then return f end
      end
-     function desk:Reset(keepChoice)
--        if not keepChoice then self.chosen=nil end
-+        if not keepChoice then self.chosen,self.horizonFinish=nil,nil end
-         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
-         self.followHere,self.localArea=nil,nil
-         self.reading=nil
-@@ -1517,6 +1517,16 @@
-         -- stays a preview until dismissed or its offers are exhausted.
-         local desired=self.followHere and self.localArea and self.localArea.id or self.preview
-         if self.chosen and (self.chosen.owner~=AT.char or self.chosen.character~=characterKey()) then self.chosen=nil end
-+        local chosen=self.chosen
-+        if chosen and chosen.scope=="quick_level" and id(w.result.level) then
-+            local logged=w.result.completed and w.result.completed[chosen.questID]==true
-+            local paid=AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[chosen.questID]==true
-+            if w.result.level>chosen.level or logged or paid then
-+                self.horizonFinish={owner=AT.char,character=characterKey(),level=w.result.level,
-+                    gained=w.result.level>chosen.level}
-+                self.chosen,self.focus,self.reading=nil,nil,nil
+     local function clear()
+-        run,opened=nil,nil
++        run,opened,mapNote=nil,nil,nil
++        follow.mapProof=nil
+     end
+     local function owns()
+         return run and showable() and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
+@@ -2215,7 +2219,7 @@
+         obj:SetSize(ww,hh)
+     end
+     local function closeSheet()
+-        opened=nil;follow:Render()
++        opened,mapNote=nil,nil;follow:Render()
+     end
+     local sheet=CreateFrame("Frame",nil,picker)
+     follow.sheet=sheet
+@@ -2225,6 +2229,8 @@
+     follow.phase=theme.label(sheet,"GameFontHighlight","",accent)
+     follow.title=theme.label(sheet,"GameFontNormalLarge","")
+     follow.title:SetWordWrap(true)
++    follow.mapNote=theme.label(sheet,"GameFontHighlightSmall","",accent)
++    follow.mapNote:SetWordWrap(false)
+     follow.close=theme.button(sheet,"Back to plan",103,24,0,0,function()
+         if sheet:IsShown() then closeSheet() end
+     end)
+@@ -2297,11 +2303,42 @@
+             local _,actor=read(AT.GetLevelGuideReadyHandoff,q,w.result.currentMap,w.result,true)
+             actor=safeTitle(actor)
+             lines[#lines+1]=actor and ("Return to "..actor.." to turn it in.") or "Check the in-game quest log for the hand-in recipient."
+-            return "Ready to turn in",table.concat(lines,"\n\n")
++            return "Ready to turn in",table.concat(lines,"\n\n"),"turn_in",q
+         end
+         return "In progress",#lines>0 and table.concat(lines,"\n\n")
+-            or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable."
+-    end
++            or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
++    end
++    local function mapProof(q,phase)
++        if q and phase then return read(AT.GetLevelGuideFollowHeldMapProof,q,phase,w.result) end
++    end
++    local function sameMap(a,b)
++        return a and b and a.id==b.id and a.phase==b.phase and a.map==b.map and a.actor==b.actor
++            and a.x==b.x and a.y==b.y
++    end
++    follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b)
++        local shown,scope=follow.mapProof,run
++        if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns() and scope.phase=="held"
++            and shown.id==scope.item.id) then return end
++        local refreshed=read(w.RefreshJourneyEvidence,w)
++        if not (refreshed==true and run==scope and opened==scope and owns() and scope.phase=="held") then
++            if run==scope and opened==scope and owns() then
++                mapNote="Map evidence is unavailable. Check the quest log."
 +            end
++            frame:Update();return
 +        end
-         if not desired and self.chosen then
-             for _,a in ipairs(areas) do
-                 if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then desired=a.id;break end
-@@ -1944,7 +1954,9 @@
-         box(rose,self,6,5,48,48)
-         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
-         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
-+        local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-         local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL"
-+            or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
-             or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
-         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
-         label(self.zone,self,59,25,split-75,30,a.name)
-@@ -2127,7 +2139,22 @@
-             comparison=("%d vs %d confirmed"):format(evidence.confirmed,evidence.comparedConfirmed)
-             upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
-         end
--        card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
-+        local reasonTitle="WHY THIS ZONE"
-+        local finish=self.horizonFinish
-+        if not self.preview and not self.followHere then
-+            if scope=="quick_level" then
-+                reasonTitle,comparison,upside="NEXT LEVEL PLAN","One reported reward",fmt(self.chosen.firstPayoutXP).." XP after hand-in"
-+                if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
-+                    comparison,upside="Selected quest in your log","Reward is not yet earned"
-+                end
-+            elseif scope=="sustained" then
-+                reasonTitle,comparison,upside="SUSTAINED PLAN","Longer-term zone choice","Resume auto to choose again"
-+            elseif not self.chosen and finish and finish.level==w.result.level and finish.owner==AT.char and finish.character==characterKey() then
-+                reasonTitle,comparison,upside="BACK TO AUTO",finish.gained and ("Reached level "..finish.level)
-+                    or "Selected quest closed","Updated from current quests"
-+            end
++        local _,_,phase,q=status(scope.item.id)
++        local fresh=mapProof(q,phase)
++        if not sameMap(shown,fresh) then
++            mapNote="The quest step changed. Review the updated map option."
++        elseif read(AT.ViewLevelGuideJourneyStep,q,phase,fresh.map,true)==true then
++            mapNote=nil
++        else
++            mapNote="Map could not be opened for this step. Check the quest log."
 +        end
-+        card(self.reason,0,foot,cw,reasonTitle,comparison,
-             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
-         self.companion=nextEntry
-         card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
-@@ -3950,8 +3977,8 @@
-                 or old.level~=w.result.level or read(UnitLevel,"player")~=old.level then return end
-         end
-         if area.prospects then
--            local prospects=AT.BuildLevelingProspects(w.result,w.journeyStrategy)
--            for _,p in ipairs(prospects) do if p.id==area.id then return p end end
-+            local prospects,ranked=AT.BuildLevelingProspects(w.result,w.journeyStrategy)
-+            for _,p in ipairs(prospects) do if p.id==area.id then return p,ranked end end
-             return
-         end
-         local mode=area.heldOnly and "held" or nextAreaPreviewSteps~=nil
-@@ -4512,7 +4539,7 @@
-                 end
-                 if not (t and t.owner==AT.char and t.character and t.character==characterKey()
-                     and t.snapshot==w.result and t.step and t.step.actionable) then return end
--                local fresh=freshRankedArea(t.area)
-+                local fresh,ranked=freshRankedArea(t.area)
-                 local cap=questlogSlots(C_QuestLog,w.result)
-                 local contacts=fresh and openPickupContacts(fresh,w.result)
-                 local first=fresh and expedition(fresh,w.result,contacts,cap and cap>0).entries[1]
-@@ -4528,9 +4555,34 @@
-                     frame:Update()
-                     return
-                 end
-+                local scope=p.horizon and p.horizon.kind
-+                local pay
-+                if scope=="quick_level" then
-+                    -- Read XP and the current comparative proof again. A
-+                    -- short-plan click cannot silently turn into a sustained
-+                    -- plan after the XP gap, actor or competing evidence moves.
-+                    frame.activityBoardZones,frame.activityBestArea=ranked,ranked and ranked[1]
-+                    local current=frame:RefreshLevelingActivity()
-+                    local compare=current and current.comparison
-+                    local best=current and current.winner and current.winner.steps[1]
-+                    local dungeon
-+                    for _,a in ipairs(current and current.ranked or {}) do
-+                        if a.kind=="dungeon" and a.disposition=="actionable" then dungeon=true;break end
-+                    end
-+                    if not (not dungeon and compare and compare.basis=="first_reported_payout"
-+                        and compare.recommendedID==fresh.id and id(compare.firstPayoutXP) and best
-+                        and best.questID==firstLeg.questID and best.actor==firstLeg.actor and best.mapID==firstLeg.mapID
-+                        and best.x==firstLeg.x and best.y==firstLeg.y) then
-+                        planBoard.notice="The reason for the next-level plan changed. Review the options."
-+                        frame:Update()
-+                        return
-+                    end
-+                    pay=compare.firstPayoutXP
-+                end
-                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Clear() end
-                 desk:Reset()
--                desk.chosen={id=fresh.id,owner=AT.char,character=characterKey()}
-+                desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
-+                    scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
-                 planBoard:Close();frame:Update()
-             end,
-         })
-@@ -4620,6 +4672,17 @@
-             if a and b and a.questID==b.questID and a.actor==b.actor and a.mapID==b.mapID
-                 and a.x==b.x and a.y==b.y then
-                 d.reason=safeTitle(activity.reason)
-+                if comparison.basis=="first_reported_payout" and id(comparison.firstPayoutXP) and id(comparison.xpToLevel) then
-+                    d.winner.horizon={kind="quick_level",payout=comparison.firstPayoutXP,gap=comparison.xpToLevel}
-+                elseif comparison.basis=="first_pickup_travel" and type(comparison.firstPickupSeconds)=="number" then
-+                    d.winner.horizon={kind="early_pickup",seconds=comparison.firstPickupSeconds}
-+                end
-+                for _,option in ipairs(d.alternatives) do
-+                    if option.id==comparison.referenceID and option.kind=="outdoor" then
-+                        option.horizon={kind="sustained"}
-+                        break
-+                    end
-+                end
-             else d,comparison=displayOutdoor(zones),nil end
-         end
-         if dungeonPlan then
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -148,7 +148,14 @@
-                 box(c.accent,c,9,4,33,2)
-                 local fieldW=width-24
-                 local dungeon=p and p.kind=="dungeon"
--                local tag=p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
-+                local h=p and p.horizon
-+                local short=h and h.kind=="quick_level"
-+                local steady=h and h.kind=="sustained"
-+                local earlier=h and h.kind=="early_pickup"
-+                local tag=short and "NEXT LEVEL / ONE QUEST"
-+                    or steady and "SUSTAINED / ZONE PLAN"
-+                    or earlier and "EARLIER VERIFIED PICKUP"
-+                    or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
-                     ..(dungeon and p.stage=="prep" and "DUNGEON PREP" or kinds[p.kind])
-                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
-                 local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
-@@ -158,7 +165,9 @@
-                 if dungeon and p.evidence then
-                     if int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
-                     elseif p.evidence.coversNextLevel then risk="This payout would cover the next level" end
--                end
-+                elseif short then
-+                    risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
-+                elseif steady then risk="Compare the full zone's confirmed opportunities" end
-                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
-                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
-                 fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
-@@ -172,6 +181,8 @@
-                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                     note=party..". Entry and travel not verified."
-                 end
-+                if short then note="Returns to Auto after the quest closes or you level." end
-+                if steady then note="Stays selected until you switch or run out of eligible starts." end
-                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
-                 local actionY=cardHeight-35
-                 local stepSize=preview and 47 or 50
-@@ -195,7 +206,8 @@
-                 box(c.preview,c,12,actionY,82,24)
-                 box(c.use,c,width-124,actionY,112,24)
-                 c.preview:SetShown(not not p and not preview)
--                c.use.caption:SetText(dungeon and "Use prep plan" or "Use this plan")
-+                c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
-+                    or steady and "Use zone plan" or "Use this plan")
-                 c.use:SetShown(not not p and p.disposition=="actionable" and mode~="unknownLocation")
-             end
-         end
++        frame:Update()
++    end)
++    if desk.StyleAction then desk.StyleAction(follow.map,false) end
++    follow.map:Hide()
+     local button
+     button=theme.button(picker,"Follow quest",112,22,0,0,function()
+         if not (showable() and button:IsShown() and not sheet:IsShown()) then return end
+@@ -2337,7 +2374,7 @@
+         end)
+     end
+     function follow:Clear()
+-        clear();button:Hide();sheet:Hide()
++        clear();button:Hide();follow.map:Hide();sheet:Hide()
+     end
+     function follow:ReplaceStop(qid)
+         if run and run.phase=="armed" and run.item.id~=qid then clear() end
+@@ -2354,7 +2391,7 @@
+             if (not stillSelected and not lateReceipt) or read(liveMap)~=run.map then clear();return end
+             run.phase="held"
+         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
+-            run.phase="complete"
++            run.phase="complete";mapNote=nil
+         elseif event=="QUEST_REMOVED" and run.phase=="held" then
+             -- Some clients emit removal before the actual payout receipt.
+             -- Hide immediately; only this quest's receipt can revive it.
+@@ -2379,6 +2416,7 @@
+         local phase=run and run.phase
+         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
+         sheet:SetShown(not not presenting)
++        if not presenting then self.mapProof=nil;self.map:Hide() end
+         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
+         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
+         if view then
+@@ -2407,10 +2445,20 @@
+         position(self.title,sheet,16,36,ww-32,44)
+         position(self.close,sheet,ww-119,hh-37,103,24)
+         position(self.stop,sheet,16,hh-37,108,24)
++        position(self.map,sheet,134,hh-37,118,24)
++        position(self.mapNote,sheet,16,hh-60,ww-32,18)
+         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
+-        local sw,sh=ww-32,hh-128
++        local sw,sh=ww-32,hh-143
+         position(self.scroll,sheet,16,82,sw,sh)
+-        local stage,text=status(run.item.id)
++        local stage,text,mapPhase,q=status(run.item.id)
++        local proof=phase=="held" and mapProof(q,mapPhase)
++        self.mapProof=proof or nil
++        self.map:SetShown(not not proof)
++        self.map.caption:SetText(mapPhase=="turn_in" and "Hand-in map" or "Objective map")
++        local chart=proof and safeTitle(proof.zone)
++        local here=chart and proof.map==w.result.currentMap
++        self.mapNote:SetText(mapNote or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
++            or mapPhase and "No verified map for this step." or "")
+         self.phase:SetText(stage);self.title:SetText(run.item.name)
+         self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
+         local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
+@@ -4001,7 +4049,7 @@
+         local old=area.sources[item.id]
+         local new=fresh.sources[step.id]
+         if not (old and new and old.offerMap==new.offerMap and old.offerPlaceID==new.offerPlaceID
+-            and item.giver==step.giver) then return false end
++            and item.giver==step.giver and item.actorEvidence==step.actorEvidence) then return false end
+         local a,b=old.quest,new.quest
+         if item.actionable and (a.journeyLiveOfferEntity~=b.journeyLiveOfferEntity
+             or (a.journeyOffers or {})[old.offerPlaceID]~=(b.journeyOffers or {})[new.offerPlaceID]) then return false end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1630
-+## Version: 1.5.1631
+-## Version: 1.5.1631
++## Version: 1.5.1632
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -52,6 +52,7 @@
- JourneyRecommendations.lua
- GuidedSequence.lua
- DungeonReadiness.lua
-+DalaranAccessEvidence.lua
- LevelingActivityPlanner.lua
- LevelGuidePlanBoard.lua
- LevelGuideBatchView.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -490,6 +490,9 @@
- -- Undercity tower sits outside that chart and must not use this alias.
- local orgrimmarFromGromgol={map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"}
- local gromgolToOrgrimmar={map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"}
-+-- Path 293. Do not conflate its Auberdine pier with another ferry.
-+local ruttheranDock={map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"}
-+local auberdineRuttheran={map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"}
- local knownShipPairs={
-     {menethilLoop,southshoreLoop,"Alliance","ferry",true},
-     {southshoreLoop,auberdineLoop,"Alliance","ferry",true},
-@@ -502,8 +505,7 @@
-     {allianceSkyBoard,allianceSkyLand,"Alliance","skycutter",false,95},
-     -- Path 293: Rut'theran uses a different Auberdine pier from Stormwind
-     -- and the Southshore circuit. The stop coordinates are ship anchors.
--    {{map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"},
--     {map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"},"Alliance"},
-+    {ruttheranDock,auberdineRuttheran,"Alliance"},
-     {{map=1437,world=0,wx=-3905.2,wy=-585.8,x=.047,y=.638,name="Menethil Harbor"},
-      {map=1445,world=1,wx=-4016.4,wy=-4740.6,x=.717,y=.567,name="Theramore"},"Alliance"},
-     {{map=1439,world=1,wx=6548.3,wy=942.2,x=.305,y=.409,name="Auberdine"},
-@@ -663,6 +665,30 @@
-     return (not AT.IsKnownCrossingCapital(origin.map) or AT.GetFriendlyCrossingCapitalWorld(origin.map,side)==a)
-         and (not AT.IsKnownCrossingCapital(goal.map) or AT.GetFriendlyCrossingCapitalWorld(goal.map,side)==a)
- end
-+function AT.IsTeldrassilTravelChart(id)
-+    return positiveID(id) and (id==1438 or id==1457)
-+end
-+-- Scope one island ferry to native Kalimdor / Eastern Kingdoms charts.
-+-- A hit on a UI map or a nearby coordinate cannot attest a different map.
-+local function classicTravelChart(map,world,isCapital)
-+    local types=Enum and Enum.UIMapType
-+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
-+    local mapInfo=safe(C_Map.GetMapInfo,map)
-+    if field(mapInfo,"mapID")~=map or (not isCapital and field(mapInfo,"mapType")~=zone) then return false end
-+    local continentMap=world==0 and 1415 or 1414
-+    local cursor,seen=field(mapInfo,"parentMapID"),{[map]=true}
-+    for _=1,4 do
-+        if not positiveID(cursor) or seen[cursor] then return false end
-+        local parent=safe(C_Map.GetMapInfo,cursor)
-+        if field(parent,"mapID")~=cursor then return false end
-+        local kind=field(parent,"mapType")
-+        if cursor==continentMap then return kind==continent end
-+        if kind~=zone then return false end
-+        seen[cursor]=true
-+        cursor=field(parent,"parentMapID")
-+    end
-+    return false
-+end
- -- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
- -- claim. Retain original goal and expose both unverified ground legs.
- -- Only existing witnessed ship/zeppelin stops are candidates here.
-@@ -677,13 +703,16 @@
-     local function chart(map)
-         return field(safe(C_Map.GetMapInfo,map),"mapType")==zone
-     end
-+    local originIsland,goalIsland=AT.IsTeldrassilTravelChart(origin.map),AT.IsTeldrassilTravelChart(goal.map)
-+    local island=originIsland or goalIsland
-+    if island and (side~="Alliance" or originIsland==goalIsland) then return end
-     local originCapital,goalCapital=AT.IsKnownCrossingCapital(origin.map),AT.IsKnownCrossingCapital(goal.map)
-     local originCapitalWorld=originCapital and AT.GetFriendlyCrossingCapitalWorld(origin.map,side)
-     local goalCapitalWorld=goalCapital and AT.GetFriendlyCrossingCapitalWorld(goal.map,side)
-     if (originCapital and originCapitalWorld==nil) or (goalCapital and goalCapitalWorld==nil)
-         or (not originCapital and not chart(origin.map)) or (not goalCapital and not chart(goal.map)) then return end
--    if originCapital or goalCapital then
--        -- Capital authority is for the actively selected manual pin only.
-+    if island or originCapital or goalCapital then
-+        -- Typed crossing authority is for the actively selected manual pin only.
-         -- Verify source ownership again here, not a panned chart or old card.
-         local _,source=safe(AT.GetWalkingNavigationID)
-         local current,openOwner,rawChart=safe(AT.GetSelectedUserWaypoint)
-@@ -692,6 +721,10 @@
-         -- Native pins carry the raw chart; an Open Map selection carries its
-         -- registered owner. A nearby-services preview is not a manual pin.
-         if not positiveID(rawChart) and not (ordinary(openOwner) and type(openOwner)=="table") then return end
-+        if island and positiveID(rawChart) then
-+            local native=safe(AT.GetNativeUserWaypoint)
-+            if not checkedPoint(native) or native.map~=rawChart then return end
-+        end
-     end
-     local function checkedWorld(p,capitalWorld)
-         local world,x,y=fromMap(p.map,p)
-@@ -709,25 +742,48 @@
-     if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
-     local startWorld,x,y=checkedWorld(origin,originCapitalWorld)
-     local endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld)
--    if startWorld==nil or endWorld==nil or startWorld==endWorld then return end
--    if originCapital or goalCapital then
-+    if startWorld==nil or endWorld==nil or (not island and startWorld==endWorld) then return end
-+    if island and ((originIsland and startWorld~=1) or (goalIsland and endWorld~=1)
-+        or not classicTravelChart(origin.map,startWorld,originCapital)
-+        or not classicTravelChart(goal.map,endWorld,goalCapital)) then return end
-+    if island or originCapital or goalCapital then
-         local px,py,z,world=safe(UnitPosition,"player")
-         if not (num(px) and num(py) and num(z) and num(world)) or world~=startWorld
-             or (px-x)^2+(py-y)^2>2^2 then return end
-     end
-     local choices,seen={},{}
--    local function add(from,to,mode,via)
--        if from.world~=startWorld or to.world~=endWorld then return end
--        local id=("%d:%0.1f:%0.1f>%d:%0.1f:%0.1f"):format(from.map,from.wx,from.wy,to.map,to.wx,to.wy)
-+    local function stopKey(stop) return ("%d:%0.1f:%0.1f"):format(stop.map,stop.wx,stop.wy) end
-+    local projected={}
-+    local function stopPoint(stop)
-+        -- Memoize only within this observation; the next refresh requires
-+        -- all relevant piers to independently round-trip again.
-+        if projected[stop]==nil then projected[stop]=projectShipStop(stop) or false end
-+        return projected[stop] or nil
-+    end
-+    local function add(from,to,mode,via,afterFrom,afterTo,afterVia)
-+        local final=afterTo or to
-+        if from.world~=startWorld or final.world~=endWorld then return end
-+        local id=stopKey(from)..">"..stopKey(to)
-+        if afterFrom then id=id..">"..stopKey(afterFrom)..">"..stopKey(final) end
-         if seen[id] then return end
--        local departure,arrival=projectShipStop(from),projectShipStop(to)
--        local middle=via and projectShipStop(via)
-+        if afterFrom and (mode and mode~="ferry" or to.map~=1439 or afterFrom.map~=1439
-+            or to.world~=afterFrom.world or stopKey(to)==stopKey(afterFrom)) then return end
-+        local departure,arrival=stopPoint(from),stopPoint(to)
-+        local middle=via and stopPoint(via)
-         if not (departure and arrival and (not via or middle)) then return end
-+        local transfer
-+        if afterFrom then
-+            local a,b=stopPoint(afterFrom),stopPoint(afterTo)
-+            local v=afterVia and stopPoint(afterVia)
-+            if not (a and b and (not afterVia or v)) then return end
-+            transfer={board=a,land=b,via=v}
-+        end
-         seen[id]=true
-         mode=mode or "ferry"
-         -- Estimate only a geometric lower bound for ranking the alternatives.
-         -- It is not a total walking distance, ride time, or fastest trip.
--        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-to.wx)^2+(ty-to.wy)^2)
-+        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-final.wx)^2+(ty-final.wy)^2)
-+        if afterFrom then lowerBound=lowerBound+math.sqrt((to.wx-afterFrom.wx)^2+(to.wy-afterFrom.wy)^2) end
-         local targetName=field(safe(C_Map.GetMapInfo,goal.map),"name")
-         if type(targetName)~="string" or #targetName==0 or #targetName>90 or targetName:find("[%c|]") then
-             targetName="your pin"
-@@ -735,20 +791,49 @@
-         local instruction=("Board at %s (%.1f, %.1f); get off at %s%s. Recheck the route to the %s after landing. Walks unverified."):format(
-             departure.name,departure.x*100,departure.y*100,arrival.name,
-             middle and ("; stay aboard at "..middle.name) or "",targetName)
--        choices[#choices+1]={id=id,mode=mode.."_option",stage="crossing_option",complete=false,
--            board=departure,land=arrival,via=middle,goal={map=goal.map,x=goal.x,y=goal.y},
--            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=to.map==goal.map,
-+        local stage="crossing_option"
-+        if island then
-+            stage=transfer and "ferry_transfer_option" or "island_ferry_option"
-+            if transfer then
-+                instruction=("Take the ferry from %s (%.1f, %.1f) to %s%s. Once ashore, board the ferry to %s%s at a different Auberdine pier (%.1f, %.1f). Walks unverified."):format(
-+                    departure.name,departure.x*100,departure.y*100,arrival.name,
-+                    middle and ("; stay aboard at "..middle.name) or "",transfer.land.name,
-+                    transfer.via and (" via "..transfer.via.name.." (stay aboard there)") or "",
-+                    transfer.board.x*100,transfer.board.y*100)
-+            end
-+        end
-+        choices[#choices+1]={id=id,mode=mode.."_option",stage=stage,complete=false,
-+            board=departure,land=arrival,via=middle,transfer=transfer,goal={map=goal.map,x=goal.x,y=goal.y},
-+            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=final.map==goal.map,
-             instruction=instruction}
-     end
--    for _,pair in ipairs(knownShipPairs) do
--        local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
--        if not race and (not sideOnly or sideOnly==side) then
--            add(a,b,mode)
--            if not directed then add(b,a,mode) end
--        end
--    end
--    if side=="Alliance" then
--        for _,trip in ipairs(remoteCircuit) do add(trip[1],trip[2],"ferry",trip[3]) end
-+    local function crossing(from,to,mode,via)
-+        if not island then add(from,to,mode,via)
-+        elseif startWorld~=endWorld and (mode==nil or mode=="ferry") then
-+            -- The only supported island interchange is the two distinct
-+            -- Auberdine piers of existing voyages. No fictitious shortcut
-+            -- from Rut'theran to Eastern Kingdoms, or same-boat assumption.
-+            if originIsland and from.map==1439 and to.world==0 then
-+                add(ruttheranDock,auberdineRuttheran,"ferry",nil,from,to,via)
-+            elseif goalIsland and to.map==1439 and from.world==0 then
-+                add(from,to,"ferry",via,auberdineRuttheran,ruttheranDock)
-+            end
-+        end
-+    end
-+    if island and startWorld==endWorld then
-+        if originIsland then add(ruttheranDock,auberdineRuttheran,"ferry")
-+        else add(auberdineRuttheran,ruttheranDock,"ferry") end
-+    else
-+        for _,pair in ipairs(knownShipPairs) do
-+            local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
-+            if not race and (not sideOnly or sideOnly==side) then
-+                crossing(a,b,mode)
-+                if not directed then crossing(b,a,mode) end
-+            end
-+        end
-+        if side=="Alliance" then
-+            for _,trip in ipairs(remoteCircuit) do crossing(trip[1],trip[2],"ferry",trip[3]) end
-+        end
-     end
-     table.sort(choices,function(a,b)
-         local aLocal=(a.departureLocal and 1 or 0)+(a.arrivalLocal and 1 or 0)
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -591,6 +591,8 @@
-     local playerMap=origin.map
-     local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
-         or call(AT.IsKnownCrossingCapital,target.map)==true)
-+    local island=kind=="waypoint" and (call(AT.IsTeldrassilTravelChart,origin.map)==true
-+        or call(AT.IsTeldrassilTravelChart,target.map)==true)
-     local now=call(GetTime) or 0
-     local current=lastFlight
-     local ferryDeparture=kind=="waypoint" and call(AT.GetFeralasFerryDeparture,origin,target)
-@@ -606,7 +608,7 @@
-     -- positive pin/typed chart. Never reuse across a phase that loses one.
-     -- A "select this flight" instruction belongs to the current live
-     -- taxi snapshot, never the ordinary off-board advice cache.
--    if not capital and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
-+    if not (capital or island) and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
-         and current.quest==quest and current.kind==kind and current.map==playerMap
-         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
-         and now>=current.at and now-current.at<.8 then
-@@ -623,7 +625,29 @@
-         originX=origin.x,originY=origin.y}
-     local advice
-     if kind=="waypoint" then
--        if capital then
-+        if island then
-+            if status=="unreachable" or status=="offmesh" or status=="provider_missing"
-+                or status=="objective_missing" or status=="projection" or status=="position" then
-+                local options=call(AT.GetOverseasPinCrossings,origin,target)
-+                local first=type(options)=="table" and options[1]
-+                if first then
-+                    -- Keep the verified, exact local pier prompt. Never
-+                    -- use a legacy bare pier hint for a multi-voyage pin.
-+                    if not first.transfer and origin.map~=target.map then
-+                        local localPier=call(AT.GetPinnedFerryRouteAdvice,origin,target)
-+                        if localPier and origin.map==first.board.map and target.map==first.land.map then
-+                            advice=localPier
-+                        end
-+                    end
-+                    -- Keep the established same-world learned flight option
-+                    -- when present. It is never compared to an unknown ferry ETA.
-+                    if not advice and not first.transfer and not capital then
-+                        advice=call(AT.GetFlightRouteAdvice,origin,target)
-+                    end
-+                    advice=advice or first
-+                end
-+            end
-+        elseif capital then
-             if status=="unreachable" or status=="offmesh" or status=="provider_missing"
-                 or status=="objective_missing" or status=="projection" or status=="position" then
-                 local overseas=call(AT.GetOverseasPinCrossings,origin,target)
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -385,6 +385,10 @@
+ The **likely quest start** references are a distinct section. They match a single Classic-DB quest starter against the same Forever quest ID, title and level, and use an independent observed position for that exact entity. Native and checked start sources take priority. The relationships come from the pinned CMaNGOS Classic-DB SQL under GPL-3.0-only (see ClassicDB.LICENSE.md and ClassicDB.COPYRIGHT.md); observed Forever locations and names remain attributed to Efficient Games under CC BY 4.0. Rebuild with `node tools/import-classic-start-references.cjs classic.sql.gz forever-npc-exports NQT`. This does not turn a historical reference into a recorded Forever offer or a turn-in.
+ NQTDB is an internal NQT catalog, not a second addon or a Questie dependency. The supplemental records in NQTDB.lua adapt [Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They include quest interaction points, quest-item uses with observed progress, and outdoor positions where quest objective progress was recorded. Route destinations use these observations only when native pins are missing and held quest requirements match. They are approach points, not a terrain or transportation graph.
+ 
++### Recorded outdoor hand-ins
++
++Level Guide → Steps can show the recorded recipient and zone for supported outdoor quests before they are accepted. These previews use matching quest and NPC completion records from the pinned [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). They do not mean a quest is ready, reveal a new map pin, or supply navigation. Existing stronger or conflicting contacts keep priority.
++
+ ## Friendly pet health bars
+ 
+ In Classes → Pet health, enter one or more exact friendly pet names (separated by commas) and choose Add to keep any previously saved names. Save list replaces the stored list, including when it is empty. Extended range is optional and requests up to 45 yards using the general outdoor nameplate setting in WoW. WoW can still stop supplying an individual pet nameplate sooner. Matching pets can show an overhead bar even when you do not have a pet of your own. Show % and the Width and Height sliders apply to both your own pet and named friendly pets. Bars require a usable WoW nameplate.
