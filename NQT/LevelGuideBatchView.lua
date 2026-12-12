@@ -2990,6 +2990,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         -- A map POI by itself cannot settle that ambiguity.
         if same and (not scope.needDialogReoffer or method=="gossip" or method=="greeting" or method=="detail") then return leg end
     end
+    local function pickupRange(scope)
+        -- Only the signed same-chart stop can influence this priority.
+        -- Straight-line proximity is a UI cue, never a route or NPC range.
+        local c,snap=scope.contact,w.result
+        if not c or not snap or c.map~=snap.currentMap or c.map~=scope.map then return end
+        local p=currentRankingPosition(c.map)
+        if not p then return end
+        local d=((p.x-c.x)*p.w)^2+((p.y-c.y)*p.h)^2
+        local threshold=scope.pickupRange=="away" and 120 or 180
+        return d>=threshold^2 and "away" or "near"
+    end
     local function visit(scope,pendingOnly)
         if scope==nil or not scope.members then return end
         local here=w.result.currentMap
@@ -2997,6 +3008,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local best,bestScore,picked,paid,skipped=nil,0,0,0,0
         local siblings=not pendingOnly and {}
         local inspected
+        local ranged,awayPickups=false,0
         local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
             local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint}
             if score>bestScore then best,bestScore=entry,score end
@@ -3040,8 +3052,25 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 elseif signedOffer(scope,m) then
                     m.available=true
                     if slots and slots>0 then
-                        keep(m,80,"Next pickup","Talk to "..scope.contact.actor
-                            .." to accept this quest before leaving the stop.")
+                        if not ranged then
+                            scope.pickupRangeRead=pickupRange(scope)
+                            -- Missing coordinates cannot establish a visit
+                            -- or reversal; keep the last same-chart order.
+                            scope.pickupRange=scope.pickupRangeRead or scope.pickupRange
+                            ranged=true
+                        end
+                        local actor=scope.contact.actor
+                        if scope.pickupRange=="away" then
+                            awayPickups=awayPickups+1
+                            if scope.pickupRangeRead then
+                                keep(m,7,"Return for pickup","When you're ready, return to "..actor.." to accept this quest.")
+                            else
+                                keep(m,7,"Pickup available","Talk to "..actor.." to accept this quest.")
+                            end
+                        else
+                            keep(m,80,"Next pickup","Talk to "..actor.." to accept this quest"
+                                ..(scope.pickupRangeRead=="near" and " before leaving the stop." or "."))
+                        end
                     else
                         keep(m,8,"Pickup waiting",slots==0 and "Free a quest slot before picking up this quest."
                             or "Quest-log space is unknown. Check it before picking up this quest.")
@@ -3049,7 +3078,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 elseif held~=true or here~=scope.map then m.available=nil end
             end
         end
-        return inspected and siblings[inspected] or best,picked,paid,skipped,siblings,inspected
+        if not pendingOnly then
+            scope.pickupRangeRelevant=ranged
+            if not ranged then scope.pickupRange,scope.pickupRangeRead=nil,nil end
+        end
+        return inspected and siblings[inspected] or best,picked,paid,skipped,siblings,inspected,awayPickups
     end
     local function hideSiblings()
         follow.siblingChoice=nil
@@ -3466,6 +3499,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
         self.lastText=text
     end
+    function follow:Moved()
+        -- Reuse the Atlas movement tick. Closed drawers and stops with
+        -- no actionable sibling don't read player coordinates here.
+        if run and opened==run and sheet:IsShown() and run.pickupRangeRelevant and owns()
+            and pickupRange(run)~=run.pickupRangeRead then self:Render() end
+    end
     function follow:Render()
         if reviewing then
             if not ownsCharacter() or (reviewing~="closed" and not ownsIdentity()) then self:Clear() end
@@ -3480,6 +3519,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
                 local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
                 local presenting=opened==run
+                run.pickupRange,run.pickupRangeRead,run.pickupRangeRelevant=nil,nil,nil
                 self.mapProof,self.mapMember,self.nextLeg,mapNote=nil,nil,nil,nil
                 self.map:Hide();self.next:Hide();self.stopProgress:Hide()
                 sheet:SetShown(presenting)
@@ -3578,9 +3618,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             or phase=="complete" and (run.quickOutcome and "Review turn-in" or "Quest complete")
             or batchHere() and "Follow stop" or "Follow quest")
         if not presenting then return end
-        local step,picked,paid,skipped,siblings,inspected
+        local step,picked,paid,skipped,siblings,inspected,awayPickups
         if grouped then
-            step,picked,paid,skipped,siblings,inspected=visit(run)
+            step,picked,paid,skipped,siblings,inspected,awayPickups=visit(run)
             if run.memberReview and not inspected then run.memberReview,mapNote=nil,nil end
         end
         local navigating=siblings and (#siblings>1 or inspected~=nil)
@@ -3638,6 +3678,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             stage,text=terrain.title,terrain.text
             if not proof then mapNote=nil end
         elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
+        if awayPickups and awayPickups>0 and mapPhase~="at_hand_in" and
+            (mapPhase=="objectives" or mapPhase=="objectives_settled" or mapPhase=="turn_in" or terrain) then
+            text=text..("\n\n%s still has %d pickup%s at this stop."):format(run.contact.actor,awayPickups,
+                awayPickups==1 and "" or "s")
+        end
         watchBag(not terrain and bagHint==true)
         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
         self.nextLeg=ended and nextLeg(run,endState) or nil
@@ -6482,7 +6527,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         else locationElapsed=0 end
         if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then
             fieldElapsed=fieldElapsed+delta
-            if fieldElapsed>=3 then fieldElapsed=0;desk:Moved() end
+            if fieldElapsed>=3 then
+                fieldElapsed=0
+                desk:Moved()
+                if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Moved() end
+            end
         end
         -- Distance to an already known payout changes without a quest, XP
         -- or zone event. Only repaint while that lightweight check can help.

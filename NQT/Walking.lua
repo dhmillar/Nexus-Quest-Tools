@@ -777,6 +777,47 @@ local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
     if exact then return exact.x,exact.y end
 end
 
+-- The signed ordinary Zephras tiles are available but world 2991 has no
+-- faction-settlement table. Reuse only the existing exact physical island
+-- footprint proof for a live, faction-matched Skyborne in the native chart.
+-- This is not new chart coverage, a general hazard exemption or authority
+-- to finish arrival. A positive independent native inverse is mandatory.
+local function zephrasWarmInverseGround(maps,map,current,info,blank,x,y,wx,wy,wz)
+    if map~=2521 or current~=map or not blank or not rawequal(C_Map,maps) then return false end
+    local id,parent=rawget(info,"mapID"),rawget(info,"parentMapID")
+    if not finite(id) or id~=map or not finite(parent) or parent~=947 then return false end
+    local root=safe(maps.GetMapInfo,947)
+    local worldKind=Enum and Enum.UIMapType and Enum.UIMapType.World or 1
+    if not clean(root) or type(root)~="table" then return false end
+    local rootID,kind=rawget(root,"mapID"),rawget(root,"mapType")
+    if not finite(rootID) or rootID~=947 or not finite(kind) or kind~=worldKind then return false end
+    local side=safe(UnitFactionGroup,"player")
+    local _,_,race=safe(UnitRace,"player")
+    if not clean(side) or not finite(race)
+        or not (side=="Alliance" and race==95 or side=="Horde" and race==96) then return false end
+    local function off(fn,...)
+        local v=safe(fn,...)
+        return clean(v) and v==false
+    end
+    local active=safe(maps.GetBestMapForUnit,"player")
+    if not verifiedOutdoors() or not finite(active) or active~=map
+        or not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
+        or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player")
+        or (type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player")) then return false end
+    -- A late positive, protected or malformed stock result is not a
+    -- continuing loading state. The next healthy update can own it again.
+    local ok,p=pcall(maps.GetPlayerMapPosition,map,"player")
+    if not ok or not clean(p) then return false end
+    if p~=nil then
+        local a,b=safe(function()return p:GetXY()end)
+        if not finite(a) or not finite(b) or a~=0 or b~=0 then return false end
+    end
+    local a,b,z,w=safe(UnitPosition,"player")
+    return finite(a) and finite(b) and finite(z) and finite(w) and w==2991
+        and (a-wx)^2+(b-wy)^2<=.50^2 and math.abs(z-wz)<=.5
+        and safe(AT.IsZephrasSkycutterGround,{map=map,x=x,y=y},a,b,z)==true
+end
+
 -- Shared by map-pin progress and near-pin arrival. A healthy map sample
 -- remains the default. UnitPosition is not a vote to choose between two
 -- plausible but contradictory positions; that state cannot advance a route.
@@ -786,8 +827,17 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
     local function vectorXY(v)
         if clean(v) and v then return safe(function() return v:GetXY() end) end
     end
-    local pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player")
+    local pos,stockOK=rawSample,true
+    if map==2521 and allowRecovery then
+        if not clean(pos) then return end
+        if not pos then
+            stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
+            if not stockOK then pos=nil end
+        end
+    else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
     local x,y=vectorXY(pos)
+    local blankStock=map==2521 and stockOK and clean(pos)
+        and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
     local wx,wy,z,world=safe(UnitPosition,"player")
     local hasWorld=finite(wx) and finite(wy) and finite(z) and finite(world) and (wx~=0 or wy~=0)
@@ -837,7 +887,16 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
     local origin={map=map,x=x,y=y}
     -- A round trip gives a coordinate, not evidence of a ground floor
     -- under it. Require the admitted native atlas cell and current height.
-    if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
+    if world==2991 and map==2521 then
+        if blank then return end
+        if not zephrasWarmInverseGround(maps,map,current,info,blankStock,x,y,wx,wy,z) then
+            return nil,nil,"position_conflict"
+        end
+        -- This source is still ground-derived. Both renderers must drop
+        -- the recovered pixels if a later proof is unreadable; the fifth
+        -- result follows that render contract even with a positive inverse.
+        return x,y,nil,true,true
+    elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
         return nil,nil,"position_conflict"
     end
     return x,y,nil,true,blank

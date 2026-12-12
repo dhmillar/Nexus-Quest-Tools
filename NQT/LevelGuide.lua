@@ -1962,11 +1962,51 @@ function AT.BuildLevelGuide(playerLevel,size)
         end
         candidates[q]=true
     end
-    local function opposedMapGiver(q,nativeMap,v)
+    local signedZoneCharts={}
+    local function opposedMapGiver(q,nativeMap,v,offerPlace)
         if side~=1 and side~=2 or not positive(q) then return false end
         local x,y=field(v,"x"),field(v,"y")
         local name=field(v,"questGiverName")
-        if not (positive(nativeMap) and validPoint(x,y) and validName(name)) then return false end
+        if not (positive(nativeMap) and validPoint(x,y)) then return false end
+        if not validName(name) then
+            -- The stock QuestPOIMapInfo never names the actor. Exclude only
+            -- this marker when signed quest/location data identify exactly
+            -- one opposing NPC, not a quest globally or a remote floor.
+            if not (plain(v.questGiverName) and v.questGiverName==nil and offerPlace.kind=="zone"
+                and offerPlace.map==nativeMap
+                and field(v,"mapID")==nativeMap and field(v,"isMapIndicatorQuest")==false
+                and field(v,"inProgress")==false and plain(v.childDepth) and (v.childDepth==nil or v.childDepth==0)) then
+                return false
+            end
+            local primary=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q]
+            local more=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q]
+            if not (primary or more) then return false end
+            if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
+            if not signedZoneCharts[nativeMap] then return false end
+            local actor,entity,exact,ambiguous
+            local function compare(rows)
+                for _,r in ipairs(rows or {}) do
+                    if r[1]==nativeMap and validPoint(r[2],r[3]) then
+                        local distance=abs(r[2]-x)+abs(r[3]-y)
+                        if distance<=.004 then
+                            -- A nearby neutral, same-side, unnamed, object
+                            -- or conflicting witness keeps availability
+                            -- unchanged. An absent friendly record is not
+                            -- affirmative evidence of an opposing marker.
+                            if r[4]~=3-side or r[7]==1 or not positive(r[5]) or not validName(r[6]) or not r[6]:find("%S")
+                                or (entity and (entity~=r[5] or actor~=key(r[6]))) then
+                                ambiguous=true;return
+                            end
+                            actor,entity=key(r[6]),r[5]
+                            if distance<=.0015 then exact=true end
+                        end
+                    end
+                end
+            end
+            compare(primary)
+            if not ambiguous then compare(more) end
+            return exact==true and not ambiguous
+        end
         local opposed
         -- A neutral quest mask says nothing about an exact starter NPC.
         -- Match chart, point and name; never infer faction merely because
@@ -2027,7 +2067,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
             if questLines then
                 if valid and positive(actual) then pin(q,p,known) end
-            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v) then
+            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v,p) then
                 pin(q,p,live,"map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
@@ -14771,6 +14811,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local blackmaw=w.dungeonPlan and w.dungeonPlan.blackmawQuest
+                if w.mode=="dungeons" and blackmaw and w.selectedQuest==blackmaw.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackmawQuestBagChange,result,blackmaw.questID,blackmaw.state)==true then
+                    queueRefresh(false,true) -- exact selected quest items, no census
                 end
                 local kroldok=w.dungeonPlan and w.dungeonPlan.kroldokQuest
                 if w.mode=="dungeons" and kroldok and w.selectedQuest==kroldok.questID

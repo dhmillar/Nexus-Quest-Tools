@@ -403,6 +403,18 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==2974 and intents and selected then
+        local blackmaw=safe(AT.GetBlackmawQuestEvidence,result,place,r.quest,status)
+        if blackmaw then
+            plan.blackmawQuest=blackmaw
+            plan.preparation={note=blackmaw.note}
+            if blackmaw.next then
+                if blackmaw.stage=="outside_handoff" and plan.next.kind=="turn_in" and plan.next.actor==blackmaw.next.actor
+                    and plan.next.mapID==blackmaw.handoffMap then plan.next.label=blackmaw.next.label
+                else plan.next=blackmaw.next end
+            end
+        end
+    end
     if inspectScene and spec[2]==3039 and intents and selected then
         local kroldok=safe(AT.GetKroldokQuestEvidence,result,place,r.quest,status)
         if kroldok then
