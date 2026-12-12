@@ -94,7 +94,8 @@ end
 local function hasOffer(q,placeID)
     -- Match Dungeon Browse: an unresolved breadcrumb can be bypassed
     -- by a confirmed named/local or in-person offer, never a bare POI.
-    return q and q.confirmed and not q.held and q.status=="Pick up" and q.fits and not q.dungeonNeedsPrior
+    return q and q.confirmed and not q.held and q.status=="Pick up" and q.fits
+        and not q.dungeonNeedsPrior and not q.levelingReputationDelay
         and type(q.journeyOffers)=="table" and type(q.journeyOffers[placeID])=="string"
 end
 local function directLocalOffer(q,placeID)
@@ -387,7 +388,8 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             local quests,signals,sources,lead,recorded={}, {},{},0,{}
             local witnessedPickups=0
             local function add(q,originalPlace)
-                if not id(q.id) or q.journeyUnlistedBag or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
+                if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
+                    or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
                 if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
                     and not q.journeyUnavailable and not q.journeyActiveRepeat) then return end
@@ -705,7 +707,7 @@ function AT.BuildLevelingProspects(snapshot)
             local unique={}
             for _,q in ipairs(p.quests or {}) do
                 if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
-                    and not q.journeyUnavailable and not q.journeyUnlistedBag
+                    and not q.journeyUnavailable and not q.journeyUnlistedBag and not q.levelingReputationDelay
                     and not q.journeyCarriedStartItem and not q.locked then
                     local offer=q.confirmed and q.status=="Pick up" and bestAreaOffer(q,p,byID,byID[currentPlace])
                     local state=facts(q.id,{q=q,place=p},snapshot,not not offer)
@@ -2226,9 +2228,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local run,opened,mapNote
     local follow={}
     local accent={.48,.88,.78,1}
+    local function onTaxi()
+        return read(UnitOnTaxi,"player")==true
+    end
     local function showable()
         local snap=w.result
-        return AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+        return not onTaxi() and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
             and frame.areaMode=="leveling" and snap and id(snap.level) and id(snap.currentMap)
             and read(AT.GetLiveLevelGuideLevel)==snap.level
             and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
@@ -2237,9 +2242,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local f=read(UnitFactionGroup,"player")
         if f=="Alliance" or f=="Horde" then return f end
     end
+    local watchControls
     local function clear()
         run,opened,mapNote=nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg=nil,nil,nil
+        if watchControls then watchControls(false) end
     end
     local function ownsSession()
         return run and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
@@ -2247,6 +2254,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local function owns()
         return ownsSession() and showable()
+    end
+    local function pauseSingle(includeWithdrawn)
+        local travelling=onTaxi()
+        return run and not run.members and (run.phase=="held" or run.phase=="complete"
+            or includeWithdrawn and run.phase=="withdrawn") and ownsSession()
+            and (opened==run or run.travelPaused or travelling)
+            and (travelling or not (w.result and id(w.result.currentMap))
+                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
     end
     local function option(area,item)
         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
@@ -2270,6 +2285,19 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local sheet=CreateFrame("Frame",nil,picker)
     follow.sheet=sheet
+    local watching
+    watchControls=function(enabled)
+        if watching==enabled then return end
+        watching=enabled
+        for _,event in ipairs({"PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED"}) do
+            if enabled then read(sheet.RegisterEvent,sheet,event)
+            else read(sheet.UnregisterEvent,sheet,event) end
+        end
+    end
+    sheet:SetScript("OnEvent",function(_,event)
+        if watching and ownsSession() and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED")
+            and follow.Render then follow:Render() end
+    end)
     sheet:SetFrameLevel(picker:GetFrameLevel()+36)
     sheet:EnableMouse(true)
     theme.fill(sheet,"BACKGROUND",{.064,.09,.097,1}):SetAllPoints()
@@ -2528,7 +2556,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local button
     button=theme.button(picker,"Follow quest",112,22,0,0,function()
-        if not (showable() and button:IsShown() and not sheet:IsShown()) then return end
+        if not (button:IsShown() and not sheet:IsShown()) then return end
+        if pauseSingle() then opened=run;follow:Render();return end
+        if not showable() then return end
         if run and not owns() then clear();follow:Render();return end
         if run and run.phase=="armed" then clear();follow:Render();return end
         if run and run.phase=="withdrawn" then clear() end
@@ -2607,9 +2637,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             elseif not accepted and event=="QUEST_REMOVED" and m.phase=="held" then m.phase,mapNote="withdrawn",nil end
             return
         end
-        if run and not owns() then clear() end
+        -- Payout/withdrawal receipts remain authoritative even while an
+        -- already accepted quest is crossing an unavailable native chart.
+        if run and not owns() and not pauseSingle(true) then clear() end
         if not run or qid~=run.item.id then return end
         if accepted then
+            if not showable() then return end
             if run.phase=="withdrawn" then clear();return end
             if run.phase~="armed" then return end
             local active=desk:IsShown() and desk.item
@@ -2617,17 +2650,66 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             local lateReceipt=run.awaitingNativeEvent and read(C_QuestLog and C_QuestLog.IsOnQuest,qid)==true
             if (not stillSelected and not lateReceipt) or read(liveMap)~=run.map then clear();return end
             run.phase="held"
+            watchControls(true)
         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
             run.phase="complete";mapNote=nil
         elseif event=="QUEST_REMOVED" and run.phase=="held" then
             -- Some clients emit removal before the actual payout receipt.
             -- Hide immediately; only this quest's receipt can revive it.
             run.phase,opened="withdrawn",nil
+            watchControls(false)
         end
+    end
+    local function drawerLayout(self,width,height,grouped)
+        local ww,hh=math.min(536,width-28),math.min(318,height-22)
+        position(sheet,picker,math.floor((width-ww)/2),math.floor((height-hh)/2),ww,hh)
+        position(self.phase,sheet,16,13,ww-32,18)
+        position(self.title,sheet,16,36,ww-32,44)
+        position(self.close,sheet,ww-119,hh-37,103,24)
+        position(self.stop,sheet,16,hh-37,108,24)
+        position(self.map,sheet,134,hh-37,118,24)
+        position(self.next,sheet,134,hh-37,118,24)
+        position(self.mapNote,sheet,16,hh-60,ww-32,18)
+        local sw,sh=ww-32,hh-(grouped and 165 or 143)
+        position(self.scroll,sheet,16,grouped and 104 or 82,sw,sh)
+        return sw,sh,ww
+    end
+    local function body(self,text,sw,sh)
+        self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
+        local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
+        self.body:SetHeight(contentHeight);content:SetSize(sw,contentHeight)
+        self.scrollMax=math.max(0,contentHeight-sh)
+        if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
+        self.lastText=text
     end
     function follow:Render()
         if not showable() then
-            if run and run.members and ownsSession() then
+            if pauseSingle() then
+                run.travelPaused=true
+                local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
+                local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
+                local presenting=opened==run
+                self.mapProof,self.mapMember,self.nextLeg,mapNote=nil,nil,nil,nil
+                self.map:Hide();self.next:Hide();self.stopProgress:Hide()
+                sheet:SetShown(presenting)
+                button:SetShown(not presenting)
+                -- Keeps the Follow button clear of the header when no
+                -- positioned chart exists, and out of the modal hit area.
+                local left=math.floor(width*.54)
+                position(button,picker,desk:IsShown() and left-118 or width-130,
+                    desk:IsShown() and height-103 or height-52,112,22)
+                if desk:IsShown() then desk.compass:SetWidth(left-133) end
+                button.caption:SetText(run.phase=="complete" and "Quest complete" or "Continue quest")
+                if presenting then
+                    local sw,sh=drawerLayout(self,width,height,false)
+                    self.phase:SetText(onTaxi() and "On a flight path" or "Waiting for your location")
+                    self.title:SetText(run.item.name)
+                    self.stop.caption:SetText(run.phase=="complete" and "Dismiss" or "Stop following")
+                    self.mapNote:SetText("Your pin and quest tracking stay unchanged.")
+                    body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
+                        or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
+                end
+            elseif pauseSingle(true) or run and run.members and ownsSession() then
                 -- Transient map hydration must hide actions without losing
                 -- the in-session stop or marking a visit on stale coordinates.
                 self.mapProof,self.mapMember,self.nextLeg,mapNote=nil,nil,nil,nil
@@ -2636,6 +2718,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return
         end
         if run and not owns() then clear() end
+        if run then run.travelPaused=nil end
         local detailsShown=desk:IsShown() and desk.details:IsShown()
         local view=desk:IsShown() and not detailsShown
         local armable=view and option(desk.area,desk.item)
@@ -2680,18 +2763,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             or phase=="held" and (grouped and "Continue stop" or "Continue quest")
             or phase=="complete" and "Quest complete" or batchHere() and "Follow stop" or "Follow quest")
         if not presenting then return end
-        local ww,hh=math.min(536,width-28),math.min(318,height-22)
-        position(sheet,picker,math.floor((width-ww)/2),math.floor((height-hh)/2),ww,hh)
-        position(self.phase,sheet,16,13,ww-32,18)
-        position(self.title,sheet,16,36,ww-32,44)
-        position(self.close,sheet,ww-119,hh-37,103,24)
-        position(self.stop,sheet,16,hh-37,108,24)
-        position(self.map,sheet,134,hh-37,118,24)
-        position(self.next,sheet,134,hh-37,118,24)
-        position(self.mapNote,sheet,16,hh-60,ww-32,18)
+        local sw,sh,ww=drawerLayout(self,width,height,grouped)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local sw,sh=ww-32,hh-(grouped and 165 or 143)
-        position(self.scroll,sheet,16,grouped and 104 or 82,sw,sh)
         local stage,text,mapPhase,q,proof,member,title
         local ended=phase=="complete"
         if grouped then
@@ -2734,12 +2807,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.mapNote:SetText(mapNote or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
             or mapPhase and "No verified map for this step." or "")
         self.phase:SetText(stage);self.title:SetText(title)
-        self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
-        local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
-        self.body:SetHeight(contentHeight);content:SetSize(sw,contentHeight)
-        self.scrollMax=math.max(0,contentHeight-sh)
-        if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
-        self.lastText=text
+        body(self,text,sw,sh)
     end
     button:Hide();sheet:Hide()
     return follow

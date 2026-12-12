@@ -1,0 +1,160 @@
+local _,AT=...
+local function public(v) return not issecretvalue or not issecretvalue(v) end
+local function tbl(v) return public(v) and type(v)=="table" end
+local function f(v,k) if tbl(v) and k~=nil and public(v[k]) then return v[k] end end
+local function safe(fn,...)
+    if type(fn)~="function" then return end
+    local ok,a,b=pcall(fn,...)
+    if ok then
+        if not public(a) then a=nil end;if not public(b) then b=nil end
+        return a,b
+    end
+end
+local function number(v) return public(v) and type(v)=="number" and v>=0 and v<1e9 and v%1==0 end
+local function id(v) return number(v) and v>0 end
+local function profile(qid,place)
+    local p=f(AT.DungeonQuestPreparations,qid)
+    local q=f(AT.ForeverLevelGuideQuests,qid)
+    if not p or f(q,9)~=p[1] or f(place,"name")~=p[2]
+        or safe(AT.ForeverDungeonForQuest,qid,p[2])~=p[2] then return end
+    local item=f(f(AT.LevelGuideItemStarts,qid),1)
+    -- 71139 records Blood of Innocents as supplied, even though the
+    -- generic bag-start table rightly omits this exact pickup.
+    if item~=p[3] and not (qid==5384 and item==nil) then return end
+    local authored=f(q,10)
+    if not tbl(authored) or #authored~=#p[6] then return end
+    for i,o in ipairs(p[6]) do
+        local tag,entity=o[1],o[3]
+        -- The normalized historical schema records the freed spirits as
+        -- scripted credit. Raw objective #382541 still binds creature #11122.
+        if qid==5282 then tag,entity=3,0 end
+        local actual=authored[i]
+        if f(actual,1)~=tag or f(actual,2)~=entity or f(actual,3)~=o[4] then return end
+    end
+    return p
+end
+local function presentReady(qid)
+    local Q=C_QuestLog
+    return safe(Q and Q.ReadyForTurnIn,qid)==true or safe(Q and Q.IsComplete,qid)==true
+end
+local function actualCounters(qid,p)
+    local Q=C_QuestLog
+    local a=safe(Q and Q.GetQuestObjectives,qid)
+    if not tbl(a) or #a~=#p[6] then return end
+    local states,allDone,killed,killGoals={},true,0,0
+    for _,o in ipairs(a) do
+        if not tbl(o) or not public(o.objectiveID) or not public(o.objectiveId) then return end
+        local objective,alias=f(o,"objectiveID"),f(o,"objectiveId")
+        if objective~=nil and alias~=nil and objective~=alias then return end
+        local oID=objective or alias
+        local info,exactId
+        local kind=f(o,"type")
+        if kind=="monster" or kind=="kill" then kind=1 elseif kind=="item" then kind=2
+        elseif kind=="event" or kind=="object" or kind=="areatrigger" or kind=="areaTriggerEnter" then kind=3
+        else kind=nil end
+        local function fits(r)
+            return kind==nil or kind==r[1] or qid==5282 and kind==3 and r[1]==1
+        end
+        for _,k in ipairs({"objectID","objectId","npcID","creatureID","monsterID","itemID","itemId"}) do
+            if not public(o[k]) then return end
+            local v=f(o,k)
+            if v~=nil then
+                if not id(v) or exactId and exactId~=v then return end
+                exactId=v
+            end
+        end
+        for _,r in ipairs(p[6]) do
+            if fits(r) and (oID==r[2] and (exactId==nil or exactId==r[3])
+                or oID==nil and exactId==r[3]) then
+                if info then return end
+                info=r
+            end
+        end
+        if not info and oID==nil and exactId==nil and #a==1 and kind~=nil and fits(p[6][1])
+            and f(o,"numRequired")==p[6][1][4] then
+            -- The exact known quest has a single objective; some clients
+            -- omit IDs. This cannot disambiguate multi-row/boss handoffs.
+            info=p[6][1]
+        end
+        if not info or states[info[2]] then return end
+        local done,amount,required=f(o,"finished"),f(o,"numFulfilled"),f(o,"numRequired")
+        if type(done)~="boolean" or required~=nil and required~=info[4]
+            or amount~=nil and (not number(amount) or amount>info[4] or done~=(amount==info[4])) then return end
+        states[info[2]]={done=done,amount=amount}
+        allDone=allDone and done
+        if info[1]==1 then killGoals=killGoals+1;if done then killed=killed+1 end end
+    end
+    return {complete=allDone,allKills=killGoals>0 and killed==killGoals,states=states}
+end
+local cache=setmetatable({},{__mode="k"})
+local function progress(result,qid,p,owner,guid)
+    local c=cache[result]
+    if not c or c.owner~=owner or c.guid~=guid then c={owner=owner,guid=guid,quests={}};cache[result]=c end
+    local seen=c.quests[qid]
+    if seen==nil then seen=actualCounters(qid,p) or false;c.quests[qid]=seen end
+    return seen or nil
+end
+-- Only exact current Browse row; nothing enters the ranking, map-click,
+-- dungeon entry or gear requirement logic. No bag scan or timer.
+function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
+    local Q=C_QuestLog
+    local qid=f(quest,"id")
+    local p=id(qid) and profile(qid,place)
+    if not p or f(place,"kind")~="dungeon" or not tbl(result) or f(quest,"confirmed")~=true
+        or f(quest,"journeyFailed") or f(quest,"journeyUnavailable")
+        or safe(Q and Q.IsFailed,qid)==true or safe(Q and Q.IsQuestDisabledForSession,qid)==true
+        or f(f(result,"hiddenQuestIDs"),qid) or f(f(result,"retiredPending"),qid) then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local guid=safe(UnitGUID,"player")
+    local live=safe(Q and Q.IsOnQuest,qid)
+    local owner=AT.char
+    if type(guid)~="string" or guid=="" or not owner then return end
+    local s={questID=qid,scope="quest_only",isEntranceRequirement=false,canRoute=false,
+        note="Quest preparation: "..p[4]}
+    if status=="pickup" and live==false and f(quest,"held")~=true and f(quest,"status")=="Pick up"
+        and f(quest,"locked")~=true and f(quest,"dungeonNeedsPrior")~=true and not f(quest,"waitingForSpace")
+        and f(result,"pickupCapacity")~="full" and f(result,"pickupCapacity")~="unknown"
+        and safe(Q and Q.IsQuestFlaggedCompleted,qid)==false and not f(f(AT.char,"levelGuideTurnIns"),qid) then
+        s.phase="pickup"
+        s.note="After pickup: "..p[4]
+        return s
+    end
+    if status~="held" or live~=true or f(quest,"held")~=true or f(quest,"status")~="In log" or presentReady(qid) then return end
+    local progress=progress(result,qid,p,owner,guid)
+    if progress and progress.complete then return end
+    s.phase="preparation"
+    s.activeLabel=p[4]
+    local inside,kind=safe(IsInInstance)
+    if p[8] then
+        -- Seal follow-up is outdoors in the Wyrmbog even though the
+        -- preceding Lower Blackrock Spire leg shared the same quest title.
+        local chart=safe(C_Map and C_Map.GetMapInfo,p[8])
+        if f(chart,"mapType")==3 then s.mapID=p[8] end
+        if progress and inside==false and safe(C_Map and C_Map.GetBestMapForUnit,"player")==s.mapID and s.mapID then
+            s.phase="objectives";s.activeLabel=p[5]
+        end
+        return s
+    end
+    local function nativeID() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
+    local expected=f(arrival,"instanceID")
+    local isHere=inside==true and kind=="party" and f(arrival,"inside")==true and id(expected)
+        and safe(nativeID)==expected and safe(AT.ForeverDungeonName,expected)==p[2]
+    if isHere and progress then
+        s.phase="objectives"
+        s.activeLabel=progress.allKills and p[7] or p[5]
+        if qid==5127 then
+            local pike,body=progress.states[382240],progress.states[382241]
+            if pike.done and not body.done then s.activeLabel="The Soul Stained Pike is credited. Find the Unforged Rune Covered Breastplate."
+            elseif body.done and not pike.done then s.activeLabel="The breastplate is credited. Use the Blood Stained Pike on Goraluk Anvilcrack's corpse." end
+        elseif qid==5282 then
+            local spirit=progress.states[382541]
+            if number(spirit.amount) then s.activeLabel=("%d/15 souls freed. %s"):format(spirit.amount,p[5]) end
+        end
+    elseif isHere then
+        -- If the stock client doesn't report precise progress, this is
+        -- reference text only, never a claim the summon or use is pending.
+        s.activeLabel=nil;s.phase="reference"
+    end
+    return s
+end

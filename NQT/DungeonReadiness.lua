@@ -290,6 +290,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     end
     local r=selected or (intents and firstReady or nil) or firstPick or (intents and (firstHeld or firstLocked) or nil)
     local status=r and r.state
+    if selected and opts.passive~=true and (status=="pickup" or status=="held") then
+        plan.preparation=safe(AT.GetDungeonPreparationEvidence,result,place,r.quest,status,plan.arrival)
+    end
     if status=="ready" and intents then
         local m,actor,x,y=safe(AT.GetLevelGuideReadyHandoff,r.quest,entry.mapID or result.currentMap,result,true,true)
         if not positive(m) then
@@ -336,6 +339,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             next("objectives",subtitle,r,submap)
         elseif field(substep,"resolveBeforeEntry")==true then
             next("check_remaining",title(subtitle) and subtitle or "Check your next quest objective before entering.",r)
+        elseif plan.preparation and title(plan.preparation.activeLabel) then
+            next("quest_preparation",plan.preparation.activeLabel,r,plan.preparation.mapID,nil,nil,nil,
+                plan.preparation.phase=="objectives" and "exact_quest_requirements" or "quest_requirements_only")
         elseif chart(objectiveChart) then
             next("objectives","Continue "..r.name.." in "..chart(objectiveChart)..".",r,objectiveChart)
         elseif isHere then

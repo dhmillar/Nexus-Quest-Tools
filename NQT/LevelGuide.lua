@@ -1548,6 +1548,35 @@ function AT.LevelGuideRaceMaskConflicts(mask,side)
     end
     return saw
 end
+-- Exact Forever "Buying Friendship" objectives require Neutral with the
+-- named clan before the delivery can earn XP. A stale POI (or even the
+-- genuine offer) is not evidence of standings. Do not guess from atWarWith,
+-- the other clan, a carried tote, or completion of an opposing quest.
+function AT.LevelGuideCentaurRequirement(q,d)
+    local id,side,clan
+    if q==93226 or q==94872 then id,clan=93,"Magram"
+    elseif q==93227 or q==94873 then id,clan=92,"Gelkis" end
+    if id and d and d[3]==405 and d[9]=="Buying Friendship: "..clan then
+        side=(q==93226 or q==93227) and 1 or 2
+        return id,side,clan
+    end
+end
+function AT.LevelGuideReputationDelay(id,clan,reactions)
+    local reaction=reactions[id]
+    if reaction==nil then
+        local data=safe(C_Reputation and C_Reputation.GetFactionDataByID,id)
+        local value=field(data,"reaction")
+        -- Blizzard FactionData.reaction is the character's one-based
+        -- standing index (4 = Neutral). Never compare a secret field.
+        if field(data,"factionID")==id and field(data,"isHeader")~=true
+            and number(value) and value>=1 and value<=8 and value%1==0 then reaction=value
+        else reaction=false end
+        reactions[id]=reaction
+    end
+    if reaction==false then return "unknown","Check "..clan.." reputation. This quest requires Neutral." end
+    if reaction<4 then return "below_neutral","Requires Neutral reputation with the "..clan.." Clan." end
+end
+
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1575,6 +1604,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
+    local centaurReactions={}
     local awaitingRace
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
     local dungeonFaction={}
@@ -2484,6 +2514,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
                 local factionRule=bundledFaction[q] or dungeonFaction[q]
                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
+                local repID,repSide,repClan
+                if not h and p.kind=="zone" and p.map==1443 then
+                    repID,repSide,repClan=AT.LevelGuideCentaurRequirement(q,d)
+                end
+                if repID and side~=repSide and not h then factionOkay=false end
                 local eligible=not blocked(q)
                 -- Static cache rows can include explicitly marked internal
                 -- quests. Only a real held quest or live starting POI wins.
@@ -2630,6 +2665,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                     score.silkDonation=silkSpec and p.map==silkSpec.map and (q==silkSpec[1] or q==silkSpec[2]) or nil
                     score.waitingForSilk=score.silkDonation and silkTier==0 and status=="Turn in" or nil
                     score.journeyUnavailable=h~=nil and (failed or not eligible) or nil
+                    if repID then
+                        if level==reported and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$") then
+                            score.levelingReputationDelay,score.levelingReputationHint=AT.LevelGuideReputationDelay(repID,repClan,centaurReactions)
+                        else
+                            score.levelingReputationDelay,score.levelingReputationHint="unknown","Check "..repClan.." reputation. This quest requires Neutral."
+                        end
+                    end
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
@@ -2869,7 +2911,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local exactSum,relativeSum,sampled=0,0,{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.quests) do
-            if q.confirmed and (q.fits or q.availableHere) and q.exactXP and q.potential>0 and not sampled[q.id] then
+            if q.confirmed and not q.levelingReputationDelay and (q.fits or q.availableHere) and q.exactXP and q.potential>0 and not sampled[q.id] then
                 exactSum=exactSum+q.exactXP;relativeSum=relativeSum+q.potential;sampled[q.id]=true
             end
         end
@@ -2911,7 +2953,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         if positive(freeSlots) and type(AT.BuildJourneyRecommendations)=="function" then
             local livePickups={}
             for _,q in ipairs(p.quests) do
-                if q.confirmed and q.fits and q.status=="Pick up" then livePickups[#livePickups+1]=q end
+                if q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up" then livePickups[#livePickups+1]=q end
             end
             if #livePickups>freeSlots then
                 -- Each zone is an alternative starting batch, not a
@@ -2932,9 +2974,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         table.sort(p.quests,better)
         for _,q in ipairs(p.quests) do
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
-            q.waitingForSpace=q.confirmed and q.fits and q.status=="Pick up"
+            q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
-            if q.fits and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
+            if q.fits and not q.levelingReputationDelay and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
@@ -4182,7 +4224,7 @@ function AT.ViewFreshLevelGuideBrowsePickup(result,placeID,pickup,chart)
         if place.id==placeID then
             for _,offer in ipairs(place.quests or {}) do
                 if offer.id==pickup and not offer.held and not offer.journeyUnavailable and not offer.journeyFailed
-                    and offer.giver and offer.giver.map==chart and validPoint(offer.giver.x,offer.giver.y) then
+                    and not offer.levelingReputationDelay and offer.giver and offer.giver.map==chart and validPoint(offer.giver.x,offer.giver.y) then
                     AT.ViewLevelGuideJourneyStep(offer,"pick_up",chart)
                     break
                 end
@@ -9153,6 +9195,7 @@ function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
+    if q.levelingReputationHint and not q.held then return q.levelingReputationHint end
     if q.waitingForWool then return "Collect 60 Wool Cloth before turning in this quest." end
     if q.waitingForSilk then return "Collect 60 Silk Cloth before turning in this quest." end
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
@@ -12267,7 +12310,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
             r.waitingForSpace=r.waitingForSpace+1
             if q.id then ids[q.id]=true end
             if q.variantKey then variants[q.variantKey]=true end
-        elseif q.confirmed and not q.journeyUnavailable and not q.journeyFailed then
+        elseif q.confirmed and not q.journeyUnavailable and not q.journeyFailed and not q.levelingReputationDelay then
             r.confirmed=r.confirmed+1
             if q.chain then r.chain=r.chain+1
             elseif q.status=="Pick up" then r.starts=r.starts+1
@@ -12281,7 +12324,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
                     if gate~="done_here" then r.deferredDungeonXP=r.deferredDungeonXP+1 end
                 else reward(q,false) end
             end
-        elseif not q.confirmed then
+        elseif not q.confirmed and not q.levelingReputationDelay then
             r.leads=r.leads+1
         end
     end
@@ -12591,7 +12634,7 @@ render=function()
     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
     for i,q in ipairs(list) do
         total=total+1
-        if q.journeyUnavailable or q.journeyFailed then unavailable=unavailable+1
+        if q.journeyUnavailable or q.journeyFailed or q.levelingReputationDelay then unavailable=unavailable+1
         else
             if q.waitingForSpace then waiting=waiting+1
             elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
@@ -12709,6 +12752,7 @@ render=function()
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
+            or selectedQuest.levelingReputationHint
             or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
@@ -12723,7 +12767,9 @@ render=function()
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
     end
-    w.heroNote:SetText(access and not access.arrival.inside and "Instance access is not verified."
+    local questPreparation=dungeonPlan and dungeonPlan.preparation
+    w.heroNote:SetText(questPreparation and questPreparation.note
+        or access and not access.arrival.inside and "Instance access is not verified."
         or entryPrep and entryPrep.note or chosen and chosen.note or "")
     for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP,w.heroNote}) do fitLine(line,w.hero:GetWidth()-25) end
     for _,badge in ipairs(w.badges) do
@@ -12878,7 +12924,7 @@ render=function()
             local g=q.giver
             local heldTrack=heldTrackState(q)
             row.heldTrack=heldTrack
-            local canTrack=heldTrack~=nil or g and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
+            local canTrack=heldTrack~=nil or g and not q.levelingReputationDelay and not q.dungeonBrowseLowXP and not g.displayOnly and positive(g.map) and validPoint(g.x,g.y)
             row.dungeonPickupProof=nil
             local preparing=w.mode=="dungeons" and not q.held
             local start=preparing and AT.GetDungeonBrowsePickupProof(q,chosen,result)
@@ -12887,7 +12933,8 @@ render=function()
                 canTrack=row.dungeonPickupProof~=nil and not q.dungeonBrowseLowXP and not q.waitingForSpace
             end
             row.waypoint:SetShown(canTrack and true or false)
-            if q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
+            if q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
+            elseif q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
             elseif start and start.kind=="point" then row.detail:SetText(startDescription({map=start.map,x=start.x,y=start.y,name=start.actor}))
             elseif start and start.kind=="area" then row.detail:SetText("Pickup area known; exact position not verified")
             elseif start and start.kind=="lead" then row.detail:SetText("Confirm this recorded lead before traveling")
@@ -13093,7 +13140,7 @@ local function trackBrowseQuest(self,row)
                 if fresh.id==q.id then
                     local actual=fresh.giver
                     if fresh.confirmed and not fresh.held and fresh.status=="Pick up"
-                        and type(fresh.journeyOffers)=="table" and actual
+                        and not fresh.levelingReputationDelay and type(fresh.journeyOffers)=="table" and actual
                         and expected.map==actual.map and expected.entity==actual.entity and expected.name==actual.name
                         and validPoint(expected.x,expected.y) and validPoint(actual.x,actual.y)
                         and abs(expected.x-actual.x)<.0001 and abs(expected.y-actual.y)<.0001
@@ -14162,6 +14209,10 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="FACTION_STANDING_CHANGED" then
+            if positive(qid) and (qid==92 or qid==93) then queueRefresh() end
+            return
+        end
         if event=="UNIT_LEVEL" and (qid~="player" or not w:HasGuideLevelChanged()) then return end
         if event=="UNIT_AURA" then
             if qid=="player" and w:IsShown() and w.result then
@@ -14333,7 +14384,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
+        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w
