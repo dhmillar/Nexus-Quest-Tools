@@ -3076,7 +3076,8 @@ local function showObjectiveMobTip(owner)
     if not name then
         if GameTooltip then
             GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
-            GameTooltip:SetText("More mobs that drop this item")
+            GameTooltip:SetText("More quest targets")
+            GameTooltip:AddLine("Open the list and hover over a target to see any verified loot evidence available for it.",.80,.86,.88,true)
             GameTooltip:Show()
         end
         return
@@ -3153,6 +3154,130 @@ end
 local function objectiveMobIsCurrent(self,b)
     return self.questId and self.questId==b.qid and (not self.IsVisible or self:IsVisible())
 end
+-- The overflow menu has its own UI descriptions, not creature buttons.
+-- Re-resolve only the hovered source; never reuse a different portrait's sample.
+lifecycle.overflowItemIDs={"itemID","itemId","objectID","objectId"}
+lifecycle.overflowForeignIDs={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
+    "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"}
+
+function lifecycle.overflowRecord(objective)
+    if not is(objective,"table") then return nil,false end
+    local a,b=objective.objectiveID,objective.objectiveId
+    if not ordinary(a) or not ordinary(b) or a~=nil and not id(a)
+        or b~=nil and not id(b) or a and b and a~=b then return nil,false end
+    return a or b,true
+end
+
+function lifecycle.overflowSignature(objective)
+    if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
+    local label=dropName(field(objective,"text"))
+    local need,have=field(objective,"numRequired"),field(objective,"numFulfilled")
+    if not label or label=="" or not id(need) or not is(have,"number") or have<0 or have%1~=0 or have>=need then return end
+    local record,valid=lifecycle.overflowRecord(objective)
+    if valid then return label..":"..need,record end
+end
+
+function lifecycle.overflowObjective(qid,item,signature,record)
+    if not Q or not id(qid) or not id(item) or not signature then return end
+    local held=call(Q.IsOnQuest,qid)
+    if not is(held,"boolean") or not held then return end
+    local failed,disabled,ready,complete=call(Q.IsFailed,qid),call(Q.IsQuestDisabledForSession,qid),
+        call(Q.ReadyForTurnIn,qid),call(Q.IsComplete,qid)
+    if not (ordinary(failed) and ordinary(disabled) and ordinary(ready) and ordinary(complete))
+        or failed==true or disabled==true or ready==true or ready==1 or complete==true or complete==1 then return end
+    local objectives=call(Q.GetQuestObjectives,qid)
+    if not is(objectives,"table") then return end
+    local matched
+    for i=1,math.min(32,#objectives) do
+        local o=objectives[i]
+        local key,identity=lifecycle.overflowSignature(o)
+        if key==signature and call(AT.ResolveRankQuestObjectiveItem,qid,o,o.text)==item then
+            if matched or record and identity and record~=identity then return end
+            -- Reject exposed aliases in a different namespace or contradictory
+            -- item IDs before calling either evidence resolver.
+            local valid=true
+            for _,k in ipairs(lifecycle.overflowItemIDs) do
+                if not ordinary(o[k]) or (o[k]~=nil and o[k]~=item) then valid=false;break end
+            end
+            if valid then
+                for _,k in ipairs(lifecycle.overflowForeignIDs) do
+                    if not ordinary(o[k]) or o[k]~=nil then valid=false;break end
+                end
+            end
+            if not valid then return end
+            matched=o
+        end
+    end
+    return matched
+end
+
+function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
+    if not lifecycle.wants() or not objectiveMobIsCurrent(owner,row) or owner.questId~=qid
+        or not owner.overflow or owner.overflow[slot]~=name or owner.dropItem~=item
+        or owner.overflowSignature~=signature then return end
+    if signature then
+        local objective=lifecycle.overflowObjective(qid,item,signature,record)
+        if objective then return true,objective end
+    else
+        -- Non-item menus retain their existing explicit name selection.
+        return true
+    end
+end
+
+function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
+    if not objective then return end
+    local v,raw=call(GetBuildInfo)
+    local build=(is(raw,"number") or is(raw,"string")) and tonumber(raw)
+    local group=call(IsInGroup)
+    if not is(v,"string") or v~="1.60.1" or (build~=71139 and build~=71309 and build~=71346)
+        or not is(group,"boolean") then return end
+    local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,explicitNPC)
+    if not id(npc) or shared then return end
+    local sample,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true)
+    if rejected then return end
+    if sample then return openedLootText(sample,mode,false) end
+    local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
+    local region=id(map) and mapName(map)
+    if id(seen) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
+        and not region:find("[|%c]") then
+        return ("Source recorded in %s\nForever build %d · %s observation\nNot a verified drop rate."):format(
+            region,seen,kind==1 and "party" or "solo")
+    end
+end
+
+function lifecycle.openOverflow(owner,row)
+    if not (owner.overflow and MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local qid,item,signature,record=owner.questId,owner.dropItem,owner.overflowSignature,owner.overflowRecord
+    local names=owner.overflow
+    MenuUtil.CreateContextMenu(owner,function(_,root)
+        for i,mobName in ipairs(names) do
+            local slot,name=i,mobName
+            local option=root:CreateButton(name,function()
+                if lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record) then chooseQuestMob(name) end
+            end)
+            if option and type(option.SetTooltip)=="function" then
+                option:SetTooltip(function(tip)
+                    tip:SetText(name)
+                    local alive,objective=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
+                    if not alive then
+                        tip:AddLine("This objective changed. Open the source list again.",.76,.82,.86,true)
+                        return
+                    end
+                    if objective then
+                        local ids=owner.overflowNPCs
+                        local note=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+                        if note then tip:AddLine(note,.88,.82,.66,true)
+                        elseif AT.db.rankQuestDropRates==false then
+                            tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
+                        else tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true) end
+                    end
+                    tip:AddLine("Click to set Auto Macro",.55,.89,.80,true)
+                end)
+            end
+        end
+    end)
+end
+
 local function wireObjectiveMobHover(button,b)
     button:SetScript("OnEnter",function(self)
         if not objectiveMobIsCurrent(self,b) then return end
@@ -3188,6 +3313,7 @@ local function resetObjectiveMobButtons(buttons,first)
         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
         button.sharedDropPortrait=nil
         button.allowLootSample=nil;button.lootWitnessObjective=nil
+        button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
         button:Hide()
     end
 end
@@ -3235,21 +3361,15 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not objectiveMobIsCurrent(self,b) then return end
                 hideObjectiveMobTip(self)
                 if self.mobName and not self.vendorItem and not self.npcObjective then chooseQuestMob(self.mobName)
-                elseif self.overflow and MenuUtil and MenuUtil.CreateContextMenu then
-                    local qid,overflow=self.questId,self.overflow
-                    MenuUtil.CreateContextMenu(self,function(_,root)
-                        for _,mobName in ipairs(overflow) do
-                            local exact=mobName
-                            root:CreateButton(exact,function()
-                                if b.qid==qid and (not b.IsVisible or b:IsVisible()) then chooseQuestMob(exact) end
-                            end)
-                        end
-                    end)
+                elseif self.overflow then lifecycle.openOverflow(self,b)
                 end
             end)
             b.objectiveMobIcons[iconsUsed]=icon
         end
         setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
+        icon.overflowSignature,icon.overflowRecord=nil,nil
+        if overflow then icon.overflowSignature,icon.overflowRecord=lifecycle.overflowSignature(lootObjective) end
+        icon.overflowNPCs=overflow and type(explicitNPC)=="table" and explicitNPC or nil
         icon:ClearAllPoints();icon:SetPoint("TOPLEFT",b,"TOPLEFT",x,-y)
         icon.count:SetShown(overflow~=nil)
         if overflow then
@@ -3312,7 +3432,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         for i=1,direct do
             addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective)
         end
-        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y) end
+        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective) end
         height=math.max(height,y+math.ceil(units/cols)*stride+2)
     end
     local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)

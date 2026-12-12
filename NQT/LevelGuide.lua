@@ -13188,7 +13188,8 @@ render=function()
     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
     local starterSlotUnverified=dungeonPlan and (dungeonPlan.blackfathomQuest
         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
-        or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed")
+        or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
@@ -14811,6 +14812,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local lower=w.dungeonPlan and w.dungeonPlan.lowerSpireQuest
+                if w.mode=="dungeons" and lower and w.selectedQuest==lower.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckLowerSpireQuestBagChange,result,lower.questID,lower.state)==true then
+                    queueRefresh(false,true) -- selected exact document or belongings only, no census
                 end
                 local blackmaw=w.dungeonPlan and w.dungeonPlan.blackmawQuest
                 if w.mode=="dungeons" and blackmaw and w.selectedQuest==blackmaw.questID

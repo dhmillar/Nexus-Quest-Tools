@@ -5452,4 +5452,5 @@ AT.LevelGuideHistoricalStartLeads={
 -- Forever 71139's Globe starts #6922 only when the native slot confirms it.
 -- The legacy recorded #909 uses the same item/name and cannot supply that proof.
 -- The native Horde moulding requires its own #94973 slot metadata.
-AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973}
+-- Native Bijou reports are distinct identity-checked starters.
+AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002}

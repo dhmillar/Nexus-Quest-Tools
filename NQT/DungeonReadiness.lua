@@ -120,6 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770}
 local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -150,8 +151,9 @@ local function assess(q,result,place,pending,checkSelectedStarter)
         return "pending"
     end
     if field(q,"lowXP") or field(q,"fits")~=true then return "out_of_band" end
-    if checkSelectedStarter and (id==6564 or id==6922 or id==94973) and positive(field(q,"journeyCarriedStartItem"))
-        and safe(AT.RecheckLevelGuideCarriedStarter,id,q.journeyCarriedStartItem)~=true then return "scout" end
+    local expectedItem=freshItemStarter[id]
+    if checkSelectedStarter and expectedItem and positive(field(q,"journeyCarriedStartItem"))
+        and (q.journeyCarriedStartItem~=expectedItem or safe(AT.RecheckLevelGuideCarriedStarter,id,expectedItem)~=true) then return "scout" end
     local proof=safe(AT.GetDungeonBrowsePickupProof,q,place,result)
     local kind=field(proof,"kind")
     if (kind=="area" or kind=="point") and positive(field(proof,"map")) then
@@ -403,6 +405,21 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==229 and intents and selected then
+        local lower=safe(AT.GetLowerSpireQuestEvidence,result,place,r.quest,status)
+        if lower then
+            plan.lowerSpireQuest=lower
+            plan.preparation={note=lower.note}
+            if lower.next then
+                local keepPoint=plan.next.kind=="turn_in" and plan.next.actor==lower.next.actor
+                    and (lower.stage=="outside_handoff" and plan.next.mapID==lower.handoffMap
+                        or (lower.stage=="bijou_ready" or lower.stage=="belongings_handoff")
+                            and positive(plan.arrival.floorID) and plan.next.mapID==plan.arrival.floorID)
+                if keepPoint then plan.next.label=lower.next.label
+                else plan.next=lower.next end
+            end
+        end
+    end
     if inspectScene and spec[2]==2974 and intents and selected then
         local blackmaw=safe(AT.GetBlackmawQuestEvidence,result,place,r.quest,status)
         if blackmaw then

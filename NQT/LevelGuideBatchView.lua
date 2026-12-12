@@ -1571,7 +1571,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     picker.fieldGuide=desk
     desk:SetFrameLevel(picker:GetFrameLevel()+2)
     desk:Hide()
-    desk:HookScript("OnHide",function() desk.pickupHandoff=nil;desk.contactGroup=nil end)
+    desk:HookScript("OnHide",function()
+        desk.pickupHandoff=nil;desk.contactGroup=nil
+        if desk.CloseOverlaps then desk.CloseOverlaps() end
+    end)
     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
     local function box(o,parent,x,y,width,height)
@@ -1666,6 +1669,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
     end
     function desk:Reset(keepChoice)
+        if self.CloseOverlaps then self.CloseOverlaps() end
         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
@@ -2141,6 +2145,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local e=b.entry
             if not e or not GameTooltip or desk.census~=w.result or not b:IsShown() or details:IsShown()
                 or desk.mapOwner~=AT.char or desk.mapCharacter~=characterKey() then return end
+            if chart.overlapSheet and chart.overlapSheet:IsShown() then return end
             GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
             GameTooltip:SetText(("Stop %02d   /   %s"):format(e.camp.number,e.hub or e.place))
             GameTooltip:AddLine(e.item.name,1,.94,.79,true)
@@ -2155,6 +2160,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local b=theme.button(self,"",24,24,0,0,function(btn)
                 if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
                     and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown() and not details:IsShown()
+                    and not (chart.overlapSheet and chart.overlapSheet:IsShown())
                     and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
                     and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry,true) end
             end)
@@ -2163,12 +2169,154 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if theme.wheel then theme.wheel(b,function(_,d) self:GetScript("OnMouseWheel")(self,d) end) end
             return b
         end
+        local function mapAccess()
+            return w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
+                and frame.areaMode=="leveling" and desk.census==w.result and chart:IsShown()
+                and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()
+                and not desk.reading and not details:IsShown()
+                and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
+                and not (picker.planBoard and picker.planBoard:IsShown())
+        end
+        local pile=CreateFrame("Frame",nil,chart)
+        pile:SetFrameLevel(chart:GetFrameLevel()+7)
+        pile:EnableMouse(true)
+        chart.overlapSheet=pile
+        paint(pile,{.058,.073,.070,1}):SetAllPoints()
+        pile.rule=paint(pile,mint)
+        pile.title=ink(pile,17,white)
+        pile.caption=ink(pile,12,muted)
+        pile.count=ink(pile,12,mint)
+        pile.count:SetJustifyH("CENTER")
+        pile.rows={}
+        local layoutPile
+        local function pileScope()
+            local snap=w.result
+            -- An open chooser belongs to this exact character/chart, and
+            -- cannot follow the player into the next scene.
+            return {owner=AT.char,who=characterKey(),faction=read(UnitFactionGroup,"player"),
+                area=desk.area.id,map=desk.active.map,here=snap.currentMap,
+                raw=read(C_Map and C_Map.GetBestMapForUnit,"player"),level=snap.level}
+        end
+        local function closePile()
+            pile:Hide();pile.scope,pile.page,pile.changed=nil,nil,nil
+            for _,row in ipairs(pile.rows) do row.receipt,row.press=nil,nil;row:Hide() end
+        end
+        local function openPile(changed)
+            pile.scope,pile.page,pile.changed=pileScope(),1,changed
+            layoutPile()
+        end
+        pile.close=theme.button(pile,"Done",58,22,0,0,function()closePile() end)
+        pile.previous=theme.button(pile,"<",28,20,0,0,function(b)
+            if mapAccess() and pile:IsShown() and b:IsShown() then
+                pile.page=pile.page-1;layoutPile()
+            end
+        end)
+        pile.next=theme.button(pile,">",28,20,0,0,function(b)
+            if mapAccess() and pile:IsShown() and b:IsShown() then
+                pile.page=pile.page+1;layoutPile()
+            end
+        end)
+        for _,b in ipairs({pile.close,pile.previous,pile.next}) do desk.StyleAction(b,false) end
+        chart.moreStops=theme.button(desk,"",78,20,0,0,function(btn)
+            if not (btn:IsShown() and mapAccess() and #chart.overlaps>0) then return end
+            if pile:IsShown() then closePile();return end
+            openPile()
+        end)
+        desk.StyleAction(chart.moreStops,false)
+        face(chart.moreStops.caption,12)
+        chart.moreStops:Hide()
+        chart.overlaps={}
+        local function previewOverlap(btn)
+            local stamp,context=btn.press or btn.receipt,pile.scope
+            btn.press=nil
+            if not (stamp and mapAccess() and pile:IsShown() and btn:IsShown() and sameStep(context,pileScope())) then return end
+            local fresh=read(w.RefreshJourneyEvidence,w)
+            closePile()
+            frame:Update()
+            if not (fresh==true and mapAccess() and desk.area and desk.plan and sameStep(context,pileScope())
+                and desk.active.map==stamp.map) then return end
+            local e=desk.plan.byID[stamp.id]
+            if sameStep(stamp,stepStamp(e,desk.area)) then
+                selectEntry(e,true)
+            elseif #chart.overlaps>0 then
+                openPile(true)
+            end
+        end
+        for i=1,4 do
+            local row=theme.button(pile,"",200,35,0,0,previewOverlap)
+            row.background=paint(row,{.102,.124,.111,1}):SetAllPoints()
+            row.name=ink(row,14,white)
+            row.source=ink(row,11,muted)
+            row.tier=ink(row,11,mint)
+            row.tier:SetJustifyH("RIGHT")
+            row:SetScript("OnEnter",function(b)
+                local r=b.receipt
+                if not (r and GameTooltip and mapAccess() and pile:IsShown()) then return end
+                GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+                GameTooltip:SetText(r.name)
+                GameTooltip:AddLine(b.source:GetText(),1,.92,.79,true)
+                GameTooltip:AddLine(b.tier:GetText(),.72,.90,.83,true)
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave",leave);row:SetScript("OnHide",leave)
+            row:SetScript("OnMouseDown",function(b,button)
+                -- A native update while the mouse is held must not transfer
+                -- consent to another quest painted into the same row.
+                b.press=button=="LeftButton" and b.receipt or nil
+            end)
+            row:Hide()
+            pile.rows[i]=row
+        end
+        layoutPile=function()
+            local rows=chart.overlaps
+            local pw,available=chart:GetWidth()-22,chart:GetHeight()-20
+            if not (pile.scope and mapAccess() and sameStep(pile.scope,pileScope())
+                and #rows>0 and pw>=212 and available>=114) then closePile();return end
+            local shown=math.min(#pile.rows,math.floor((available-77)/37))
+            local pages=math.ceil(#rows/shown)
+            local page=math.max(1,math.min(pages,pile.page or 1));pile.page=page
+            local count=math.min(shown,#rows-(page-1)*shown)
+            local ph=52+count*37+(pages>1 and 25 or 9)
+            box(pile,chart,11,10,pw,ph)
+            box(pile.rule,pile,0,0,pw,2)
+            box(pile.close,pile,pw-68,8,58,22)
+            face(pile.title,pw<275 and 15 or 17)
+            label(pile.title,pile,12,8,pw-86,21,"More map stops")
+            local caption=pw<304 and (pile.changed and "Stops changed. Review again." or "Preview only. Pin unchanged.")
+                or (pile.changed and "Stops changed. Choose from the updated map." or "Select a stop to preview. Your pin stays put.")
+            label(pile.caption,pile,12,33,pw-24,15,caption)
+             for i,button in ipairs(pile.rows) do
+                local r=i<=shown and rows[(page-1)*shown+i]
+                if r then
+                    local e=r.entry
+                    if not sameStep(button.receipt,r.stamp) then leave(button) end
+                    button.receipt=r.stamp
+                    box(button,pile,11,52+(i-1)*37,pw-22,34)
+                    label(button.name,button,7,2,pw-43,16,("%02d  %s"):format(e.camp.number,e.item.name))
+                    label(button.source,button,7,18,pw-129,14,(e.item.giver or e.place).."  ("..e.coords..")")
+                    label(button.tier,button,pw-114,18,85,14,e.item.actionable and
+                        (e.item.partyDeferred and "Group option" or "Confirmed") or "Scout lead")
+                    button.tier:SetTextColor(unpack(e.item.actionable and mint or gold))
+                    button:Show()
+                else button.receipt=nil;button:Hide() end
+            end
+            box(pile.previous,pile,12,ph-26,28,20);box(pile.next,pile,pw-40,ph-26,28,20)
+            label(pile.count,pile,46,ph-24,pw-92,17,("Page %d of %d"):format(page,pages))
+            pile.count:SetShown(pages>1)
+            pile.previous:SetShown(page>1);pile.next:SetShown(page<pages)
+            pile:Show()
+        end
+        closePile()
+        desk.CloseOverlaps=closePile
         function chart:DrawStops()
             for _,b in ipairs(self.badges) do b:Hide();b.entry=nil end
             self.you:Hide()
             local g=self.mapGeometry
             local fw,fh=self:GetWidth(),self:GetHeight()
             local ready=g and self.baseArt and desk.active
+            local previous=self.overlaps
+            local overlaps={}
+            self.overlaps=overlaps
             local function legend(txt)
                 local rail=self.railTop
                 local y=fh+rail+3
@@ -2182,7 +2330,23 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                     end
                 end
                 local edge=ready and (self.you:IsShown() and 255 or 187) or 10
-                label(self.status,desk,edge,y+1,fw-edge-10,16,txt)
+                local extra=#overlaps>0 and fw-edge>=69 and fh>=134 and not desk.reading
+                self.moreStops:SetShown(not not extra)
+                self.status:SetShown(not extra)
+                if extra then
+                    self.moreStops.caption:SetText(("+%d %s"):format(#overlaps,#overlaps==1 and "stop" or "stops"))
+                    local wt=math.min(88,fw-edge-5)
+                    box(self.moreStops,desk,fw-wt-5,y-2,wt,22)
+                else label(self.status,desk,edge,y+1,fw-edge-10,16,txt) end
+                if pile.scope then
+                    if not extra then closePile();return end
+                    local same=#previous==#overlaps
+                    if same then
+                        for i,x in ipairs(overlaps) do if not sameStep(x.stamp,previous[i].stamp) then same=false;break end end
+                    end
+                    if not same then pile.changed,pile.page=true,1 end
+                    layoutPile()
+                end
             end
             if not ready then legend("No chart  /  Use Steps");return end
             -- Keep zoom buttons out of the selected stop, even at the edge.
@@ -2200,14 +2364,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local taken={}
             local selected=false
             local function mark(e)
-                if not e.x or not e.y or e.map~=desk.active.map or #taken>=15 then return end
+                if not e.x or not e.y or e.map~=desk.active.map then return end
                 local x,y=g.x+e.x*g.w,g.y+e.y*g.h
                 local active=e==desk.active
                 local radius=active and (fh<210 and 17 or 20) or (fh<210 and 13 or 15)
                 radius=math.min(radius,math.floor(math.min(x,y,fw-x,fh-y)))
-                if radius<12 or not clear(x,y,radius) then return end
-                for _,p in ipairs(taken) do
-                    if math.abs(x-p[1])<radius+p[3]+1 and math.abs(y-p[2])<radius+p[3]+1 then return end
+                if x<0 or x>fw or y<0 or y>fh then return end
+                local obscured=radius<12 or not clear(x,y,radius) or #taken>=15
+                if not obscured then
+                    for _,p in ipairs(taken) do
+                        if math.abs(x-p[1])<radius+p[3]+1 and math.abs(y-p[2])<radius+p[3]+1 then obscured=true;break end
+                    end
+                end
+                if obscured then
+                    local stamp=not active and stepStamp(e,desk.area)
+                    if stamp then overlaps[#overlaps+1]={entry=e,stamp=stamp} end
+                    return
                 end
                 local i=#taken+1;taken[i]={x,y,radius}
                 local b=self.badges[i] or newBadge(self)
