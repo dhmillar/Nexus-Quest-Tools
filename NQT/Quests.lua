@@ -531,7 +531,7 @@ local function turnInDistance(id,ctx,poi,parent,blocked,lookup,onlyZone)
         if not map then map,x,y=observedTurnIn(id,nil,nil,nil,true,true) end
         if map then
             d=pointDistance(map,x,y,map==ctx.id and ctx or parent and map==parent.id and parent or nil)
-            if d then return d,{} end
+            if d then return d,{awaitingNative=map==ctx.id or nil} end
         end
     end
     if onlyZone then
@@ -945,7 +945,7 @@ local function run()
     if best then
         if best==focus or acquire(best,bestTurnIn) then
             focusTurnIn=bestTurnIn
-            if bestTurnIn and bestTurnIn[1] then
+            if bestTurnIn and (bestTurnIn[1] or bestTurnIn.awaitingNative) then
                 -- A late event must not give a cached role to another character/settings owner.
                 bestTurnIn.autoRouteOwner,bestTurnIn.autoRouteSettings=AT.char,db
             end
@@ -1140,6 +1140,77 @@ local function readableMovingNative(row,t)
         or not finite(id) or id~=t.map or not ordinary(ui) or ui and ui~=id
         or not ordinary(transition) or transition and transition~=false or not xyValid(x,y) then return false end
     return true,x,y
+end
+
+-- A ranking-only reference can leave Auto on a ready quest with no GPS
+-- endpoint. A stock path event can supply the *first* real receiver POI.
+-- Keep this separate from moving a ready route that is already drawn.
+function AT.GetAwaitingNativeTurnInRouteToken()
+    local a,db=focusTurnIn,AT.db
+    if not (a and a.awaitingNative and not a[1] and AT.char and db and db.enabled==true
+        and db.autoFocus==true and db.showQuestRoute~=false and a.autoRouteOwner==AT.char
+        and a.autoRouteSettings==db and ownedSuper==focus and not focusFromOrder and not manualHUDQuest
+        and validID(focus) and validID(autoFocusArea) and (Q and M and S)) then return end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if (build=="71139" or build=="71309" or build=="71346") and (side=="Alliance" or side=="Horde") then
+        return {quest=focus,map=autoFocusArea,point=a,owner=AT.char,db=db,side=side,build=build}
+    end
+end
+
+function AT.WakeAwaitingNativeTurnInRoute(t)
+    if not (t and rawequal(t.point,focusTurnIn) and t.point.awaitingNative and not t.point[1]
+        and ownedSuper==t.quest and not focusFromOrder and not manualHUDQuest
+        and movingReadyScope(t) and call(Q.IsFailed,t.quest)==false
+        and call(Q.IsQuestDisabledForSession,t.quest)==false) then return false end
+    -- Only the unique named native recipient for this faction on the *raw*
+    -- current outdoor chart can corroborate a first POI. A reference does
+    -- not itself become a destination, and an old objective isn't a hint.
+    local rows=AT.ForeverQuestNPCReferences and AT.ForeverQuestNPCReferences[t.quest]
+    if not isType(rows,"table") or #rows==0 or #rows>16 then return false end
+    local side=t.side=="Alliance" and 1 or 2
+    local ref
+    for _,r in ipairs(rows) do
+        if r[6]==0 or r[6]==side then
+            if ref or r[1]~=t.map or r[4]~=1 or not validID(r[5]) or not xyValid(r[2],r[3])
+                or not isType(r[7],"string") or r[7]=="" then return false end
+            ref=r
+        end
+    end
+    if not ref then return false end
+    local points=call(Q.GetQuestsOnMap,t.map)
+    if not isType(points,"table") or #points>256 then return false end
+    local gx,gy
+    for _,row in ipairs(points) do
+        local ok,x,y=readableMovingNative(row,t)
+        if ok==false then return false end
+        if ok then
+            local hidden=rawget(row,"isHidden")
+            if not ordinary(hidden) or hidden and hidden~=false or gx and (x~=gx or y~=gy) then return false end
+            gx,gy=x,y
+        end
+    end
+    if not gx or not matchesTurnInReference(t.quest,t.map,gx,gy) then return false end
+    local context=call(M.GetMapInfo,t.map)
+    local world=field(context,"parentMapID")==1415 and 0 or 1
+    local known,rx,ry=worldPosition(t.map,ref[2],ref[3])
+    local actual,wx,wy=worldPosition(t.map,gx,gy)
+    if known~=world or actual~=world or (wx-rx)^2+(wy-ry)^2>2^2 then return false end
+    local back,vector=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,wx,wy),t.map)
+    local ux,uy=call(function()return vector:GetXY()end)
+    if back~=t.map or not xyValid(ux,uy) then return false end
+    local inverse,X,Y=worldPosition(t.map,ux,uy)
+    if inverse~=world or (X-wx)^2+(Y-wy)^2>.1^2 then return false end
+    local pos=call(M.GetPlayerMapPosition,t.map,"player")
+    local px,py=call(function()return pos:GetXY()end)
+    if not xyValid(px,py) or px==0 and py==0 then return false end
+    local w,x,y=worldPosition(t.map,px,py)
+    local ok,bx,by,bz,bw=pcall(UnitPosition,"player")
+    if not ok or w~=world or not finite(bw) or bw~=world or not finite(bx) or not finite(by) or not finite(bz)
+        or (bx-x)^2+(by-y)^2>.5^2 or not call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=px,y=py},world,bx,by,bz)
+        or not movingReadyScope(t) then return false end
+    focusTurnIn={t.map,gx,gy,autoRouteOwner=t.owner,autoRouteSettings=t.db}
+    return true
 end
 
 local function inspectMovingReady(t,native)

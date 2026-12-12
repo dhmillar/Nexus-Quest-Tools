@@ -1980,7 +1980,90 @@ local function samePickupContacts(a,b)
     for k in pairs(b) do if not a[k] then return false end end
     return true
 end
-local function expedition(area,snapshot,contacts,canPick)
+-- Whole-camp alternatives are already part of this atlas. A different
+-- nearby contact can provide a complete two-handed-in leveling option;
+-- it is not evidence that its work takes less time or shares credit.
+local function rewardGap(snapshot)
+    local level=read(UnitLevel,"player")
+    local xp,maximum=read(UnitXP,"player"),read(UnitXPMax,"player")
+    if id(level) and level==snapshot.level and level<60 and ordinary(xp)
+        and type(xp)=="number" and xp>=0 and xp%1==0 and id(maximum) and xp<maximum then
+        return maximum-xp
+    end
+end
+function AT.LevelingRewardCourseApplies(course,snapshot)
+    local gap=course and rewardGap(snapshot)
+    return gap~=nil and gap>course.minimum and gap<=course.maximum or false
+end
+local function localRewardCourse(area,snapshot,contacts,capacity,order)
+    local first=order.entries[1]
+    local cmap=snapshot.currentMap
+    local head=first and first.camp
+    local function open(f) return f and (read(f.IsVisible,f)==true or read(f.IsShown,f)==true) end
+    if not (id(capacity) and capacity>=2 and area.here and area.map==cmap and snapshot.rawPlayerMap==cmap
+        and not contacts and not open(_G.QuestFrame) and not open(_G.GossipFrame) and first and head and #head.group>=3 and #head.group<=12
+        and first.previewContact and first.from and first.from<=150
+        and first.item.xpConfidence=="verified" and id(first.item.xp) and not first.item.partyDeferred
+        and not (first.item.groupAdvice or first.item.completionWindow or first.item.delivery
+            or first.item.crossChartWork or first.item.materialsReady)
+        and read(IsInRaid)==false and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and rewardGap(snapshot)) then return end
+    local firstContact=first.previewContact
+    -- Test each signed contact once, within the existing first camp.
+    -- Other map stops and their rank are left in exactly the old order.
+    local signatures,groups={},{}
+    local baseline=first.item.xp
+    for _,e in ipairs(head.group) do
+        local c=e.previewContact
+        if c and e.from and e.from<=150 then
+            local k=c.npc..":"..c.x..":"..c.y
+            local group=signatures[k]
+            if not group or not sameContact(group.contact,c) then
+                group={contact=c,list={}}
+                signatures[k]=group
+                groups[#groups+1]=group
+            end
+            group.list[#group.list+1]=e
+            local q=e.item
+            if q.actionable and not q.partyDeferred and not (q.groupAdvice or q.completionWindow
+                or q.delivery or q.crossChartWork) and q.xpConfidence=="verified" and id(q.xp) then
+                baseline=math.max(baseline,q.xp)
+            end
+        end
+    end
+    if #groups<2 or #groups>4 then return end
+    local room={entries=head.group}
+    local selected,total,lower
+    for _,g in ipairs(groups) do
+        -- Use the existing compatibility/payment certificate over the
+        -- actual first member and same ordered companions shown in Compare.
+        local e=g.list[1]
+        if #g.list>=2 and e.item.actionable and not e.item.partyDeferred then
+            local peers,_,contact=contactCompanions(room,e,capacity,true)
+            local t=AT.GetLevelingLocalStopYield(area,e,peers,contact,snapshot)
+            if t then
+                -- If a member could cover the gap alone, leave its existing
+                -- single-pickup comparison in charge. Save the true XP bound,
+                -- not a timer, so an ordinary XP tick cannot cause a rescan.
+                local max=0
+                for _,m in ipairs(t.members) do
+                    if not safeTitle(read(AT.GetLevelingFieldGoal,m.id)) then max=nil;break end
+                    max=math.max(max,m.xp)
+                end
+                if max and sameContact(g.contact,firstContact) then baseline=math.max(baseline,t.xp)
+                elseif max and (not total or t.xp>total or t.xp==total and e.from<selected.from) then
+                    selected,total,lower=e,t.xp,max
+                end
+            end
+        end
+    end
+    if selected and math.max(lower,baseline)<total then
+        return {entry=selected,minimum=math.max(lower,baseline),maximum=total}
+    end
+end
+
+local function expedition(area,snapshot,contacts,capacity)
+    local canPick=id(capacity)
     local points,camps,entries,dimensions,byID={},{},{},{},{}
     local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
     local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
@@ -2085,7 +2168,20 @@ local function expedition(area,snapshot,contacts,canPick)
         end
         last=c.first
     end
-    return {stops=stops,entries=entries,origin=origin,byID=byID}
+    local order={stops=stops,entries=entries,origin=origin,byID=byID}
+    local course=localRewardCourse(area,snapshot,contacts,capacity,order)
+    if course then
+        order.rewardCourse={minimum=course.minimum,maximum=course.maximum}
+        local selected=course.entry
+        if AT.LevelingRewardCourseApplies(course,snapshot) then
+            local camp=selected.camp
+            table.remove(camp.group,selected.index);table.insert(camp.group,1,selected)
+            camp.first=selected
+            for i,e in ipairs(camp.group) do e.index=i;e.ordinal=i;entries[i]=e end
+            order.rewardFirst=true
+        end
+    end
+    return order
 end
 
 -- Match the future giver to a unique packaged exact NPC start. An
@@ -2433,7 +2529,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.reading=nil
         self.active,self.companion,self.alternate=nil,nil,nil
         self.pickupHandoff,self.contactGroup,self.roadbook=nil,nil,nil
-        self.pickupContacts,self.canPickHere=nil,nil
+        self.pickupContacts,self.pickupSlots=nil,nil
         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
     end
     -- Explicitly inspect an exact next contact. This is a temporary atlas
@@ -2453,7 +2549,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local from=currentRankingPosition(map)
         local p=self.plan.origin
         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
-            self.plan=expedition(self.area,w.result,self.pickupContacts,self.canPickHere)
+            self.plan=expedition(self.area,w.result,self.pickupContacts,self.pickupSlots)
             frame:Update()
         end
     end
@@ -3687,11 +3783,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local cap=questlogSlots(C_QuestLog,w.result)
         local contacts=openPickupContacts(a,w.result)
-        local canPick=contacts and cap and cap>0 or false
-        if self.census~=w.result or self.area~=a or self.canPickHere~=canPick
+        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap
             or not samePickupContacts(self.pickupContacts,contacts) then
-            self.pickupContacts,self.canPickHere=contacts,canPick
-            self.plan=expedition(a,w.result,contacts,canPick);self.census=w.result
+            self.pickupContacts,self.pickupSlots=contacts,cap
+            self.plan=expedition(a,w.result,contacts,cap);self.census=w.result
         end
         local plan=self.plan
         local selected=plan.byID[self.focus]
@@ -3704,7 +3799,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.focusStamp=nil
         end
         local booked=self.chosen
-        local exact=not selected and not self.preview and not self.followHere and booked and booked.scope=="quick_level"
+        local exact=not selected and not self.preview and not self.followHere and booked
+            and (booked.scope=="quick_level" or booked.rewardFirst)
             and booked.id==a.id and plan.byID[booked.questID]
         if exact and exact.item.actionable and exact.item.action=="pick_up" and not exact.item.partyDeferred then selected=exact end
         if self.roadbook then
@@ -7623,11 +7719,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if not samePickupContacts(memo.contacts[i],contacts[i]) then same=false;break end
                 end end
             end
+            if same and memo.rewardCourse
+                and AT.LevelingRewardCourseApplies(memo.rewardCourse,w.result)~=memo.rewardFirst then
+                same=false
+                contacts=contacts or memo.contacts
+            end
             if not same then
                 memo={zones=zones,contacts=contacts,choices={}}
                 for i=1,math.min(4,#zones) do
                     local area=zones[i]
-                    local first=expedition(area,w.result,contacts[i],true).entries[1]
+                    local order=expedition(area,w.result,contacts[i],c.slots)
+                    local first=order.entries[1]
+                    if order.rewardCourse then memo.rewardCourse,memo.rewardFirst=order.rewardCourse,order.rewardFirst==true end
                     if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
                 end
                 cached.outdoors=memo
@@ -7654,7 +7757,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if self.ReconcileRecoveryPayout then self:ReconcileRecoveryPayout() end
         end
         if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
-            areaProgress:Hide();areaPicker.fieldGuide:Progress();return
+            local desk=areaPicker.fieldGuide
+            local plan=desk.plan
+            if plan and plan.rewardCourse and not (desk.focusStamp or desk.preview or desk.reading
+                or desk.roadbook or desk.chosen or desk.followHere)
+                and AT.LevelingRewardCourseApplies(plan.rewardCourse,w.result)~=(plan.rewardFirst==true) then
+                desk.census=nil
+                return self:Update()
+            end
+            areaProgress:Hide();desk:Progress();return
         end
         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
         if focusedArea and not focusedArea.heldOnly then
@@ -7983,7 +8094,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function fromOutdoor(a,snapshot,capacity,contacts)
         if not a or not (a.prospects and #a.rows>0) then return end
         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
-        local order=expedition(a,snapshot,contacts,capacity and capacity>0)
+        local order=expedition(a,snapshot,contacts,capacity)
         local first=order.entries[1]
         local canChoose=playerLocation and capacity and capacity>0 and a.preferredCount>0
             and first and first.item.actionable and not first.item.partyDeferred
@@ -7993,6 +8104,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif a.preferredCount==0 then blocks[1]="Check recommended group size before starting."
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
+        if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time verified." end
         local take={}
         local stopYield,stopOrder,compactSteps,sequentialStep
         if first then
@@ -8075,6 +8187,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
+            rewardFirst=order.rewardFirst,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
@@ -8191,7 +8304,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local fresh,ranked=freshRankedArea(t.area)
                 local cap=questlogSlots(C_QuestLog,w.result)
                 local contacts=fresh and openPickupContacts(fresh,w.result)
-                local first=fresh and expedition(fresh,w.result,contacts,cap and cap>0).entries[1]
+                local first=fresh and expedition(fresh,w.result,contacts,cap).entries[1]
                 local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts)
                 local firstLeg=updated and updated.steps[1]
                 if not (fresh and first and firstLeg and updated.disposition=="actionable" and
@@ -8242,7 +8355,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Clear() end
                 desk:Reset()
                 desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
-                    scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
+                    scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay,
+                    rewardFirst=updated.rewardFirst==true}
                 if scope=="chapter" then
                     desk:ArmChapter(fresh,first,sequence and {sequence} or updated.chapter,sequence and updated.stopOrder or nil)
                 end

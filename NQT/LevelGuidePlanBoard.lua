@@ -423,7 +423,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
                 local stop=p and p.stopYield
                 if stop and not short and not earlier and not chapterVisible then
-                    risk=stop.solo and brief("One hand-in can level you: "..stop.solo.name,math.max(36,math.floor(fieldW*.19)))
+                    risk=p.rewardFirst and ("%s reported XP / %s needed"):format(numbers(stop.xp),numbers(stop.needed))
+                        or stop.solo and brief("One hand-in can level you: "..stop.solo.name,math.max(36,math.floor(fieldW*.19)))
                         or stop.covers and ("%s XP after %d hand-ins: enough to level")
                         :format(numbers(stop.xp),#stop.members)
                         or ("%s reported XP after %d hand-ins"):format(numbers(stop.xp),#stop.members)

@@ -2355,6 +2355,14 @@ local recordedRankReadyRecipients={
     [96390]={[1]={1426,"Earthseer Farsen",71139,"Nip 'Em in the Bud","ffffffffffffffff",0,"Dun Morogh"}},
     [97286]={[1]={1453,"Garion Wendell",71139,"Research Access","ffffffffffffffff",8,"Stormwind City"}},
     [98326]={[1]={1426,"Gretta Ganter",71139,"Frosthowl","ffffffffffffffff",0,"Dun Morogh"}},
+    -- Exact Forever build 71346 NPC quest-pane take witnesses (Dec 12 export).
+    -- Fully current ready quest labels only; never generate route coordinates.
+    [388]={[1]={1453,"Nikova Raskol",71346,"The Color of Blood","ffffffffffffffff",0,"Stormwind City",true}}, -- exact NPC 1721
+    [467]={[1]={1426,"Pilot Stonegear",71346,"Stonegear's Search","ffffffffffffffff",0,"Dun Morogh",true}}, -- exact NPC 1377
+    [5723]={[2]={1456,"Rahauro",71346,"Testing an Enemy's Strength","ffffffffffffffff",0,"Thunder Bluff",true}}, -- exact NPC 11833
+    [5724]={[2]={1456,"Rahauro",71346,"Returning the Lost Satchel","ffffffffffffffff",0,"Thunder Bluff",true}}, -- exact NPC 11833
+    [97235]={[1]={1452,"Nelanna Keeneye",71346,"A Ring of Gems","ffffffffffffffff",0,"Winterspring",true},[2]={1452,"Nelanna Keeneye",71346,"A Ring of Gems","ffffffffffffffff",0,"Winterspring",true}}, -- exact NPC 266861
+    [97267]={[1]={1452,"Thera Duskwhisper",71346,"Unsullied Owl Statuette","ffffffffffffffff",0,"Winterspring",true},[2]={1452,"Thera Duskwhisper",71346,"Unsullied Owl Statuette","ffffffffffffffff",0,"Winterspring",true}}, -- exact NPC 268606
 }
 function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     local rows=pos(qid) and recordedRankReadyRecipients[qid]
@@ -2373,7 +2381,20 @@ function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     if ready~=true and ready~=1 then return end
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     local title=value(Q and Q.GetTitleForQuestID,qid)
-    if not def or def[9]~=p[4] or title~=nil and title~=p[4] then return end
+    if p[8] then
+        -- Current ready-only receipts remain separate from Guide eligibility.
+        -- A missing older catalogue row is allowed only with exact live title,
+        -- the current verified client, and no contradictory catalogue data.
+        if title~=p[4] or def and (def[9]~=p[4] or def[5]~=p[5]) then return end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession"}) do
+            local reader=Q[key]
+            if type(reader)=="function" then
+                local ok,state=pcall(reader,qid)
+                if not ok or not (public(state,"nil") or public(state,"boolean") and not state
+                    or public(state,"number") and state==0) then return end
+            end
+        end
+    elseif not def or def[9]~=p[4] or title~=nil and title~=p[4] then return end
     if p[5]~="ffffffffffffffff" then
         if type(UnitRace)~="function" then return end
         local ok,_,_,race=pcall(UnitRace,"player")

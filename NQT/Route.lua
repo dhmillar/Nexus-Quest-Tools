@@ -2282,7 +2282,7 @@ function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
     observer=CreateFrame("Frame")
-    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady
+    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady
     observer:SetScript("OnEvent",function(_,event)
         if event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
@@ -2291,8 +2291,11 @@ function AT.InitQuestRoute()
             elseif warm then warmPath=warm
             elseif newFocusPose then positionWake=newFocusPose
             elseif scopeTurnIn and selectionSource=="nearby-turn-in" then
-                movingReady=movingReady or call(AT.GetMovingReadyNativeRouteToken)
-                if not movingReady then return end
+                if routeStatus=="turnin_missing" then
+                    firstReady=firstReady or call(AT.GetAwaitingNativeTurnInRouteToken)
+                end
+                if not firstReady then movingReady=movingReady or call(AT.GetMovingReadyNativeRouteToken) end
+                if not (firstReady or movingReady) then return end
             else return end
         else
             normalEvent=true
@@ -2314,20 +2317,22 @@ function AT.InitQuestRoute()
         eventPending=true
         local function update()
             eventPending=nil
-            local normal,changed,path,previous,pose,ready=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady
-            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady=nil,nil,nil,nil,nil,nil
+            local normal,changed,path,previous,pose,ready,initial=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady
+            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady=nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
                 -- Never hold the old path across a just-proven goal change,
                 -- including when player coordinates briefly aren't readable.
                 local moved=ready and call(AT.WakeMovingReadyNativeRoute,ready)==true
-                if moved then
+                local first=initial and routeStatus=="turnin_missing" and not painted
+                    and call(AT.WakeAwaitingNativeTurnInRoute,initial)==true
+                if moved or first then
                     call(AT.CancelQuestWalking)
                     metadata=nil
                 end
                 if advanced or moved then painted=nil end
-                if normal or wake or advanced or moved or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
+                if normal or wake or advanced or moved or first or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
