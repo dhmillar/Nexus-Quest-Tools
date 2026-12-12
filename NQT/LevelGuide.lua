@@ -1790,20 +1790,82 @@ function AT.LevelGuideCentaurRequirement(q,d)
         return id,side,clan
     end
 end
-function AT.LevelGuideReputationDelay(id,clan,reactions)
+do
+local function levelGuideStanding(id,reactions)
     local reaction=reactions[id]
     if reaction==nil then
         local data=safe(C_Reputation and C_Reputation.GetFactionDataByID,id)
         local value=field(data,"reaction")
         -- Blizzard FactionData.reaction is the character's one-based
         -- standing index (4 = Neutral). Never compare a secret field.
-        if field(data,"factionID")==id and field(data,"isHeader")~=true
+        local header=field(data,"isHeader")
+        if field(data,"factionID")==id and header~=true and (id~=576 or header==false)
             and number(value) and value>=1 and value<=8 and value%1==0 then reaction=value
         else reaction=false end
         reactions[id]=reaction
     end
+    return reaction
+end
+function AT.LevelGuideReputationDelay(id,clan,reactions)
+    local reaction=levelGuideStanding(id,reactions)
     if reaction==false then return "unknown","Check "..clan.." reputation. This quest requires Neutral." end
     if reaction<4 then return "below_neutral","Requires Neutral reputation with the "..clan.." Clan." end
+end
+
+-- Forever Dec 1 Blizzard hotfix: Furze's quest requires Friendly.
+-- 71346 exact Meilosh observed start/standing records #6031/#6032.
+-- 71139 Efficient Games authored type-6 goals #384186 and #384105
+-- require Neutral with Timbermaw (576) at the totems' HAND-IN, not to accept.
+-- Neither a similarly named NPC nor receiving rep as a reward proves a gate.
+local timbermawRequirements={
+    [86799]={47,53,16,"Encroaching Corruption",5,"start",1447,235909,"Furze"},
+    [6031]={50,55,1216,"Runecloth",5,"start",1448,11557,"Meilosh",14047,30},
+    [6032]={50,55,1216,"Sacred Cloth",5,"start",1448,11557,"Meilosh",14342,2},
+    [8470]={45,55,361,"Deadwood Ritual Totem",4,"payout",1448,11558,"Kernda",20741,1},
+    [8471]={50,56,618,"Winterfall Ritual Totem",4,"payout",1448,11558,"Kernda",20742,1},
+}
+function AT.GetLevelGuideTimbermawRequirement(q,d)
+    local r=positive(q) and q==floor(q) and timbermawRequirements[q]
+    if r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0 and d[9]==r[4]
+        and type(d[10])=="table" and #d[10]==(r[10] and 1 or 0)
+        and (not r[10] or d[10][1][1]==2 and d[10][1][2]==r[10] and d[10][1][3]==r[11]) then return r end
+end
+local function timbermawReadable()
+    local v,b=safe(GetBuildInfo)
+    b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
+    return plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346)
+end
+local function timbermawDelay(r,reactions,readable)
+    local standing=readable and levelGuideStanding(576,reactions) or false
+    if standing~=false and standing>=r[5] then return end
+    local scope=r[6]=="start" and "before picking up this quest." or "before handing this quest in."
+    local message="Requires "..(r[5]==5 and "Friendly" or "Neutral").." with Timbermaw Hold "..scope
+    if standing==false then return "unknown","Current Timbermaw standing unreadable. "..message end
+    return "below_required",message
+end
+local function actualTimbermawOffer(q,r,g,current,raw)
+    local b=_G.QuestFrameAcceptButton
+    -- A genuine current accept scene may bridge unread standing, not
+    -- overturn a readable below-threshold result. Map or shared offers,
+    -- greeting alone, same display names and stale dialogs never do so.
+    return g and g.direct==true and g.detail==true and g.entity==r[8] and g.name==r[9] and g.title==r[4]
+        and current and current.kind=="zone" and current.map==r[7] and raw==r[7]
+        and raw==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false
+        and safe(GetQuestID)==q and safe(GetTitleText)==r[4]
+        and safe(b and b.IsVisible,b)==true and safe(b and b.IsEnabled,b)==true
+end
+function AT.GetLevelGuideTimbermawPayoutDelay(q,reactions)
+    local d=AT.ForeverLevelGuideQuests
+    local r=AT.GetLevelGuideTimbermawRequirement(q,d and d[q])
+    if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},timbermawReadable()) end
+end
+function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner)
+    local signed=owner and timbermawReadable()
+    local delay,hint=timbermawDelay(r,reactions,signed)
+    if r[6]=="start" and delay=="unknown" and signed and actualTimbermawOffer(q,r,g,current,raw) then return end
+    return delay,hint
+end
 end
 
 -- These exact Camping 101 follow-ups teach a first profession campsite
@@ -3032,11 +3094,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 and safe(Q and Q.GetQuestUiMapID,q,false)==1444 then
                 p,outdoors=zones[1444],true
             end
-            -- Timbermaw Hold's quest area ID is not an outdoor chart.
-            -- The exact native-ready Sacred Cloth hand-in belongs to
-            -- Meilosh in Felwood. Do not infer a new offer or position.
-            if not p and h and q==6032 and area==1216 and nativeReady(q)
-                and safe(Q and Q.IsOnQuest,q)==true then p,outdoors=zones[1448],true end
+            -- Timbermaw Hold's quest category is not an outdoor chart.
+            -- Keep the exact Meilosh cloth jobs accessible after acceptance
+            -- if their own native chart is readable. Do not infer a start.
+            if not p and h and (q==6031 or q==6032) and area==1216
+                and AT.GetLevelGuideTimbermawRequirement(q,d) and safe(Q and Q.IsOnQuest,q)==true
+                and (safe(Q and Q.GetQuestUiMapID,q,false)==1448 or q==6032 and nativeReady(q)) then
+                p,outdoors=zones[1448],true
+            end
             -- This quest's Riverglades AreaTable category is not a UI
             -- chart. Require the held native chart plus the independent
             -- Riverglades record; never advertise a new availability.
@@ -3068,6 +3133,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     repID,repSide,repClan=AT.LevelGuideCentaurRequirement(q,d)
                 end
                 if repID and side~=repSide and not h then factionOkay=false end
+                local timbermaw=AT.GetLevelGuideTimbermawRequirement(q,d)
                 local eligible=not blocked(q)
                 -- Static cache rows can include explicitly marked internal
                 -- quests. Only a real held quest or live starting POI wins.
@@ -3342,6 +3408,17 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.levelingReputationDelay,score.levelingReputationHint=AT.LevelGuideReputationDelay(repID,repClan,centaurReactions)
                         else
                             score.levelingReputationDelay,score.levelingReputationHint="unknown","Check "..repClan.." reputation. This quest requires Neutral."
+                        end
+                    end
+                    if timbermaw and (timbermaw[6]=="payout" or not h) then
+                        local owner=level==reported and side>0 and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                            and AT.char==pickupOwner and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                        local delayed,hint=AT.GetLevelGuideTimbermawState(q,timbermaw,liveOffer and gossipOffer,currentArea,rawCurrent,centaurReactions,owner)
+                        if delayed and timbermaw[6]=="start" then
+                            score.levelingReputationDelay,score.levelingReputationHint=delayed,hint
+                        elseif delayed then
+                            score.levelingPayoutDelay,score.levelingPayoutHint=delayed,hint
+                            score.potential,score.exactXP=0,nil
                         end
                     end
                     score.journeyActiveRepeat=repeatHeld or nil
@@ -3654,7 +3731,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
-            if q.fits and not q.levelingReputationDelay and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
+            if q.fits and not q.levelingReputationDelay and not (q.status=="Turn in" and q.levelingPayoutDelay)
+                and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
                     -- hand-in to the current chart, not its objective zone.
@@ -4605,6 +4683,9 @@ function AT.GetLevelGuideDungeonSubstep(q)
     end
 end
 function AT.GetLevelGuideJourneyTrackState(q,status)
+    if type(q)=="table" and (status=="turn_in" and (q.levelingPayoutDelay
+            or AT.GetLevelGuideTimbermawPayoutDelay(q.id))
+        or status=="pick_up" and q.levelingReputationDelay) then return "unavailable" end
     if status=="objectives" or status=="turn_in" then
         local state=heldTrackState(q,true) or "unavailable"
         if state~="available" and state~="active" then return state end
@@ -4622,7 +4703,7 @@ end
 -- from both the ranked area and the catalog's original giver location.
 local function noRankedPOIs() end
 function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject)
-    if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in"
+    if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" or q.levelingPayoutDelay
         or not positive(origin) or safe(IsInInstance)==true then return end
     if q.journeyDialogActor then
         if q.journeyTurnInMap==origin and outdoor(origin)==origin and validName(q.journeyDialogActor) then
@@ -10147,6 +10228,7 @@ function AT.GetLevelGuideActionText(q)
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
     if q.levelingReputationHint and not q.held then return q.levelingReputationHint end
+    if q.levelingPayoutHint then return q.levelingPayoutHint end
     if q.waitingForWool then return "Collect 60 Wool Cloth before turning in this quest." end
     if q.waitingForSilk then return "Collect 60 Silk Cloth before turning in this quest." end
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
@@ -15250,7 +15332,7 @@ local function buildWindow()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
         if event=="FACTION_STANDING_CHANGED" then
-            if positive(qid) and (qid==92 or qid==93) then queueRefresh() end
+            if positive(qid) and (qid==92 or qid==93 or qid==576) then queueRefresh() end
             return
         end
         if event=="UNIT_IN_RANGE_UPDATE" or event=="UNIT_CONNECTION" or event=="UNIT_PHASE" or event=="UNIT_FLAGS"

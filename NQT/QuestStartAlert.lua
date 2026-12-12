@@ -31,6 +31,9 @@ local guideNativePhases={
     [254553]=nativePhases[254553],
     [7668]={[2201]="Alliance",[2339]="Horde"},
     [7666]={[2198]="Alliance"},
+    -- Forever 71139 exact unused bag items; the native quest ID must match.
+    -- This does not change ordinary alerts or the required standing to pay.
+    [20741]={[8470]=true},[20742]={[8471]=true},
 }
 local function canOfferItemStarter(item)
     return (item~=11446 and not nativePhases[item]) or call(UnitFactionGroup,"player")=="Alliance"

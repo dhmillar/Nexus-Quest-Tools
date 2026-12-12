@@ -3436,6 +3436,35 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
     return rule[8]
 end
 
+-- Exact quest-authored item sources. No sampled rate, position, or auto action.
+-- Efficient Games Forever quest data (CC BY 4.0); the paired native proof
+-- below reuses the same exact live identity as the existing item directions.
+local authoredRankQuestItemActors={
+    [3661]={[10819]={{2927,"Vicious Owlbeast"},{2928,"Primitive Owlbeast"},{2929,"Savage Owlbeast"}}},
+    [78091]={[209778]={{4463,"Blackrock Summoner"}}},
+    [86777]={[235334]={{6652,"Master Feardred"}}},
+    [87346]={[236631]={{9462,"Chieftain Bloodmaw"}}},
+    [88809]={[280608]={{6194,"Spitelash Serpent Guard"},{6195,"Spitelash Siren"},{6196,"Spitelash Myrmidon"}},[280610]={{239939,"Lord Sarthiss"}}},
+    [91698]={[272936]={{259874,"Deadwood Warden"}}},
+    [95107]={[268507]={{259875,"Chieftain Deeproar"}}},
+    [96126]={[272190]={{263749,"Gronok the Butcher"}}},
+    [98042]={[279279]={{2338,"Twilight Disciple"},{2339,"Twilight Thug"}}},
+}
+function AT.GetRankQuestAuthoredItemSources(qid,item,o)
+    local group=pos(qid) and authoredRankQuestItemActors[qid]
+    local actors=group and pos(item) and group[item]
+    if not actors or not AT.GetRankQuestItemFieldHint(qid,item,o) then return end
+    local names,ids={},{}
+    for _,r in ipairs(actors) do
+        local actor=mob(r[1])
+        if actor and actor[1]==r[2] then
+            names[#names+1]=r[2]
+            ids[r[2]]=r[1]
+        end
+    end
+    if #names>0 then return names,ids end
+end
+
 function AT.GetNativeQuestObjectAction(qid,item,o)
     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
     if not set or not english() or not public(item,"nil") or not public(o,"table")

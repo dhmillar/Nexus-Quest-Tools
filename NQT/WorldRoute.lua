@@ -808,8 +808,11 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
     end
     local playerMap=origin.map
     if kind=="waypoint" and status=="zeppelin_staging" then
-        local at,station=call(AT.IsAtGromgolWalkStage,origin,target)
+        local at,station,master=call(AT.IsAtGromgolWalkStage,origin,target)
         if at==true then
+            if (station=="Undercity" and master=="Frezza") or (station=="Orgrimmar" and master=="Zapetta") then
+                return "Verified walking ends here. Ask "..master.." about the zeppelin to "..station..". The boarding path is not verified.",false,"zeppelin_option"
+            end
             if station=="Undercity" or station=="Grom'gol" then
                 -- These are Blizzard's destination-specific masters and
                 -- the same NPCs in our Forever transit directory (12137/3150).

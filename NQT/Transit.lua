@@ -565,6 +565,9 @@ local undercityToGromgol={map=1420,world=0,wx=2062.6,wy=235.3,x=.619,y=.589,name
 -- Path 293. Do not conflate its Auberdine pier with another ferry.
 local ruttheranDock={map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"}
 local auberdineRuttheran={map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"}
+-- Native TaxiPathNode path 302. Distinct from the nearby Grom'gol-service towers.
+local orgrimmarToUndercity={map=1411,world=1,wx=1318.1,wy=-4658,x=.510,y=.139,name="Orgrimmar zeppelin tower"}
+local undercityToOrgrimmar={map=1420,world=0,wx=2062.4,wy=293,x=.606,y=.589,name="Undercity zeppelin tower"}
 local knownShipPairs={
     {menethilLoop,southshoreLoop,"Alliance","ferry",true},
     {southshoreLoop,auberdineLoop,"Alliance","ferry",true},
@@ -585,8 +588,7 @@ local knownShipPairs={
     -- Horde zeppelin paths 285, 302 and 301. Town labels are distinct
     -- from the two adjacent platform positions for each taxi path.
     {orgrimmarFromGromgol,gromgolToOrgrimmar,"Horde","zeppelin"},
-    {{map=1411,world=1,wx=1318.1,wy=-4658,x=.510,y=.139,name="Orgrimmar zeppelin tower"},
-     {map=1420,world=0,wx=2062.4,wy=293,x=.606,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
+    {orgrimmarToUndercity,undercityToOrgrimmar,"Horde","zeppelin"},
     {gromgolToUndercity,undercityToGromgol,"Horde","zeppelin"},
 }
 -- TaxiPathNode 303: both 71139 Feralas stops share one chart.
@@ -616,14 +618,13 @@ projectShipStop=function(dock)
     return actual
 end
 
--- Only an exact stock destination at the opposite path-301 stop can
--- sponsor the already certified first walk. The two adjacent Orgrimmar
--- platforms are not equivalent. Neither transport anchor is a walk goal.
-function AT.GetGromgolUndercityStageWitness(origin,goal)
+-- The opposite stop must be independently proved, with each native
+-- chart on its own continent. Platforms are not interchangeable and
+-- transport anchors never become walk goals.
+local function zeppelinDryStageWitness(origin,goal,from,to)
     local maps,character,db=C_Map,AT.char,AT.db
     if not maps or not transitEnabled() or not verifiedTransportBuild()
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
-    local from,to=gromgolToUndercity,undercityToGromgol
     if origin.map==to.map then from,to=to,from end
     if origin.map~=from.map or goal.map~=to.map then return end
     local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
@@ -646,20 +647,43 @@ function AT.GetGromgolUndercityStageWitness(origin,goal)
     if not current() then return end
     local kinds=Enum and Enum.UIMapType
     local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
-    local root=safe(info,1415)
-    if field(root,"mapID")~=1415 or field(root,"mapType")~=continent or field(root,"parentMapID")~=947 then return end
+    local checkedRoot
     for _,p in ipairs({from,to}) do
+        local parent=p.world==0 and 1415 or 1414
+        if checkedRoot~=parent then
+            local root=safe(info,parent)
+            if field(root,"mapID")~=parent or field(root,"mapType")~=continent or field(root,"parentMapID")~=947 then return end
+            checkedRoot=parent
+        end
         local row=safe(info,p.map)
-        if field(row,"mapID")~=p.map or field(row,"mapType")~=zone or field(row,"parentMapID")~=1415
+        if field(row,"mapID")~=p.map or field(row,"mapType")~=zone or field(row,"parentMapID")~=parent
             or safe(city,p.map)~=false then return end
         local stop=projectShipStop(p)
         if not stop then return end
         local w,x,y=fromMap(p.map,stop)
-        if w~=0 or (x-p.wx)^2+(y-p.wy)^2>.10^2 then return end
+        if w~=p.world or (x-p.wx)^2+(y-p.wy)^2>.10^2 then return end
     end
     local w,x,y=fromMap(goal.map,goal)
-    if w~=0 or (x-to.wx)^2+(y-to.wy)^2>.10^2 then return end
+    if w~=to.world or (x-to.wx)^2+(y-to.wy)^2>.10^2 then return end
+    if from.world~=to.world then
+        -- A cross-continent stage must survive a second native metadata
+        -- sample after both stop transforms; no trust in the browsed map.
+        for _,p in ipairs({from,to}) do
+            local parent=p.world==0 and 1415 or 1414
+            local row,root=safe(info,p.map),safe(info,parent)
+            if field(row,"mapID")~=p.map or field(row,"mapType")~=zone or field(row,"parentMapID")~=parent
+                or field(root,"mapID")~=parent or field(root,"mapType")~=continent
+                or field(root,"parentMapID")~=947 or safe(city,p.map)~=false then return end
+        end
+    end
     return current()
+end
+
+function AT.GetGromgolUndercityStageWitness(origin,goal)
+    return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol)
+end
+function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
+    return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar)
 end
 
 -- Exact native outbound path-285 witness for the separate Grom'gol

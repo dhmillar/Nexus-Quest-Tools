@@ -200,7 +200,7 @@ local function facts(q,candidate,result,offered)
         or read(Q and Q.IsFailed,q)==true)
     local ready
     if held==true and not failed then
-        if shown and shown.journeyLiveIncomplete then ready=false
+        if shown and (shown.journeyLiveIncomplete or shown.levelingPayoutDelay) then ready=false
         elseif read(AT.IsQuestReadyForTurnIn,q)==true or shown and shown.status=="Turn in" then ready=true
         elseif shown and shown.held then ready=false
         else ready=boolean(read(Q and Q.ReadyForTurnIn,q)) end
@@ -5450,7 +5450,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 for _,q in ipairs(a.quests or {}) do
                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
-                    if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat
+                    if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat or q.levelingPayoutDelay
                         or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
                         or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
                         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id])
@@ -8389,8 +8389,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.title:SetText(ready and "Quest starter in your bags" or "Bag quest not ready")
                 emptyPane.summary:SetText(ready and ("Open "..bag.steps[1].title.." in your bags to start "..bag.title..".")
                     or (bag.title.." can be started from an item in your bags."))
-                if ready then emptyPane.next:SetText("No travel is needed to open it. Complete the quest before collecting XP.")
-                else emptyPane.next:SetText(bag.blockers[1] or "Quest availability needs to be checked.") end
+                if ready then emptyPane.next:SetText(bag.provenance.reward=="gated" and bag.blockers[1]
+                    or "No travel is needed to open it. Complete the quest before collecting XP.")
+                else emptyPane.next:SetText(bag.blockers[#bag.blockers] or "Quest availability needs to be checked.") end
                 emptyPane.compare.caption:SetText("Inspect bag quest")
                 emptyPane.compare:Show()
             elseif dungeonPlan and emptyPane.compare then

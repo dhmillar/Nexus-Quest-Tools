@@ -430,7 +430,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     risk=("%s XP needed to level"):format(numbers(p.evidence.xpToLevel))
                 elseif bag then
                     avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
-                    risk="Payout only after completing the quest"
+                    risk=p.provenance and p.provenance.reward=="gated" and "Reputation required for payout"
+                        or "Payout only after completing the quest"
                 end
                 if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")

@@ -3300,7 +3300,25 @@ function lifecycle.bindLootClick(owner,item,objective,index)
     end
 end
 
-function lifecycle.lootClickCurrent(owner)
+function lifecycle.mergeAuthoredItemMobs(qid,item,objective,names,ids)
+    local authored,proof=call(AT.GetRankQuestAuthoredItemSources,qid,item,objective)
+    if not is(authored,"table") or not is(proof,"table") then return names,ids end
+    local joined,chosen,seen,added={},{},{},{}
+    for _,name in ipairs(names or {}) do joined[#joined+1]=name;seen[name]=true end
+    for name,npc in pairs(ids or {}) do chosen[name]=npc end
+    for _,name in ipairs(authored) do
+        local actor=proof[name]
+        -- Existing sample/source order and any shared-name decision are retained.
+        if not seen[name] and id(actor) then
+            joined[#joined+1]=name
+            seen[name],chosen[name],added[name]=true,actor,actor
+        end
+    end
+    if next(added) then return joined,chosen,added end
+    return names,ids
+end
+
+function lifecycle.lootClickCurrent(owner,choice)
     local qid,item,index=owner.questId,owner.dropItem,owner.lootClickIndex
     if not id(item) then return lifecycle.combatClickCurrent(owner) end
     if not lifecycle.wants() or not id(qid) or not id(index) then return end
@@ -3321,13 +3339,24 @@ function lifecycle.lootClickCurrent(owner)
     for _,key in ipairs(lifecycle.overflowForeignIDs) do
         if not ordinary(o[key]) or o[key]~=nil then return end
     end
-    return call(AT.ResolveRankQuestObjectiveItem,qid,o,o.text)==item
+    if call(AT.ResolveRankQuestObjectiveItem,qid,o,o.text)~=item then return end
+    local authored,name=owner.authoredMobIDs,choice or owner.mobName
+    if authored and (not name or authored[name]) then
+        local _,allowed=call(AT.GetRankQuestAuthoredItemSources,qid,item,o)
+        if not is(allowed,"table") then return end
+        if name then
+            if allowed[name]~=authored[name] then return end
+        else
+            for name,npc in pairs(authored) do if allowed[name]~=npc then return end end
+        end
+    end
+    return true
 end
 
 function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
     if not lifecycle.wants() or not objectiveMobIsCurrent(owner,row) or owner.questId~=qid
         or not owner.overflow or owner.overflow[slot]~=name or owner.dropItem~=item
-        or owner.overflowSignature~=signature or not lifecycle.lootClickCurrent(owner) then return end
+        or owner.overflowSignature~=signature or not lifecycle.lootClickCurrent(owner,name) then return end
     if signature then
         local objective=lifecycle.overflowObjective(qid,item,signature,record)
         if objective then return true,objective end
@@ -3585,7 +3614,9 @@ end
 
 local function wireObjectiveMobHover(button,b)
     button:SetScript("OnEnter",function(self)
-        if not objectiveMobIsCurrent(self,b) or not lifecycle.combatClickCurrent(self) then return end
+        if not objectiveMobIsCurrent(self,b) or not lifecycle.combatClickCurrent(self)
+            or self.authoredMobIDs and self.mobName and self.authoredMobIDs[self.mobName]
+                and not lifecycle.lootClickCurrent(self) then return end
         stopQuestHover()
         showObjectiveMobTip(self)
     end)
@@ -3629,6 +3660,7 @@ local function resetObjectiveMobButtons(buttons,first)
         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
         button.lootClickIndex,button.lootClickCaption,button.lootClickRecord=nil,nil,nil
         lifecycle.bindCombatClick(button)
+        button.authoredMobIDs=nil
         button:Hide()
     end
 end
@@ -3666,7 +3698,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
     end
     local inlineMobSize=18
-    local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC,lootObjective,sourceIndex)
+    local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC,lootObjective,sourceIndex,authored)
         iconsUsed=iconsUsed+1
         local icon=b.objectiveMobIcons[iconsUsed]
         if not icon then
@@ -3691,6 +3723,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
         lifecycle.bindLootClick(icon,sourceItem,lootObjective,sourceIndex)
+        icon.authoredMobIDs=authored
         lifecycle.bindCombatClick(icon,sourceItem,lootObjective,sourceIndex,explicitNPC)
         icon.overflowSignature,icon.overflowRecord=nil,nil
         if overflow then icon.overflowSignature,icon.overflowRecord=lifecycle.overflowSignature(lootObjective) end
@@ -3707,7 +3740,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         icon:Show()
     end
-    local function addObjectiveMobHit(label,name,indent,y,h,vendor,sourceItem,explicitNPC,lootObjective,sourceIndex)
+    local function addObjectiveMobHit(label,name,indent,y,h,vendor,sourceItem,explicitNPC,lootObjective,sourceIndex,authored)
         hitsUsed=hitsUsed+1
         local hit=b.objectiveMobHits[hitsUsed]
         if not hit then
@@ -3720,7 +3753,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not objectiveMobIsCurrent(self,b) then return end
                 hideObjectiveMobTip(self)
                 if key=="RightButton" then
-                    if lifecycle.combatClickCurrent(self) then openRowMenu(b) end
+                    if lifecycle.combatClickCurrent(self) and (not self.authoredMobIDs
+                        or not self.authoredMobIDs[self.mobName] or lifecycle.lootClickCurrent(self)) then openRowMenu(b) end
                 elseif self.mobName and not self.vendorItem and not self.npcObjective
                     and lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
             end)
@@ -3728,6 +3762,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         setObjectiveMob(hit,row.id,name,nil,vendor,sourceItem,explicitNPC)
         lifecycle.bindLootClick(hit,sourceItem,lootObjective,sourceIndex)
+        hit.authoredMobIDs=authored
         lifecycle.bindCombatClick(hit,sourceItem,lootObjective,sourceIndex,explicitNPC)
         local cap=label:GetWidth()
         local pixels=call(label.GetStringWidth,label) or call(label.GetUnboundedStringWidth,label)
@@ -3737,7 +3772,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         hit:SetSize(vendor and cap+indent or hitWidth,vendor and math.max(h,inlineMobSize) or h)
         hit:Show()
     end
-    local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC,lootObjective,sourceIndex)
+    local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC,lootObjective,sourceIndex,authored)
         local function targetID(name)
             if type(explicitNPC)=="table" then return explicitNPC[name] end
             return explicitNPC
@@ -3757,11 +3792,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         local objective,y,h
         if done then objective,y,h=add(label,indent,.64,.78,.68)
         else objective,y,h=add(label,indent) end
-        addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,targetID(names[1]),lootObjective,sourceIndex)
+        addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,targetID(names[1]),lootObjective,sourceIndex,authored)
         for i=1,direct do
-            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective,sourceIndex)
+            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective,sourceIndex,authored)
         end
-        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective,sourceIndex) end
+        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective,sourceIndex,authored) end
         height=math.max(height,y+math.ceil(units/cols)*stride+2)
     end
     local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
@@ -3882,7 +3917,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
-                local names,sourceIDs
+                local names,sourceIDs,authored
                 -- A native completed item row is historical progress, not a
                 -- target suggestion. Keep its counter, but don't show corpse
                 -- buttons or an overflow menu for that fulfilled objective.
@@ -3892,10 +3927,29 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     if not differentObjective then
                         local sourceKey
                         names,sourceKey,sourceIDs=call(AT.GetQuestDropMobNames,item,row.id,o)
+                        names,sourceIDs,authored=lifecycle.mergeAuthoredItemMobs(row.id,item,o,names,sourceIDs)
                     end
                 end
                 local combatNames,combatIDs
-                if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
+                if not item and not done then
+                    combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label)
+                    if not combatNames and not findNpc and is(creditHint,"string") then
+                        local raw=field(o,"text")
+                        local choices,ids=call(AT.GetQuestCombatSources,row.id,o,raw)
+                        -- Read the verified actor from the unadorned native objective,
+                        -- not its rank/quest instructions. Ambiguous display names
+                        -- still cannot gain a new exact manual targeting option.
+                        if is(choices,"table") and is(ids,"table") then
+                            for _,name in ipairs(choices) do
+                                if id(ids[name]) then
+                                    combatNames=combatNames or {}
+                                    combatNames[#combatNames+1]=name
+                                end
+                            end
+                            if combatNames then combatIDs=ids end
+                        end
+                    end
+                end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
                 if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
                 elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
@@ -3923,7 +3977,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
-                    addObjectiveWithMobs(bullet..label,names,false,item,sourceIDs,o,objectiveIndex)
+                    addObjectiveWithMobs(bullet..label,names,false,item,sourceIDs,o,objectiveIndex,authored)
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
                     local object=call(AT.GetQuestLootObjectName,row.id,item,o)

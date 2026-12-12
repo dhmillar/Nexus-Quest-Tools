@@ -1003,20 +1003,23 @@ function AT.CollectLevelingBagActivities(snapshot,c)
                 local itemName=text(get(C_Item and C_Item.GetItemNameByID,item)) or text(get(GetItemInfo,item))
                     or text(AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]) or ("item #"..item)
                 local ready=id(c.slots)
-                local reward=id(q.exactXP) and q.exactXP or 0
+                local gated=text(q.levelingPayoutHint)
+                local reward=not gated and id(q.exactXP) and q.exactXP or 0
                 local goal=text(get(AT.GetLevelingFieldGoal,q.id))
                 local dungeon=place.kind=="dungeon"
                 out[#out+1]={kind="bag",stage="bag_start",id="bag:"..q.id..":"..item,title=q.name,
                     disposition=ready and "actionable" or "blocked",sourceRank=q.id,
                     evidence={available=ready and 1 or 0,reportedXP=reward,unknownRewards=reward==0 and 1 or 0,
                         rewardScope=dungeon and "after_dungeon_quest" or "after_outdoor_quest"},
-                    provenance={offer="native_bag_item",reward=reward>0 and "verified" or "unknown"},
+                    provenance={offer="native_bag_item",reward=gated and "gated" or reward>0 and "verified" or "unknown"},
+                    blockers=gated and {gated} or nil,
                     steps={{kind="open_item",title=itemName,detail=ready and "Use this item in your bags to open the quest."
                         or "This item starts a quest once there is room in your quest log.",
                         questID=q.id,itemID=item,actionable=ready,routeEvidence="none"},
                         {kind="objectives",title="Review the objectives after accepting",detail=goal or "Read the quest in your quest log.",routeEvidence="unknown"},
-                        {kind="turnin",title="Complete the quest before collecting XP",detail=dungeon
-                            and "This is not a verification of dungeon entry or party readiness." or nil,routeEvidence="unknown"}},
+                        {kind="turnin",title=gated and "Reputation required for hand-in" or "Complete the quest before collecting XP",
+                            detail=gated or dungeon and "This is not a verification of dungeon entry or party readiness." or nil,
+                            routeEvidence="unknown"}},
                     token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=c.mapID,rawMapID=c.rawMapID,
                         placeID=snapshot.currentPlaceID,questID=q.id,itemID=item,method="native_bag_item"}}
             end
@@ -1082,7 +1085,7 @@ function AT.CollectLevelingPayoutSources(s,c)
             local point=spots[q.id]
             if point and not seen[q.id] and q.held and q.confirmed and q.status=="Turn in"
                 and not q.lowXP and not q.journeyActiveRepeat and not q.journeyFailed and not q.journeyUnavailable
-                and not q.waitingForWool and not q.waitingForSilk and id(q.exactXP) and text(q.name) then
+                and not q.levelingPayoutDelay and not q.waitingForWool and not q.waitingForSilk and id(q.exactXP) and text(q.name) then
                 local m,actor,x,y=AT.GetLevelGuideReadyHandoff(q,c.mapID,s)
                 if m==c.mapID and text(actor) and x==point.x and y==point.y then
                     local entity=signedRecipient(q.id,m,x,y,actor,side)
@@ -1223,7 +1226,7 @@ function AT.ChooseLevelingPayout(s,c,sources)
     if not (ok and world and coordinate(px) and coordinate(py) and finite(w,1000000) and finite(h,1000000)
         and w>0 and h>0) then return end
     local gap=c.xpMax-c.xp
-    local eligible,single={},{}
+    local eligible,single,reactions={},{},{}
     for _,v in ipairs(sources) do
         local q=v.questID
         local d=((v.x-px)*w)^2+((v.y-py)*h)^2
@@ -1232,7 +1235,8 @@ function AT.ChooseLevelingPayout(s,c,sources)
             and get(Q and Q.IsOnQuest,q)==true and get(Q and Q.ReadyForTurnIn,q)==true
             and get(Q and Q.IsQuestDisabledForSession,q)==false and get(Q and Q.IsQuestFlaggedCompleted,q)==false
             and get(Q and Q.IsQuestTrivial,q)==false and get(Q and Q.IsFailed,q)~=true
-            and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q]) then
+            and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q])
+            and not get(AT.GetLevelGuideTimbermawPayoutDelay,q,reactions) then
             local payout=get(Q and Q.GetQuestRewardXP,q)
             if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
             if id(payout) then
