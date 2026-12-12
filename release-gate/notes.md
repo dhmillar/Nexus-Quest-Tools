@@ -1,9 +1,9 @@
-## Routing
-- If a supported automatic quest route disappears because WoW temporarily cannot project one point on the map, NQT can retry when that exact point is readable again. The current quest and existing route geometry stay the same. Tested on three quest routes across three supported Forever builds.
-- For compatible native map pins, flight-board guidance can show cross-zone destinations missed by the smaller map view when both views agree on the current flight network. This does not add boarding, landing, or travel-time claims.
+## Quest and flight-board routing
+- For verified multi-objective quests, NQT now routes to the remaining objective instead of keeping a map marker for completed work. It only changes a marker when the current quest and unfinished objective can be verified.
+- If the local flight map stops returning the current flight master, pinned guidance can recover from the continent view when that view independently confirms the same master and the available flight. This does not select or board a flight.
 
 ## Level Guide
-- Your chosen chapter stays selected during a confirmed flight. On landing, the Guide rechecks the exact quest contact or lets you choose Resume Auto if you landed in another verified outdoor zone.
+- Returning to Leveling now checks for quest acceptances, turn-ins, and newly available local quests before showing the next pickup, without adding a background scan.
 
 ## Rank Quest
-- Shows Valthalak-chain item buttons only for the current verified stage. Summoning tools no longer linger after confirmed defeats, and corpse loot actions don’t appear early. Existing Blizzard item buttons stay unchanged.
+- Adds verified acquisition directions for nine objectives across seven quests. These are collection methods and source-location notes, not drop rates or a promise about current vendor stock.
