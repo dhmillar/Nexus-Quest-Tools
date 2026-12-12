@@ -1738,17 +1738,28 @@ function AT.WakeWarmAutomaticNativeQuestRoute(expected)
         or not finite(now) or now<expected.at or now-expected.at>2 or not q then return false end
     local tracking,selected=safe(stock and stock.IsSuperTrackingQuest),safe(stock and stock.GetSuperTrackedQuestID)
     if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then return false end
-    local mx,my=safe(q.GetNextWaypointForMap,id,expected.map)
+    local exposed,mx,my=pcall(q.GetNextWaypointForMap,id,expected.map)
+    if not exposed or not clean(mx) or not clean(my) then return false end
+    local globalOnly=mx==nil and my==nil
+    local m,x,y
+    if globalOnly then
+        -- The chart reader may return nothing while stock already names
+        -- the next waypoint on that same chart. Don't treat an error,
+        -- partial, hidden, sentinel or cross-chart sample as that gap.
+        m,x,y=safe(q.GetNextWaypoint,id)
+        if not finite(m) or m~=expected.map then return false end
+        mx,my=x,y
+    end
     local old=expected.autoAuthority
     if not finite(mx) or not finite(my) or mx<0 or my<0 or mx>1 or my>1 or mx==0 and my==0
         or mx==old.x and my==old.y then return false end
-    -- Unchanged notifications stop at the three lightweight native reads.
+    -- A stable chart point still stops before the global/candidate queries.
     if not ownAutoQuest(id,"nearby") or travelSuspension() or safe(InCombatLockdown)~=false
         or not verifiedOutdoors() or safe(C_Map.GetBestMapForUnit,"player")~=expected.map then return false end
     local held,ready=safe(q.IsOnQuest,id),safe(AT.IsQuestReadyForTurnIn,id)
     if not clean(held) or held~=true or not clean(ready) or ready~=false then return false end
     local point={map=expected.map,x=mx,y=my}
-    local m,x,y=safe(q.GetNextWaypoint,id)
+    if not globalOnly then m,x,y=safe(q.GetNextWaypoint,id) end
     if not (clean(m) and clean(x) and clean(y)) or (m~=nil or x~=nil or y~=nil)
         and not exactDryRetryGoal(point,{map=m,x=x,y=y}) then return false end
     if safe(UnitFactionGroup,"player")~=scope.side or (scope.side~="Alliance" and scope.side~="Horde") then return false end

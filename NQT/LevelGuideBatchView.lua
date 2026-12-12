@@ -866,22 +866,40 @@ local remoteMultiKillWork={
     [676]={1424,1417,2770,"The Hammer May Fall",267,2562,8,2564,10},
     [6548]={1413,1442,11857,"Avenge My Village",406,11910,8,11911,6},
 }
-local function workDestination(q,p,places,localArea,snapshot)
+-- Typed cross-chart requirements beyond the older same-pattern cohort.
+-- These are exact Forever objectives and contacts, not pickup predictions.
+-- Each row keeps the catalog signature and the complete required work:
+-- {offer chart, work chart, actor, title, area, tag, faction, {kind,id,count,minimum observations}}.
+local remoteFieldWork={
+    [450]={1458,1421,2055,"A Recipe For Death",130,1,2,{{2,3255,1,1}}},
+    [518]={1424,1416,2278,"The Crown of Will",267,1,2,{{1,2254,14,2}}},
+    [813]={1454,1411,3189,"Finding the Antidote",14,0,2,{{2,4886,4,2}}},
+    [1107]={1441,1434,4453,"Encrusted Tail Fins",400,1,0,{{2,5796,10,2}}},
+    [1131]={1456,1441,3441,"Steelsnap",1638,0,2,{{2,5837,1,1}}},
+    [1136]={1456,1416,3441,"Frostmaw",1638,0,2,{{2,5811,1,1}}},
+    [1154]={1442,1440,4489,"Test of Lore",400,0,2,{{2,5860,1,1}}},
+    [1187]={1441,1445,4706,"Razzeric's Tweaking",400,0,0,{{2,5862,1,1}}},
+    [2641]={1446,1425,7583,"Sprinkle's Secret Ingredient",440,0,0,{{2,8526,1,1}}},
+    [6629]={1413,1442,11857,"Kill Grundig Darkcloud",406,0,2,{{1,11858,1,1},{1,11912,6,2}}},
+    [97985]={1458,1441,270038,"Thundering Hearts",1497,1,2,{{2,279186,1,2}}},
+}
+local function workDestination(q,p,places,localArea,snapshot,materialCounts)
+    local exact=remoteFieldWork[q.id]
     local multi=remoteMultiKillWork[q.id]
-    local r=multi or remoteWorldWork[q.id]
+    local r=exact or multi or remoteWorldWork[q.id]
     if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
         and not q.held and q.fits and not q.lowXP and not q.locked and not q.journeyUnavailable
         and not q.journeyCarriedStartItem and not q.levelingReputationDelay) then return end
     local dest=places["zone:"..r[2]]
     if not (dest and dest.kind=="zone" and dest.map==r[2] and dest.id~=p.id) then return end
-    if multi then
+    if multi or exact then
         local version,build=read(GetBuildInfo)
         local info=read(C_Map and C_Map.GetMapInfo,r[2])
         if version~="1.60.1" or not ordinary(build) or (tonumber(build)~=71139 and tonumber(build)~=71309
             and tonumber(build)~=71346) or type(info)~="table" or not ordinary(info.mapType)
             or info.mapType~=3 then return end
     end
-    local npc=multi and r[3] or r[4]
+    local npc=(multi or exact) and r[3] or r[4]
     local turn=snapshot.completed and snapshot.completed[q.id]
     local stamp=snapshot.levelingOfferIdentity
     local faction=read(UnitFactionGroup,"player")
@@ -890,6 +908,8 @@ local function workDestination(q,p,places,localArea,snapshot)
         or stamp.faction~=faction or stamp.level~=snapshot.level or read(UnitLevel,"player")~=snapshot.level
         or stamp.rawMapID~=read(C_Map and C_Map.GetBestMapForUnit,"player")
         or read(IsInInstance)~=false or turn==true then return end
+    if exact and (turn~=false or read(UnitOnTaxi,"player")~=false
+        or r[7]~=0 and r[7]~=side or read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)~=false) then return end
     local offer=bestAreaOffer(q,p,places,localArea)
     if not (offer==p and q.journeyOffers and q.journeyOffers[p.id]) then return end
     local giver,xy=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id],q.levelingOfferPoints and q.levelingOfferPoints[p.id]
@@ -910,28 +930,39 @@ local function workDestination(q,p,places,localArea,snapshot)
     else return end
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local tuple=type(def)=="table" and def[10]
-    local n=multi and 2 or 1
-    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==n
-        and (not multi or def[9]==r[4] and def[3]==r[5])) then return end
+    local n=exact and #r[8] or multi and 2 or 1
+    if not (def and def[4]==(exact and r[6] or 0) and type(tuple)=="table" and #tuple==n
+        and (not (multi or exact) or def[9]==r[4] and def[3]==r[5])) then return end
     local record=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
     if type(record)~="table" then return end
     for index in pairs(record) do
-        if index~=1 and (not multi or index~=2) then return end
+        if not id(index) or index>n then return end
     end
+    local needsTravel=false
     for i=1,n do
-        local kind,id,count
-        if multi then kind,id,count=1,r[4+2*i],r[5+2*i]
-        else kind,id,count=r[3],r[5],r[6] end
+        local kind,objectiveID,count,observations
+        if exact then kind,objectiveID,count,observations=unpack(r[8][i])
+        elseif multi then kind,objectiveID,count=1,r[4+2*i],r[5+2*i]
+        else kind,objectiveID,count=r[3],r[5],r[6] end
         local t,objective=tuple[i],record[i]
-        if not (t and t[1]==kind and t[2]==id and t[3]==count
-            and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==id
-            and objective[3]==count and type(objective[4])=="table" and #objective[4]>=2) then return end
+        if not (t and t[1]==kind and t[2]==objectiveID and t[3]==count
+            and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==objectiveID
+            and objective[3]==count and type(objective[4])=="table" and #objective[4]>=(observations or 2)) then return end
+        if exact and kind==2 then
+            -- Already carrying the whole quest requirement can remove this
+            -- trip. Only bags, not bank/account stock, prove that shortcut.
+            local carried=read(C_Item and C_Item.GetItemCount,objectiveID,false,false,false,false)
+            if not (type(carried)=="number" and carried>=0 and carried<=2147483647 and carried%1==0) then carried=false end
+            materialCounts[objectiveID]=carried -- reuse the visible forecast's existing bag-event recheck
+            if carried==false then return end
+            if carried<count then needsTravel=true end
+        elseif exact then needsTravel=true end
         for _,spot in ipairs(objective[4]) do
             if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
                 or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
         end
     end
-    return dest
+    if not exact or needsTravel then return dest end
 end
 
 -- Keep the countdown from being treated as a projected time to complete
@@ -990,8 +1021,8 @@ function AT.BuildLevelingProspects(snapshot)
     for _,p in ipairs(places) do
         if p.kind=="zone" then
             for _,q in ipairs(p.quests or {}) do
-                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] then
-                    local dest=workDestination(q,p,byID,playerPlace,snapshot)
+                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] then
+                    local dest=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
                     if dest then
                         outgoing[q]=dest
                         local transfer=incoming[dest]

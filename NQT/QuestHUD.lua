@@ -3529,6 +3529,59 @@ function lifecycle.bankTurnInHint(row,o,item)
     end
 end
 
+-- Exact current quest-objective landmarks from Efficient Games Forever
+-- templates (CC BY 4.0), fixed revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- Only directions from the native Nightmare Incursion text; no coords, path,
+-- drop estimates, source actor IDs, or assumptions about layer entry.
+-- objective ID, item, required quantity, build mask (71139/71309/71346),
+-- exact stock caption, native quest title, paraphrased local directions.
+lifecycle.incursionLandmarkProfiles={
+    [81733]={448719,219776,1,3,"Intelligence Report: Vul'gol Ogre Mound","Duskwood Mission IV: Ogre Intelligence","Speak to Dreamwarden Thalinar deep inside the Vul'gol Ogre Mound."},
+    [81734]={448720,219778,1,3,"Intelligence Report: Rotting Orchard","Duskwood Mission V: Worgen Intelligence","Speak to Dreamwarden Dorilar in the Rotting Orchard barn."},
+    [81735]={448722,219803,1,3,"Intelligence Report: Yorgen Farmstead","Duskwood Mission VI: Dragon Intelligence","Speak to Dreamwarden Amalia in the Yorgen Farmstead farmhouse."},
+    [81736]={448723,219404,1,7,"Shadowscythe","Duskwood Mission VII: Recover Shadowscythe","Search upstairs in the Rotting Orchard farmhouse for the Shadowscythe."},
+    [81737]={448725,219405,1,7,"Ogre Magi Text","Duskwood Mission VIII: Recover Ogre Magi text","Search inside the Vul'gol Ogre Mound for the Ogre Magi Text."},
+    [81738]={448726,219406,1,7,"Unhatched Green Dragon Egg","Duskwood Mission IX: Recover Dragon Egg","Look by the large stump in the Yorgen Farmstead fields for the dragon egg."},
+    [81771]={448806,219924,1,1,"Intelligence Report: Forest Song","Ashenvale Mission IV: Dragon Intelligence","Meet Dreamwarden Ellodar on the bridge to Forest Song's ancient tower."},
+    [81772]={448807,219925,1,1,"Intelligence Report: Satyrnaar","Ashenvale Mission V: Satyr Intelligence","Meet Dreamwarden Mandoran at Satyrnaar's ritual circle."},
+    [81773]={448808,219926,1,7,"Intelligence Report: Warsong Lumber Camp","Ashenvale Mission VI: Treant Intelligence","Find Dreamwarden Lanaria inside Kargathia Keep at the Warsong Lumber Camp."},
+    [81774]={448809,219448,1,3,"Dreamengine","Ashenvale Mission VII: Recover Dreamengine","Recover the Dreamengine at the Warsong Lumber Camp forge."},
+    [81775]={448810,219449,1,3,"Azsharan Prophecy","Ashenvale Mission VIII: Recover Azsharan Prophecy","Look in the small tent at Satyrnaar for the Azsharan Prophecy."},
+    [81776]={448811,219447,1,3,"Dream-Touched Dragon Egg","Ashenvale Mission IX: Recover Dream-Touched Dragonegg","Look for the dragon egg at the central Forest Song ruin."},
+    [81789]={448825,219928,1,7,"Intelligence Report: Agol'watha","Hinterlands Mission IV: Dragon Intelligence","Meet Dreamwarden Laninar at the Agol'watha archway."},
+    [81817]={448855,219937,1,7,"Intelligence Report: Shaol'watha","Hinterlands Mission V: Turtle Intelligence","Find Dreamwarden Sanathel behind the drum in Shaol'watha."},
+    [81820]={448857,219938,1,7,"Intelligence Report: Skulk Rock","Hinterlands Mission VI: Moonkin Intelligence","Find Dreamwarden Valori by the underground lake inside Skulk Rock."},
+    [81826]={448864,219488,1,3,"Star-Touched Dragonegg","Hinterlands Mission VII: Recover Star-Touched Dragonegg","Look for the dragon egg in the central hut at Agol'wath."},
+    [81830]={448869,219490,1,3,"Elunar Relic","Hinterlands Mission VIII: Recover Elunar Relic","Search the high ledge inside Skulk Rock for the Elunar Relic."},
+    [81832]={448871,219491,1,3,"Dreampearl","Hinterlands Mission IX: Recover Dreampearl","Look for the Dreampearl at a snake fountain in Shaol'watha."},
+    [81858]={448907,219957,1,3,"Intelligence Report: Oneiros","Feralas Mission IV: Dragon Intelligence","Find Dreamwarden Sheldryn at the southernmost ruins in Oneiros."},
+    [81859]={448908,219958,1,7,"Intelligence Report: Twin Colossals","Feralas Mission V: Cenarion Intelligence","Meet Dreamwarden Gorlas near the Twin Colossals waterfall."},
+    [81860]={448914,219959,1,7,"Intelligence Report: Ruins of Ravenwind","Feralas Mission VI: Harpy Intelligence","Find Dreamwarden Anadelle at the broken gazebo in the Ruins of Ravenwind."},
+    [81861]={448916,219520,1,7,"Moonglow Dragonegg","Feralas Mission VII: Recover Moonglow Dragonegg","Look for the Moonglow Dragonegg at the Oneiros gazebo."},
+    [81863]={448920,219519,1,3,"Mad Keeper's Notes","Feralas Mission VIII: Recover Keeper's Notes","Find the notes on the east slope of the western Twin Colossal."},
+    [81864]={448923,219518,1,7,"Harpy Screed","Feralas Mission IX: Recover Harpy Screed","Search the southwestern gazebo in the Ruins of Ravenwind for the Harpy Screed."},
+}
+lifecycle.incursionLandmarkBuildBits={[71139]=1,[71309]=2,[71346]=4}
+function lifecycle.incursionItemLandmark(row,o,item,objectives)
+    local p=lifecycle.incursionLandmarkProfiles[row.id]
+    if not p or row.partyOnly or item and item~=p[2] or #objectives~=1 then return end
+    local locale=call(GetLocale)
+    if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+    local version,build=call(GetBuildInfo)
+    local bit=(is(build,"string") or id(build)) and lifecycle.incursionLandmarkBuildBits[tonumber(build)]
+    if not is(version,"string") or version~="1.60.1" or not bit or math.floor(p[4]/bit)%2~=1 then return end
+    local title=call(Q and Q.GetTitleForQuestID,row.id)
+    if row.title~=p[6] or not is(title,"string") or title~=p[6] then return end
+    local caption,record,need=lifecycle.vendorObjectiveProof(row.id,o,p[2],p[5])
+    if not caption or need~=p[3] or record and record~=p[1] then return end
+    for _,key in ipairs({"typeID","typeId"}) do
+        local v=o[key]
+        if not ordinary(v) or v~=nil and v~=1 then return end
+    end
+    if not lifecycle.currentVendorQuest(row.id) then return end
+    return "Nightmare Incursion · "..p[7]
+end
+
 function lifecycle.overflowSignature(objective)
     if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
     local label=dropName(field(objective,"text"))
@@ -4399,6 +4452,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not done and not ready and not row.partyOnly then
                     local bankNote=lifecycle.bankTurnInHint(row,o,item)
                     if bankNote then add(bankNote,0,.72,.86,1) end
+                    local landmark=lifecycle.incursionItemLandmark(row,o,item,list)
+                    if landmark then add(landmark,0,.56,.86,.83) end
                 end
                 if not done and not row.partyOnly and id(item) then
                     local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
