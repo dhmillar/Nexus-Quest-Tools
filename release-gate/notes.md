@@ -1,3 +1,3 @@
-- The Scrimshank Redemption now distinguishes the Gaping Chasm surface approach, the manual search inside, and exiting for the Gadgetzan hand-in. No interior walking line is invented.
-- Mapping the Way Forward shows which Shaper's Terrace landmarks remain and the verified Ironforge turn-in once ready.
-- Rank Quest added seven phase-specific next steps. Admiral Lamora shows the key rather than the unrelated ship charge. Blazerunner's manual totem button appears only with the correct owned item and unfinished objective.
+- Compare Plans now shows eligible quests that start from items already in your bags, with 25 verified starter IDs. These do not inflate zone rewards, replace world choices, or use or accept anything automatically.
+- The Lost Pages shows what is missing from each chapter and offers a manual bind action only when you carry all four matching pages.
+- The minimap follows the signed route behind you when you backtrack around a bend, rather than pointing straight at your previous progress point. Verified in 48 offline bend replays; forward centering, pins, and route planning are unchanged.
