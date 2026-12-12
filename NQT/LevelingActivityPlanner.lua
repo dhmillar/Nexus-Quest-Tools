@@ -161,6 +161,7 @@ local function normalize(context,p)
             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
         deliveryArea=text(h.deliveryArea) and steps[3] and steps[3].kind=="turnin"
             and steps[3].mapID and steps[3].mapID~=first.mapID and h.deliveryArea or nil,
+        deliveryReport=h.deliveryReport==true or nil,
         firstPickupSeconds=firstPickupCost(context,p,first),
         firstPickupYards=firstPickupApproach(context,p,first),
     } or nil
@@ -388,7 +389,8 @@ function AT.DecideLevelingActivity(context,candidates)
             out.reason=c.candidate.horizon.completionWindow
                 and "The timed quest could cover the next level after hand-in. Finishing within its time limit is not verified."
                 or c.candidate.horizon.deliveryArea
-                    and ("That reward requires a delivery in %s. Travel for it is unverified, so the zone plan stays first."):format(c.candidate.horizon.deliveryArea)
+                    and (c.candidate.horizon.deliveryReport and "That reward pays after reporting in %s. Travel for it is unverified, so the zone plan stays first."
+                        or "That reward requires a delivery in %s. Travel for it is unverified, so the zone plan stays first."):format(c.candidate.horizon.deliveryArea)
                 or "One alternative could cover the next level after hand-in. Travel times aren't verified; the zone plan stays first."
         elseif c.basis=="reported_payout_walk" then
             out.reason="The alternative could cover the level after hand-in. Checked walking approaches exclude travel ETA and quest time."
@@ -578,8 +580,8 @@ function AT.CheckLevelingWalkApproaches(request,visible,report)
     return function()finish(false,true)end
 end
 
--- These exact Forever quest records give the sole deliverable on
--- acceptance, then pay at a named NPC on a different world chart.
+-- These exact Forever quest records pay at a named NPC on a different
+-- world chart, for a supplied item or a report with no item to collect.
 -- This is an itinerary constraint, not another quest source or a route.
 -- The full quest fingerprint and endpoint identity are independently
 -- confirmed. QuestInfo source: Efficient Games, CC BY 4.0 (NQTDB notice).
@@ -596,6 +598,56 @@ local courier={
     [95786]={30,40,33,0,"An Acquaintance in Southshore",1,1434,.378,.036,739,"Brother Nimetz",270340,false,1424,2277,"Loremaster Dibbs"},
     [98156]={24,29,400,0,"Packaged Pristine Pelts",1,1444,.8942,.4599,11826,"Kristy Grant",279481,false,1453,11827,"Kimberly Grant"},
     [98313]={24,32,1537,0,"For Further Study",1,1437,.3881,.5239,1077,"Prospector Whelgar",280403,true,1455,2916,"Historian Karnik"},
+    -- Separately signed authored purpose, giver and recipient. The local
+    -- and report controls preserve stock quest/reward identity and phase.
+    [32]={39,48,440,0,"Rise of the Silithid",2,1446,0.5025,0.2746,7724,"Senior Surveyor Fizzledowser",8594,true,1454,7010,"Zilzibin Drumlore","item"},
+    [132]={14,18,40,0,"The Defias Brotherhood",1,1433,0.2148,0.4535,266,"Wiley the Black",1327,true,1436,234,"Gryan Stoutmantle","item"},
+    [269]={20,29,10,0,"Seeking Wisdom",1,1431,0.0775,0.3425,311,"Sven Yorgen",2560,true,1453,1212,"Bishop Farthing","item"},
+    [270]={20,29,10,0,"The Doomed Fleet",1,1453,0.5009,0.4618,1212,"Bishop Farthing",0,false,1437,1217,"Glorin Steelbrow","report"},
+    [493]={19,20,130,0,"Journey to Hillsbrad Foothills",2,1421,0.429,0.4093,1937,"Apothecary Renferrel",3468,true,1424,2216,"Apothecary Lydon","item"},
+    [638]={32,37,33,0,"Trollbane",2,1434,0.3214,0.2781,2497,"Nimboya",0,false,1417,2703,"Zengu","report"},
+    [659]={30,33,267,0,"Hints of a New Plague?",1,1424,0.5031,0.5882,2711,"Phin Odelic",0,false,1417,2712,"Quae","report"},
+    [687]={30,40,45,0,"Theldurin the Lost",2,1417,0.7447,0.3559,2787,"Zaruk",0,false,1418,2785,"Theldurin the Lost","report"},
+    [864]={38,46,1497,0,"Return to Apothecary Zinge",2,1446,0.5243,0.2848,7407,"Chief Engineer Bilgewhizzle",8527,true,1458,5204,"Apothecary Zinge","item"},
+    [980]={51,55,490,0,"The New Springs",0,1449,0.3088,0.506,10302,"Krakle",0,false,1452,9298,"Donova Snowden","report"},
+    [1106]={26,35,400,0,"Martek the Exiled",0,1441,0.7818,0.7711,4454,"Fizzle Brassbolts",5827,true,1418,4618,"Martek the Exiled","item"},
+    [1111]={30,36,400,0,"Wharfmaster Dizzywig",0,1441,0.7774,0.7726,4452,"Kravel Koalbeard",5799,true,1413,3453,"Wharfmaster Dizzywig","item"},
+    [1115]={30,36,400,0,"The Rumormonger",0,1441,0.7785,0.7734,4452,"Kravel Koalbeard",0,false,1434,773,"Krazek","report"},
+    [1145]={29,33,17,0,"The Swarm Grows",2,1413,0.5109,0.2961,3428,"Korran",5846,true,1454,4485,"Belgrom Rockmaul","item"},
+    [1146]={29,33,1637,0,"The Swarm Grows",2,1454,0.7502,0.3411,4485,"Belgrom Rockmaul",5850,true,1441,4483,"Moktar Krin","item"},
+    [1152]={26,30,400,0,"Test of Lore",2,1441,0.5389,0.4164,2986,"Dorn Plainstalker",0,false,1442,4489,"Braug Dimspirit","report"},
+    [1178]={29,37,400,0,"Goblin Sponsorship",0,1441,0.8009,0.7591,4630,"Pozzik",0,false,1413,3391,"Gazlowe","report"},
+    [1188]={29,41,400,0,"Safety First",0,1441,0.8032,0.762,4706,"Razzeric",5862,true,1446,4708,"Shreev","item"},
+    [1240]={30,35,15,0,"The Troll Witchdoctor",2,1445,0.3526,0.3076,4791,"Nazeer Bloodpike",5918,true,1434,2519,"Kin'weelay","item"},
+    [1276]={30,37,15,0,"The Black Shield",2,1445,0.3636,0.318,4926,"Krog",5919,true,1456,4943,"Mosarn","item"},
+    [1362]={30,32,405,0,"The Kolkar of Desolace",2,1413,0.4532,0.2843,3389,"Regthar Deathgate",0,false,1443,5395,"Felgur Twocuts","report"},
+    [1420]={30,40,3,0,"Report to Helgrum",2,1418,0.064,0.4712,5394,"Neeka Bloodscar",6167,true,1435,1442,"Helgrum the Swift","item"},
+    [1432]={30,30,1637,0,"Alliance Relations",2,1454,0.2221,0.5408,5640,"Keldran",0,false,1443,5641,"Takata Steelblade","report"},
+    [1436]={30,33,1637,0,"Alliance Relations",2,1443,0.5261,0.5429,5641,"Takata Steelblade",0,false,1454,5640,"Keldran","report"},
+    [2872]={40,45,440,0,"Stoley's Debt",0,1434,0.2774,0.7712,2501,"\"Sea Wolf\" MacKinley",0,false,1446,7881,"Stoley","report"},
+    [2874]={40,45,440,0,"Deliver to MacKinley",0,1446,0.6704,0.2398,7881,"Stoley",9245,true,1434,2501,"\"Sea Wolf\" MacKinley","item"},
+    [2976]={37,45,357,0,"A Grim Discovery",2,1444,0.7598,0.4279,4544,"Krueg Skullsplitter",9462,true,1454,4485,"Belgrom Rockmaul","item"},
+    [3122]={40,45,357,0,"Return to Witch Doctor Uzer'i",2,1454,0.4974,0.505,3216,"Neeru Fireblade",9628,true,1444,8115,"Witch Doctor Uzer'i","item"},
+    [3908]={47,52,490,0,"It's a Secret to Everybody",0,1449,0.4467,0.0829,8737,"Linken",11133,true,1452,9298,"Donova Snowden","item"},
+    [4494]={50,53,1637,0,"March of the Silithid",2,1454,0.5648,0.4658,7010,"Zilzibin Drumlore",0,false,1446,5594,"Alchemist Pestlezugg","report"},
+    [5158]={48,52,361,0,"Seeking Spiritual Aid",0,1448,0.5124,0.8229,10922,"Greta Mosshoof",12907,true,1413,5901,"Islen Waterseer","item"},
+    [5601]={50,55,139,0,"Sister Pamela",0,1452,0.613,0.3891,11629,"Jessica Redpath",0,false,1423,10926,"Pamela Redpath","report"},
+    [5762]={28,31,400,0,"Hemet Nesingwary",0,1441,0.7774,0.7726,4452,"Kravel Koalbeard",14542,true,1434,715,"Hemet Nesingwary","item"},
+    [5763]={28,31,405,0,"Hunting in Stranglethorn",2,1443,0.2515,0.723,11877,"Roon Wildmane",14546,true,1434,715,"Hemet Nesingwary","item"},
+    [6030]={50,52,618,0,"Duke Nicholas Zverenhoff",0,1452,0.6131,0.3893,10431,"Gregor Greystone",15790,true,1423,11039,"Duke Nicholas Zverenhoff","item"},
+    [6382]={20,20,17,0,"The Ashenvale Hunt",2,1413,0.4483,0.5913,3387,"Jorn Skyseer",0,false,1440,12696,"Senani Thunderheart","report"},
+    [7732]={39,48,357,0,"Zukk'ash Report",2,1444,0.749,0.4257,7875,"Hadoken Swiftstrider",19020,true,1454,7010,"Zilzibin Drumlore","item"},
+    [91734]={44,52,16,0,"Remote Contact",2,1458,0.5455,0.7577,6522,"Andron Gant",0,false,1447,8587,"Jediga","report"},
+    [91735]={44,52,16,0,"Remote Contact",2,1454,0.5557,0.3418,8659,"Jes'rimon",0,false,1447,8587,"Jediga","report"},
+    [91737]={44,52,16,0,"Remote Contact",2,1456,0.7039,0.3065,4046,"Magatha Grimtotem",0,false,1447,8587,"Jediga","report"},
+    [91952]={55,55,361,0,"The Source of the Corruption",0,1448,0.5124,0.8229,10922,"Greta Mosshoof",0,false,2482,256222,"Ketharas","report"},
+    [92612]={54,58,493,0,"Aid from Moonglade",0,2482,0.7328,0.8202,256222,"Ketharas",272925,true,1450,11802,"Dendrite Starblaze","item"},
+    [93197]={56,58,616,0,"Mending Communications",0,2482,0.7089,0.5149,243815,"Sebelia",257808,true,1452,11118,"Innkeeper Vizzie","item"},
+    [93269]={56,58,616,0,"Top of the Post",0,1452,0.6133,0.3886,11118,"Innkeeper Vizzie",257809,true,2482,243815,"Sebelia","item"},
+    [95141]={36,38,33,0,"Report to Rog'mar",2,1434,0.3223,0.2886,2464,"Commander Aggro'gosh",0,false,2548,256418,"Krom'rosh","report"},
+    [95144]={36,38,440,0,"Overseas Delivery",0,1446,0.525,0.2796,7733,"Innkeeper Fizzgrimble",276065,false,2548,255897,"Friz Frazzlespark","item"},
+    [95327]={36,40,16591,0,"All's Well That Ends Well",0,1434,0.2736,0.7414,3945,"Caravaneer Ruzzgot",268810,true,2548,255897,"Friz Frazzlespark","item"},
+    [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,0.2638,0.7357,4631,"Wharfmaster Lozgil",277974,true,2548,259961,"Wharfmaster Whizzbuzz","item"},
 }
 local function courierSide(s)
     local stamp=type(s)=="table" and s.levelingOfferIdentity
@@ -645,6 +697,13 @@ function AT.GetLevelingCrossChartDelivery(q,offer,s)
         and type(s.completed)=="table" and s.completed[idq]==false) then return end
     local locale=get(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
+    if r[17] then
+        if type(GetBuildInfo)~="function" then return end
+        local ok,v,build=pcall(GetBuildInfo)
+        if not (ok and ordinary(v) and v=="1.60.1" and ordinary(build)) then return end
+        build=type(build)=="string" and tonumber(build) or build
+        if build~=71139 and build~=71309 and build~=71346 then return end
+    end
     local method=q.journeyOffers and q.journeyOffers[offer.id]
     if method=="map_offer" then
         local p=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
@@ -665,7 +724,12 @@ function AT.GetLevelingCrossChartDelivery(q,offer,s)
     if not (f and f.map==r[14] and f.entity==r[15] and f.actor==r[16] and f.map~=r[7]) then return end
     local chart=get(C_Map and C_Map.GetMapInfo,f.map)
     if not (chart and (chart.mapType==2 or chart.mapType==3) and text(chart.name)) then return end
-    return {map=f.map,actor=f.actor,area=chart.name,item=r[12]}
+    return {map=f.map,actor=f.actor,area=chart.name,item=id(r[12]) and r[12] or nil,
+        report=r[17]=="report" or nil}
+end
+function AT.FormatLevelingCourierLeg(delivery)
+    if delivery.report then return "Report to "..delivery.actor.." in "..delivery.area end
+    return "Deliver the supplied item in "..delivery.area
 end
 function AT.GetLevelingSameChartPayout(q,chart,s)
     local side=courierSide(s)
@@ -863,7 +927,8 @@ local function outdoorActivity(c,a,item,sourceRank)
     if workZone then blockers[#blockers+1]="After pickup, objectives are in "..workZone..". Travel for that leg is unverified." end
     local material=observed and item.materialsReady
     local delivery=observed and item.delivery
-    if delivery then blockers[#blockers+1]="The XP pays after delivery in "..delivery.area.."; that trip is not verified." end
+    if delivery then blockers[#blockers+1]=(delivery.report and "The XP pays after reporting in "
+        or "The XP pays after delivery in ")..delivery.area.."; that trip is not verified." end
     local confidence=observed and item.xpConfidence
     -- The short comparison uses the same party-appropriate working set
     -- as the ranker's preferred counts/rewards. Keep deferred offers
@@ -888,6 +953,7 @@ local function outdoorActivity(c,a,item,sourceRank)
         horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
             reported=a.preferredVerified,workload=a.preferredWork,
             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
+            deliveryReport=delivery and delivery.report,
             preparedHere=action and preparedNear(c,a,item,material,chart,point) or nil,
             fullyReported=fullyReported},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
@@ -897,7 +963,7 @@ local function outdoorActivity(c,a,item,sourceRank)
             detail=item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
-            {kind=delivery and "travel" or "objectives",title=delivery and ("Deliver the supplied item in "..delivery.area)
+            {kind=delivery and "travel" or "objectives",title=delivery and AT.FormatLevelingCourierLeg(delivery)
                 or material and "Materials already in your bags"
                 or workZone and ("Do the objectives in "..workZone) or "Complete the objectives",
                 detail=delivery and "After pickup. No route or travel time verified."

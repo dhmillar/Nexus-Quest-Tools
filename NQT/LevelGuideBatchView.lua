@@ -626,7 +626,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         and a.map~=snapshot.currentMap and id(slots) and id(a.preferredVerified)
         and a.preferredUnknown==0 and a.preferredEstimated==0
         and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
-    local reported,count,destination,multiple=0,0
+    local reported,count,destination,multiple,hasReport=0,0
     for _,row in ipairs(a.rows) do
         if row.actionable and not row.partyDeferred and not knownNoXP(row) then
             local source=a.sources[row.id]
@@ -636,6 +636,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
             reported,count=reported+row.xp,count+1
             if destination and destination~=d.area then multiple=true end
             destination=d.area
+            hasReport=hasReport or d.report
         end
     end
     if reported~=a.preferredVerified or not id(count) or count~=a.preferredCount-a.preferredZero then return end
@@ -652,7 +653,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
                     local pick=table.remove(candidates,i)
                     table.insert(candidates,1,pick)
                     pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
-                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil}
+                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil}
                 end
             end
             break
@@ -1331,8 +1332,9 @@ function AT.FormatLevelingDecisionLine(receipt)
     if not b then return a.name..": "..receiptScope(a).."." end
     local r=receipt.localPayout
     if r then
-        return ("%s: %s XP reported here. %s: %s XP after delivery; onward travel unverified.")
-            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
+        return ("%s: %s XP reported here. %s: %s XP after %s; onward travel unverified.")
+            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),
+                r.report and "off-chart hand-in" or "delivery")
     end
     local tail=b.paid>0 and ("; %d already done"):format(b.paid)
         or b.active>0 and ("; %d already in log"):format(b.active)
@@ -1359,7 +1361,8 @@ local function showDecisionReceipt(button)
     if r then
         tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP after %s. This is a first-action preference, not a faster-trip claim.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),
-                r.destination and ("delivery to "..r.destination) or "delivery to other charts"),.85,.84,.75,true)
+                r.report and (r.destination and ("hand-in in "..r.destination) or "hand-in on other charts")
+                    or r.destination and ("delivery to "..r.destination) or "delivery to other charts"),.85,.84,.75,true)
     end
     if decision.incompleteComparison then
         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
@@ -2914,7 +2917,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     local function legsFor(e,a,finisher,finishMap,handoff,handoffMap)
         local item=e.item
         local work=safeTitle(item.crossChartWork)
-        local delivery=item.delivery -- existing exact supplied-item courier proof
+        local delivery=item.delivery -- exact courier or report; no route proof
         local destination=handoff and handoffMap or finisher and finishMap or delivery and delivery.map
         -- Common local work needs no extra scene/API reads or controls.
         if not (desk.chartFrame and item.actionable and item.action=="pick_up"
@@ -3640,6 +3643,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if item.crossChartWork then
             full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unverified.\n\n"..full
         end
+        if item.delivery then
+            full=AT.FormatLevelingCourierLeg(item.delivery)..". Travel and readiness unverified.\n\n"..full
+        end
         if item.completionWindow then full=AT.GetLevelGuideQuestTimerCaption(item.completionWindow).."\n\n"..full end
         if contactText then full=contactText.."\n\n"..full end
         if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
@@ -3652,12 +3658,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
         local finish=materials and ("Return to "..materials.actor.." once the quest confirms the materials. The reward is not ready yet.")
+            or item.delivery and ("Turn in to "..item.delivery.actor.." in "..item.delivery.area..". This is a preview; no route or ready reward is verified.")
             or handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
             or finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
             or "No recorded turn-in to show. Check the quest log once the objectives are done."
         local whyXP
         if item.xpConfidence=="verified" then
-            whyXP=fmt(item.xp).." XP reported by the game for this quest at your current level. Counted in the zone reward."
+            whyXP=item.delivery and (fmt(item.xp).." XP reported; pays after hand-in in "..item.delivery.area..", not at pickup.")
+                or fmt(item.xp).." XP reported by the game for this quest at your current level. Counted in the zone reward."
         elseif item.xpConfidence=="estimate" then
             whyXP=fmt(item.xp)..(item.actionable and " estimated XP. Included in projected zone XP, not in confirmed XP."
                 or " potential XP if offered. This lead does not count toward the confirmed zone total.")
@@ -3729,7 +3737,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.reason.receipt=r
             if r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
-                upside=r.compared.name.." / onward delivery"
+                upside=r.compared.name..(r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
             elseif r and r.compared and not r.incompleteComparison then
                 local here=r.compared
                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
@@ -7509,7 +7517,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local objectiveText=goal or "Read the objective after accepting."
                 if first.item.completionWindow then objectiveText=AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow).." "..objectiveText end
                 take[2]={kind=delivery and "travel" or "objectives",
-                    title=delivery and ("Deliver the supplied item in "..areaName) or material and "Materials already in your bags"
+                    title=delivery and AT.FormatLevelingCourierLeg(delivery) or material and "Materials already in your bags"
                         or work and ("Objectives in "..work) or first.item.name,
                     detail=material and ("You already carry "..material.list..". Check credit after accepting.")
                         or delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
@@ -7517,11 +7525,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
                     questID=q,mapID=delivery and delivery.map or work and a.map or nil,routeEvidence="unknown",actionable=false}
                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
-                    detail=delivery and "XP after delivery, not at pickup."
+                    detail=delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
                         or material and "Once the quest confirms the materials, return to the same NPC. The reward is not ready yet."
                         or payoff and "A local hand-in comes before the optional out-of-area deliveries."
                         or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
-                    questID=q,mapID=delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
+                    questID=q,actor=delivery and delivery.actor or nil,
+                    mapID=delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
                     routeEvidence="unknown",actionable=false}
             end
             if not stopOrder then
