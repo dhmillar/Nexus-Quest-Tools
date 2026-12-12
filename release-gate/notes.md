@@ -1,7 +1,8 @@
-## World quest targets
-- Adds orange nameplate markers and hover details for verified active objectives across 121 quests. They show only for the correct hostile creature and applicable zone. Existing Rank Quest targeting and loot labels are unchanged.
+## World quest loot and transit
+- Adds verified creature markers and hover details for loot objectives across 152 quests. Tooltips show the exact item and its progress, not estimated drop odds. Existing targeting macros are unchanged.
+- Restores ferry and zeppelin suggestions for 52 cross-continent stock-map pin cases when map coordinates briefly aren't available. Suggestions don't replace the pin or draw an unverified walking route.
 
 ## Level Guide
-- Ranks 11 verified cross-zone quests where their objectives take place, while still showing where to pick them up. Travel after pickup remains unmeasured.
-- Close and reopen the guide without losing an accepted Follow. Continue only when you choose to.
-- Sunken Temple distinguishes the Hakkar altar and statue quests, the Druid vine objective, and the Hakkar Egg ritual. It reports verified progress without guessing altar order or dungeon access.
+- Labels the game’s recorded limits for 28 timed quests and keeps timed rewards from automatically beating comparable untimed choices. Timed quests remain available to choose.
+- The Steps you’re reading stay open when movement changes the recommendation. **Done** returns to the current suggestion.
+- Gnomeregan now shows which terminal matches the punch card you’re carrying, the optional Sparklematic requirements, and the verified Kernobee escort hand-in.
