@@ -88,6 +88,7 @@ local function inFaction(row,playerSide)
     return row.faction==nil or row.faction==0 or row.faction==playerSide
 end
 local guideRoles={"flight","innkeeper","repair","class","profession","vendor","mailbox","bank","auction","stable","weapon",false,false,"guild","transmog"}
+local trainerSearchRoles={class=true,profession=true,weapon=true,pet=true,riding=true,portal=true}
 local function classOfTitle(title)
     local t=clean(title)
     if t:find("innkeeper",1,true) then return "innkeeper" end
@@ -113,26 +114,46 @@ end
 local function dataset()
     if index then return index end
     local list,byMap,seen,exactNames={}, {}, {}, {}
+    local db=AT.NQTDB or {}
+    local v,b=call(GetBuildInfo)
+    b=(type(b)=="number" or type(b)=="string") and tonumber(b)
+    local verifiedNative=v=="1.60.1" and db.ExactObservedTownTrainers and db.ExactObservedTownTrainers[b]
     for _,r in ipairs(AT.TownServiceData or {}) do
         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
     end
-    local function add(map,id,name,role,x,y,faction,group,capital,shop)
+    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild)
         if not byRole[role] or not point(map,x,y) then return end
+        local native=verifiedNative and id and verifiedNative[id]
+        local generic=clean(group)
+        if native and map==native[5] and (role=="class" or role=="profession")
+            and (generic=="" or generic=="class" or generic=="profession") then
+            -- A location-only generic label does not prove that a documented
+            -- riding/portal/pet trainer teaches an entire character class.
+            if role~=native[2] then return end
+            if native[4]==0 or faction==nil or faction==0 or faction==native[4] then
+                group=native[3]
+                if native[4]~=0 then faction=native[4] end
+            end
+        end
         name=exactNames[id] or displayName(name) or (id and displayName(nameFor(id)))
         if not name then
             if not id or id==0 then return end
             name=byRole[role][2].." #"..id
         end
-        local k=table.concat({map,role,name,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0},":")
+        local groupKey=(role=="class" or role=="profession") and clean(group) or ""
+        local actorKey=trainerSearchRoles[role] and finite(id) and id>0 and id or name
+        local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
         if seen[k] then return end
         seen[k]=true
-        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop}
+        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild}
         list[#list+1]=row
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
-    local db=AT.NQTDB or {}
     for _,r in ipairs(AT.TownServiceData or {}) do
         add(r.map,r.id,r.name,r.role,r.x,r.y,r.faction,r.group,r.city,r.shop)
+    end
+    for id,r in pairs(verifiedNative or {}) do
+        add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
     end
     local towns=AT.ObservedTownPins or {}
     for map,rows in pairs(towns) do
@@ -479,6 +500,7 @@ local function searchTownServices(role,group,single)
     local faction=side()
     local filter=clean(group)
     local best,near,bySpecialty,seen=nil,{}, {}, {}
+    local rankByNPC,anonymous={},{}
     local function less(a,b)
         if a.rank~=b.rank then return a.rank<b.rank end
         if a.name~=b.name then return a.name<b.name end
@@ -507,15 +529,22 @@ local function searchTownServices(role,group,single)
         local key=table.concat({r.map,r.id and r.id>0 and r.id or r.name,("%.4f"):format(r.x),("%.4f"):format(r.y),specialty or ""},":")
         if seen[key] then return end
         seen[key]=true
-        local row={map=r.map,id=r.id,name=r.name,role=r.role,group=specialty or r.group,
-            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil}
-        if not best or less(row,best) then best=row end
-        if not single then
-            if distance<=searchRadius^2 then near[#near+1]=row end
-            if specialty and (not bySpecialty[specialty] or less(row,bySpecialty[specialty])) then
-                bySpecialty[specialty]=row
-            end
-        end
+        -- Use normalized specialty for ranking/filtering, but preserve the
+        -- recorded display spelling when it already names that specialty.
+        local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
+        local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
+            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,specialty=specialty}
+        if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
+            -- Multiple data samples of the same NPC are not multiple people.
+            -- Different IDs with the same name, and anonymous placements, are
+            -- intentionally not merged.
+            local bucket=rankByNPC[r.id] or {}
+            rankByNPC[r.id]=bucket
+            local k=specialty or ""
+            local prev=bucket[k]
+            if not prev or less(row,prev) then bucket[k]=row end
+        else anonymous[#anonymous+1]=row end
+
     end
     for _,r in ipairs(dataset().rows) do consider(r) end
     for _,shop in pairs(observedMerchants) do
@@ -526,6 +555,22 @@ local function searchTownServices(role,group,single)
         addNativeFlights(rows,map,faction)
         for _,r in ipairs(rows) do consider(r) end
     end
+    local function collect(row)
+        if not best or less(row,best) then best=row end
+        if not single then
+            if row.rank<=searchRadius^2 then near[#near+1]=row end
+            local specialty=row.specialty
+            if specialty and (not bySpecialty[specialty] or less(row,bySpecialty[specialty])) then
+                bySpecialty[specialty]=row
+            end
+        end
+    end
+    for _,bucket in pairs(rankByNPC) do
+        local typed
+        for k,row in pairs(bucket) do if k~="" then collect(row);typed=true end end
+        if not typed and bucket[""] then collect(bucket[""]) end
+    end
+    for _,row in ipairs(anonymous) do collect(row) end
     if not best then
         if continent==nil and not parent and not sizeOnChart() then return nil,"Player position is unavailable.",true end
         return nil,continent~=nil and "No verified match on this continent." or "No verified match on this map."
@@ -538,6 +583,7 @@ local function searchTownServices(role,group,single)
     for _,row in ipairs(near) do
         row.distance=math.sqrt(row.rank)
         row.rank=row.distance
+        row.specialty=nil
     end
     return near
 end
@@ -977,11 +1023,29 @@ local function renderResultRows()
             b.detail=label(b,"",9);b.detail:SetPoint("BOTTOMLEFT",7,5);b.detail:SetTextColor(.75,.73,.65)
             b.distance=label(b,"",10,true);b.distance:SetPoint("TOPRIGHT",-7,-5)
             if b.distance.SetJustifyH then b.distance:SetJustifyH("RIGHT") end
+            if b.HookScript then
+                local function closeRecordedTip(self)
+                    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+                end
+                b:HookScript("OnEnter",function(self)
+                    local trainer=self.result
+                    if not trainer or not trainer.trainerBuild or not GameTooltip then return end
+                    GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                    GameTooltip:SetText(trainer.name)
+                    GameTooltip:AddLine("Training menu observed on Forever "..trainer.trainerBuild..".",.78,.86,.94,true)
+                    GameTooltip:AddLine("Recorded location, not live tracking.",.68,.78,.85,true)
+                    GameTooltip:Show()
+                end)
+                b:HookScript("OnLeave",closeRecordedTip)
+                b:HookScript("OnHide",closeRecordedTip)
+            end
         end
         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
         b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
+        if b.result~=r and b.result and b.result.trainerBuild and GameTooltip
+            and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
         b.result=r
         b.title:SetText(r.name)
         local destination=call(C_Map and C_Map.GetMapInfo,r.map)

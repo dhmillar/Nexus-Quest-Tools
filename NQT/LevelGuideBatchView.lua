@@ -1798,10 +1798,51 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.chapterRun={owner=AT.char,guid=characterKey(),faction=contact.faction,map=contact.map,source=area.id,
             edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false}
     end
+    -- An already-open exact native NPC offer can be acted on even when
+    -- the stock detail/greeting has no POI. The chapter's saved point is
+    -- contact identity only here; never copy it into a guide map action.
+    local function openChapterStep(area,item,contact,snapshot)
+        if not (contact and item.actionable and item.action=="pick_up" and not item.partyDeferred
+            and snapshot.currentMap==contact.map and area.map==contact.map and area.id==snapshot.currentPlaceID
+            and contact.faction==read(UnitFactionGroup,"player") and read(UnitOnTaxi,"player")==false) then return end
+        local source=area.sources[item.id]
+        local q=source and source.quest
+        local place=source and source.offerPlaceID
+        if not (q and source.offerMap==contact.map and place==area.id and hasOffer(q,place)
+            and q.journeyLiveOfferEntity==contact.npc and q.journeyLiveOfferActor==contact.actor
+            and read(C_QuestLog and C_QuestLog.IsOnQuest,item.id)==false
+            and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true
+            and not (q.levelingOfferPoints and q.levelingOfferPoints[place])) then return end
+        -- The direct-offer collector can drop a contradictory point
+        -- from its eligible rows. Look at the already captured stock
+        -- chart once so that a real current marker never gets bypassed.
+        local native=read(snapshot.capturedPOIs,contact.map)
+        if type(native)=="table" then
+            if #native>128 then return end
+            for _,poi in ipairs(native) do
+                if ordinary(poi) and type(poi)=="table" and ordinary(poi.questID) and poi.questID==item.id
+                    and (not ordinary(poi.x) or not ordinary(poi.y) or poi.x~=nil or poi.y~=nil) then return end
+            end
+        end
+        local contacts=openPickupContacts({rows={item},sources=area.sources,id=area.id,map=area.map,kind=area.kind},snapshot)
+        return contacts and contacts[item.id]==contact.actor
+    end
     function desk:ObserveChapter(qid,accepted,liveMap,event)
         local r=self.chapterRun
         if not r or not w:IsShown() or not frame:IsShown() then return end
         if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self.chapterRun=nil;return end
+        local pending=r.openPickup
+        if pending and r.waiting and accepted and pending.step.questID==qid and pending.snapshot==w.result
+            and r.edges[r.index+1]==pending.step and pending.step.requires==r.quest
+            and self.item and self.item.id==qid
+            and not (self.preview or self.roadbook or self.followHere)
+            and self:IsShown() and read(liveMap)==r.map and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false and read(UnitLevel,"player")==w.result.level
+            and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+            r.index,r.quest,r.contact,r.accepted,r.waiting,r.openPickup=r.index+1,qid,pending.step.contact,true,false,nil
+            self.chosen={id=r.source,owner=r.owner,character=r.guid,scope="chapter",level=w.result.level,questID=qid}
+            return
+        end
         if r.quest~=qid or r.waiting then return end
         if accepted and read(liveMap)==r.map then
             r.accepted=true
@@ -1812,6 +1853,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     function desk:ChapterChoice(areas)
         local r=self.chapterRun
         if not r then return end
+        -- Re-prove each view. Closing or changing the native offer without
+        -- accepting simply returns to the same waiting chapter edge.
+        r.openPickup=nil
         local map=w.result.currentMap
         if self.followHere or self.preview or self.roadbook then return end
         if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player")
@@ -1846,6 +1890,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                                 self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
                                     level=w.result.level,questID=row.id}
                                 return a
+                            elseif not now and nextStep.requires==r.quest and openChapterStep(a,row,expected,w.result) then
+                                r.openPickup={step=nextStep,snapshot=w.result}
+                                self.focus,self.focusStamp,self.reading=row.id,nil,nil
+                                return a
                             end
                         end
                     end
@@ -1876,6 +1924,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and read(UnitOnTaxi,"player")~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
             and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")
             and not (self.preview or self.followHere or self.roadbook)) then return end
+        if r.openPickup and r.openPickup.snapshot==snap then return end
         local step=r.edges[r.index+1]
         local actor=step and step.contact and safeTitle(step.contact.actor)
         local title=step and safeTitle(step.title)
@@ -3096,25 +3145,30 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             end
         end
     end
-    local observedReward,rewardHook,rewardScene,hookedRewardPane
-    local function currentRewardScene(qid)
-        local pane=_G.QuestFrameRewardPanel
-        if read(pane and pane.IsVisible,pane)~=true then rewardScene=nil;return false end
+    local observedReward,rewardHook
+    local dialogScenes,hookedPanes={},{}
+    local function currentDialogScene(qid,kind)
+        local pane=kind=="reward" and _G.QuestFrameRewardPanel or kind=="progress" and _G.QuestFrameProgressPanel
+        if read(pane and pane.IsVisible,pane)~=true then dialogScenes[kind]=nil;return false end
         if read(GetQuestID)~=qid then return false end
         local snap=w.result
         local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
         local who=characterKey()
         if not (snap and id(snap.currentMap) and id(map) and who) then return false end
-        local r=rewardScene
+        local r=dialogScenes[kind]
         if r and r.pane==pane and r.id==qid
-            and (r.map~=map or r.zone~=snap.currentMap or r.who~=who or r.owner~=AT.char) then return false end
-        if not r or r.pane~=pane or r.id~=qid then
-            rewardScene={pane=pane,id=qid,map=map,zone=snap.currentMap,who=who,owner=AT.char}
+            and (r.retired or r.map~=map or r.zone~=snap.currentMap or r.who~=who or r.owner~=AT.char) then
+            r.retired=true
+            return false
         end
-        if hookedRewardPane~=pane and type(pane.HookScript)=="function" then
+        if not r or r.pane~=pane or r.id~=qid then
+            dialogScenes[kind]={pane=pane,id=qid,map=map,zone=snap.currentMap,who=who,owner=AT.char}
+        end
+        if hookedPanes[kind]~=pane and type(pane.HookScript)=="function" then
             if pcall(pane.HookScript,pane,"OnHide",function()
-                rewardScene,observedReward=nil,nil
-            end) then hookedRewardPane=pane end
+                dialogScenes[kind]=nil
+                if kind=="reward" then observedReward=nil end
+            end) then hookedPanes[kind]=pane end
         end
         return true
     end
@@ -3130,7 +3184,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             local qid=button.questID
             if not ordinary(qid) or qid~=nil and qid~=r.id then return end
             local q=trackedRecord(r.id)
-            local _,_,now=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentRewardScene(r.id))
+            local _,_,now=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentDialogScene(r.id,"reward"))
             if now~=r.state then follow:Render() end
         end)
     end
@@ -3163,7 +3217,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local q=trackedRecord(qid)
         if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
         if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
-        local actor,dialog,choice=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentRewardScene(qid))
+        local progressScene=currentDialogScene(qid,"progress")
+        local actor,dialog,choice=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentDialogScene(qid,"reward"))
+        -- Progress certification has the same owner/chart boundary as
+        -- rewards. A lingering stock widget cannot claim a new chart.
+        if dialog=="progress" and not progressScene then actor,dialog=nil,nil end
         actor=safeTitle(actor)
         if actor and (dialog=="reward" or dialog=="progress") then
             local stage=choice=="choose" and "Choose a reward" or choice=="selected" and "Reward selected" or "At the hand-in"
@@ -3172,6 +3230,18 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 or dialog=="reward" and "Review the open reward panel to finish turning this in."
                 or "Continue through the open quest dialog to finish turning this in."
             return stage,("You're speaking with %s. %s"):format(actor,nextStep),"at_hand_in",q,true,nil,nil,actor,choice
+        end
+        local blocked,missing,watchItems=read(AT.GetLevelGuideFollowBlockedProgress,q,w.result,progressScene)
+        blocked=safeTitle(blocked)
+        if blocked then
+            local lines={}
+            for _,data in ipairs(type(missing)=="table" and missing or {}) do
+                local item=safeTitle(data.name)
+                if item then lines[#lines+1]=("%s   %d/%d  (%d missing)"):format(item,data.have,data.required,data.required-data.have) end
+            end
+            local instruction=#lines>0 and ("Bring the remaining items to "..blocked.." before handing in.\n\n"..table.concat(lines,"\n"))
+                or ("You're with "..blocked..", but this quest cannot be turned in yet. Check the requirements in the open quest panel.")
+            return #lines>0 and "Items still needed" or "Requirements not met",instruction,"at_requirements",q,true,watchItems
         end
         local rows=read(Q and Q.GetQuestObjectives,qid)
         local lines,incomplete={},q.journeyLiveIncomplete==true
@@ -3288,7 +3358,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return stage,body,phase,q,action,bagHint,fee,reward
     end
     local function mapProof(q,phase)
-        if q and phase and phase~="at_hand_in" then
+        if q and phase and phase~="at_hand_in" and phase~="at_requirements" then
             local settled=phase=="objectives_settled"
             local nativePhase=settled and "objectives" or phase
             local terrain=read(AT.GetLevelingFollowTerrainStep,q,nativePhase,w.result)
@@ -3400,7 +3470,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                         if brief then body=brief.."\n\n"..body end
                     end
                     local localProof=proof and proof.map==here
-                    local score=phase=="at_hand_in" and 95
+                    local score=(phase=="at_hand_in" or phase=="at_requirements") and 95
                         or feeBlocks(fee,phase) and 10
                         or phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
@@ -4110,7 +4180,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             stage,text=terrain.title,terrain.text
             if not proof then mapNote=nil end
         elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
-        if awayPickups and awayPickups>0 and mapPhase~="at_hand_in" and
+        if awayPickups and awayPickups>0 and mapPhase~="at_hand_in" and mapPhase~="at_requirements" and
             (mapPhase=="objectives" or mapPhase=="objectives_settled" or mapPhase=="turn_in" or terrain) then
             text=text..("\n\n%s still has %d pickup%s at this stop."):format(run.contact.actor,awayPickups,
                 awayPickups==1 and "" or "s")
@@ -4144,9 +4214,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
         local waitingFee=feeBlocks(fee,mapPhase)
-        if mapPhase=="at_hand_in" or waitingFee then mapNote=nil end
+        if mapPhase=="at_hand_in" or mapPhase=="at_requirements" or waitingFee then mapNote=nil end
         self.mapNote:SetText(mapNote or focusNotice[navigation] or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
-            or not waitingFee and mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and "No verified map for this step." or "")
+            or not waitingFee and mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and mapPhase~="at_requirements"
+                and "No verified map for this step." or "")
         local outcome=run.quickOutcome
         if outcome then
             local level=w.result.level

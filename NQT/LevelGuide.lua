@@ -4594,6 +4594,82 @@ function AT.GetLevelGuideFollowHandInDialog(q,snapshot,rewardScene)
     end
 end
 
+-- A positively blocked, exact native hand-in is not hand-in readiness.
+-- Read only requirements the stock progress panel itself can show.
+function AT.GetLevelGuideFollowBlockedProgress(q,snapshot,scene)
+    local qid=field(q,"id")
+    if scene~=true or not positive(qid) or not q.held or not q.confirmed or q.journeyFailed or q.journeyUnavailable
+        or not snapshot or not positive(snapshot.currentMap) or outdoorForPlayer()~=snapshot.currentMap
+        or safe(IsInInstance)~=false or characterAcceptances()[qid]==false or not logIdentity(qid,true)
+        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true then return end
+    local pane,button,reward=_G.QuestFrameProgressPanel,_G.QuestFrameCompleteButton,_G.QuestFrameRewardPanel
+    local function actorInBlockedPane()
+        if safe(pane and pane.IsVisible,pane)~=true or safe(button and button.IsVisible,button)~=true
+            or safe(reward and reward.IsVisible,reward)==true or safe(GetQuestID)~=qid
+            or safe(UnitExists,"questnpc")~=true or safe(UnitIsPlayer,"questnpc")~=false then return end
+        local ready,actor=safe(IsQuestCompletable),safe(UnitName,"questnpc")
+        if (ready==false or ready==0) and validName(actor)
+            and (not q.journeyDialogActor or q.journeyDialogActor==actor) then return actor end
+    end
+    local actor=actorInBlockedPane()
+    if not actor then return end
+    local n=safe(GetNumQuestItems)
+    if not (positive(n) and n<=12 and n==floor(n)
+        and safe(C_QuestOffer and C_QuestOffer.GetHideRequiredItems)==false) then return actor end
+    local nativeRows=safe(Q and Q.GetQuestObjectives,qid)
+    local recorded=field(field(AT.ForeverLevelGuideQuests,qid),10)
+    local function belongs(item,required)
+        local size=type(nativeRows)=="table" and #nativeRows or 0
+        if size>12 then return false end
+        local seen=0
+        for i=1,size do
+            local row=nativeRows[i]
+            if field(row,"type")=="item" and field(row,"itemID")==item then
+                if field(row,"numRequired")~=required then return false end
+                seen=seen+1
+            end
+        end
+        if seen>0 then return seen==1 end
+        if type(recorded)=="table" and #recorded<=12 then
+            for _,row in ipairs(recorded) do
+                if field(row,1)==2 and field(row,2)==item and field(row,3)==required then return true end
+            end
+        end
+        return false
+    end
+    local byItem,ordered={},{}
+    for i=1,n do
+        local hidden=safe(IsQuestItemHidden,i)
+        if hidden==false or hidden==0 then
+            local name,_,required=safe(GetQuestItemInfo,"required",i)
+            local link=safe(GetQuestItemLink,"required",i)
+            if validName(name) and #name<=120 and not name:find("[|%c]") and name:find("%S")
+                and positive(required) and required<=2147483647 and required==floor(required)
+                and type(link)=="string" and #link<=1024 and link:find("|Hitem:",1,true) then
+                local item=safe(C_Item and C_Item.GetItemInfoInstant,link)
+                if positive(item) and item==floor(item) and belongs(item,required) then
+                    if byItem[item] then byItem[item].duplicate=true
+                    else
+                        local row={id=item,name=name,required=required}
+                        byItem[item]=row;ordered[#ordered+1]=row
+                    end
+                end
+            end
+        end
+    end
+    local missing,trackBags={},false
+    for _,row in ipairs(ordered) do
+        if not row.duplicate then
+            local count=safe(C_Item and C_Item.GetItemCount,row.id,false,false,false,false)
+            if number(count) and count>=0 and count==floor(count) then
+                trackBags=true
+                if count<row.required then row.have=count;missing[#missing+1]=row end
+            end
+        end
+    end
+    if actorInBlockedPane()==actor and outdoorForPlayer()==snapshot.currentMap then return actor,missing,trackBags end
+end
+
 local function heldGuideLivePhase(quest,status)
     local held,row=logIdentity(quest,true)
     if not held then return end

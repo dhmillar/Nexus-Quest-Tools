@@ -6166,6 +6166,44 @@ db.AdditionalGuideTrainerPins={
  [1454]={{4,2,0.4801,0.4645,"Grol'dar",3324},{4,2,0.4878,0.4719,"Mirket",3325},{4,2,0.4829,0.4588,"Zevrost",3326},{5,2,0.5539,0.3982,"Jandi",3404}},
  [1456]={{4,2,0.252,0.205,"Thurston Xane",3049}},
 }
+-- Exact named trainer menu and chart witness, pinned Efficient Games Forever
+-- trainer observations, CC BY 4.0. One actual observed point per NPC and build.
+-- Typed service and access evidence, not proof any given character can learn it.
+db.ExactObservedTownTrainers={
+ [71139]={
+ [1466]={"Gretta Finespindle","profession","leatherworking",1,1455,0.3909,0.3315},
+ [2327]={"Shaina Fuller","profession","first aid",1,1453,0.529,0.4481},
+ [2485]={"Larimaine Purdue","portal","portal",1,1453,0.5029,0.861},
+ [3067]={"Pyall Silentstride","profession","cooking",2,1412,0.4496,0.617},
+ [4217]={"Mathrengyl Bearwalker","class","druid",1,1457,0.3523,0.0871},
+ [4565]={"Richard Kerwin","class","warlock",2,1458,0.886,0.1609},
+ [5127]={"Fimble Finespindle","profession","leatherworking",1,1455,0.4008,0.3333},
+ [5499]={"Lilyssia Nightbreeze","profession","alchemy",1,1453,0.556,0.8574},
+ [5500]={"Tel'Athir","profession","alchemy",1,1453,0.5559,0.8553},
+ [6018]={"Ur'kyo","class","priest",2,1454,0.3556,0.8755},
+ [12025]={"Malvor","profession","herbalism",2,1450,0.4559,0.4688},
+ [252380]={"Othesia Evengale","profession","tailoring",1,2521,0.6436,0.8118},
+ [257004]={"Eaysaa Brightgust","profession","enchanting",1,2521,0.5914,0.7639},
+ [265756]={"Genn Fairweather","riding","riding",0,2521,0.5381,0.8124},
+ },
+ [71309]={
+ [1382]={"Mudduk","profession","cooking",2,1434,0.3136,0.2807},
+ [2492]={"Lexington Mortaim","portal","portal",2,1458,0.8407,0.1577},
+ [5479]={"Wu Shen","class","warrior",1,1453,0.8068,0.5974},
+ [5502]={"Shylamiir","profession","herbalism",1,1453,0.3136,0.6295},
+ [5957]={"Birgitte Cranston","portal","portal",2,1456,0.2236,0.1682},
+ [6018]={"Ur'kyo","class","priest",2,1454,0.3539,0.8768},
+ },
+ [71346]={
+ [918]={"Osborne the Night Man","class","rogue",1,1453,0.7734,0.6535},
+ [1680]={"Matthew Hooper","profession","fishing",1,1433,0.2123,0.5085},
+ [2132]={"Carolai Anise","profession","alchemy",2,1420,0.5948,0.5224},
+ [2327]={"Shaina Fuller","profession","first aid",1,1453,0.5284,0.4485},
+ [3040]={"Urek Thunderhorn","class","hunter",2,1456,0.5915,0.8635},
+ [10086]={"Hesuwa Thunderhorn","pet","pet",2,1456,0.543,0.8359},
+ [265756]={"Genn Fairweather","riding","riding",0,2521,0.5385,0.8125},
+ },
+}
 -- END NQTDB exact trainer services
 -- BEGIN NQTDB targeted item approaches (generated)
 -- Exact quest objective and successful targeted item casts: Efficient Games Forever, CC BY 4.0.

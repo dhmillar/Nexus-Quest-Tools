@@ -409,6 +409,19 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==33 and intents and selected then
+        local shadowfang=safe(AT.GetShadowfangQuestEvidence,result,place,r.quest,status,plan.arrival)
+        if shadowfang then
+            plan.shadowfangQuest=shadowfang
+            plan.preparation={note=shadowfang.note}
+            if shadowfang.next.kind=="turn_in" and plan.next.kind=="turn_in" and plan.next.actor==shadowfang.next.actor
+                and (shadowfang.handoffMap and plan.next.mapID==shadowfang.handoffMap
+                    or shadowfang.stage=="vincent_handoff" and shadowfang.inside and positive(plan.arrival.floorID)
+                        and plan.next.mapID==plan.arrival.floorID) then
+                plan.next.label=shadowfang.next.label
+            else plan.next=shadowfang.next end
+        end
+    end
     if inspectScene and spec[2]==2994 and intents and selected then
         local alcaz=safe(AT.GetAlcazQuestEvidence,result,place,r.quest,status,plan.arrival)
         if alcaz then
