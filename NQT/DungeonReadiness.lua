@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770}
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553}
 local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -405,6 +405,20 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==36 and intents and selected and r.questID==92753 then
+        local deadmines=safe(AT.GetDeadminesQuestEvidence,result,place,r.quest,status,plan.arrival)
+        if deadmines then
+            plan.deadminesQuest=deadmines
+            plan.preparation={note=deadmines.note}
+            -- Never reuse a recorded pickup as the exit. Preserve only a
+            -- separate runtime recipient proof already accepted by Browse.
+            if deadmines.stage=="exit_handoff" and plan.next.kind=="turn_in"
+                and plan.next.actor=="Alba Fairmoon" and plan.next.mapID==1436
+                and plan.next.evidenceKind=="verified_recipient_point" then
+                plan.next.label=deadmines.next.label
+            else plan.next=deadmines.next end
+        end
+    end
     if inspectScene and spec[2]==229 and intents and selected then
         local lower=safe(AT.GetLowerSpireQuestEvidence,result,place,r.quest,status)
         if lower then

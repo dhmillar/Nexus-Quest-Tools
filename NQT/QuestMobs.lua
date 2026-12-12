@@ -2331,6 +2331,99 @@ function AT.GetRankQuestNativeFieldHint(qid,o)
     return rule[8]
 end
 
+-- The objective subjects are display mounts, not target candidates. Keep this
+-- read-only aide separate from mob, loot, route and turn-in proof tables.
+-- Pinned 71139/71309/71346 English Forever quest cache; see README (CC BY 4.0).
+local mountInspections={
+    [95511]={"Your First Feline Friend","0000000000000008","Alliance","Darnassus","Lelanai",{[71139]=true,[71309]=true,[71346]=true},1657,{{"inspect the striped frostsaber",470820,261529},{"inspect the striped nightsaber",470842,261578},{"inspect the spotted frostsaber",470844,261579},{"inspect the striped dawnsaber",473469,265472}}},
+    [96982]={"Your First Riding Kodo","0000000000000020","Horde","Mulgore","Harb Clawhoof",{[71139]=true,[71309]=true,[71346]=true},215,{{"grey riding kodo",474645,267226},{"brown riding kodo",474646,267227},{"white riding kodo",474647,267216}}},
+    [96989]={"Your First Riding Raptor","0000000000000080","Horde","Durotar","Zjolnir",{[71139]=true,[71309]=true,[71346]=true},14,{{"emerald riding raptor",474663,267291},{"turquoise riding raptor",474664,267297},{"violet riding raptor",474665,267298}}},
+    [96994]={"Your First Riding Wolf","0000000000000002","Horde","Orgrimmar","Ogunaro Wolfrunner",{[71139]=true,[71309]=true,[71346]=true},1637,{{"brown riding wolf",474675,267299},{"dire riding wolf",474676,267300},{"timber riding wolf",474677,267301},{"black riding wolf",474678,267302}}},
+    [96996]={"Your First Riding Galestrider","0000000300000000","","Zephras Isle","Genn Fairweather",{[71139]=true,[71309]=true,[71346]=true},16593,{{"empyrean galestrider",474683,267304},{"stormy galestrider",474684,267305},{"umber galestrider",474685,267306}}},
+    [96997]={"A Steed in Death as They Were in Life","0000000000000010","Horde","Tirisfal Glades","Zachariah Post",{[71139]=true,[71309]=true,[71346]=true},85,{{"red skeletal horse",474689,267357},{"brown skeletal horse",474690,267364},{"blue skeletal horse",474691,267358},{"black skeletal horse",474740,267354}}},
+    [97017]={"Your First Riding Ram","0000000000000004","Alliance","Dun Morogh",nil,{[71139]=true,[71309]=true,[71346]=true},1,{{"white ram",474758,267474},{"brown ram",474759,267473},{"gray ram",474760,267475}}},
+    [97045]={"Your First Horse","0000000000000001","Alliance","Elwynn Forest","Katie Hunter",{[71139]=true,[71309]=true,[71346]=true},12,{{"pinto horse",474885,267678},{"brown horse",474886,267674},{"chestnut mare",474887,267677}}},
+    [97046]={"Your First Mechanostrider","0000000000000040","Alliance","Dun Morogh",nil,{[71139]=true,[71309]=true,[71346]=true},1,{{"unpainted mechanostrider",474891,267688},{"green mechanostrider",474892,267684},{"blue mechanostrider",474893,267687},{"red mechanostrider",474896,267683}}},
+    [97171]={"Your First Horse","0000000000000001","Alliance","Wetlands","Unger Statforth",{[71139]=true,[71309]=true,[71346]=true},11,{{"pinto horse",475271,268318},{"brown horse",475272,268314},{"chestnut mare",475273,268316},{"black stallion",475274,268313}}},
+    [97446]={"Your First Riding Kodo","0000000000000020","Horde","Stonetalon Mountains","Tylana Clawhoof",{[71139]=true,[71309]=true,[71346]=true},406,{{"grey riding kodo",475896,269139},{"brown riding kodo",475897,269140},{"white riding kodo",475898,269138},{"lavender riding kodo",475899,269141}}},
+    [98166]={"Your First Horse","0000000000000001","Alliance","Wetlands",nil,{[71139]=true,[71309]=true,[71346]=true},11,{{"pinto horse",476909,270544},{"brown horse",476910,270542},{"chestnut mare",476911,270543}}},
+    [99212]={"An Epic Ride","0000000000000040","Alliance","Dun Morogh",nil,{[71139]=true,[71309]=true,[71346]=true},1,{{"swift white mechanostrider",479635,276734},{"swift yellow mechanostrider",479636,276735},{"swift green mechanostrider",479637,276736}}},
+    [99214]={"An Epic Ride","0000000000000008","Alliance","Darnassus","Lelanai",{[71139]=true,[71309]=true,[71346]=true},1657,{{"swift stormsaber",479641,276730},{"swift mistsaber",479642,276731},{"swift frostsaber",479643,276732}}},
+    [99215]={"An Epic Ride","0000000000000002","Horde","Orgrimmar","Ogunaro Wolfrunner",{[71139]=true,[71346]=true},1637,{{"swift brown wolf",479644,276833},{"swift gray wolf",479645,276805},{"swift timber wolf",479646,276832}}},
+    [99216]={"An Epic Ride","0000000300000000","","Zephras Isle","Genn Fairweather",{[71139]=true,[71309]=true,[71346]=true},16593,{{"swift empyrean galestrider",479647,265762},{"swift stormy galestrider",479648,265761},{"swift umber galestrider",479649,265760}}},
+    [99217]={"An Epic Ride","0000000000000020","Horde","Mulgore","Harb Clawhoof",{[71139]=true,[71309]=true,[71346]=true},215,{{"great gray kodo",479650,276877},{"great brown kodo",479651,276876},{"great white kodo",479652,276879}}},
+    [99326]={"Your First Horse","0000000000000001","Alliance","Hillsbrad Foothills",nil,{[71139]=true,[71309]=true,[71346]=true},267,{{"pinto horse",479980,276789},{"brown horse",479981,276788},{"chestnut mare",479982,276790}}},
+    [99367]={"An Epic Ride","0000000000000001","Alliance","Elwynn Forest",nil,{[71139]=true,[71346]=true},12,{{"swift brown steed",480034,276891},{"swift palomino",480035,276893},{"swift white steed",480036,276892}}},
+}
+function AT.GetRankQuestMountInspection(qid,list,ready)
+    local p=pos(qid) and mountInspections[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or not p[6][build] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[1] or def[3]~=p[7] or def[5]~=p[2]
+        or title~=nil and title~=p[1] or value(Q and Q.IsOnQuest,qid)~=true
+        or value(Q and Q.IsFailed,qid)==true or value(Q and Q.IsQuestDisabledForSession,qid)==true
+        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local faction=value(UnitFactionGroup,"player")
+    if faction~="Alliance" and faction~="Horde" or p[3]~="" and p[3]~=faction then return end
+    if type(UnitRace)~="function" then return end
+    local ok,_,_,race=pcall(UnitRace,"player")
+    if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+        or value(AT.QuestCatalogRaceAllows,p[2],race,faction=="Horde" and 2 or 1)~=true then return end
+    if ready then list=value(Q and Q.GetQuestObjectives,qid) end
+    local previews=p[8]
+    if not public(list,"table") or #list~=#previews then return end
+    local matched,finished={},0
+    for i=1,#previews do
+        local o=list[i]
+        if not public(o,"table") or not public(o.finished,"boolean") or not public(o.text,"string") or #o.text>190
+            or not public(o.type,"string")
+            or not (public(o.objectiveType,"nil") or public(o.objectiveType,"number") and o.objectiveType==3)
+            or not (public(o.numRequired,"nil") or public(o.numRequired,"number") and o.numRequired==1) then return end
+        local kind=o.type
+        -- A generic creature label is safe only if the optional typed native
+        -- enum explicitly says this counter is TalkTo, not Kill.
+        if kind~="talk" and kind~="talkTo" and not (kind=="monster" and o.objectiveType==3) then return end
+        local count=o.finished and 1 or 0
+        if not (public(o.numFulfilled,"nil") or public(o.numFulfilled,"number") and o.numFulfilled==count) then return end
+        local caption=cleanObjective(o.text)
+        local progress,total=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("(%d+)%s*/%s*(%d+)")
+        if progress and (tonumber(progress)~=count or tonumber(total)~=1) then return end
+        for _,family in ipairs(fieldTypedSubjects) do
+            if family~=fieldNPCSubject then
+                for _,k in ipairs(family) do if not public(o[k],"nil") then return end end
+            end
+        end
+        local index
+        for m,r in ipairs(previews) do
+            if caption==r[1] and nativeActionIdentity(o,fieldRecordFields,r[2])
+                and nativeActionIdentity(o,fieldGenericSubject,r[3])
+                and nativeActionIdentity(o,fieldNPCSubject,r[3]) then
+                if index then return end
+                index=m
+            end
+        end
+        if not index or matched[index] then return end
+        matched[index]=true
+        finished=finished+count
+    end
+    local nativeReady=value(Q and Q.ReadyForTurnIn,qid)
+    local nativeComplete=nativeReady==true or nativeReady==1
+    if nativeComplete and finished~=#previews or ready and not nativeComplete then return end
+    if finished==#previews then
+        -- Once native turn-in is ready, leave its current contact/destination
+        -- untouched and explain only the distinctive reward-selection step.
+        if ready then return "Choose a mount reward at turn-in." end
+        return "All mounts inspected. Return to "..(p[5] or "the quest giver").." to choose one."
+    end
+    local remain=#previews-finished
+    local suffix=remain==1 and " more mount" or " more mounts"
+    return ("Inspect %d%s in %s (%d/%d checked)."):format(remain,suffix,p[4],finished,#previews)
+end
+
 -- Field actions on native monster-shaped credit rows. This table never supplies
 -- NPC targets, combat macros, loot odds, coordinates, or substituted progress.
 -- Source: Efficient Games Forever enUS quest cache (CC BY 4.0; see README).

@@ -870,6 +870,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,chain=q.chain==true}
+                            row.delivery=proof and read(AT.GetLevelingCrossChartDelivery,q,offer,snapshot) or nil
                             a.rows[#a.rows+1]=row
                             if row.chain then a.followups=a.followups+1 else a.starts=a.starts+1 end
                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
@@ -915,10 +916,42 @@ function AT.BuildLevelingProspects(snapshot)
                 end
             end
             a.counts.pick_up=a.confirmed
+            if currentMap==p.map then
+                local delivery,bestLocal,payout
+                for _,row in ipairs(a.rows) do
+                    if row.delivery and row.xpConfidence=="verified" and row.xp>0 and not row.partyDeferred
+                        and a.sources[row.id].offerMap==currentMap then delivery=true;break end
+                end
+                if delivery then
+                    for _,row in ipairs(a.rows) do
+                        local s=a.sources[row.id]
+                        if row.actionable and row.xpConfidence=="verified" and row.xp>0 and not row.partyDeferred
+                            and not (row.delivery or row.crossChartWork or row.completionWindow)
+                            and s and s.offerMap==currentMap and type(s.quest.levelingOfferPoints)=="table"
+                            and type(s.quest.levelingOfferPoints[s.offerPlaceID])=="table"
+                            and (not bestLocal or row.xp>bestLocal.xp) then
+                            local ending=read(AT.GetLevelingSameChartPayout,row.id,currentMap,snapshot)
+                            if ending then bestLocal,payout=row,ending end
+                        end
+                    end
+                    if bestLocal then
+                        for _,row in ipairs(a.rows) do
+                            if row.delivery and row.xpConfidence=="verified" and row.xp>0 and not row.partyDeferred
+                                and a.sources[row.id].offerMap==currentMap and bestLocal.xp>=row.xp*.60 then
+                                row.laterDelivery=true
+                                bestLocal.localPayoutFirst=payout
+                            end
+                        end
+                    end
+                end
+            end
             if #a.rows>0 then
                 table.sort(a.rows,function(x,y)
                     if x.actionable~=y.actionable then return x.actionable end
                     if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
+                    if x.actionable and y.actionable and (x.laterDelivery==true)~=(y.laterDelivery==true) then
+                        return y.laterDelivery==true
+                    end
                     if moved and x.actionable and y.actionable then
                         local xLocal=a.sources[x.id].offerMap==currentMap
                         local yLocal=a.sources[y.id].offerMap==currentMap
@@ -1374,7 +1407,8 @@ local function expedition(area,snapshot,contacts,canPick)
     -- actual points on the SAME chart. Complete linkage bounds every pair:
     -- a procession of neighboring starts cannot bridge two towns.
     local function priority(e)
-        return (e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
+        return (e.item.laterDelivery and -1.20 or 0)
+            +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
             +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
             -- Within the same verified contact tier, a timed pickup
@@ -2825,12 +2859,41 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local f=read(UnitFactionGroup,"player")
         if f=="Alliance" or f=="Horde" then return f end
     end
-    local watchControls,watchBag
+    local watchControls,watchBag,watchFee
+    local seenFee
+    local function readFee(qid)
+        local Q=C_QuestLog
+        if not (id(qid) and read(Q and Q.IsOnQuest,qid)==true)
+            or read(Q and Q.IsFailed,qid)==true or read(Q and Q.IsQuestDisabledForSession,qid)==true then return end
+        -- Nil is the game's currently selected quest. Only query the
+        -- exact known held quest; no inferred or prerecorded fees.
+        local requireCopper=read(Q and Q.GetRequiredMoney,qid)
+        if not id(requireCopper) then return end
+        local available=read(GetMoney)
+        local known=type(available)=="number" and available>=0 and available<2^53 and available%1==0
+        return {id=qid,amount=requireCopper,short=known and math.max(0,requireCopper-available) or nil}
+    end
+    local function sameFee(a,b)
+        return a==b or a and b and a.id==b.id and a.amount==b.amount and a.short==b.short
+    end
+    local function moneyText(n)
+        local g,s,c=math.floor(n/10000),math.floor(n/100)%100,n%100
+        local coins={}
+        if g>0 then coins[#coins+1]=g.."g" end
+        if s>0 then coins[#coins+1]=s.."s" end
+        if c>0 or #coins==0 then coins[#coins+1]=c.."c" end
+        return table.concat(coins," ")
+    end
+    local function feeBlocks(fee,phase)
+        return fee and fee.short and fee.short>0
+            and (phase=="turn_in" or phase=="at_hand_in" or phase=="objectives_settled")
+    end
     local function clear()
         run,opened,mapNote,reviewing,acceptedPreview=nil,nil,nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
         if watchBag then watchBag(false) end
+        if watchFee then watchFee(nil) end
     end
     local function ownsCharacter()
         return run and AT.db and AT.db.enabled
@@ -2903,13 +2966,22 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local f=enabled and sheet.RegisterEvent or sheet.UnregisterEvent
         read(f,sheet,"BAG_UPDATE_DELAYED")
     end
-    sheet:SetScript("OnHide",function() watchBag(false) end)
+    watchFee=function(fee)
+        local had=seenFee~=nil
+        seenFee=fee
+        if had~=(fee~=nil) then read(fee and sheet.RegisterEvent or sheet.UnregisterEvent,sheet,"PLAYER_MONEY") end
+    end
+    sheet:SetScript("OnHide",function() watchBag(false);watchFee(nil) end)
     sheet:SetScript("OnEvent",function(_,event)
         if not (follow.Render and ownsSession()) then return end
         if watchingBag and event=="BAG_UPDATE_DELAYED" and sheet:IsShown() then
             -- A visible landmark hint can depend on an owned item. Repaint
             -- this exact scoped drawer, not the catalog or a guide census.
             follow:Render()
+        elseif event=="PLAYER_MONEY" and seenFee and sheet:IsShown() and owns() then
+            -- The display only changes when this exact cost or shortfall
+            -- changes; already-affordable coin updates need no redraw.
+            if not sameFee(seenFee,readFee(seenFee.id)) then follow:Render() end
         elseif watching and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED") then
             follow:Render()
         end
@@ -2977,7 +3049,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return pending
         end
     end
-    local function status(member)
+    local function readMember(member)
         if member.phase=="complete" then return "Turned in","Quest turned in. The Level Guide is ready to suggest the next pickup." end
         local qid=member.item.id
         local Q=C_QuestLog
@@ -2992,7 +3064,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if actor and (dialog=="reward" or dialog=="progress") then
             return "At the hand-in",("You're speaking with %s. %s"):format(actor,
                 dialog=="reward" and "Review the open reward panel to finish turning this in."
-                or "Continue through the open quest dialog to finish turning this in."),"at_hand_in",q,true
+                or "Continue through the open quest dialog to finish turning this in."),"at_hand_in",q,true,nil,nil,actor
         end
         local rows=read(Q and Q.GetQuestObjectives,qid)
         local lines,incomplete={},q.journeyLiveIncomplete==true
@@ -3082,7 +3154,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             -- An objective chart for a finished set is no longer a next step.
             local n=#doneRows
             return "Objectives complete",("%d of %d reported objectives complete. Waiting for the game to confirm the hand-in.\n\n%s")
-                :format(n,n,table.concat(doneRows,"\n")),"objectives_settled",q,true
+                :format(n,n,table.concat(doneRows,"\n")),"objectives_settled",q,true,nil,table.concat(doneRows,"\n")
         end
         if exactSet and #remaining>0 and #doneRows>0 then
             return "In progress","Still to do\n"..table.concat(remaining,"\n").."\n\nCompleted objectives\n"
@@ -3096,6 +3168,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         return "In progress",#lines>0 and table.concat(lines,"\n\n")
             or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
+    end
+    local function status(member)
+        local stage,body,phase,q,action,bagHint,done,actor=readMember(member)
+        local fee=q and readFee(q.id)
+        if feeBlocks(fee,phase) then
+            stage="Quest fee needed"
+            body=phase=="at_hand_in" and ("You're with %s. Cover the fee before finishing in the open quest panel."):format(actor)
+                or phase=="objectives_settled" and ("The reported objectives are complete. Cover the fee before handing in.\n\n"..done)
+                or "Cover the fee before handing in this quest."
+        end
+        return stage,body,phase,q,action,bagHint,fee
     end
     local function mapProof(q,phase)
         if q and phase and phase~="at_hand_in" then
@@ -3181,8 +3264,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local siblings=not pendingOnly and {}
         local inspected
         local ranged,awayPickups=false,0
-        local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
-            local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint}
+        local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee)
+            local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint,fee=fee}
             if score>bestScore then best,bestScore=entry,score end
             if siblings and q and phase then
                 -- Only already accepted, still-readable statuses. Missing
@@ -3198,20 +3281,22 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             elseif m.phase=="held" then
                 picked=picked+1
                 if not pendingOnly then
-                    local stage,body,phase,q,liveAction,bagHint=status(m)
+                    local stage,body,phase,q,liveAction,bagHint,fee=status(m)
                     local proof,terrain=mapProof(q,phase)
                     local recipient=proof and phase=="turn_in" and safeTitle(proof.actor)
                     if recipient then
-                        body="Hand in this quest to "..recipient.."."
+                        body=feeBlocks(fee,phase) and (body.."\n\nRecipient: "..recipient..".")
+                            or ("Hand in this quest to "..recipient..".")
                     elseif phase=="objectives" and not liveAction then
                         local brief=safeTitle(read(AT.GetLevelingFieldGoal,m.item.id))
                         if brief then body=brief.."\n\n"..body end
                     end
                     local localProof=proof and proof.map==here
                     local score=phase=="at_hand_in" and 95
+                        or feeBlocks(fee,phase) and 10
                         or phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
-                    keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
+                    keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee)
                 end
             else
                 local Q=C_QuestLog
@@ -3493,7 +3578,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function hideReviewControls()
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,follow.acceptedOffer,mapNote=nil,nil,nil,nil,nil,nil
         button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
-        hideSiblings();watchControls(false);watchBag(false)
+        hideSiblings();watchControls(false);watchBag(false);watchFee(nil)
     end
     function follow:Clear()
         clear();hideReviewControls()
@@ -3685,7 +3770,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer,self.acceptedOffer=nil,nil
         if not showable() then
-            hideSiblings();watchBag(false)
+            hideSiblings();watchBag(false);watchFee(nil)
             local waiting,context=pauseRun()
             if waiting then
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
@@ -3758,7 +3843,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
         if not presenting then
-            hideSiblings();watchBag(false)
+            hideSiblings();watchBag(false);watchFee(nil)
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
             self.map:Hide();self.next:Hide()
             if grouped then visit(run,true) end
@@ -3810,7 +3895,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.siblingLabel:Show()
         else hideSiblings() end
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local stage,text,mapPhase,q,proof,member,title,terrain,bagHint
+        local stage,text,mapPhase,q,proof,member,title,terrain,bagHint,fee
         local ended=phase=="complete"
         local endState,removed=advanceStatus(run)
         if grouped then
@@ -3821,8 +3906,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:SetText(totals)
             self.stopProgress:Show()
             if step then
-                member,stage,text,mapPhase,q,proof,terrain,bagHint=step.member,step.stage,step.body,step.phase,step.q,
-                    step.proof,step.terrain,step.bagHint
+                member,stage,text,mapPhase,q,proof,terrain,bagHint,fee=step.member,step.stage,step.body,step.phase,step.q,
+                    step.proof,step.terrain,step.bagHint,step.fee
                 title=member.item.name
             elseif paid==all then
                 stage,title,text,ended="Stop complete",run.contact.actor,
@@ -3842,7 +3927,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:Hide()
             member,title=run,run.item.name
             local liveAction
-            stage,text,mapPhase,q,liveAction,bagHint=status(member)
+            stage,text,mapPhase,q,liveAction,bagHint,fee=status(member)
             if phase=="held" then proof,terrain=mapProof(q,mapPhase) end
         end
         if terrain then
@@ -3856,6 +3941,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 awayPickups==1 and "" or "s")
         end
         watchBag(not terrain and bagHint==true)
+        watchFee(fee)
+        if fee then
+            local feeLine="Quest fee: "..moneyText(fee.amount)
+                ..(fee.short and fee.short>0 and ("  /  "..moneyText(fee.short).." short") or "")
+            text=feeBlocks(fee,mapPhase) and (feeLine.."\n\n"..text) or (text.."\n\n"..feeLine)
+        end
         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
         self.nextLeg=ended and nextLeg(run,endState) or nil
         self.nextState=self.nextLeg and endState or nil
@@ -3871,9 +3962,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.map.caption:SetText(terrain and terrain.button or mapPhase=="turn_in" and "Hand-in map" or "Objective map")
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
-        if mapPhase=="at_hand_in" then mapNote=nil end
+        local waitingFee=feeBlocks(fee,mapPhase)
+        if mapPhase=="at_hand_in" or waitingFee then mapNote=nil end
         self.mapNote:SetText(mapNote or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
-            or mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and "No verified map for this step." or "")
+            or not waitingFee and mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and "No verified map for this step." or "")
         local outcome=run.quickOutcome
         if outcome then
             local level=w.result.level
@@ -5990,15 +6082,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
                 local actor,areaName=read(AT.GetLevelingFieldFinish,q)
                 actor,areaName=safeTitle(actor),safeTitle(areaName)
+                local delivery=first.item.delivery
+                local payoff=first.item.localPayoutFirst
+                if delivery then actor,areaName=delivery.actor,delivery.area
+                elseif payoff then actor,areaName=payoff.actor,payoff.area end
                 local work=first.item.crossChartWork
                 local objectiveText=goal or "Read the objective after accepting."
                 if first.item.completionWindow then objectiveText=AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow).." "..objectiveText end
-                take[2]={kind="objectives",title=work and ("Objectives in "..work) or first.item.name,
-                    detail=work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
-                    questID=q,mapID=work and a.map or nil,routeEvidence="unknown",actionable=false}
+                take[2]={kind=delivery and "travel" or "objectives",
+                    title=delivery and ("Deliver the supplied item in "..areaName) or work and ("Objectives in "..work) or first.item.name,
+                    detail=delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
+                        and AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow) or ""))
+                        or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
+                    questID=q,mapID=delivery and delivery.map or work and a.map or nil,routeEvidence="unknown",actionable=false}
                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
-                    detail=actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
-                    questID=q,routeEvidence="unknown",actionable=false}
+                    detail=delivery and "XP after delivery, not at pickup."
+                        or payoff and "A local hand-in comes before the optional out-of-area deliveries."
+                        or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
+                    questID=q,mapID=delivery and delivery.map or payoff and payoff.map or nil,routeEvidence="unknown",actionable=false}
             end
             for _,e in ipairs(order.entries) do
                 if #take>=4 then break end

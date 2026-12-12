@@ -13189,7 +13189,8 @@ render=function()
     local starterSlotUnverified=dungeonPlan and (dungeonPlan.blackfathomQuest
         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
         or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed"
-        or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed")
+        or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.deadminesQuest and dungeonPlan.deadminesQuest.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then

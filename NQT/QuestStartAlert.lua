@@ -23,8 +23,10 @@ local function field(t,k)
 end
 -- Forever: A Crumpled-Up Note starts the Alliance Onyxia chain.
 -- An older Horde copy is not evidence that this quest can be offered.
+-- Both Deadmines phases name the same quest item in 71139 native records.
+local nativePhases={[254553]={[92752]=true,[92753]=true}}
 local function canOfferItemStarter(item)
-    return item~=11446 or call(UnitFactionGroup,"player")=="Alliance"
+    return (item~=11446 and not nativePhases[item]) or call(UnitFactionGroup,"player")=="Alliance"
 end
 local function locked() return InCombatLockdown and InCombatLockdown() end
 local function enabled() return AT.db and AT.db.enabled and AT.db.questStartItemAlert ~= false end
@@ -42,6 +44,8 @@ local function witnessIndex()
             end
         end
         for item,q in pairs(liveOnly or {}) do starterIndex[item]=q end
+        -- Never expose an ambiguous item through the generic single-ID fallback.
+        for item in pairs(nativePhases) do starterIndex[item]=false end
     end
     return starterIndex
 end
@@ -51,9 +55,9 @@ end
 -- Level Guide observes current starter items independently of the optional
 -- secure alert. Reuse the exact item-start witnesses, not all quest-use items.
 -- Cache bag positions (not offers); each census rechecks exact slot metadata.
-local guideSlots,guideSlotIndex,guideSlotOwner
+local guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts
 function AT.InvalidateLevelGuideBagStarts()
-    guideSlots,guideSlotIndex,guideSlotOwner=nil,nil,nil
+    guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts=nil,nil,nil,nil
 end
 local function itemAt(bag,slot)
     return call(bags.GetContainerItemID,bag,slot)
@@ -63,27 +67,34 @@ local function possibleGuideStarter(index)
     local count=C_Item and C_Item.GetItemCount
     if type(count)~="function" then return next(index)~=nil end
     for item,q in pairs(index) do
-        if positive(q) then
+        if positive(q) or nativePhases[item] then
             local n=call(count,item,false,false,false,false)
             if not readable(n,"number") or n~=0 then return true end
         end
     end
     return false
 end
-local function guideSlotOffersQuest(r,q)
-    if not canOfferItemStarter(r.item) or itemAt(r.bag,r.slot)~=r.item then return false end
-    local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
-    return field(info,"questID")==q and field(info,"isQuestItem")==true and field(info,"isActive")==false
+local function currentNativeOffer(info,q)
+    return positive(q) and field(info,"questID")==q and field(info,"isQuestItem")==true and field(info,"isActive")==false
         and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
         and call(quests.IsQuestDisabledForSession,q)==false
+end
+local function guideSlotOffer(r,index,wanted)
+    local phases=nativePhases[r.item]
+    if not canOfferItemStarter(r.item) or phases and guidePhaseCounts[r.item]~=1
+        or itemAt(r.bag,r.slot)~=r.item then return end
+    local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
+    local q=phases and field(info,"questID") or index[r.item]
+    if (not wanted or q==wanted) and (not phases or positive(q) and phases[q]) and currentNativeOffer(info,q) then return q end
 end
 function AT.RecheckLevelGuideCarriedStarter(q,item)
     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" or not guideSlots
         or not positive(q) or not positive(item) or guideSlotOwner~=AT.char then return false end
     local index=witnessIndex()
-    if guideSlotIndex~=index or index[item]~=q then return false end
+    local phases=nativePhases[item]
+    if guideSlotIndex~=index or (index[item]~=q and not (phases and phases[q])) then return false end
     for _,r in ipairs(guideSlots) do
-        if r.item==item and guideSlotOffersQuest(r,q) then return true end
+        if r.item==item and guideSlotOffer(r,index,q)==q then return true end
     end
     return false
 end
@@ -91,15 +102,16 @@ function AT.GetLevelGuideCarriedStarts()
     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" then return end
     local index=witnessIndex()
     if not guideSlots or guideSlotIndex~=index or guideSlotOwner~=AT.char then
-        guideSlots,guideSlotIndex,guideSlotOwner={},index,AT.char
+        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts={},index,AT.char,{}
         if possibleGuideStarter(index) then
             local last=positive(NUM_BAG_SLOTS) and math.min(4,NUM_BAG_SLOTS) or 4
             for bag=0,last do
                 local size=call(bags.GetContainerNumSlots,bag)
                 for slot=1,positive(size) and math.min(100,size) or 0 do
                     local item=itemAt(bag,slot)
-                    if positive(item) and positive(index[item]) then
+                    if positive(item) and (positive(index[item]) or nativePhases[item]) then
                         guideSlots[#guideSlots+1]={bag=bag,slot=slot,item=item}
+                        if nativePhases[item] then guidePhaseCounts[item]=(guidePhaseCounts[item] or 0)+1 end
                     end
                 end
             end
@@ -107,8 +119,10 @@ function AT.GetLevelGuideCarriedStarts()
     end
     local found={}
     for _,r in ipairs(guideSlots) do
-        local q=index[r.item]
-        if not found[q] and guideSlotOffersQuest(r,q) then found[q]=r.item end
+        if not found[index[r.item]] then
+            local q=guideSlotOffer(r,index)
+            if q then found[q]=r.item end
+        end
     end
     return found
 end
@@ -123,6 +137,11 @@ local function questFor(bag,slot,item)
             (issecretvalue(info.questID) or issecretvalue(info.isActive)) then return end
     end
     local quest=field(info,"questID")
+    local phases=nativePhases[item]
+    if phases then
+        if positive(quest) and phases[quest] and not accepted[quest] and currentNativeOffer(info,quest) then return quest end
+        return
+    end
     local required=AT.LiveOnlyItemStarterWitnesses and AT.LiveOnlyItemStarterWitnesses[item]
     if required then
         if quest==required and field(info,"isQuestItem")==true and field(info,"isActive")==false
@@ -146,7 +165,7 @@ local function questFor(bag,slot,item)
         and call(quests.IsQuestFlaggedCompleted,quest)==false then return quest end
 end
 local function snapshot(check)
-    local totals, starters = {}, {}
+    local totals, starters, phaseCounts = {}, {}, {}
     for bag=0,NUM_BAG_SLOTS or 4 do
         local size=call(bags.GetContainerNumSlots,bag)
         for slot=1,positive(size) and math.min(100,size) or 0 do
@@ -155,6 +174,7 @@ local function snapshot(check)
             if positive(item) then
                 local qty=field(info,"stackCount")
                 totals[item]=(totals[item] or 0)+(positive(qty) and qty or 1)
+                if check and nativePhases[item] then phaseCounts[item]=(phaseCounts[item] or 0)+1 end
                 if check and check(item) and not starters[item] then
                     local quest=questFor(bag,slot,item)
                     if quest then
@@ -165,6 +185,7 @@ local function snapshot(check)
             end
         end
     end
+    for item,n in pairs(phaseCounts) do if n~=1 then starters[item]=nil end end
     return totals,starters
 end
 local function hide()

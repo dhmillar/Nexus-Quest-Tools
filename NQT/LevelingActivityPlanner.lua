@@ -143,6 +143,8 @@ local function normalize(context,p)
         completionWindow=id(h.completionWindow) and h.completionWindow<=14400 and h.completionWindow or nil,
         workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
+        deliveryArea=text(h.deliveryArea) and steps[3] and steps[3].kind=="turnin"
+            and steps[3].mapID and steps[3].mapID~=first.mapID and h.deliveryArea or nil,
         firstPickupSeconds=firstPickupCost(context,p,first),
         firstPickupYards=firstPickupApproach(context,p,first),
     } or nil
@@ -182,7 +184,7 @@ local function comparableOutdoor(base,p)
             -- this pickup and the later objectives can fit its quest clock.
             return "reported_payout_unchecked",false
         end
-        if base.horizon.workTravel or p.horizon.workTravel then
+        if a.workTravel or b.workTravel or a.deliveryArea or b.deliveryArea then
             -- A short approach to a giver is not a short trip to the first
             -- reward when the documented objectives require another chart.
             return "reported_payout_unchecked",false
@@ -197,7 +199,7 @@ local function comparableOutdoor(base,p)
         return walk and "reported_payout_walk" or paired and "reported_payout_time" or "reported_payout_unchecked",
             false,paired and at,paired and bt,walk and ay,walk and by
     end
-    if not (base.horizon.workTravel or p.horizon.workTravel or p.horizon.completionWindow)
+    if not (a.workTravel or b.workTravel or a.deliveryArea or b.deliveryArea or b.completionWindow)
         and p.evidence.coversNextLevel==base.evidence.coversNextLevel
         and p.evidence.reportedXP>=base.evidence.reportedXP then
         if paired and bt<=at*.75 and at-bt>=30 then return "first_pickup_travel",true,at,bt end
@@ -306,6 +308,8 @@ function AT.DecideLevelingActivity(context,candidates)
         elseif c.basis=="reported_payout_unchecked" then
             out.reason=c.candidate.horizon.completionWindow
                 and "The timed quest could cover the next level after hand-in. Finishing within its time limit is not verified."
+                or c.candidate.horizon.deliveryArea
+                    and ("That reward requires a delivery in %s. Travel for it is unverified, so the zone plan stays first."):format(c.candidate.horizon.deliveryArea)
                 or "One alternative could cover the next level after hand-in. Travel times aren't verified; the zone plan stays first."
         elseif c.basis=="reported_payout_walk" then
             out.reason="The alternative could cover the level after hand-in. Checked walking approaches exclude travel ETA and quest time."
@@ -489,6 +493,106 @@ function AT.CheckLevelingWalkApproaches(request,visible,report)
     return function()finish(false,true)end
 end
 
+-- These exact Forever quest records give the sole deliverable on
+-- acceptance, then pay at a named NPC on a different world chart.
+-- This is an itinerary constraint, not another quest source or a route.
+-- The full quest fingerprint and endpoint identity are independently
+-- confirmed. QuestInfo source: Efficient Games, CC BY 4.0 (NQTDB notice).
+local courier={
+    [514]={30,34,36,0,"Letter to Stormpike",1,1424,.5057,.5709,2277,"Loremaster Dibbs",3521,true,1455,1356,"Prospector Stormpike"},
+    [697]={30,39,45,1,"Malin's Request",1,1417,.4665,.4701,2789,"Skuerto",4533,true,1453,2708,"Archmage Malin"},
+    [1052]={34,40,405,0,"Down the Scarlet Path",1,1443,.6649,.0786,1182,"Brother Anton",5539,true,1424,3980,"Raleigh the Devout"},
+    [1119]={35,44,400,0,"Zanzil's Mixture and a Fool's Stout",0,1434,.271,.773,2498,"Crank Fizzlebub",5806,true,1441,4452,"Kravel Koalbeard"},
+    [93678]={30,40,405,0,"Abridged Notes on Draenethyst",0,1443,.389,.272,11863,"Azore Aldamort",260518,true,1435,1776,"Magtoor"},
+    [94893]={36,47,16591,0,"Delivering Closure",1,2548,.6658,.81,257558,"Demar Brant",266428,true,1453,278088,"Abigail Lawson"},
+    [94894]={38,45,16591,0,"The Twilight Threat",1,2548,.6658,.81,257558,"Demar Brant",265837,true,1453,1748,"Highlord Bolvar Fordragon"},
+    [95219]={40,41,16591,0,"From Port to Port",1,2548,.7711,.5295,255897,"Friz Frazzlespark",276068,false,1444,7941,"Mardrack Greenwell"},
+    [95315]={36,38,45,0,"The Riverglades Report",1,1417,.4585,.4754,2700,"Captain Nials",275994,false,2548,257558,"Demar Brant"},
+    [95786]={30,40,33,0,"An Acquaintance in Southshore",1,1434,.378,.036,739,"Brother Nimetz",270340,false,1424,2277,"Loremaster Dibbs"},
+    [98156]={24,29,400,0,"Packaged Pristine Pelts",1,1444,.8942,.4599,11826,"Kristy Grant",279481,false,1453,11827,"Kimberly Grant"},
+    [98313]={24,32,1537,0,"For Further Study",1,1437,.3881,.5239,1077,"Prospector Whelgar",280403,true,1455,2916,"Historian Karnik"},
+}
+local function courierSide(s)
+    local stamp=type(s)=="table" and s.levelingOfferIdentity
+    if type(stamp)~="table" or type(AT.char)~="table" or stamp.owner~=AT.char
+        or not guid(stamp.guid) or stamp.guid~=get(UnitGUID,"player")
+        or stamp.level~=s.level or stamp.level~=get(UnitLevel,"player")
+        or stamp.rawMapID~=get(C_Map and C_Map.GetBestMapForUnit,"player") or get(IsInInstance)~=false then return end
+    local f=stamp.faction
+    if f~=get(UnitFactionGroup,"player") then return end
+    return f=="Alliance" and 1 or f=="Horde" and 2 or nil
+end
+-- Confirm recorded recipient identity. Secondary records can only veto,
+-- except for these individually audited courier endpoints; having a map
+-- in common never proves identity or the availability of a turn-in.
+local function futureRecipient(q,side,allowCourier)
+    local kept
+    local function compare(src,admit)
+        for _,r in ipairs(src and src[q] or {}) do
+            if r[6]~=0 and r[6]~=1 and r[6]~=2 then return false end
+            if r[6]==0 or r[6]==side then
+                if r[4]~=1 or not id(r[1]) or not id(r[5]) then return false end
+                if kept and (r[1]~=kept.map or r[5]~=kept.entity or text(r[7]) and r[7]~=kept.actor) then return false end
+                if not kept and admit and text(r[7]) then kept={map=r[1],entity=r[5],actor=r[7]} end
+            end
+        end
+        return true
+    end
+    local db=AT.NQTDB or {}
+    if not (compare(AT.ObservedQuestTurnIns,true) and compare(AT.ForeverVerifiedEndpointReferences,true)
+        and compare(db.VerifiedCompletionTurnIns,true) and compare(db.TurnIns,true)
+        and compare(AT.ForeverSupplementalTurnInReferences,allowCourier) and kept
+        and compare(AT.ObservedQuestTurnIns) and compare(AT.ForeverVerifiedEndpointReferences)
+        and compare(db.VerifiedCompletionTurnIns) and compare(db.TurnIns)
+        and compare(AT.ForeverQuestNPCReferences) and compare(AT.ForeverATTQuestNPCReferences)) then return end
+    return kept
+end
+function AT.GetLevelingCrossChartDelivery(q,offer,s)
+    local idq=type(q)=="table" and q.id
+    local r=id(idq) and courier[idq]
+    if not (r and type(offer)=="table" and offer.kind=="zone" and offer.map==r[7]
+        and q.confirmed and q.status=="Pick up" and not q.held and not q.locked and not q.journeyUnavailable) then return end
+    local side=courierSide(s)
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[idq]
+    if not (side and (r[6]==0 or side==r[6]) and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3]
+        and d[4]==r[4] and d[9]==r[5] and type(d[10])=="table" and #d[10]==(r[13] and 1 or 0)
+        and (not r[13] or d[10][1][1]==2 and d[10][1][2]==r[12] and d[10][1][3]==1)
+        and type(s.completed)=="table" and s.completed[idq]==false) then return end
+    local locale=get(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local method=q.journeyOffers and q.journeyOffers[offer.id]
+    if method=="map_offer" then
+        local p=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+        local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
+        if not (p and p.map==r[7] and coordinate(p.x) and coordinate(p.y)
+            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])) then return end
+    elseif method=="gossip" or method=="greeting" or method=="detail" then
+        if not (s.currentMap==r[7] and q.journeyLiveOfferEntity==r[10] and q.journeyLiveOfferActor==r[11]) then return end
+    else return end
+    local function startsAgree(rows)
+        for _,v in ipairs(rows and rows[idq] or {}) do
+            if (v[4]==0 or v[4]==side) and (v[1]~=r[7] or v[5]~=r[10] or v[6]~=r[11] or v[7]==1) then return false end
+        end
+        return true
+    end
+    if not startsAgree(AT.LevelGuideQuestGivers) or not startsAgree(AT.LevelGuideMoreOffers) then return end
+    local f=futureRecipient(idq,side,true)
+    if not (f and f.map==r[14] and f.entity==r[15] and f.actor==r[16] and f.map~=r[7]) then return end
+    local chart=get(C_Map and C_Map.GetMapInfo,f.map)
+    if not (chart and (chart.mapType==2 or chart.mapType==3) and text(chart.name)) then return end
+    return {map=f.map,actor=f.actor,area=chart.name,item=r[12]}
+end
+function AT.GetLevelingSameChartPayout(q,chart,s)
+    local side=courierSide(s)
+    if not (id(q) and id(chart) and side) then return false end
+    local r=futureRecipient(q,side,false)
+    if not (r and r.map==chart) then return end
+    local info=get(C_Map and C_Map.GetMapInfo,r.map)
+    if info and text(info.name) and (info.mapType==2 or info.mapType==3) then
+        return {actor=r.actor,map=r.map,area=info.name}
+    end
+end
+
 local function outdoorActivity(c,a,item,sourceRank)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
     if item then
@@ -511,6 +615,8 @@ local function outdoorActivity(c,a,item,sourceRank)
     elseif not spot then blockers[1]="The offer is confirmed. A travel path has not been verified." end
     local workZone=observed and item.crossChartWork~=nil and item.crossChartWork==a.name and chart~=a.map and item.crossChartWork or nil
     if workZone then blockers[#blockers+1]="After pickup, objectives are in "..workZone..". Travel for that leg is unverified." end
+    local delivery=observed and item.delivery
+    if delivery then blockers[#blockers+1]="The XP pays after delivery in "..delivery.area.."; that trip is not verified." end
     local confidence=observed and item.xpConfidence
     local goal=text(get(AT.GetLevelingFieldGoal,item.id))
     local e={available=a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
@@ -520,7 +626,7 @@ local function outdoorActivity(c,a,item,sourceRank)
     return {kind="outdoor",stage="expedition",id=a.id,title=a.name,mapID=a.map,
         disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,
         horizon={confirmed=a.preferredCount,reported=a.preferredVerified,workload=a.preferredWork,
-            completionWindow=item.completionWindow,fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
+            completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
@@ -528,9 +634,12 @@ local function outdoorActivity(c,a,item,sourceRank)
             detail=item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
-            {kind="objectives",title=workZone and ("Do the objectives in "..workZone) or "Complete the objectives",
-                detail=goal,mapID=workZone and a.map or nil,routeEvidence="unknown"},
-            {kind="turnin",title="Turn it in for the quest reward",routeEvidence="unknown"}},
+            {kind=delivery and "travel" or "objectives",title=delivery and ("Deliver the supplied item in "..delivery.area)
+                or workZone and ("Do the objectives in "..workZone) or "Complete the objectives",
+                detail=delivery and "After pickup. No route or travel time verified." or goal,
+                mapID=delivery and delivery.map or workZone and a.map or nil,routeEvidence="unknown"},
+            {kind="turnin",title=delivery and ("Turn in to "..delivery.actor) or "Turn it in for the quest reward",
+                actor=delivery and delivery.actor,questID=item.id,mapID=delivery and delivery.map,routeEvidence="unknown"}},
         blockers=blockers,token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=chart,
             placeID=a.id,questID=item.id,actor=item.giver,method=observed}}
 end

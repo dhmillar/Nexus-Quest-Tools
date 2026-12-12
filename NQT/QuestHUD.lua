@@ -3495,6 +3495,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         -- get a second visible cost row. The hover still offers the shortfall.
         if not stockMoney then add(b.feeText,0,1,b.feeShort and .52 or .78,.40) end
     end
+    local mountPreview=not row.partyOnly and call(AT.GetRankQuestMountInspection,row.id,list,ready)
+    if is(mountPreview,"string") then add(mountPreview,0,.56,.86,.83) end
     local partyEnabled=AT.db.questPartyProgress~=false
     local showParty=partyEnabled and inlineParty
     local missing,missingGUIDs,offered={}, {}, {}

@@ -5798,8 +5798,218 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
 end
 
 
+-- Separately signed ordinary approaches for exact pins whose normal
+-- connected-component query returned unreachable. No edge is inferred:
+-- the small bounded route joins replayed reciprocal atlas steps to the
+-- unchanged signed connector and retains the original user-owned point.
+local function exactDryPinFeeder(rows,from,to)
+    if not to or not C_Map or geometryEvidenceBuild()~="71139" then return end
+    local D=data(from)
+    if not D or D.navigationBuild~=71139 or D.cells~=67 or not D.endpointFlags2
+        or D.topologyProof~=dryFeederTopology[D.world] then return end
+    local side=playerSide()
+    if side~=1 and side~=2 then return end
+    local world,x,y=project(from)
+    local W,X,Y=project(to)
+    if world~=D.world or W~=world then return end
+    local function exact(a,b,c,d) return (a-c)^2+(b-d)^2<.002^2 end
+    local witness
+    for _,r in ipairs(rows) do
+        if r.goal==to.map and r.side==side and exact(x,y,r.origin[1],r.origin[2])
+            and exact(X,Y,r.target[1],r.target[2]) then witness=r;break end
+    end
+    if not witness then return end
+    local apiMap,owner=C_Map,AT.char
+    local function clean(a) return not issecretvalue or not issecretvalue(a) end
+    local function outside(fn,...)
+        local a=call(fn,...)
+        return clean(a) and a==false
+    end
+    local function atlasZone(id)
+        local info=call(apiMap.GetMapInfo,id)
+        if not clean(info) or type(info)~="table" then return false end
+        local mid,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        return finite(mid) and mid==id and finite(kind) and kind==zone and finite(parent)
+            and parent==(world==0 and 1415 or 1414)
+    end
+    local function unblocked()
+        local best=call(apiMap.GetBestMapForUnit,"player")
+        return rawequal(apiMap,C_Map) and rawequal(owner,AT.char)
+            and playerSide()==side and geometryEvidenceBuild()=="71139"
+            and finite(best) and best==from.map and atlasZone(from.map) and atlasZone(to.map)
+            and outside(IsIndoors) and outside(IsInInstance) and outside(IsSwimming)
+            and outside(IsFlying) and outside(UnitOnTaxi,"player")
+            and (type(IsFalling)~="function" or outside(IsFalling))
+            and (type(UnitInVehicle)~="function" or outside(UnitInVehicle,"player"))
+            and (type(UnitIsDeadOrGhost)~="function" or outside(UnitIsDeadOrGhost,"player"))
+    end
+    local function same(a,b)
+        return clean(a) and clean(b) and type(a)=="table" and type(b)=="table"
+            and finite(a.map) and finite(a.x) and finite(a.y)
+            and finite(b.map) and finite(b.x) and finite(b.y)
+            and a.map==b.map and a.x==b.x and a.y==b.y
+    end
+    local function pin(confirmSource)
+        if confirmSource then
+            local id,source=call(AT.GetWalkingNavigationID)
+            if not finite(id) or id~=-1 or not clean(source) or source~="waypoint" then return end
+        end
+        local active,open,raw=call(AT.GetSelectedUserWaypoint)
+        if not same(active,to) then return end
+        if finite(raw) then
+            if raw~=to.map or call(apiMap.HasUserWaypoint)~=true then return end
+            local native=call(AT.GetNativeUserWaypoint)
+            if not same(native,to) then return end
+            return true,nil,native
+        elseif clean(open) and type(open)=="table" then return true,open end
+    end
+    if not unblocked() then return end
+    local owned,open,native=pin(true)
+    if not owned then return end
+    local function liveGround(h)
+        local U,V,z,w=call(UnitPosition,"player")
+        if not (finite(U) and finite(V) and finite(z) and finite(w) and w==world and exact(U,V,x,y) and abs(z-h)<=.8) then return false end
+        local v=call(apiMap.GetPlayerMapPosition,from.map,"player")
+        if not clean(v) or not v then return false end
+        local u,b=call(v.GetXY,v)
+        return finite(u) and finite(b) and abs(u-from.x)<=.000001 and abs(b-from.y)<=.000001
+    end
+    local first,last,meta=witness.origin,witness.target,witness.bridge
+    local s,t=witness.head,witness.tail
+    if type(s)~="string" or type(t)~="string" or #s+#t>12 then return end
+    local all=AT.NQTDB and AT.NQTDB.MapPinDryLinks
+    local domain=all and all[world]
+    local bridge=domain and domain.build=="71139" and domain.rows[witness.row]
+    if not bridge or bridge[9]~="exact-pair" or bridge[10] or bridge[6] and bridge[6]~=side
+        or bridge[1]~=meta[1] or bridge[2]~=meta[2] or bridge[3]~=meta[3] or bridge[4]~=meta[4]
+        or not bridge[7] or bridge[7][1]~=meta[5] or bridge[7][2]~=meta[6]
+        or not bridge[5] or #bridge[5]~=meta[7] or #bridge[5]>32 then return end
+    local A,B=first[3]-D.tx*D.cells,first[4]-D.ty*D.cells
+    local U,V=last[3]-D.tx*D.cells,last[4]-D.ty*D.cells
+    local m,h,layer,narrow=bits(D,A,B)
+    local M,H,stacked,thin=bits(D,U,V)
+    local hx,hy=cellCenter(D,A,B)
+    local tx,ty=cellCenter(D,U,V)
+    if not (m and M and not layer and not narrow and not stacked and not thin and H==last[5]
+        and exact(hx,hy,x,y) and exact(tx,ty,X,Y) and liveGround(h)) then return end
+    local hazards=factionHazards(world)
+    if not hazards or not approachSafe(D,hazards,from,A,B) or not approachSafe(D,hazards,to,U,V)
+        or cutSeparated(D,A,B,U,V) then return end
+    local px,py=A,B
+    local raw={}
+    local function vertex(a,b)
+        if not finite(a) or not finite(b) then return false end
+        local tail=raw[#raw]
+        if tail then
+            if abs(tail[1]-a)<1e-9 and abs(tail[2]-b)<1e-9 then return true end
+            -- Same exact settlement intersection, with the existing
+            -- edge-padded buckets instead of scanning an entire world.
+            for i=floor(math.min(tail[1],a)/TILE),floor(math.max(tail[1],a)/TILE) do
+                for j=floor(math.min(tail[2],b)/TILE),floor(math.max(tail[2],b)/TILE) do
+                    local guards=hazards.buckets[bucket(i,j)]
+                    if guards and intersects(guards,tail[1],tail[2],a,b) then return false end
+                end
+            end
+            -- Drop only points exactly collinear in the same direction.
+            -- This changes no signed line segment or physical trace.
+            while #raw>=2 do
+                local pre=raw[#raw-1]
+                local u,v=tail[1]-pre[1],tail[2]-pre[2]
+                local x,y=a-tail[1],b-tail[2]
+                if abs(u*y-v*x)>1e-9 or u*x+v*y<=0 then break end
+                raw[#raw]=nil;tail=raw[#raw]
+            end
+        end
+        raw[#raw+1]={a,b};return true
+    end
+    local function feeder(order,i,j,g)
+        if component(D,px,py)~=g then return false end
+        for k=1,#order do
+            local d=order:byte(k)-48
+            if not dx[d] then return false end
+            local a,b=px+dx[d],py+dy[d]
+            local F,_,L,N=bits(D,px,py)
+            local G,_,l,n=bits(D,a,b)
+            local rev=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
+            if not (F and G and not L and not N and not l and not n
+                and floor(F/2^(d-1))%2==1 and floor(G/2^(rev-1))%2==1
+                and not cutSeparated(D,px,py,a,b) and vertex(cellCenter(D,a,b))) then return false end
+            px,py=a,b
+        end
+        -- Reciprocal ordinary edges above preserve the component.
+        -- Check both ends against the frozen bridge identity.
+        return px==i and py==j and component(D,i,j)==g
+    end
+    if not vertex(hx,hy)
+        or not feeder(s,meta[1]-D.tx*D.cells,meta[2]-D.ty*D.cells,meta[5]) then return end
+    local hash=2166136261
+    local rows=bridge[5]
+    for _,p in ipairs(rows) do
+        local a,b=p[1],p[2]
+        if not vertex(a,b) then return end
+        hash=(hash*131+floor(a*1000000+.5))%4294967296
+        hash=(hash*131+floor(b*1000000+.5))%4294967296
+    end
+    if hash~=meta[8] then return end
+    px,py=meta[3]-D.tx*D.cells,meta[4]-D.ty*D.cells
+    if not vertex(cellCenter(D,px,py)) or not feeder(t,U,V,meta[6]) or #raw<2 or #raw>24 then return end
+    local function on(chart,a,b)
+        local id,p=call(apiMap.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),chart)
+        if not finite(id) or id~=chart or not clean(p) or not p then return end
+        local u,v=call(p.GetXY,p)
+        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 then return end
+        local out={map=id,x=u,y=v}
+        local w,x,y=project(out)
+        if w==world and (x-a)^2+(y-b)^2<=.10^2 then return out end
+    end
+    -- The prelude is bounded by 12 dry steps and 32 signed witnesses.
+    -- Like the existing solver, time the native projection work itself.
+    -- No extra callbacks and no partial path on a failure.
+    local begin=call(debugprofilestop)
+    local function inBudget()
+        if not finite(begin) then return true end
+        local now=call(debugprofilestop)
+        return finite(now) and now>=begin and now-begin<=1.5
+    end
+    if not on(from.map,hx,hy) or not on(to.map,tx,ty) then return end
+    local points,cumulative,yards={from},{0},0
+    for i=2,#raw do
+        if (i%4==0 or i==#raw) and not inBudget() then return end
+        local a,b=raw[i],raw[i-1]
+        yards=yards+sqrt((a[1]-b[1])^2+(a[2]-b[2])^2)
+        local p=i==#raw and to or on(from.map,a[1],a[2])
+            or from.map~=to.map and on(to.map,a[1],a[2])
+        if not p then return end
+        points[i],cumulative[i]=p,yards
+    end
+    if not inBudget() or not unblocked() or not liveGround(h)
+        or not rawequal(factionHazards(world),hazards) then return end
+    local stillOwned,nextOpen,nextNative=pin()
+    if not inBudget() or not stillOwned or not rawequal(open,nextOpen) or native and not same(native,nextNative) then return end
+    return {waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
+        roadAware=false,targetIndex=1,verifiedDryFeeder=true}
+end
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
-    return walkGatewayPath(owner,from,to,callback,onWork)
+    local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
+    local rows=bank and from and bank[from.map]
+    if not rows then return walkGatewayPath(owner,from,to,callback,onWork) end
+    -- Never preempt an existing route or convert a busy/wrong-floor/unsafe
+    -- refusal into a signed one. This is a fallback for genuine graph misses.
+    local function resolved(path,reason,...)
+        if not path and reason=="unreachable" then
+            local exact=exactDryPinFeeder(rows,from,to)
+            if exact then return callback(exact) end
+        end
+        return callback(path,reason,...)
+    end
+    local cancel,reason=walkGatewayPath(owner,from,to,resolved,onWork)
+    if not cancel and reason=="unreachable" then
+        local path=exactDryPinFeeder(rows,from,to)
+        if path then callback(path);return function() end end
+    end
+    return cancel,reason
 end
 
 -- Narrow reuse of the signed Tanaris shore crossing for the confirmed
