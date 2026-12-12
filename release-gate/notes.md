@@ -1,6 +1,5 @@
-## Map pins
-- Stock continent-overview pins can recover a verified route through a short-lived map-coordinate gap when WoW still provides the exact matching zone waypoint. The route starts from the current confirmed position and uses the existing terrain. Pins with contradictory, ambiguous, or unsupported coordinates still fail safely.
-- Offline testing recovered 73 distinct physical routes and shortened 15 additional route pairs in this scenario. Manual pin ownership and active quest route switching are unchanged.
+## Automatic quest routing
+- When a character crosses into a neighboring zone while following the same quest, both maps now refresh on the verified new objective instead of waiting for the next route poll. This also handles delayed quest-log updates and map renderers receiving events first. Manual pins are unchanged, and unresolved or unreachable points are not drawn as routes.
 
-## Level Guide
-- Auto notices when newly earned XP makes a verified nearby turn-in or same-NPC quest group sufficient to level up. The visible recommendation updates without rebuilding the available quest list on every XP change. Manual previews and existing map pins stay put.
+## Quest loot tooltips
+- An already-open unit tooltip updates its quest-loot lines as objectives progress, without requiring you to move your mouse away and back. Other active objectives on the same creature keep showing. Verified 74 observations across 45 quests and 50 item objectives.
