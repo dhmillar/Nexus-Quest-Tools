@@ -1,8 +1,6 @@
-## Automatic quest routing
-- Changing the focused quest or its current objective rechecks the route when quest focus updates, rather than waiting for the periodic route refresh.
-- Both maps repaint when a verified new walking path is ready. Old completions cannot replace the current route, and the addon does not draw a straight line where no verified walking path exists.
-- Manual focus and personal map pins keep control.
+## Level Guide: more next chapter checks
+- Added 62 documented follow-up quests across 12 zones. If no pickup is confirmed, the guide can name a local quest giver to check when your character has completed the exact prerequisite.
+- An in-game offer still takes priority. A chapter check is not counted as an available quest, promised XP, or a route. Faction and character history remain separate.
+- Other candidate handoffs were left out where the available evidence did not establish the correct local quest contact or conditions.
 
-## Level Guide: next quest contact
-- If the game does not report a confirmed pickup, Level Guide can show a separate local chapter check based on your actually completed prerequisites.
-- This is not a confirmed offer or XP estimate. Tested next contacts in Mount Hyjal, Felwood, and Un’Goro without adding a route or changing a pin.
+Verified with offline UI replays on both factions. No routing changes.
