@@ -1822,8 +1822,11 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                                 local before=#backups
                                 capture(p[1],p[2],m,backups)
                                 -- Keep the exact Jorn turn-in marker, not the nearby dry stand.
-                                if #backups>before and (id==907 or id==913) and m==1413
-                                   and source~="waypoint" and x==.4483 and y==.5913
+                                local exactJorn=(id==907 or id==913) and x==.4483 and y==.5913
+                                    or id==882 and x==.4489 and y==.5912
+                                    or (id==883 or id==884 or id==885) and x==.4481 and y==.5914
+                                if #backups>before and exactJorn and m==1413 and source~="waypoint"
+                                   and x==first[2] and y==first[3]
                                    and first[5]==3387 and first[6]==2 and first[7]=="Jorn Skyseer"
                                    and call(IsIndoors)==false and call(IsInInstance)==false
                                    and select(2,call(GetBuildInfo))=="71139" then
