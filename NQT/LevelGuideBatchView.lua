@@ -558,6 +558,13 @@ end
 local function knownNoXP(row)
     return row.actionable and row.action=="pick_up" and row.xpConfidence=="verified" and row.xp==0
 end
+-- A genuine offer can still be a poor Auto plan for the player's chosen
+-- party. Keep the offer and its XP in Browse, but don't give travel advice
+-- when every possibly paying offer was already deferred for this party.
+function AT.LevelingPartyDeferredArea(area)
+    return area and area.prospects and type(area.preferredCount)=="number"
+        and area.confirmed>(area.pickupZero or 0) and area.preferredCount<=(area.preferredZero or 0)
+end
 local function expeditionEvidence(area)
     local e={offers=0,known=0,unknown=0,zero=0,verified=0,estimated=0,first=0,second=0,third=0}
     for _,row in ipairs(area.rows) do
@@ -3000,6 +3007,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             return nil,nil,"local_unreadable"
         end
         if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
+        if AT.LevelingPartyDeferredArea(best) then return nil,nil,"group_deferred" end
         if not best then
             for _,a in ipairs(areas) do if (a.reputationStarts or 0)>0 then return nil,nil,"scout" end end
         end
@@ -3939,8 +3947,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
-            or (item.actionable and "Pick up " or "Unconfirmed: ")..item.name
+            or (item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
         label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
+            or item.partyDeferred and "GROUP OFFER"
             or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
         box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
@@ -6199,6 +6208,19 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText("A quest offer here needs reputation for XP")
             self.summary:SetText(rep.name.." is offered. It can be accepted now if there's space.")
             self.next:SetText(rep.requirement.." This reward isn't counted yet.")
+        elseif why=="group_deferred" then
+            self.title:SetText("No leveling pickup fits this party choice")
+            self.summary:SetText("The confirmed offers with possible XP have group suggestions outside your current plan.")
+            local first=frame.activityBestArea
+            for i,q in ipairs(first and first.rows or {}) do
+                if i>12 then break end
+                local note=q.actionable and q.partyDeferred and not knownNoXP(q) and groupNotice(q.groupAdvice)
+                if note then
+                    self.summary:SetText(("Confirmed offer: %s. %s."):format(q.name,note))
+                    break
+                end
+            end
+            self.next:SetText("Compare these quests in Top 10, or change your party choice to see a suitable plan.")
         else
             self.title:SetText("No verified leveling pickup")
             self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
@@ -9150,7 +9172,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
         areaTitle:Show();areaHint:Show()
         local output={}
-        local comparisonRanks
+        local comparisonRanks,groupComparisons
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         local leadButton=areaPicker.leadToggle
         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
@@ -9178,19 +9200,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- order them for review, not by hypothetical rewards.
             comparisonRanks={}
             for _,a in ipairs(topZones) do
-                if a.confirmed>(a.pickupZero or 0) then
+                if a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a) then
                     output[#output+1]=a;comparisonRanks[a.id]=#output
                 end
             end
             local other={}
             for _,a in ipairs(areas) do
-                if not comparisonRanks[a.id] and a.confirmed<=(a.pickupZero or 0) then other[#other+1]=a end
+                if not comparisonRanks[a.id] and (a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a)) then
+                    other[#other+1]=a
+                end
             end
             local function gap(a)
                 if id(a.lo) and id(a.hi) then return math.max(0,a.lo-level,level-a.hi) end
                 return math.huge
             end
             table.sort(other,function(a,b)
+                local g,h=not not AT.LevelingPartyDeferredArea(a),not not AT.LevelingPartyDeferredArea(b)
+                if g~=h then return g end
                 if a.here~=b.here then return a.here end
                 local x,y=gap(a),gap(b)
                 if x~=y then return x<y end
@@ -9200,6 +9226,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,a in ipairs(other) do
                 if #output>=10 then break end
                 output[#output+1]=a
+                if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
             end
         elseif not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
             output=recordedOnly or topZones or areas
@@ -9230,7 +9257,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (not next(comparisonRanks)
-                and "Unranked references only. No confirmed leveling pickup; check a quest giver before traveling."
+                and (groupComparisons and "Confirmed group offers are shown without a rank for this party choice."
+                    or "Unranked references only. No confirmed leveling pickup; check a quest giver before traveling.")
                 or (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Compare confirmed pickups for later; unranked leads remain unconfirmed."
                     or "Completed and active quests excluded. Unranked scout leads are unconfirmed."))
@@ -9342,7 +9370,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
                     local unpayable=item.reputationStarts or 0
                     if not ordinal then
-                        caption=(unpayable>0 and "Rep. needed for XP" or count==0 and "Scout only" or "Zero XP")
+                        caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
+                            or unpayable>0 and "Rep. needed for XP" or count==0 and "Scout only" or "Zero XP")
                             ..(caption~="" and "  /  "..caption or "")
                     elseif unpayable>0 then
                         caption=("%s | %d need rep."):format(caption,unpayable)

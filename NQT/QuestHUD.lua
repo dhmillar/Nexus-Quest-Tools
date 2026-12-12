@@ -4509,7 +4509,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     if is(list,"table") then
         local shownFieldHint,shownCreditHints
-        local vendorQuestActive,shownRubbing
+        local vendorQuestActive,shownRubbing,shownHuntLandmarks
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
@@ -4636,6 +4636,15 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
                     add(bullet..label,0)
+                end
+                if not done and not ready and not row.partyOnly and not item
+                    and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then
+                    local where=call(AT.GetRankQuestVerifiedHuntLandmark,row.id,o)
+                    if is(where,"string") and not (shownHuntLandmarks and shownHuntLandmarks[where]) then
+                        shownHuntLandmarks=shownHuntLandmarks or {}
+                        shownHuntLandmarks[where]=true
+                        add(where,0,.56,.86,.83)
+                    end
                 end
                 if dungeonRole and (not rubbing or not shownRubbing) then
                     add(dungeonRole,0,.56,.86,.83)

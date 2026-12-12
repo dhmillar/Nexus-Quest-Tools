@@ -6,6 +6,7 @@ local lastRouteProgress, lastSignedRefusal
 local providerBackoff=setmetatable({},{__mode="k"})
 local autoProjectionBackoff
 local coldAutoNativeWake, retiredObjectiveGap, switchedNativeGap
+local wakeSwitchedPOI
 local clear
 local warmNativeGeneration=0
 local NO_CANCEL = function() end
@@ -1710,8 +1711,18 @@ function AT.WakeColdAutomaticNativeQuestRoute(changed,updated)
     local m,u,v=safe(q.GetNextWaypoint,cache.quest)
     if not (clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
     local localPoint,other=place(x,y),place(u,v)
+    if not (localPoint or other) then
+        -- A complete ordinary objective row can settle before either
+        -- waypoint reader, but only for the authenticated first empty B.
+        if updated and x==nil and y==nil and m==nil and u==nil and v==nil
+            and switchedNativeGap and wakeSwitchedPOI(switchedNativeGap) then
+            attempted.spent=true
+            return true
+        end
+        return false
+    end
     if other and (not finite(m) or m~=cache.map or localPoint and (math.abs(x-u)>.000001 or math.abs(y-v)>.000001))
-        or not (localPoint or other) or candidateCache~=cache then return false end
+        or candidateCache~=cache then return false end
     attempted.spent=true
     candidateCache=nil
     return true
@@ -1724,13 +1735,13 @@ end
 -- alternatives. Their route has no warm native owner; keep one short
 -- receipt for the exact retired native primary, not a fallback position.
 local postCreditStockConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
-local function postCreditContext(token)
+local function postCreditContext(token,admitted)
     local old=token and token.warmNative
     local now=time()
     if not old or old.generation~=warmNativeGeneration or not rawequal(old.owner,AT.char)
         or not rawequal(old.settings,AT.db) or not rawequal(old.maps,C_Map)
         or not rawequal(old.stock,C_SuperTrack) or not rawequal(old.log,C_QuestLog)
-        or not finite(now) or now<token.at or now-token.at>.8
+        or not finite(now) or now<token.at or (not admitted and now-token.at>.8)
         or not ownAutoQuest(token.quest,"nearby") or not verifiedOutdoors() or travelSuspension() then return end
     local _,build=safe(GetBuildInfo)
     local raw=safe(old.maps.GetBestMapForUnit,"player")
@@ -1806,17 +1817,22 @@ end
 
 -- Different-ID handoff: remember the first already loaded ordinary
 -- objective list only if stock has not yet issued any native point for B.
-local function switchedStockPoints(t,available)
+local function switchedReadersMatch(t)
     local log,maps,stock=t.warmNative.log,t.warmNative.maps,t.warmNative.stock
-    if not (rawequal(t.scoped,log.GetNextWaypointForMap) and rawequal(t.global,log.GetNextWaypoint)
+    return rawequal(t.scoped,log.GetNextWaypointForMap) and rawequal(t.global,log.GetNextWaypoint)
         and rawequal(t.poi,log.GetQuestsOnMap) and rawequal(t.mapReader,maps.GetPlayerMapPosition)
         and rawequal(t.forward,maps.GetWorldPosFromMapPos) and rawequal(t.inverse,maps.GetMapPosFromWorldPos)
-        and rawequal(t.ownerRead,stock.GetSuperTrackedQuestID) and rawequal(t.readyRead,log.ReadyForTurnIn)) then return false end
+        and rawequal(t.ownerRead,stock.GetSuperTrackedQuestID) and rawequal(t.readyRead,log.ReadyForTurnIn)
+end
+
+local function switchedStockPoints(t,available)
+    if not switchedReadersMatch(t) then return false end
     local localOK,x,y=pcall(t.scoped,t.quest,t.map)
     local globalOK,m,u,v=pcall(t.global,t.quest)
     if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
     local goal
-    if available then
+    local poiOnly=available=="poi"
+    if available==true then
         goal={map=m,x=x,y=y}
         if m~=t.map or x~=u or y~=v or not goodPlace(goal) or x==0 and y==0 then return false end
     elseif x~=nil or y~=nil or m~=nil or u~=nil or v~=nil then return false end
@@ -1828,16 +1844,24 @@ local function switchedStockPoints(t,available)
         if not finite(id) or not clean(start) then return false end
         if id==t.quest and start~=true then
             local progress=rawget(p,"inProgress")
-            if not goal or start~=false or not clean(progress) or progress~=true
+            local px,py=rawget(p,"x"),rawget(p,"y")
+            if (not goal and not poiOnly) or start~=false or not clean(progress) or progress~=true
                 or not finite(rawget(p,"mapID")) or rawget(p,"mapID")~=t.map
-                or not finite(rawget(p,"x")) or not finite(rawget(p,"y"))
-                or rawget(p,"x")~=x or rawget(p,"y")~=y then return false end
+                or not finite(px) or not finite(py) then return false end
             for _,field in ipairs({"isHidden","isMapTransition","isMapIndicatorQuest","uiMapID"}) do
                 local value=rawget(p,field)
                 if not clean(value) or value~=nil and value~=(field=="uiMapID" and t.map or false) then return false end
             end
+            if poiOnly then
+                -- Only the documented stock objective marker, not a
+                -- map indicator, starter, ambiguous projection or hint.
+                if rawget(p,"isMapIndicatorQuest")~=false then return false end
+                if not goal then goal={map=t.map,x=px,y=py} end
+            end
+            if px~=goal.x or py~=goal.y or not goodPlace(goal) or px==0 and py==0 then return false end
         end
     end
+    if poiOnly then return goal end
     return goal or true
 end
 
@@ -1846,15 +1870,16 @@ local function noteSwitchedFallback(c)
     if not t then return end
     local now=time()
     if not finite(now) or now<t.at or now-t.at>.8 then switchedNativeGap=nil;return end
-    if t.initial then return end
+    if t.initial or t.empty then return end
     if c.quest~=t.quest or c.map~=t.map or c.turnIn or c.stale or c.autoAuthority
-        or c.liveUnit or #c.points==0 or #c.points>48
+        or c.liveUnit or #c.points>48
         or not postCreditContext(t) or not switchedStockPoints(t,false) then switchedNativeGap=nil;return end
-    t.initial=c.points
+    if #c.points==0 and c.coldNative then t.empty=c
+    elseif #c.points>0 then t.initial=c.points end
 end
 
-local function switchedDryGround(t,goal)
-    local scene,x,y=postCreditContext(t)
+local function switchedDryGround(t,goal,admitted)
+    local scene,x,y=postCreditContext(t,admitted)
     local z,world,bx,by=currentFloorSample()
     if not scene or world~=(t.warmNative.parent==1415 and 0 or 1) then return false end
     local maps=t.warmNative.maps
@@ -1874,6 +1899,42 @@ local function switchedDryGround(t,goal)
         and safe(AT.IsBundledColdOutdoorPin,goal,world)==true
 end
 
+local function switchCanonicalObjective(t,goal)
+    local observed=safe(AT.GetObservedQuestObjectiveSpots,t.quest,t.map,false,false,true)
+    if not clean(observed) or type(observed)~="table" or #observed>48 then return false end
+    for _,p in ipairs(observed) do
+        if p[1]==t.map and p[2]==goal.x and p[3]==goal.y then return true end
+    end
+    return false
+end
+
+-- An ordinary tracking callback may already have consumed the empty
+-- waypoint probe. A first scoped stock POI is separate positive evidence,
+-- not a retry of that prior waypoint reader or a departure guess.
+local function switchedQuestUsable(t)
+    local log=t.warmNative.log
+    return safe(log.IsFailed,t.quest)==false and safe(log.IsQuestDisabledForSession,t.quest)==false
+end
+
+wakeSwitchedPOI=function(t)
+    local c=candidateCache
+    if t~=switchedNativeGap or not c or t.empty~=c or not c.coldNative or c.stale or c.turnIn
+        or #c.points~=0 or state or lastPublished or not postCreditContext(t) then return false end
+    if not switchedQuestUsable(t) then return false end
+    local goal=switchedStockPoints(t,"poi")
+    if not goal or not switchedDryGround(t,goal) or not switchCanonicalObjective(t,goal)
+        or switchedNativeGap~=t or candidateCache~=c then return false end
+    local function still()
+        return switchedNativeGap==t and not state and not lastPublished and postCreditContext(t) and switchedQuestUsable(t)
+            and exactDryRetryGoal(switchedStockPoints(t,"poi"),goal) and switchedDryGround(t,goal)
+            and switchCanonicalObjective(t,goal)
+    end
+    local fresh=currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still})
+    if fresh then fresh.firstSwitchPOI={scope=t,point=goal} end
+    switchedNativeGap=nil
+    return fresh~=nil
+end
+
 local function wakeSwitchedNative(t)
     local c=candidateCache
     if t~=switchedNativeGap or not t.initial or not c or c.quest~=t.quest or c.map~=t.map
@@ -1886,13 +1947,7 @@ local function wakeSwitchedNative(t)
         if exactDryRetryGoal(p,goal) then wasObserved=true;break end
     end
     if not wasObserved or not switchedDryGround(t,goal) then return false end
-    local observed=safe(AT.GetObservedQuestObjectiveSpots,t.quest,t.map,false,false,true)
-    if not clean(observed) or type(observed)~="table" or #observed>48 then return false end
-    local pending
-    for _,p in ipairs(observed) do
-        if p[1]==t.map and p[2]==goal.x and p[3]==goal.y then pending=true;break end
-    end
-    if not pending or switchedNativeGap~=t or candidateCache~=c then return false end
+    if not switchCanonicalObjective(t,goal) or switchedNativeGap~=t or candidateCache~=c then return false end
     if lastPublished and exactDryRetryGoal(lastPublished.target,goal) and state and state.path==lastPublished.path then
         switchedNativeGap=nil -- the exact current goal already has a signed route
         return false
@@ -1926,7 +1981,8 @@ function AT.GetWarmAutomaticNativeQuestRouteToken()
         retiredObjectiveGap=nil
     end
     local switch=switchedNativeGap
-    if switch and switch.initial and c and c.quest==switch.quest and c.map==switch.map and not c.turnIn and not c.stale then
+    if switch and c and c.quest==switch.quest and c.map==switch.map and not c.turnIn and not c.stale
+        and (switch.initial or switch.empty==c and not state and not lastPublished) then
         local now=time()
         if finite(now) and now>=switch.at and now-switch.at<=.8 then return switch end
         switchedNativeGap=nil
@@ -1934,7 +1990,10 @@ function AT.GetWarmAutomaticNativeQuestRouteToken()
 end
 
 function AT.WakeWarmAutomaticNativeQuestRoute(expected)
-    if expected and expected.newFocus then return wakeSwitchedNative(expected) end
+    if expected and expected.newFocus then
+        if expected.empty then return wakeSwitchedPOI(expected) end
+        return wakeSwitchedNative(expected)
+    end
     local scope=expected and expected.warmNative
     local resumed=expected and expected.postCredit
     if not scope or scope.generation~=warmNativeGeneration or scope.owner~=AT.char or scope.settings~=AT.db
@@ -2331,6 +2390,16 @@ local function acceptPath(job,path,why,projectionReady)
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
+        local first=job.firstSwitchPOI
+        if first and (not exactDryRetryGoal(latest.autoAuthority,first.point)
+            or not switchedReadersMatch(first.scope) or not switchedQuestUsable(first.scope)
+            or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)) then
+            -- A sole recorded fallback can keep the same cache signature
+            -- after stock withdraws the POI. It isn't native permission to
+            -- publish this deferred first-POI result. Don't resample or retry.
+            clear()
+            return
+        end
         if job.quest==WAYPOINT_ID and not why and type(path)=="table"
             and latest.key~=job.key and canCarryNativeGoalChart(job,job.from,latest,path) then
             -- The queued ordinary solve finished at this same physical
@@ -3307,7 +3376,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
-            rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority}
+            rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
+            firstSwitchPOI=cache.firstSwitchPOI}
         local prior=providerBackoff[api]
         if prior and now<prior.untilTime and not road and #cache.points==1 and prior.quest==quest
             and prior.key==cache.key and retriesAutoProjection(prior,from,cache.points[1],cache,true) then

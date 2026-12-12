@@ -2801,6 +2801,133 @@ function AT.GetRankQuestNativeFieldHint(qid,o)
     return rule[8]
 end
 
+-- Recorded Forever build 71346 quest descriptions and exact creature IDs.
+-- These are verbal landmarks, never spawn positions, routes or target changes.
+local exactHuntLandmarks={
+    [56]={"The Night Watch",10,"ffffffffffffffff",1,0,{{380132,48,"Skeletal Warrior",8,"Start in the Tranquil Gardens just south of Darkshire."},{380133,203,"Skeletal Mage",6,"Start in the Tranquil Gardens just south of Darkshire."}}},
+    [57]={"The Night Watch",10,"ffffffffffffffff",1,0,{{380109,531,"Skeletal Fiend",15,"Search Raven Hill graveyard first for Skeletal Fiends and Skeletal Horrors."},{380110,202,"Skeletal Horror",15,"Search Raven Hill graveyard first for Skeletal Fiends and Skeletal Horrors."}}},
+    [128]={"Blackrock Bounty",44,"ffffffffffffffff",1,0,{{380005,435,"Blackrock Champion",15,"Check the camp north of Lakeshire, just west of the road into the Burning Steppes."}}},
+    [173]={"Worgen in the Woods",10,"ffffffffffffffff",1,0,{{379950,533,"Nightbane Shadow Weaver",6,"Search Brightwood Grove and the Rotting Orchard for the Shadow Weavers."}}},
+    [221]={"Worgen in the Woods",10,"ffffffffffffffff",1,0,{{380136,205,"Nightbane Dark Runner",12,"Look for Dark Runners at the Rotting Orchard, southwest of Darkshire."}}},
+    [222]={"Worgen in the Woods",10,"ffffffffffffffff",1,0,{{380032,206,"Nightbane Vile Fang",8,"Check the caves and the mine south of Darkshire. Look for the worgen’s bonfires."},{380033,920,"Nightbane Tainted One",8,"Check the caves and the mine south of Darkshire. Look for the worgen’s bonfires."}}},
+    [276]={"Tramping Paws",11,"ffffffffffffffff",1,0,{{381273,1007,"Mosshide Gnoll",15,"Look for the Mosshide pack near the Dwarven gate of Algaz in the southern Wetlands."},{381274,1008,"Mosshide Mongrel",10,"Look for the Mosshide pack near the Dwarven gate of Algaz in the southern Wetlands."}}},
+    [279]={"Claws from the Deep",11,"ffffffffffffffff",1,0,{{380137,1024,"Bluegill Murloc",12,"Check the huts along the river inlet north of Menethil Harbor for Bluegill Murlocs."}}},
+    [356]={"Rear Guard Patrol",85,"ffffffffffffffff",2,0,{{380054,1529,"Bleeding Horror",8,"Patrol Balnir Farmstead east of the Bulwark for the Scourge that slipped through."},{380055,1532,"Wandering Spirit",8,"Patrol Balnir Farmstead east of the Bulwark for the Scourge that slipped through."}}},
+    [364]={"The Mindless Ones",154,"ffffffffffffffff",2,0,{{380328,1501,"Mindless Zombie",8,"Search the north side of Deathknell for the zombies."},{380329,1502,"Wretched Zombie",8,"Search the north side of Deathknell for the zombies."}}},
+    [380]={"Night Web's Hollow",154,"ffffffffffffffff",2,0,{{380388,1504,"Young Night Web Spider",10,"Check the gold mine northwest of Deathknell for both kinds of Night Web spider."},{380389,1505,"Night Web Spider",8,"Check the gold mine northwest of Deathknell for both kinds of Night Web spider."}}},
+    [421]={"Prove Your Worth",130,"ffffffffffffffff",2,0,{{380207,1769,"Moonrage Whitescalp",5,"Check just off the road downhill from the Sepulcher for Moonrage Whitescalps."}}},
+    [427]={"At War With The Scarlet Crusade",85,"ffffffffffffffff",2,0,{{381207,1535,"Scarlet Warrior",10,"Head west of Brill to the tower beyond Solliden Farmstead."}}},
+    [676]={"The Hammer May Fall",267,"ffffffffffffffff",2,0,{{381290,2562,"Boulderfist Ogre",8,"Search the Boulderfist ogre mound northeast of Stromgarde in Arathi Highlands."},{381291,2564,"Boulderfist Enforcer",10,"Search the Boulderfist ogre mound northeast of Stromgarde in Arathi Highlands."}}},
+    [681]={"Northfold Manor",45,"ffffffffffffffff",1,0,{{380534,2586,"Syndicate Highwayman",10,"Look for the Syndicate at Northfold Manor in Arathi Highlands."},{380535,2589,"Syndicate Mercenary",6,"Look for the Syndicate at Northfold Manor in Arathi Highlands."}}},
+    [764]={"The Venture Co.",215,"ffffffffffffffff",2,0,{{381276,2978,"Venture Co. Worker",14,"Search the Venture Co. mine northeast of the ravaged caravan in Mulgore."},{381277,2979,"Venture Co. Supervisor",6,"Search the Venture Co. mine northeast of the ravaged caravan in Mulgore."}}},
+    [784]={"Vanquish the Betrayers",14,"ffffffffffffffff",2,0,{{380588,3128,"Kul Tiras Sailor",10,"Head south from Razor Hill to Tiragarde Keep, which Benedict’s forces have retaken."},{380589,3129,"Kul Tiras Marine",8,"Head south from Razor Hill to Tiragarde Keep, which Benedict’s forces have retaken."},{380590,3192,"Lieutenant Benedict",1,"Head south from Razor Hill to Tiragarde Keep, which Benedict’s forces have retaken."}}},
+    [788]={"Cutting Teeth",363,"ffffffffffffffff",2,0,{{380882,3098,"Mottled Boar",10,"Look north of the Den in the Valley of Trials."}}},
+    [792]={"Vile Familiars",363,"ffffffffffffffff",2,0,{{380790,3101,"Vile Familiar",12,"Look around the mouth of the Burning Blade cave in the northeast Valley of Trials."}}},
+    [835]={"Securing the Lines",14,"ffffffffffffffff",0,0,{{380644,3117,"Dustwind Savage",12,"Head through the eastern part of Razorwind Canyon into Drygulch Ravine."},{380645,3118,"Dustwind Storm Witch",8,"Head through the eastern part of Razorwind Canyon into Drygulch Ravine."}}},
+    [887]={"Southsea Freebooters",17,"ffffffffffffffff",0,0,{{380506,3381,"Southsea Brigand",12,"Search the Southsea camp just south of Ratchet."},{380507,3382,"Southsea Cannoneer",6,"Search the Southsea camp just south of Ratchet."}}},
+    [1025]={"An Aggressive Defense",331,"ffffffffffffffff",1,0,{{381357,3746,"Foulweald Den Watcher",1,"Follow the road east toward Falfarren River and check for Foulweald camps south of the road before the crossing."},{381358,3749,"Foulweald Ursa",2,"Follow the road east toward Falfarren River and check for Foulweald camps south of the road before the crossing."},{381359,3750,"Foulweald Totemic",10,"Follow the road east toward Falfarren River and check for Foulweald camps south of the road before the crossing."},{381360,3743,"Foulweald Warrior",12,"Follow the road east toward Falfarren River and check for Foulweald camps south of the road before the crossing."}}},
+    [4521]={"Wild Guardians",361,"ffffffffffffffff",0,0,{{383565,7451,"Raging Owlbeast",15,"Search central Winterspring for Raging Owlbeasts."},{383566,7450,"Ragged Owlbeast",15,"Look just south of the Winterspring road for Ragged Owlbeasts."}}},
+    [4721]={"Wild Guardians",361,"ffffffffffffffff",0,0,{{382967,7454,"Berserk Owlbeast",10,"Search around the small caves in southern Winterspring."}}},
+    [4741]={"Wild Guardians",361,"ffffffffffffffff",0,0,{{383593,7453,"Moontouched Owlbeast",13,"Look for the Moontouched Owlbeasts in northern Winterspring."}}},
+    [5055]={"Brumeran of the Chillwind",618,"ffffffffffffffff",0,0,{{382342,10807,"Brumeran",1,"Look among the chimaeras in southern Winterspring for Brumeran."}}},
+    [5535]={"Spiritual Unrest",16,"ffffffffffffffff",0,0,{{382694,6116,"Highborne Apparition",6,"Check the Shadowsong Shrine in Azshara for both kinds of Highborne spirit."},{382695,6117,"Highborne Lichling",6,"Check the Shadowsong Shrine in Azshara for both kinds of Highborne spirit."}}},
+    [79363]={"Silvia's Sword",10,"55155555b1354c4d",1,0,{{446122,909,"Defias Night Blade",7,"Look at Addle’s Stead, south of Raven Hill, rather than around Darkshire."},{477659,910,"Defias Enchanter",2,"Look at Addle’s Stead, south of Raven Hill, rather than around Darkshire."}}},
+    [91285]={"Murlocs at the Gates",0,"0000000000000010",2,0,{{462415,250283,"Vile Fin Attacker",8,"Search the bluffs by the road east of the keep or the camps by the lake to its west."},{462416,250282,"Vile Fin Seer",8,"Search the bluffs by the road east of the keep or the camps by the lake to its west."}}},
+    [91317]={"The Tarnished",0,"0000000000000010",2,0,{{469598,259434,"Tarnished Drudge",8,"Look for the Tarnished in Shadowvale, southwest of the quest giver."},{469599,259433,"Tarnished Zealot",6,"Look for the Tarnished in Shadowvale, southwest of the quest giver."}}},
+    [92461]={"Harmony in Balance",16593,"ffffffffffffffff",0,0,{{464765,250873,"Juvenile Vuldren",8,"Search the eastern side of Thendal Grove for Juvenile Vuldren."}}},
+    [92462]={"Infestation Investigation",16593,"ffffffffffffffff",0,0,{{464767,251169,"Pesky Cirrusfly",8,"Look for the infestation at the eastern end of Thendal Grove."}}},
+    [92463]={"The Cirrusfly Queen",16593,"ffffffffffffffff",0,0,{{464771,251404,"Cirrusfly Queen",1,"Go deeper into the forest toward the hive. Look for the queen among the larger soldiers."}}},
+    [92470]={"Foul Matriarch",16593,"ffffffffffffffff",0,0,{{464780,250937,"Ursera Scavenger",8,"Search the caves west of the quest giver in Thendal Grove."}}},
+    [92516]={"Hippogryph Harassment",16593,"ffffffffffffffff",0,0,{{464908,251291,"Hippogryph Youth",8,"Look for the nests southeast of Shen’dar Village."},{464909,251284,"Hippogryph Protector",6,"Look for the nests southeast of Shen’dar Village."},{464910,251261,"Hippogryph Matriarch",1,"Look for the nests southeast of Shen’dar Village."}}},
+    [92517]={"The Criminal Element",16593,"ffffffffffffffff",0,0,{{464914,251918,"Highlands Bandit",10,"Check the cave hidden behind the waterfall to the north for the bandits and Bennic."},{464916,255534,"\"Badwind\" Bennic",1,"Check the cave hidden behind the waterfall to the north for the bandits and Bennic."}}},
+    [92544]={"Al'Aketh Thugs",16593,"ffffffffffffffff",0,0,{{464979,251145,"Al'Aketh Brute",6,"Look by the temple ruins southwest of the guard’s post in Thendal Grove."},{464980,251448,"Al'Aketh Neophyte",4,"Look by the temple ruins southwest of the guard’s post in Thendal Grove."},{467909,256935,"Malduko Cloudcrush",1,"Look by the temple ruins southwest of the guard’s post in Thendal Grove."}}},
+    [92550]={"Havoc in the Highlands",16593,"ffffffffffffffff",0,0,{{465046,252068,"Al'Aketh Stormcaller",6,"Head to the ruins of Falaath Village for the Stormcallers and Living Lightning."},{465047,251662,"Living Lightning",4,"Head to the ruins of Falaath Village for the Stormcallers and Living Lightning."}}},
+    [93826]={"Deal Dread to Deadwood",616,"ffffffffffffffff",0,0,{{467536,252116,"Deadwood Totemic",8,"Search at the Deadwood den for the Totemics and Fel-Tenders."},{469614,252096,"Deadwood Fel-Tender",8,"Search at the Deadwood den for the Totemics and Fel-Tenders."}}},
+    [94638]={"Strength and Mercy",0,"0000000300000000",0,11,{{469010,258443,"Ur'endra",1,"Look for Ur’endra’s cave in the bluffs along the border between the Shen’dar Highlands and Gustberry Lowlands."}}},
+    [96138]={"Merrick's Bow",10,"55155555b1354c4d",1,0,{{477651,212,"Splinter Fist Warrior",8,"Search for the Splinter Fist ogres south of Raven Hill."},{477652,892,"Splinter Fist Taskmaster",4,"Search for the Splinter Fist ogres south of Raven Hill."}}},
+    [96821]={"Legging It",14,"aa2aaaaa4e0ab3b2",2,0,{{474459,266850,"Ridgeshade Creeper",6,"Look for Ridgeshade nests along the road in southern Durotar."},{474460,266849,"Ridgeshade Lurker",6,"Look for Ridgeshade nests along the road in southern Durotar."}}},
+    [98512]={"Al'Aketh Assassins",16593,"ffffffffffffffff",0,0,{{477937,254626,"Al'Aketh Assassin",10,"Check the house uphill to the north of the patrol near the Shen’dar Highlands border."}}},
+    [99128]={"Slimy Menace",12,"55155555b1354c4d",1,0,{{479405,285,"Murloc",7,"Search the far shore of Crystal Lake from where Jason Mathers sent you."},{479404,735,"Murloc Streamrunner",4,"Search the far shore of Crystal Lake from where Jason Mathers sent you."}}},
+}
+local function uniqueHuntLandmark(o,quest)
+    if not public(o,"table") or not public(o.type,"string") or (o.type~="monster" and o.type~="kill")
+        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string") or #o.text>190 then return end
+    if not public(o.objectiveType,"nil") and (not public(o.objectiveType,"number") or o.objectiveType~=0) then return end
+    for _,key in ipairs({"typeID","typeId"}) do
+        if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=0) then return end
+    end
+    -- The native caption may omit IDs; reject contradictory provided aliases,
+    -- cross-family identity and unreadable native counters in either shape.
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fieldNPCSubject then
+            for _,key in ipairs(family) do if not public(o[key],"nil") then return end end
+        end
+    end
+    for _,key in ipairs({"questID","questId"}) do
+        if not public(o[key],"nil") and (not pos(o[key]) or o[key]~=quest) then return end
+    end
+    local need,have=o.numRequired,o.numFulfilled
+    if not pos(need) or not public(have,"number") or have%1~=0 or have<0 or have>=need then return end
+    local clean=cleanObjective(o.text)
+    local subject=clean and (killSubject(clean) or clean)
+    if not subject or subject=="" then return end
+    local got,count=o.text:match("(%d+)%s*/%s*(%d+)")
+    if got and (tonumber(got)~=have or tonumber(count)~=need) then return end
+    return subject,need
+end
+function AT.GetRankQuestVerifiedHuntLandmark(qid,o)
+    local p=pos(qid) and exactHuntLandmarks[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
+    local subject,need=uniqueHuntLandmark(o,qid)
+    if not need then return end
+    local exact
+    for _,r in ipairs(p[6]) do
+        if r[4]==need and matches(r[3],subject) and nativeActionIdentity(o,fieldRecordFields,r[1])
+            and nativeActionIdentity(o,fieldNPCSubject,r[2]) and nativeActionIdentity(o,fieldGenericSubject,r[2]) then
+            if exact then return end
+            exact=r
+        end
+    end
+    if not exact then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] then return end
+    local signed
+    for _,r in ipairs(def[10] or {}) do
+        if r[1]==1 and r[2]==exact[2] and r[3]==exact[4] then signed=true;break end
+    end
+    if not signed then return end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(Q.ReadyForTurnIn,qid)
+    if ready~=false and ready~=0 then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not (public(state,"nil") or public(state,"boolean") and not state
+                or public(state,"number") and state==0) then return end
+        elseif reader~=nil then return end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[4]~=0 and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    end
+    if p[5]~=0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[5] then return end
+    end
+    return exact[5]
+end
+
+
 -- Live bag-only notices for exact pending steps with an independently recorded
 -- quest-item action. These profiles do not start routes, create item buttons,
 -- guess the nearest source, or interpret a bank item as carried.
