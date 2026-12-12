@@ -1,7 +1,7 @@
 ## Routing
-- Preserve a verified automatic quest route when WoW reports the same objective on a neighboring map during a boundary crossing.
-- Restore 54 verified manual pin routes across Loch Modan to Badlands, Westfall to Stranglethorn, and Dun Morogh to Wetlands.
+- Update both maps when a visible quest turn-in NPC disappears and WoW supplies a verified new position for the same recipient.
+- Restore 76 verified manual pin routes across four Kalimdor zone pairs: Tanaris to Thousand Needles, Felwood and Moonglade to Winterspring, and Desolace to Shen'dralas.
 ## Level Guide
-- Recheck verified pickup availability when opening Leveling or Compare; remove disabled quests and count safely verified re-enabled quests again even if their marker stays in place.
+- Offer an optional Check Walks comparison for comparable verified quests. It checks the walk to the first pickup, not total expedition travel or XP per hour.
 ## Rank Quest
-- Add the correct recipient on two previously blank turn-ins for their verified client builds.
+- Show verified action instructions for 14 existing quest-item tooltips, without changing their buttons or targets.
