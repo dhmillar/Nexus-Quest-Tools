@@ -1,7 +1,8 @@
-## Nexus Quest Tools 1.5.1739
+## Nexus Quest Tools 1.5.1740
 
-- Restored 239 previously blank map-pin paths across Dustwallow, Stranglethorn, Hillsbrad, the Swamp of Sorrows, Arathi, Mount Hyjal and Alterac.
-- Compare Plans updates when you walk into or out of range of a verified pickup for materials you already carry, without changing your selected route or longer-term leveling plan.
-- In-world creature badges and tooltips identify 46 additional observed current-build item sources across 25 quests. Sample counts remain separated by item, source, build and group mode; no drop rates are inferred.
+- Auto Focus preserves a verified next hand-in route when you move during a brief map-position dropout. The tested routes still clear if the evidence expires.
+- Restored 198 previously blank map-pin paths in Badlands, Burning Steppes, Dun Morogh, Loch Modan and Azshara.
+- Level Guide and Compare now name the exact object to interact with for 29 available quests across 13 maps, without altering XP or eligibility.
+- Rank Quest adds guidance for 13 item objectives across 10 quests and restores 12 verified solo/party manual target choices.
 
-Offline-verified coverage, not a claim of all routes or live gameplay.
+Verified offline against the exact package. Complete routing coverage and live-client speed are not claimed.

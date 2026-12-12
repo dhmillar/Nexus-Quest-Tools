@@ -1,176 +1,161 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -9753,6 +9753,15 @@
-             fieldElapsed=fieldElapsed+delta
-             if fieldElapsed>=3 then
-                 fieldElapsed=0
-+                local board=areaPicker.planBoard
-+                if board and board:IsShown() and not board.preview and not board.bagOnly
-+                    and frame.activityCache and frame.activityCache.snapshot==w.result
-+                    and read(AT.LevelingPreparedApproachChanged,frame.activityContextForBoard,frame.activityDecision)==true then
-+                    -- Re-evaluate the open decision only. The longer Atlas
-+                    -- plan, manual choices, offer census and route stay put.
-+                    frame:RefreshLevelingActivity(true)
-+                    frame:RefreshPlanBoard()
-+                end
-                 desk:Moved()
-                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Moved() end
-             end
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -175,6 +175,10 @@
-         onCurrentChart=first.mapID==context.mapID,
-         preparedHere=h.preparedHere==true and first.mapID==context.mapID and p.mapID==context.mapID
-             and first.x~=nil and context.onTaxi==false and context.inInstance==false or nil,
-+        preparedPoint=type(h.preparedPoint)=="table" and first.mapID==context.mapID and p.mapID==context.mapID
-+            and coordinate(h.preparedPoint.x) and coordinate(h.preparedPoint.y)
-+            and first.x==h.preparedPoint.x and first.y==h.preparedPoint.y
-+            and context.onTaxi==false and context.inInstance==false and h.preparedPoint or nil,
-         completionWindow=id(h.completionWindow) and h.completionWindow<=14400 and h.completionWindow or nil,
-         workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
-             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
-@@ -227,17 +231,19 @@
-         and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
-         and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0
- end
-+local function comparablePreparedOutdoor(base,p)
-+    local a,b=base.horizon,p.horizon
-+    return a and b and not b.completionWindow and not b.workTravel and not b.deliveryArea
-+        and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
-+        and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
-+        and base.evidence.reportedXP>0
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1566,6 +1566,83 @@
+     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
+     consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
+     if not conflict then return who,entity end
 +end
- local function comparableOutdoor(base,p)
-     if not (base and p and base.horizon and p.horizon and p~=base) then return end
-     local a,b=base.horizon,p.horizon
--    -- This is a different choice from comparing two sustained plans.
--    -- The known starter in the other area requires a separate delivery.
--    -- One exact ready-material pickup on this chart can instead pay the
--    -- whole current XP gap. Keep the broader area's totals and rank.
--    if b.preparedHere and not b.completionWindow and not b.workTravel and not b.deliveryArea
--        and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
--        and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
--        and base.evidence.reportedXP>0 then return "prepared_local_level",true end
-+    -- An exact nearby material payout may be the next-level choice.
-+    -- Keep the independently ranked longer courier and its full XP.
-+    if b.preparedHere and comparablePreparedOutdoor(base,p) then return "prepared_local_level",true end
-     if not pairedOutdoorEvidence(base,p) then return end
-     local at,bt=a.firstPickupSeconds,b.firstPickupSeconds
-     local ay,by=a.firstPickupYards,b.firstPickupYards
-@@ -408,6 +414,21 @@
-         if a.steps[1].questID~=b.steps[1].questID then return (a.steps[1].questID or 0)<(b.steps[1].questID or 0) end
-         return a.id<b.id
-     end)
-+    -- Read the normal leading courier before next-action comparisons
-+    -- reorder it. Bound this to already-admitted outdoor alternatives.
-+    local leading=admitted[1]
-+    if leading and leading.horizon and leading.horizon.deliveryArea then
-+        for i=2,min(4,#admitted) do
-+            local p=admitted[i]
-+            local h=p.horizon
-+            if h and h.preparedPoint and comparablePreparedOutdoor(leading,p) then
-+                local point=h.preparedPoint
-+                out.preparedApproaches=out.preparedApproaches or {}
-+                out.preparedApproaches[#out.preparedApproaches+1]={q=p.steps[1].questID,
-+                    x=point.x,y=point.y,near=h.preparedHere==true}
++-- Separate scene evidence for object-starting offers. Original Forever
++-- ObjectTrace questStarts and the packed exact starter records corroborate
++-- these pairs. No NPC, guessed coordinate, eligibility or route authority.
++do
++local observedObjectStarts={
++    [79007]={[1413]=415106},
++    [79008]={[1436]=415107},
++    [79192]={[1413]=417072,[1436]=424010},
++    [79974]={[1442]=424012},
++    [79975]={[1432]=424007},
++    [79976]={[1417]=406918},
++    [79980]={[1442]=424005},
++    [93318]={[2521]=610954},
++    [93443]={[1434]=658116},
++    [93521]={[2482]=710894},
++    [94479]={[2482]=650234},
++    [94930]={[1441]=658117},
++    [95120]={[2548]=628948},
++    [95254]={[2548]=628948},
++    [95260]={[2548]=629761},
++    [95326]={[1434]=630887},
++    [95882]={[2548]=707249},
++    [95883]={[1421]=645153},
++    [95885]={[1421]=645153},
++    [95912]={[2548]=707245},
++    [95991]={[2548]=645166},
++    [95992]={[2548]=645164},
++    [95999]={[1433]=649051},
++    [96255]={[2482]=652449},
++    [96296]={[2482]=651409},
++    [96550]={[2482]=654121},
++    [96652]={[1411]=654925},
++    [96998]={[2482]=656786},
++    [97328]={[1434]=661516},
++}
++function AT.GetLevelGuideCurrentObjectStart(q,place,snapshot)
++    local starts=q and observedObjectStarts[q.id]
++    local map=snapshot and snapshot.currentMap
++    local entity=starts and map and starts[map]
++    local stamp=entity and snapshot.levelingOfferIdentity
++    if not (stamp and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
++        and stamp.level==snapshot.level and stamp.level==AT.GetLiveLevelGuideLevel()
++        and stamp.faction==safe(UnitFactionGroup,"player") and stamp.rawMapID==map and snapshot.rawPlayerMap==map
++        and place=="zone:"..map and map==safe(M and M.GetBestMapForUnit,"player")
++        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++        and field(mapInfo(map),"mapType")==3 and q.confirmed and q.status=="Pick up"
++        and not (q.held or q.locked or q.lowXP or q.journeyUnavailable or q.journeyCarriedStartItem
++            or field(snapshot.pendingAccepted,q.id) or field(snapshot.hiddenQuestIDs,q.id)
++            or field(snapshot.completed,q.id)==true)
++        and q.journeyOffers and q.journeyOffers[place]=="map_offer"
++        and safe(Q and Q.IsOnQuest,q.id)==false and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
++        and safe(Q and Q.IsQuestDisabledForSession,q.id)==false) then return end
++    local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
++    if not (point and point.stockAnonymous and point.map==map and validPoint(point.x,point.y)
++        and not point.catalogActor and not point.catalogEntity) then return end
++    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
++    local locale=safe(GetLocale)
++    local version,rawBuild=safe(GetBuildInfo)
++    local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
++    if not (side and (locale=="enUS" or locale=="enGB") and version=="1.60.1"
++        and (build==71139 or build==71309 or build==71346)) then return end
++    local name,conflict
++    local function consider(rows)
++        for _,r in ipairs(rows or {}) do
++            if r[1]==map and validPoint(r[2],r[3]) and abs(r[2]-point.x)+abs(r[3]-point.y)<=.0025 then
++                if r[5]~=entity or r[7]~=1 or (r[4]~=0 and r[4]~=side)
++                    or not validName(r[6]) or not r[6]:find("%S") or name and r[6]~=name then
++                    conflict=true
++                else name=r[6] end
 +            end
 +        end
 +    end
-     out.comparison=chooseNextOutdoor(admitted)
-     if not out.comparison then out.walkCandidate=offerFirstPickupWalks(admitted[1],admitted[2]) end
-     for _,p in ipairs(admitted) do
-@@ -925,25 +946,43 @@
- 
- -- Same-chart proximity only. It never proves a route, elapsed time,
- -- objective credit, a world transition or permission to accept a quest.
--local function preparedNear(c,a,item,proof,chart,point)
--    if not (proof and c.inInstance==false and c.onTaxi==false and c.raid==false
-+local function preparedPoint(c,a,item,proof,chart,point)
-+    if proof and c.inInstance==false and c.onTaxi==false and c.raid==false
-         and c.mapID==chart and c.rawMapID==chart and a.map==chart and proof.map==chart
--        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
--        and c.faction==get(UnitFactionGroup,"player") and chart==get(C_Map and C_Map.GetBestMapForUnit,"player")
-         and not (item.completionWindow or item.crossChartWork or item.delivery)
-         and item.xpConfidence=="verified" and id(item.xp) and text(proof.actor) and item.giver==proof.actor
-         and type(point)=="table" and point.map==chart and coordinate(point.x) and coordinate(point.y)
--        and point.x==proof.x and point.y==proof.y) then return end
-+        and point.x==proof.x and point.y==proof.y then return point end
++    consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id])
++    consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q.id])
++    if name and not conflict then return name,entity end
 +end
-+local function preparedOrigin(c)
-     local map=C_Map
--    if not (type(map.GetMapWorldSize)=="function" and type(map.GetPlayerMapPosition)=="function") then return end
--    local pos=get(map.GetPlayerMapPosition,chart,"player")
-+    if not (map and validCharacter(c) and id(c.mapID) and c.mapID==c.rawMapID
-+        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
-+        and c.faction==get(UnitFactionGroup,"player") and c.mapID==get(map.GetBestMapForUnit,"player")
-+        and get(IsInInstance)==false and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
-+    local pos=get(map.GetPlayerMapPosition,c.mapID,"player")
-     if not pos then return end
-     local ok,x,y=pcall(function() return pos:GetXY() end)
--    local sized,mw,mh=pcall(map.GetMapWorldSize,chart)
-+    local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
-     if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
--        and mw>0 and mh>0 then
--        return ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
--    end
-+        and mw>0 and mh>0 then return x,y,mw,mh end
-+end
-+local function preparedInRange(point,x,y,mw,mh)
-+    return x~=nil and ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
-+end
-+function AT.LevelingPreparedApproachChanged(c,decision)
-+    local watched=decision and decision.preparedApproaches
-+    if not (c and watched) then return false end
-+    local x,y,mw,mh=preparedOrigin(c)
-+    local Q=C_QuestLog
-+    for i=1,min(3,#watched) do
-+        local p=watched[i]
-+        local inside=preparedInRange(p,x,y,mw,mh)
-+        if inside~=p.near and (not inside or Q and id(p.q)
-+            and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
-+            and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
-+    end
-+    return false
  end
- 
- local function outdoorActivity(c,a,item,sourceRank)
-@@ -972,6 +1011,7 @@
-     local delivery=observed and item.delivery
-     if delivery then blockers[#blockers+1]=(delivery.report and "The XP pays after reporting in "
-         or "The XP pays after delivery in ")..delivery.area.."; that trip is not verified." end
-+    local verifiedPrepared=action and preparedPoint(c,a,item,material,chart,point) or nil
-     local confidence=observed and item.xpConfidence
-     -- The short comparison uses the same party-appropriate working set
-     -- as the ranker's preferred counts/rewards. Keep deferred offers
-@@ -997,7 +1037,8 @@
-             reported=a.preferredVerified,workload=a.preferredWork,
-             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
-             deliveryReport=delivery and delivery.report,
--            preparedHere=action and preparedNear(c,a,item,material,chart,point) or nil,
-+            preparedPoint=verifiedPrepared,
-+            preparedHere=verifiedPrepared and preparedInRange(verifiedPrepared,preparedOrigin(c)) or nil,
-             fullyReported=fullyReported},
-         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
+ -- Level Guide art/Steps only: this contact never creates eligibility or enters
+ -- the authenticated pickup, waypoint, ranking, chain or party/action records.
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -1158,6 +1158,12 @@
+                                 a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
+                                 a.projectedWork=a.projectedWork+order
+                             end
++                            if proof and not actor then
++                                local object,entity=read(AT.GetLevelGuideCurrentObjectStart,q,offer.id,snapshot)
++                                if safeTitle(object) and id(entity) then
++                                    row.objectStarter,row.objectStarterID=object,entity
++                                end
++                            end
+                             row.delivery=proof and read(AT.GetLevelingCrossChartDelivery,q,offer,snapshot) or nil
+                             row.materialsReady=proof and read(AT.GetLevelingMaterialPrep,q,offer,snapshot,materialCounts) or nil
+                             a.rows[#a.rows+1]=row
+@@ -4071,6 +4077,7 @@
+         local recordedContact=source and safeTitle(read(AT.GetLevelGuideRecordedStockContact,source.quest,source.offerPlaceID))
+         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
+         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
++        if item.objectStarter then actor="Interact with "..item.objectStarter end
+         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
+         label(self.contact,self,x,headline+48,r,33,details)
+         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
+@@ -7972,7 +7979,8 @@
+         local old=area.sources[item.id]
+         local new=fresh.sources[step.id]
+         if not (old and new and old.offerMap==new.offerMap and old.offerPlaceID==new.offerPlaceID
+-            and item.giver==step.giver and item.actorEvidence==step.actorEvidence) then return false end
++            and item.giver==step.giver and item.actorEvidence==step.actorEvidence
++            and item.objectStarter==step.objectStarter and item.objectStarterID==step.objectStarterID) then return false end
+         local a,b=old.quest,new.quest
+         if item.actionable and (a.journeyLiveOfferEntity~=b.journeyLiveOfferEntity
+             or (a.journeyOffers or {})[old.offerPlaceID]~=(b.journeyOffers or {})[new.offerPlaceID]) then return false end
+@@ -8475,6 +8483,7 @@
+         if first then
+             local function pickup(e,names,actor)
+                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
++                if e.item.objectStarter then detail="Interact with "..e.item.objectStarter.." / "..detail end
+                 if names then
+                     detail=names[1].."; "..names[2]..(#names>2 and ("; +%d more"):format(#names-2) or "")
+                 elseif e.item.completionWindow then
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -1044,7 +1044,8 @@
          provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
+         steps={{kind=observed and "pickup" or "scout",actionable=action,
+             title=(observed and "Pick up " or "Check for ")..item.name,
+-            detail=item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
++            detail=observed and item.objectStarter and ("Interact with "..item.objectStarter)
++                or item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
+             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
+             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
+             {kind=delivery and "travel" or "objectives",title=delivery and AT.FormatLevelingCourierLeg(delivery)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1738
-+## Version: 1.5.1739
+-## Version: 1.5.1739
++## Version: 1.5.1740
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/NQTDBWalking.lua
 +++ b/NQT/NQTDBWalking.lua
-@@ -8676,6 +8676,279 @@
+@@ -8949,6 +8949,234 @@
      end
  end
  
-+-- Additional exact pins near independently surveyed local marsh,
-+-- coastal, upland and ridge paths in the seven listed outdoor charts. Ordinary
++-- Additional exact pins around independently surveyed upland and coastal
++-- paths in the six listed outdoor charts. Ordinary
 +-- ends come from reciprocal cells of the same signed 71139 atlas; the
 +-- id, version, side, owner, floor, existing bridge and work limits are
 +-- still checked by the original exact dry-feeder solver below.
@@ -178,258 +163,213 @@
 +    local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
 +    if type(bank)=="table" then
 +        local extends={
-+ [1416]={
-+  {goal=1416,side=1,row=129,origin={234.8258706467662,-1134.328358208955,29,-143},target={202.9850746268657,-1094.52736318408,25,-138,64},bridge={29,-143,27,-141,14801,10661,14,2615404691},head="",tail="33378"}, -- r147-marsh-001
-+  {goal=1416,side=1,row=129,origin={234.8258706467662,-1134.328358208955,29,-143},target={202.9850746268657,-1078.606965174129,25,-136,70},bridge={29,-143,27,-141,14801,10661,14,2615404691},head="",tail="33377"}, -- r147-marsh-002
-+  {goal=1416,side=1,row=129,origin={234.8258706467662,-1126.36815920398,29,-142},target={218.9054726368159,-1078.606965174129,27,-136,70},bridge={29,-143,27,-141,14801,10661,14,2615404691},head="4",tail="33333"}, -- r147-marsh-003
-+  {goal=1416,side=2,row=129,origin={234.8258706467662,-1134.328358208955,29,-143},target={210.9452736318408,-1078.606965174129,26,-136,68},bridge={29,-143,27,-141,14801,10661,14,2615404691},head="",tail="33337"}, -- r147-marsh-004
-+  {goal=1416,side=2,row=129,origin={234.8258706467662,-1134.328358208955,29,-143},target={226.865671641791,-1078.606965174129,28,-136,70},bridge={29,-143,27,-141,14801,10661,14,2615404691},head="",tail="33335"}, -- r147-marsh-005
-+  {goal=1416,side=2,row=129,origin={234.8258706467662,-1126.36815920398,29,-142},target={218.9054726368159,-1086.567164179105,27,-137,70},bridge={29,-143,27,-141,14801,10661,14,2615404691},head="4",tail="3333"}, -- r147-marsh-006
-+  {goal=1416,side=1,row=130,origin={234.8258706467662,-1126.36815920398,29,-142},target={202.9850746268657,-1094.52736318408,25,-138,64},bridge={29,-143,27,-140,14801,10661,14,2678110089},head="4",tail="3378"}, -- r147-marsh-007
-+  {goal=1416,side=1,row=130,origin={234.8258706467662,-1126.36815920398,29,-142},target={202.9850746268657,-1078.606965174129,25,-136,70},bridge={29,-143,27,-140,14801,10661,14,2678110089},head="4",tail="3377"}, -- r147-marsh-008
-+  {goal=1416,side=1,row=130,origin={234.8258706467662,-1134.328358208955,29,-143},target={234.8258706467662,-1078.606965174129,29,-136,74},bridge={29,-143,27,-140,14801,10661,14,2678110089},head="",tail="33351"}, -- r147-marsh-009
-+  {goal=1416,side=2,row=130,origin={234.8258706467662,-1134.328358208955,29,-143},target={202.9850746268657,-1102.487562189055,25,-139,62},bridge={29,-143,27,-140,14801,10661,14,2678110089},head="",tail="33784"}, -- r147-marsh-010
-+  {goal=1416,side=2,row=130,origin={234.8258706467662,-1134.328358208955,29,-143},target={195.0248756218905,-1094.52736318408,24,-138,62},bridge={29,-143,27,-140,14801,10661,14,2678110089},head="",tail="33782"}, -- r147-marsh-011
-+  {goal=1416,side=2,row=130,origin={234.8258706467662,-1126.36815920398,29,-142},target={210.9452736318408,-1078.606965174129,26,-136,68},bridge={29,-143,27,-140,14801,10661,14,2678110089},head="4",tail="3337"}, -- r147-marsh-012
++ [1418]={
++  {goal=1418,side=1,row=88,origin={-7192.039800995025,-3156.218905472637,-904,-397},target={-7168.1592039801,-3084.577114427861,-901,-388,274},bridge={-903,-395,-902,-391,6736,23,17,828231633},head="53",tail="533"}, -- r150-upland-093
++  {goal=1418,side=1,row=88,origin={-7184.07960199005,-3148.258706467662,-903,-396},target={-7160.199004975125,-3076.616915422886,-900,-387,272},bridge={-903,-395,-902,-391,6736,23,17,828231633},head="3",tail="5335"}, -- r150-upland-094
++  {goal=1418,side=1,row=88,origin={-7200,-3180.099502487562,-905,-400},target={-7176.119402985075,-3108.457711442786,-902,-391,276},bridge={-903,-395,-902,-391,6736,23,17,828231633},head="53533",tail=""}, -- r150-upland-095
++  {goal=1418,side=2,row=88,origin={-7184.07960199005,-3140.298507462687,-903,-395},target={-7160.199004975125,-3068.656716417911,-900,-386,276},bridge={-903,-395,-902,-391,6736,23,17,828231633},head="",tail="53353"}, -- r150-upland-096
++  {goal=1418,side=2,row=88,origin={-7200,-3156.218905472637,-905,-397},target={-7168.1592039801,-3108.457711442786,-901,-391,270},bridge={-903,-395,-902,-391,6736,23,17,828231633},head="153",tail="54"}, -- r150-upland-097
++  {goal=1418,side=2,row=88,origin={-7200,-3156.218905472637,-905,-397},target={-7168.1592039801,-3092.537313432836,-901,-389,274},bridge={-903,-395,-902,-391,6736,23,17,828231633},head="153",tail="53"}, -- r150-upland-098
++  {goal=1418,side=1,row=89,origin={-7192.039800995025,-3156.218905472637,-904,-397},target={-7176.119402985075,-3108.457711442786,-902,-391,276},bridge={-903,-395,-901,-392,6736,23,14,1105068116},head="53",tail="338"}, -- r150-upland-099
++  {goal=1418,side=1,row=89,origin={-7200,-3164.179104477612,-905,-398},target={-7168.1592039801,-3100.497512437811,-901,-390,272},bridge={-903,-395,-901,-392,6736,23,14,1105068116},head="553",tail="33"}, -- r150-upland-100
++  {goal=1418,side=1,row=89,origin={-7200,-3148.258706467662,-905,-396},target={-7168.1592039801,-3092.537313432836,-901,-389,274},bridge={-903,-395,-901,-392,6736,23,14,1105068116},head="113",tail="333"}, -- r150-upland-101
++  {goal=1418,side=2,row=89,origin={-7192.039800995025,-3148.258706467662,-904,-396},target={-7168.1592039801,-3084.577114427861,-901,-388,274},bridge={-903,-395,-901,-392,6736,23,14,1105068116},head="13",tail="3333"}, -- r150-upland-102
++  {goal=1418,side=2,row=89,origin={-7184.07960199005,-3156.218905472637,-903,-397},target={-7168.1592039801,-3084.577114427861,-901,-388,274},bridge={-903,-395,-901,-392,6736,23,14,1105068116},head="33",tail="3333"}, -- r150-upland-103
++  {goal=1418,side=2,row=89,origin={-7207.960199004975,-3172.139303482587,-906,-399},target={-7168.1592039801,-3108.457711442786,-901,-391,270},bridge={-903,-395,-901,-392,6736,23,14,1105068116},head="5553",tail="3"}, -- r150-upland-104
++  {goal=1418,side=1,row=90,origin={-7200,-3156.218905472637,-905,-397},target={-7176.119402985075,-3108.457711442786,-902,-391,276},bridge={-903,-395,-901,-391,6736,23,17,3160322464},head="153",tail="38"}, -- r150-upland-105
++  {goal=1418,side=1,row=90,origin={-7192.039800995025,-3164.179104477612,-904,-398},target={-7176.119402985075,-3108.457711442786,-902,-391,276},bridge={-903,-395,-901,-391,6736,23,17,3160322464},head="533",tail="38"}, -- r150-upland-106
++  {goal=1418,side=1,row=90,origin={-7200,-3164.179104477612,-905,-398},target={-7168.1592039801,-3092.537313432836,-901,-389,274},bridge={-903,-395,-901,-391,6736,23,17,3160322464},head="553",tail="33"}, -- r150-upland-107
++  {goal=1418,side=2,row=90,origin={-7207.960199004975,-3164.179104477612,-906,-398},target={-7168.1592039801,-3116.417910447761,-901,-392,270},bridge={-903,-395,-901,-391,6736,23,17,3160322464},head="5153",tail="4"}, -- r150-upland-108
++  {goal=1418,side=2,row=90,origin={-7207.960199004975,-3164.179104477612,-906,-398},target={-7168.1592039801,-3100.497512437811,-901,-390,272},bridge={-903,-395,-901,-391,6736,23,17,3160322464},head="5153",tail="3"}, -- r150-upland-109
++  {goal=1418,side=2,row=90,origin={-7200,-3172.139303482587,-905,-399},target={-7168.1592039801,-3116.417910447761,-901,-392,270},bridge={-903,-395,-901,-391,6736,23,17,3160322464},head="5533",tail="4"}, -- r150-upland-110
++  {goal=1418,side=1,row=92,origin={-7287.562189054726,-2320.398009950249,-916,-292},target={-7231.840796019901,-2320.398009950249,-909,-292,246},bridge={-913,-291,-911,-293,6774,23,26,2695290783},head="151",tail="15"}, -- r150-upland-111
++  {goal=1418,side=1,row=92,origin={-7287.562189054726,-2304.477611940299,-916,-290},target={-7231.840796019901,-2320.398009950249,-909,-292,246},bridge={-913,-291,-911,-293,6774,23,26,2695290783},head="161",tail="15"}, -- r150-upland-112
++  {goal=1418,side=1,row=92,origin={-7295.522388059701,-2312.437810945274,-917,-291},target={-7239.800995024876,-2328.358208955224,-910,-293,246},bridge={-913,-291,-911,-293,6774,23,26,2695290783},head="6151",tail="1"}, -- r150-upland-113
++  {goal=1418,side=2,row=92,origin={-7287.562189054726,-2328.358208955224,-916,-293},target={-7231.840796019901,-2328.358208955224,-909,-293,244},bridge={-913,-291,-911,-293,6774,23,26,2695290783},head="551",tail="11"}, -- r150-upland-114
++  {goal=1418,side=2,row=92,origin={-7287.562189054726,-2312.437810945274,-916,-291},target={-7231.840796019901,-2328.358208955224,-909,-293,244},bridge={-913,-291,-911,-293,6774,23,26,2695290783},head="651",tail="11"}, -- r150-upland-115
++  {goal=1418,side=2,row=92,origin={-7303.482587064676,-2312.437810945274,-918,-291},target={-7247.761194029851,-2328.358208955224,-911,-293,246},bridge={-913,-291,-911,-293,6774,23,26,2695290783},head="61151",tail=""}, -- r150-upland-116
++  {goal=1418,side=1,row=93,origin={-7112.437810945274,-3617.910447761194,-894,-455},target={-7072.636815920398,-3570.149253731343,-889,-449,242},bridge={-894,-455,-893,-453,7112,23,31,2627159569},head="",tail="5555"}, -- r150-upland-117
++  {goal=1418,side=1,row=93,origin={-7120.398009950249,-3625.870646766169,-895,-456},target={-7080.597014925374,-3578.109452736318,-890,-450,242},bridge={-894,-455,-893,-453,7112,23,31,2627159569},head="5",tail="555"}, -- r150-upland-118
++  {goal=1418,side=1,row=93,origin={-7120.398009950249,-3625.870646766169,-895,-456},target={-7080.597014925374,-3625.870646766169,-890,-456,242},bridge={-894,-455,-893,-453,7112,23,31,2627159569},head="5",tail="666"}, -- r150-upland-119
++  {goal=1418,side=2,row=93,origin={-7112.437810945274,-3617.910447761194,-894,-455},target={-7072.636815920398,-3633.830845771144,-889,-457,242},bridge={-894,-455,-893,-453,7112,23,31,2627159569},head="",tail="6666"}, -- r150-upland-120
++  {goal=1418,side=2,row=93,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7080.597014925374,-3609.950248756219,-890,-454,242},bridge={-894,-455,-893,-453,7112,23,31,2627159569},head="53",tail="116"}, -- r150-upland-121
++  {goal=1418,side=2,row=93,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7080.597014925374,-3594.029850746269,-890,-452,242},bridge={-894,-455,-893,-453,7112,23,31,2627159569},head="53",tail="115"}, -- r150-upland-122
++  {goal=1418,side=1,row=94,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7088.557213930349,-3633.830845771144,-891,-457,246},bridge={-894,-455,-892,-454,7112,23,27,1126171475},head="53",tail="644"}, -- r150-upland-123
++  {goal=1418,side=1,row=94,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7072.636815920398,-3617.910447761194,-889,-455,242},bridge={-894,-455,-892,-454,7112,23,27,1126171475},head="53",tail="116"}, -- r150-upland-124
++  {goal=1418,side=1,row=94,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7072.636815920398,-3601.990049751244,-889,-453,242},bridge={-894,-455,-892,-454,7112,23,27,1126171475},head="53",tail="115"}, -- r150-upland-125
++  {goal=1418,side=2,row=94,origin={-7112.437810945274,-3633.830845771144,-894,-457},target={-7080.597014925374,-3633.830845771144,-890,-457,244},bridge={-894,-455,-892,-454,7112,23,27,1126171475},head="33",tail="646"}, -- r150-upland-126
++  {goal=1418,side=2,row=94,origin={-7112.437810945274,-3633.830845771144,-894,-457},target={-7072.636815920398,-3625.870646766169,-889,-456,242},bridge={-894,-455,-892,-454,7112,23,27,1126171475},head="33",tail="166"}, -- r150-upland-127
++  {goal=1418,side=2,row=94,origin={-7112.437810945274,-3633.830845771144,-894,-457},target={-7072.636815920398,-3594.029850746269,-889,-452,242},bridge={-894,-455,-892,-454,7112,23,27,1126171475},head="33",tail="155"}, -- r150-upland-128
++  {goal=1418,side=1,row=95,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7088.557213930349,-3625.870646766169,-891,-456,244},bridge={-894,-455,-892,-453,7112,23,31,3882600336},head="53",tail="464"}, -- r150-upland-129
++  {goal=1418,side=1,row=95,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7072.636815920398,-3609.950248756219,-889,-454,242},bridge={-894,-455,-892,-453,7112,23,31,3882600336},head="53",tail="116"}, -- r150-upland-130
++  {goal=1418,side=1,row=95,origin={-7120.398009950249,-3633.830845771144,-895,-457},target={-7072.636815920398,-3594.029850746269,-889,-452,242},bridge={-894,-455,-892,-453,7112,23,31,3882600336},head="53",tail="115"}, -- r150-upland-131
++  {goal=1418,side=2,row=95,origin={-7112.437810945274,-3633.830845771144,-894,-457},target={-7080.597014925374,-3625.870646766169,-890,-456,242},bridge={-894,-455,-892,-453,7112,23,31,3882600336},head="33",tail="466"}, -- r150-upland-132
++  {goal=1418,side=2,row=95,origin={-7112.437810945274,-3633.830845771144,-894,-457},target={-7072.636815920398,-3617.910447761194,-889,-455,242},bridge={-894,-455,-892,-453,7112,23,31,3882600336},head="33",tail="166"}, -- r150-upland-133
++  {goal=1418,side=2,row=95,origin={-7120.398009950249,-3625.870646766169,-895,-456},target={-7088.557213930349,-3633.830845771144,-891,-457,246},bridge={-894,-455,-892,-453,7112,23,31,3882600336},head="5",tail="4644"}, -- r150-upland-134
++  {goal=1418,side=1,row=96,origin={-6953.233830845771,-3896.517412935324,-874,-490},target={-6945.273631840796,-3928.358208955224,-873,-494,264},bridge={-876,-490,-875,-491,7237,23,5,1629740080},head="22",tail="466"}, -- r150-upland-135
++  {goal=1418,side=1,row=96,origin={-6969.154228855721,-3888.557213930349,-876,-489},target={-6945.273631840796,-3936.318407960199,-873,-495,264},bridge={-876,-490,-875,-491,7237,23,5,1629740080},head="4",tail="4466"}, -- r150-upland-136
++  {goal=1418,side=1,row=96,origin={-6953.233830845771,-3896.517412935324,-874,-490},target={-6985.074626865672,-3920.398009950249,-878,-493,266},bridge={-876,-490,-875,-491,7237,23,5,1629740080},head="22",tail="288"}, -- r150-upland-137
++  {goal=1418,side=2,row=96,origin={-6961.194029850746,-3896.517412935324,-875,-490},target={-6945.273631840796,-3936.318407960199,-873,-495,264},bridge={-876,-490,-875,-491,7237,23,5,1629740080},head="2",tail="4466"}, -- r150-upland-138
++  {goal=1418,side=2,row=96,origin={-6969.154228855721,-3880.597014925373,-876,-488},target={-6945.273631840796,-3928.358208955224,-873,-494,264},bridge={-876,-490,-875,-491,7237,23,5,1629740080},head="44",tail="466"}, -- r150-upland-139
++  {goal=1418,side=2,row=96,origin={-6953.233830845771,-3896.517412935324,-874,-490},target={-6977.114427860697,-3928.358208955224,-877,-494,264},bridge={-876,-490,-875,-491,7237,23,5,1629740080},head="22",tail="488"}, -- r150-upland-140
++  {goal=1418,side=1,row=97,origin={-6969.154228855721,-3888.557213930349,-876,-489},target={-6961.194029850746,-3936.318407960199,-875,-495,264},bridge={-875,-490,-876,-491,7237,23,5,3191072720},head="6",tail="4446"}, -- r150-upland-141
++  {goal=1418,side=1,row=97,origin={-6953.233830845771,-3896.517412935324,-874,-490},target={-6953.233830845771,-3936.318407960199,-874,-495,264},bridge={-875,-490,-876,-491,7237,23,5,3191072720},head="2",tail="4466"}, -- r150-upland-142
++  {goal=1418,side=1,row=97,origin={-6969.154228855721,-3880.597014925373,-876,-488},target={-6945.273631840796,-3912.437810945274,-873,-492,266},bridge={-875,-490,-876,-491,7237,23,5,3191072720},head="46",tail="116"}, -- r150-upland-143
++  {goal=1418,side=2,row=97,origin={-6969.154228855721,-3896.517412935324,-876,-490},target={-6953.233830845771,-3936.318407960199,-874,-495,264},bridge={-875,-490,-876,-491,7237,23,5,3191072720},head="1",tail="4466"}, -- r150-upland-144
++  {goal=1418,side=2,row=97,origin={-6969.154228855721,-3880.597014925373,-876,-488},target={-6961.194029850746,-3928.358208955224,-875,-494,264},bridge={-875,-490,-876,-491,7237,23,5,3191072720},head="46",tail="446"}, -- r150-upland-145
++  {goal=1418,side=2,row=97,origin={-6969.154228855721,-3888.557213930349,-876,-489},target={-7000.995024875622,-3912.437810945274,-880,-492,266},bridge={-875,-490,-876,-491,7237,23,5,3191072720},head="6",tail="8222"}, -- r150-upland-146
++  {goal=1418,side=1,row=98,origin={-6969.154228855721,-3872.636815920398,-876,-487},target={-6961.194029850746,-3904.477611940299,-875,-491,268},bridge={-875,-490,-874,-491,7237,23,5,24394265},head="8416",tail="2"}, -- r150-upland-147
++  {goal=1418,side=1,row=98,origin={-6969.154228855721,-3872.636815920398,-876,-487},target={-6953.233830845771,-3912.437810945274,-874,-492,266},bridge={-875,-490,-874,-491,7237,23,5,24394265},head="8416",tail="4"}, -- r150-upland-148
++  {goal=1418,side=1,row=98,origin={-6977.114427860697,-3888.557213930349,-877,-489},target={-6977.114427860697,-3912.437810945274,-877,-492,266},bridge={-875,-490,-874,-491,7237,23,5,24394265},head="16",tail="228"}, -- r150-upland-149
++  {goal=1418,side=2,row=98,origin={-6977.114427860697,-3880.597014925373,-877,-488},target={-6969.154228855721,-3912.437810945274,-876,-492,266},bridge={-875,-490,-874,-491,7237,23,5,24394265},head="416",tail="28"}, -- r150-upland-150
++  {goal=1418,side=2,row=98,origin={-6977.114427860697,-3880.597014925373,-877,-488},target={-6961.194029850746,-3920.398009950249,-875,-493,266},bridge={-875,-490,-874,-491,7237,23,5,24394265},head="416",tail="48"}, -- r150-upland-151
++  {goal=1418,side=2,row=98,origin={-6977.114427860697,-3880.597014925373,-877,-488},target={-6945.273631840796,-3920.398009950249,-873,-493,266},bridge={-875,-490,-874,-491,7237,23,5,24394265},head="416",tail="46"}, -- r150-upland-152
++  {goal=1418,side=1,row=99,origin={-6889.55223880597,-4127.363184079602,-866,-519},target={-6833.830845771145,-4111.442786069651,-859,-517,264},bridge={-865,-520,-862,-520,7368,23,13,1548307307},head="6",tail="555"}, -- r150-upland-153
++  {goal=1418,side=1,row=99,origin={-6881.592039800995,-4135.323383084577,-865,-520},target={-6825.87064676617,-4103.482587064676,-858,-516,264},bridge={-865,-520,-862,-520,7368,23,13,1548307307},head="",tail="5555"}, -- r150-upland-154
++  {goal=1418,side=1,row=99,origin={-6889.55223880597,-4127.363184079602,-866,-519},target={-6833.830845771145,-4159.203980099503,-859,-523,268},bridge={-865,-520,-862,-520,7368,23,13,1548307307},head="6",tail="666"}, -- r150-upland-155
++  {goal=1418,side=2,row=99,origin={-6881.592039800995,-4135.323383084577,-865,-520},target={-6825.87064676617,-4167.164179104478,-858,-524,266},bridge={-865,-520,-862,-520,7368,23,13,1548307307},head="",tail="6666"}, -- r150-upland-156
++  {goal=1418,side=2,row=99,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6833.830845771145,-4151.243781094528,-859,-522,266},bridge={-865,-520,-862,-520,7368,23,13,1548307307},head="44",tail="166"}, -- r150-upland-157
++  {goal=1418,side=2,row=99,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6833.830845771145,-4119.402985074627,-859,-518,264},bridge={-865,-520,-862,-520,7368,23,13,1548307307},head="44",tail="155"}, -- r150-upland-158
++  {goal=1418,side=1,row=100,origin={-6881.592039800995,-4135.323383084577,-865,-520},target={-6849.751243781095,-4127.363184079602,-861,-519,266},bridge={-865,-518,-863,-516,7368,23,29,2913646989},head="33",tail="646"}, -- r150-upland-159
++  {goal=1418,side=1,row=100,origin={-6889.55223880597,-4127.363184079602,-866,-519},target={-6857.71144278607,-4135.323383084577,-862,-520,268},bridge={-865,-518,-863,-516,7368,23,29,2913646989},head="5",tail="6444"}, -- r150-upland-160
++  {goal=1418,side=1,row=100,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6849.751243781095,-4143.283582089553,-861,-521,266},bridge={-865,-518,-863,-516,7368,23,29,2913646989},head="",tail="64446"}, -- r150-upland-161
++  {goal=1418,side=2,row=100,origin={-6881.592039800995,-4127.363184079602,-865,-519},target={-6849.751243781095,-4135.323383084577,-861,-520,266},bridge={-865,-518,-863,-516,7368,23,29,2913646989},head="3",tail="6446"}, -- r150-upland-162
++  {goal=1418,side=2,row=100,origin={-6881.592039800995,-4135.323383084577,-865,-520},target={-6841.79104477612,-4119.402985074627,-860,-518,264},bridge={-865,-518,-863,-516,7368,23,29,2913646989},head="33",tail="166"}, -- r150-upland-163
++  {goal=1418,side=2,row=100,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6825.87064676617,-4119.402985074627,-858,-518,264},bridge={-865,-518,-863,-516,7368,23,29,2913646989},head="",tail="11166"}, -- r150-upland-164
++  {goal=1418,side=1,row=101,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6841.79104477612,-4151.243781094528,-860,-522,268},bridge={-865,-520,-862,-519,7368,23,13,936056515},head="44",tail="466"}, -- r150-upland-165
++  {goal=1418,side=1,row=101,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6833.830845771145,-4143.283582089553,-859,-521,266},bridge={-865,-520,-862,-519,7368,23,13,936056515},head="44",tail="166"}, -- r150-upland-166
++  {goal=1418,side=1,row=101,origin={-6889.55223880597,-4127.363184079602,-866,-519},target={-6825.87064676617,-4135.323383084577,-858,-520,264},bridge={-865,-520,-862,-519,7368,23,13,936056515},head="6",tail="1116"}, -- r150-upland-167
++  {goal=1418,side=2,row=101,origin={-6889.55223880597,-4127.363184079602,-866,-519},target={-6825.87064676617,-4119.402985074627,-858,-518,264},bridge={-865,-520,-862,-519,7368,23,13,936056515},head="6",tail="1115"}, -- r150-upland-168
++  {goal=1418,side=2,row=101,origin={-6881.592039800995,-4127.363184079602,-865,-519},target={-6825.87064676617,-4143.283582089553,-858,-521,266},bridge={-865,-520,-862,-519,7368,23,13,936056515},head="4",tail="1166"}, -- r150-upland-169
++  {goal=1418,side=2,row=101,origin={-6881.592039800995,-4119.402985074627,-865,-518},target={-6841.79104477612,-4103.482587064676,-860,-516,264},bridge={-865,-520,-862,-519,7368,23,13,936056515},head="44",tail="355"}, -- r150-upland-170
 + },
-+ [1417]={
-+  {goal=1417,side=1,row=119,origin={-1476.616915422886,-1683.582089552239,-186,-212},target={-1436.81592039801,-1699.502487562189,-181,-214,48},bridge={-186,-211,-185,-212,12898,10661,7,3734679031},head="3",tail="1166"}, -- r147-marsh-013
-+  {goal=1417,side=1,row=119,origin={-1476.616915422886,-1683.582089552239,-186,-212},target={-1436.81592039801,-1667.661691542289,-181,-210,44},bridge={-186,-211,-185,-212,12898,10661,7,3734679031},head="3",tail="1155"}, -- r147-marsh-014
-+  {goal=1417,side=1,row=119,origin={-1484.577114427861,-1667.661691542289,-187,-210},target={-1444.776119402985,-1699.502487562189,-182,-214,48},bridge={-186,-211,-185,-212,12898,10661,7,3734679031},head="6",tail="1164"}, -- r147-marsh-015
-+  {goal=1417,side=2,row=119,origin={-1476.616915422886,-1675.621890547264,-186,-211},target={-1436.81592039801,-1659.701492537313,-181,-209,42},bridge={-186,-211,-185,-212,12898,10661,7,3734679031},head="",tail="11355"}, -- r147-marsh-016
-+  {goal=1417,side=2,row=119,origin={-1476.616915422886,-1675.621890547264,-186,-211},target={-1428.855721393035,-1667.661691542289,-180,-210,44},bridge={-186,-211,-185,-212,12898,10661,7,3734679031},head="",tail="11155"}, -- r147-marsh-017
-+  {goal=1417,side=2,row=119,origin={-1484.577114427861,-1667.661691542289,-187,-210},target={-1444.776119402985,-1667.661691542289,-182,-210,44},bridge={-186,-211,-185,-212,12898,10661,7,3734679031},head="6",tail="1135"}, -- r147-marsh-018
-+  {goal=1417,side=1,row=120,origin={-1476.616915422886,-1683.582089552239,-186,-212},target={-1444.776119402985,-1699.502487562189,-182,-214,48},bridge={-187,-211,-185,-212,12898,10661,11,2638018251},head="7",tail="1164"}, -- r147-marsh-019
-+  {goal=1417,side=1,row=120,origin={-1476.616915422886,-1683.582089552239,-186,-212},target={-1444.776119402985,-1667.661691542289,-182,-210,44},bridge={-187,-211,-185,-212,12898,10661,11,2638018251},head="7",tail="1135"}, -- r147-marsh-020
-+  {goal=1417,side=1,row=120,origin={-1476.616915422886,-1683.582089552239,-186,-212},target={-1436.81592039801,-1675.621890547264,-181,-211,46},bridge={-187,-211,-185,-212,12898,10661,11,2638018251},head="7",tail="1115"}, -- r147-marsh-021
-+  {goal=1417,side=2,row=120,origin={-1484.577114427861,-1675.621890547264,-187,-211},target={-1436.81592039801,-1659.701492537313,-181,-209,42},bridge={-187,-211,-185,-212,12898,10661,11,2638018251},head="",tail="11355"}, -- r147-marsh-022
-+  {goal=1417,side=2,row=120,origin={-1484.577114427861,-1675.621890547264,-187,-211},target={-1428.855721393035,-1667.661691542289,-180,-210,44},bridge={-187,-211,-185,-212,12898,10661,11,2638018251},head="",tail="11155"}, -- r147-marsh-023
-+  {goal=1417,side=2,row=120,origin={-1476.616915422886,-1683.582089552239,-186,-212},target={-1436.81592039801,-1691.542288557214,-181,-213,46},bridge={-187,-211,-185,-212,12898,10661,11,2638018251},head="7",tail="1116"}, -- r147-marsh-024
-+  {goal=1417,side=1,row=121,origin={-1404.97512437811,-1166.169154228856,-177,-147},target={-1404.97512437811,-1102.487562189055,-177,-139,36},bridge={-177,-146,-177,-143,12952,10661,12,1422519553},head="3",tail="3537"}, -- r147-marsh-025
-+  {goal=1417,side=1,row=121,origin={-1404.97512437811,-1166.169154228856,-177,-147},target={-1373.134328358209,-1150.248756218906,-173,-145,32},bridge={-177,-146,-177,-143,12952,10661,12,1422519553},head="3",tail="1166"}, -- r147-marsh-026
-+  {goal=1417,side=1,row=121,origin={-1404.97512437811,-1166.169154228856,-177,-147},target={-1373.134328358209,-1118.407960199005,-173,-141,36},bridge={-177,-146,-177,-143,12952,10661,12,1422519553},head="3",tail="1155"}, -- r147-marsh-027
-+  {goal=1417,side=2,row=121,origin={-1404.97512437811,-1166.169154228856,-177,-147},target={-1389.054726368159,-1102.487562189055,-175,-139,38},bridge={-177,-146,-177,-143,12952,10661,12,1422519553},head="3",tail="3535"}, -- r147-marsh-028
-+  {goal=1417,side=2,row=121,origin={-1412.935323383085,-1158.208955223881,-178,-146},target={-1404.97512437811,-1102.487562189055,-177,-139,36},bridge={-177,-146,-177,-143,12952,10661,12,1422519553},head="1",tail="3537"}, -- r147-marsh-029
-+  {goal=1417,side=2,row=121,origin={-1404.97512437811,-1166.169154228856,-177,-147},target={-1381.094527363184,-1158.208955223881,-174,-146,34},bridge={-177,-146,-177,-143,12952,10661,12,1422519553},head="3",tail="1664"}, -- r147-marsh-030
-+  {goal=1417,side=1,row=122,origin={-1404.97512437811,-1158.208955223881,-177,-146},target={-1381.094527363184,-1142.28855721393,-174,-144,34},bridge={-179,-145,-177,-143,12952,10661,14,186811960},head="72",tail="116"}, -- r147-marsh-031
-+  {goal=1417,side=1,row=122,origin={-1404.97512437811,-1158.208955223881,-177,-146},target={-1381.094527363184,-1126.36815920398,-174,-142,36},bridge={-179,-145,-177,-143,12952,10661,14,186811960},head="72",tail="115"}, -- r147-marsh-032
-+  {goal=1417,side=1,row=122,origin={-1404.97512437811,-1158.208955223881,-177,-146},target={-1397.014925373134,-1110.44776119403,-176,-140,38},bridge={-179,-145,-177,-143,12952,10661,14,186811960},head="72",tail="353"}, -- r147-marsh-033
-+  {goal=1417,side=2,row=122,origin={-1404.97512437811,-1166.169154228856,-177,-147},target={-1381.094527363184,-1134.328358208955,-174,-143,36},bridge={-179,-145,-177,-143,12952,10661,14,186811960},head="77",tail="111"}, -- r147-marsh-034
-+  {goal=1417,side=2,row=122,origin={-1412.935323383085,-1158.208955223881,-178,-146},target={-1373.134328358209,-1142.28855721393,-173,-144,32},bridge={-179,-145,-177,-143,12952,10661,14,186811960},head="7",tail="1116"}, -- r147-marsh-035
-+  {goal=1417,side=2,row=122,origin={-1412.935323383085,-1158.208955223881,-178,-146},target={-1373.134328358209,-1126.36815920398,-173,-142,36},bridge={-179,-145,-177,-143,12952,10661,14,186811960},head="7",tail="1115"}, -- r147-marsh-036
-+  {goal=1417,side=1,row=139,origin={-1126.36815920398,-3880.597014925373,-142,-488},target={-1142.28855721393,-3816.915422885572,-144,-480,190},bridge={-142,-489,-145,-484,13135,12246,13,651412575},head="4",tail="3353"}, -- r147-marsh-037
-+  {goal=1417,side=1,row=139,origin={-1126.36815920398,-3880.597014925373,-142,-488},target={-1142.28855721393,-3832.835820895522,-144,-482,188},bridge={-142,-489,-145,-484,13135,12246,13,651412575},head="4",tail="35"}, -- r147-marsh-038
-+  {goal=1417,side=1,row=139,origin={-1126.36815920398,-3880.597014925373,-142,-488},target={-1150.248756218906,-3840.796019900497,-145,-483,188},bridge={-142,-489,-145,-484,13135,12246,13,651412575},head="4",tail="3"}, -- r147-marsh-039
-+  {goal=1417,side=2,row=139,origin={-1126.36815920398,-3880.597014925373,-142,-488},target={-1142.28855721393,-3824.875621890547,-144,-481,186},bridge={-142,-489,-145,-484,13135,12246,13,651412575},head="4",tail="335"}, -- r147-marsh-040
-+  {goal=1417,side=2,row=139,origin={-1126.36815920398,-3880.597014925373,-142,-488},target={-1150.248756218906,-3832.835820895522,-145,-482,190},bridge={-142,-489,-145,-484,13135,12246,13,651412575},head="4",tail="33"}, -- r147-marsh-041
-+  {goal=1417,side=2,row=139,origin={-1126.36815920398,-3880.597014925373,-142,-488},target={-1150.248756218906,-3856.716417910448,-145,-485,190},bridge={-142,-489,-145,-484,13135,12246,13,651412575},head="4",tail="4"}, -- r147-marsh-042
-+  {goal=1417,side=1,row=140,origin={-855.7213930348258,-3785.074626865672,-108,-476},target={-839.8009950248756,-3761.194029850747,-106,-473,194},bridge={-108,-477,-106,-474,13351,13352,7,1796806438},head="4",tail="3"}, -- r147-marsh-043
-+  {goal=1417,side=2,row=140,origin={-855.7213930348258,-3785.074626865672,-108,-476},target={-839.8009950248756,-3769.154228855722,-106,-474,190},bridge={-108,-477,-106,-474,13351,13352,7,1796806438},head="4",tail=""}, -- r147-marsh-044
-+  {goal=1417,side=1,row=141,origin={-815.9203980099503,-2495.522388059701,-103,-314},target={-823.8805970149253,-2519.402985074627,-104,-317,120},bridge={-104,-314,-104,-316,13374,13409,7,2286944433},head="2",tail="4"}, -- r147-marsh-045
-+  {goal=1417,side=2,row=141,origin={-823.8805970149253,-2495.522388059701,-104,-314},target={-823.8805970149253,-2519.402985074627,-104,-317,120},bridge={-104,-314,-104,-316,13374,13409,7,2286944433},head="",tail="4"}, -- r147-marsh-046
++ [1426]={
++  {goal=1426,side=1,row=80,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6650.746268656717,-2845.771144278607,-836,-358,244},bridge={-833,-355,-835,-355,7676,23,9,2134354767},head="83",tail="448"}, -- r150-upland-057
++  {goal=1426,side=1,row=80,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6658.706467661692,-2853.731343283582,-837,-359,244},bridge={-833,-355,-835,-355,7676,23,9,2134354767},head="3",tail="4488"}, -- r150-upland-058
++  {goal=1426,side=1,row=80,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6674.626865671642,-2837.810945273632,-839,-357,242},bridge={-833,-355,-835,-355,7676,23,9,2134354767},head="3",tail="2288"}, -- r150-upland-059
++  {goal=1426,side=2,row=80,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6658.706467661692,-2861.691542288557,-837,-360,242},bridge={-833,-355,-835,-355,7676,23,9,2134354767},head="",tail="44488"}, -- r150-upland-060
++  {goal=1426,side=2,row=80,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6650.746268656717,-2837.810945273632,-836,-357,244},bridge={-833,-355,-835,-355,7676,23,9,2134354767},head="383",tail="48"}, -- r150-upland-061
++  {goal=1426,side=2,row=80,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6658.706467661692,-2790.049751243781,-837,-351,242},bridge={-833,-355,-835,-355,7676,23,9,2134354767},head="3",tail="3377"}, -- r150-upland-062
++  {goal=1426,side=1,row=81,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6650.746268656717,-2845.771144278607,-836,-358,244},bridge={-833,-355,-835,-356,7676,23,12,3075078258},head="383",tail="48"}, -- r150-upland-063
++  {goal=1426,side=1,row=81,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6658.706467661692,-2861.691542288557,-837,-360,242},bridge={-833,-355,-835,-356,7676,23,12,3075078258},head="3",tail="4488"}, -- r150-upland-064
++  {goal=1426,side=1,row=81,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6658.706467661692,-2837.810945273632,-837,-357,244},bridge={-833,-355,-835,-356,7676,23,12,3075078258},head="383",tail="28"}, -- r150-upland-065
++  {goal=1426,side=2,row=81,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6650.746268656717,-2853.731343283582,-836,-359,244},bridge={-833,-355,-835,-356,7676,23,12,3075078258},head="83",tail="448"}, -- r150-upland-066
++  {goal=1426,side=2,row=81,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6658.706467661692,-2869.651741293532,-837,-361,242},bridge={-833,-355,-835,-356,7676,23,12,3075078258},head="",tail="44488"}, -- r150-upland-067
++  {goal=1426,side=2,row=81,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6666.666666666667,-2837.810945273632,-838,-357,244},bridge={-833,-355,-835,-356,7676,23,12,3075078258},head="83",tail="228"}, -- r150-upland-068
++  {goal=1426,side=1,row=82,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6658.706467661692,-2853.731343283582,-837,-359,244},bridge={-833,-355,-835,-354,7676,23,9,3718798127},head="",tail="44488"}, -- r150-upland-069
++  {goal=1426,side=1,row=82,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6658.706467661692,-2774.129353233831,-837,-349,242},bridge={-833,-355,-835,-354,7676,23,9,3718798127},head="",tail="33377"}, -- r150-upland-070
++  {goal=1426,side=1,row=82,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6650.746268656717,-2837.810945273632,-836,-357,244},bridge={-833,-355,-835,-354,7676,23,9,3718798127},head="83",tail="448"}, -- r150-upland-071
++  {goal=1426,side=2,row=82,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6650.746268656717,-2790.049751243781,-836,-351,244},bridge={-833,-355,-835,-354,7676,23,9,3718798127},head="83",tail="337"}, -- r150-upland-072
++  {goal=1426,side=2,row=82,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6658.706467661692,-2845.771144278607,-837,-358,244},bridge={-833,-355,-835,-354,7676,23,9,3718798127},head="3",tail="4488"}, -- r150-upland-073
++  {goal=1426,side=2,row=82,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6658.706467661692,-2782.089552238806,-837,-350,242},bridge={-833,-355,-835,-354,7676,23,9,3718798127},head="3",tail="3377"}, -- r150-upland-074
++  {goal=1426,side=1,row=83,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6650.746268656717,-2853.731343283582,-836,-359,244},bridge={-833,-356,-835,-356,7676,23,12,4042967277},head="38",tail="448"}, -- r150-upland-075
++  {goal=1426,side=1,row=83,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6658.706467661692,-2869.651741293532,-837,-361,242},bridge={-833,-356,-835,-356,7676,23,12,4042967277},head="",tail="44488"}, -- r150-upland-076
++  {goal=1426,side=1,row=83,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6666.666666666667,-2837.810945273632,-838,-357,244},bridge={-833,-356,-835,-356,7676,23,12,4042967277},head="38",tail="228"}, -- r150-upland-077
++  {goal=1426,side=2,row=83,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6650.746268656717,-2861.691542288557,-836,-360,244},bridge={-833,-356,-835,-356,7676,23,12,4042967277},head="8",tail="4448"}, -- r150-upland-078
++  {goal=1426,side=2,row=83,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6674.626865671642,-2837.810945273632,-839,-357,242},bridge={-833,-356,-835,-356,7676,23,12,4042967277},head="8",tail="2228"}, -- r150-upland-079
++  {goal=1426,side=2,row=83,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6682.587064676617,-2845.771144278607,-840,-358,242},bridge={-833,-356,-835,-356,7676,23,12,4042967277},head="",tail="22288"}, -- r150-upland-080
++  {goal=1426,side=1,row=84,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6674.626865671642,-2837.810945273632,-839,-357,242},bridge={-833,-356,-835,-355,7676,23,9,2448959938},head="4",tail="2288"}, -- r150-upland-081
++  {goal=1426,side=1,row=84,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6658.706467661692,-2790.049751243781,-837,-351,242},bridge={-833,-356,-835,-355,7676,23,9,2448959938},head="4",tail="3377"}, -- r150-upland-082
++  {goal=1426,side=1,row=84,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6666.666666666667,-2829.850746268657,-838,-356,244},bridge={-833,-356,-835,-355,7676,23,9,2448959938},head="38",tail="228"}, -- r150-upland-083
++  {goal=1426,side=2,row=84,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6682.587064676617,-2837.810945273632,-840,-357,244},bridge={-833,-356,-835,-355,7676,23,9,2448959938},head="",tail="22288"}, -- r150-upland-084
++  {goal=1426,side=2,row=84,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6666.666666666667,-2813.930348258707,-838,-354,244},bridge={-833,-356,-835,-355,7676,23,9,2448959938},head="38",tail="227"}, -- r150-upland-085
++  {goal=1426,side=2,row=84,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6650.746268656717,-2798.009950248756,-836,-352,244},bridge={-833,-356,-835,-355,7676,23,9,2448959938},head="38",tail="337"}, -- r150-upland-086
++  {goal=1426,side=1,row=85,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6666.666666666667,-2845.771144278607,-838,-358,244},bridge={-833,-356,-835,-357,7676,23,16,2628483378},head="38",tail="228"}, -- r150-upland-087
++  {goal=1426,side=1,row=85,origin={-6618.905472636816,-2829.850746268657,-832,-356},target={-6650.746268656717,-2861.691542288557,-836,-360,244},bridge={-833,-356,-835,-357,7676,23,16,2628483378},head="38",tail="448"}, -- r150-upland-088
++  {goal=1426,side=1,row=85,origin={-6626.865671641791,-2821.890547263682,-833,-355},target={-6674.626865671642,-2853.731343283582,-839,-359,242},bridge={-833,-356,-835,-357,7676,23,16,2628483378},head="4",tail="2288"}, -- r150-upland-089
++  {goal=1426,side=2,row=85,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6674.626865671642,-2845.771144278607,-839,-358,242},bridge={-833,-356,-835,-357,7676,23,16,2628483378},head="8",tail="2228"}, -- r150-upland-090
++  {goal=1426,side=2,row=85,origin={-6618.905472636816,-2821.890547263682,-832,-355},target={-6650.746268656717,-2869.651741293532,-836,-361,244},bridge={-833,-356,-835,-357,7676,23,16,2628483378},head="8",tail="4448"}, -- r150-upland-091
++  {goal=1426,side=2,row=85,origin={-6626.865671641791,-2829.850746268657,-833,-356},target={-6682.587064676617,-2853.731343283582,-840,-359,242},bridge={-833,-356,-835,-357,7676,23,16,2628483378},head="",tail="22288"}, -- r150-upland-092
 + },
-+ [1424]={
-+  {goal=1424,side=1,row=123,origin={-258.7064676616915,298.5074626865672,-33,37},target={-202.9850746268657,322.3880597014925,-26,40,104},bridge={-32,37,-29,37,14137,10661,13,1426356567},head="1",tail="1535"}, -- r147-marsh-047
-+  {goal=1424,side=1,row=123,origin={-266.6666666666667,306.4676616915423,-34,38},target={-210.9452736318408,314.4278606965174,-27,39,106},bridge={-32,37,-29,37,14137,10661,13,1426356567},head="61",tail="153"}, -- r147-marsh-048
-+  {goal=1424,side=1,row=123,origin={-250.7462686567164,298.5074626865672,-32,37},target={-210.9452736318408,330.3482587064677,-27,41,106},bridge={-32,37,-29,37,14137,10661,13,1426356567},head="",tail="15333"}, -- r147-marsh-049
-+  {goal=1424,side=2,row=123,origin={-250.7462686567164,298.5074626865672,-32,37},target={-202.9850746268657,330.3482587064677,-26,41,104},bridge={-32,37,-29,37,14137,10661,13,1426356567},head="",tail="15335"}, -- r147-marsh-050
-+  {goal=1424,side=2,row=123,origin={-266.6666666666667,298.5074626865672,-34,37},target={-218.9054726368159,314.4278606965174,-28,39,108},bridge={-32,37,-29,37,14137,10661,13,1426356567},head="11",tail="157"}, -- r147-marsh-051
-+  {goal=1424,side=2,row=123,origin={-258.7064676616915,298.5074626865672,-33,37},target={-210.9452736318408,322.3880597014925,-27,40,106},bridge={-32,37,-29,37,14137,10661,13,1426356567},head="1",tail="1533"}, -- r147-marsh-052
-+  {goal=1424,side=1,row=124,origin={-266.6666666666667,306.4676616915423,-34,38},target={-210.9452736318408,322.3880597014925,-27,40,106},bridge={-33,37,-29,37,14137,10661,17,470315381},head="6",tail="1533"}, -- r147-marsh-053
-+  {goal=1424,side=1,row=124,origin={-250.7462686567164,298.5074626865672,-32,37},target={-202.9850746268657,322.3880597014925,-26,40,104},bridge={-33,37,-29,37,14137,10661,17,470315381},head="2",tail="1535"}, -- r147-marsh-054
-+  {goal=1424,side=1,row=124,origin={-258.7064676616915,298.5074626865672,-33,37},target={-210.9452736318408,330.3482587064677,-27,41,106},bridge={-33,37,-29,37,14137,10661,17,470315381},head="",tail="15333"}, -- r147-marsh-055
-+  {goal=1424,side=2,row=124,origin={-258.7064676616915,298.5074626865672,-33,37},target={-202.9850746268657,330.3482587064677,-26,41,104},bridge={-33,37,-29,37,14137,10661,17,470315381},head="",tail="15335"}, -- r147-marsh-056
-+  {goal=1424,side=2,row=124,origin={-266.6666666666667,298.5074626865672,-34,37},target={-210.9452736318408,322.3880597014925,-27,40,106},bridge={-33,37,-29,37,14137,10661,17,470315381},head="1",tail="1533"}, -- r147-marsh-057
-+  {goal=1424,side=2,row=124,origin={-250.7462686567164,298.5074626865672,-32,37},target={-210.9452736318408,322.3880597014925,-27,40,106},bridge={-33,37,-29,37,14137,10661,17,470315381},head="2",tail="1533"}, -- r147-marsh-058
-+  {goal=1424,side=1,row=125,origin={-266.6666666666667,298.5074626865672,-34,37},target={-202.9850746268657,322.3880597014925,-26,40,104},bridge={-32,37,-28,37,14137,10661,16,2844785734},head="11",tail="535"}, -- r147-marsh-059
-+  {goal=1424,side=1,row=125,origin={-250.7462686567164,298.5074626865672,-32,37},target={-195.0248756218905,338.3084577114428,-25,42,104},bridge={-32,37,-28,37,14137,10661,16,2844785734},head="",tail="53355"}, -- r147-marsh-060
-+  {goal=1424,side=1,row=125,origin={-250.7462686567164,298.5074626865672,-32,37},target={-187.0646766169154,330.3482587064677,-24,41,98},bridge={-32,37,-28,37,14137,10661,16,2844785734},head="",tail="53551"}, -- r147-marsh-061
-+  {goal=1424,side=2,row=125,origin={-266.6666666666667,306.4676616915423,-34,38},target={-202.9850746268657,322.3880597014925,-26,40,104},bridge={-32,37,-28,37,14137,10661,16,2844785734},head="61",tail="535"}, -- r147-marsh-062
-+  {goal=1424,side=2,row=125,origin={-258.7064676616915,298.5074626865672,-33,37},target={-195.0248756218905,330.3482587064677,-25,41,102},bridge={-32,37,-28,37,14137,10661,16,2844785734},head="1",tail="5355"}, -- r147-marsh-063
-+  {goal=1424,side=2,row=125,origin={-266.6666666666667,306.4676616915423,-34,38},target={-218.9054726368159,314.4278606965174,-28,39,108},bridge={-32,37,-28,37,14137,10661,16,2844785734},head="61",tail="57"}, -- r147-marsh-064
-+  {goal=1424,side=1,row=126,origin={11.94029850746269,-171.1442786069652,1,-22},target={-51.74129353233831,-202.9850746268657,-7,-26,134},bridge={1,-23,-3,-24,14518,10661,16,818522444},head="4",tail="2288"}, -- r147-marsh-065
-+  {goal=1424,side=1,row=126,origin={11.94029850746269,-171.1442786069652,1,-22},target={-51.74129353233831,-171.1442786069652,-7,-22,132},bridge={1,-23,-3,-24,14518,10661,16,818522444},head="4",tail="2277"}, -- r147-marsh-066
-+  {goal=1424,side=1,row=126,origin={11.94029850746269,-171.1442786069652,1,-22},target={-35.82089552238806,-218.9054726368159,-5,-28,138},bridge={1,-23,-3,-24,14518,10661,16,818522444},head="4",tail="4884"}, -- r147-marsh-067
-+  {goal=1424,side=2,row=126,origin={11.94029850746269,-171.1442786069652,1,-22},target={-35.82089552238806,-155.2238805970149,-5,-20,130},bridge={1,-23,-3,-24,14518,10661,16,818522444},head="4",tail="7337"}, -- r147-marsh-068
-+  {goal=1424,side=2,row=126,origin={11.94029850746269,-171.1442786069652,1,-22},target={-19.90049751243781,-155.2238805970149,-3,-20,130},bridge={1,-23,-3,-24,14518,10661,16,818522444},head="4",tail="7335"}, -- r147-marsh-069
-+  {goal=1424,side=2,row=126,origin={11.94029850746269,-179.1044776119403,1,-23},target={-59.70149253731343,-202.9850746268657,-8,-26,134},bridge={1,-23,-3,-24,14518,10661,16,818522444},head="",tail="22288"}, -- r147-marsh-070
-+  {goal=1424,side=1,row=127,origin={11.94029850746269,-171.1442786069652,1,-22},target={-51.74129353233831,-210.9452736318408,-7,-27,134},bridge={1,-23,-3,-25,14518,10661,16,3703399332},head="4",tail="2288"}, -- r147-marsh-071
-+  {goal=1424,side=1,row=127,origin={11.94029850746269,-171.1442786069652,1,-22},target={-51.74129353233831,-179.1044776119403,-7,-23,132},bridge={1,-23,-3,-25,14518,10661,16,3703399332},head="4",tail="2277"}, -- r147-marsh-072
-+  {goal=1424,side=1,row=127,origin={11.94029850746269,-171.1442786069652,1,-22},target={-35.82089552238806,-163.18407960199,-5,-21,130},bridge={1,-23,-3,-25,14518,10661,16,3703399332},head="4",tail="3737"}, -- r147-marsh-073
-+  {goal=1424,side=2,row=127,origin={11.94029850746269,-179.1044776119403,1,-23},target={-59.70149253731343,-210.9452736318408,-8,-27,134},bridge={1,-23,-3,-25,14518,10661,16,3703399332},head="",tail="22288"}, -- r147-marsh-074
-+  {goal=1424,side=2,row=127,origin={11.94029850746269,-179.1044776119403,1,-23},target={-59.70149253731343,-179.1044776119403,-8,-23,132},bridge={1,-23,-3,-25,14518,10661,16,3703399332},head="",tail="22277"}, -- r147-marsh-075
-+  {goal=1424,side=2,row=127,origin={11.94029850746269,-179.1044776119403,1,-23},target={-35.82089552238806,-155.2238805970149,-5,-20,130},bridge={1,-23,-3,-25,14518,10661,16,3703399332},head="",tail="37337"}, -- r147-marsh-076
-+  {goal=1424,side=1,row=128,origin={11.94029850746269,-179.1044776119403,1,-23},target={-51.74129353233831,-202.9850746268657,-7,-26,134},bridge={1,-22,-3,-24,14518,10661,19,651859738},head="3",tail="2288"}, -- r147-marsh-077
-+  {goal=1424,side=1,row=128,origin={11.94029850746269,-179.1044776119403,1,-23},target={-51.74129353233831,-171.1442786069652,-7,-22,132},bridge={1,-22,-3,-24,14518,10661,19,651859738},head="3",tail="2277"}, -- r147-marsh-078
-+  {goal=1424,side=1,row=128,origin={11.94029850746269,-179.1044776119403,1,-23},target={-35.82089552238806,-218.9054726368159,-5,-28,138},bridge={1,-22,-3,-24,14518,10661,19,651859738},head="3",tail="4884"}, -- r147-marsh-079
-+  {goal=1424,side=2,row=128,origin={11.94029850746269,-179.1044776119403,1,-23},target={-19.90049751243781,-155.2238805970149,-3,-20,130},bridge={1,-22,-3,-24,14518,10661,19,651859738},head="3",tail="7335"}, -- r147-marsh-080
-+  {goal=1424,side=2,row=128,origin={11.94029850746269,-171.1442786069652,1,-22},target={-59.70149253731343,-202.9850746268657,-8,-26,134},bridge={1,-22,-3,-24,14518,10661,19,651859738},head="",tail="22288"}, -- r147-marsh-081
-+  {goal=1424,side=2,row=128,origin={11.94029850746269,-171.1442786069652,1,-22},target={-59.70149253731343,-171.1442786069652,-8,-22,132},bridge={1,-22,-3,-24,14518,10661,19,651859738},head="",tail="22277"}, -- r147-marsh-082
++ [1428]={
++  {goal=1428,side=1,row=102,origin={-8354.228855721392,-1842.786069651741,-1050,-232},target={-8346.268656716418,-1898.507462686567,-1049,-239,174},bridge={-1050,-233,-1049,-234,5351,23,9,3776806518},head="4",tail="44444"}, -- r150-upland-171
++  {goal=1428,side=1,row=102,origin={-8354.228855721392,-1850.746268656716,-1050,-233},target={-8338.308457711442,-1890.547263681592,-1048,-238,168},bridge={-1050,-233,-1049,-234,5351,23,9,3776806518},head="",tail="444463"}, -- r150-upland-172
++  {goal=1428,side=1,row=102,origin={-8354.228855721392,-1850.746268656716,-1050,-233},target={-8338.308457711442,-1906.467661691542,-1048,-240,168},bridge={-1050,-233,-1049,-234,5351,23,9,3776806518},head="",tail="444464"}, -- r150-upland-173
++  {goal=1428,side=2,row=102,origin={-8354.228855721392,-1834.825870646766,-1050,-231},target={-8346.268656716418,-1890.547263681592,-1049,-238,174},bridge={-1050,-233,-1049,-234,5351,23,9,3776806518},head="44",tail="4444"}, -- r150-upland-174
++  {goal=1428,side=2,row=102,origin={-8354.228855721392,-1850.746268656716,-1050,-233},target={-8346.268656716418,-1906.467661691542,-1049,-240,174},bridge={-1050,-233,-1049,-234,5351,23,9,3776806518},head="",tail="444444"}, -- r150-upland-175
++  {goal=1428,side=2,row=102,origin={-8354.228855721392,-1850.746268656716,-1050,-233},target={-8338.308457711442,-1898.507462686567,-1048,-239,170},bridge={-1050,-233,-1049,-234,5351,23,9,3776806518},head="",tail="44446"}, -- r150-upland-176
++  {goal=1428,side=1,row=103,origin={-8354.228855721392,-1898.507462686567,-1050,-239},target={-8330.348258706468,-1914.427860696517,-1047,-241,164},bridge={-1050,-238,-1049,-237,5351,23,5,3838381075},head="3",tail="4646"}, -- r150-upland-177
++  {goal=1428,side=1,row=103,origin={-8354.228855721392,-1882.587064676617,-1050,-237},target={-8330.348258706468,-1914.427860696517,-1047,-241,164},bridge={-1050,-238,-1049,-237,5351,23,5,3838381075},head="4",tail="4646"}, -- r150-upland-178
++  {goal=1428,side=1,row=103,origin={-8354.228855721392,-1898.507462686567,-1050,-239},target={-8330.348258706468,-1898.507462686567,-1047,-239,164},bridge={-1050,-238,-1049,-237,5351,23,5,3838381075},head="3",tail="4645"}, -- r150-upland-179
++  {goal=1428,side=2,row=103,origin={-8354.228855721392,-1882.587064676617,-1050,-237},target={-8330.348258706468,-1898.507462686567,-1047,-239,164},bridge={-1050,-238,-1049,-237,5351,23,5,3838381075},head="4",tail="4645"}, -- r150-upland-180
++  {goal=1428,side=2,row=103,origin={-8354.228855721392,-1890.547263681592,-1050,-238},target={-8330.348258706468,-1922.388059701493,-1047,-242,164},bridge={-1050,-238,-1049,-237,5351,23,5,3838381075},head="",tail="46446"}, -- r150-upland-181
++  {goal=1428,side=2,row=103,origin={-8354.228855721392,-1890.547263681592,-1050,-238},target={-8322.388059701492,-1914.427860696517,-1046,-241,160},bridge={-1050,-238,-1049,-237,5351,23,5,3838381075},head="",tail="46416"}, -- r150-upland-182
++  {goal=1428,side=1,row=104,origin={-7804.975124378109,-648.7562189054727,-981,-82},target={-7797.014925373134,-720.3980099502488,-980,-91,178},bridge={-978,-85,-979,-90,6071,23,20,401483106},head="666",tail="8"}, -- r150-upland-183
++  {goal=1428,side=1,row=104,origin={-7804.975124378109,-648.7562189054727,-981,-82},target={-7781.094527363184,-720.3980099502488,-978,-91,182},bridge={-978,-85,-979,-90,6071,23,20,401483106},head="666",tail="6"}, -- r150-upland-184
++  {goal=1428,side=1,row=104,origin={-7812.935323383084,-640.7960199004975,-982,-81},target={-7789.054726368159,-712.4378109452737,-979,-90,180},bridge={-978,-85,-979,-90,6071,23,20,401483106},head="6666",tail=""}, -- r150-upland-185
++  {goal=1428,side=2,row=104,origin={-7781.094527363184,-672.636815920398,-978,-85},target={-7749.253731343284,-728.3582089552239,-974,-92,182},bridge={-978,-85,-979,-90,6071,23,20,401483106},head="",tail="61116"}, -- r150-upland-186
++  {goal=1428,side=2,row=104,origin={-7789.054726368159,-664.6766169154229,-979,-84},target={-7757.213930348259,-720.3980099502488,-975,-91,182},bridge={-978,-85,-979,-90,6071,23,20,401483106},head="6",tail="6111"}, -- r150-upland-187
++  {goal=1428,side=2,row=104,origin={-7789.054726368159,-656.7164179104478,-979,-83},target={-7812.935323383084,-720.3980099502488,-982,-91,176},bridge={-978,-85,-979,-90,6071,23,20,401483106},head="64",tail="822"}, -- r150-upland-188
++  {goal=1428,side=1,row=105,origin={-7812.935323383084,-640.7960199004975,-982,-81},target={-7773.134328358209,-720.3980099502488,-977,-91,182},bridge={-978,-85,-977,-91,6071,23,24,992278328},head="6666",tail=""}, -- r150-upland-189
++  {goal=1428,side=1,row=105,origin={-7797.014925373134,-656.7164179104478,-980,-83},target={-7797.014925373134,-720.3980099502488,-980,-91,178},bridge={-978,-85,-977,-91,6071,23,24,992278328},head="66",tail="222"}, -- r150-upland-190
++  {goal=1428,side=1,row=105,origin={-7797.014925373134,-656.7164179104478,-980,-83},target={-7749.253731343284,-720.3980099502488,-974,-91,184},bridge={-978,-85,-977,-91,6071,23,24,992278328},head="66",tail="111"}, -- r150-upland-191
++  {goal=1428,side=2,row=105,origin={-7804.975124378109,-656.7164179104478,-981,-83},target={-7789.054726368159,-720.3980099502488,-979,-91,180},bridge={-978,-85,-977,-91,6071,23,24,992278328},head="166",tail="22"}, -- r150-upland-192
++  {goal=1428,side=2,row=105,origin={-7804.975124378109,-656.7164179104478,-981,-83},target={-7757.213930348259,-720.3980099502488,-975,-91,182},bridge={-978,-85,-977,-91,6071,23,24,992278328},head="166",tail="11"}, -- r150-upland-193
++  {goal=1428,side=2,row=105,origin={-7789.054726368159,-664.6766169154229,-979,-84},target={-7741.293532338309,-728.3582089552239,-973,-92,182},bridge={-978,-85,-977,-91,6071,23,24,992278328},head="6",tail="1116"}, -- r150-upland-194
++  {goal=1428,side=1,row=106,origin={-7645.771144278607,-1739.303482587065,-961,-219},target={-7669.651741293533,-1795.02487562189,-964,-226,138},bridge={-962,-220,-963,-222,6301,23,28,3125645525},head="8",tail="8444"}, -- r150-upland-195
++  {goal=1428,side=1,row=106,origin={-7645.771144278607,-1739.303482587065,-961,-219},target={-7693.532338308458,-1771.144278606965,-967,-223,132},bridge={-962,-220,-963,-222,6301,23,28,3125645525},head="8",tail="2228"}, -- r150-upland-196
++  {goal=1428,side=1,row=106,origin={-7645.771144278607,-1739.303482587065,-961,-219},target={-7693.532338308458,-1755.223880597015,-967,-221,134},bridge={-962,-220,-963,-222,6301,23,28,3125645525},head="8",tail="2227"}, -- r150-upland-197
++  {goal=1428,side=2,row=106,origin={-7653.731343283583,-1731.343283582089,-962,-218},target={-7677.611940298508,-1787.064676616915,-965,-225,134},bridge={-962,-220,-963,-222,6301,23,28,3125645525},head="44",tail="848"}, -- r150-upland-198
++  {goal=1428,side=2,row=106,origin={-7653.731343283583,-1731.343283582089,-962,-218},target={-7685.572139303483,-1779.10447761194,-966,-224,132},bridge={-962,-220,-963,-222,6301,23,28,3125645525},head="44",tail="288"}, -- r150-upland-199
++  {goal=1428,side=2,row=106,origin={-7653.731343283583,-1747.26368159204,-962,-220},target={-7677.611940298508,-1802.985074626866,-965,-227,134},bridge={-962,-220,-963,-222,6301,23,28,3125645525},head="",tail="84448"}, -- r150-upland-200
++  {goal=1428,side=1,row=107,origin={-7582.089552238806,-1906.467661691542,-953,-240},target={-7637.810945273632,-1922.388059701493,-960,-242,136},bridge={-953,-240,-958,-239,6315,23,24,3079475617},head="",tail="78444"}, -- r150-upland-201
++  {goal=1428,side=1,row=107,origin={-7582.089552238806,-1906.467661691542,-953,-240},target={-7653.731343283583,-1866.666666666667,-962,-235,142},bridge={-953,-240,-958,-239,6315,23,24,3079475617},head="",tail="7777"}, -- r150-upland-202
++  {goal=1428,side=1,row=107,origin={-7574.129353233831,-1914.427860696517,-952,-241},target={-7645.771144278607,-1874.626865671642,-961,-236,144},bridge={-953,-240,-958,-239,6315,23,24,3079475617},head="23",tail="777"}, -- r150-upland-203
++  {goal=1428,side=2,row=107,origin={-7582.089552238806,-1914.427860696517,-953,-241},target={-7645.771144278607,-1866.666666666667,-961,-235,144},bridge={-953,-240,-958,-239,6315,23,24,3079475617},head="3",tail="7773"}, -- r150-upland-204
++  {goal=1428,side=2,row=107,origin={-7574.129353233831,-1930.348258706468,-952,-243},target={-7637.810945273632,-1882.587064676617,-960,-237,142},bridge={-953,-240,-958,-239,6315,23,24,3079475617},head="733",tail="77"}, -- r150-upland-205
++  {goal=1428,side=2,row=107,origin={-7566.169154228856,-1938.308457711443,-951,-244},target={-7629.850746268657,-1890.547263681592,-959,-238,144},bridge={-953,-240,-958,-239,6315,23,24,3079475617},head="7733",tail="7"}, -- r150-upland-206
++  {goal=1428,side=1,row=108,origin={-7574.129353233831,-1922.388059701493,-952,-242},target={-7653.731343283583,-1890.547263681592,-962,-238,140},bridge={-953,-241,-958,-239,6315,23,27,2785480678},head="7",tail="7222"}, -- r150-upland-207
++  {goal=1428,side=1,row=108,origin={-7582.089552238806,-1914.427860696517,-953,-241},target={-7637.810945273632,-1922.388059701493,-960,-242,136},bridge={-953,-241,-958,-239,6315,23,27,2785480678},head="",tail="78444"}, -- r150-upland-208
++  {goal=1428,side=1,row=108,origin={-7550.248756218905,-1946.268656716418,-949,-245},target={-7621.890547263682,-1898.507462686567,-958,-239,146},bridge={-953,-241,-958,-239,6315,23,27,2785480678},head="7777",tail=""}, -- r150-upland-209
++  {goal=1428,side=2,row=108,origin={-7582.089552238806,-1914.427860696517,-953,-241},target={-7653.731343283583,-1866.666666666667,-962,-235,142},bridge={-953,-241,-958,-239,6315,23,27,2785480678},head="",tail="7777"}, -- r150-upland-210
++  {goal=1428,side=2,row=108,origin={-7558.20895522388,-1938.308457711443,-950,-244},target={-7629.850746268657,-1890.547263681592,-959,-238,144},bridge={-953,-241,-958,-239,6315,23,27,2785480678},head="777",tail="7"}, -- r150-upland-211
++  {goal=1428,side=2,row=108,origin={-7574.129353233831,-1922.388059701493,-952,-242},target={-7645.771144278607,-1906.467661691542,-961,-240,138},bridge={-953,-241,-958,-239,6315,23,27,2785480678},head="7",tail="788"}, -- r150-upland-212
++  {goal=1428,side=1,row=109,origin={-7558.20895522388,-1930.348258706468,-950,-243},target={-7637.810945273632,-1890.547263681592,-960,-238,140},bridge={-953,-240,-959,-238,6315,23,28,2116842523},head="2773",tail="2"}, -- r150-upland-213
++  {goal=1428,side=1,row=109,origin={-7582.089552238806,-1922.388059701493,-953,-242},target={-7653.731343283583,-1906.467661691542,-962,-240,138},bridge={-953,-240,-959,-238,6315,23,28,2116842523},head="33",tail="288"}, -- r150-upland-214
++  {goal=1428,side=1,row=109,origin={-7582.089552238806,-1922.388059701493,-953,-242},target={-7653.731343283583,-1874.626865671642,-962,-236,142},bridge={-953,-240,-959,-238,6315,23,28,2116842523},head="33",tail="277"}, -- r150-upland-215
++  {goal=1428,side=2,row=109,origin={-7574.129353233831,-1922.388059701493,-952,-242},target={-7653.731343283583,-1898.507462686567,-962,-239,138},bridge={-953,-240,-959,-238,6315,23,28,2116842523},head="73",tail="228"}, -- r150-upland-216
++  {goal=1428,side=2,row=109,origin={-7574.129353233831,-1922.388059701493,-952,-242},target={-7653.731343283583,-1882.587064676617,-962,-237,142},bridge={-953,-240,-959,-238,6315,23,28,2116842523},head="73",tail="227"}, -- r150-upland-217
++  {goal=1428,side=2,row=109,origin={-7582.089552238806,-1914.427860696517,-953,-241},target={-7661.691542288558,-1874.626865671642,-963,-236,140},bridge={-953,-240,-959,-238,6315,23,28,2116842523},head="3",tail="2277"}, -- r150-upland-218
++  {goal=1428,side=1,row=110,origin={-7590.049751243781,-1412.935323383085,-954,-178},target={-7613.930348258707,-1444.776119402985,-957,-182,152},bridge={-954,-180,-956,-182,6372,23,21,2991583876},head="44",tail="2"}, -- r150-upland-219
++  {goal=1428,side=1,row=110,origin={-7582.089552238806,-1420.89552238806,-953,-179},target={-7613.930348258707,-1444.776119402985,-957,-182,152},bridge={-954,-180,-956,-182,6372,23,21,2991583876},head="8",tail="2"}, -- r150-upland-220
++  {goal=1428,side=1,row=110,origin={-7590.049751243781,-1428.855721393035,-954,-180},target={-7613.930348258707,-1444.776119402985,-957,-182,152},bridge={-954,-180,-956,-182,6372,23,21,2991583876},head="",tail="2"}, -- r150-upland-221
++  {goal=1428,side=2,row=110,origin={-7590.049751243781,-1412.935323383085,-954,-178},target={-7605.970149253732,-1444.776119402985,-956,-182,156},bridge={-954,-180,-956,-182,6372,23,21,2991583876},head="44",tail=""}, -- r150-upland-222
++  {goal=1428,side=2,row=110,origin={-7582.089552238806,-1428.855721393035,-953,-180},target={-7613.930348258707,-1444.776119402985,-957,-182,152},bridge={-954,-180,-956,-182,6372,23,21,2991583876},head="2",tail="2"}, -- r150-upland-223
++  {goal=1428,side=1,row=111,origin={-7582.089552238806,-1428.855721393035,-953,-180},target={-7605.970149253732,-1444.776119402985,-956,-182,156},bridge={-954,-179,-956,-182,6372,23,22,2999289586},head="7",tail=""}, -- r150-upland-224
++  {goal=1428,side=1,row=111,origin={-7590.049751243781,-1420.89552238806,-954,-179},target={-7613.930348258707,-1444.776119402985,-957,-182,152},bridge={-954,-179,-956,-182,6372,23,22,2999289586},head="",tail="2"}, -- r150-upland-225
++  {goal=1428,side=2,row=111,origin={-7582.089552238806,-1420.89552238806,-953,-179},target={-7605.970149253732,-1444.776119402985,-956,-182,156},bridge={-954,-179,-956,-182,6372,23,22,2999289586},head="2",tail=""}, -- r150-upland-226
 + },
-+ [1434]={
-+  {goal=1434,side=1,row=166,origin={-11769.15422885572,-218.9054726368159,-1479,-28},target={-11824.87562189055,-226.865671641791,-1486,-29,16},bridge={-1479,-27,-1482,-27,1412,964,4,972573701},head="3",tail="2828"}, -- r147-marsh-083
-+  {goal=1434,side=1,row=166,origin={-11769.15422885572,-218.9054726368159,-1479,-28},target={-11824.87562189055,-210.9452736318408,-1486,-27,18},bridge={-1479,-27,-1482,-27,1412,964,4,972573701},head="3",tail="2827"}, -- r147-marsh-084
-+  {goal=1434,side=1,row=166,origin={-11769.15422885572,-218.9054726368159,-1479,-28},target={-11808.9552238806,-242.7860696517413,-1484,-31,18},bridge={-1479,-27,-1482,-27,1412,964,4,972573701},head="3",tail="4488"}, -- r147-marsh-085
-+  {goal=1434,side=2,row=166,origin={-11769.15422885572,-218.9054726368159,-1479,-28},target={-11777.1144278607,-179.1044776119403,-1480,-23,20},bridge={-1479,-27,-1482,-27,1412,964,4,972573701},head="3",tail="3355"}, -- r147-marsh-086
-+  {goal=1434,side=2,row=166,origin={-11769.15422885572,-210.9452736318408,-1479,-27},target={-11808.9552238806,-250.7462686567164,-1484,-32,18},bridge={-1479,-27,-1482,-27,1412,964,4,972573701},head="",tail="44488"}, -- r147-marsh-087
-+  {goal=1434,side=2,row=166,origin={-11769.15422885572,-210.9452736318408,-1479,-27},target={-11808.9552238806,-171.1442786069652,-1484,-22,14},bridge={-1479,-27,-1482,-27,1412,964,4,972573701},head="",tail="33377"}, -- r147-marsh-088
-+  {goal=1434,side=1,row=167,origin={-11347.26368159204,-784.0796019900498,-1426,-99},target={-11355.22388059702,-831.8407960199005,-1427,-105,162},bridge={-1426,-100,-1426,-104,1905,1893,7,345980756},head="4",tail="8"}, -- r147-marsh-089
-+  {goal=1434,side=1,row=167,origin={-11347.26368159204,-784.0796019900498,-1426,-99},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1426,-100,-1426,-104,1905,1893,7,345980756},head="4",tail="7"}, -- r147-marsh-090
-+  {goal=1434,side=1,row=167,origin={-11347.26368159204,-784.0796019900498,-1426,-99},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1426,-100,-1426,-104,1905,1893,7,345980756},head="4",tail=""}, -- r147-marsh-091
-+  {goal=1434,side=2,row=167,origin={-11347.26368159204,-784.0796019900498,-1426,-99},target={-11355.22388059702,-823.8805970149253,-1427,-104,160},bridge={-1426,-100,-1426,-104,1905,1893,7,345980756},head="4",tail="2"}, -- r147-marsh-092
-+  {goal=1434,side=1,row=170,origin={-11450.74626865672,-179.1044776119403,-1439,-23},target={-11395.02487562189,-107.4626865671642,-1432,-14,86},bridge={-1439,-22,-1434,-18,1705,1767,15,2442305472},head="3",tail="5533"}, -- r147-marsh-093
-+  {goal=1434,side=1,row=170,origin={-11450.74626865672,-171.1442786069652,-1439,-22},target={-11387.06467661692,-99.50248756218906,-1431,-13,86},bridge={-1439,-22,-1434,-18,1705,1767,15,2442305472},head="",tail="55335"}, -- r147-marsh-094
-+  {goal=1434,side=1,row=170,origin={-11450.74626865672,-171.1442786069652,-1439,-22},target={-11379.10447761194,-115.4228855721393,-1430,-15,84},bridge={-1439,-22,-1434,-18,1705,1767,15,2442305472},head="",tail="55356"}, -- r147-marsh-095
-+  {goal=1434,side=2,row=170,origin={-11458.70646766169,-179.1044776119403,-1440,-23},target={-11395.02487562189,-107.4626865671642,-1432,-14,86},bridge={-1439,-22,-1434,-18,1705,1767,15,2442305472},head="5",tail="5533"}, -- r147-marsh-096
-+  {goal=1434,side=2,row=170,origin={-11450.74626865672,-171.1442786069652,-1439,-22},target={-11387.06467661692,-107.4626865671642,-1431,-14,84},bridge={-1439,-22,-1434,-18,1705,1767,15,2442305472},head="",tail="5535"}, -- r147-marsh-097
-+  {goal=1434,side=2,row=170,origin={-11450.74626865672,-171.1442786069652,-1439,-22},target={-11387.06467661692,-91.54228855721394,-1431,-12,88},bridge={-1439,-22,-1434,-18,1705,1767,15,2442305472},head="",tail="553353"}, -- r147-marsh-098
-+  {goal=1434,side=1,row=174,origin={-11554.22885572139,879.6019900497513,-1452,110},target={-11570.14925373134,927.363184079602,-1454,116,46},bridge={-1455,112,-1454,114,1551,1557,7,974766131},head="277",tail="33"}, -- r147-marsh-099
-+  {goal=1434,side=1,row=174,origin={-11570.14925373134,887.5621890547263,-1454,111},target={-11578.10945273632,943.2835820895523,-1455,118,40},bridge={-1455,112,-1454,114,1551,1557,7,974766131},head="7",tail="3337"}, -- r147-marsh-100
-+  {goal=1434,side=1,row=174,origin={-11554.22885572139,871.6417910447761,-1452,109},target={-11562.18905472637,919.4029850746269,-1453,115,54},bridge={-1455,112,-1454,114,1551,1557,7,974766131},head="777",tail="5"}, -- r147-marsh-101
-+  {goal=1434,side=2,row=174,origin={-11562.18905472637,879.6019900497513,-1453,110},target={-11570.14925373134,935.3233830845771,-1454,117,44},bridge={-1455,112,-1454,114,1551,1557,7,974766131},head="77",tail="333"}, -- r147-marsh-102
-+  {goal=1434,side=2,row=174,origin={-11562.18905472637,879.6019900497513,-1453,110},target={-11554.22885572139,927.363184079602,-1452,116,56},bridge={-1455,112,-1454,114,1551,1557,7,974766131},head="77",tail="55"}, -- r147-marsh-103
-+  {goal=1434,side=2,row=174,origin={-11554.22885572139,871.6417910447761,-1452,109},target={-11570.14925373134,927.363184079602,-1454,116,46},bridge={-1455,112,-1454,114,1551,1557,7,974766131},head="777",tail="33"}, -- r147-marsh-104
-+  {goal=1434,side=1,row=175,origin={-11578.10945273632,895.5223880597015,-1455,112},target={-11657.71144278607,903.4825870646766,-1465,113,4},bridge={-1456,112,-1461,115,1551,964,14,3843500275},head="2",tail="2882"}, -- r147-marsh-105
-+  {goal=1434,side=1,row=175,origin={-11562.18905472637,879.6019900497513,-1453,110},target={-11641.79104477612,919.4029850746269,-1463,115,4},bridge={-1456,112,-1461,115,1551,964,14,3843500275},head="772",tail="22"}, -- r147-marsh-106
-+  {goal=1434,side=1,row=175,origin={-11578.10945273632,895.5223880597015,-1455,112},target={-11641.79104477612,887.5621890547263,-1463,111,4},bridge={-1456,112,-1461,115,1551,964,14,3843500275},head="2",tail="8448"}, -- r147-marsh-107
-+  {goal=1434,side=2,row=175,origin={-11554.22885572139,879.6019900497513,-1452,110},target={-11633.83084577114,919.4029850746269,-1462,115,6},bridge={-1456,112,-1461,115,1551,964,14,3843500275},head="2772",tail="2"}, -- r147-marsh-108
-+  {goal=1434,side=2,row=175,origin={-11578.10945273632,895.5223880597015,-1455,112},target={-11625.87064676617,887.5621890547263,-1461,111,4},bridge={-1456,112,-1461,115,1551,964,14,3843500275},head="2",tail="8446"}, -- r147-marsh-109
-+  {goal=1434,side=2,row=175,origin={-11554.22885572139,879.6019900497513,-1452,110},target={-11625.87064676617,927.363184079602,-1461,116,6},bridge={-1456,112,-1461,115,1551,964,14,3843500275},head="2772",tail="3"}, -- r147-marsh-110
-+  {goal=1434,side=1,row=177,origin={-11450.74626865672,401.9900497512438,-1439,50},target={-11450.74626865672,449.7512437810946,-1439,56,120},bridge={-1441,52,-1441,56,1698,1708,5,2538132355},head="77",tail="56"}, -- r147-marsh-111
-+  {goal=1434,side=1,row=177,origin={-11458.70646766169,417.9104477611941,-1440,52},target={-11434.82587064677,449.7512437810946,-1437,56,126},bridge={-1441,52,-1441,56,1698,1708,5,2538132355},head="2",tail="5161"}, -- r147-marsh-112
-+  {goal=1434,side=1,row=177,origin={-11466.66666666667,425.8706467661692,-1441,53},target={-11434.82587064677,449.7512437810946,-1437,56,126},bridge={-1441,52,-1441,56,1698,1708,5,2538132355},head="4",tail="5161"}, -- r147-marsh-113
-+  {goal=1434,side=2,row=177,origin={-11466.66666666667,409.9502487562189,-1441,51},target={-11434.82587064677,449.7512437810946,-1437,56,126},bridge={-1441,52,-1441,56,1698,1708,5,2538132355},head="3",tail="5161"}, -- r147-marsh-114
-+  {goal=1434,side=2,row=177,origin={-11450.74626865672,401.9900497512438,-1439,50},target={-11450.74626865672,457.7114427860697,-1439,57,120},bridge={-1441,52,-1441,56,1698,1708,5,2538132355},head="77",tail="51"}, -- r147-marsh-115
-+  {goal=1434,side=2,row=177,origin={-11450.74626865672,401.9900497512438,-1439,50},target={-11458.70646766169,449.7512437810946,-1440,56,118},bridge={-1441,52,-1441,56,1698,1708,5,2538132355},head="77",tail="54"}, -- r147-marsh-116
-+  {goal=1434,side=1,row=180,origin={-11562.18905472637,911.4427860696518,-1453,114},target={-11641.79104477612,911.4427860696518,-1463,114,4},bridge={-1454,115,-1461,115,1557,964,17,360140157},head="383",tail="28"}, -- r147-marsh-117
-+  {goal=1434,side=1,row=180,origin={-11562.18905472637,911.4427860696518,-1453,114},target={-11641.79104477612,927.363184079602,-1463,116,4},bridge={-1454,115,-1461,115,1557,964,17,360140157},head="383",tail="27"}, -- r147-marsh-118
-+  {goal=1434,side=1,row=180,origin={-11554.22885572139,927.363184079602,-1452,116},target={-11633.83084577114,895.5223880597015,-1462,112,4},bridge={-1454,115,-1461,115,1557,964,17,360140157},head="28",tail="844"}, -- r147-marsh-119
-+  {goal=1434,side=2,row=180,origin={-11570.14925373134,911.4427860696518,-1454,114},target={-11657.71144278607,903.4825870646766,-1465,113,4},bridge={-1454,115,-1461,115,1557,964,17,360140157},head="3",tail="2882"}, -- r147-marsh-120
-+  {goal=1434,side=2,row=180,origin={-11570.14925373134,927.363184079602,-1454,116},target={-11657.71144278607,903.4825870646766,-1465,113,4},bridge={-1454,115,-1461,115,1557,964,17,360140157},head="4",tail="2882"}, -- r147-marsh-121
-+  {goal=1434,side=2,row=180,origin={-11562.18905472637,911.4427860696518,-1453,114},target={-11633.83084577114,903.4825870646766,-1462,113,6},bridge={-1454,115,-1461,115,1557,964,17,360140157},head="383",tail="84"}, -- r147-marsh-122
++ [1432]={
++  {goal=1432,side=1,row=63,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5528.358208955224,-2097.512437810945,-695,-264,406},bridge={-695,-269,-697,-267,9176,8287,9,1114024157},head="",tail="33356"}, -- r150-upland-031
++  {goal=1432,side=1,row=63,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5528.358208955224,-2081.592039800995,-695,-262,402},bridge={-695,-269,-697,-267,9176,8287,9,1114024157},head="",tail="33355"}, -- r150-upland-032
++  {goal=1432,side=1,row=63,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5576.119402985075,-2097.512437810945,-701,-264,402},bridge={-695,-269,-697,-267,9176,8287,9,1114024157},head="",tail="32277"}, -- r150-upland-033
++  {goal=1432,side=2,row=63,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5568.1592039801,-2089.55223880597,-700,-263,402},bridge={-695,-269,-697,-267,9176,8287,9,1114024157},head="",tail="32377"}, -- r150-upland-034
++  {goal=1432,side=2,row=63,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5544.278606965174,-2081.592039800995,-697,-262,402},bridge={-695,-269,-697,-267,9176,8287,9,1114024157},head="2",tail="33333"}, -- r150-upland-035
++  {goal=1432,side=2,row=63,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5576.119402985075,-2113.432835820895,-701,-266,402},bridge={-695,-269,-697,-267,9176,8287,9,1114024157},head="2",tail="32222"}, -- r150-upland-036
++  {goal=1432,side=1,row=64,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5552.23880597015,-2073.63184079602,-698,-261,400},bridge={-695,-269,-696,-266,9176,8287,14,3265115358},head="",tail="73337"}, -- r150-upland-037
++  {goal=1432,side=1,row=64,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5568.1592039801,-2097.512437810945,-700,-264,402},bridge={-695,-269,-696,-266,9176,8287,14,3265115358},head="2",tail="7227"}, -- r150-upland-038
++  {goal=1432,side=1,row=64,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5560.199004975125,-2089.55223880597,-699,-263,402},bridge={-695,-269,-696,-266,9176,8287,14,3265115358},head="2",tail="7237"}, -- r150-upland-039
++  {goal=1432,side=2,row=64,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5560.199004975125,-2081.592039800995,-699,-262,402},bridge={-695,-269,-696,-266,9176,8287,14,3265115358},head="",tail="72337"}, -- r150-upland-040
++  {goal=1432,side=2,row=64,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5536.318407960199,-2073.63184079602,-696,-261,400},bridge={-695,-269,-696,-266,9176,8287,14,3265115358},head="",tail="73335"}, -- r150-upland-041
++  {goal=1432,side=2,row=64,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5528.358208955224,-2089.55223880597,-695,-263,402},bridge={-695,-269,-696,-266,9176,8287,14,3265115358},head="2",tail="7351"}, -- r150-upland-042
++  {goal=1432,side=1,row=65,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5528.358208955224,-2097.512437810945,-695,-264,406},bridge={-694,-269,-697,-267,9176,8287,13,4285568390},head="",tail="33356"}, -- r150-upland-043
++  {goal=1432,side=1,row=65,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5528.358208955224,-2081.592039800995,-695,-262,402},bridge={-694,-269,-697,-267,9176,8287,13,4285568390},head="",tail="33355"}, -- r150-upland-044
++  {goal=1432,side=1,row=65,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5576.119402985075,-2097.512437810945,-701,-264,402},bridge={-694,-269,-697,-267,9176,8287,13,4285568390},head="",tail="32277"}, -- r150-upland-045
++  {goal=1432,side=2,row=65,origin={-5520.398009950249,-2137.313432835821,-694,-269},target={-5568.1592039801,-2089.55223880597,-700,-263,402},bridge={-694,-269,-697,-267,9176,8287,13,4285568390},head="",tail="32377"}, -- r150-upland-046
++  {goal=1432,side=2,row=65,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5544.278606965174,-2081.592039800995,-697,-262,402},bridge={-694,-269,-697,-267,9176,8287,13,4285568390},head="1",tail="33333"}, -- r150-upland-047
++  {goal=1432,side=2,row=65,origin={-5528.358208955224,-2137.313432835821,-695,-269},target={-5576.119402985075,-2113.432835820895,-701,-266,402},bridge={-694,-269,-697,-267,9176,8287,13,4285568390},head="1",tail="32222"}, -- r150-upland-048
++  {goal=1432,side=1,row=66,origin={-5440.796019900497,-2017.910447761194,-684,-254},target={-5456.716417910447,-2033.830845771144,-686,-256,408},bridge={-683,-256,-686,-255,9275,8287,14,356739815},head="64",tail="4"}, -- r150-upland-049
++  {goal=1432,side=1,row=66,origin={-5432.835820895522,-2025.870646766169,-683,-255},target={-5456.716417910447,-2033.830845771144,-686,-256,408},bridge={-683,-256,-686,-255,9275,8287,14,356739815},head="4",tail="4"}, -- r150-upland-050
++  {goal=1432,side=1,row=69,origin={-5440.796019900497,-2025.870646766169,-684,-255},target={-5456.716417910447,-2065.671641791045,-686,-260,400},bridge={-683,-256,-682,-259,9275,8287,14,2275670837},head="6",tail="2228"}, -- r150-upland-051
++  {goal=1432,side=1,row=69,origin={-5440.796019900497,-2025.870646766169,-684,-255},target={-5400.995024875622,-2073.63184079602,-679,-261,402},bridge={-683,-256,-682,-259,9275,8287,14,2275670837},head="6",tail="4611"}, -- r150-upland-052
++  {goal=1432,side=1,row=69,origin={-5440.796019900497,-2017.910447761194,-684,-254},target={-5448.756218905472,-2049.751243781095,-685,-258,404},bridge={-683,-256,-682,-259,9275,8287,14,2275670837},head="64",tail="227"}, -- r150-upland-053
++  {goal=1432,side=2,row=69,origin={-5440.796019900497,-2017.910447761194,-684,-254},target={-5448.756218905472,-2065.671641791045,-685,-260,402},bridge={-683,-256,-682,-259,9275,8287,14,2275670837},head="64",tail="228"}, -- r150-upland-054
++  {goal=1432,side=2,row=69,origin={-5440.796019900497,-2017.910447761194,-684,-254},target={-5408.955223880597,-2073.63184079602,-680,-261,402},bridge={-683,-256,-682,-259,9275,8287,14,2275670837},head="64",tail="461"}, -- r150-upland-055
++  {goal=1432,side=2,row=69,origin={-5432.835820895522,-2025.870646766169,-683,-255},target={-5456.716417910447,-2073.63184079602,-686,-261,400},bridge={-683,-256,-682,-259,9275,8287,14,2275670837},head="4",tail="2288"}, -- r150-upland-056
 + },
-+ [1435]={
-+  {goal=1435,side=1,row=196,origin={-10360.19900497512,-2479.601990049751,-1302,-312},target={-10376.11940298507,-2447.761194029851,-1304,-308,50},bridge={-1303,-314,-1305,-311,3056,23,3,4088345324},head="48",tail="335"}, -- r147-marsh-123
-+  {goal=1435,side=1,row=196,origin={-10368.1592039801,-2511.442786069652,-1303,-316},target={-10407.96019900498,-2487.562189054726,-1308,-313,36},bridge={-1303,-314,-1305,-311,3056,23,3,4088345324},head="33",tail="288"}, -- r147-marsh-124
-+  {goal=1435,side=1,row=196,origin={-10376.11940298507,-2511.442786069652,-1304,-316},target={-10376.11940298507,-2447.761194029851,-1304,-308,50},bridge={-1303,-314,-1305,-311,3056,23,3,4088345324},head="53",tail="335"}, -- r147-marsh-125
-+  {goal=1435,side=2,row=196,origin={-10368.1592039801,-2495.522388059701,-1303,-314},target={-10423.88059701493,-2487.562189054726,-1310,-313,34},bridge={-1303,-314,-1305,-311,3056,23,3,4088345324},head="",tail="28822"}, -- r147-marsh-126
-+  {goal=1435,side=2,row=196,origin={-10360.19900497512,-2479.601990049751,-1302,-312},target={-10400,-2455.721393034826,-1307,-309,48},bridge={-1303,-314,-1305,-311,3056,23,3,4088345324},head="48",tail="372"}, -- r147-marsh-127
-+  {goal=1435,side=2,row=196,origin={-10368.1592039801,-2511.442786069652,-1303,-316},target={-10400,-2495.522388059701,-1307,-314,34},bridge={-1303,-314,-1305,-311,3056,23,3,4088345324},head="33",tail="488"}, -- r147-marsh-128
-+  {goal=1435,side=1,row=197,origin={-10630.84577114428,-2766.169154228856,-1336,-348},target={-10567.16417910448,-2734.328358208955,-1328,-344,26},bridge={-1336,-348,-1333,-346,2723,23,11,3664123412},head="",tail="11155"}, -- r147-marsh-129
-+  {goal=1435,side=1,row=197,origin={-10630.84577114428,-2766.169154228856,-1336,-348},target={-10606.96517412935,-2790.049751243781,-1333,-351,30},bridge={-1336,-348,-1333,-346,2723,23,11,3664123412},head="",tail="46448"}, -- r147-marsh-130
-+  {goal=1435,side=1,row=197,origin={-10646.76616915423,-2766.169154228856,-1338,-348},target={-10591.0447761194,-2774.129353233831,-1331,-349,28},bridge={-1336,-348,-1333,-346,2723,23,11,3664123412},head="11",tail="466"}, -- r147-marsh-131
-+  {goal=1435,side=2,row=197,origin={-10630.84577114428,-2774.129353233831,-1336,-349},target={-10591.0447761194,-2782.089552238806,-1331,-350,28},bridge={-1336,-348,-1333,-346,2723,23,11,3664123412},head="3",tail="4646"}, -- r147-marsh-132
-+  {goal=1435,side=2,row=197,origin={-10638.80597014925,-2766.169154228856,-1337,-348},target={-10591.0447761194,-2782.089552238806,-1331,-350,28},bridge={-1336,-348,-1333,-346,2723,23,11,3664123412},head="1",tail="4646"}, -- r147-marsh-133
-+  {goal=1435,side=2,row=197,origin={-10646.76616915423,-2766.169154228856,-1338,-348},target={-10575.12437810945,-2750.248756218905,-1329,-346,28},bridge={-1336,-348,-1333,-346,2723,23,11,3664123412},head="11",tail="1111"}, -- r147-marsh-134
-+  {goal=1435,side=1,row=198,origin={-10001.99004975124,-2901.492537313433,-1257,-365},target={-9946.268656716418,-2853.731343283582,-1250,-359,104},bridge={-1256,-364,-1251,-362,3313,3365,6,4146247774},head="5",tail="557"}, -- r147-marsh-135
-+  {goal=1435,side=1,row=198,origin={-10009.95024875622,-2901.492537313433,-1258,-365},target={-9930.348258706468,-2869.651741293532,-1248,-361,116},bridge={-1256,-364,-1251,-362,3313,3365,6,4146247774},head="51",tail="115"}, -- r147-marsh-136
-+  {goal=1435,side=1,row=198,origin={-9994.029850746268,-2893.532338308458,-1256,-364},target={-9914.427860696518,-2861.691542288557,-1246,-360,122},bridge={-1256,-364,-1251,-362,3313,3365,6,4146247774},head="",tail="11515"}, -- r147-marsh-137
-+  {goal=1435,side=2,row=198,origin={-10001.99004975124,-2893.532338308458,-1257,-364},target={-9930.348258706468,-2853.731343283582,-1248,-359,114},bridge={-1256,-364,-1251,-362,3313,3365,6,4146247774},head="1",tail="5531"}, -- r147-marsh-138
-+  {goal=1435,side=2,row=198,origin={-10017.91044776119,-2909.452736318408,-1259,-366},target={-9938.308457711442,-2877.611940298507,-1249,-362,114},bridge={-1256,-364,-1251,-362,3313,3365,6,4146247774},head="551",tail="11"}, -- r147-marsh-139
-+  {goal=1435,side=2,row=198,origin={-10001.99004975124,-2901.492537313433,-1257,-365},target={-9922.388059701492,-2869.651741293532,-1247,-361,120},bridge={-1256,-364,-1251,-362,3313,3365,6,4146247774},head="5",tail="1151"}, -- r147-marsh-140
-+  {goal=1435,side=1,row=201,origin={-10463.6815920398,-4015.920398009951,-1315,-505},target={-10519.40298507463,-4031.840796019901,-1322,-507,22},bridge={-1315,-507,-1319,-509,2959,2838,6,253789339},head="44",tail="277"}, -- r147-marsh-141
-+  {goal=1435,side=1,row=201,origin={-10471.64179104478,-4023.880597014926,-1316,-506},target={-10503.48258706468,-4079.601990049751,-1320,-513,22},bridge={-1315,-507,-1319,-509,2959,2838,6,253789339},head="6",tail="4448"}, -- r147-marsh-142
-+  {goal=1435,side=1,row=201,origin={-10471.64179104478,-4023.880597014926,-1316,-506},target={-10527.3631840796,-4055.721393034826,-1323,-510,22},bridge={-1315,-507,-1319,-509,2959,2838,6,253789339},head="6",tail="2282"}, -- r147-marsh-143
-+  {goal=1435,side=2,row=201,origin={-10463.6815920398,-4031.840796019901,-1315,-507},target={-10535.32338308458,-4063.681592039801,-1324,-511,22},bridge={-1315,-507,-1319,-509,2959,2838,6,253789339},head="",tail="22828"}, -- r147-marsh-144
-+  {goal=1435,side=2,row=201,origin={-10455.72139303483,-4000,-1314,-503},target={-10503.48258706468,-4039.800995024876,-1320,-508,22},bridge={-1315,-507,-1319,-509,2959,2838,6,253789339},head="4844",tail="7"}, -- r147-marsh-145
-+  {goal=1435,side=2,row=201,origin={-10463.6815920398,-4031.840796019901,-1315,-507},target={-10527.3631840796,-4071.641791044776,-1323,-512,24},bridge={-1315,-507,-1319,-509,2959,2838,6,253789339},head="",tail="22884"}, -- r147-marsh-146
-+  {goal=1435,side=1,row=202,origin={-10200.99502487562,-2957.213930348259,-1282,-372},target={-10216.91542288557,-2901.492537313433,-1284,-365,22},bridge={-1282,-368,-1283,-365,3182,3018,7,3685163067},head="3735",tail="2"}, -- r147-marsh-147
-+  {goal=1435,side=1,row=202,origin={-10208.9552238806,-2933.333333333333,-1283,-369},target={-10216.91542288557,-2869.651741293532,-1284,-361,24},bridge={-1282,-368,-1283,-365,3182,3018,7,3685163067},head="5",tail="3337"}, -- r147-marsh-148
-+  {goal=1435,side=1,row=202,origin={-10208.9552238806,-2933.333333333333,-1283,-369},target={-10200.99502487562,-2869.651741293532,-1282,-361,22},bridge={-1282,-368,-1283,-365,3182,3018,7,3685163067},head="5",tail="3335"}, -- r147-marsh-149
-+  {goal=1435,side=2,row=202,origin={-10208.9552238806,-2941.293532338309,-1283,-370},target={-10216.91542288557,-2877.611940298507,-1284,-362,24},bridge={-1282,-368,-1283,-365,3182,3018,7,3685163067},head="35",tail="337"}, -- r147-marsh-150
-+  {goal=1435,side=2,row=202,origin={-10208.9552238806,-2941.293532338309,-1283,-370},target={-10200.99502487562,-2877.611940298507,-1282,-362,22},bridge={-1282,-368,-1283,-365,3182,3018,7,3685163067},head="35",tail="335"}, -- r147-marsh-151
-+  {goal=1435,side=2,row=202,origin={-10208.9552238806,-2941.293532338309,-1283,-370},target={-10232.83582089552,-2909.452736318408,-1286,-366,22},bridge={-1282,-368,-1283,-365,3182,3018,7,3685163067},head="35",tail="228"}, -- r147-marsh-152
-+  {goal=1435,side=1,row=203,origin={-9898.507462686568,-3816.915422885572,-1244,-480},target={-9898.507462686568,-3745.273631840796,-1244,-471,22},bridge={-1243,-476,-1243,-472,3404,23,5,3264552565},head="5333",tail="7"}, -- r147-marsh-153
-+  {goal=1435,side=1,row=203,origin={-9890.547263681592,-3785.074626865672,-1243,-476},target={-9850.746268656716,-3769.154228855722,-1238,-474,26},bridge={-1243,-476,-1243,-472,3404,23,5,3264552565},head="",tail="11166"}, -- r147-marsh-154
-+  {goal=1435,side=1,row=203,origin={-9874.626865671642,-3800.995024875622,-1241,-478},target={-9866.666666666666,-3753.233830845771,-1240,-472,24},bridge={-1243,-476,-1243,-472,3404,23,5,3264552565},head="77",tail="111"}, -- r147-marsh-155
-+  {goal=1435,side=2,row=203,origin={-9890.547263681592,-3785.074626865672,-1243,-476},target={-9850.746268656716,-3737.313432835821,-1238,-470,28},bridge={-1243,-476,-1243,-472,3404,23,5,3264552565},head="",tail="11155"}, -- r147-marsh-156
-+  {goal=1435,side=2,row=203,origin={-9890.547263681592,-3808.955223880597,-1243,-479},target={-9906.467661691542,-3753.233830845771,-1245,-472,20},bridge={-1243,-476,-1243,-472,3404,23,5,3264552565},head="333",tail="78"}, -- r147-marsh-157
-+  {goal=1435,side=2,row=203,origin={-9890.547263681592,-3808.955223880597,-1243,-479},target={-9874.626865671642,-3737.313432835821,-1241,-470,22},bridge={-1243,-476,-1243,-472,3404,23,5,3264552565},head="333",tail="55"}, -- r147-marsh-158
-+ },
-+ [1445]={
-+  {goal=1445,side=1,row=155,origin={-4843.781094527363,-4175.124378109453,-609,-525},target={-4827.860696517413,-4191.044776119403,-607,-527,234},bridge={-609,-524,-607,-523,6936,6849,12,971405230},head="3",tail="6448"}, -- r147-marsh-159
-+  {goal=1445,side=1,row=155,origin={-4843.781094527363,-4175.124378109453,-609,-525},target={-4811.940298507463,-4191.044776119403,-605,-527,230},bridge={-609,-524,-607,-523,6936,6849,12,971405230},head="3",tail="6446"}, -- r147-marsh-160
-+  {goal=1445,side=1,row=155,origin={-4843.781094527363,-4167.164179104478,-609,-524},target={-4819.900497512438,-4199.004975124378,-606,-528,228},bridge={-609,-524,-607,-523,6936,6849,12,971405230},head="",tail="64444"}, -- r147-marsh-161
-+  {goal=1445,side=2,row=155,origin={-4843.781094527363,-4167.164179104478,-609,-524},target={-4827.860696517413,-4199.004975124378,-607,-528,232},bridge={-609,-524,-607,-523,6936,6849,12,971405230},head="",tail="64448"}, -- r147-marsh-162
-+  {goal=1445,side=2,row=155,origin={-4843.781094527363,-4167.164179104478,-609,-524},target={-4811.940298507463,-4199.004975124378,-605,-528,226},bridge={-609,-524,-607,-523,6936,6849,12,971405230},head="",tail="64464"}, -- r147-marsh-163
-+  {goal=1445,side=2,row=155,origin={-4843.781094527363,-4175.124378109453,-609,-525},target={-4819.900497512438,-4191.044776119403,-606,-527,232},bridge={-609,-524,-607,-523,6936,6849,12,971405230},head="3",tail="6444"}, -- r147-marsh-164
-+  {goal=1445,side=1,row=156,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3872.636815920398,-2583.084577114428,-487,-325,182},bridge={-488,-332,-489,-329,8318,7973,3,488262486},head="2",tail="3535"}, -- r147-marsh-165
-+  {goal=1445,side=1,row=156,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3920.398009950249,-2614.925373134328,-493,-329,196},bridge={-488,-332,-489,-329,8318,7973,3,488262486},head="2",tail="7822"}, -- r147-marsh-166
-+  {goal=1445,side=1,row=156,origin={-3880.597014925373,-2638.805970149254,-488,-332},target={-3928.358208955224,-2606.965174129353,-494,-328,200},bridge={-488,-332,-489,-329,8318,7973,3,488262486},head="",tail="78227"}, -- r147-marsh-167
-+  {goal=1445,side=2,row=156,origin={-3880.597014925373,-2638.805970149254,-488,-332},target={-3864.676616915423,-2583.084577114428,-486,-325,182},bridge={-488,-332,-489,-329,8318,7973,3,488262486},head="",tail="35351"}, -- r147-marsh-168
-+  {goal=1445,side=2,row=156,origin={-3880.597014925373,-2638.805970149254,-488,-332},target={-3928.358208955224,-2614.925373134328,-494,-329,196},bridge={-488,-332,-489,-329,8318,7973,3,488262486},head="",tail="78222"}, -- r147-marsh-169
-+  {goal=1445,side=2,row=156,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3920.398009950249,-2606.965174129353,-493,-328,198},bridge={-488,-332,-489,-329,8318,7973,3,488262486},head="2",tail="7827"}, -- r147-marsh-170
-+  {goal=1445,side=1,row=157,origin={-3880.597014925373,-2638.805970149254,-488,-332},target={-3968.159203980099,-2654.726368159204,-499,-334,168},bridge={-488,-332,-498,-332,8318,8150,20,1964542502},head="",tail="48"}, -- r147-marsh-171
-+  {goal=1445,side=1,row=157,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3960.199004975124,-2646.766169154229,-498,-333,170},bridge={-488,-332,-498,-332,8318,8150,20,1964542502},head="2",tail="4"}, -- r147-marsh-172
-+  {goal=1445,side=2,row=157,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3960.199004975124,-2638.805970149254,-498,-332,174},bridge={-488,-332,-498,-332,8318,8150,20,1964542502},head="2",tail=""}, -- r147-marsh-173
-+  {goal=1445,side=1,row=158,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3960.199004975124,-2575.124378109453,-498,-324,226},bridge={-488,-332,-499,-325,8318,8191,14,3930906781},head="2",tail="5"}, -- r147-marsh-174
-+  {goal=1445,side=1,row=158,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3976.119402985075,-2583.084577114428,-500,-325,230},bridge={-488,-332,-499,-325,8318,8191,14,3930906781},head="2",tail="2"}, -- r147-marsh-175
-+  {goal=1445,side=2,row=158,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3968.159203980099,-2575.124378109453,-499,-324,228},bridge={-488,-332,-499,-325,8318,8191,14,3930906781},head="2",tail="3"}, -- r147-marsh-176
-+  {goal=1445,side=2,row=158,origin={-3872.636815920398,-2638.805970149254,-487,-332},target={-3960.199004975124,-2583.084577114428,-498,-325,226},bridge={-488,-332,-499,-325,8318,8191,14,3930906781},head="2",tail="1"}, -- r147-marsh-177
-+  {goal=1445,side=2,row=158,origin={-3880.597014925373,-2638.805970149254,-488,-332},target={-3976.119402985075,-2583.084577114428,-500,-325,230},bridge={-488,-332,-499,-325,8318,8191,14,3930906781},head="",tail="2"}, -- r147-marsh-178
-+  {goal=1445,side=1,row=165,origin={-5241.79104477612,-3617.910447761194,-659,-455},target={-5233.830845771145,-3546.268656716418,-658,-446,192},bridge={-659,-455,-658,-451,6308,6320,9,1664440832},head="",tail="33357"}, -- r147-marsh-179
-+  {goal=1445,side=1,row=165,origin={-5249.751243781095,-3617.910447761194,-660,-455},target={-5225.87064676617,-3554.228855721393,-657,-447,194},bridge={-659,-455,-658,-451,6308,6320,9,1664440832},head="1",tail="3335"}, -- r147-marsh-180
-+  {goal=1445,side=1,row=165,origin={-5241.79104477612,-3625.870646766169,-659,-456},target={-5225.87064676617,-3554.228855721393,-657,-447,194},bridge={-659,-455,-658,-451,6308,6320,9,1664440832},head="3",tail="3335"}, -- r147-marsh-181
-+  {goal=1445,side=2,row=165,origin={-5249.751243781095,-3617.910447761194,-660,-455},target={-5241.79104477612,-3562.189054726368,-659,-448,196},bridge={-659,-455,-658,-451,6308,6320,9,1664440832},head="1",tail="3332"}, -- r147-marsh-182
-+  {goal=1445,side=2,row=165,origin={-5241.79104477612,-3625.870646766169,-659,-456},target={-5241.79104477612,-3562.189054726368,-659,-448,196},bridge={-659,-455,-658,-451,6308,6320,9,1664440832},head="3",tail="3332"}, -- r147-marsh-183
-+  {goal=1445,side=2,row=165,origin={-5249.751243781095,-3617.910447761194,-660,-455},target={-5233.830845771145,-3546.268656716418,-658,-446,192},bridge={-659,-455,-658,-451,6308,6320,9,1664440832},head="1",tail="33357"}, -- r147-marsh-184
-+  {goal=1445,side=1,row=166,origin={-3793.034825870647,-2654.726368159204,-477,-334},target={-3800.995024875622,-2606.965174129353,-478,-328,150},bridge={-479,-334,-479,-331,8399,8357,2,418716227},head="22",tail="533"}, -- r147-marsh-185
-+  {goal=1445,side=1,row=166,origin={-3808.955223880597,-2654.726368159204,-479,-334},target={-3800.995024875622,-2591.044776119403,-478,-326,148},bridge={-479,-334,-479,-331,8399,8357,2,418716227},head="",tail="53333"}, -- r147-marsh-186
-+  {goal=1445,side=1,row=166,origin={-3793.034825870647,-2654.726368159204,-477,-334},target={-3793.034825870647,-2614.925373134328,-477,-329,148},bridge={-479,-334,-479,-331,8399,8357,2,418716227},head="22",tail="55"}, -- r147-marsh-187
-+  {goal=1445,side=2,row=166,origin={-3800.995024875622,-2654.726368159204,-478,-334},target={-3800.995024875622,-2599.004975124378,-478,-327,150},bridge={-479,-334,-479,-331,8399,8357,2,418716227},head="2",tail="5333"}, -- r147-marsh-188
-+  {goal=1445,side=2,row=166,origin={-3808.955223880597,-2654.726368159204,-479,-334},target={-3808.955223880597,-2583.084577114428,-479,-325,150},bridge={-479,-334,-479,-331,8399,8357,2,418716227},head="",tail="533337"}, -- r147-marsh-189
-+  {goal=1445,side=2,row=166,origin={-3793.034825870647,-2654.726368159204,-477,-334},target={-3793.034825870647,-2622.885572139303,-477,-330,148},bridge={-479,-334,-479,-331,8399,8357,2,418716227},head="22",tail="15"}, -- r147-marsh-190
-+  {goal=1445,side=1,row=169,origin={-5241.79104477612,-3721.393034825871,-659,-468},target={-5201.990049751244,-3761.194029850747,-654,-473,212},bridge={-657,-468,-654,-470,6306,6350,9,3288145582},head="11",tail="444"}, -- r147-marsh-191
-+  {goal=1445,side=1,row=169,origin={-5233.830845771145,-3713.432835820895,-658,-467},target={-5201.990049751244,-3761.194029850747,-654,-473,212},bridge={-657,-468,-654,-470,6306,6350,9,3288145582},head="6",tail="444"}, -- r147-marsh-192
-+  {goal=1445,side=1,row=169,origin={-5225.87064676617,-3721.393034825871,-657,-468},target={-5201.990049751244,-3761.194029850747,-654,-473,212},bridge={-657,-468,-654,-470,6306,6350,9,3288145582},head="",tail="444"}, -- r147-marsh-193
-+  {goal=1445,side=2,row=169,origin={-5233.830845771145,-3721.393034825871,-658,-468},target={-5201.990049751244,-3761.194029850747,-654,-473,212},bridge={-657,-468,-654,-470,6306,6350,9,3288145582},head="1",tail="444"}, -- r147-marsh-194
-+  {goal=1445,side=2,row=169,origin={-5241.79104477612,-3721.393034825871,-659,-468},target={-5201.990049751244,-3745.273631840796,-654,-471,212},bridge={-657,-468,-654,-470,6306,6350,9,3288145582},head="11",tail="4"}, -- r147-marsh-195
-+  {goal=1445,side=2,row=169,origin={-5233.830845771145,-3713.432835820895,-658,-467},target={-5201.990049751244,-3745.273631840796,-654,-471,212},bridge={-657,-468,-654,-470,6306,6350,9,3288145582},head="6",tail="4"}, -- r147-marsh-196
-+  {goal=1445,side=1,row=170,origin={-5241.79104477612,-3721.393034825871,-659,-468},target={-5209.950248756219,-3793.034825870647,-655,-477,194},bridge={-658,-468,-658,-474,6306,6319,5,247391051},head="1",tail="4661"}, -- r147-marsh-197
-+  {goal=1445,side=1,row=170,origin={-5225.87064676617,-3721.393034825871,-657,-468},target={-5209.950248756219,-3793.034825870647,-655,-477,194},bridge={-658,-468,-658,-474,6306,6319,5,247391051},head="2",tail="4661"}, -- r147-marsh-198
-+  {goal=1445,side=1,row=170,origin={-5233.830845771145,-3713.432835820895,-658,-467},target={-5209.950248756219,-3793.034825870647,-655,-477,194},bridge={-658,-468,-658,-474,6306,6319,5,247391051},head="4",tail="4661"}, -- r147-marsh-199
-+  {goal=1445,side=2,row=170,origin={-5233.830845771145,-3721.393034825871,-658,-468},target={-5201.990049751244,-3793.034825870647,-654,-477,198},bridge={-658,-468,-658,-474,6306,6319,5,247391051},head="",tail="46611"}, -- r147-marsh-200
-+  {goal=1445,side=2,row=170,origin={-5233.830845771145,-3713.432835820895,-658,-467},target={-5217.910447761195,-3793.034825870647,-656,-477,194},bridge={-658,-468,-658,-474,6306,6319,5,247391051},head="4",tail="466"}, -- r147-marsh-201
-+  {goal=1445,side=2,row=170,origin={-5241.79104477612,-3721.393034825871,-659,-468},target={-5217.910447761195,-3793.034825870647,-656,-477,194},bridge={-658,-468,-658,-474,6306,6319,5,247391051},head="1",tail="466"}, -- r147-marsh-202
-+  {goal=1445,side=1,row=181,origin={-3968.159203980099,-2575.124378109453,-499,-324},target={-3920.398009950249,-2583.084577114428,-493,-325,208},bridge={-499,-325,-496,-322,8191,7973,4,3790745401},head="4",tail="4661"}, -- r147-marsh-203
-+  {goal=1445,side=1,row=181,origin={-3960.199004975124,-2583.084577114428,-498,-325},target={-3920.398009950249,-2583.084577114428,-493,-325,208},bridge={-499,-325,-496,-322,8191,7973,4,3790745401},head="2",tail="4661"}, -- r147-marsh-204
-+  {goal=1445,side=1,row=181,origin={-3976.119402985075,-2583.084577114428,-500,-325},target={-3920.398009950249,-2583.084577114428,-493,-325,208},bridge={-499,-325,-496,-322,8191,7973,4,3790745401},head="1",tail="4661"}, -- r147-marsh-205
-+  {goal=1445,side=2,row=181,origin={-3968.159203980099,-2583.084577114428,-499,-325},target={-3912.437810945274,-2583.084577114428,-492,-325,206},bridge={-499,-325,-496,-322,8191,7973,4,3790745401},head="",tail="46611"}, -- r147-marsh-206
-+  {goal=1445,side=2,row=181,origin={-3968.159203980099,-2575.124378109453,-499,-324},target={-3928.358208955224,-2591.044776119403,-494,-326,206},bridge={-499,-325,-496,-322,8191,7973,4,3790745401},head="4",tail="4664"}, -- r147-marsh-207
-+  {goal=1445,side=2,row=181,origin={-3960.199004975124,-2583.084577114428,-498,-325},target={-3928.358208955224,-2591.044776119403,-494,-326,206},bridge={-499,-325,-496,-322,8191,7973,4,3790745401},head="2",tail="4664"}, -- r147-marsh-208
-+  {goal=1445,side=1,row=183,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3920.398009950249,-2646.766169154229,-493,-333,182},bridge={-498,-332,-495,-332,8150,7973,2,608459992},head="153",tail="16"}, -- r147-marsh-209
-+  {goal=1445,side=1,row=183,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3936.318407960199,-2654.726368159204,-495,-334,186},bridge={-498,-332,-495,-332,8150,7973,2,608459992},head="153",tail="44"}, -- r147-marsh-210
-+  {goal=1445,side=1,row=183,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3928.358208955224,-2638.805970149254,-494,-332,184},bridge={-498,-332,-495,-332,8150,7973,2,608459992},head="153",tail="1"}, -- r147-marsh-211
-+  {goal=1445,side=2,row=183,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3928.358208955224,-2646.766169154229,-494,-333,182},bridge={-498,-332,-495,-332,8150,7973,2,608459992},head="153",tail="6"}, -- r147-marsh-212
-+  {goal=1445,side=2,row=183,origin={-3968.159203980099,-2654.726368159204,-499,-334},target={-3936.318407960199,-2654.726368159204,-495,-334,186},bridge={-498,-332,-495,-332,8150,7973,2,608459992},head="53",tail="44"}, -- r147-marsh-213
-+  {goal=1445,side=2,row=183,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3936.318407960199,-2638.805970149254,-495,-332,182},bridge={-498,-332,-495,-332,8150,7973,2,608459992},head="153",tail=""}, -- r147-marsh-214
-+  {goal=1445,side=1,row=184,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3976.119402985075,-2622.885572139303,-500,-330,190},bridge={-498,-332,-500,-329,8150,8119,7,3036244805},head="153",tail="81"}, -- r147-marsh-215
-+  {goal=1445,side=1,row=184,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3992.039800995025,-2614.925373134328,-502,-329,202},bridge={-498,-332,-500,-329,8150,8119,7,3036244805},head="153",tail="22"}, -- r147-marsh-216
-+  {goal=1445,side=1,row=184,origin={-3968.159203980099,-2654.726368159204,-499,-334},target={-4007.960199004975,-2614.925373134328,-504,-329,210},bridge={-498,-332,-500,-329,8150,8119,7,3036244805},head="53",tail="2222"}, -- r147-marsh-217
-+  {goal=1445,side=2,row=184,origin={-3968.159203980099,-2654.726368159204,-499,-334},target={-4000,-2614.925373134328,-503,-329,206},bridge={-498,-332,-500,-329,8150,8119,7,3036244805},head="53",tail="222"}, -- r147-marsh-218
-+  {goal=1445,side=2,row=184,origin={-3960.199004975124,-2646.766169154229,-498,-333},target={-4007.960199004975,-2614.925373134328,-504,-329,210},bridge={-498,-332,-500,-329,8150,8119,7,3036244805},head="3",tail="2222"}, -- r147-marsh-219
-+  {goal=1445,side=2,row=184,origin={-3976.119402985075,-2654.726368159204,-500,-334},target={-3984.07960199005,-2622.885572139303,-501,-330,194},bridge={-498,-332,-500,-329,8150,8119,7,3036244805},head="153",tail="8"}, -- r147-marsh-220
-+  {goal=1445,side=1,row=185,origin={-4119.402985074627,-2829.850746268657,-518,-356},target={-4079.601990049751,-2782.089552238806,-513,-350,34},bridge={-518,-351,-513,-350,7945,5422,5,3789359272},head="53733",tail=""}, -- r147-marsh-221
-+  {goal=1445,side=1,row=185,origin={-4111.442786069651,-2813.930348258707,-517,-354},target={-4063.681592039801,-2790.049751243781,-511,-351,34},bridge={-518,-351,-513,-350,7945,5422,5,3789359272},head="733",tail="61"}, -- r147-marsh-222
-+  {goal=1445,side=1,row=185,origin={-4095.522388059701,-2813.930348258707,-515,-354},target={-4079.601990049751,-2790.049751243781,-513,-351,30},bridge={-518,-351,-513,-350,7945,5422,5,3789359272},head="2773",tail="4"}, -- r147-marsh-223
-+  {goal=1445,side=2,row=185,origin={-4111.442786069651,-2821.890547263682,-517,-355},target={-4071.641791044776,-2790.049751243781,-512,-351,32},bridge={-518,-351,-513,-350,7945,5422,5,3789359272},head="3733",tail="6"}, -- r147-marsh-224
-+  {goal=1445,side=2,row=185,origin={-4087.562189054726,-2813.930348258707,-514,-354},target={-4079.601990049751,-2782.089552238806,-513,-350,34},bridge={-518,-351,-513,-350,7945,5422,5,3789359272},head="22773",tail=""}, -- r147-marsh-225
-+  {goal=1445,side=2,row=185,origin={-4119.402985074627,-2798.009950248756,-518,-352},target={-4047.761194029851,-2782.089552238806,-509,-350,32},bridge={-518,-351,-513,-350,7945,5422,5,3789359272},head="3",tail="6151"}, -- r147-marsh-226
-+ },
-+ [2482]={
-+  {goal=2482,side=1,row=176,origin={4788.059701492537,-3522.388059701493,601,-443},target={4835.820895522388,-3570.149253731343,607,-449,1152},bridge={601,-444,607,-448,20230,20307,9,3027800567},head="4",tail="4"}, -- r147-marsh-227
-+  {goal=2482,side=1,row=176,origin={4788.059701492537,-3522.388059701493,601,-443},target={4835.820895522388,-3554.228855721393,607,-447,1152},bridge={601,-444,607,-448,20230,20307,9,3027800567},head="4",tail="3"}, -- r147-marsh-228
-+  {goal=2482,side=2,row=176,origin={4788.059701492537,-3522.388059701493,601,-443},target={4835.820895522388,-3562.189054726368,607,-448,1154},bridge={601,-444,607,-448,20230,20307,9,3027800567},head="4",tail=""}, -- r147-marsh-229
-+  {goal=2482,side=1,row=177,origin={5130.348258706468,-2734.328358208955,644,-344},target={5178.109452736318,-2782.089552238806,650,-350,1566},bridge={645,-344,650,-347,20796,20852,13,1919460083},head="1",tail="444"}, -- r147-marsh-230
-+  {goal=2482,side=1,row=177,origin={5130.348258706468,-2734.328358208955,644,-344},target={5178.109452736318,-2766.169154228856,650,-348,1562},bridge={645,-344,650,-347,20796,20852,13,1919460083},head="1",tail="4"}, -- r147-marsh-231
-+  {goal=2482,side=2,row=177,origin={5130.348258706468,-2734.328358208955,644,-344},target={5178.109452736318,-2774.129353233831,650,-349,1562},bridge={645,-344,650,-347,20796,20852,13,1919460083},head="1",tail="44"}, -- r147-marsh-232
-+  {goal=2482,side=2,row=177,origin={5130.348258706468,-2734.328358208955,644,-344},target={5178.109452736318,-2758.208955223881,650,-347,1562},bridge={645,-344,650,-347,20796,20852,13,1919460083},head="1",tail=""}, -- r147-marsh-233
-+  {goal=2482,side=1,row=178,origin={5289.55223880597,-3785.074626865672,664,-476},target={5321.393034825871,-3800.995024875622,668,-478,1660},bridge={665,-476,667,-478,20999,21028,9,569547198},head="1",tail="1"}, -- r147-marsh-234
-+  {goal=2482,side=2,row=178,origin={5289.55223880597,-3785.074626865672,664,-476},target={5313.432835820896,-3800.995024875622,667,-478,1662},bridge={665,-476,667,-478,20999,21028,9,569547198},head="1",tail=""}, -- r147-marsh-235
-+  {goal=2482,side=1,row=179,origin={5687.562189054726,-2853.731343283582,714,-359},target={5711.442786069651,-2901.492537313433,717,-365,1586},bridge={714,-360,716,-363,21428,21441,7,574264554},head="4",tail="46"}, -- r147-marsh-236
-+  {goal=2482,side=1,row=179,origin={5687.562189054726,-2853.731343283582,714,-359},target={5703.482587064676,-2893.532338308458,716,-364,1588},bridge={714,-360,716,-363,21428,21441,7,574264554},head="4",tail="4"}, -- r147-marsh-237
-+  {goal=2482,side=2,row=179,origin={5687.562189054726,-2861.691542288557,714,-360},target={5711.442786069651,-2901.492537313433,717,-365,1586},bridge={714,-360,716,-363,21428,21441,7,574264554},head="",tail="46"}, -- r147-marsh-238
-+  {goal=2482,side=2,row=179,origin={5687.562189054726,-2853.731343283582,714,-359},target={5703.482587064676,-2885.572139303483,716,-363,1586},bridge={714,-360,716,-363,21428,21441,7,574264554},head="4",tail=""}, -- r147-marsh-239
++ [1447]={
++  {goal=1447,side=1,row=73,origin={2296.517412935324,-5926.36815920398,288,-745},target={2320.398009950249,-5958.20895522388,291,-749,126},bridge={289,-745,291,-748,16092,5422,22,748480924},head="1",tail="4"}, -- r150-upland-227
++  {goal=1447,side=2,row=73,origin={2304.477611940299,-5926.36815920398,289,-745},target={2312.437810945274,-5958.20895522388,290,-749,124},bridge={289,-745,291,-748,16092,5422,22,748480924},head="",tail="8"}, -- r150-upland-228
 + },
 +        }
 +        for map,rows in pairs(extends) do
@@ -445,135 +385,382 @@
  -- Separately signed ordinary approaches for exact pins whose normal
  -- connected-component query returned unreachable. No edge is inferred:
  -- the small bounded route joins replayed reciprocal atlas steps to the
---- a/NQT/QuestMobData.lua
-+++ b/NQT/QuestMobData.lua
-@@ -11770,11 +11770,11 @@
-  [706]={"Fiery Blaze Enchantments",1418,"ffffffffffffffff",{{381130,4612,1,"black drake's heart",nil,{[71309]={[0]={[2725]=1}}}}}},
-  [733]={"Scrounging",1418,"ffffffffffffffff",{{381428,4630,7,"scrap metal",nil,{[71309]={[0]={[2701]=3,[2906]=1,[2907]=1}}}}}},
-  [759]={"Wildmane Totem",1412,"0000000000000020",{{380796,4803,8,"prairie alpha tooth",nil,{[71139]={[0]={[2960]=2}}}}}},
-- [791]={"Carry Your Weight",1411,"ffffffffffffffff",{{381150,4870,8,"canvas scraps",nil,{[71139]={[0]={[3119]=2,[3120]=2},[1]={[3119]=2,[3120]=2}}}}}},
-+ [791]={"Carry Your Weight",1411,"ffffffffffffffff",{{381150,4870,8,"canvas scraps",nil,{[71139]={[0]={[3119]=2,[3120]=2},[1]={[3119]=2,[3120]=2}},[71346]={[0]={[3128]=2,[3129]=2}}}}}},
-  [806]={"Dark Storms",1411,"ffffffffffffffff",{{380972,4869,1,"fizzle's claw",nil,{[71139]={[0]={[3203]=2},[1]={[3203]=2}},[71309]={[1]={[3203]=2}}}}}},
-  [816]={"Lost But Not Forgotten",1411,"ffffffffffffffff",{{380707,4891,1,"kron's amulet",nil,{[71139]={[0]={[3110]=2},[1]={[3110]=2}}}}}},
-- [817]={"Practical Prey",1411,"ffffffffffffffff",{{381213,4892,4,"durotar tiger fur",nil,{[71139]={[0]={[3121]=2}}}}}},
-- [818]={"A Solvent Spirit",1411,"ffffffffffffffff",{{380770,4887,4,"intact makrura eye",nil,{[71139]={[0]={[3103]=2,[3104]=2}}}}}},
-+ [817]={"Practical Prey",1411,"ffffffffffffffff",{{381213,4892,4,"durotar tiger fur",nil,{[71139]={[0]={[3121]=2}},[71346]={[0]={[3121]=2}}}}}},
-+ [818]={"A Solvent Spirit",1411,"ffffffffffffffff",{{380770,4887,4,"intact makrura eye",nil,{[71139]={[0]={[3103]=2,[3104]=2}},[71346]={[0]={[3103]=2}}}},{380771,4888,8,"crawler mucus",nil,{[71346]={[0]={[3106]=2}}}}}},
-  [821]={"Chen's Empty Keg",1413,"ffffffffffffffff",{{381056,4893,5,"savannah lion tusk",nil,{[71139]={[0]={[3241]=2,[3425]=3}}}},{381057,4894,5,"plainstrider kidney",nil,{[71139]={[0]={[3245]=3}}}}}},
-  [826]={"Zalazane",1411,"ffffffffffffffff",{{380784,4866,1,"zalazane's head",nil,{[71139]={[0]={[3205]=2}}}}}},
-  [827]={"Skull Rock",1411,"ffffffffffffffff",{{380845,4871,6,"searing collar",nil,{[71139]={[0]={[3197]=2,[3198]=2}},[71346]={[0]={[3195]=2,[3196]=2,[3197]=2,[3198]=2}}}}}},
-@@ -11825,14 +11825,14 @@
-  [92515]={"The Problem With Prideclaws",2521,"ffffffffffffffff",{{465002,252670,10,"prideclaw pelt",nil,{[71139]={[0]={[251245]=3},[1]={[251245]=3}},[71346]={[1]={[251245]=2}}}}}},
-  [92550]={"Havoc in the Highlands",2521,"ffffffffffffffff",{{466245,252661,1,"commander cyclas's head",nil,{[71309]={[0]={[251966]=2}},[71346]={[1]={[251966]=2}}}}}},
-  [92551]={"Stolen Supplies",2521,"ffffffffffffffff",{{465048,252760,10,"stolen shen'dar supplies",nil,{[71309]={[0]={[252068]=2}},[71346]={[1]={[252068]=2}}}}}},
-- [92684]={"Ornery Ornery Galestriders",2521,"ffffffffffffffff",{{465409,253597,7,"lowlands galestrider tenderloin",nil,{[71346]={[1]={[251707]=2}}}}}},
-- [92685]={"The Hills Have Eyes",2521,"ffffffffffffffff",{{465408,253596,7,"blood-stained bandit mask",nil,{[71139]={[1]={[252820]=1}},[71346]={[1]={[252820]=2}}}}}},
-+ [92684]={"Ornery Ornery Galestriders",2521,"ffffffffffffffff",{{465409,253597,7,"lowlands galestrider tenderloin",nil,{[71346]={[0]={[251707]=2},[1]={[251707]=2}}}}}},
-+ [92685]={"The Hills Have Eyes",2521,"ffffffffffffffff",{{465408,253596,7,"blood-stained bandit mask",nil,{[71139]={[1]={[252820]=1}},[71346]={[0]={[252820]=3},[1]={[252820]=2}}}}}},
-  [92706]={"WANTED: Bruuz",1413,"ffffffffffffffff",{{465433,253710,1,"bruuz's dorsal fin",nil,{[71346]={[0]={[209797]=2}}}}}},
-  [92741]={"Unwelcome Visitors",2521,"55155555b1354c4d",{{465531,254378,8,"shriekling talons",nil,{[71139]={[1]={[256092]=3}}}}}},
-  [93318]={"WANTED: Vulgara the Insatiable",2521,"ffffffffffffffff",{{466418,257942,1,"vulgara's head",nil,{[71139]={[0]={[254589]=2}}}}}},
-  [93319]={"Pilfered Windstones",2521,"ffffffffffffffff",{{466421,257945,10,"pilfered windstone",nil,{[71139]={[0]={[251918]=2}},[71346]={[1]={[251918]=2}}}}}},
-- [94486]={"Feathers for Binding",2521,"ffffffffffffffff",{{468817,265140,20,"pristine shriekling feather","pristine shriekling feathers",{[71139]={[1]={[256092]=3}}}}}},
-- [94487]={"Unwanted and Unworthy",2521,"ffffffffffffffff",{{468818,265141,10,"bloody heirloom",nil,{[71139]={[1]={[252664]=1,[252665]=1}}}}}},
-+ [94486]={"Feathers for Binding",2521,"ffffffffffffffff",{{468817,265140,20,"pristine shriekling feather","pristine shriekling feathers",{[71139]={[1]={[256092]=3}},[71346]={[0]={[256092]=3}}}}}},
-+ [94487]={"Unwanted and Unworthy",2521,"ffffffffffffffff",{{468818,265141,10,"bloody heirloom",nil,{[71139]={[1]={[252664]=1,[252665]=1}},[71346]={[0]={[252664]=1,[252665]=1}}}}}},
-  [94617]={"Coyote Huntin'",2548,"55155555b1354c4d",{{469217,265738,1,"sootfur's pelt",nil,{[71139]={[0]={[258522]=1}}}}}},
-  [94842]={"Unsavory Plant Food",2548,"55155555b1354c4d",{{469578,267266,8,"mudfin murloc head",nil,{[71139]={[0]={[258573]=1,[258574]=1}}}}}},
-  [94881]={"Curious Trinkets",2548,"55155555b1354c4d",{{469295,266425,25,"twilight charm",nil,{[71139]={[0]={[254560]=1,[256798]=1}}}}}},
-@@ -11862,7 +11862,24 @@
-  [98427]={"Ceasing Operations",1412,"aa2aaaaa4e0ab3b2",{{477626,281048,1,"clearcutter key",nil,{[71139]={[0]={[272173]=2}}}}}},
-  [99051]={"Threat from Below",1411,"aa2aaaaa4e0ab3b2",{{479287,286008,9,"naga spinefin",nil,{[71346]={[0]={[275662]=2,[275663]=2}}}}}},
-  [99152]={"As Above, So Below",1420,"aa2aaaaa4e0ab3b2",{{479469,286259,6,"faintly glowing bone",nil,{[71139]={[0]={[260428]=2,[260430]=2}},[71346]={[0]={[260428]=2,[260430]=2,[260432]=2}}}}}},
-- [99156]={"Rear Guard Patrol",1420,"aa2aaaaa4e0ab3b2",{{479477,286326,1,"riptear's heart",nil,{[71139]={[1]={[276020]=2}}}}}},
-+ [99156]={"Rear Guard Patrol",1420,"aa2aaaaa4e0ab3b2",{{479477,286326,1,"riptear's heart",nil,{[71139]={[1]={[276020]=2}},[71346]={[0]={[276020]=2}}}}}},
-+ [271]={"Vyrin's Revenge",1432,"ffffffffffffffff",{{380326,2713,1,"ol' sooty's head",nil,{[71346]={[1]={[1225]=1}}}}}},
-+ [347]={"Rethban Ore",1433,"ffffffffffffffff",{{380279,2798,5,"rethban ore",nil,{[71346]={[1]={[580]=1}}}}}},
-+ [376]={"The Damned",1420,"ffffffffffffffff",{{380344,3265,6,"scavenger paw",nil,{[71346]={[0]={[1508]=2,[1509]=2}}}},{380345,3264,6,"duskbat wing",nil,{[71346]={[0]={[1512]=2,[1513]=2}}}}}},
-+ [544]={"Prison Break In",1416,"ffffffffffffffff",{{380530,3689,1,"bloodstone marble",nil,{[71346]={[0]={[2411]=2}}}},{380531,3690,1,"bloodstone shard",nil,{[71346]={[0]={[2412]=2}}}},{380529,3691,1,"bloodstone wedge",nil,{[71346]={[0]={[2413]=2}}}},{380532,3688,1,"bloodstone oval",nil,{[71346]={[0]={[2414]=2}}}}}},
-+ [671]={"Foul Magics",1417,"aa2aaaaa4e0ab3b2",{{380623,4495,10,"bloodstone amulet",nil,{[71346]={[0]={[2586]=2,[2587]=2,[2589]=2}}}}}},
-+ [672]={"Raising Spirits",1417,"aa2aaaaa4e0ab3b2",{{381087,4512,10,"highland raptor eye",nil,{[71346]={[0]={[2559]=2,[2560]=2}}}}}},
-+ [776]={"Rites of the Earthmother",1412,"ffffffffffffffff",{{381149,4841,1,"horn of arra'chea",nil,{[71346]={[0]={[3058]=2}}}}}},
-+ [789]={"Sting of the Scorpid",1411,"ffffffffffffffff",{{380649,4862,10,"scorpid worker tail",nil,{[71346]={[0]={[3124]=2,[3281]=2}}}}}},
-+ [790]={"Sarkoth",1411,"ffffffffffffffff",{{380806,4905,1,"sarkoth's mangled claw",nil,{[71346]={[0]={[3281]=2}}}}}},
-+ [794]={"Burning Blade Medallion",1411,"ffffffffffffffff",{{381383,4859,1,"burning blade medallion",nil,{[71346]={[0]={[3183]=2}}}}}},
-+ [1164]={"To Steal From Thieves",1417,"ffffffffffffffff",{{380952,5831,1,"fardel's head",nil,{[71346]={[0]={[4479]=2}}}},{380950,5830,1,"kenata's head",nil,{[71346]={[0]={[4480]=2}}}},{380951,5832,1,"marcel's head",nil,{[71346]={[0]={[4481]=2}}}}}},
-+ [5726]={"Hidden Enemies",1411,"ffffffffffffffff",{{383869,14544,1,"lieutenant's insignia",nil,{[71346]={[0]={[3198]=2},[1]={[3197]=2}}}}}},
-+ [86757]={"Slowing the Orc Advance",1440,"55155555b1354c4d",{{476917,279507,4,"curved orcish dagger",nil,{[71346]={[0]={[11680]=1}}}},{476916,279505,6,"jagged orcish sword",nil,{[71346]={[0]={[11682]=1},[1]={[11682]=1}}}}}},
-+ [93317]={"Crab Season",2521,"ffffffffffffffff",{{466417,257941,6,"windsong crawler meat",nil,{[71346]={[0]={[254588]=3},[1]={[254588]=3}}}}}},
-+ [93736]={"Unwelcome Spirits",2521,"aa2aaaaa4e0ab3b2",{{467317,262357,10,"wind hollow essence",nil,{[71346]={[0]={[251676]=2}}}}}},
-+ [93740]={"Blood for Blood",2521,"aa2aaaaa4e0ab3b2",{{467270,255658,10,"al'aketh windstone charm",nil,{[71346]={[1]={[253511]=2,[270201]=2}}}}}},
-+ [97539]={"Silky Sutures",1417,"aa2aaaaa4e0ab3b2",{{476080,278225,12,"surgical spidersilk",nil,{[71346]={[0]={[2563]=2,[2565]=2}}}}}},
- }
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -4531,6 +4531,20 @@
+     [96126]={"An Ogre's Captive","55155555b1354c4d","A",0,{"gronok's key",472370,272190,"item",1,1,71139,"Recover Gronok's Key from Gronok the Butcher to free Dunston.",{[71139]=true,[71309]=true,[71346]=true},true}},
+     [98042]={"It's All Fun and Games Until...","ffffffffffffffff","A",0,{"peerless eye",476778,279279,"item",1,1,71139,"Twilight Disciples and Twilight Thugs at the Master's Glaive can supply this eye.",{[71139]=true,[71309]=true,[71346]=true},true}},
+     [98403]={"Twisted Hatred","ffffffffffffffff","A",0,{"mature fel moss",477605,281023,"item",1,1,71139,"Recover the Mature Fel Moss from Xethorr the Wicked. Befouled Webwoods are the other objective.",{[71139]=true,[71346]=true},true}},
++    -- Current English native quest/item prose paired with named creature templates
++    -- or (Ashenvale only) exact same-quest opened loot observations.
++    -- Efficient Games, CC BY 4.0, d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
++    -- An authored hunt has no drop rate, spawn, or automatic action implied.
++    [133]={"Ghoulish Effigy","ffffffffffffffff","A",0,{"ghoul rib",380112,884,"item",1,7,71346,"For Ghoul Ribs, Brain Eaters and Rotted Ones count alongside the other ghouls.",nil,true,"authored-corpse"},{"ghoul ribs",380112,884,"item",1,7,71346,"For Ghoul Ribs, Brain Eaters and Rotted Ones count alongside the other ghouls.",nil,true,"authored-corpse"}},
++    [500]={"Crushridge Bounty","ffffffffffffffff","A",0,{"dirty knucklebones",380187,2843,"item",1,9,71346,"Look for Crushridge ogres around the ruined city of Alterac, north of Southshore.",nil,true,"authored-corpse"}},
++    [766]={"Mazzranache","ffffffffffffffff","H",0,{"swoop gizzard",381166,4807,"item",1,1,71346,"Get the gizzard from a Swoop in Mulgore. It is separate from the Plainstrider Scale.",nil,true,"authored-corpse"}},
++    [1138]={"Fruit of the Sea","ffffffffffffffff","A",0,{"fine crab chunks",381320,12237,"item",1,6,71346,"Encrusted Tide Crawlers and Reef Crawlers both supply the Fine Crab Chunks.",nil,true,"authored-corpse"},{"fine crab chunk",381320,12237,"item",1,6,71346,"Encrusted Tide Crawlers and Reef Crawlers both supply the Fine Crab Chunks.",nil,true,"authored-corpse"}},
++    [1476]={"Hearts of the Pure","ffffffffffffffff","H",9,{"dalin's heart",381371,6312,"item",1,1,71346,"Look for Dalin Forgewright by the Greymane Wall. His heart is separate from Corma's.",nil,true,"authored-corpse"},{"corma's heart",381372,6313,"item",1,1,71346,"Find Corma Villard in the Wetlands for Corma's Heart.",nil,true,"authored-corpse"}},
++    [3443]={"Forging the Shaft","ffffffffffffffff","",0,{"thorium plated dagger",382664,10551,"item",1,8,71346,"Look for Dark Iron Taskmasters or Slavers inside the Cauldron for the daggers.",nil,true,"authored-corpse"},{"thorium plated daggers",382664,10551,"item",1,8,71346,"Look for Dark Iron Taskmasters or Slavers inside the Cauldron for the daggers.",nil,true,"authored-corpse"}},
++    [65593]={"Hearts of the Lovers","ffffffffffffffff","H",9,{"avelina's heart",423131,190179,"item",1,1,71346,"Find Avelina Lilly at Ambermill in Silverpine Forest. Isaac is a separate stop.",nil,true,"authored-corpse"},{"isaac's heart",423132,190180,"item",1,1,71346,"Find Isaac Pearson at Ratchet in the Barrens. Avelina is a separate stop.",nil,true,"authored-corpse"}},
++    [86757]={"Slowing the Orc Advance","55155555b1354c4d","A",0,{"jagged orcish sword",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"jagged orc swords",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"jagged orc sword",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"jagged orcish swords",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"curved orcish dagger",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0},{"curved orc daggers",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0},{"curved orc dagger",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0},{"curved orcish daggers",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0}},
++    [92014]={"Fox Hole","55155555b1354c4d","A",0,{"rustleaf fox tail",473383,274586,"item",1,9,71346,"Look for Rustleaf Foxes near the burrow under the boulders by Punchy's supplies.",nil,true,"authored-corpse"},{"rustleaf fox tails",473383,274586,"item",1,9,71346,"Look for Rustleaf Foxes near the burrow under the boulders by Punchy's supplies.",nil,true,"authored-corpse"}},
++    [97490]={"Halt the Hail","ffffffffffffffff","",0,{"hailspite frostmoss",476017,278091,"item",1,1,71346,"Look for Hailspite in the southern hills of Winterspring for the frostmoss.",nil,true,"authored-corpse"}},
+     -- Eastern Kingdoms: typed native item counters plus exact successful object opens.
+     [64]={"The Forgotten Heirloom","ffffffffffffffff","A",0,{"furlbrow's pocket watch",379995,841,"item",1,1,71139,"Open the wardrobe inside Furlbrow's farmhouse by the pumpkin field west of the wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
+     [125]={"The Lost Tools","ffffffffffffffff","A",0,{"oslow's toolbox",380007,1309,"item",1,1,71309,"Dive to the bottom of Lake Everstill and open the Sunken Chest for Oslow's toolbox.",{[71309]=true,[71346]=true}}},
+@@ -4719,10 +4733,14 @@
+         -- only; unknown quest/item state must not transform another objective.
+         local complete=value(Q and Q.IsComplete,qid)
+         if title~=p[1] or ready~=false or complete==true or complete==1 then return end
+-        if rule[11]=="observed-object" then
++        if rule[11]=="observed-object" or rule[11]=="authored-corpse" then
+             if not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+         end
+-        if rule[11]=="collection" or rule[11]=="observed-object" then
++        if rule[11]=="authored-corpse" and rule[12]~=nil then
++            local grouped=value(IsInGroup)
++            if not public(grouped,"boolean") or (grouped and 1 or 0)~=rule[12] then return end
++        end
++        if rule[11]=="collection" or rule[11]=="observed-object" or rule[11]=="authored-corpse" then
+             for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
+                 local reader=Q[check]
+                 if type(reader)=="function" then
+@@ -4768,6 +4786,12 @@
+ -- Efficient Games Forever quest data (CC BY 4.0); the paired native proof
+ -- below reuses the same exact live identity as the existing item directions.
+ local authoredRankQuestItemActors={
++    [133]={[884]={{570,"Brain Eater"}}},
++    [766]={[4807]={{2970,"Swoop"}}},
++    [1138]={[12237]={{2233,"Encrusted Tide Crawler"}}},
++    [1476]={[6313]={{5683,"Corma Villard"}}},
++    [86757]={[279505]={{11682,"Horde Grunt"}},[279507]={{11680,"Horde Scout"}}},
++    [97490]={[278091]={{269213,"Hailspite"}}},
+     [3661]={[10819]={{2927,"Vicious Owlbeast"},{2928,"Primitive Owlbeast"},{2929,"Savage Owlbeast"}}},
+     [78091]={[209778]={{4463,"Blackrock Summoner"}}},
+     [86777]={[235334]={{6652,"Master Feardred"}}},
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -535,6 +535,17 @@
+         end
+     end
+     if onlyZone then
++        -- A debounced log scan must not drop the same already-committed
++        -- ready leg just because its direct chart vector is still nil.
++        -- Other quests and every unproved receiver keep normal ranking.
++        local t=id==focus and focusTurnIn and focusTurnIn.readyBody
++        if t and ctx and ctx.id==onlyZone and onlyZone==t.map and not blocked then
++            local px,py,goal=call(AT.GetFirstNativeReadyBodyOrigin,t)
++            if goal then
++                local w,pX,pY=worldPosition(t.map,px,py)
++                if w==t.world then return (pX-t.wx)^2+(pY-t.wy)^2,focusTurnIn end
++            end
++        end
+         -- At the end of ordinary ready-point evidence, an actually visible
+         -- current finisher can establish proximity. Use an empty, tagged
+         -- role rather than persisting any of the actor's moving coordinates.
+@@ -1149,12 +1160,69 @@
+     return true,x,y
+ end
  
- -- Qualified Forever outdoor combat contexts, separate from route/loot odds.
-@@ -11935,11 +11952,11 @@
-  [706]={[381130]={4612,"Black Drake's Heart",{[71309]={[0]={[2725]={1,7}}}}}},
-  [733]={[381428]={4630,"Scrap Metal",{[71309]={[0]={[2701]={1,2},[2906]={5,8},[2907]={1,5}}}}}},
-  [759]={[380796]={4803,"Prairie Alpha Tooth",{[71139]={[0]={[2960]={4,5}}}}}},
-- [791]={[381150]={4870,"Canvas Scraps",{[71139]={[0]={[3119]={3,5},[3120]={1,1}},[1]={[3119]={2,3},[3120]={2,2}}}}}},
-+ [791]={[381150]={4870,"Canvas Scraps",{[71139]={[0]={[3119]={3,5},[3120]={1,1}},[1]={[3119]={2,3},[3120]={2,2}}},[71346]={[0]={[3128]={5,10},[3129]={3,8}}}}}},
-  [806]={[380972]={4869,"Fizzle's Claw",{[71139]={[0]={[3203]={2,2}},[1]={[3203]={1,1}}},[71309]={[1]={[3203]={1,1}}}}}},
-  [816]={[380707]={4891,"Kron's Amulet",{[71139]={[0]={[3110]={1,2}},[1]={[3110]={1,1}}}}}},
-- [817]={[381213]={4892,"Durotar Tiger Fur",{[71139]={[0]={[3121]={4,5}}}}}},
-- [818]={[380770]={4887,"Intact Makrura Eye",{[71139]={[0]={[3103]={3,6},[3104]={1,1}}}}}},
-+ [817]={[381213]={4892,"Durotar Tiger Fur",{[71139]={[0]={[3121]={4,5}}},[71346]={[0]={[3121]={4,6}}}}}},
-+ [818]={[380770]={4887,"Intact Makrura Eye",{[71139]={[0]={[3103]={3,6},[3104]={1,1}}},[71346]={[0]={[3103]={4,8}}}}},[380771]={4888,"Crawler Mucus",{[71346]={[0]={[3106]={8,10}}}}}},
-  [821]={[381056]={4893,"Savannah Lion Tusk",{[71139]={[0]={[3241]={2,10},[3425]={3,9}}}}},[381057]={4894,"Plainstrider Kidney",{[71139]={[0]={[3245]={4,5}}}}}},
-  [826]={[380784]={4866,"Zalazane's Head",{[71139]={[0]={[3205]={1,1}}}}}},
-  [827]={[380845]={4871,"Searing Collar",{[71139]={[0]={[3197]={4,4},[3198]={2,2}}},[71346]={[0]={[3195]={5,5},[3196]={1,1},[3197]={5,5},[3198]={1,1}}}}}},
-@@ -11990,14 +12007,14 @@
-  [92515]={[465002]={252670,"Prideclaw Pelt",{[71139]={[0]={[251245]={8,12}},[1]={[251245]={2,2}}},[71346]={[1]={[251245]={10,14}}}}}},
-  [92550]={[466245]={252661,"Commander Cyclas's Head",{[71309]={[0]={[251966]={1,1}}},[71346]={[1]={[251966]={1,1}}}}}},
-  [92551]={[465048]={252760,"Stolen Shen'dar Supplies",{[71309]={[0]={[252068]={5,10}}},[71346]={[1]={[252068]={2,9}}}}}},
-- [92684]={[465409]={253597,"Lowlands Galestrider Tenderloin",{[71346]={[1]={[251707]={7,38}}}}}},
-- [92685]={[465408]={253596,"Blood-Stained Bandit Mask",{[71139]={[1]={[252820]={6,11}}},[71346]={[1]={[252820]={7,22}}}}}},
-+ [92684]={[465409]={253597,"Lowlands Galestrider Tenderloin",{[71346]={[0]={[251707]={7,17}},[1]={[251707]={7,38}}}}}},
-+ [92685]={[465408]={253596,"Blood-Stained Bandit Mask",{[71139]={[1]={[252820]={6,11}}},[71346]={[0]={[252820]={7,13}},[1]={[252820]={7,22}}}}}},
-  [92706]={[465433]={253710,"Bruuz's Dorsal Fin",{[71346]={[0]={[209797]={1,1}}}}}},
-  [92741]={[465531]={254378,"Shriekling Talons",{[71139]={[1]={[256092]={8,23}}}}}},
-  [93318]={[466418]={257942,"Vulgara's Head",{[71139]={[0]={[254589]={1,1}}}}}},
-  [93319]={[466421]={257945,"Pilfered Windstone",{[71139]={[0]={[251918]={10,18}}},[71346]={[1]={[251918]={9,23}}}}}},
-- [94486]={[468817]={265140,"Pristine Shriekling Feather",{[71139]={[1]={[256092]={9,28}}}}}},
-- [94487]={[468818]={265141,"Bloody Heirloom",{[71139]={[1]={[252664]={9,10},[252665]={1,1}}}}}},
-+ [94486]={[468817]={265140,"Pristine Shriekling Feather",{[71139]={[1]={[256092]={9,28}}},[71346]={[0]={[256092]={7,7}}}}}},
-+ [94487]={[468818]={265141,"Bloody Heirloom",{[71139]={[1]={[252664]={9,10},[252665]={1,1}}},[71346]={[0]={[252664]={10,11},[252665]={1,1}}}}}},
-  [94617]={[469217]={265738,"Sootfur's Pelt",{[71139]={[0]={[258522]={1,1}}}}}},
-  [94842]={[469578]={267266,"Mudfin Murloc Head",{[71139]={[0]={[258573]={6,12},[258574]={2,8}}}}}},
-  [94881]={[469295]={266425,"Twilight Charm",{[71139]={[0]={[254560]={6,6},[256798]={5,5}}}}}},
-@@ -12027,7 +12044,24 @@
-  [98427]={[477626]={281048,"Clearcutter Key",{[71139]={[0]={[272173]={1,1}}}}}},
-  [99051]={[479287]={286008,"Naga Spinefin",{[71346]={[0]={[275662]={13,36},[275663]={5,20}}}}}},
-  [99152]={[479469]={286259,"Faintly Glowing Bone",{[71139]={[0]={[260428]={4,6},[260430]={2,4}}},[71346]={[0]={[260428]={4,8},[260430]={1,7},[260432]={1,3}}}}}},
-- [99156]={[479477]={286326,"Riptear's Heart",{[71139]={[1]={[276020]={2,2}}}}}},
-+ [99156]={[479477]={286326,"Riptear's Heart",{[71139]={[1]={[276020]={2,2}}},[71346]={[0]={[276020]={1,1}}}}}},
-+ [271]={[380326]={2713,"Ol' Sooty's Head",{[71346]={[1]={[1225]={1,1}}}}}},
-+ [347]={[380279]={2798,"Rethban Ore",{[71346]={[1]={[580]={2,4}}}}}},
-+ [376]={[380344]={3265,"Scavenger Paw",{[71346]={[0]={[1508]={4,5},[1509]={2,2}}}}},[380345]={3264,"Duskbat Wing",{[71346]={[0]={[1512]={3,3},[1513]={3,3}}}}}},
-+ [544]={[380529]={3691,"Bloodstone Wedge",{[71346]={[0]={[2413]={1,1}}}}},[380530]={3689,"Bloodstone Marble",{[71346]={[0]={[2411]={1,1}}}}},[380531]={3690,"Bloodstone Shard",{[71346]={[0]={[2412]={1,1}}}}},[380532]={3688,"Bloodstone Oval",{[71346]={[0]={[2414]={1,1}}}}}},
-+ [671]={[380623]={4495,"Bloodstone Amulet",{[71346]={[0]={[2586]={1,2},[2587]={5,8},[2589]={4,12}}}}}},
-+ [672]={[381087]={4512,"Highland Raptor Eye",{[71346]={[0]={[2559]={9,19},[2560]={1,1}}}}}},
-+ [776]={[381149]={4841,"Horn of Arra'chea",{[71346]={[0]={[3058]={1,1}}}}}},
-+ [789]={[380649]={4862,"Scorpid Worker Tail",{[71346]={[0]={[3124]={9,13},[3281]={1,1}}}}}},
-+ [790]={[380806]={4905,"Sarkoth's Mangled Claw",{[71346]={[0]={[3281]={1,1}}}}}},
-+ [794]={[381383]={4859,"Burning Blade Medallion",{[71346]={[0]={[3183]={1,1}}}}}},
-+ [1164]={[380950]={5830,"Kenata's Head",{[71346]={[0]={[4480]={1,1}}}}},[380951]={5832,"Marcel's Head",{[71346]={[0]={[4481]={1,1}}}}},[380952]={5831,"Fardel's Head",{[71346]={[0]={[4479]={1,1}}}}}},
-+ [5726]={[383869]={14544,"Lieutenant's Insignia",{[71346]={[0]={[3198]={2,17}},[1]={[3197]={1,6}}}}}},
-+ [86757]={[476916]={279505,"Jagged Orcish Sword",{[71346]={[0]={[11682]={5,5}},[1]={[11682]={1,1}}}}},[476917]={279507,"Curved Orcish Dagger",{[71346]={[0]={[11680]={4,4}}}}}},
-+ [93317]={[466417]={257941,"Windsong Crawler Meat",{[71346]={[0]={[254588]={6,13}},[1]={[254588]={6,21}}}}}},
-+ [93736]={[467317]={262357,"Wind Hollow Essence",{[71346]={[0]={[251676]={10,16}}}}}},
-+ [93740]={[467270]={255658,"Al'Aketh Windstone Charm",{[71346]={[1]={[253511]={2,3},[270201]={8,29}}}}}},
-+ [97539]={[476080]={278225,"Surgical Spidersilk",{[71346]={[0]={[2563]={5,9},[2565]={7,11}}}}}},
- }
+-local function readyNativeGround(t,world,wx,wy)
++-- Bind a literal-nil chart sample to the native body and the exact
++-- direct position used by the just-completed rank pass. The moved
++-- body is a prospective origin, never a destination or arrival.
++local function readyBodyReaders(b)
++    return b.body==UnitPosition and b.inverse==M.GetMapPosFromWorldPos
++        and b.forward==M.GetWorldPosFromMapPos and b.position==M.GetPlayerMapPosition
++        and b.poi==Q.GetQuestsOnMap and b.ready==Q.ReadyForTurnIn
++        and b.track==S.GetSuperTrackedQuestID and b.chart==M.GetBestMapForUnit
++end
++
++local function nativeReadyBody(t,b,initial)
++    local now=call(GetTime)
++    if not (b and finite(now) and now>=b.at and now-b.at<=.8 and ownedSuper==t.quest
++        and movingReadyScope(t) and call(M.IsCityMap,t.map)==false and readyBodyReaders(b)) then return end
++    local meta=call(M.GetMapInfo,t.map)
++    if field(meta,"parentMapID")~=(b.world==0 and 1415 or 1414) then return end
++    local blank,pos=pcall(b.position,t.map,"player")
++    if not blank or not ordinary(pos) or pos~=nil then return end
++    local ok,wx,wy,z,world=pcall(b.body,"player")
++    if not (ok and finite(wx) and finite(wy) and finite(z) and finite(world)
++        and (wx~=0 or wy~=0) and world==b.world) then return end
++    local d=(wx-b.wx)^2+(wy-b.wy)^2
++    if initial then
++        if d>.5^2 then return end
++    elseif d<=4^2 or d>24^2 or math.abs(z-b.z)>8 then return end
++    local map,vector=call(b.inverse,world,call(CreateVector2D,wx,wy),t.map)
++    local x,y=call(function()return vector:GetXY()end)
++    if not (finite(map) and map==t.map and xyValid(x,y) and (x~=0 or y~=0)) then return end
++    local w,x0,y0=worldPosition(map,x,y)
++    if w~=world or (wx-x0)^2+(wy-y0)^2>.1^2 then return end
++    local ground=AT.IsRecoveredWaypointOriginGround
++    local g=b.ground
++    if not (g and g.check==ground and g.x==x and g.y==y and g.z==z)
++        and call(ground,{map=map,x=x,y=y},world,wx,wy,z)~=true then return end
++    local good,cx,cy,cz,cw=pcall(b.body,"player")
++    local rechecked,recent=pcall(b.position,t.map,"player")
++    if not (good and finite(cx) and finite(cy) and finite(cz) and finite(cw) and cw==world
++        and cx==wx and cy==wy and cz==z and rechecked and ordinary(recent) and recent==nil
++        and movingReadyScope(t) and readyBodyReaders(b)) then return end
++    b.ground={check=ground,x=x,y=y,z=z}
++    return x,y,z
++end
++
++function AT.CaptureAwaitingReadyBody(t,at)
++    if not (t and finite(at) and lastNear and lastNear.id==t.quest and lastNear.zone==t.map
++        and (lastNear.world==0 or lastNear.world==1) and finite(lastNear.x) and finite(lastNear.y)) then return end
++    local b={at=at,world=lastNear.world,wx=lastNear.x,wy=lastNear.y,body=UnitPosition,
++        inverse=M.GetMapPosFromWorldPos,forward=M.GetWorldPosFromMapPos,position=M.GetPlayerMapPosition,
++        poi=Q.GetQuestsOnMap,ready=Q.ReadyForTurnIn,track=S.GetSuperTrackedQuestID,chart=M.GetBestMapForUnit}
++    local _,_,z=nativeReadyBody(t,b,true)
++    if finite(z) then b.z=z;return b end
++end
++
++local function readyNativeGround(t,world,wx,wy,body,allowNative)
+     local back,vector=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,wx,wy),t.map)
+     local ux,uy=call(function()return vector:GetXY()end)
+     if back~=t.map or not xyValid(ux,uy) then return false end
+     local inverse,X,Y=worldPosition(t.map,ux,uy)
+     if inverse~=world or (X-wx)^2+(Y-wy)^2>.1^2 then return false end
++    if body then
++        local proven=body.world==world and nativeReadyBody(t,body)~=nil
++        if proven or not allowNative then return proven end
++    end
+     local pos=call(M.GetPlayerMapPosition,t.map,"player")
+     local px,py=call(function()return pos:GetXY()end)
+     if not xyValid(px,py) or px==0 and py==0 then return false end
+@@ -1203,6 +1271,15 @@
+         end
+     end
+     return gx,gy
++end
++
++function AT.GetFirstNativeReadyBodyOrigin(t)
++    if not (t and t.body and rawequal(t.point,focusTurnIn)
++        and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false) then return end
++    local gx,gy=readSightReadyPacket(t,true)
++    if gx~=t.x or gy~=t.y then return end
++    local x,y=nativeReadyBody(t,t.body)
++    if x then return x,y,{map=t.map,x=gx,y=gy} end
+ end
  
- AT.ExactOutdoorQuestMobs={
+ local function sightReadyScope(t)
+@@ -1291,7 +1368,7 @@
+     end
+ end
+ 
+-function AT.WakeAwaitingNativeTurnInRoute(t)
++function AT.WakeAwaitingNativeTurnInRoute(t,body)
+     if not (t and rawequal(t.point,focusTurnIn) and t.point.awaitingNative and not t.point[1]
+         and ownedSuper==t.quest and not focusFromOrder and not manualHUDQuest
+         and movingReadyScope(t) and call(Q.IsFailed,t.quest)==false
+@@ -1320,8 +1397,13 @@
+     local known,rx,ry=worldPosition(t.map,ref[2],ref[3])
+     local actual,wx,wy=worldPosition(t.map,gx,gy)
+     if known~=world or actual~=world or (wx-rx)^2+(wy-ry)^2>2^2 then return false end
+-    if not readyNativeGround(t,world,wx,wy) then return false end
++    -- A body-only first leg cannot use an off-mesh approach or
++    -- an observed proxy for the signed stock receiver.
++    if body and call(AT.IsBundledColdOutdoorPin,{map=t.map,x=gx,y=gy},world)~=true then return false end
++    if not readyNativeGround(t,world,wx,wy,body) then return false end
+     local nextPoint={t.map,gx,gy,autoRouteOwner=t.owner,autoRouteSettings=t.db,firstNativeReady=t}
++    t.body=body
++    if body then nextPoint.readyBody=t end
+     t.awaiting,t.point=t.point,nextPoint
+     t.x,t.y,t.world,t.wx,t.wy=gx,gy,world,wx,wy
+     t.poi,t.ready,t.tracked,t.chart=Q.GetQuestsOnMap,Q.ReadyForTurnIn,S.GetSuperTrackedQuestID,M.GetBestMapForUnit
+@@ -1343,7 +1425,8 @@
+         if x==t.x and y==t.y then
+             local world,wx,wy=worldPosition(t.map,x,y)
+             if world==t.world and finite(wx) and finite(wy)
+-                and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2 and readyNativeGround(t,world,wx,wy) then
++                and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2
++                and readyNativeGround(t,world,wx,wy,t.body,true) then
+                 focusTurnIn.firstNativeReady=nil
+                 return true
+             end
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -566,3 +566,7 @@
+@@ -5,6 +5,8 @@
+ Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
  
- For an exact observed quest-loot creature, its live unit tooltip can also show the recorded sample: item slots and the separately counted opened loot windows for that one quest, item, creature, build and mode. This is not a drop percentage or per-kill odds. Turn off Rank Quest's drop evidence setting to keep the orange marker and objective guidance without the sample line. These receipts reuse the pinned [Efficient Games Forever loot exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not broaden source or item eligibility.
+ Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
++
++Rank Quest adds exact held-item guidance and missing manual source choices for Forever build 71346. These notes use the native quest/item text and exact creature templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The two Ashenvale items have separate recorded actors; the dagger source is shown only in the observed solo mode. Existing sources, loot notes, and manually selected targets are preserved. No new rates or route points are implied.
  
-+The native Forever 71346 world quest marker and unit tooltip recognize additional directly observed creature sources for exact currently needed quest items in Durotar, Tirisfal, Arathi, Ashenvale, Zephras Isle and other verified outdoor charts. Includes the separate Prison Break In relics, The Damned's paws and wings, and observed Windsong and Al'Aketh sources. The new sources reuse the existing build/mode/quest/creature proof and receipt display; no new coordinates, automatic targeting, cross-mode or per-kill rate claims.
-+
-+Source: [Efficient Games' newer December 9–12 Forever 71346 snapshots](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); exact matching quest/item observations scoped to the same creature and native chart.
-+
+ ## Rank Quest: Nightmare Incursion targets
+ 
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -460,7 +460,14 @@
+         local x,y,goal=coldNearbyQuestOrigin(maps,map,quest)
+         return x,y,goal,true
+     end
+-    if source=="nearby-turn-in" and scopeTurnIn then return nil,nil,nil,true end
++    if source=="nearby-turn-in" and scopeTurnIn then
++        local r=newFocusPose
++        if r and r.usingBody and r.quest==quest and r.map==map then
++            local x,y,g=call(AT.GetFirstNativeReadyBodyOrigin,r.ready)
++            if g then return x,y,nil,true,nil,g end
++        end
++        return nil,nil,nil,true
++    end
+ end
+ 
+ local function sameColdQuestPath(path,selected,goal)
+@@ -499,14 +506,14 @@
+         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
+         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
+     end
+-    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap
++    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody
+     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
+         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
+         if originReason then return nil,originReason end
+     else
+-        px,py,coldGoal,gap,originReason=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
++        px,py,coldGoal,gap,originReason,readyBody=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+         if originReason then return nil,originReason end
+-        if coldGoal then recovered,coldGround=true,true end
++        if coldGoal or readyBody then recovered,coldGround=true,true end
+     end
+     if not frac(px,py) or px==0 and py==0 then
+         if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
+@@ -522,7 +529,7 @@
+         if not finite(heading) then minimapProjection,heading=false,0 end
+     end
+     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
+-        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal}
++        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody}
+     local path, selected, why
+     if staging and playerMap==1446 then
+         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
+@@ -533,7 +540,8 @@
+         staging,original=nil,nil
+     end
+     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
+-    if coldGoal and path and not sameColdQuestPath(path,selected,coldGoal) then path,selected,why=nil,nil,"position" end
++    local bodyGoal=coldGoal or readyBody
++    if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
+     if staging and path then
+         local endpoint=path.waypoints and path.waypoints[#path.waypoints]
+         if not endpoint or endpoint.map~=1446 or not frac(endpoint.x,endpoint.y) or path.roadAware
+@@ -543,6 +551,7 @@
+     end
+     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
+         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
++        readyBody=readyBody,
+         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY}
+ end
+ 
+@@ -1794,7 +1803,7 @@
+     local chart,tracking,id=call(maps.GetBestMapForUnit,"player"),call(stock.IsSuperTrackingQuest),call(stock.GetSuperTrackedQuestID)
+     if not (finite(chart) and chart==map and ordinary(tracking) and tracking==true and finite(id) and id==quest) then return end
+     newFocusPose={prior=old,quest=quest,map=map,at=now,ready=ready,maps=maps,stock=stock,log=log,
+-        poseReader=maps.GetPlayerMapPosition,bodyReader=UnitPosition}
++        poseReader=maps.GetPlayerMapPosition,bodyReader=UnitPosition,body=call(AT.CaptureAwaitingReadyBody,ready,now)}
+ end
+ 
+ local function wakeNewReadyFocusPose(receipt)
+@@ -1802,7 +1811,13 @@
+         and rawequal(receipt.log,C_QuestLog) and rawequal(receipt.poseReader,C_Map.GetPlayerMapPosition)
+         and rawequal(receipt.bodyReader,UnitPosition)) then newFocusPose=nil;return false end
+     local ok,pos=pcall(receipt.poseReader,receipt.map,"player")
+-    if ok and ordinary(pos) and pos==nil then return false end
++    if ok and ordinary(pos) and pos==nil then
++        if not receipt.body or call(AT.WakeAwaitingNativeTurnInRoute,receipt.ready,receipt.body)~=true then return false end
++        receipt.usingBody=true
++        call(AT.CancelQuestWalking)
++        metadata=nil
++        return true
++    end
+     local x,y
+     if ok and ordinary(pos) and pos then x,y=call(function()return pos:GetXY()end) end
+     if not pointOK(receipt.map,x,y) then newFocusPose=nil;return false end
+@@ -1817,10 +1832,11 @@
+     if newFocusPose~=receipt then return false end
+     local now=call(GetTime)
+     if not finite(now) or now<receipt.at or now-receipt.at>.8 or scopeQuest~=receipt.quest
+-        or receipt.prior==scopeQuest or selectionSource~=(receipt.ready and "nearby-turn-in" or "nearby")
+-        or routeStatus~="position" then
++        or receipt.prior==scopeQuest or selectionSource~=(receipt.ready and "nearby-turn-in" or "nearby") then
+         newFocusPose=nil;return false
+     end
++    if receipt.usingBody then return false end
++    if routeStatus~="position" then newFocusPose=nil;return false end
+     if receipt.ready then return wakeNewReadyFocusPose(receipt) end
+     local goal,empty,paired=readFocusPoseTarget(receipt)
+     if receipt.empty and empty then return false end -- no new destination yet
+@@ -1966,7 +1982,8 @@
+         painted=nil
+         hide(); return
+     end
+-    positionLost,newFocusPose=nil,nil
++    positionLost=nil
++    if not d.readyBody then newFocusPose=nil end
+     if d.caveStagingAt then
+         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
+         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
+@@ -2218,11 +2235,12 @@
+         x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
+         if originReason then return false end
+     else
+-        local ignored
+-        x,y,coldGoal,ignored,originReason=nearbyQuestPosition(maps,map,nav,source)
++        local ignored,readyBody
++        x,y,coldGoal,ignored,originReason,readyBody=nearbyQuestPosition(maps,map,nav,source)
+         if originReason then return false end
+-        if coldGoal then
+-            if not sameColdQuestPath(cached.path,p.snapshot.selected,coldGoal) then return false end
++        local bodyGoal=coldGoal or readyBody
++        if bodyGoal then
++            if not sameColdQuestPath(cached.path,p.snapshot.selected,bodyGoal) then return false end
+             recovered,coldGround=true,true
+         end
+     end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1647,7 +1647,7 @@
+     end
+     local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
+     if api then return api,nav,road end
+-    if from.surveyedNarrowOrigin then return nil,nil,nil,lastFailure end
++    if from.surveyedNarrowOrigin or from.autoReadyBody then return nil,nil,nil,lastFailure end
+     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
+     return api,nav,road,lastFailure
+ end
+@@ -2578,6 +2578,7 @@
+ end
+ local chooseWalkingPath
+ local function tryNearbyApproach(job,why)
++    if job.from.autoReadyBody then return false end
+     if job.key=="scrimshank-exterior-71139" or job.nearbyTried or job.road or type(job.api.WalkApproachPath)~="function"
+         or (why~="offmesh" and why~="unreachable") then return false end
+     job.nearbyTried=true
+@@ -2608,6 +2609,7 @@
+     return true
+ end
+ local function tryVerifiedBackup(job,why)
++    if job.from.autoReadyBody then return false end
+     if job.usingBackup or #job.backups==0
+         or (why~="offmesh" and why~="unreachable" and why~="projection" and why~="hostile_settlement") then return false end
+     job.usingBackup=true
+@@ -3267,6 +3269,8 @@
+         saved=nil
+     end
+     local cache = currentTargets(quest, from.map)
++    if from.autoReadyBody and (cache.stale or not cache.turnIn or #cache.points~=1
++        or not exactDryRetryGoal(cache.points[1],from.autoReadyBody)) then return nil,nil,"position" end
+     if from.autoColdGoal and (cache.stale or cache.turnIn or not exactDryRetryGoal(cache.autoAuthority,from.autoColdGoal)) then
+         return nil,nil,"position"
+     end
+@@ -3496,7 +3500,8 @@
+             local ready=readyDryRetry(prior,from,cache.points[1],cache)
+             if ready and not ready.started then state.dryRetry,ready.started=ready,true end
+         end
+-        if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
++        if #cache.points==1 and (turnIn or quest==WAYPOINT_ID)
++            and (from.autoReadyBody or #cache.backups==0 or type(api.WalkBestPath)~="function") then
+             state.best=cache.points[1]
+             requestPath(state)
+         elseif type(api.WalkBestPath)=="function" then
