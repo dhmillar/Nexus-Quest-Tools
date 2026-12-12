@@ -1,5 +1,5 @@
-## Rank Quest
-- Hovering over supported objectives now shows recorded object-loot samples for 26 quests. The tooltip identifies the exact source and the number of opens observed, with solo and party samples kept separate. These are sample counts, not drop chances. Existing creature evidence remains available.
+## Level Guide
+- Compare Plans can point out a nearby quest that will cover your current XP gap when you already carry the required materials and the same verified NPC can give and receive it. It keeps the stronger zone as the longer-term plan. Choosing the local option rechecks your materials, position, and XP before applying it; it does not automatically change tracking or a pin.
 
-## Routing
-- Keeps an already-solved cross-zone walking route when the zone map omits intermediate positions and the shared continent map independently confirms both original endpoints. Offline replays recovered 14 native map-pin routes without changing terrain, costs, or the pin. Unproven paths remain unavailable.
+## Rank Quest
+- Adds 43 current recorded creature-loot samples across 34 quests. The tooltip shows the exact creature, item and recorded sample size, with solo and party evidence kept separate. Existing targeting and older evidence remain available.

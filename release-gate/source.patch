@@ -1,359 +1,362 @@
 --- a/NQT/ForeverQuestFacts.lua
 +++ b/NQT/ForeverQuestFacts.lua
-@@ -14421,3 +14421,91 @@
-  [98283]={[280331]={477866,1,"Alliance",{{271334,71346,0,1437,false}}}},
-  [98427]={[281048]={477626,1,"Horde",{{272173,71139,0,1412,true}}}},
+@@ -14509,3 +14509,115 @@
+   [286269]={record=479471,count=1,title="The One That Got Away",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{694895,1,1,1420,"Glowing Crystal Fragment"}}},
+  },
  }
 +
-+-- Positive quest-flagged object loot, not corpse evidence, odds or GPS.
++-- Positive quest-conditioned creature loot not otherwise shown for this exact current sample.
 +-- Efficient Games, CC BY 4.0. Pinned Forever 71346 observations Dec 9–11, 2026.
-+-- Exact native item/objective records, no pooling across object IDs or spell/mode.
-+AT.RankQuestObjectOpenedEvidence={
-+ [134]={
-+  [1349]={record=380144,count=1,title="Ogre Thieves",mask="ffffffffffffffff",side=1,[0]={{119,1,1,1431,"Abercrombie's Crate"}}},
++-- Exact native item/objective records; no inferred loot chance, targets, or GPS.
++AT.RankQuestRecentCreatureEvidence={
++ [19]={
++  [1260]={record=379944,count=1,title="Tharil'zun",mask="ffffffffffffffff",side=1,[1]={{486,1,1,1433,"Tharil'zun",1}}},
 + },
-+ [365]={
-+  [2846]={record=380354,count=10,title="Fields of Grief",mask="ffffffffffffffff",side=2,[0]={{375,10,10,1420,"Tirisfal Pumpkin"}}},
++ [34]={
++  [3631]={record=379967,count=1,title="An Unwelcome Guest",mask="ffffffffffffffff",side=1,[1]={{345,1,1,1433,"Bellygrub",1}}},
 + },
-+ [509]={
-+  [3502]={record=380571,count=6,title="Elixir of Agony",mask="ffffffffffffffff",side=2,[0]={{1723,6,6,1424,"Mudsnout Blossom"}}},
++ [101]={
++  [1129]={record=381501,count=10,title="The Totem of Infliction",mask="ffffffffffffffff",side=1,[1]={{210,2,4,1431,"Bone Chewer",1}}},
++  [1130]={record=381502,count=5,title="The Totem of Infliction",mask="ffffffffffffffff",side=1,[1]={{569,2,2,1431,"Green Recluse",1}}},
 + },
-+ [1110]={
-+  [5798]={record=381053,count=30,title="Rocket Car Parts",mask="ffffffffffffffff",side=0,[0]={{19869,1,1,1441,"Rocket Car Rubble"}}},
++ [115]={
++  [1261]={record=380123,count=3,title="Shadow Magic",mask="ffffffffffffffff",side=1,[1]={{436,3,3,1433,"Blackrock Shadowcaster",1}}},
 + },
-+ [3902]={
-+  [11127]={record=383276,count=6,title="Scavenging Deathknell",mask="ffffffffffffffff",side=2,[0]={{164662,6,6,1420,"Equipment Boxes"}}},
++ [169]={
++  [3633]={record=380104,count=1,title="WANTED: Gath'Ilzogg",mask="ffffffffffffffff",side=1,[1]={{334,1,1,1433,"Gath'Ilzogg",1}}},
 + },
-+ [5481]={
-+  [12737]={record=381582,count=3,title="Gordo's Task",mask="ffffffffffffffff",side=2,[0]={{175566,3,3,1420,"Gloom Weed"}}},
++ [177]={
++  [1946]={record=380105,count=1,title="Look to the Stars",mask="ffffffffffffffff",side=1,[0]={{511,1,1,1431,"Insane Ghoul",1}},[1]={{511,1,1,1431,"Insane Ghoul",1}}},
 + },
-+ [86784]={
-+  [279991]={record=477031,count=6,title="Sticks and Bones",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{671154,6,6,1420,"Dry Branch"}}},
++ [180]={
++  [3632]={record=379966,count=1,title="WANTED: Lieutenant Fangore",mask="ffffffffffffffff",side=1,[1]={{703,2,2,1433,"Lieutenant Fangore",2}}},
 + },
-+ [91316]={
-+  [246213]={record=462542,count=12,title="Making Repairs",mask="0000000000000010",side=2,[0]={{554626,12,12,1420,"Lumber Pile"}}},
++ [181]={
++  [1968]={record=381141,count=1,title="Look to the Stars",mask="ffffffffffffffff",side=1,[1]={{300,2,2,1431,"Zzarc' Vul",2}}},
 + },
-+ [91754]={
-+  [247889]={record=463376,count=6,title="Rub Some Dirt In It",mask="ffffffffffffffff",side=0,[0]={{562377,3,3,2482,"Untainted Soil"}}},
++ [249]={
++  [3617]={record=380994,count=1,title="Morganth",mask="ffffffffffffffff",side=1,[1]={{397,1,1,1433,"Morganth",1}}},
 + },
-+ [92551]={
-+  [252760]={record=465048,count=10,title="Stolen Supplies",mask="ffffffffffffffff",side=0,[1]={{576179,8,8,2521,"Supply Cache"}}},
++ [256]={
++  [2561]={record=380056,count=1,title="WANTED: Chok'sul",mask="ffffffffffffffff",side=1,[1]={{1210,1,1,1432,"Chok'sul",1}}},
 + },
-+ [92682]={
-+  [253591]={record=465405,count=10,title="Make Yourself Useful",mask="ffffffffffffffff",side=0,[1]={{578937,10,10,2521,"Ripe Stormapple"}}},
++ [279]={
++  [3618]={record=380138,count=1,title="Claws from the Deep",mask="ffffffffffffffff",side=1,[1]={{1259,1,1,1437,"Gobbler",1}}},
 + },
-+ [92683]={
-+  [253595]={record=465407,count=5,title="Flutterfly Dust",mask="ffffffffffffffff",side=0,[1]={{578959,5,5,2521,"Flutterfly Dust"}}},
++ [376]={
++  [3264]={record=380345,count=6,title="The Damned",mask="ffffffffffffffff",side=2,[0]={{1512,3,3,1420,"Duskbat",1}}},
++  [3265]={record=380344,count=6,title="The Damned",mask="ffffffffffffffff",side=2,[0]={{1509,2,2,1420,"Ragged Scavenger",1}}},
 + },
-+ [93552]={
-+  [258772]={record=466739,count=15,title="Harvesting Windstones",mask="ffffffffffffffff",side=0,[0]={{613286,7,7,2521,"Raw Windstone"}}},
++ [381]={
++  [3266]={record=380334,count=12,title="The Scarlet Crusade",mask="ffffffffffffffff",side=2,[0]={{1506,1,1,1420,"Scarlet Convert",1}}},
 + },
-+ [93737]={
-+  [260880]={record=467283,count=1,title="The Broken Construct",mask="aa2aaaaa4e0ab3b2",side=2,[1]={{616467,1,5,2521,"Construct Parts"}}},
++ [470]={
++  [3349]={record=380636,count=1,title="Digging Through the Ooze",mask="ffffffffffffffff",side=1,[0]={{1032,1,1,1437,"Black Ooze",1}},[1]={{1032,1,3,1437,"Black Ooze",1}}},
 + },
-+ [93927]={
-+  [263415]={record=467962,count=1,title="A Last Request",mask="ffffffffffffffff",side=0,[1]={{617675,1,1,2521,"Raani Windgazer"}}},
-+  [263418]={record=467963,count=1,title="A Last Request",mask="ffffffffffffffff",side=0,[1]={{617674,1,1,2521,"Arvensus Shadowsong"}}},
++ [474]={
++  [3625]={record=381180,count=1,title="Defeat Nek'rosh",mask="ffffffffffffffff",side=1,[1]={{2091,1,1,1437,"Chieftain Nek'rosh",1}}},
 + },
-+ [93951]={
-+  [263493]={record=467984,count=8,title="A Little Beauty",mask="ffffffffffffffff",side=0,[1]={{617839,8,8,2521,"Hippogryph Down"}}},
++ [827]={
++  [4871]={record=380845,count=6,title="Skull Rock",mask="ffffffffffffffff",side=2,[0]={{3198,1,1,1411,"Burning Blade Apprentice",1}}},
 + },
-+ [95314]={
-+  [268801]={record=470252,count=8,title="That Shadowvale Green Elixir",mask="ffffffffffffffff",side=2,[0]={{630885,4,4,1420,"Bottle"}}},
++ [899]={
++  [5085]={record=380760,count=60,title="Consumed by Hatred",mask="ffffffffffffffff",side=2,[1]={{3258,3,3,1413,"Bristleback Hunter",1}}},
 + },
-+ [95319]={
-+  [268990]={record=473186,count=1,title="Crystalline Collection",mask="ffffffffffffffff",side=0,[0]={{652442,1,1,2482,"Pristine Crystallized Fel-Slime"}}},
-+  [274412]={record=472384,count=8,title="Crystalline Collection",mask="ffffffffffffffff",side=0,[0]={{637622,8,8,2482,"Crystallized Fel-Slime"}}},
++ [91755]={
++  [247892]={record=463378,count=12,title="Leaves to Ligatures",mask="ffffffffffffffff",side=0,[0]={{248395,12,16,2482,"Tainted Shrubbery",1}}},
 + },
-+ [95568]={
-+  [260176]={record=470949,count=10,title="Seeds for a New Season",mask="ffffffffffffffff",side=0,[0]={{642129,4,4,2482,"Untainted Flower"},{642131,6,6,2482,"Untainted Flower"}}},
++ [91923]={
++  [282028]={record=463696,count=1,title="Celastrus the Bitter",mask="ffffffffffffffff",side=0,[1]={{249051,1,1,2482,"Celastrus the Bitter",1}}},
 + },
-+ [95569]={
-+  [269920]={record=470950,count=12,title="Hope for Hatchlings",mask="ffffffffffffffff",side=0,[0]={{644820,11,11,2482,"Hyjal Owl Egg"}}},
++ [92470]={
++  [252665]={record=464781,count=1,title="Foul Matriarch",mask="ffffffffffffffff",side=0,[0]={{251115,1,1,2521,"Urs'anah",1}}},
 + },
-+ [96139]={
-+  [281046]={record=472414,count=1,title="The Valor Family",mask="55155555b1354c4d",side=1,[1]={{673515,1,1,1431,"Memory of Valor"}}},
++ [92550]={
++  [252661]={record=466245,count=1,title="Havoc in the Highlands",mask="ffffffffffffffff",side=0,[1]={{251966,1,1,2521,"Commander Cyclas",1}}},
 + },
-+ [97242]={
-+  [277278]={record=475531,count=2,title="Yelmak's Medley",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{661093,2,2,1454,"Cattail"}}},
-+  [277279]={record=475546,count=4,title="Yelmak's Medley",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{661092,4,4,1454,"Speargrass"}}},
++ [92706]={
++  [253710]={record=465433,count=1,title="WANTED: Bruuz",mask="ffffffffffffffff",side=0,[0]={{209797,1,1,1413,"Bruuz",1}}},
 + },
-+ [98197]={
-+  [279821]={record=476984,count=6,title="Spoils of War",mask="55155555b1354c4d",side=1,[1]={{670771,4,4,1437,"Khaz Modan Timber"},{670773,2,2,1437,"Khaz Modan Timber"}}},
-+  [279822]={record=476985,count=30,title="Spoils of War",mask="55155555b1354c4d",side=1,[1]={{670774,7,7,1437,"Khaz Modan Iron"}}},
++ [93317]={
++  [257941]={record=466417,count=6,title="Crab Season",mask="ffffffffffffffff",side=0,[1]={{254588,2,3,2521,"Windsong Crawler",1}}},
 + },
-+ [98246]={
-+  [280132]={record=477114,count=12,title="Trying Times",mask="55155555b1354c4d",side=1,[0]={{671892,2,2,1437,"Razormaw Eggs"},{671931,6,6,1437,"Razormaw Egg"}}},
++ [93318]={
++  [257942]={record=466418,count=1,title="WANTED: Vulgara the Insatiable",mask="ffffffffffffffff",side=0,[1]={{254589,1,1,2521,"Vulgara the Insatiable",1}}},
 + },
-+ [98387]={
-+  [280839]={record=477503,count=10,title="Blackrock Blockade",mask="ffffffffffffffff",side=1,[1]={{673385,10,10,1433,"Blackrock Supplies"}}},
++ [93319]={
++  [257945]={record=466421,count=10,title="Pilfered Windstones",mask="ffffffffffffffff",side=0,[1]={{255534,1,1,2521,"\"Badwind\" Bennic",1}}},
 + },
-+ [99153]={
-+  [286269]={record=479471,count=1,title="The One That Got Away",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{694895,1,1,1420,"Glowing Crystal Fragment"}}},
++ [93759]={
++  [251641]={record=467337,count=2,title="The Bounty of Nature",mask="ffffffffffffffff",side=0,[0]={{248041,1,1,2482,"Hyjal Stag",1}}},
++ },
++ [95317]={
++  [274396]={record=473176,count=12,title="Notation, Notation, Notation",mask="ffffffffffffffff",side=0,[0]={{260422,12,33,2482,"Ashen Acolyte",1}}},
++ },
++ [95378]={
++  [273290]={record=472570,count=1,title="The Hydra's Head",mask="ffffffffffffffff",side=0,[0]={{260818,1,1,2482,"Frezzlie Popwhiz",1}}},
++  [273291]={record=470465,count=1,title="The Hydra's Head",mask="ffffffffffffffff",side=0,[0]={{260444,1,1,2482,"Tyaeha Darkoath",1}}},
++  [273292]={record=472569,count=1,title="The Hydra's Head",mask="ffffffffffffffff",side=0,[0]={{260443,1,1,2482,"Dazka Shadowsleep",1}}},
++ },
++ [95380]={
++  [273008]={record=470469,count=8,title="A Prolific Source",mask="ffffffffffffffff",side=0,[0]={{243509,8,24,2482,"Noxious Slime",1}}},
++ },
++ [95999]={
++  [271872]={record=471791,count=1,title="WANTED: Incinerator Gar'im",mask="55155555b1354c4d",side=1,[1]={{214519,1,1,1433,"Incinerator Gar'im",1}}},
++ },
++ [98282]={
++  [280319]={record=477235,count=1,title="Alchemical Hazards",mask="55155555b1354c4d",side=1,[1]={{1111,1,9,1437,"Leech Stalker",1}}},
++ },
++ [98283]={
++  [280331]={record=477866,count=1,title="Carnage",mask="ffffffffffffffff",side=1,[0]={{271334,1,1,1437,"Maddened Rotclaw",1}}},
++ },
++ [99051]={
++  [286008]={record=479287,count=9,title="Threat from Below",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{275662,13,36,1411,"Spitelash Scout",1},{275663,5,20,1411,"Spitelash Attendant",1}}},
++ },
++ [99152]={
++  [286259]={record=479469,count=6,title="As Above, So Below",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{260428,4,8,1420,"Shadowvale Lurcher",1},{260430,1,7,1420,"Shadowvale Mystic",1},{260432,1,3,1420,"Shadowvale Mystic",1}}},
 + },
 +}
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -7115,8 +7115,11 @@
+                     local current=frame:RefreshLevelingActivity()
+                     local compare=current and current.comparison
+                     local best=compare and compare.candidate and compare.candidate.steps[1]
++                    local prepared=compare and compare.basis=="prepared_local_level"
+                     if not (compare and (compare.basis=="first_reported_payout" or compare.basis=="reported_payout_unchecked"
+-                        or compare.basis=="reported_payout_walk" or compare.basis=="reported_payout_time")
++                        or compare.basis=="reported_payout_walk" or compare.basis=="reported_payout_time" or prepared)
++                        and (p.horizon.prepared==true)==(prepared==true)
++                        and (not prepared or p.horizon.payout==compare.firstPayoutXP and p.horizon.gap==compare.xpToLevel)
+                         and compare.alternativeID==fresh.id and id(compare.firstPayoutXP) and best
+                         and best.questID==firstLeg.questID and best.actor==firstLeg.actor and best.mapID==firstLeg.mapID
+                         and best.x==firstLeg.x and best.y==firstLeg.y) then
+@@ -7262,6 +7265,7 @@
+                         yards=comparison.firstPickupYards}
+                 elseif id(comparison.firstPayoutXP) and id(comparison.xpToLevel) then
+                     alternate.horizon={kind="quick_level",payout=comparison.firstPayoutXP,gap=comparison.xpToLevel,
++                        prepared=kind=="prepared_local_level" or nil,
+                         unchecked=kind=="reported_payout_unchecked",yards=comparison.firstPickupYards}
+                 end
+                 reference.horizon={kind="sustained",yards=comparison.referenceFirstPickupYards}
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -154,6 +154,8 @@
+         fullyReported=h.fullyReported==true,
+         workload=finite(h.workload,1000000000) and h.workload or 0,
+         onCurrentChart=first.mapID==context.mapID,
++        preparedHere=h.preparedHere==true and first.mapID==context.mapID and p.mapID==context.mapID
++            and first.x~=nil and context.onTaxi==false and context.inInstance==false or nil,
+         completionWindow=id(h.completionWindow) and h.completionWindow<=14400 and h.completionWindow or nil,
+         workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
+             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
+@@ -196,6 +198,14 @@
+ local function comparableOutdoor(base,p)
+     if not (base and p and base.horizon and p.horizon and p~=base) then return end
+     local a,b=base.horizon,p.horizon
++    -- This is a different choice from comparing two sustained plans.
++    -- The known starter in the other area requires a separate delivery.
++    -- One exact ready-material pickup on this chart can instead pay the
++    -- whole current XP gap. Keep the broader area's totals and rank.
++    if b.preparedHere and not b.completionWindow and not b.workTravel and not b.deliveryArea
++        and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
++        and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
++        and base.evidence.reportedXP>0 then return "prepared_local_level",true end
+     if not (a.fullyReported and b.fullyReported and a.workload>0 and b.workload>=a.workload*.60
+         and a.confirmed>=1 and b.confirmed>=math.ceil(a.confirmed*.75)
+         and a.reported>=base.evidence.reportedXP and b.reported>=p.evidence.reportedXP
+@@ -331,7 +341,9 @@
+     elseif out.comparison then
+         local c=out.comparison
+         out.reasonCode=c.basis
+-        if c.basis=="first_reported_payout" then
++        if c.basis=="prepared_local_level" then
++            out.reason="Your bags have the materials. Check credit after accepting; the reported XP covers this level at hand-in. This choice does not verify a route."
++        elseif c.basis=="first_reported_payout" then
+             out.reason=c.firstPickupYards and "Shorter checked walk to the first pickup; the reward covers the level after hand-in. No trip ETA."
+                 or ("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
+         elseif c.basis=="reported_payout_unchecked" then
+@@ -706,6 +718,29 @@
+     local labels={}
+     for i,need in ipairs(r[12]) do labels[i]=("%d %s"):format(need[2],need[3]) end
+     return {actor=r[11],map=r[7],list=table.concat(labels,", "),x=point and point.x,y=point and point.y}
++end
++
++-- Same-chart proximity only. It never proves a route, elapsed time,
++-- objective credit, a world transition or permission to accept a quest.
++local function preparedNear(c,a,item,proof,chart,point)
++    if not (proof and c.inInstance==false and c.onTaxi==false and c.raid==false
++        and c.mapID==chart and c.rawMapID==chart and a.map==chart and proof.map==chart
++        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
++        and c.faction==get(UnitFactionGroup,"player") and chart==get(C_Map and C_Map.GetBestMapForUnit,"player")
++        and not (item.completionWindow or item.crossChartWork or item.delivery)
++        and item.xpConfidence=="verified" and id(item.xp) and text(proof.actor) and item.giver==proof.actor
++        and type(point)=="table" and point.map==chart and coordinate(point.x) and coordinate(point.y)
++        and point.x==proof.x and point.y==proof.y) then return end
++    local map=C_Map
++    if not (type(map.GetMapWorldSize)=="function" and type(map.GetPlayerMapPosition)=="function") then return end
++    local pos=get(map.GetPlayerMapPosition,chart,"player")
++    if not pos then return end
++    local ok,x,y=pcall(function() return pos:GetXY() end)
++    local sized,mw,mh=pcall(map.GetMapWorldSize,chart)
++    if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
++        and mw>0 and mh>0 then
++        return ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
++    end
+ end
+ 
+ local function outdoorActivity(c,a,item,sourceRank)
+@@ -757,6 +792,7 @@
+         horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
+             reported=a.preferredVerified,workload=a.preferredWork,
+             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
++            preparedHere=action and preparedNear(c,a,item,material,chart,point) or nil,
+             fullyReported=fullyReported},
+         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
+         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1677
-+## Version: 1.5.1678
+-## Version: 1.5.1678
++## Version: 1.5.1679
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -1284,7 +1284,27 @@
-             and (X-x)^2+(Y-y)^2<=18^2 and (wx-x)^2+(wy-y)^2<=.10^2
-             and call(AT.IsRecoveredWaypointOriginGround,live,w,x,y,z)==true and still()
-     end
--    if verify() then return verify end
-+    if not verify() then return end
-+    if from.map==to.map then return verify end
-+    -- A continent can carry already searched coordinates, not choose a
-+    -- destination or grant a floor. Both endpoint positions must have a
-+    -- fresh, correctly typed, independent native parent inverse.
-+    local function parentAnchor(point)
-+        local w,x,y=project(point)
-+        if w~=D.world then return false end
-+        local id,v=call(inv,w,CreateVector2D(x,y),root)
-+        if not finite(id) or id~=root or not clean(v) or not v then return false end
-+        local u,b=call(v.GetXY,v)
-+        if not (finite(u) and finite(b) and u>=0 and u<=1 and b>=0 and b<=1
-+            and (u~=0 or b~=0)) then return false end
-+        local W,X,Y=project({map=root,x=u,y=b})
-+        return W==w and (X-x)^2+(Y-y)^2<=.10^2
-+    end
-+    local function verifyParent()
-+        return typed(root,types and types.Continent or 2,947)
-+            and parentAnchor(from) and parentAnchor(to) and still()
-+    end
-+    return verify,verifyParent,root
- end
- 
- local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
-@@ -1308,6 +1328,7 @@
-         local projectionWorld=D.world
-         local coldCaches=coldWaypoint and {} or nil
-         local directCache,decision,originalProjectionOwner
-+        local parentProof,parentChart,parentDecision,usedParent
-         local directAllowed=directPin and not coldWaypoint
-         local function projectKnown(x,y,hint)
-             if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint,directAllowed) end
-@@ -1361,18 +1382,28 @@
-                     end
-                 end
-                 if allBlank and missing==true then
--                    if decision==nil then decision=directProjectionOwner(D,from,to) or false end
-+                    if decision==nil then
-+                        decision,parentProof,parentChart=directProjectionOwner(D,from,to)
-+                        decision=decision or false
-+                    end
-                     if decision then
-                         directCache=directCache or {}
-                         local vector=CreateVector2D(x,y)
--                        local function on(map)
-+                        local function on(map,continent)
-                             if not directCache[map] then directCache[map]={} end
--                            return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,map,directCache[map],false)
-+                            return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,map,directCache[map],continent)
-                         end
-                         local first=lastHint==to.map and to.map or from.map
-                         local second=first==from.map and to.map or from.map
--                        local result=on(first)
--                        if not result and second~=first then result=on(second) end
-+                        local result=on(first,false)
-+                        if not result and second~=first then result=on(second,false) end
-+                        if not result and parentProof then
-+                            if parentDecision==nil then parentDecision=parentProof()==true end
-+                            if parentDecision then
-+                                result=on(parentChart,true)
-+                                if result then usedParent=true end
-+                            end
-+                        end
-                         if result then originalProjectionOwner=decision;return result,result.map end
-                     end
-                 end
-@@ -1381,10 +1412,12 @@
-         end
-         local function projectBatch()
-             if stopped then return end
--            if originalProjectionOwner and not originalProjectionOwner() then
-+            if originalProjectionOwner and not originalProjectionOwner()
-+                or usedParent and not parentProof() then
-                 callback(nil,"projection",winner);return
-             end
-             decision=originalProjectionOwner
-+            parentDecision=usedParent and true or nil
-             if onWork then onWork() end
-             -- Small batches keep long multi-tile paths from blocking a frame.
-             for _=1,48 do
-@@ -1412,10 +1445,11 @@
-                         end
-                         points,cumulativeYards,yards=prefix,distances,yards+offset
-                     end
--                    if originalProjectionOwner and not originalProjectionOwner() then
-+                    if originalProjectionOwner and not originalProjectionOwner()
-+                        or usedParent and not parentProof() then
-                         callback(nil,"projection",winner);return
-                     end
--                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
-+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
-                     return
-                 end
-                 local k=keys[i]
-@@ -1446,8 +1480,10 @@
-                         -- instead of re-running A* while it is unavailable.
-                         local recordedHint=lastHint
-                         local function projectionReady()
--                            if originalProjectionOwner and not originalProjectionOwner() then return false end
-+                            if originalProjectionOwner and not originalProjectionOwner()
-+                                or usedParent and not parentProof() then return false end
-                             decision=originalProjectionOwner
-+                            parentDecision=usedParent and true or nil
-                             return projectVertex(x,y,recordedHint)~=nil
-                         end
-                         callback(nil,"projection",winner,projectionReady)
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
 @@ -3233,7 +3233,7 @@
  
  -- This is source evidence only. It deliberately does not alter the candidate
  -- list, mob identity mapping, click handler, or what World Routes may target.
--function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o)
-+function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,objectSample)
+-function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,objectSample)
++function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
      local byItem=bucket and id(qid) and bucket[qid]
      local entry=byItem and id(item) and byItem[item]
      if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
-@@ -3266,9 +3266,21 @@
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-     local _,_,race=call(UnitRace,"player")
+@@ -3268,16 +3268,16 @@
      if not side or not id(race) or call(AT.QuestCatalogRaceAllows,entry.mask,race,side)~=true then return end
--    local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
      local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
--    if containers and containers[qid] and containers[qid][item] or origin and origin[qid]==2 then return end
-+    if origin and origin[qid]==2 then return end
-+    if objectSample then
-+        -- These receipts are current-build object entries, not historical
-+        -- NPC rates. Exact object sources may be the only way to collect.
-+        if b~=71346 or entry.side~=0 and entry.side~=side then return end
-+        local typ=o.objectiveType
-+        if not ordinary(typ) or typ~=nil and typ~=1 then return end
-+        local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+        local title=call(Q.GetTitleForQuestID,qid)
-+        if not native or native[9]~=entry.title or not is(title,"string") or title~=entry.title then return end
-+    else
-+        local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
-+        if containers and containers[qid] and containers[qid][item] then return end
+     if origin and origin[qid]==2 then return end
+-    if objectSample then
+-        -- These receipts are current-build object entries, not historical
+-        -- NPC rates. Exact object sources may be the only way to collect.
++    if recentKind then
++        -- These are exact current-build recordings, not historical NPC rates.
+         if b~=71346 or entry.side~=0 and entry.side~=side then return end
+         local typ=o.objectiveType
+         if not ordinary(typ) or typ~=nil and typ~=1 then return end
+         local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+         local title=call(Q.GetTitleForQuestID,qid)
+         if not native or native[9]~=entry.title or not is(title,"string") or title~=entry.title then return end
+-    else
 +    end
-     local mode=group and 1 or 0
-     local rows=entry[mode]
-     if rows then return rows,mode,b end
-@@ -3294,6 +3306,11 @@
++    if recentKind~="object" then
+         local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+         if containers and containers[qid] and containers[qid][item] then return end
+     end
+@@ -3306,8 +3306,9 @@
      return count
  end
  
-+function lifecycle.objectOpenedCount(qid,item,o)
-+    local rows=lifecycle.verifiedOpenedEvidence(AT.RankQuestObjectOpenedEvidence,qid,item,o,true)
-+    return rows and #rows or 0
-+end
-+
- function lifecycle.closeOpenedReceipt(anchor)
-     local tip=GameTooltip
-     if tip and type(tip.IsOwned)=="function" and tip:IsOwned(anchor) then tip:Hide() end
-@@ -3313,12 +3330,12 @@
+-function lifecycle.objectOpenedCount(qid,item,o)
+-    local rows=lifecycle.verifiedOpenedEvidence(AT.RankQuestObjectOpenedEvidence,qid,item,o,true)
++function lifecycle.recentOpenedCount(qid,item,o,kind)
++    local bucket=kind=="object" and AT.RankQuestObjectOpenedEvidence or AT.RankQuestRecentCreatureEvidence
++    local rows=lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,kind)
+     return rows and #rows or 0
+ end
+ 
+@@ -3330,12 +3331,12 @@
      for i=first or 1,#rows do
          local a=rows[i]
          lifecycle.closeOpenedReceipt(a)
--        a.qid,a.item,a.signature,a.record=nil,nil,nil,nil
-+        a.qid,a.item,a.signature,a.record,a.objectSample=nil,nil,nil,nil,nil
+-        a.qid,a.item,a.signature,a.record,a.objectSample=nil,nil,nil,nil,nil
++        a.qid,a.item,a.signature,a.record,a.objectSample,a.recentKind=nil,nil,nil,nil,nil,nil
          a:Hide()
      end
  end
  
--function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h)
-+function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,objectSample)
+-function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,objectSample)
++function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind)
      local sig,record=lifecycle.overflowSignature(o)
      if not sig then return end
      b.lootEvidenceLinks=b.lootEvidenceLinks or {}
-@@ -3331,20 +3348,34 @@
+@@ -3348,9 +3349,13 @@
              if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
              local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
              if not live then return end
--            local rows,mode,build=lifecycle.verifiedOpenedEvidence(AT.RankQuestHiddenOpenedEvidence,self.qid,self.item,live)
--            if not rows or lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
-+            local bucket=self.objectSample and AT.RankQuestObjectOpenedEvidence or AT.RankQuestHiddenOpenedEvidence
-+            local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,self.objectSample)
-+            if not rows or not self.objectSample and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
+-            local bucket=self.objectSample and AT.RankQuestObjectOpenedEvidence or AT.RankQuestHiddenOpenedEvidence
+-            local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,self.objectSample)
+-            if not rows or not self.objectSample and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
++            local kind=self.recentKind
++            local bucket
++            if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
++            elseif kind=="creature" then bucket=AT.RankQuestRecentCreatureEvidence
++            else bucket=AT.RankQuestHiddenOpenedEvidence end
++            local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,kind)
++            if not rows or not kind and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
              stopQuestHover()
              local tip=GameTooltip
              tip:SetOwner(self,"ANCHOR_RIGHT")
--            tip:SetText("Additional recorded loot sources")
--            for _,r in ipairs(rows) do
--                local name=r[5]<=build and call(AT.GetForeverDropSampleSourceName,r[1])
--                if name then
--                    tip:AddLine(name.." (NPC "..r[1]..")",.88,.82,.66,true)
--                    tip:AddLine(openedLootText(r,mode,false),.69,.82,.88,true)
-+            if self.objectSample then
-+                tip:SetText("Recorded object sources")
+@@ -3365,6 +3370,17 @@
+                         r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
+                 end
+                 tip:AddLine("Recorded pickups only. Not a drop chance or a route.",.68,.74,.80,true)
++            elseif kind=="creature" then
++                tip:SetText("Recent creature observations")
 +                tip:AddLine(("Forever b%d · %s · Dec 9–11, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
 +                for _,r in ipairs(rows) do
 +                    local where=mapName(r[4])
 +                    if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
-+                    tip:AddLine(("%s (object %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
-+                    tip:AddLine(("%d item slot%s / %d opened object%s"):format(
++                    tip:AddLine(("%s (NPC %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
++                    tip:AddLine(("%d item slot%s / %d opened loot window%s"):format(
 +                        r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
-                 end
--            end
--            tip:AddLine("Historical observations only. This list does not change your target.",.68,.74,.80,true)
-+                tip:AddLine("Recorded pickups only. Not a drop chance or a route.",.68,.74,.80,true)
-+            else
-+                tip:SetText("Additional recorded loot sources")
-+                for _,r in ipairs(rows) do
-+                    local name=r[5]<=build and call(AT.GetForeverDropSampleSourceName,r[1])
-+                    if name then
-+                        tip:AddLine(name.." (NPC "..r[1]..")",.88,.82,.66,true)
-+                        tip:AddLine(openedLootText(r,mode,false),.69,.82,.88,true)
-+                    end
 +                end
-+                tip:AddLine("Historical observations only. This list does not change your target.",.68,.74,.80,true)
-+            end
-             lifecycle.openedReceiptOwner=self
-             tip:Show()
-         end)
-@@ -3352,7 +3383,7 @@
++                tip:AddLine("Recorded loot only. Not a drop chance or a new target.",.68,.74,.80,true)
+             else
+                 tip:SetText("Additional recorded loot sources")
+                 for _,r in ipairs(rows) do
+@@ -3383,7 +3399,7 @@
          a:SetScript("OnHide",lifecycle.closeOpenedReceipt)
          b.lootEvidenceLinks[index]=a
      else lifecycle.closeOpenedReceipt(a) end
--    a.qid,a.item,a.signature,a.record=qid,item,sig,record
-+    a.qid,a.item,a.signature,a.record,a.objectSample=qid,item,sig,record,objectSample and true or nil
+-    a.qid,a.item,a.signature,a.record,a.objectSample=qid,item,sig,record,objectSample and true or nil
++    a.qid,a.item,a.signature,a.record,a.objectSample,a.recentKind=qid,item,sig,record,recentKind=="object" or nil,recentKind
      a:ClearAllPoints();a:SetPoint("TOPLEFT",b,"TOPLEFT",12,-y)
      local tw=call(label.GetUnboundedStringWidth,label)
      a:SetSize(is(tw,"number") and math.max(24,math.min(label:GetWidth(),tw+3)) or label:GetWidth(),h)
-@@ -3745,6 +3776,14 @@
-                         label=label.."  |cff9bd6d4"..detail.."|r"
-                     end
+@@ -3778,11 +3794,19 @@
                      add(bullet..label,0)
-+                end
-+                if not done and not row.partyOnly and id(item) then
-+                    local count=lifecycle.objectOpenedCount(row.id,item,o)
-+                    if count>0 then
-+                        local f,y,h=add(("Recorded object sources (%d)"):format(count),0,.58,.83,.87)
-+                        lootLinks=lootLinks+1
-+                        lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,true)
+                 end
+                 if not done and not row.partyOnly and id(item) then
+-                    local count=lifecycle.objectOpenedCount(row.id,item,o)
++                    local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
+                     if count>0 then
+                         local f,y,h=add(("Recorded object sources (%d)"):format(count),0,.58,.83,.87)
+                         lootLinks=lootLinks+1
+-                        lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,true)
++                        lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,"object")
 +                    end
++                    if not acquisition and not captureNames and not vendor and not findNpc then
++                        count=lifecycle.recentOpenedCount(row.id,item,o,"creature")
++                        if count>0 then
++                            local f,y,h=add(("Recent creature observations (%d)"):format(count),0,.58,.83,.87)
++                            lootLinks=lootLinks+1
++                            lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,"creature")
++                        end
+                     end
                  end
                  if not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
-                     local count=lifecycle.hiddenEvidenceCount(row.id,item,o)
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -336,6 +336,8 @@
+@@ -338,6 +338,8 @@
  
- Rank Quest also shows **Forever loot samples** on supported item objectives and per-mob portrait hovers. Each sample is tied to one verified quest objective, NPC, party mode and historical client build. The numbers are observed item slots and opened loots, not a probability per kill. “Limited sample” marks a small or single-contributor sample. The exact native quest/item matches and numeric observations were adapted from [Efficient Games’ pinned Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Different builds and solo/party observations were not pooled. A missing sample is unknown, not 0%. Some exact creature sources have a verified recorded region, client build and solo/party context but no usable numeric sample. The creature's Rank Quest tooltip labels that as a source observation, not a drop rate. The region is where that source was observed, not a pin or guarantee; a newer/unknown client or a different quest objective cannot reuse it.
+ A **Recorded object sources** row can also explain where a still-needed quest item was observed in an opened container or gathering object. Hover for the exact source, recorded item slots and opened-object count on the supported build and mode. Separate objects stay separate, and the note is not a drop chance, automatic action, or route.
  
-+A **Recorded object sources** row can also explain where a still-needed quest item was observed in an opened container or gathering object. Hover for the exact source, recorded item slots and opened-object count on the supported build and mode. Separate objects stay separate, and the note is not a drop chance, automatic action, or route.
++**Recent creature observations** shows additional exact creature/item recordings from Forever build 71346 that did not already have an equivalent sample in the Rank Quest display. This read-only list preserves the original solo or party opened-loot count and separates same-named creatures by ID. It does not trigger or alter a targeting action and does not estimate a drop chance.
 +
  For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
  
