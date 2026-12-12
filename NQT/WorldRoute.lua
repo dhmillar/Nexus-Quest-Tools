@@ -562,7 +562,7 @@ end
 local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
     no_quest=true,cave_staging=true,interior=true,hostile_settlement=true}
 local function flightInstruction(status,quest,kind,snapshot,origin,target)
-    if suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
+    if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
     if not origin or not target then origin,target=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
     -- The card can supply explicit points rather than using the map

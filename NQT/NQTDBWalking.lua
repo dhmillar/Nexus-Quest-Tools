@@ -5501,6 +5501,21 @@ local function eligible(origin)
         or call(IsFlying)==true or call(UnitOnTaxi,"player")==true then return end
     return D
 end
+-- A replacement world sample is accepted only over conservative packed
+-- dry terrain at the player's actual height. Do not grant layered cells,
+-- unsigned narrow ledges, or unsupported versions a new origin.
+function AT.IsRecoveredWaypointOriginGround(point,world,x,y,z)
+    local D=eligible(point)
+    local build=geometryEvidenceBuild()
+    if not (D and D.world==world and D.endpointFlags2 and finite(z)
+        and D.navigationBuild==tonumber(build)) then return false end
+    local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
+    local mask,h,layered,narrow=bits(D,X,Y)
+    if not mask or layered or narrow or abs(z-h)>5 then return false end
+    local blocked=factionHazards(world)
+    return blocked~=nil and not intersects(blocked.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,x,y)
+end
+
 function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
     local D=eligible(origin)
     -- Layered targets remain invalid. An exact measured origin may use

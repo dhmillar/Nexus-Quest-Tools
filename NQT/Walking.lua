@@ -694,6 +694,65 @@ local function verifiedArrivalChart(maps,id)
     return finite(kind) and kind==(types and types.Zone or 3)
 end
 
+-- Shared by map-pin progress and near-pin arrival. A healthy map sample
+-- remains the default. UnitPosition is not a vote to choose between two
+-- plausible but contradictory positions; that state cannot advance a route.
+function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
+    local maps=C_Map
+    if not maps or not finite(map) then return end
+    local function vectorXY(v)
+        if clean(v) and v then return safe(function() return v:GetXY() end) end
+    end
+    local pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player")
+    local x,y=vectorXY(pos)
+    local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
+    local wx,wy,z,world=safe(UnitPosition,"player")
+    local hasWorld=finite(wx) and finite(wy) and finite(z) and finite(world) and (wx~=0 or wy~=0)
+    if readable then
+        if hasWorld then
+            local area,raw=safe(maps.GetWorldPosFromMapPos,map,pos)
+            local u,v=vectorXY(raw)
+            -- Ignore an unproved transform, not a positive contradiction.
+            if finite(area) and finite(u) and finite(v) and (u~=0 or v~=0)
+                and (area~=world or (u-wx)^2+(v-wy)^2>5^2) then
+                return nil,nil,"position_conflict"
+            end
+        end
+        return x,y
+    end
+    if not allowRecovery or not hasWorld or not verifiedOutdoors() then return end
+    local function clearIfExposed(fn,...)
+        return fn==nil or safe(fn,...)==false
+    end
+    if not clearIfExposed(IsSwimming) or not clearIfExposed(IsFlying) or not clearIfExposed(UnitOnTaxi,"player")
+        or not clearIfExposed(IsFalling) or not clearIfExposed(UnitIsDeadOrGhost,"player") then return end
+    -- The best live player chart (or a proven outdoor micro-chart's zone)
+    -- owns this sample, never the map opened by the user or a hint alone.
+    local current=safe(maps.GetBestMapForUnit,"player")
+    if not finite(current) or current~=map and AT.GetOutdoorMicroRouteParent(current)~=map then return end
+    local info=safe(maps.GetMapInfo,map)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
+    if not finite(kind) or kind~=zone then return end
+    local point=safe(CreateVector2D,wx,wy)
+    if not clean(point) or not point then return end
+    local id,result=safe(maps.GetMapPosFromWorldPos,world,point,map)
+    if not finite(id) or id~=map then return end
+    x,y=vectorXY(result)
+    local origin={map=map,x=x,y=y}
+    if not goodPlace(origin) or (x==0 and y==0) then return end
+    local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
+    local u,v=vectorXY(raw)
+    if not (finite(area) and area==world and finite(u) and finite(v)
+        and (u-wx)^2+(v-wy)^2<=.5^2) then return end
+    -- A round trip gives a coordinate, not evidence of a ground floor
+    -- under it. Require the admitted native atlas cell and current height.
+    if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
+        return nil,nil,"position_conflict"
+    end
+    return x,y,nil,true
+end
+
 local function waypointDistance(pin)
     local map=C_Map
     local id=safe(map and map.GetBestMapForUnit,"player")
@@ -707,7 +766,9 @@ local function waypointDistance(pin)
     if id==pin.map then
         local w,h=safe(map.GetMapWorldSize,id)
         if finite(w) and finite(h) and w>0 and h>0 then
-            return math.sqrt(((x-pin.x)*w)^2+((y-pin.y)*h)^2)
+            local yards=math.sqrt(((x-pin.x)*w)^2+((y-pin.y)*h)^2)
+            if yards<=8 and not finite(AT.GetWaypointPlayerCoordinates(id,false,me)) then return end
+            return yards
         end
     end
     -- The player's raw map may still be a cave or dungeon while the
@@ -724,7 +785,8 @@ local function waypointDistance(pin)
         local yards=math.sqrt((ax-bx)^2+(ay-by)^2)
         -- Two loading placeholders can look like a perfect arrival on
         -- different charts. Only corroborate unusual samples near the pin.
-        if yards<=8 and (ax==0 and ay==0 and not isExactWorldOrigin(map,w1,p1,id,x,y)
+        if yards<=8 and (not finite(AT.GetWaypointPlayerCoordinates(id,false,me))
+            or ax==0 and ay==0 and not isExactWorldOrigin(map,w1,p1,id,x,y)
             or bx==0 and by==0 and not isExactWorldOrigin(map,w2,p2,pin.map,pin.x,pin.y)) then return end
         return yards
     end

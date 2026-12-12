@@ -253,10 +253,16 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local player = maps.GetPlayerMapPosition(playerMap, "player")
-    if not ordinary(player) or not player then return end
-    local px, py = player:GetXY()
-    local w, h = routeMapSize(playerMap)
+    local px,py,originReason,recovered
+    if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
+        px,py,originReason,recovered=AT.GetWaypointPlayerCoordinates(playerMap,true)
+        if originReason then return nil,originReason end
+    else
+        local player=call(maps.GetPlayerMapPosition,playerMap,"player")
+        if ordinary(player) and player then px,py=call(player.GetXY,player) end
+    end
+    if not frac(px,py) or px==0 and py==0 then return end
+    local w,h=routeMapSize(playerMap)
     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
     local rotating = rotateEnabled()
     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
@@ -284,7 +290,7 @@ local function data(quest)
         end
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
+        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
         caveStaging=staging~=nil, rotating=minimapProjection and rotating}
 end
 
@@ -736,7 +742,8 @@ local function walk(d, scale, xLimit, yLimit, mask)
         targetX,targetY = projectedPoint(d,count)
     end
     local remaining = remainingWalkingYards(d,candidate,fraction,best,count)
-    if not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
+    if d.recoveredOrigin then arrival=nil
+    elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
     -- Geometry follows a one-way trim for this solved path, independent
     -- of tiny back-and-forth samples at corners. Distance and arrival
@@ -897,7 +904,7 @@ local function setHudLabel(region,text)
 end
 
 local function distanceStatus()
-    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" then return end
+    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" then return end
     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
         distanceSource="walking path"; return travelDetail.remain,false
@@ -1108,7 +1115,9 @@ local function draw()
         routeStatus=reason or "position"
         taskArrivalAt=nil
         local blocked=routeStatus=="interior" or routeStatus=="not_walking"
-        if not blocked and not (painted and painted.snapshot.caveStaging) and holdPainted(quest) then return end
+        if not blocked and routeStatus~="position_conflict" and not (painted and painted.snapshot.caveStaging)
+            and holdPainted(quest) then return end
+        if routeStatus=="position_conflict" then arrival=nil end
         if blocked then
             if AT.CancelQuestWalking then AT.CancelQuestWalking() end
             arrival,positionLost=nil,nil
@@ -1276,7 +1285,9 @@ refresh=function()
     if not distanceOK then yards=nil end
     pcall(drawMeter,yards)
     pcall(updateStockQuestArrow)
-    if AT.UpdatePinnedFerryCard then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
+    if routeStatus=="position_conflict" then
+        if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard) end
+    elseif AT.UpdatePinnedFerryCard then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
     if AT.RenderWorldQuestRoute then
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
@@ -1363,9 +1374,14 @@ local function fastMinimap()
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-    local pos=call(maps.GetPlayerMapPosition,map,"player")
-    if not ordinary(pos) or not pos then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
-    local x,y=call(pos.GetXY,pos)
+    local x,y,originReason
+    if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
+        x,y,originReason=AT.GetWaypointPlayerCoordinates(map,true)
+        if originReason then return false end
+    else
+        local pos=call(maps.GetPlayerMapPosition,map,"player")
+        if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
+    end
     if not frac(x,y) or (x==0 and y==0) then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
