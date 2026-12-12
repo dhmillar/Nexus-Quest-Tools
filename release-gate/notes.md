@@ -1,9 +1,8 @@
 ## Level Guide
-- Stops counting anonymous map markers as available quests when exact location and quest data identify an opposing-faction giver. Corrected 96 wrong recommendations across seven charts in testing while preserving valid offers.
-- At a grouped quest stop, Follow gives priority to accepted objectives once you leave the giver. It still shows verified remaining pickups and preserves your manual selection.
+- Atlas maps now list other verified stops when their markers overlap or cannot fit. Choose one to preview its exact location without moving a pin or starting tracking.
 
-## Routing
-- Zephras walking lines can recover when WoW briefly omits your map position, provided the live world position independently matches the current chart and a verified dry floor. Restored 53 tested ordinary-ground routes without changing the route geometry or pin.
+## Rank Quest
+- Hover an entry in the additional-source menu to see its exact historical loot evidence, when available. This restores evidence for 124 tested cases across 41 quests and does not turn old samples into current drop-rate estimates.
 
 ## Dungeons
-- Blackmaw Hold shows the correct remaining beast objective, Varrox's head, root caps, the Bloodmane totem, and the validated pouch hand-in without treating them as entry gates.
+- Lower Blackrock Spire separates the three Warlord's Command boss credits from the documents and follows Bijou's correct faction-specific delivery. Fresh bag metadata identifies the correct dossier quest; the shared instance ID does not prove a wing or floor.

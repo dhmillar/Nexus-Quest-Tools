@@ -1,30 +1,352 @@
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -120,6 +120,7 @@
+     return field(tag,"tagID")==81
+ end
+ 
++local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770}
+ local function assess(q,result,place,pending,checkSelectedStarter)
+     local Q=C_QuestLog
+     local id=field(q,"id")
+@@ -150,8 +151,9 @@
+         return "pending"
+     end
+     if field(q,"lowXP") or field(q,"fits")~=true then return "out_of_band" end
+-    if checkSelectedStarter and (id==6564 or id==6922 or id==94973) and positive(field(q,"journeyCarriedStartItem"))
+-        and safe(AT.RecheckLevelGuideCarriedStarter,id,q.journeyCarriedStartItem)~=true then return "scout" end
++    local expectedItem=freshItemStarter[id]
++    if checkSelectedStarter and expectedItem and positive(field(q,"journeyCarriedStartItem"))
++        and (q.journeyCarriedStartItem~=expectedItem or safe(AT.RecheckLevelGuideCarriedStarter,id,expectedItem)~=true) then return "scout" end
+     local proof=safe(AT.GetDungeonBrowsePickupProof,q,place,result)
+     local kind=field(proof,"kind")
+     if (kind=="area" or kind=="point") and positive(field(proof,"map")) then
+@@ -403,6 +405,21 @@
+     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
+     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
+     else next("scout","No new verified dungeon pickup right now.") end
++    if inspectScene and spec[2]==229 and intents and selected then
++        local lower=safe(AT.GetLowerSpireQuestEvidence,result,place,r.quest,status)
++        if lower then
++            plan.lowerSpireQuest=lower
++            plan.preparation={note=lower.note}
++            if lower.next then
++                local keepPoint=plan.next.kind=="turn_in" and plan.next.actor==lower.next.actor
++                    and (lower.stage=="outside_handoff" and plan.next.mapID==lower.handoffMap
++                        or (lower.stage=="bijou_ready" or lower.stage=="belongings_handoff")
++                            and positive(plan.arrival.floorID) and plan.next.mapID==plan.arrival.floorID)
++                if keepPoint then plan.next.label=lower.next.label
++                else plan.next=lower.next end
++            end
++        end
++    end
+     if inspectScene and spec[2]==2974 and intents and selected then
+         local blackmaw=safe(AT.GetBlackmawQuestEvidence,result,place,r.quest,status)
+         if blackmaw then
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -13188,7 +13188,8 @@
+     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
+     local starterSlotUnverified=dungeonPlan and (dungeonPlan.blackfathomQuest
+         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
+-        or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed")
++        or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed"
++        or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed")
+     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
+         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
+     if dungeonPlan then
+@@ -14812,6 +14813,11 @@
+                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
+                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                 end
++                local lower=w.dungeonPlan and w.dungeonPlan.lowerSpireQuest
++                if w.mode=="dungeons" and lower and w.selectedQuest==lower.questID
++                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckLowerSpireQuestBagChange,result,lower.questID,lower.state)==true then
++                    queueRefresh(false,true) -- selected exact document or belongings only, no census
++                end
+                 local blackmaw=w.dungeonPlan and w.dungeonPlan.blackmawQuest
+                 if w.mode=="dungeons" and blackmaw and w.selectedQuest==blackmaw.questID
+                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackmawQuestBagChange,result,blackmaw.questID,blackmaw.state)==true then
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -1571,7 +1571,10 @@
+     picker.fieldGuide=desk
+     desk:SetFrameLevel(picker:GetFrameLevel()+2)
+     desk:Hide()
+-    desk:HookScript("OnHide",function() desk.pickupHandoff=nil;desk.contactGroup=nil end)
++    desk:HookScript("OnHide",function()
++        desk.pickupHandoff=nil;desk.contactGroup=nil
++        if desk.CloseOverlaps then desk.CloseOverlaps() end
++    end)
+     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
+     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
+     local function box(o,parent,x,y,width,height)
+@@ -1666,6 +1669,7 @@
+         end
+     end
+     function desk:Reset(keepChoice)
++        if self.CloseOverlaps then self.CloseOverlaps() end
+         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
+         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
+         self.followHere,self.localArea=nil,nil
+@@ -2141,6 +2145,7 @@
+             local e=b.entry
+             if not e or not GameTooltip or desk.census~=w.result or not b:IsShown() or details:IsShown()
+                 or desk.mapOwner~=AT.char or desk.mapCharacter~=characterKey() then return end
++            if chart.overlapSheet and chart.overlapSheet:IsShown() then return end
+             GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+             GameTooltip:SetText(("Stop %02d   /   %s"):format(e.camp.number,e.hub or e.place))
+             GameTooltip:AddLine(e.item.name,1,.94,.79,true)
+@@ -2155,6 +2160,7 @@
+             local b=theme.button(self,"",24,24,0,0,function(btn)
+                 if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
+                     and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown() and not details:IsShown()
++                    and not (chart.overlapSheet and chart.overlapSheet:IsShown())
+                     and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
+                     and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry,true) end
+             end)
+@@ -2163,12 +2169,154 @@
+             if theme.wheel then theme.wheel(b,function(_,d) self:GetScript("OnMouseWheel")(self,d) end) end
+             return b
+         end
++        local function mapAccess()
++            return w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
++                and frame.areaMode=="leveling" and desk.census==w.result and chart:IsShown()
++                and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()
++                and not desk.reading and not details:IsShown()
++                and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
++                and not (picker.planBoard and picker.planBoard:IsShown())
++        end
++        local pile=CreateFrame("Frame",nil,chart)
++        pile:SetFrameLevel(chart:GetFrameLevel()+7)
++        pile:EnableMouse(true)
++        chart.overlapSheet=pile
++        paint(pile,{.058,.073,.070,1}):SetAllPoints()
++        pile.rule=paint(pile,mint)
++        pile.title=ink(pile,17,white)
++        pile.caption=ink(pile,12,muted)
++        pile.count=ink(pile,12,mint)
++        pile.count:SetJustifyH("CENTER")
++        pile.rows={}
++        local layoutPile
++        local function pileScope()
++            local snap=w.result
++            -- An open chooser belongs to this exact character/chart, and
++            -- cannot follow the player into the next scene.
++            return {owner=AT.char,who=characterKey(),faction=read(UnitFactionGroup,"player"),
++                area=desk.area.id,map=desk.active.map,here=snap.currentMap,
++                raw=read(C_Map and C_Map.GetBestMapForUnit,"player"),level=snap.level}
++        end
++        local function closePile()
++            pile:Hide();pile.scope,pile.page,pile.changed=nil,nil,nil
++            for _,row in ipairs(pile.rows) do row.receipt,row.press=nil,nil;row:Hide() end
++        end
++        local function openPile(changed)
++            pile.scope,pile.page,pile.changed=pileScope(),1,changed
++            layoutPile()
++        end
++        pile.close=theme.button(pile,"Done",58,22,0,0,function()closePile() end)
++        pile.previous=theme.button(pile,"<",28,20,0,0,function(b)
++            if mapAccess() and pile:IsShown() and b:IsShown() then
++                pile.page=pile.page-1;layoutPile()
++            end
++        end)
++        pile.next=theme.button(pile,">",28,20,0,0,function(b)
++            if mapAccess() and pile:IsShown() and b:IsShown() then
++                pile.page=pile.page+1;layoutPile()
++            end
++        end)
++        for _,b in ipairs({pile.close,pile.previous,pile.next}) do desk.StyleAction(b,false) end
++        chart.moreStops=theme.button(desk,"",78,20,0,0,function(btn)
++            if not (btn:IsShown() and mapAccess() and #chart.overlaps>0) then return end
++            if pile:IsShown() then closePile();return end
++            openPile()
++        end)
++        desk.StyleAction(chart.moreStops,false)
++        face(chart.moreStops.caption,12)
++        chart.moreStops:Hide()
++        chart.overlaps={}
++        local function previewOverlap(btn)
++            local stamp,context=btn.press or btn.receipt,pile.scope
++            btn.press=nil
++            if not (stamp and mapAccess() and pile:IsShown() and btn:IsShown() and sameStep(context,pileScope())) then return end
++            local fresh=read(w.RefreshJourneyEvidence,w)
++            closePile()
++            frame:Update()
++            if not (fresh==true and mapAccess() and desk.area and desk.plan and sameStep(context,pileScope())
++                and desk.active.map==stamp.map) then return end
++            local e=desk.plan.byID[stamp.id]
++            if sameStep(stamp,stepStamp(e,desk.area)) then
++                selectEntry(e,true)
++            elseif #chart.overlaps>0 then
++                openPile(true)
++            end
++        end
++        for i=1,4 do
++            local row=theme.button(pile,"",200,35,0,0,previewOverlap)
++            row.background=paint(row,{.102,.124,.111,1}):SetAllPoints()
++            row.name=ink(row,14,white)
++            row.source=ink(row,11,muted)
++            row.tier=ink(row,11,mint)
++            row.tier:SetJustifyH("RIGHT")
++            row:SetScript("OnEnter",function(b)
++                local r=b.receipt
++                if not (r and GameTooltip and mapAccess() and pile:IsShown()) then return end
++                GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
++                GameTooltip:SetText(r.name)
++                GameTooltip:AddLine(b.source:GetText(),1,.92,.79,true)
++                GameTooltip:AddLine(b.tier:GetText(),.72,.90,.83,true)
++                GameTooltip:Show()
++            end)
++            row:SetScript("OnLeave",leave);row:SetScript("OnHide",leave)
++            row:SetScript("OnMouseDown",function(b,button)
++                -- A native update while the mouse is held must not transfer
++                -- consent to another quest painted into the same row.
++                b.press=button=="LeftButton" and b.receipt or nil
++            end)
++            row:Hide()
++            pile.rows[i]=row
++        end
++        layoutPile=function()
++            local rows=chart.overlaps
++            local pw,available=chart:GetWidth()-22,chart:GetHeight()-20
++            if not (pile.scope and mapAccess() and sameStep(pile.scope,pileScope())
++                and #rows>0 and pw>=212 and available>=114) then closePile();return end
++            local shown=math.min(#pile.rows,math.floor((available-77)/37))
++            local pages=math.ceil(#rows/shown)
++            local page=math.max(1,math.min(pages,pile.page or 1));pile.page=page
++            local count=math.min(shown,#rows-(page-1)*shown)
++            local ph=52+count*37+(pages>1 and 25 or 9)
++            box(pile,chart,11,10,pw,ph)
++            box(pile.rule,pile,0,0,pw,2)
++            box(pile.close,pile,pw-68,8,58,22)
++            face(pile.title,pw<275 and 15 or 17)
++            label(pile.title,pile,12,8,pw-86,21,"More map stops")
++            local caption=pw<304 and (pile.changed and "Stops changed. Review again." or "Preview only. Pin unchanged.")
++                or (pile.changed and "Stops changed. Choose from the updated map." or "Select a stop to preview. Your pin stays put.")
++            label(pile.caption,pile,12,33,pw-24,15,caption)
++             for i,button in ipairs(pile.rows) do
++                local r=i<=shown and rows[(page-1)*shown+i]
++                if r then
++                    local e=r.entry
++                    if not sameStep(button.receipt,r.stamp) then leave(button) end
++                    button.receipt=r.stamp
++                    box(button,pile,11,52+(i-1)*37,pw-22,34)
++                    label(button.name,button,7,2,pw-43,16,("%02d  %s"):format(e.camp.number,e.item.name))
++                    label(button.source,button,7,18,pw-129,14,(e.item.giver or e.place).."  ("..e.coords..")")
++                    label(button.tier,button,pw-114,18,85,14,e.item.actionable and
++                        (e.item.partyDeferred and "Group option" or "Confirmed") or "Scout lead")
++                    button.tier:SetTextColor(unpack(e.item.actionable and mint or gold))
++                    button:Show()
++                else button.receipt=nil;button:Hide() end
++            end
++            box(pile.previous,pile,12,ph-26,28,20);box(pile.next,pile,pw-40,ph-26,28,20)
++            label(pile.count,pile,46,ph-24,pw-92,17,("Page %d of %d"):format(page,pages))
++            pile.count:SetShown(pages>1)
++            pile.previous:SetShown(page>1);pile.next:SetShown(page<pages)
++            pile:Show()
++        end
++        closePile()
++        desk.CloseOverlaps=closePile
+         function chart:DrawStops()
+             for _,b in ipairs(self.badges) do b:Hide();b.entry=nil end
+             self.you:Hide()
+             local g=self.mapGeometry
+             local fw,fh=self:GetWidth(),self:GetHeight()
+             local ready=g and self.baseArt and desk.active
++            local previous=self.overlaps
++            local overlaps={}
++            self.overlaps=overlaps
+             local function legend(txt)
+                 local rail=self.railTop
+                 local y=fh+rail+3
+@@ -2182,7 +2330,23 @@
+                     end
+                 end
+                 local edge=ready and (self.you:IsShown() and 255 or 187) or 10
+-                label(self.status,desk,edge,y+1,fw-edge-10,16,txt)
++                local extra=#overlaps>0 and fw-edge>=69 and fh>=134 and not desk.reading
++                self.moreStops:SetShown(not not extra)
++                self.status:SetShown(not extra)
++                if extra then
++                    self.moreStops.caption:SetText(("+%d %s"):format(#overlaps,#overlaps==1 and "stop" or "stops"))
++                    local wt=math.min(88,fw-edge-5)
++                    box(self.moreStops,desk,fw-wt-5,y-2,wt,22)
++                else label(self.status,desk,edge,y+1,fw-edge-10,16,txt) end
++                if pile.scope then
++                    if not extra then closePile();return end
++                    local same=#previous==#overlaps
++                    if same then
++                        for i,x in ipairs(overlaps) do if not sameStep(x.stamp,previous[i].stamp) then same=false;break end end
++                    end
++                    if not same then pile.changed,pile.page=true,1 end
++                    layoutPile()
++                end
+             end
+             if not ready then legend("No chart  /  Use Steps");return end
+             -- Keep zoom buttons out of the selected stop, even at the edge.
+@@ -2200,14 +2364,22 @@
+             local taken={}
+             local selected=false
+             local function mark(e)
+-                if not e.x or not e.y or e.map~=desk.active.map or #taken>=15 then return end
++                if not e.x or not e.y or e.map~=desk.active.map then return end
+                 local x,y=g.x+e.x*g.w,g.y+e.y*g.h
+                 local active=e==desk.active
+                 local radius=active and (fh<210 and 17 or 20) or (fh<210 and 13 or 15)
+                 radius=math.min(radius,math.floor(math.min(x,y,fw-x,fh-y)))
+-                if radius<12 or not clear(x,y,radius) then return end
+-                for _,p in ipairs(taken) do
+-                    if math.abs(x-p[1])<radius+p[3]+1 and math.abs(y-p[2])<radius+p[3]+1 then return end
++                if x<0 or x>fw or y<0 or y>fh then return end
++                local obscured=radius<12 or not clear(x,y,radius) or #taken>=15
++                if not obscured then
++                    for _,p in ipairs(taken) do
++                        if math.abs(x-p[1])<radius+p[3]+1 and math.abs(y-p[2])<radius+p[3]+1 then obscured=true;break end
++                    end
++                end
++                if obscured then
++                    local stamp=not active and stepStamp(e,desk.area)
++                    if stamp then overlaps[#overlaps+1]={entry=e,stamp=stamp} end
++                    return
+                 end
+                 local i=#taken+1;taken[i]={x,y,radius}
+                 local b=self.badges[i] or newBadge(self)
+--- a/NQT/LevelGuideGivers.lua
++++ b/NQT/LevelGuideGivers.lua
+@@ -5452,4 +5452,5 @@
+ -- Forever 71139's Globe starts #6922 only when the native slot confirms it.
+ -- The legacy recorded #909 uses the same item/name and cannot supply that proof.
+ -- The native Horde moulding requires its own #94973 slot metadata.
+-AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973}
++-- Native Bijou reports are distinct identity-checked starters.
++AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002}
 --- /dev/null
-+++ b/NQT/BlackmawQuestEvidence.lua
-@@ -0,0 +1,223 @@
++++ b/NQT/LowerSpireQuestEvidence.lua
+@@ -0,0 +1,240 @@
 +local _,AT=...
-+-- Native Forever 1.60.1.71139 quests (Efficient Games, CC BY 4.0);
-+-- 71037 loot observations bind Withermaw #247195 -> claws #249697,
-+-- Bonesnout #247198 -> tusks #249696, Bloodmane #247209 -> #276893,
-+-- and plant object #571511 -> #250773. No chances or mechanics inferred.
-+local V,B,R,M,P=92065,92069,92343,97198,97327
-+local placeID,instanceID="dungeon:blackmaw hold",2974
++-- Native WoW Forever 71139 quests (Efficient Games native observations; CC BY 4.0).
++-- Blizzard Forever raids 24320506 explicitly places Warlord's Command in Lower Spire.
++-- Instance #229 alone cannot identify the wing, floor, corpse, chest, route or current boss availability.
++local W,B0,BH,RH,BA,RA=4903,4981,4982,4983,5001,5002
++local placeID="dungeon:blackrock spire"
 +local profiles={
-+    [V]={name="Blackmaw Reclamation",min=47,items={249692},recipient="Gatekeeper Rageroar",area="Ursolan",map=1447,
-+        rows={{464115,249692,1,"Varrox Bleakhoof's Head",nil,"Varrox Bleakhoof"}},
-+        note="Varrox's head turns in outside Blackmaw Hold at Ursolan."},
-+    [B]={name="Claws That Rend, Tusks that Gore",min=45,items={249697,249696},recipient="Ogtinc",area="Azshara",map=1447,
-+        rows={{464120,249697,1,"Claws of the Great Bear",nil,"Withermaw"},
-+              {464239,249696,1,"Tusks of the Unbroken",nil,"Bonesnout the Unbroken"}},
-+        note="Withermaw and Bonesnout supply different items. Finishing one does not finish the other."},
-+    [R]={name="Get to the Roots of It",min=45,side="Horde",items={250773},recipient="Nara Wildmane",area="Thunder Bluff",map=1456,
-+        rows={{464441,250773,10,"Nordrassil Root Cap","Nordrassil Root Caps"}},
-+        note="Pick fresh root caps inside Blackmaw Hold. They are a plant-object collection, not boss loot."},
-+    [M]={name="Blackmaw Magic",min=52,side="Horde",items={276893},recipient="Muln Earthfury",area="Mulgore",map=1412,
-+        rows={{475461,276893,1,"Blackmaw Ritual Totem",nil,"Elder Shaman Bloodmane"}},
-+        note="The Ritual Totem was observed from Elder Shaman Bloodmane. Other sources and drop chances are unverified."},
-+    [P]={name="Blackmaw Pouches",min=55,items={273050},recipient="Ekkal",area="the Ruins of Eldarath",map=1447,
-+        rows={{475808,273050,5,"Blackmaw Pouch","Blackmaw Pouches"}},
-+        note="Track this accepted set of five pouches. The account's future eligibility is not inferred."},
++    [W]={name="Warlord's Command",side="Horde",items={12562},recipient="Warlord Goretooth",area="Kargath",map=1418,
++        rows={{383256,9568,1,"Overlord Wyrmthalak",nil,"monster"},{383257,9196,1,"Highlord Omokk",nil,"monster"},
++              {383258,9237,1,"War Master Voone",nil,"monster"},{383259,12562,1,"Important Blackrock Documents",nil,"item",1}},
++        note="Lower Spire quest. Important Blackrock Documents are a separate objective, not guaranteed boss loot."},
++    [B0]={name="Operative Bijou",side="Horde",rows={},note="Finding Bijou is a contact, not an escort or boss objective."},
++    [BH]={name="Bijou's Belongings",side="Horde",items={12345},rows={{382588,12345,1,"Bijou's Belongings",nil,"item",1}},
++        note="Bijou describes a stash on the bottom floor. That does not identify your current floor or the stash position."},
++    [BA]={name="Bijou's Belongings",side="Alliance",allianceMask=true,items={12345},
++        rows={{382556,12345,1,"Bijou's Belongings",nil,"item",1}},note="Return the belongings to Bijou before the separate Alliance courier step."},
++    [RH]={name="Bijou's Reconnaissance Report",side="Horde",items={12652},starter=12652,
++        rows={{382420,12652,1,"Bijou's Reconnaissance Report",nil,"item",1}},
++        recipient="Grandmaster Lexlort",area="Kargath",map=1418,
++        note="This Horde report goes to Lexlort in Kargath. It isn't the Alliance information for Marshal Maxwell."},
++    [RA]={name="Message to Maxwell",side="Alliance",items={12770},starter=12770,
++        rows={{382735,12770,1,"Bijou's Information",nil,"item",1}},
++        recipient="Marshal Maxwell",area="the Burning Steppes",map=1428,
++        note="This Alliance information goes to Maxwell in the Burning Steppes, not back into the dungeon or to Lexlort."},
 +}
 +local function plain(v) return not issecretvalue or not issecretvalue(v) end
 +local function tableOK(v) return plain(v) and type(v)=="table" end
@@ -38,14 +360,14 @@
 +local function supported(id,p)
 +    local row=field(AT.ForeverLevelGuideQuests,id)
 +    local req=field(row,10)
-+    local mask=p.side and "aa2aaaaa4e0ab3b2" or "ffffffffffffffff"
-+    if field(row,9)~=p.name or field(row,1)~=p.min or field(row,3)~=16554 or field(row,5)~=mask
++    local mask=p.allianceMask and "55155555b1354c4d" or "ffffffffffffffff"
++    if field(row,9)~=p.name or field(row,1)~=55 or field(row,3)~=1583 or field(row,5)~=mask
 +        or not tableOK(req) or #req~=#p.rows
-+        or safe(AT.ForeverDungeonForQuest,id,"Blackmaw Hold")~="Blackmaw Hold" then return end
++        or safe(AT.ForeverDungeonForQuest,id,"Blackrock Spire")~="Blackrock Spire" then return end
 +    -- The compact catalog's item ordering is checked independently from the
 +    -- live quest log. Native rows are matched by ID/label, never by position.
 +    for i,o in ipairs(p.rows) do
-+        if field(req[i],1)~=2 or field(req[i],2)~=o[2] or field(req[i],3)~=o[3] then return end
++        if field(req[i],1)~=(o[6]=="monster" and 1 or 2) or field(req[i],2)~=o[2] or field(req[i],3)~=o[3] then return end
 +    end
 +    return true
 +end
@@ -53,8 +375,8 @@
 +    local guid,side,level=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
 +    local locale=safe(GetLocale)
 +    if not tableOK(AT.char) or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
-+        or (side~="Horde" and side~="Alliance") or (p.side and side~=p.side) or (locale~="enUS" and locale~="enGB")
-+        or not whole(level,60) or level<p.min or level~=field(result,"level") then return end
++        or side~=p.side or (locale~="enUS" and locale~="enGB")
++        or not whole(level,60) or level<55 or level~=field(result,"level") then return end
 +    return guid,AT.char,side
 +end
 +local function nativeInstance()
@@ -68,7 +390,7 @@
 +    local Q=C_QuestLog
 +    return field(field(result,"hiddenQuestIDs"),id)==true or field(field(result,"retiredPending"),id)==true
 +        or safe(Q and Q.IsQuestDisabledForSession,id)==true or safe(Q and Q.IsFailed,id)==true
-+        or safe(Q and Q.IsOnQuest,id)~=true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
++        or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
 +end
 +local function carried(id)
 +    local api=C_Item and C_Item.GetItemCount
@@ -95,9 +417,9 @@
 +    byID[id]=c
 +    return c
 +end
-+function AT.CheckBlackmawQuestBagChange(result,id,state)
++function AT.CheckLowerSpireQuestBagChange(result,id,state)
 +    local p=plain(id) and id and profiles[id]
-+    if not p or invalid(result,id) then return false end
++    if not p or not p.items or invalid(result,id) then return false end
 +    local c=cacheView(result,id,p,state,true)
 +    if not c then return false end
 +    local new,changed=materials(p),false
@@ -120,7 +442,7 @@
 +        if not tableOK(row) then return result,true end
 +        local n,total,done=field(row,"numFulfilled"),field(row,"numRequired"),field(row,"finished")
 +        local ids,hasID={},false
-+        for _,key in ipairs({"objectiveID","objectiveId","objectID","objectId","itemID","itemId"}) do
++        for _,key in ipairs({"objectiveID","objectiveId","objectID","objectId","itemID","itemId","creatureID","creatureId"}) do
 +            local v=row[key]
 +            if not plain(v) then return result,true end
 +            if v~=nil then ids[key]=v;hasID=true end
@@ -129,11 +451,14 @@
 +        for i,o in ipairs(p.rows)do
 +            local name=field(row,"text")
 +            local named=caption(name,o[4],n,o[3]) or caption(name,o[5],n,o[3])
++                or (o[6]=="monster" and whole(n,1) and name==o[4].." slain: "..n.."/1")
 +            if named then byName=i end
-+            if field(row,"type")=="item" then
++            if field(row,"type")==o[6] then
 +                local agrees=true
 +                for key,v in pairs(ids)do
-+                    if v~=(key:sub(1,9)=="objective" and o[1] or o[2]) then agrees=false;break end
++                    if v~=(key:sub(1,9)=="objective" and o[1] or o[2])
++                        or (key:sub(1,4)=="item" and o[6]~="item")
++                        or (key:sub(1,8)=="creature" and o[6]~="monster") then agrees=false;break end
 +                end
 +                if agrees and (hasID or named) then if found then return result,true end;found=i end
 +            end
@@ -156,402 +481,303 @@
 +    if v==nil then return nil end
 +    return false
 +end
-+function AT.GetBlackmawQuestEvidence(result,place,q,state)
++function AT.GetLowerSpireQuestEvidence(result,place,q,state)
 +    local id=field(q,"id")
 +    local p=id and profiles[id]
 +    if not p or field(place,"id")~=placeID or field(place,"kind")~="dungeon" or field(q,"name")~=p.name
-+        or state~="held" and state~="ready" or not identity(result,p) or invalid(result,id) then return end
-+    local c=cacheView(result,id,p,state)
-+    if not c then return end
-+    local s={questID=id,state=state,inside=safe(nativeInstance)==instanceID,access="unverified",canRoute=false,note=p.note}
++        or not identity(result,p) or invalid(result,id) then return end
++    local Q=C_QuestLog
++    local on=safe(Q and Q.IsOnQuest,id)
++    if state=="held" or state=="ready" then
++        if on~=true then return end
++    elseif p.starter and (state=="pickup" or state=="scout") then
++        if on~=false or field(q,"journeyCarriedStartItem")~=p.starter then return end
++    else return end
++    local s={questID=id,state=state,inSpire=safe(nativeInstance)==229,wing="unverified",access="unverified",canRoute=false,note=p.note}
 +    local function step(stage,kind,label,actor)
 +        s.stage=stage
-+        s.next={kind=kind,label=label,actor=actor,questID=id,evidenceKind="blackmaw-quest-scene",canRoute=false}
++        s.next={kind=kind,label=label,actor=actor,questID=id,evidenceKind="lower-spire-quest-scene",canRoute=false}
 +        return s
++    end
++    if id==B0 then
++        if not supported(id,p) then return end
++        if nativeReady(id)==true then return step("bijou_ready","turn_in","Speak with Bijou inside Blackrock Spire about her assignment.","Bijou") end
++        if state=="ready" then return step("check_credit","check_remaining","Check the current Bijou contact completion before leaving.") end
++        return step("find_bijou","quest_preparation","Find Bijou inside Blackrock Spire and ask what happened to her.","Bijou")
++    end
++    local c=cacheView(result,id,p,state)
++    if not c then return end
++    if state=="pickup" or state=="scout" then
++        if state=="pickup" and c.items[1] and c.items[1]>=1 and safe(AT.RecheckLevelGuideCarriedStarter,id,p.starter)==true then
++            return step("report_start","pick_up","Use "..p.rows[1][4].." in your bags. The next hand-in is outside Blackrock Spire.")
++        end
++        return step("starter_unconfirmed","check_remaining","Check the actual quest offer on this report. A different faction's document is not proof.")
 +    end
 +    local progress,conflict=counters(id,p)
 +    local ready=nativeReady(id)
-+    local anyPending,allCredited,allCarried=false,true,true
++    local pending,allCredited,allCarried=false,true,true
 +    for i,o in ipairs(p.rows)do
-+        if progress[i] and progress[i]<o[3] then anyPending=true end
-+        if progress[i]~=o[3] then allCredited=false end
-+        if not c.items[i] or c.items[i]<o[3] then allCarried=false end
++        if progress[i]==0 then pending=true end
++        if progress[i]~=1 then allCredited=false end
++        if o[7] and (not c.items[o[7]] or c.items[o[7]]<1) then allCarried=false end
 +    end
-+    if conflict or ((ready==true or state=="ready") and (ready==false or anyPending or not allCarried)) then
-+        return step("check_credit","check_remaining","Verify the exact loot and quest credit before leaving or repeating an objective.")
++    if conflict or ((ready==true or state=="ready") and (ready==false or pending or not allCarried)) then
++        return step("check_credit","check_remaining","Verify the exact quest credit before leaving or repeating an objective.")
 +    end
 +    if ready==true or (ready==nil and state=="ready" and allCredited) then
++        if id==BH or id==BA then return step("belongings_handoff","turn_in","Return the belongings to Bijou inside Blackrock Spire.","Bijou") end
 +        s.handoffMap=p.map
-+        local verb=id==M and "Check the ready Ritual Totem hand-in with " or "Return to "
++        local verb=id==W and "Report to " or ("Bring "..p.rows[1][4].." to ")
 +        return step("outside_handoff","turn_in",verb..p.recipient.." in "..p.area..".",p.recipient)
 +    end
-+    if allCarried or allCredited then
-+        return step("check_credit","check_remaining","The required items look collected or credited. Check the game's turn-in signal.")
++    if allCredited or (id~=W and allCarried) then
++        return step("check_credit","check_remaining","The objective looks collected or credited. Check the game's turn-in signal.")
 +    end
-+    if id==B then
-+        local remaining={}
-+        for i,o in ipairs(p.rows)do
-+            local n,bag=progress[i],c.items[i]
-+            if n~=1 and not (bag and bag>=1) then
-+                if n==0 and bag==0 then
-+                    remaining[#remaining+1]={o[4].." from "..o[6],o[6],true}
-+                else
-+                    remaining[#remaining+1]={o[4].." from "..o[6],o[6],false}
-+                end
-+            end
++    if id==W then
++        local mobs,unknown={},false
++        for i=1,3 do
++            if progress[i]==0 then mobs[#mobs+1]=p.rows[i][4]
++            elseif progress[i]~=1 then unknown=true end
 +        end
-+        if #remaining==0 then
-+            return step("check_credit","check_remaining","Both items appear carried or credited. Verify the game's turn-in status.")
++        local doc=c.items[1]
++        local needed=progress[4]==0 and doc==0
++        local docUnknown=progress[4]~=1 and not needed
++        if #mobs==0 and not unknown and needed then
++            return step("find_documents","quest_preparation","All three bosses are credited. Recover the Important Blackrock Documents in Lower Blackrock Spire.")
 +        end
-+        if #remaining==1 then
-+            local label=remaining[1][1]
-+            if not remaining[1][3] then
-+                return step("one_beast_unknown","check_remaining","Check the remaining item: "..label..".",remaining[1][2])
-+            end
-+            return step("one_beast","quest_preparation","Still needed: "..label..".",remaining[1][2])
++        if #mobs==0 and not needed then
++            local label=unknown and "Check the three named Lower Spire boss objectives; their exact credit is unavailable."
++                or "The bosses are credited. Verify the Documents item and the game's turn-in status."
++            return step("check_credit","check_remaining",label)
 +        end
-+        if not remaining[1][3] or not remaining[2][3] then
-+            return step("beasts_unknown","check_remaining","Check your Claws of the Great Bear (Withermaw) and Tusks of the Unbroken (Bonesnout) before repeating either fight.")
-+        end
-+        return step("both_beasts","quest_preparation","Find the Claws of the Great Bear from Withermaw and the Tusks of the Unbroken from Bonesnout.")
++        local text=#mobs>0 and ("Lower Spire bosses remaining: "..table.concat(mobs,", ")..".") or "Check remaining boss credit in Lower Spire."
++        if needed then text=text.." Documents still needed."
++        elseif docUnknown then text=text.." Check the Documents." end
++        return step("command_remaining","quest_preparation",text,#mobs==1 and mobs[1] or nil)
 +    end
-+    if id==R or id==P then
-+        local o=p.rows[1]
-+        local n=progress[1]
-+        local count=n and (" ("..n.."/"..o[3]..")") or (" (need "..o[3]..")")
-+        return step(id==R and "collect_roots" or "collect_pouches","quest_preparation","Gather "..o[5]..count.." inside Blackmaw Hold.")
++    if id==BH then
++        return step("belongings_horde","quest_preparation","Look for Bijou's Belongings on the bottom floor she describes in Blackrock Spire.")
 +    end
-+    local o=p.rows[1]
-+    return step(id==V and "varrox_head" or "ritual_totem","quest_preparation","Recover the "..o[4].." from "..o[6].." in Blackmaw Hold.",o[6])
++    if id==BA then
++        return step("belongings_alliance","quest_preparation","Find Bijou's Belongings inside Blackrock Spire and bring them back to her.")
++    end
++    return step("report_item_missing","check_remaining","Check for the exact courier document from Bijou before traveling to the outdoor recipient.")
 +end
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -403,6 +403,18 @@
-     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
-     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
-     else next("scout","No new verified dungeon pickup right now.") end
-+    if inspectScene and spec[2]==2974 and intents and selected then
-+        local blackmaw=safe(AT.GetBlackmawQuestEvidence,result,place,r.quest,status)
-+        if blackmaw then
-+            plan.blackmawQuest=blackmaw
-+            plan.preparation={note=blackmaw.note}
-+            if blackmaw.next then
-+                if blackmaw.stage=="outside_handoff" and plan.next.kind=="turn_in" and plan.next.actor==blackmaw.next.actor
-+                    and plan.next.mapID==blackmaw.handoffMap then plan.next.label=blackmaw.next.label
-+                else plan.next=blackmaw.next end
-+            end
-+        end
-+    end
-     if inspectScene and spec[2]==3039 and intents and selected then
-         local kroldok=safe(AT.GetKroldokQuestEvidence,result,place,r.quest,status)
-         if kroldok then
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1962,11 +1962,51 @@
-         end
-         candidates[q]=true
-     end
--    local function opposedMapGiver(q,nativeMap,v)
-+    local signedZoneCharts={}
-+    local function opposedMapGiver(q,nativeMap,v,offerPlace)
-         if side~=1 and side~=2 or not positive(q) then return false end
-         local x,y=field(v,"x"),field(v,"y")
-         local name=field(v,"questGiverName")
--        if not (positive(nativeMap) and validPoint(x,y) and validName(name)) then return false end
-+        if not (positive(nativeMap) and validPoint(x,y)) then return false end
-+        if not validName(name) then
-+            -- The stock QuestPOIMapInfo never names the actor. Exclude only
-+            -- this marker when signed quest/location data identify exactly
-+            -- one opposing NPC, not a quest globally or a remote floor.
-+            if not (plain(v.questGiverName) and v.questGiverName==nil and offerPlace.kind=="zone"
-+                and offerPlace.map==nativeMap
-+                and field(v,"mapID")==nativeMap and field(v,"isMapIndicatorQuest")==false
-+                and field(v,"inProgress")==false and plain(v.childDepth) and (v.childDepth==nil or v.childDepth==0)) then
-+                return false
-+            end
-+            local primary=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q]
-+            local more=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q]
-+            if not (primary or more) then return false end
-+            if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
-+            if not signedZoneCharts[nativeMap] then return false end
-+            local actor,entity,exact,ambiguous
-+            local function compare(rows)
-+                for _,r in ipairs(rows or {}) do
-+                    if r[1]==nativeMap and validPoint(r[2],r[3]) then
-+                        local distance=abs(r[2]-x)+abs(r[3]-y)
-+                        if distance<=.004 then
-+                            -- A nearby neutral, same-side, unnamed, object
-+                            -- or conflicting witness keeps availability
-+                            -- unchanged. An absent friendly record is not
-+                            -- affirmative evidence of an opposing marker.
-+                            if r[4]~=3-side or r[7]==1 or not positive(r[5]) or not validName(r[6]) or not r[6]:find("%S")
-+                                or (entity and (entity~=r[5] or actor~=key(r[6]))) then
-+                                ambiguous=true;return
-+                            end
-+                            actor,entity=key(r[6]),r[5]
-+                            if distance<=.0015 then exact=true end
-+                        end
-+                    end
-+                end
-+            end
-+            compare(primary)
-+            if not ambiguous then compare(more) end
-+            return exact==true and not ambiguous
-+        end
-         local opposed
-         -- A neutral quest mask says nothing about an exact starter NPC.
-         -- Match chart, point and name; never infer faction merely because
-@@ -2027,7 +2067,7 @@
-             local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
-             if questLines then
-                 if valid and positive(actual) then pin(q,p,known) end
--            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v) then
-+            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v,p) then
-                 pin(q,p,live,"map_offer")
-                 local x,y=field(v,"x"),field(v,"y")
-                 local previous=positive(q) and nativeStarts[q]
-@@ -14772,6 +14812,11 @@
-                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
-                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
-                 end
-+                local blackmaw=w.dungeonPlan and w.dungeonPlan.blackmawQuest
-+                if w.mode=="dungeons" and blackmaw and w.selectedQuest==blackmaw.questID
-+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackmawQuestBagChange,result,blackmaw.questID,blackmaw.state)==true then
-+                    queueRefresh(false,true) -- exact selected quest items, no census
-+                end
-                 local kroldok=w.dungeonPlan and w.dungeonPlan.kroldokQuest
-                 if w.mode=="dungeons" and kroldok and w.selectedQuest==kroldok.questID
-                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckKroldokQuestBagChange,result,kroldok.questID,kroldok.state)==true then
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2990,6 +2990,17 @@
-         -- A map POI by itself cannot settle that ambiguity.
-         if same and (not scope.needDialogReoffer or method=="gossip" or method=="greeting" or method=="detail") then return leg end
-     end
-+    local function pickupRange(scope)
-+        -- Only the signed same-chart stop can influence this priority.
-+        -- Straight-line proximity is a UI cue, never a route or NPC range.
-+        local c,snap=scope.contact,w.result
-+        if not c or not snap or c.map~=snap.currentMap or c.map~=scope.map then return end
-+        local p=currentRankingPosition(c.map)
-+        if not p then return end
-+        local d=((p.x-c.x)*p.w)^2+((p.y-c.y)*p.h)^2
-+        local threshold=scope.pickupRange=="away" and 120 or 180
-+        return d>=threshold^2 and "away" or "near"
-+    end
-     local function visit(scope,pendingOnly)
-         if scope==nil or not scope.members then return end
-         local here=w.result.currentMap
-@@ -2997,6 +3008,7 @@
-         local best,bestScore,picked,paid,skipped=nil,0,0,0,0
-         local siblings=not pendingOnly and {}
-         local inspected
-+        local ranged,awayPickups=false,0
-         local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
-             local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint}
-             if score>bestScore then best,bestScore=entry,score end
-@@ -3040,8 +3052,25 @@
-                 elseif signedOffer(scope,m) then
-                     m.available=true
-                     if slots and slots>0 then
--                        keep(m,80,"Next pickup","Talk to "..scope.contact.actor
--                            .." to accept this quest before leaving the stop.")
-+                        if not ranged then
-+                            scope.pickupRangeRead=pickupRange(scope)
-+                            -- Missing coordinates cannot establish a visit
-+                            -- or reversal; keep the last same-chart order.
-+                            scope.pickupRange=scope.pickupRangeRead or scope.pickupRange
-+                            ranged=true
-+                        end
-+                        local actor=scope.contact.actor
-+                        if scope.pickupRange=="away" then
-+                            awayPickups=awayPickups+1
-+                            if scope.pickupRangeRead then
-+                                keep(m,7,"Return for pickup","When you're ready, return to "..actor.." to accept this quest.")
-+                            else
-+                                keep(m,7,"Pickup available","Talk to "..actor.." to accept this quest.")
-+                            end
-+                        else
-+                            keep(m,80,"Next pickup","Talk to "..actor.." to accept this quest"
-+                                ..(scope.pickupRangeRead=="near" and " before leaving the stop." or "."))
-+                        end
-                     else
-                         keep(m,8,"Pickup waiting",slots==0 and "Free a quest slot before picking up this quest."
-                             or "Quest-log space is unknown. Check it before picking up this quest.")
-@@ -3049,7 +3078,11 @@
-                 elseif held~=true or here~=scope.map then m.available=nil end
-             end
-         end
--        return inspected and siblings[inspected] or best,picked,paid,skipped,siblings,inspected
-+        if not pendingOnly then
-+            scope.pickupRangeRelevant=ranged
-+            if not ranged then scope.pickupRange,scope.pickupRangeRead=nil,nil end
-+        end
-+        return inspected and siblings[inspected] or best,picked,paid,skipped,siblings,inspected,awayPickups
-     end
-     local function hideSiblings()
-         follow.siblingChoice=nil
-@@ -3466,6 +3499,12 @@
-         if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
-         self.lastText=text
-     end
-+    function follow:Moved()
-+        -- Reuse the Atlas movement tick. Closed drawers and stops with
-+        -- no actionable sibling don't read player coordinates here.
-+        if run and opened==run and sheet:IsShown() and run.pickupRangeRelevant and owns()
-+            and pickupRange(run)~=run.pickupRangeRead then self:Render() end
-+    end
-     function follow:Render()
-         if reviewing then
-             if not ownsCharacter() or (reviewing~="closed" and not ownsIdentity()) then self:Clear() end
-@@ -3480,6 +3519,7 @@
-                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
-                 local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
-                 local presenting=opened==run
-+                run.pickupRange,run.pickupRangeRead,run.pickupRangeRelevant=nil,nil,nil
-                 self.mapProof,self.mapMember,self.nextLeg,mapNote=nil,nil,nil,nil
-                 self.map:Hide();self.next:Hide();self.stopProgress:Hide()
-                 sheet:SetShown(presenting)
-@@ -3578,9 +3618,9 @@
-             or phase=="complete" and (run.quickOutcome and "Review turn-in" or "Quest complete")
-             or batchHere() and "Follow stop" or "Follow quest")
-         if not presenting then return end
--        local step,picked,paid,skipped,siblings,inspected
-+        local step,picked,paid,skipped,siblings,inspected,awayPickups
-         if grouped then
--            step,picked,paid,skipped,siblings,inspected=visit(run)
-+            step,picked,paid,skipped,siblings,inspected,awayPickups=visit(run)
-             if run.memberReview and not inspected then run.memberReview,mapNote=nil,nil end
-         end
-         local navigating=siblings and (#siblings>1 or inspected~=nil)
-@@ -3638,6 +3678,11 @@
-             stage,text=terrain.title,terrain.text
-             if not proof then mapNote=nil end
-         elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
-+        if awayPickups and awayPickups>0 and mapPhase~="at_hand_in" and
-+            (mapPhase=="objectives" or mapPhase=="objectives_settled" or mapPhase=="turn_in" or terrain) then
-+            text=text..("\n\n%s still has %d pickup%s at this stop."):format(run.contact.actor,awayPickups,
-+                awayPickups==1 and "" or "s")
-+        end
-         watchBag(not terrain and bagHint==true)
-         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
-         self.nextLeg=ended and nextLeg(run,endState) or nil
-@@ -6482,7 +6527,11 @@
-         else locationElapsed=0 end
-         if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then
-             fieldElapsed=fieldElapsed+delta
--            if fieldElapsed>=3 then fieldElapsed=0;desk:Moved() end
-+            if fieldElapsed>=3 then
-+                fieldElapsed=0
-+                desk:Moved()
-+                if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Moved() end
-+            end
-         end
-         -- Distance to an already known payout changes without a quest, XP
-         -- or zone event. Only repaint while that lightweight check can help.
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1657
-+## Version: 1.5.1658
+-## Version: 1.5.1658
++## Version: 1.5.1659
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -51,6 +51,7 @@
- HallOfThanesEvidence.lua
+@@ -52,6 +52,7 @@
  BlackfathomQuestEvidence.lua
  KroldokQuestEvidence.lua
-+BlackmawQuestEvidence.lua
+ BlackmawQuestEvidence.lua
++LowerSpireQuestEvidence.lua
  ShaperLandmarkEvidence.lua
  ScholomanceKeyEvidence.lua
  MapCoordinates.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -777,6 +777,47 @@
-     if exact then return exact.x,exact.y end
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3076,7 +3076,8 @@
+     if not name then
+         if GameTooltip then
+             GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
+-            GameTooltip:SetText("More mobs that drop this item")
++            GameTooltip:SetText("More quest targets")
++            GameTooltip:AddLine("Open the list and hover over a target to see any verified loot evidence available for it.",.80,.86,.88,true)
+             GameTooltip:Show()
+         end
+         return
+@@ -3153,6 +3154,130 @@
+ local function objectiveMobIsCurrent(self,b)
+     return self.questId and self.questId==b.qid and (not self.IsVisible or self:IsVisible())
  end
- 
-+-- The signed ordinary Zephras tiles are available but world 2991 has no
-+-- faction-settlement table. Reuse only the existing exact physical island
-+-- footprint proof for a live, faction-matched Skyborne in the native chart.
-+-- This is not new chart coverage, a general hazard exemption or authority
-+-- to finish arrival. A positive independent native inverse is mandatory.
-+local function zephrasWarmInverseGround(maps,map,current,info,blank,x,y,wx,wy,wz)
-+    if map~=2521 or current~=map or not blank or not rawequal(C_Map,maps) then return false end
-+    local id,parent=rawget(info,"mapID"),rawget(info,"parentMapID")
-+    if not finite(id) or id~=map or not finite(parent) or parent~=947 then return false end
-+    local root=safe(maps.GetMapInfo,947)
-+    local worldKind=Enum and Enum.UIMapType and Enum.UIMapType.World or 1
-+    if not clean(root) or type(root)~="table" then return false end
-+    local rootID,kind=rawget(root,"mapID"),rawget(root,"mapType")
-+    if not finite(rootID) or rootID~=947 or not finite(kind) or kind~=worldKind then return false end
-+    local side=safe(UnitFactionGroup,"player")
-+    local _,_,race=safe(UnitRace,"player")
-+    if not clean(side) or not finite(race)
-+        or not (side=="Alliance" and race==95 or side=="Horde" and race==96) then return false end
-+    local function off(fn,...)
-+        local v=safe(fn,...)
-+        return clean(v) and v==false
-+    end
-+    local active=safe(maps.GetBestMapForUnit,"player")
-+    if not verifiedOutdoors() or not finite(active) or active~=map
-+        or not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
-+        or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player")
-+        or (type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player")) then return false end
-+    -- A late positive, protected or malformed stock result is not a
-+    -- continuing loading state. The next healthy update can own it again.
-+    local ok,p=pcall(maps.GetPlayerMapPosition,map,"player")
-+    if not ok or not clean(p) then return false end
-+    if p~=nil then
-+        local a,b=safe(function()return p:GetXY()end)
-+        if not finite(a) or not finite(b) or a~=0 or b~=0 then return false end
-+    end
-+    local a,b,z,w=safe(UnitPosition,"player")
-+    return finite(a) and finite(b) and finite(z) and finite(w) and w==2991
-+        and (a-wx)^2+(b-wy)^2<=.50^2 and math.abs(z-wz)<=.5
-+        and safe(AT.IsZephrasSkycutterGround,{map=map,x=x,y=y},a,b,z)==true
++-- The overflow menu has its own UI descriptions, not creature buttons.
++-- Re-resolve only the hovered source; never reuse a different portrait's sample.
++lifecycle.overflowItemIDs={"itemID","itemId","objectID","objectId"}
++lifecycle.overflowForeignIDs={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","gameObjectID","gameObjectId",
++    "worldObjectID","worldObjectId","spellID","spellId","areaTriggerID","areaTriggerId"}
++
++function lifecycle.overflowRecord(objective)
++    if not is(objective,"table") then return nil,false end
++    local a,b=objective.objectiveID,objective.objectiveId
++    if not ordinary(a) or not ordinary(b) or a~=nil and not id(a)
++        or b~=nil and not id(b) or a and b and a~=b then return nil,false end
++    return a or b,true
 +end
 +
- -- Shared by map-pin progress and near-pin arrival. A healthy map sample
- -- remains the default. UnitPosition is not a vote to choose between two
- -- plausible but contradictory positions; that state cannot advance a route.
-@@ -786,8 +827,17 @@
-     local function vectorXY(v)
-         if clean(v) and v then return safe(function() return v:GetXY() end) end
-     end
--    local pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player")
-+    local pos,stockOK=rawSample,true
-+    if map==2521 and allowRecovery then
-+        if not clean(pos) then return end
-+        if not pos then
-+            stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
-+            if not stockOK then pos=nil end
++function lifecycle.overflowSignature(objective)
++    if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
++    local label=dropName(field(objective,"text"))
++    local need,have=field(objective,"numRequired"),field(objective,"numFulfilled")
++    if not label or label=="" or not id(need) or not is(have,"number") or have<0 or have%1~=0 or have>=need then return end
++    local record,valid=lifecycle.overflowRecord(objective)
++    if valid then return label..":"..need,record end
++end
++
++function lifecycle.overflowObjective(qid,item,signature,record)
++    if not Q or not id(qid) or not id(item) or not signature then return end
++    local held=call(Q.IsOnQuest,qid)
++    if not is(held,"boolean") or not held then return end
++    local failed,disabled,ready,complete=call(Q.IsFailed,qid),call(Q.IsQuestDisabledForSession,qid),
++        call(Q.ReadyForTurnIn,qid),call(Q.IsComplete,qid)
++    if not (ordinary(failed) and ordinary(disabled) and ordinary(ready) and ordinary(complete))
++        or failed==true or disabled==true or ready==true or ready==1 or complete==true or complete==1 then return end
++    local objectives=call(Q.GetQuestObjectives,qid)
++    if not is(objectives,"table") then return end
++    local matched
++    for i=1,math.min(32,#objectives) do
++        local o=objectives[i]
++        local key,identity=lifecycle.overflowSignature(o)
++        if key==signature and call(AT.ResolveRankQuestObjectiveItem,qid,o,o.text)==item then
++            if matched or record and identity and record~=identity then return end
++            -- Reject exposed aliases in a different namespace or contradictory
++            -- item IDs before calling either evidence resolver.
++            local valid=true
++            for _,k in ipairs(lifecycle.overflowItemIDs) do
++                if not ordinary(o[k]) or (o[k]~=nil and o[k]~=item) then valid=false;break end
++            end
++            if valid then
++                for _,k in ipairs(lifecycle.overflowForeignIDs) do
++                    if not ordinary(o[k]) or o[k]~=nil then valid=false;break end
++                end
++            end
++            if not valid then return end
++            matched=o
 +        end
-+    else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
-     local x,y=vectorXY(pos)
-+    local blankStock=map==2521 and stockOK and clean(pos)
-+        and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
-     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
-     local wx,wy,z,world=safe(UnitPosition,"player")
-     local hasWorld=finite(wx) and finite(wy) and finite(z) and finite(world) and (wx~=0 or wy~=0)
-@@ -837,7 +887,16 @@
-     local origin={map=map,x=x,y=y}
-     -- A round trip gives a coordinate, not evidence of a ground floor
-     -- under it. Require the admitted native atlas cell and current height.
--    if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
-+    if world==2991 and map==2521 then
-+        if blank then return end
-+        if not zephrasWarmInverseGround(maps,map,current,info,blankStock,x,y,wx,wy,z) then
-+            return nil,nil,"position_conflict"
++    end
++    return matched
++end
++
++function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
++    if not lifecycle.wants() or not objectiveMobIsCurrent(owner,row) or owner.questId~=qid
++        or not owner.overflow or owner.overflow[slot]~=name or owner.dropItem~=item
++        or owner.overflowSignature~=signature then return end
++    if signature then
++        local objective=lifecycle.overflowObjective(qid,item,signature,record)
++        if objective then return true,objective end
++    else
++        -- Non-item menus retain their existing explicit name selection.
++        return true
++    end
++end
++
++function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
++    if not objective then return end
++    local v,raw=call(GetBuildInfo)
++    local build=(is(raw,"number") or is(raw,"string")) and tonumber(raw)
++    local group=call(IsInGroup)
++    if not is(v,"string") or v~="1.60.1" or (build~=71139 and build~=71309 and build~=71346)
++        or not is(group,"boolean") then return end
++    local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,explicitNPC)
++    if not id(npc) or shared then return end
++    local sample,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true)
++    if rejected then return end
++    if sample then return openedLootText(sample,mode,false) end
++    local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
++    local region=id(map) and mapName(map)
++    if id(seen) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
++        and not region:find("[|%c]") then
++        return ("Source recorded in %s\nForever build %d · %s observation\nNot a verified drop rate."):format(
++            region,seen,kind==1 and "party" or "solo")
++    end
++end
++
++function lifecycle.openOverflow(owner,row)
++    if not (owner.overflow and MenuUtil and MenuUtil.CreateContextMenu) then return end
++    local qid,item,signature,record=owner.questId,owner.dropItem,owner.overflowSignature,owner.overflowRecord
++    local names=owner.overflow
++    MenuUtil.CreateContextMenu(owner,function(_,root)
++        for i,mobName in ipairs(names) do
++            local slot,name=i,mobName
++            local option=root:CreateButton(name,function()
++                if lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record) then chooseQuestMob(name) end
++            end)
++            if option and type(option.SetTooltip)=="function" then
++                option:SetTooltip(function(tip)
++                    tip:SetText(name)
++                    local alive,objective=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
++                    if not alive then
++                        tip:AddLine("This objective changed. Open the source list again.",.76,.82,.86,true)
++                        return
++                    end
++                    if objective then
++                        local ids=owner.overflowNPCs
++                        local note=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
++                        if note then tip:AddLine(note,.88,.82,.66,true)
++                        elseif AT.db.rankQuestDropRates==false then
++                            tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
++                        else tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true) end
++                    end
++                    tip:AddLine("Click to set Auto Macro",.55,.89,.80,true)
++                end)
++            end
 +        end
-+        -- This source is still ground-derived. Both renderers must drop
-+        -- the recovered pixels if a later proof is unreadable; the fifth
-+        -- result follows that render contract even with a positive inverse.
-+        return x,y,nil,true,true
-+    elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
-         return nil,nil,"position_conflict"
++    end)
++end
++
+ local function wireObjectiveMobHover(button,b)
+     button:SetScript("OnEnter",function(self)
+         if not objectiveMobIsCurrent(self,b) then return end
+@@ -3188,6 +3313,7 @@
+         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
+         button.sharedDropPortrait=nil
+         button.allowLootSample=nil;button.lootWitnessObjective=nil
++        button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
+         button:Hide()
      end
-     return x,y,nil,true,blank
+ end
+@@ -3235,21 +3361,15 @@
+                 if not objectiveMobIsCurrent(self,b) then return end
+                 hideObjectiveMobTip(self)
+                 if self.mobName and not self.vendorItem and not self.npcObjective then chooseQuestMob(self.mobName)
+-                elseif self.overflow and MenuUtil and MenuUtil.CreateContextMenu then
+-                    local qid,overflow=self.questId,self.overflow
+-                    MenuUtil.CreateContextMenu(self,function(_,root)
+-                        for _,mobName in ipairs(overflow) do
+-                            local exact=mobName
+-                            root:CreateButton(exact,function()
+-                                if b.qid==qid and (not b.IsVisible or b:IsVisible()) then chooseQuestMob(exact) end
+-                            end)
+-                        end
+-                    end)
++                elseif self.overflow then lifecycle.openOverflow(self,b)
+                 end
+             end)
+             b.objectiveMobIcons[iconsUsed]=icon
+         end
+         setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
++        icon.overflowSignature,icon.overflowRecord=nil,nil
++        if overflow then icon.overflowSignature,icon.overflowRecord=lifecycle.overflowSignature(lootObjective) end
++        icon.overflowNPCs=overflow and type(explicitNPC)=="table" and explicitNPC or nil
+         icon:ClearAllPoints();icon:SetPoint("TOPLEFT",b,"TOPLEFT",x,-y)
+         icon.count:SetShown(overflow~=nil)
+         if overflow then
+@@ -3312,7 +3432,7 @@
+         for i=1,direct do
+             addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective)
+         end
+-        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y) end
++        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective) end
+         height=math.max(height,y+math.ceil(units/cols)*stride+2)
+     end
+     local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -435,6 +435,10 @@
+ 
+ The orange objective badge and unit tooltip cover additional exact active outdoor kill targets. The native typed quest and objective, originally named kill target, independently observed creature ID and quest chart have to agree; the unit must actually be attackable. These are progress markers for units already visible, not new map positions, targeting macros or drop rates. Sources: [Efficient Games](https://efficient.games) [Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
++### Rank Quest additional loot sources
++
++Open the +N menu on a quest objective and hover over a creature to see evidence for that exact source when available. The hover preserves the observation's original Forever build, solo or party mode, and opened-loot denominator. It does not invent odds or transfer a sample from a different creature. Selecting the target remains a manual click.
++
+ ### In-world quest-loot sources
+ 
+ An orange badge and unit tooltip can also identify observed creature loot for the exact item a held outdoor quest still needs. The source is matched to the live objective, hostile creature, chart, supported Forever build, faction and solo/group observation. Finishing that item counter removes its hint. This does not imply a guaranteed drop, drop percentage, exclusive source, known spawn point, automatic target, or complete route. Quest-chest, pickpocket, gathering, summoning and other scripted stages are not ordinary corpse loot here. Sources: [Efficient Games](https://efficient.games) [Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
