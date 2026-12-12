@@ -7115,8 +7115,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local current=frame:RefreshLevelingActivity()
                     local compare=current and current.comparison
                     local best=compare and compare.candidate and compare.candidate.steps[1]
+                    local prepared=compare and compare.basis=="prepared_local_level"
                     if not (compare and (compare.basis=="first_reported_payout" or compare.basis=="reported_payout_unchecked"
-                        or compare.basis=="reported_payout_walk" or compare.basis=="reported_payout_time")
+                        or compare.basis=="reported_payout_walk" or compare.basis=="reported_payout_time" or prepared)
+                        and (p.horizon.prepared==true)==(prepared==true)
+                        and (not prepared or p.horizon.payout==compare.firstPayoutXP and p.horizon.gap==compare.xpToLevel)
                         and compare.alternativeID==fresh.id and id(compare.firstPayoutXP) and best
                         and best.questID==firstLeg.questID and best.actor==firstLeg.actor and best.mapID==firstLeg.mapID
                         and best.x==firstLeg.x and best.y==firstLeg.y) then
@@ -7262,6 +7265,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         yards=comparison.firstPickupYards}
                 elseif id(comparison.firstPayoutXP) and id(comparison.xpToLevel) then
                     alternate.horizon={kind="quick_level",payout=comparison.firstPayoutXP,gap=comparison.xpToLevel,
+                        prepared=kind=="prepared_local_level" or nil,
                         unchecked=kind=="reported_payout_unchecked",yards=comparison.firstPickupYards}
                 end
                 reference.horizon={kind="sustained",yards=comparison.referenceFirstPickupYards}

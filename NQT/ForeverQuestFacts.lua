@@ -14509,3 +14509,115 @@ AT.RankQuestObjectOpenedEvidence={
   [286269]={record=479471,count=1,title="The One That Got Away",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{694895,1,1,1420,"Glowing Crystal Fragment"}}},
  },
 }
+
+-- Positive quest-conditioned creature loot not otherwise shown for this exact current sample.
+-- Efficient Games, CC BY 4.0. Pinned Forever 71346 observations Dec 9–11, 2026.
+-- Exact native item/objective records; no inferred loot chance, targets, or GPS.
+AT.RankQuestRecentCreatureEvidence={
+ [19]={
+  [1260]={record=379944,count=1,title="Tharil'zun",mask="ffffffffffffffff",side=1,[1]={{486,1,1,1433,"Tharil'zun",1}}},
+ },
+ [34]={
+  [3631]={record=379967,count=1,title="An Unwelcome Guest",mask="ffffffffffffffff",side=1,[1]={{345,1,1,1433,"Bellygrub",1}}},
+ },
+ [101]={
+  [1129]={record=381501,count=10,title="The Totem of Infliction",mask="ffffffffffffffff",side=1,[1]={{210,2,4,1431,"Bone Chewer",1}}},
+  [1130]={record=381502,count=5,title="The Totem of Infliction",mask="ffffffffffffffff",side=1,[1]={{569,2,2,1431,"Green Recluse",1}}},
+ },
+ [115]={
+  [1261]={record=380123,count=3,title="Shadow Magic",mask="ffffffffffffffff",side=1,[1]={{436,3,3,1433,"Blackrock Shadowcaster",1}}},
+ },
+ [169]={
+  [3633]={record=380104,count=1,title="WANTED: Gath'Ilzogg",mask="ffffffffffffffff",side=1,[1]={{334,1,1,1433,"Gath'Ilzogg",1}}},
+ },
+ [177]={
+  [1946]={record=380105,count=1,title="Look to the Stars",mask="ffffffffffffffff",side=1,[0]={{511,1,1,1431,"Insane Ghoul",1}},[1]={{511,1,1,1431,"Insane Ghoul",1}}},
+ },
+ [180]={
+  [3632]={record=379966,count=1,title="WANTED: Lieutenant Fangore",mask="ffffffffffffffff",side=1,[1]={{703,2,2,1433,"Lieutenant Fangore",2}}},
+ },
+ [181]={
+  [1968]={record=381141,count=1,title="Look to the Stars",mask="ffffffffffffffff",side=1,[1]={{300,2,2,1431,"Zzarc' Vul",2}}},
+ },
+ [249]={
+  [3617]={record=380994,count=1,title="Morganth",mask="ffffffffffffffff",side=1,[1]={{397,1,1,1433,"Morganth",1}}},
+ },
+ [256]={
+  [2561]={record=380056,count=1,title="WANTED: Chok'sul",mask="ffffffffffffffff",side=1,[1]={{1210,1,1,1432,"Chok'sul",1}}},
+ },
+ [279]={
+  [3618]={record=380138,count=1,title="Claws from the Deep",mask="ffffffffffffffff",side=1,[1]={{1259,1,1,1437,"Gobbler",1}}},
+ },
+ [376]={
+  [3264]={record=380345,count=6,title="The Damned",mask="ffffffffffffffff",side=2,[0]={{1512,3,3,1420,"Duskbat",1}}},
+  [3265]={record=380344,count=6,title="The Damned",mask="ffffffffffffffff",side=2,[0]={{1509,2,2,1420,"Ragged Scavenger",1}}},
+ },
+ [381]={
+  [3266]={record=380334,count=12,title="The Scarlet Crusade",mask="ffffffffffffffff",side=2,[0]={{1506,1,1,1420,"Scarlet Convert",1}}},
+ },
+ [470]={
+  [3349]={record=380636,count=1,title="Digging Through the Ooze",mask="ffffffffffffffff",side=1,[0]={{1032,1,1,1437,"Black Ooze",1}},[1]={{1032,1,3,1437,"Black Ooze",1}}},
+ },
+ [474]={
+  [3625]={record=381180,count=1,title="Defeat Nek'rosh",mask="ffffffffffffffff",side=1,[1]={{2091,1,1,1437,"Chieftain Nek'rosh",1}}},
+ },
+ [827]={
+  [4871]={record=380845,count=6,title="Skull Rock",mask="ffffffffffffffff",side=2,[0]={{3198,1,1,1411,"Burning Blade Apprentice",1}}},
+ },
+ [899]={
+  [5085]={record=380760,count=60,title="Consumed by Hatred",mask="ffffffffffffffff",side=2,[1]={{3258,3,3,1413,"Bristleback Hunter",1}}},
+ },
+ [91755]={
+  [247892]={record=463378,count=12,title="Leaves to Ligatures",mask="ffffffffffffffff",side=0,[0]={{248395,12,16,2482,"Tainted Shrubbery",1}}},
+ },
+ [91923]={
+  [282028]={record=463696,count=1,title="Celastrus the Bitter",mask="ffffffffffffffff",side=0,[1]={{249051,1,1,2482,"Celastrus the Bitter",1}}},
+ },
+ [92470]={
+  [252665]={record=464781,count=1,title="Foul Matriarch",mask="ffffffffffffffff",side=0,[0]={{251115,1,1,2521,"Urs'anah",1}}},
+ },
+ [92550]={
+  [252661]={record=466245,count=1,title="Havoc in the Highlands",mask="ffffffffffffffff",side=0,[1]={{251966,1,1,2521,"Commander Cyclas",1}}},
+ },
+ [92706]={
+  [253710]={record=465433,count=1,title="WANTED: Bruuz",mask="ffffffffffffffff",side=0,[0]={{209797,1,1,1413,"Bruuz",1}}},
+ },
+ [93317]={
+  [257941]={record=466417,count=6,title="Crab Season",mask="ffffffffffffffff",side=0,[1]={{254588,2,3,2521,"Windsong Crawler",1}}},
+ },
+ [93318]={
+  [257942]={record=466418,count=1,title="WANTED: Vulgara the Insatiable",mask="ffffffffffffffff",side=0,[1]={{254589,1,1,2521,"Vulgara the Insatiable",1}}},
+ },
+ [93319]={
+  [257945]={record=466421,count=10,title="Pilfered Windstones",mask="ffffffffffffffff",side=0,[1]={{255534,1,1,2521,"\"Badwind\" Bennic",1}}},
+ },
+ [93759]={
+  [251641]={record=467337,count=2,title="The Bounty of Nature",mask="ffffffffffffffff",side=0,[0]={{248041,1,1,2482,"Hyjal Stag",1}}},
+ },
+ [95317]={
+  [274396]={record=473176,count=12,title="Notation, Notation, Notation",mask="ffffffffffffffff",side=0,[0]={{260422,12,33,2482,"Ashen Acolyte",1}}},
+ },
+ [95378]={
+  [273290]={record=472570,count=1,title="The Hydra's Head",mask="ffffffffffffffff",side=0,[0]={{260818,1,1,2482,"Frezzlie Popwhiz",1}}},
+  [273291]={record=470465,count=1,title="The Hydra's Head",mask="ffffffffffffffff",side=0,[0]={{260444,1,1,2482,"Tyaeha Darkoath",1}}},
+  [273292]={record=472569,count=1,title="The Hydra's Head",mask="ffffffffffffffff",side=0,[0]={{260443,1,1,2482,"Dazka Shadowsleep",1}}},
+ },
+ [95380]={
+  [273008]={record=470469,count=8,title="A Prolific Source",mask="ffffffffffffffff",side=0,[0]={{243509,8,24,2482,"Noxious Slime",1}}},
+ },
+ [95999]={
+  [271872]={record=471791,count=1,title="WANTED: Incinerator Gar'im",mask="55155555b1354c4d",side=1,[1]={{214519,1,1,1433,"Incinerator Gar'im",1}}},
+ },
+ [98282]={
+  [280319]={record=477235,count=1,title="Alchemical Hazards",mask="55155555b1354c4d",side=1,[1]={{1111,1,9,1437,"Leech Stalker",1}}},
+ },
+ [98283]={
+  [280331]={record=477866,count=1,title="Carnage",mask="ffffffffffffffff",side=1,[0]={{271334,1,1,1437,"Maddened Rotclaw",1}}},
+ },
+ [99051]={
+  [286008]={record=479287,count=9,title="Threat from Below",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{275662,13,36,1411,"Spitelash Scout",1},{275663,5,20,1411,"Spitelash Attendant",1}}},
+ },
+ [99152]={
+  [286259]={record=479469,count=6,title="As Above, So Below",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{260428,4,8,1420,"Shadowvale Lurcher",1},{260430,1,7,1420,"Shadowvale Mystic",1},{260432,1,3,1420,"Shadowvale Mystic",1}}},
+ },
+}

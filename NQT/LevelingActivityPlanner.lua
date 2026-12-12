@@ -154,6 +154,8 @@ local function normalize(context,p)
         fullyReported=h.fullyReported==true,
         workload=finite(h.workload,1000000000) and h.workload or 0,
         onCurrentChart=first.mapID==context.mapID,
+        preparedHere=h.preparedHere==true and first.mapID==context.mapID and p.mapID==context.mapID
+            and first.x~=nil and context.onTaxi==false and context.inInstance==false or nil,
         completionWindow=id(h.completionWindow) and h.completionWindow<=14400 and h.completionWindow or nil,
         workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
@@ -196,6 +198,14 @@ end
 local function comparableOutdoor(base,p)
     if not (base and p and base.horizon and p.horizon and p~=base) then return end
     local a,b=base.horizon,p.horizon
+    -- This is a different choice from comparing two sustained plans.
+    -- The known starter in the other area requires a separate delivery.
+    -- One exact ready-material pickup on this chart can instead pay the
+    -- whole current XP gap. Keep the broader area's totals and rank.
+    if b.preparedHere and not b.completionWindow and not b.workTravel and not b.deliveryArea
+        and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
+        and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
+        and base.evidence.reportedXP>0 then return "prepared_local_level",true end
     if not (a.fullyReported and b.fullyReported and a.workload>0 and b.workload>=a.workload*.60
         and a.confirmed>=1 and b.confirmed>=math.ceil(a.confirmed*.75)
         and a.reported>=base.evidence.reportedXP and b.reported>=p.evidence.reportedXP
@@ -331,7 +341,9 @@ function AT.DecideLevelingActivity(context,candidates)
     elseif out.comparison then
         local c=out.comparison
         out.reasonCode=c.basis
-        if c.basis=="first_reported_payout" then
+        if c.basis=="prepared_local_level" then
+            out.reason="Your bags have the materials. Check credit after accepting; the reported XP covers this level at hand-in. This choice does not verify a route."
+        elseif c.basis=="first_reported_payout" then
             out.reason=c.firstPickupYards and "Shorter checked walk to the first pickup; the reward covers the level after hand-in. No trip ETA."
                 or ("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
         elseif c.basis=="reported_payout_unchecked" then
@@ -708,6 +720,29 @@ function AT.GetLevelingMaterialPrep(q,offer,s,counts)
     return {actor=r[11],map=r[7],list=table.concat(labels,", "),x=point and point.x,y=point and point.y}
 end
 
+-- Same-chart proximity only. It never proves a route, elapsed time,
+-- objective credit, a world transition or permission to accept a quest.
+local function preparedNear(c,a,item,proof,chart,point)
+    if not (proof and c.inInstance==false and c.onTaxi==false and c.raid==false
+        and c.mapID==chart and c.rawMapID==chart and a.map==chart and proof.map==chart
+        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
+        and c.faction==get(UnitFactionGroup,"player") and chart==get(C_Map and C_Map.GetBestMapForUnit,"player")
+        and not (item.completionWindow or item.crossChartWork or item.delivery)
+        and item.xpConfidence=="verified" and id(item.xp) and text(proof.actor) and item.giver==proof.actor
+        and type(point)=="table" and point.map==chart and coordinate(point.x) and coordinate(point.y)
+        and point.x==proof.x and point.y==proof.y) then return end
+    local map=C_Map
+    if not (type(map.GetMapWorldSize)=="function" and type(map.GetPlayerMapPosition)=="function") then return end
+    local pos=get(map.GetPlayerMapPosition,chart,"player")
+    if not pos then return end
+    local ok,x,y=pcall(function() return pos:GetXY() end)
+    local sized,mw,mh=pcall(map.GetMapWorldSize,chart)
+    if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
+        and mw>0 and mh>0 then
+        return ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
+    end
+end
+
 local function outdoorActivity(c,a,item,sourceRank)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
     if item then
@@ -757,6 +792,7 @@ local function outdoorActivity(c,a,item,sourceRank)
         horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
             reported=a.preferredVerified,workload=a.preferredWork,
             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
+            preparedHere=action and preparedNear(c,a,item,material,chart,point) or nil,
             fullyReported=fullyReported},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
