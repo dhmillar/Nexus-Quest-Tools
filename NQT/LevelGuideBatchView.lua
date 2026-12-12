@@ -1011,7 +1011,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk:SetFrameLevel(picker:GetFrameLevel()+2)
     desk:Hide()
     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
-    local dark,slate={.035,.064,.085,1},{.071,.123,.147,1}
+    local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
     local function box(o,parent,x,y,width,height)
         o:ClearAllPoints();o:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
         o:SetSize(math.max(1,width),math.max(1,height))
@@ -1120,10 +1120,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         return zones[1],1
     end
     paint(desk,dark):SetAllPoints()
-    local band=paint(desk,{.075,.142,.162,1})
+    local band=paint(desk,{.105,.088,.063,1})
     local rose=seal(desk,6)
     local bearing=seal(desk,7)
-    local seam1,seam2=paint(desk,{.19,.31,.33,1}),paint(desk,{.19,.31,.33,1})
+    local seam1,seam2=paint(desk,{.31,.25,.18,1}),paint(desk,{.31,.25,.18,1})
     local right=paint(desk,slate)
     local rim=paint(desk,gold)
     local rule=paint(desk,{.23,.27,.26,1})
@@ -1138,7 +1138,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.contact=ink(desk,14,white,true);desk.detail=ink(desk,12,mint)
     desk.goalLabel=ink(desk,12,gold);desk.goal=ink(desk,15,white,true)
     desk.note=ink(desk,13,gold,true)
-    local inset=paint(desk,{.057,.084,.089,1})
+    local inset=paint(desk,{.056,.051,.041,1})
     local divider=paint(desk,mint)
     desk.bundle=ink(desk,12,mint)
     desk.buddy=ink(desk,15,white)
@@ -1180,10 +1180,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
     local function panel(color,action)
         local b=click("",action)
-        atlas(b.bg,12)
-        atlas(b.wash,12)
-        if b.wash.SetVertexColor then b.wash:SetVertexColor(.55,.94,1,1) end
-        if b.wash.SetAlpha then b.wash:SetAlpha(.20) end
+        b.bg:SetColorTexture(.081,.070,.052,1)
+        b.wash:SetColorTexture(.98,.84,.58,.13)
+        b.lower=paint(b,{.31,.25,.18,1})
         b.chevron=ink(b,18,color)
         b.accent=paint(b,color);b.tag=ink(b,12,color);b.title=ink(b,15,white);b.body=ink(b,12,muted)
         return b
@@ -1193,6 +1192,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.option=panel(mint,function()selectArea(desk.alternate)end)
     local function card(b,x,y,width,title,main,body,active)
         box(b,desk,x,y,width,70);box(b.accent,b,14,3,30,2)
+        box(b.lower,b,0,69,width,1)
         label(b.tag,b,14,9,width-42,15,(title:gsub("%s*>$","")))
         label(b.chevron,b,width-25,5,18,20,">")
         label(b.title,b,14,26,width-26,18,main)

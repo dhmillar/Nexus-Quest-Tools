@@ -11922,15 +11922,12 @@ render=function()
     -- Journey returns to its own renderer.
     for i,b in ipairs(w.group) do active(b,i==w.size) end
     w.partyChoice.caption:SetText(w.size==1 and "Solo" or (w.size.." players"))
-    if journey then
-        for _,b in pairs(w.tabs) do active(b,false) end
-        active(w.batchTab,not ranking)
-        if w.rankTab then active(w.rankTab,ranking==true) end
-        w.batchView:Update();return
-    end
-    if w.batchTab then active(w.batchTab,false) end
-    if w.rankTab then active(w.rankTab,false) end
-    for mode,b in pairs(w.tabs) do active(b,mode==w.mode) end
+    w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
+    local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
+    local section=journey and (ranking and "Top 10 Zones" or "Leveling")
+        or w.mode=="dungeons" and "Dungeons" or "Zone details"
+    w.headerSub:SetText(section.."   /   "..levelText)
+    if journey then w.batchView:Update();return end
     local manual=w.mode~="forYou"
     local browseChoice=manual and rememberedBrowseQuest(w,result)
     for _,f in ipairs(w.filters) do f:SetShown(manual) end
@@ -12030,7 +12027,6 @@ render=function()
     w.followSelection=nil
     w.areaOffset=max(1,min(max(1,#entries-areaLimit+1),w.areaOffset))
     local missingLevel=result.contextMissing=="level"
-    w.headerSub:SetText(missingLevel and "Level unavailable" or ("Level %d"):format(result.level))
     w.heroTop:SetText(browseOnly and "BROWSE ZONES" or w.mode=="zones" and "EXPLORE A ZONE" or w.mode=="dungeons" and "PLAN A DUNGEON RUN" or "")
     w.heroName:SetText(chosen and chosen.name or missingLevel and "Waiting for character level" or "No matching areas")
     local band=chosen and range(chosen)
@@ -12567,6 +12563,84 @@ function AT.FollowLevelingLocation(self)
     end
 end
 local function buildWindow()
+    -- The Guide and Options share the NQT visual vocabulary: warm surfaces,
+    -- bronze rule, gold category stripe. This is a persistent shell, not a
+    -- reimplementation of any mode or an independent quest controller.
+    local function guideNavigation(canvas)
+        local n=CreateFrame("Frame",nil,canvas,"BackdropTemplate")
+        local warm={.063,.056,.044,1}
+        local accent={.92,.70,.35,1}
+        local dim={.76,.69,.57,1}
+        fill(n,"BACKGROUND",warm):SetAllPoints()
+        local function place(o,parent,x,y,width,height)
+            o:ClearAllPoints();o:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+            o:SetSize(width,height)
+        end
+        local function textSize(o,size)
+            local face,_,flags=safe(o.GetFont,o)
+            if face then o:SetFont(face,size,flags) end
+        end
+        local header=label(n,"GameFontHighlightSmall","LEVEL GUIDE",accent);textSize(header,11)
+        local footer=label(n,"GameFontHighlightSmall","WOW FOREVER",dim);textSize(footer,10)
+        local rule=fill(n,"BORDER",{.37,.29,.19,1})
+        local selection,sidebar="leveling",false
+        n.sections={}
+        function n:Attach(b,key,caption,subtitle,order)
+            -- Preserve the caller's exact callbacks and ownership rules.
+            b.key,b.guideOrder=key,order
+            b.caption:SetWordWrap(false);textSize(b.caption,14)
+            b.caption:SetJustifyH("LEFT")
+            b.subline=label(b,"GameFontHighlightSmall",subtitle,dim);textSize(b.subline,11)
+            b.subline:SetWordWrap(false)
+            b.stripe=fill(b,"BORDER",accent)
+            b.rim=fill(b,"BORDER",{.45,.36,.23,1})
+            b.wash:SetColorTexture(.98,.84,.58,.10)
+            self.sections[#self.sections+1]=b
+            if AT.AttachSettingsTooltip then
+                AT.AttachSettingsTooltip(b,caption,subtitle,"ANCHOR_RIGHT")
+            end
+        end
+        function n:Paint(activeKey)
+            selection=activeKey
+            self.current=activeKey
+            for _,b in ipairs(self.sections) do
+                local picked=b.key==selection
+                b.bg:SetColorTexture(picked and .223 or .090,picked and .163 or .078,picked and .095 or .058,1)
+                b.rim:SetColorTexture(picked and .60 or .29,picked and .46 or .24,picked and .28 or .17,1)
+                b.stripe:SetShown(picked)
+                b.caption:SetTextColor(unpack(picked and {1,.88,.66,1} or palette.ink))
+            end
+        end
+        function n:Layout(ww,hh)
+            table.sort(self.sections,function(a,b) return a.guideOrder<b.guideOrder end)
+            -- A compact row uses the same button instances/callbacks instead of
+            -- crossing or cloning hit targets as the viewport is resized.
+            sidebar=ww>=1078
+            local span=sidebar and 145 or 0
+            self.railWidth=span
+            place(self,canvas,13,sidebar and 66 or 55,sidebar and 143 or ww-26,
+                sidebar and hh-82 or 29)
+            header:SetShown(sidebar);footer:SetShown(sidebar);rule:SetShown(sidebar)
+            if sidebar then
+                place(header,self,12,12,120,15)
+                place(rule,self,12,31,119,1)
+                place(footer,self,12,hh-108,120,15)
+            end
+            local compactWidth=math.floor((self:GetWidth()-16)/#self.sections)
+            for i,b in ipairs(self.sections) do
+                local bw,bh=sidebar and 127 or compactWidth,sidebar and 49 or 27
+                place(b,self,sidebar and 8 or (i-1)*(bw+5),sidebar and (42+(i-1)*55) or 0,bw,bh)
+                place(b.rim,b,0,bh-1,bw,1)
+                place(b.stripe,b,0,1,3,bh-2)
+                place(b.caption,b,12,sidebar and 7 or 4,bw-19,19)
+                place(b.subline,b,12,27,bw-18,15)
+                b.subline:SetShown(sidebar)
+            end
+            return span
+        end
+        return n
+    end
+
     if not CreateFrame or not UIParent then return end
     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
     guide=w
@@ -12596,9 +12670,10 @@ local function buildWindow()
     w.canvas=canvas
     canvas:SetPoint("TOPLEFT",w,"TOPLEFT")
     if canvas.SetBackdrop then
-        canvas:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize=14,insets={left=4,right=4,top=4,bottom=4}})
-        canvas:SetBackdropColor(unpack(palette.base));canvas:SetBackdropBorderColor(unpack(palette.edge))
+        local solid="Interface\\Buttons\\WHITE8X8"
+        canvas:SetBackdrop({bgFile=solid,edgeFile=solid,
+            edgeSize=1,insets={left=1,right=1,top=1,bottom=1}})
+        canvas:SetBackdropColor(.036,.031,.024,.99);canvas:SetBackdropBorderColor(.60,.47,.28,1)
     end
     w.hideHeld=pref.levelGuideHideHeld~=false
     local preferredScale=tonumber(pref.levelGuideScale)
@@ -12610,12 +12685,15 @@ local function buildWindow()
     mast:EnableMouse(true);mast:RegisterForDrag("LeftButton")
     mast:SetScript("OnDragStart",function() if not w.maximized then w:StartMoving() end end)
     mast:SetScript("OnDragStop",function() w:StopMovingOrSizing() end)
-    local mastBG=fill(mast,nil,{.103,.098,.085,1});mastBG:SetAllPoints()
+    local mastBG=fill(mast,nil,{.074,.065,.049,1});mastBG:SetAllPoints()
     w.mastRule=rect(canvas,"BORDER",palette.edge,16,-53,838,1)
     local crest=mast:CreateTexture(nil,"ARTWORK")
-    crest:SetSize(30,30);crest:SetPoint("TOPLEFT",12,-7);setIcon(crest,GUIDE_BOOK)
-    local title=label(mast,"GameFontNormalLarge","NQT Level Guide",palette.gold);title:SetPoint("TOPLEFT",53,-5)
-    w.headerSub=label(mast,"GameFontHighlightSmall","",palette.dim);w.headerSub:SetPoint("TOPLEFT",54,-27)
+    crest:SetSize(37,37);crest:SetPoint("TOPLEFT",9,-3)
+    crest:SetTexture("Interface\\AddOns\\NQT\\MinimapAT.tga")
+    local title=label(mast,"GameFontNormalLarge","Nexus Quest Tools",palette.gold);title:SetPoint("TOPLEFT",54,-3)
+    local font,_,flags=safe(title.GetFont,title)
+    if font then title:SetFont(font,21,flags) end
+    w.headerSub=label(mast,"GameFontHighlightSmall","",palette.dim);w.headerSub:SetPoint("TOPLEFT",55,-27)
     local close=CreateFrame("Button",nil,canvas,"UIPanelCloseButton")
     close:SetSize(28,28);close:SetPoint("TOPRIGHT",-10,-8)
     w.closeButton=close
@@ -12685,6 +12763,9 @@ local function buildWindow()
         for _,frameName in ipairs(UISpecialFrames) do if frameName=="NQTLevelGuide" then found=true end end
         if not found then UISpecialFrames[#UISpecialFrames+1]="NQTLevelGuide" end
     end
+    local page=CreateFrame("Frame",nil,canvas)
+    w.guidePage=page
+    w.sectionNav=guideNavigation(canvas)
     w.tabs={}
     local browseTabs,browseFilters,browseAreas={},{},{}
     w.browseAreaScroll={}
@@ -12713,10 +12794,9 @@ local function buildWindow()
     end
     w.dynamicLevelGuide=true
     local tabs={{"dungeons","Dungeons",78}}
-    local offset=247
     for _,d in ipairs(tabs) do
         local mode=d[1]
-        w.tabs[mode]=button(canvas,d[2],d[3],21,offset,-59,function()
+        w.tabs[mode]=button(w.sectionNav,d[2],d[3],21,0,0,function()
             -- Dungeon recommendations depend on level bands. An explicit
             -- tab click can precede the queued level-up redraw.
             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
@@ -12757,7 +12837,7 @@ local function buildWindow()
             if w.layout then w.layout() end
             render()
         end)
-        offset=offset+d[3]+5
+        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",3)
     end
     function w:HasJourneyLocationChanged()
         local result=self.result
@@ -12783,9 +12863,9 @@ local function buildWindow()
     end
     w.OnJourneyViewChanged=render
     if AT.CreateLevelGuideBatchView then
-        w.batchView=AT.CreateLevelGuideBatchView(w,canvas,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
+        w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
-            w.batchTab=button(canvas,"Level Guide",107,21,17,-59,function()
+            w.batchTab=button(w.sectionNav,"Leveling",107,21,0,0,function()
                 -- Browse can retain a snapshot while the zone or level-up
                 -- notification is queued. Use only a valid native level.
                 -- An already-queued quest/gossip event may unlock the next
@@ -12797,18 +12877,23 @@ local function buildWindow()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
+                if w.partyMenu then w.partyMenu:Hide() end
+                if w.scaleMenu then w.scaleMenu:Hide() end
+                w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
                 if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
                 else w.batchView:ShowJourney() end
                 render()
             end)
+            w.sectionNav:Attach(w.batchTab,"leveling","Leveling","What to do next",1)
             if w.batchView.ShowTopZones then
-                w.rankTab=button(canvas,"Top 10 Zones",105,21,133,-59,function()
+                w.rankTab=button(w.sectionNav,"Top 10 Zones",105,21,0,0,function()
                     rememberCurrentBrowseTab()
                     if w.partyMenu then w.partyMenu:Hide() end
                     if w.scaleMenu then w.scaleMenu:Hide() end
                     w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
                     if w.batchView:ShowTopZones() then render() end
                 end)
+                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",2)
             end
         end
     end
@@ -12925,8 +13010,8 @@ local function buildWindow()
             queueRefresh(true)
         end)
     end
-    local browse=CreateFrame("Frame",nil,canvas)
-    browse:SetAllPoints(canvas)
+    local browse=CreateFrame("Frame",nil,page)
+    browse:SetAllPoints(page)
     if browse.SetClipsChildren then browse:SetClipsChildren(true) end
     browse:Hide()
     w.browseLayer=browse
@@ -13332,7 +13417,7 @@ local function buildWindow()
     end
     w.questEmpty=label(browse,"GameFontHighlight","No unfinished quests found here for this view.",palette.dim);w.questEmpty:SetPoint("TOPLEFT",326,-356)
     for _,child in ipairs({w.search,w.low,w.high,mine,clear}) do guideWheel(child,listWheel("quest")) end
-    for _,child in pairs(w.tabs) do guideWheel(child,listWheel("quest")) end
+    for _,child in ipairs(w.sectionNav.sections) do guideWheel(child,function() end) end
     for _,child in ipairs(w.badges) do guideWheel(child,listWheel("quest")) end
     for _,child in ipairs(w.group) do guideWheel(child,function() end) end
     local legend=label(browse,"GameFontHighlightSmall","Pick up = shown by the game. In range = fits your level and known unlocks.",palette.dim)
@@ -13383,14 +13468,17 @@ local function buildWindow()
         local ww,hh=width/zoom,height/zoom
         canvas:SetScale(zoom);canvas:SetSize(ww,hh)
         grip:SetSize(19*zoom,19*zoom);w.contentZoom=zoom
+        local rail=w.sectionNav:Layout(ww,hh)
+        page:ClearAllPoints();page:SetPoint("TOPLEFT",canvas,"TOPLEFT",rail,0)
+        page:SetSize(ww-rail,hh)
         local gutter,edge=8,17
-        local usable=ww-edge*2-gutter*2
+        local usable=ww-rail-edge*2-gutter*2
         -- Match the traced section boundaries: Location 20%, Map 52%, right rail 28%.
         local areaW=floor(usable*.20+.5)
         local questW=floor(usable*.28+.5)
         local mapWidth=usable-areaW-questW
         local areaX,mapX,questX=edge,edge+areaW+gutter,edge+areaW+gutter+mapWidth+gutter
-        local summaryWidth=ww-2*edge
+        local summaryWidth=ww-rail-2*edge
         w.hero:SetSize(summaryWidth,heroH);anchor(w.hero,edge,-top)
         w.heroEdge:SetHeight(heroH)
         w.heroTop:Hide();w.heroNote:Hide()
@@ -13407,7 +13495,7 @@ local function buildWindow()
             b:SetSize(badgeW,28)
             b.label:SetWidth(badgeW-29)
         end
-        w.mastRule:SetWidth(ww-32);w.filterRule:SetWidth(ww-34)
+        w.mastRule:SetWidth(ww-32);w.filterRule:SetWidth(ww-rail-34)
         local bodyHeight=floor(hh-bodyTop-bodyBottom)
         local questHeight=floor((bodyHeight-splitGap)*.70+.5)
         w.detailsHeight=bodyHeight-questHeight-splitGap
@@ -13476,6 +13564,12 @@ local function buildWindow()
     end
     w:SetScript("OnHide",function()
         w.levelingProbe=nil
+        local who=safe(UnitGUID,"player")
+        local section=w.sectionNav.current
+        -- Remember only the visible section within this character/session.
+        -- A transient zone detail and a quest preview never become a default.
+        w.closedSection=(section=="rank" or section=="dungeons") and validName(who)
+            and {name=section,character=who,owner=AT.char} or nil
         if w.batchView then
             safe(w.batchView.RememberClosedBagOffer,w.batchView)
             local follow=w.batchView.areaPicker and w.batchView.areaPicker.expeditionFollow
@@ -13681,9 +13775,16 @@ function AT.ToggleLevelGuide()
         w:Show()
         if w.batchView then
             safe(w.batchView.ForgetClosedBagOffer,w.batchView)
-            if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
-            elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
-            else w.batchView.areaPicker:Hide();w.batchView:Show() end
+            local saved=w.closedSection
+            w.closedSection=nil
+            local same=saved and saved.owner==AT.char and saved.character==safe(UnitGUID,"player")
+            local resume=same and (saved.name=="rank" and w.batchView:IsShown() and w.batchView:IsTopZonesShown()
+                or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons")
+            if not resume then
+                if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
+                elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
+                else w.batchView.areaPicker:Hide();w.batchView:Show() end
+            end
         end
         queueRefresh(true)
     end
