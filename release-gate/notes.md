@@ -1,1 +1,1 @@
-- Spirit of the Wind and WANTED: Baron Longshore now track exact required loot, where it comes from, and the verified turn-in when the quest is ready. No route changes.
+- Samophlange now lists only the valves left to close, distinguishes collecting the Console Key from turning it in, and directs the final handoff to Sputtervalve. No terrain or routing changed.
