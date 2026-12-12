@@ -1,5 +1,6 @@
 ## Level Guide
-- Stops counting locked Azshara and Felwood follow-ups as ready to pick up before the preceding quests have actually been turned in. The guide can recommend other eligible work in the meantime and update when those chains unlock. This covers 15 outdoor quests and the handoff to Blackmaw Reclamation.
+- Preview Pickup, Work Area, or Hand-in on their own Atlas maps when the guide has evidence for different locations. Opening the work-area map does not accept, track, or replace a pin. A future hand-in preview is not a claim the quest is ready.
+- Compare Plans uses the selected party size for both first-reward and first-walk comparisons. An optional group quest no longer blocks an otherwise verified solo comparison; an unknown reward inside your selected plan still does.
 
-## Rank Quest
-- Adds 34 specific item pickup directions across 26 Eastern Kingdoms quests. Separate objectives such as Whelgar's relics and loose soil now have separate instructions. Existing drop-rate samples and manual quest-item controls are unchanged.
+## Routing
+- Keeps the original walking line for verified native pins when the endpoints are known but the map omits intermediate positions. This recovered 25 existing walking paths across 11 zones in offline replays, with identical terrain and route costs. No straight-line fallback or new terrain is used.

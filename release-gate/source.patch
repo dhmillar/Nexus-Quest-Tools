@@ -1,123 +1,551 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -740,6 +740,26 @@
-     [6135]={56,60,139,1,"Duskwing, Oh How I Hate Thee...",2,{6022,6042,6133},1423,11878},
-     [6136]={56,60,139,1,"The Corpulent One",2,{6022,6042,6133},1423,11878},
-     [6144]={56,60,139,0,"The Call to Command",2,{6135,6136},1423,11878},
-+    -- Forever Azshara/Timbermaw chapter: the three scouting jobs unlock
-+    -- together, but returning to Rageroar requires all three payouts.
-+    -- The cure is a separate track. Do not chain the optional horn/item
-+    -- pickups, infer reputation, or put Gorn's Felwood offer in Azshara.
-+    [86752]={47,53,16,0,"Report to Rageroar",0,{86746},1447,235903},
-+    [86791]={47,53,16,0,"Missing Blackmaw Scouts",0,{86752},1447,236573},
-+    [86777]={47,53,16,0,"Master Feardred",0,{86791},1447,236770},
-+    [86792]={47,54,16,0,"Thinning Their Forces",0,{86791},1447,236770},
-+    [86796]={47,54,16,0,"Later, Satyr",0,{86791},1447,237007},
-+    [86797]={47,53,16,0,"Return to Rageroar",0,{86777,86792,86796},1447,236770},
-+    [86798]={47,55,1769,0,"Timbermaw Reinforcements",0,{86797},1447,236573},
-+    [87346]={47,55,16,0,"Chieftain Bloodmaw",0,{86798},1448,11555},
-+    [86814]={47,55,16,1,"Blackmaw Counter-Offensive",0,{87346},1448,11555},
-+    [92065]={47,60,16554,81,"Blackmaw Reclamation",0,{86814},1447,236573},
-+    [86804]={47,53,16,0,"An Unlikely Source",0,{86799},1447,235906},
-+    [86925]={47,53,16,0,"Toil and Trouble",0,{86804},1447,506307},
-+    [86926]={47,53,16,0,"Felfire Burn, Cauldron Bubble",0,{86925},1447,506307},
-+    [86927]={47,53,16,0,"Running Firewater",0,{86926},1447,506307},
-+    [86812]={47,53,16,0,"Transmuted Tincture",0,{86927},1447,235906},
-+    [86813]={47,53,16,0,"Potential Panacea",0,{86812},1447,235906},
- }
- function AT.GetLevelGuideCampaignRule(q,d)
-     local r=campaign[q]
-@@ -2998,7 +3018,11 @@
-                 -- step or an exact current offer is witnessed.
-                 local outdoorOfferOkay=p.kind~="zone" or not pendingChain or gossipOffer or carried or exactAdvisoryOffer
-                 local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil
--                    and (not all or currentArea and currentArea.id==p.id and pickupOwner==AT.char
-+                    and (not all or currentArea and (currentArea.id==p.id
-+                        -- The actual outdoor Rageroar dialogue can prove
-+                        -- this dungeon quest's offer; never an entrance.
-+                        or q==92065 and p.id=="dungeon:blackmaw hold" and liveStart
-+                            and liveStart[currentArea.id]==currentArea) and pickupOwner==AT.char
-                         and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-                         and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
-                         and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
-@@ -3244,6 +3268,12 @@
-                         -- without historical completion; bare or remote POIs cannot.
-                         score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or liveOffer and exactAdvisoryOffer) or nil
-                         score.dungeonPrior=documentedPrior
-+                        if q==92065 and all then
-+                            -- Name only the evidenced outdoor prerequisite.
-+                            -- An unverified dialogue must not omit the blocker.
-+                            score.dungeonPrior=all
-+                            score.dungeonNeedsPrior=not h and pendingChain and not liveOffer or nil
-+                        end
-                     end
-                     score.locked=locked and true or false
-                     score.confirmed=not (recordedGiver or carriedLead or locked)
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -858,7 +858,7 @@
+                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
+                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
+                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
+-                preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
++                preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
+                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
+             local unique={}
+             local list=p.quests or {}
+@@ -939,7 +939,8 @@
+                                     if knownZero then a.preferredZero=a.preferredZero+1 end
+                                     a.preferredWork=a.preferredWork+order
+                                     if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
+-                                    else a.preferredEstimated=a.preferredEstimated+xp end
++                                    elseif row.xpConfidence=="estimate" then a.preferredEstimated=a.preferredEstimated+xp
++                                    else a.preferredUnknown=a.preferredUnknown+1 end
+                                 end
+                                 if row.xpConfidence=="none" then a.pickupUnknown=a.pickupUnknown+1
+                                 elseif knownZero then a.pickupZero=a.pickupZero+1 end
+@@ -1916,6 +1917,7 @@
+     desk:HookScript("OnHide",function()
+         desk.pickupHandoff=nil;desk.contactGroup=nil
+         if desk.CloseOverlaps then desk.CloseOverlaps() end
++        if desk.CloseLegPreview then desk:CloseLegPreview() end
+     end)
+     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
+     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
+@@ -1999,7 +2001,7 @@
+             desk.focusStamp=explicit and {id=item.id,name=item.name,giver=item.giver,action=item.action,
+                 offered=item.actionable,party=item.partyDeferred,map=e.map,x=e.x,y=e.y,
+                 area=desk.area.id,level=w.result.level,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player")} or nil
+-            desk.reading=nil;clearNotice();frame:Update()
++            desk.reading,desk.legNotice=nil,nil;clearNotice();frame:Update()
+         end
+     end
+     local function selectArea(a)
+@@ -2012,6 +2014,7 @@
+     end
+     function desk:Reset(keepChoice)
+         if self.CloseOverlaps then self.CloseOverlaps() end
++        if self.CloseLegPreview then self:CloseLegPreview() end
+         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
+         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
+         self.followHere,self.localArea=nil,nil
+@@ -2358,7 +2361,10 @@
+         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+     end)
+     desk.chartFrame=theme.journeyChart and theme.journeyChart(desk)
+-    desk.map=click("Open map",function() openMap(desk) end)
++    desk.map=click("Open map",function()
++        if desk.OpenDisplayedMap then return desk:OpenDisplayedMap() end
++        openMap(desk)
++    end)
+     desk.browse=click("Track",function() track(desk) end)
+     desk.first=click("Resume auto",function()
+         if w:RefreshJourneyEvidence() then
+@@ -2506,6 +2512,112 @@
+         for k,v in pairs(b) do if a[k]~=v then return false end end
+         return true
+     end
++    local function outdoorName(m)
++        local chart=id(m) and read(C_Map and C_Map.GetMapInfo,m)
++        if type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
++    end
++    local function sameLeg(a,b)
++        return a and b and a.key==b.key and a.map==b.map and a.zone==b.zone and a.direction==b.direction
++            and sameStep(a.step,b.step)
++    end
++    local function legsFor(e,a,finisher,finishMap,handoff,handoffMap)
++        local item=e.item
++        local work=safeTitle(item.crossChartWork)
++        local delivery=item.delivery -- existing exact supplied-item courier proof
++        local destination=handoff and handoffMap or finisher and finishMap or delivery and delivery.map
++        -- Common local work needs no extra scene/API reads or controls.
++        if not (desk.chartFrame and item.actionable and item.action=="pick_up"
++            and (work or id(destination) and destination~=e.map)
++            and read(IsInInstance)==false and read(UnitOnTaxi,"player")~=true) then return end
++        local workMap=work and a.map~=e.map and outdoorName(a.map)==work and a.map
++        local destinationName=outdoorName(destination)
++        local contact=safeTitle(handoff) or safeTitle(finisher) or delivery and safeTitle(delivery.actor)
++        if not workMap and not (destinationName and contact and destination~=e.map) then return end
++        local pickupName=outdoorName(e.map)
++        local step=stepStamp(e,a)
++        if not (step and id(step.here) and id(step.raw) and pickupName) then return end
++        local out={pickup={key="pickup",map=e.map,zone=pickupName,step=step}}
++        if workMap then
++            out.work={key="work",map=workMap,zone=work,step=step,
++                direction="After accepting, do the objectives in "..work..". This is an area preview, not a route."}
++        end
++        if destinationName and contact then
++            out.handin={key="handin",map=destination,zone=destinationName,step=step,
++                direction="After the objectives: "..contact..". Recorded hand-in; not ready yet."}
++        end
++        return out
++    end
++    local function mayPreviewLeg()
++        return AT.db and AT.db.enabled and desk:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown()
++            and frame.areaMode=="leveling" and desk.census==w.result and desk.mapOwner==AT.char
++            and desk.mapCharacter==characterKey() and not desk.reading and not details:IsShown()
++            and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
++            and not (picker.planBoard and picker.planBoard:IsShown())
++    end
++    local function previewChanged()
++        if mayPreviewLeg() then
++            desk.legNotice="Leg changed. Review the current step."
++            frame:Update()
++        end
++    end
++    desk.legTabs={}
++    desk.legPlace=ink(desk,12,muted)
++    desk.legPlace:SetJustifyH("RIGHT")
++    local legOrder={{"pickup","Pickup"},{"work","Work area"},{"handin","Hand-in"}}
++    for _,spec in ipairs(legOrder) do
++        local key=spec[1]
++        local button=theme.button(desk,spec[2],102,21,0,0,function(b,mouse)
++            if mouse and mouse~="LeftButton" then return end
++            local prior=b.press
++            b.press=nil
++            if not (mayPreviewLeg() and b:IsShown() and b.receipt) then return end
++            if prior==nil then prior=b.receipt end
++            if not sameLeg(prior,b.receipt) then previewChanged();return end
++            local checked=read(w.RefreshJourneyEvidence,w)
++            frame:Update()
++            local latest=mayPreviewLeg() and desk.legOptions and desk.legOptions[key]
++            if checked~=true or not sameLeg(prior,latest) then previewChanged();return end
++            if desk.CloseOverlaps then desk.CloseOverlaps() end
++            desk.legChoice=key~="pickup" and latest or nil
++            desk.legNotice=nil
++            frame:Update()
++        end)
++        desk.StyleAction(button,false)
++        face(button.caption,12)
++        button:SetScript("OnMouseDown",function(b,mouse)
++            if mouse=="LeftButton" then b.press=mayPreviewLeg() and b.receipt or false end
++        end)
++        button:Hide()
++        desk.legTabs[key]=button
++    end
++    function desk:CloseLegPreview()
++        self.legChoice,self.legShown,self.legOptions,self.legNotice=nil,nil,nil,nil
++        for _,b in pairs(self.legTabs) do
++            if b.press then b.press=false end
++            b.receipt=nil;b:Hide()
++        end
++        if self.map.legPress then self.map.legPress=false end
++        self.legPlace:Hide()
++    end
++    desk.map:SetScript("OnMouseDown",function(b,mouse)
++        if mouse=="LeftButton" then b.legPress=mayPreviewLeg() and desk.legShown or nil end
++    end)
++    function desk:OpenDisplayedMap()
++        local prior=self.map.legPress
++        self.map.legPress=nil
++        local shown=self.legShown
++        if prior~=nil and not sameLeg(prior,shown) then previewChanged();return end
++        if not shown or shown.key=="pickup" then openMap(self);return end
++        if not mayPreviewLeg() then return end
++        local checked=read(w.RefreshJourneyEvidence,w)
++        frame:Update()
++        if checked~=true or not mayPreviewLeg() or not sameLeg(shown,self.legShown) then previewChanged();return end
++        if read(AT.ViewLevelingProspectZone,shown.map)~=true then
++            self.legNotice="Area map unavailable. Read Steps for the next leg."
++            frame:Update()
++        end
++    end
++    desk.legPlace:Hide()
+     desk.read=click("Steps",function()
+         desk.reading=stepStamp(desk.active,desk.area)
+         frame:Update()
+@@ -2710,7 +2822,8 @@
+             self.you:Hide()
+             local g=self.mapGeometry
+             local fw,fh=self:GetWidth(),self:GetHeight()
+-            local ready=g and self.baseArt and desk.active
++            local alternate=desk.legShown and desk.legShown.key~="pickup"
++            local ready=g and self.baseArt and desk.active and not alternate
+             local previous=self.overlaps
+             local overlaps={}
+             self.overlaps=overlaps
+@@ -2744,6 +2857,10 @@
+                     if not same then pile.changed,pile.page=true,1 end
+                     layoutPile()
+                 end
++            end
++            if alternate then
++                legend(g and self.baseArt and "Area preview  /  No route checked" or "No chart  /  Use Steps")
++                return
+             end
+             if not ready then legend("No chart  /  Use Steps");return end
+             -- Keep zoom buttons out of the selected stop, even at the edge.
+@@ -3008,16 +3125,49 @@
+         self.here.wash:SetShown(not not canSwitch)
+         desk.StyleAction(self.here,false)
+         self.here.caption:SetTextColor(unpack(canSwitch and mint or muted))
+-        label(self.leg,self,12,bodyTop+22,left-20,23,travel.."   |   "..point)
++        local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
++        local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
++        local options=legsFor(e,a,finisher,finishMap,handoff,handoffMap)
++        local chosen=self.legChoice
++        if chosen and not sameLeg(chosen,options and options[chosen.key]) then self.legChoice=nil;chosen=nil end
++        local variant=options and (chosen and options[chosen.key] or options.pickup)
++        self.legOptions,self.legShown=options,variant
++        local alternate=variant and variant.key~="pickup"
+         local chartHeight=foot-bodyTop-103
++        local raised=options and chartHeight>=159 and 24 or 0
++        local tabY=bodyTop+(raised>0 and 47 or 22)
++        local tabX,number=12,0
++        for _,spec in ipairs(legOrder) do
++            local b=self.legTabs[spec[1]]
++            b.receipt=options and options[spec[1]]
++            b:SetShown(b.receipt~=nil)
++            b:EnableMouse(not self.reading and b.receipt~=nil)
++            if b.receipt then
++                number=number+1
++                b.caption:SetText(("%d  %s"):format(number,spec[2]))
++                local highlighted=variant and variant.key==spec[1]
++                desk.StyleAction(b,highlighted);face(b.caption,12)
++                box(b,self,tabX,tabY,99,21)
++                tabX=tabX+104
++            elseif b.press then b.press=false end
++        end
++        local legText=alternate and variant.zone.."   |   Area preview" or travel.."   |   "..point
++        label(self.leg,self,12,bodyTop+22,left-20,23,legText)
++        self.leg:SetShown(not options or raised>0)
++        self.legPlace:SetShown(options~=nil and raised==0)
++        if self.legPlace:IsShown() then
++            label(self.legPlace,self,tabX,tabY+3,left-tabX-9,17,variant.zone)
++        end
+         if chart then
+-            chart.railTop=bodyTop+48
+-            box(chart,self,0,bodyTop+48,left,chartHeight)
+-            chart:ShowFieldMap(e.map,e.x,e.y)
++            chart.railTop=bodyTop+48+raised
++            box(chart,self,0,chart.railTop,left,chartHeight-raised)
++            if alternate then chart:ShowFieldMap(variant.map,nil,nil)
++            else chart:ShowFieldMap(e.map,e.x,e.y) end
+         end
+         local info=e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
+             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
+-        label(self.compass,self,12,foot-25,left-22,18,info.."   /   Not a walking route")
++        label(self.compass,self,12,foot-25,left-22,18,
++            alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
+         local top=bodyTop+(short and 7 or 13)
+         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
+         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
+@@ -3047,7 +3197,7 @@
+             ..(group and ("  /  "..group) or xp))
+         local line=headline+(short and 99 or 109)
+         box(rule,self,x,line,r,1)
+-        local noticeText=notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
++        local noticeText=self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+         local buttons=foot-40
+         local goalY=line+(short and 23 or 31)
+         local goal=read(AT.GetLevelingFieldGoal,item.id)
+@@ -3098,8 +3248,6 @@
+                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
+             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
+         end
+-        local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
+-        local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
+         local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
+         local finish=materials and ("Return to "..materials.actor.." once the quest confirms the materials. The reward is not ready yet.")
+             or handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
+@@ -3120,13 +3268,18 @@
+                 or shared and ("Do both quests in one trip. See Steps for the shared target"..(killOnly and "." or " and loot."))
+                 or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
+             or "Use Steps to read the details."
++        if alternate then
++            self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
++            inline=variant.direction
++        end
+         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
+         self.goal:SetShown(goalBottom-goalY>=20)
+         label(self.note,self,x,buttons-31,r,30,noticeText or "")
+         self.note:SetShown(not not noticeText)
+-        self.map:SetShown(id(self.chart))
++        self.map.caption:SetText(alternate and "Area map" or "Open map")
++        self.map:SetShown(alternate or id(self.chart))
+         self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
+-        self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
++        self.browse:SetShown(not alternate and not not (trackState=="active" or trackState=="available" and cap and cap>0))
+         self.read:Show();self.first:SetShown(not not (self.focus or self.preview or self.followHere or self.chosen))
+         local offset=0
+         for _,b in ipairs({self.read,self.browse,self.map,self.first}) do
+@@ -4544,7 +4697,7 @@
+             position(button,picker,left-118,height-103,112,22)
+             if armable or self.acceptedOffer or phase and phase~="withdrawn" then
+                 desk.compass:SetWidth(left-133)
+-                if desk.active and desk.active.coords then
++                if desk.active and desk.active.coords and not (desk.legShown and desk.legShown.key~="pickup") then
+                     desk.compass:SetText(not desk.item.actionable and "Recorded point / Not a walking route"
+                         or (desk.active.map==w.result.currentMap and "Local offer" or "Remote offer").." / Not a walking route")
+                 end
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -734,6 +734,18 @@
+     local delivery=observed and item.delivery
+     if delivery then blockers[#blockers+1]="The XP pays after delivery in "..delivery.area.."; that trip is not verified." end
+     local confidence=observed and item.xpConfidence
++    -- The short comparison uses the same party-appropriate working set
++    -- as the ranker's preferred counts/rewards. Keep deferred offers
++    -- visible, but neither credit their XP nor let an unread deferred
++    -- reward invalidate two otherwise complete first-pickup alternatives.
++    local fullyReported
++    if n(a.preferredUnknown) and n(a.preferredEstimated) then
++        fullyReported=a.preferredUnknown==0 and a.preferredEstimated==0
++    else
++        -- Older adapters without scoped evidence stay conservative.
++        fullyReported=a.confirmed-(a.pickupZero or 0)==(a.preferredCount or 0)-(a.preferredZero or 0)
++            and a.pickupUnknown==0 and a.pickupEstimated==0
++    end
+     local goal=text(get(AT.GetLevelingFieldGoal,item.id))
+     local e={available=a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
+         estimatedXP=confidence=="estimate" and item.xp or 0,
+@@ -745,8 +757,7 @@
+         horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
+             reported=a.preferredVerified,workload=a.preferredWork,
+             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
+-            fullyReported=a.confirmed-(a.pickupZero or 0)==(a.preferredCount or 0)-(a.preferredZero or 0)
+-                and a.pickupUnknown==0 and a.pickupEstimated==0},
++            fullyReported=fullyReported},
+         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
+         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
+         steps={{kind=observed and "pickup" or "scout",actionable=action,
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1675
-+## Version: 1.5.1676
+-## Version: 1.5.1676
++## Version: 1.5.1677
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -2985,6 +2985,33 @@
- -- of the source attribution the addon already resolves from observations.
- -- Efficient Games enUS native quest exports (CC BY 4.0); see README.
- local questItemFieldHints={
-+    -- Eastern Kingdoms: typed native item counters plus exact successful object opens.
-+    [64]={"The Forgotten Heirloom","ffffffffffffffff","A",0,{"furlbrow's pocket watch",379995,841,"item",1,1,71139,"Open the wardrobe inside Furlbrow's farmhouse by the pumpkin field west of the wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [125]={"The Lost Tools","ffffffffffffffff","A",0,{"oslow's toolbox",380007,1309,"item",1,1,71309,"Dive to the bottom of Lake Everstill and open the Sunken Chest for Oslow's toolbox.",{[71309]=true,[71346]=true}}},
-+    [151]={"Poor Old Blanchy","ffffffffffffffff","A",0,{"handful of oats",381110,1528,"item",1,8,71139,"Look for sacks of oats at the Westfall farms southwest of the stranded wagon.",{[71139]=true,[71309]=true,[71346]=true}},{"handfuls of oats",381110,1528,"item",1,8,71139,"Look for sacks of oats at the Westfall farms southwest of the stranded wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [299]={"Uncovering the Past","ffffffffffffffff","A",0,{"ados fragment",380084,2658,"item",1,1,71309,"Search the Ancient Relics at Whelgar's excavation for Ados; Neru comes from a separate patch of loose soil.",{[71309]=true,[71346]=true}},{"modr fragment",380085,2659,"item",1,1,71309,"Search the Ancient Relics at Whelgar's excavation for Modr; each tablet fragment is a separate pickup.",{[71309]=true,[71346]=true}},{"golm fragment",380086,2660,"item",1,1,71309,"Search the Ancient Relics at Whelgar's excavation for Golm, not the loose soil for Neru.",{[71309]=true,[71346]=true}},{"neru fragment",380087,2661,"item",1,1,71309,"Search the Loose Soil at Whelgar's excavation specifically for Neru. Look in Ancient Relics for the others.",{[71309]=true,[71346]=true}}},
-+    [585]={"Speaking with Nezzliok","ffffffffffffffff","H",0,{"balia'mah trophy",380675,3906,"item",1,1,71309,"Take a skull from the Balia'mah trophy pile. The other two villages don't count for this trophy.",{[71309]=true,[71346]=true}},{"ziata'jai trophy",380676,3907,"item",1,1,71309,"Take a skull from the Ziata'jai trophy pile. Keep it separate from the Balia'mah and Zul'Mamwe trophies.",{[71309]=true,[71346]=true}},{"zul'mamwe trophy",380677,3908,"item",1,1,71309,"Take a skull from the Zul'Mamwe trophy pile before returning all three to the Grom'gol cauldron.",{[71309]=true,[71346]=true}}},
-+    [604]={"The Bloodsail Buccaneers","ffffffffffffffff","",0,{"bloodsail charts",381236,3920,"item",1,1,71139,"Take the charts from the Bloodsail southern command post on the Wild Shore; the written orders are a separate pickup.",{[71139]=true,[71309]=true,[71346]=true}},{"bloodsail orders",381237,3921,"item",1,1,71139,"Take the written orders from the Bloodsail southern command post on the Wild Shore; the charts are a separate pickup.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [92747]={"Moonbrook Espionage","55155555b1354c4d","A",0,{"suspicious industrial supplies",465713,254676,"item",1,8,71139,"Search the suspicious crates in Moonbrook for evidence of industrial activity; this step is in town.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [94615]={"Foal Play","55155555b1354c4d","A",0,{"pawprint tracing",469543,267223,"item",1,1,71139,"Inspect the tracks by the stables at Wheeler's Grange for a clue to the missing horses.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [94842]={"Unsavory Plant Food","55155555b1354c4d","A",0,{"fresh manure",469225,266156,"item",1,4,71139,"Pick up the manure at the ranch to the south. The shells and murloc heads are separate river objectives.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [94879]={"Scraps of Knowledge","55155555b1354c4d","A",0,{"twilight page",469294,266424,"item",1,5,71139,"Pick up the Twilight pages left in the ruined city of Sunnyglade, north of Farholde.",{[71139]=true,[71309]=true,[71346]=true}},{"twilight pages",469294,266424,"item",1,5,71139,"Pick up the Twilight pages left in the ruined city of Sunnyglade, north of Farholde.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [94923]={"Hats Off","55155555b1354c4d","A",0,{"robbie's hat",469335,266884,"item",1,1,71139,"Check the Hollow Clam Shell along the river by the murlocs. You can search the shell instead of fighting them.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [95123]={"A Blast Ye Scurvy Dogs!","ffffffffffffffff","",0,{"eastsea powder keg",469869,268346,"item",1,5,71139,"Search the powder kegs around the ruined Winstead, north of the wharfmaster.",{[71139]=true,[71309]=true,[71346]=true}},{"eastsea powder kegs",469869,268346,"item",1,5,71139,"Search the powder kegs around the ruined Winstead, north of the wharfmaster.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [95124]={"Admiral Lamora","ffffffffffffffff","",0,{"lamora's loot",470103,268506,"item",1,1,71309,"Search the Admiral's Treasure Chest on the Eastsea ship to the northeast. If it is locked, check Lamora for the key.",{[71309]=true,[71346]=true}}},
-+    [95156]={"Stuff 'Em and Stick 'Em","55155555b1354c4d","A",0,{"bundle of hay",470087,268536,"item",1,3,71139,"Collect the hay bales at Wheeler's farmstead just outside Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}},{"bundles of hay",470087,268536,"item",1,3,71139,"Collect the hay bales at Wheeler's farmstead just outside Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [95261]={"It Takes Guts","ffffffffffffffff","",0,{"rotflesh mushroom",470208,268664,"item",1,8,71139,"Pick the Rotflesh Mushrooms in the cave by Windstead; the beast entrails are a separate objective.",{[71139]=true,[71309]=true,[71346]=true}},{"rotflesh mushrooms",470208,268664,"item",1,8,71139,"Pick the Rotflesh Mushrooms in the cave by Windstead; the beast entrails are a separate objective.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [95426]={"Rog'mar Supplies","55155555b1354c4d","A",0,{"rog'mar supply crate",473743,274975,"item",1,8,71139,"Look for Rog'mar supply crates in the training grounds north of Rog'mar.",{[71139]=true,[71346]=true}},{"horde supply shipment",473743,274975,"item",1,8,71139,"Look for Rog'mar supply crates in the training grounds north of Rog'mar.",{[71139]=true,[71346]=true}},{"rog'mar supply crates",473743,274975,"item",1,8,71139,"Look for Rog'mar supply crates in the training grounds north of Rog'mar.",{[71139]=true,[71346]=true}}},
-+    [95934]={"Proof of Profit","ffffffffffffffff","",0,{"cubic draconia",471677,271611,"item",1,1,71139,"Look for a crystal sticking out of the ground in the dragon caves. You need a sample, not a dragon kill.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [96009]={"High Stakes","55155555b1354c4d","A",0,{"wood bundle",471804,271877,"item",1,10,71139,"Pick up bundles from Turner's Logging Camp, at the mill northwest of Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}},{"wood bundles",471804,271877,"item",1,10,71139,"Pick up bundles from Turner's Logging Camp, at the mill northwest of Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [96063]={"Gaseous Gold","ffffffffffffffff","",0,{"marsh gas vial",471899,272004,"item",1,8,71139,"Collect gas at the vents along the marshy ponds southwest of Sleebo.",{[71139]=true,[71309]=true,[71346]=true}},{"marsh gas vials",471899,272004,"item",1,8,71139,"Collect gas at the vents along the marshy ponds southwest of Sleebo.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [96139]={"The Valor Family","55155555b1354c4d","A",0,{"raven hill tome",472414,281046,"item",1,1,71309,"Examine the Memory of Valor at Raven Hill for the tome, then bring it to Sirra in Darkshire.",{[71309]=true,[71346]=true}}},
-+    [98197]={"Spoils of War","55155555b1354c4d","A",0,{"khaz modan timber",476984,279821,"item",1,6,71139,"Recover the timber stacks around Menethil Harbor; the Khaz Modan Iron is a separate pickup.",{[71139]=true,[71309]=true,[71346]=true}},{"khaz modan iron",476985,279822,"item",1,30,71139,"Recover the iron around Menethil Harbor; continue collecting it even after the timber objective is complete.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [98246]={"Trying Times","55155555b1354c4d","A",0,{"perfect razormaw egg",477114,280132,"item",1,12,71346,"Search the nests for intact eggs at Raptor Ridge and Saltspray Glen; cracked eggs are not the goal.",{[71346]=true}},{"perfect razormaw eggs",477114,280132,"item",1,12,71346,"Search the nests for intact eggs at Raptor Ridge and Saltspray Glen; cracked eggs are not the goal.",{[71346]=true}}},
-+    [98387]={"Blackrock Blockade","ffffffffffffffff","A",0,{"blackrock supplies",477503,280839,"item",1,10,71139,"Search the Blackrock encampments southeast below Stonewatch Keep for supply containers; the weapons count separately.",{[71139]=true,[71309]=true,[71346]=true}},{"stolen weapon",477559,280841,"item",1,8,71139,"Collect the stolen weapons from the encampments southeast below Stonewatch Keep; weapons and supplies count separately.",{[71139]=true,[71309]=true,[71346]=true}},{"stolen weapons",477559,280841,"item",1,8,71139,"Collect the stolen weapons from the encampments southeast below Stonewatch Keep; weapons and supplies count separately.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [99127]={"A Net Disaster","55155555b1354c4d","A",0,{"half-eaten fish",479441,286205,"item",1,7,71139,"Check the fishing traps in Crystal Lake for half-eaten fish; this step does not require fishing.",{[71139]=true,[71309]=true,[71346]=true}},{"half-eaten fishes",479441,286205,"item",1,7,71139,"Check the fishing traps in Crystal Lake for half-eaten fish; this step does not require fishing.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [99130]={"An Enticing Offer","55155555b1354c4d","A",0,{"duskweed petal",479453,286214,"item",1,18,71139,"Collect petals from Overgrown Duskweed at the local farms. The animal blood is a separate objective.",{[71139]=true,[71309]=true,[71346]=true}},{"duskweed petals",479453,286214,"item",1,18,71139,"Collect petals from Overgrown Duskweed at the local farms. The animal blood is a separate objective.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [99143]={"Bottles and Baubles","55155555b1354c4d","A",0,{"shiny junk",479442,286209,"item",1,6,71139,"Rummage through the Junk Piles in the nearby murloc camp for shiny bait material.",{[71139]=true,[71309]=true,[71346]=true}}},
-     -- Exact object-loot observations and native item counters along the Forsaken leveling route.
-     [357]={"The Lich's Identity","ffffffffffffffff","H",0,{"the lich's spellbook",380173,2833,"item",1,1,71139,"Open Gunther's Books on the island in Brightwater Lake."}},
-     [365]={"Fields of Grief","ffffffffffffffff","H",0,{"tirisfal pumpkin",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."},{"tirisfal pumpkins",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."}},
-@@ -3100,7 +3127,8 @@
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -1162,10 +1162,18 @@
      end
-     if not rule then return end
-     local build,version=cohortClientBuild()
--    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
-+    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7]
-+        or rule[9] and rule[9][build]~=true then return end
-     local Q=C_QuestLog
-     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-     local title=value(Q and Q.GetTitleForQuestID,qid)
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -445,6 +445,8 @@
- 
- Rank Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
- 
-+Across the eastern countryside, Rank Quest describes 34 more verified object-pickup objectives in 26 quests, including the exact Lake Everstill chest, Whelgar's four fragments, and separate supplies at Stonewatch. It keeps the unchanged item counters and any existing corpse alternatives. The hints require a matching held objective; they are read-only and make no claim about odds, availability, or a walkable route.
+     return out
+ end
+-local function projectOut(world,x,y,hint)
+-    local map,p=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),hint)
++local function projectOut(world,x,y,hint,strictBlank)
++    local map,p,blank
++    if strictBlank then
++        local ok
++        ok,map,p=pcall(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),hint)
++        if not ok or issecretvalue and (issecretvalue(map) or issecretvalue(p)) then return nil,true,false end
++        blank=(map==nil or hint and map==hint) and p==nil
++    else
++        map,p=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),hint)
++    end
+     if not finite(map) or map<1 or not p or issecretvalue and issecretvalue(p) then
+-        return nil,true -- The chart did not produce readable coordinates.
++        return nil,true,blank -- The chart did not produce readable coordinates.
+     end
+     -- A client may ignore a projection hint. Handle that result only through
+     -- the native-chart path below, which verifies the chart is outdoors.
+@@ -1200,7 +1208,86 @@
+     verified[from]=nil
+     return D,sx,sy,witness
+ end
+-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint)
++-- Only a real direct stock Zone pin can sponsor missing intermediate
++-- coordinate projections. The two native endpoint anchors still have
++-- to be readable; pre-existing overview and special-floor routes are
++-- separate. This cannot authorize a terrain edge or arrival.
++local function directProjectionOwner(D,from,to)
++    local maps,character,db=C_Map,AT.char,AT.db
++    if not maps or type(character)~="table" or not db or db.enabled==false or db.showQuestRoute==false
++        or type(AT.ProjectExactColdWalkChart)~="function" or not (D.world==0 or D.world==1)
++        or D.navigationBuild~=71139 or geometryEvidenceBuild()~="71139" then return end
++    local function clean(v) return not issecretvalue or not issecretvalue(v) end
++    if not clean(character) then return end
++    local fwd,inv,meta,stock,position=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfo,
++        maps.GetUserWaypoint,maps.GetPlayerMapPosition
++    local best,isCity,hasPin,body=maps.GetBestMapForUnit,maps.IsCityMap,maps.HasUserWaypoint,UnitPosition
++    local side=playerSide()
++    if side~=1 and side~=2 then return end
++    local root=D.world==0 and 1415 or 1414
++    local types=Enum and Enum.UIMapType
++    local function typed(map,kind,parent)
++        local row=call(meta,map)
++        if not clean(row) or type(row)~="table" then return false end
++        local m,t,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++        return finite(m) and m==map and finite(t) and t==kind and finite(p) and p==parent
++    end
++    local function off(fn,...)
++        local v=call(fn,...)
++        return clean(v) and v==false
++    end
++    local function still()
++        if not rawequal(C_Map,maps) or not rawequal(AT.char,character) or not rawequal(AT.db,db)
++            or db.enabled==false or db.showQuestRoute==false or playerSide()~=side
++            or not rawequal(maps.GetWorldPosFromMapPos,fwd) or not rawequal(maps.GetMapPosFromWorldPos,inv)
++            or not rawequal(maps.GetMapInfo,meta) or not rawequal(maps.GetUserWaypoint,stock)
++            or not rawequal(maps.GetPlayerMapPosition,position) or not rawequal(maps.GetBestMapForUnit,best)
++            or not rawequal(maps.IsCityMap,isCity) or not rawequal(maps.HasUserWaypoint,hasPin)
++            or not rawequal(UnitPosition,body) or geometryEvidenceBuild()~="71139" then return false end
++        local map=call(best,"player")
++        local q,kind=call(AT.GetWalkingNavigationID)
++        local has=call(hasPin)
++        if not (finite(map) and map==from.map and finite(q) and q==-1 and clean(kind) and kind=="waypoint"
++            and clean(has) and has==true and off(IsIndoors) and off(IsInInstance)
++            and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
++            and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
++        local p=call(AT.GetNativeUserWaypoint)
++        return clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
++            and p.map==to.map and p.x==to.x and p.y==to.y
++    end
++    local zone=types and types.Zone or 3
++    local function roundtrip(point)
++        local w,x,y=project(point)
++        if w~=D.world then return end
++        local id,v=call(inv,w,CreateVector2D(x,y),point.map)
++        if not finite(id) or id~=point.map or not clean(v) or not v then return end
++        local u,b=call(v.GetXY,v)
++        if not (finite(u) and finite(b) and u>=0 and u<=1 and b>=0 and b<=1
++                and abs(u-point.x)<=1e-7 and abs(b-point.y)<=1e-7) then return end
++        local W,X,Y=project({map=id,x=u,y=b})
++        if W==w and (X-x)^2+(Y-y)^2<=.10^2 then return x,y end
++    end
++    local function verify()
++        if not still() or not typed(root,types and types.Continent or 2,947)
++            or not typed(from.map,zone,root) or not typed(to.map,zone,root)
++            or not off(isCity,from.map) or not off(isCity,to.map) then return false end
++        local X,Y=roundtrip(from)
++        if not X or not roundtrip(to) or call(AT.IsBundledColdOutdoorPin,to,D.world)~=true then return false end
++        local pos=call(position,from.map,"player")
++        if not clean(pos) or not pos then return false end
++        local a,b=call(pos.GetXY,pos)
++        if not finite(a) or not finite(b) or a<0 or a>1 or b<0 or b>1 then return false end
++        local live={map=from.map,x=a,y=b}
++        local w,x,y=project(live)
++        local wx,wy,z,world=call(body,"player")
++        return w==D.world and finite(world) and world==w and finite(wx) and finite(wy) and finite(z)
++            and (X-x)^2+(Y-y)^2<=18^2 and (wx-x)^2+(wy-y)^2<=.10^2
++            and call(AT.IsRecoveredWaypointOriginGround,live,w,x,y,z)==true and still()
++    end
++    if verify() then return verify end
++end
 +
- ### In-world native combat objectives
- 
- Rank Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
+     -- The origin proof belongs to this request, not future player movement or a later objective.
+     local witness
+     if witnessOrigin then
+@@ -1220,8 +1307,10 @@
+         local attempts,totalRetries=0,0
+         local projectionWorld=D.world
+         local coldCaches=coldWaypoint and {} or nil
++        local directCache,decision,originalProjectionOwner
++        local directAllowed=directPin and not coldWaypoint
+         local function projectKnown(x,y,hint)
+-            if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint) end
++            if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint,directAllowed) end
+             local vector=CreateVector2D(x,y)
+             local ok,map,p=pcall(C_Map.GetMapPosFromWorldPos,projectionWorld,vector,hint)
+             if not ok or issecretvalue and (issecretvalue(map) or issecretvalue(p)) then return end
+@@ -1246,12 +1335,14 @@
+             end
+         end
+         local function projectVertex(x,y,lastHint)
+-            local point=projectKnown(x,y,lastHint)
++            local point,_,empty=projectKnown(x,y,lastHint)
++            local allBlank=directAllowed and empty==true
+             if not point then
+                 for _,hint in ipairs(candidates) do
+                     if hint~=lastHint then
+-                        point=projectKnown(x,y,hint)
++                        point,_,empty=projectKnown(x,y,hint)
+                         if point then return point,hint end
++                        allBlank=allBlank and empty==true
+                     end
+                 end
+             end
+@@ -1260,7 +1351,7 @@
+                 -- A path may pass through an outdoor chart other than
+                 -- the start, destination or an available parent. Ask
+                 -- the client for that chart and verify its round trip.
+-                local native,pending=projectOut(projectionWorld,x,y,nil)
++                local native,pending,missing=projectOut(projectionWorld,x,y,nil,directAllowed)
+                 local info=native and call(C_Map.GetMapInfo,native.map)
+                 mayLoad=pending or native and (not issecretvalue or not issecretvalue(info)) and info==nil
+                 if native and (not issecretvalue or not issecretvalue(info)) and type(info)=="table" then
+@@ -1269,11 +1360,31 @@
+                         return native,native.map
+                     end
+                 end
++                if allBlank and missing==true then
++                    if decision==nil then decision=directProjectionOwner(D,from,to) or false end
++                    if decision then
++                        directCache=directCache or {}
++                        local vector=CreateVector2D(x,y)
++                        local function on(map)
++                            if not directCache[map] then directCache[map]={} end
++                            return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,map,directCache[map],false)
++                        end
++                        local first=lastHint==to.map and to.map or from.map
++                        local second=first==from.map and to.map or from.map
++                        local result=on(first)
++                        if not result and second~=first then result=on(second) end
++                        if result then originalProjectionOwner=decision;return result,result.map end
++                    end
++                end
+             end
+             return point,lastHint,mayLoad
+         end
+         local function projectBatch()
+             if stopped then return end
++            if originalProjectionOwner and not originalProjectionOwner() then
++                callback(nil,"projection",winner);return
++            end
++            decision=originalProjectionOwner
+             if onWork then onWork() end
+             -- Small batches keep long multi-tile paths from blocking a frame.
+             for _=1,48 do
+@@ -1301,7 +1412,10 @@
+                         end
+                         points,cumulativeYards,yards=prefix,distances,yards+offset
+                     end
+-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=coldWaypoint and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
++                    if originalProjectionOwner and not originalProjectionOwner() then
++                        callback(nil,"projection",winner);return
++                    end
++                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                     return
+                 end
+                 local k=keys[i]
+@@ -1332,6 +1446,8 @@
+                         -- instead of re-running A* while it is unavailable.
+                         local recordedHint=lastHint
+                         local function projectionReady()
++                            if originalProjectionOwner and not originalProjectionOwner() then return false end
++                            decision=originalProjectionOwner
+                             return projectVertex(x,y,recordedHint)~=nil
+                         end
+                         callback(nil,"projection",winner,projectionReady)
+@@ -4806,8 +4922,9 @@
+     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
+     local ok,contours=exactConnection(D,sx,sy,tx,ty)
+     if not ok then return nil,"unreachable" end
++    local projectDirect=pinTarget and not witness and not contours
+     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness,nil,nil,pinTarget and not witness,
+-        pinTarget and not witness and not contours and call(AT.IsNavigationColdForwardPin,to)==true)
++        projectDirect and call(AT.IsNavigationColdForwardPin,to)==true,projectDirect)
+ end
+ -- Direction is a search order, never a new terrain edge. Ordinary dry
+ -- group adjacency, contours and faction cuts used here are reciprocal.
