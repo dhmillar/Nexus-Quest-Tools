@@ -1,2 +1,3 @@
-- Compare Plans keeps three different decisions available: a quest that can close your XP gap, a stronger zone for sustained leveling, and verified local dungeon prep. A compact switch swaps the comparison without changing your guide or pin.
-- Added named ready-to-turn-in destinations for 123 quests across 25 dungeons, keeping indoor recipients separate from visits back outside. Existing exact turn-in points still take priority; no new unverified locations or routes are created.
+- Finishing a quest stop now offers **Next Contact** when an originally planned giver is still verified. You can preview it without changing tracking or losing your existing pin.
+- Added 23 specific field instructions across 10 quest-start zones, including item use, order of operations, and an objective that takes you from Mount Hyjal to Redridge.
+- Flight directions can now use a landing that becomes reachable while the same flight map stays open, including boards initially lacking any reachable destination. They stop when the game cannot verify the current node. No automatic flight selection or extra polling.
