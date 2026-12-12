@@ -1,734 +1,192 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -2945,6 +2945,25 @@
-                 local priorDone=false
-                 for _,prior in ipairs(documentedPrior or {}) do if checkPrior(prior)==true then priorDone=true;break end end
-                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
-+                -- Track only observed stale local *starter markers*, not the number
-+                -- of completed quests in the zone. This receipt does not affect
-+                -- eligibility, history authority, XP, or the ranking itself.
-+                if p==currentArea and p.kind=="zone" and p.map==rawCurrent and pickupGUID
-+                    and canConsider and (isDone==true or h)
-+                    and offerEvidence[q] and offerEvidence[q][p.id]=="map_offer"
-+                    and fieldPoints[q] and type(fieldPoints[q][p.id])=="table"
-+                    and fieldPoints[q][p.id].stockAnonymous==true then
-+                    local paid=isDone==true and nonrepeatable(q) and (historyLoaded
-+                        or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true
-+                        or completionFlag(q)==true)
-+                    local active=not paid and h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
-+                    if paid or active then
-+                        local counts=p.levelingLocalExclusions
-+                        if not counts then counts={paid=0,active=0};p.levelingLocalExclusions=counts end
-+                        local k=paid and "paid" or "active"
-+                        counts[k]=counts[k]+1
-+                    end
-+                end
-                 local canOffer=canConsider and strictReady
-                 -- An in-person offer can override incomplete local history; a map preview cannot.
-                 local observedStart=nativeStarts[q]
-@@ -3398,6 +3417,7 @@
-     end)
-     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
-         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
-+        levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
-         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
-         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -1084,6 +1084,99 @@
-     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
-         area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
- end
-+-- This receipt compares observations, not a second score. If the
-+-- current zone has no recommended start, show "none confirmed", never
-+-- "no quests exist" or "the character has completed the zone".
-+function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
-+    if not (winner and winner.prospects and snapshot and id(snapshot.level)
-+        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap)
-+        and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
-+    local stamp=snapshot.levelingOfferIdentity
-+    local guid=characterKey()
-+    if not (guid and stamp and stamp.guid==guid and stamp.owner==AT.char
-+        and stamp.faction==read(UnitFactionGroup,"player")) then return end
-+    local here
-+    local physical=snapshot.currentPlaceID
-+    for _,a in ipairs(areas or ranked or {}) do if a.id==physical then here=a;break end end
-+    local compared,otherLocal
-+    local exception=winner.offerComparison
-+    if exception then
-+        for _,a in ipairs(ranked or {}) do if a.id==exception.otherId then compared=a;break end end
-+        otherLocal=compared and compared.id==physical
-+    elseif winner.id~=physical and id(snapshot.currentMap) and physical=="zone:"..snapshot.currentMap
-+        and safeTitle(snapshot.currentPlaceName) then
-+        compared,otherLocal=here,true
-+    else
-+        for _,a in ipairs(ranked or {}) do if a.id~=winner.id then compared=a;break end end
-+    end
-+    local aName=safeTitle(winner.name)
-+    local bName=compared and safeTitle(compared.name) or otherLocal and safeTitle(snapshot.currentPlaceName)
-+    if not aName then return end
-+    local function section(a,name,localComparison)
-+        local announced=a and a.confirmed or 0
-+        local exclusions=localComparison and snapshot.levelingLocalExclusions
-+        return {name=name,confirmed=announced,group=a and announced-a.preferredCount or 0,
-+            reported=a and a.verified or 0,estimated=a and a.pickupEstimated or 0,
-+            unknown=a and a.pickupUnknown or 0,zero=a and a.pickupZero or 0,scouts=a and a.leads or 0,
-+            paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
-+    end
-+    local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
-+        compared=bName and section(compared,bName,otherLocal) or nil,historyIncomplete=snapshot.historyLoaded~=true,
-+        incompleteComparison=not not exception,level=snapshot.level}
-+    -- Scope and counts used by the true common-evidence override may be
-+    -- smaller than total current offers (party-deferred/known-zero work).
-+    if exception then
-+        result.xpProspects=exception.confirmed
-+        result.comparedXpProspects=exception.comparedConfirmed
-+        result.excludesZero=exception.excludesZero
-+    end
-+    return result
-+end
-+local function receiptCounts(s)
-+    local reported=(s.reported>0 or s.zero>0) and rewardNumber(s.reported).." XP reported" or "No XP reported"
-+    local estimated=s.estimated>0 and rewardNumber(s.estimated).." XP estimated" or "no estimate"
-+    return ("%s; %s; %d reward%s unknown."):format(reported,estimated,s.unknown,s.unknown==1 and "" or "s")
-+end
-+local function receiptScope(s)
-+    local parts={("%d confirmed"):format(s.confirmed)}
-+    if s.group>0 then parts[#parts+1]=("%d with group advice"):format(s.group) end
-+    if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
-+    if s.paid>0 then parts[#parts+1]=("%d already done"):format(s.paid) end
-+    if s.active>0 then parts[#parts+1]=("%d already in your log"):format(s.active) end
-+    return table.concat(parts," / ")
-+end
-+function AT.FormatLevelingDecisionLine(receipt)
-+    if not receipt then return end
-+    local a,b=receipt.recommended,receipt.compared
-+    if not b then return a.name..": "..receiptScope(a).."." end
-+    local tail=b.paid>0 and ("; %d already done"):format(b.paid)
-+        or b.active>0 and ("; %d already in log"):format(b.active)
-+        or b.scouts>0 and ("; %d scout only"):format(b.scouts) or ""
-+    if receipt.incompleteComparison then
-+        return ("%s: %d vs %d %s in %s. XP incomplete."):format(a.name,
-+            receipt.xpProspects,receipt.comparedXpProspects,receipt.excludesZero and "XP prospects" or "confirmed",b.name)
-+    end
-+    return ("%s: %d confirmed; %s: %d confirmed%s."):format(a.name,a.confirmed,b.name,b.confirmed,tail)
-+end
-+local function showDecisionReceipt(button)
-+    local decision=button.receipt
-+    local tip=GameTooltip
-+    if not (decision and tip) then return end
-+    tip:SetOwner(button,"ANCHOR_TOP")
-+    tip:SetText("Why "..decision.recommended.name)
-+    local function line(s)
-+        tip:AddLine(s.name..": "..receiptScope(s),1,.87,.67,true)
-+        tip:AddLine(receiptCounts(s),.82,.90,.94,true)
-+    end
-+    line(decision.recommended)
-+    if decision.compared then line(decision.compared) end
-+    if decision.incompleteComparison then
-+        tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
-+    end
-+    if decision.historyIncomplete then tip:AddLine("Full quest history isn't available.",.85,.84,.75,true) end
-+    tip:AddLine("Scout leads and already completed markers aren't future XP. This comparison doesn't measure travel time.",.85,.84,.75,true)
-+    tip:Show()
-+end
- local function prospectProgress(area,level)
-     if not id(level) or level>=60 then return end
-     local _,reported,estimated,unknown=prospectEvidence(area)
-@@ -2272,6 +2365,12 @@
-         return b
+--- a/NQT/DungeonPosition.lua
++++ b/NQT/DungeonPosition.lua
+@@ -2286,9 +2286,12 @@
+ 
+     local clearDead="\n/cleartarget [@target,dead]"
+ 
+-    -- Guard separately, then use the same native ping a player types.
+-    local pingTarget="\n/stopmacro [noexists]\n/ping [@target] Attack"
+-    local blindPing="\n/ping [@target,harm,nodead] Attack"
++    -- Forever's native ping parser maps 1 to Attack on every locale.
++    -- The positive hostile/living gate also refuses a newly nonattackable
++    -- boss or a friendly result from native exact-name acquisition.
++    local hostileTarget="[@target,harm,nodead]"
++    local attackPing=" 1"
++    local blindPing="\n/ping "..hostileTarget..attackPing
+     local function reacquireTail(label)
+         if not label then return "" end
+         return "\n/targetexact [noexists][dead] "..label.."\n/atmob v"..planFor(label:lower())
+@@ -2338,7 +2341,7 @@
+         return body..tail..recover
      end
-     desk.reason=panel(mint,function()selectEntry(desk.plan.entries[1])end)
-+    desk.reason:SetScript("OnEnter",showDecisionReceipt)
-+    local function hideReceipt(button)
-+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,button)==true then GameTooltip:Hide() end
-+    end
-+    desk.reason:SetScript("OnLeave",hideReceipt)
-+    desk.reason:SetScript("OnHide",hideReceipt)
-     desk.partner=panel(gold,function()selectEntry(desk.companion,true)end)
-     desk.option=panel(mint,function()selectArea(desk.alternate)end)
-     local function card(b,x,y,width,title,main,body,active)
-@@ -3023,7 +3122,8 @@
-         elseif alt and alt.preferredCount==alt.confirmed and a.pickupUnknown==0 and alt.pickupUnknown==0 then
-             local diff=(a.verified+a.pickupEstimated)-(alt.verified+alt.pickupEstimated)
-             if diff>0 then
--                comparison="+"..fmt(diff)..(a.pickupEstimated+alt.pickupEstimated>0 and " est. XP" or " XP").." from offers"
-+                comparison=a.pickupEstimated+alt.pickupEstimated>0
-+                    and "Projected rewards differ" or "+"..fmt(diff).." reported XP from offers"
-             elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed offers" end
+ 
+-    local krolAlive="[@target,harm,nodead]"
++    local krolAlive=hostileTarget
+     local function krolNativeSearch(fallback,free,smart,maxBytes,retries)
+         if #fallback==0 then return end
+         local limit=smart and 900 or (maxBytes or 200)
+@@ -2372,7 +2375,7 @@
+             local step="\n/targetexact "..label
+                 ..(index and ("\n/tm "..krolAlive.." ~"..index) or "")
+                 ..(pingReady() and (index or not lastPress or lastPress.name~=key)
+-                   and ("\n/ping "..krolAlive.." Attack") or "")
++                   and ("\n/ping "..krolAlive..attackPing) or "")
+                 ..("\n/atmob n"..(index or 0)..":"..planFor(key)..":"..slot)
+                 ..clearDead
+             local tail=count>0 and stop or ""
+@@ -2441,7 +2444,7 @@
+             if pick.index then action=action.."\n/tm "..alive.." ~"..pick.index end
+             if pingReady() and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
+                 or (lastPress.guid and pick.guid and lastPress.guid~=pick.guid)) then
+-                action=action.."\n/ping "..alive.." Attack"
++                action=action.."\n/ping "..alive..attackPing
+             end
+             action=action.."\n/atmob k"..(pick.index or 0)..":"..planFor(pick.label:lower())..clearDead
+             if maxBytes and #action>maxBytes then return true,nil,"Boss action does not fit." end
+@@ -2514,9 +2517,8 @@
+             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
+ 
          end
-         local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
-@@ -3036,6 +3136,29 @@
-             upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
-         end
-         local reasonTitle="WHY THIS ZONE"
-+        self.reason.receipt=nil
-+        if self.preview or self.followHere then
-+            reasonTitle=self.followHere and "LOCAL PREVIEW" or "AREA PREVIEW"
-+            comparison="Viewing your selection"
-+            upside="Resume Auto for a recommendation"
-+        elseif rank==1 and not scope then
-+            local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
-+            self.reason.receipt=r
-+            if r and r.compared and not r.incompleteComparison then
-+                local here=r.compared
-+                if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
-+                    comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
-+                    local detail=here.paid>0 and ("%d already done"):format(here.paid)
-+                        or here.active>0 and ("%d already in log"):format(here.active)
-+                        or here.scouts>0 and ("%d scout only"):format(here.scouts)
-+                        or "no starts confirmed"
-+                    upside=here.name.." / "..detail
-+                end
-+            end
-+        end
-+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.reason)==true then
-+            if self.reason.receipt then showDecisionReceipt(self.reason) else GameTooltip:Hide() end
-+        end
-         local finish=self.horizonFinish
-         if not self.preview and not self.followHere then
-             if scope=="quick_level" then
-@@ -3129,7 +3252,15 @@
-         return fee and fee.short and fee.short>0
-             and (phase=="turn_in" or phase=="at_hand_in" or phase=="objectives_settled")
-     end
-+    local previewPress={}
-+    local function cancelPassivePreviewInput()
-+        -- A queued release may outlive the visible drawer. Keep a
-+        -- cancellation marker only, never the old quest or character.
-+        if previewPress.map then previewPress.map=false end
-+        if previewPress.next then previewPress.next=false end
-+    end
-     local function clear()
-+        cancelPassivePreviewInput()
-         run,opened,mapNote,reviewing,acceptedPreview=nil,nil,nil,nil,nil
-         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
-         if watchControls then watchControls(false) end
-@@ -3223,6 +3354,7 @@
-         for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do read(fn,sheet,event) end
-     end
-     sheet:SetScript("OnHide",function()
-+        cancelPassivePreviewInput()
-         watchBag(false);watchFee(nil);watchFocus(false)
-         follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
-         if follow.focus then follow.focus:Hide() end
-@@ -3731,25 +3863,68 @@
-             if signedOffer(scope,leg,leg.contact) then return leg end
-         end
-     end
--    follow.next=theme.button(sheet,"Next contact",118,24,0,0,function(b)
-+    local function rawPreviewChart()
-+        local m=read(C_Map and C_Map.GetBestMapForUnit,"player")
-+        if id(m) then return m end
-+    end
-+    local function pressedPreview(action,b,button)
-+        if button~="LeftButton" then return end
-+        previewPress[action]=false
-+        if not (run and opened==run and owns() and b:IsShown() and sheet:IsShown()) then return end
-+        local proof=action=="map" and follow.mapProof or action=="next" and follow.nextLeg
-+        local member=action=="map" and follow.mapMember or action=="next" and follow.nextState
-+        if proof and member then
-+            previewPress[action]={proof=proof,member=member,scope=run,chart=w.result.currentMap,raw=rawPreviewChart()}
-+        end
-+    end
-+    local function releasedPreview(action)
-+        local press=previewPress[action]
-+        previewPress[action]=nil
-+        return press
-+    end
-+    local function samePreviewScene(press,scope)
-+        return press and press.scope==scope and press.chart==w.result.currentMap and press.raw==rawPreviewChart()
-+    end
-+    local function reviewChangedPreview(note)
-+        if run and opened==run and owns() and sheet:IsShown() then
-+            mapNote=note
-+            follow:Render()
-+        end
-+    end
-+    local mapChanged="The quest step changed. Click its updated map again."
-+    local nextChanged="Next contact changed. Review it before clicking again."
-+    follow.next=theme.button(sheet,"Next contact",118,24,0,0,function(b,mouse)
-+        if mouse and mouse~="LeftButton" then return end
-+        local press=releasedPreview("next")
-         local shown,scope,state=follow.nextLeg,run,follow.nextState
-         if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns()) then return end
-+        -- The next contact may change between pointer-down and release
-+        -- even when this same button has remained visible throughout.
-+        if press~=nil and (not samePreviewScene(press,scope) or press.proof~=shown or press.member~=state) then
-+            reviewChangedPreview(nextChanged);return
-+        end
-         local refreshed=read(w.RefreshJourneyEvidence,w)
-         local now=refreshed==true and run==scope and opened==scope and owns() and advanceStatus(scope)
-         local fresh=now and now==state and nextLeg(scope,now)
--        if not fresh or fresh~=shown then
--            if run==scope and opened==scope and owns() then mapNote="Next contact changed. Review the updated plan." end
-+        if not fresh or fresh~=shown or press and not samePreviewScene(press,scope) then
-+            if run==scope and opened==scope and owns() then mapNote=nextChanged end
-             frame:Update();return
-         end
-         desk:PreviewRoadbookContact(scope,fresh)
-         clear();frame:Update()
-     end)
-+    follow.next:SetScript("OnMouseDown",function(b,key) pressedPreview("next",b,key) end)
-     if desk.StyleAction then desk.StyleAction(follow.next,true) end
-     follow.next:Hide()
--    follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b)
-+    follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b,mouse)
-+        if mouse and mouse~="LeftButton" then return end
-+        local press=releasedPreview("map")
-         local shown,scope,member=follow.mapProof,run,follow.mapMember
-         if not (shown and scope and member and opened==scope and b:IsShown() and sheet:IsShown() and owns()
-             and member.phase=="held" and shown.id==member.item.id) then return end
-+        if press~=nil and (not samePreviewScene(press,scope) or press.member~=member or not sameMap(press.proof,shown)) then
-+            reviewChangedPreview(mapChanged);return
-+        end
-         local refreshed=read(w.RefreshJourneyEvidence,w)
-         if not (refreshed==true and run==scope and opened==scope and owns() and member.phase=="held") then
-             if run==scope and opened==scope and owns() then
-@@ -3766,8 +3941,8 @@
-             phase,q=onePhase,oneQuest
-             fresh=mapProof(q,phase)
-         end
--        if not sameMap(shown,fresh) then
--            mapNote="The quest step changed. Review the updated map option."
-+        if not sameMap(shown,fresh) or press and not samePreviewScene(press,scope) then
-+            mapNote=mapChanged
-         elseif read(AT.ViewLevelGuideJourneyStep,q,phase,fresh.map,true)==true then
-             mapNote=nil
-         else
-@@ -3775,6 +3950,7 @@
-         end
-         frame:Update()
-     end)
-+    follow.map:SetScript("OnMouseDown",function(b,key) pressedPreview("map",b,key) end)
-     if desk.StyleAction then desk.StyleAction(follow.map,false) end
-     follow.map:Hide()
-     local function exactLocalFocus(q,phase,proof,fee)
-@@ -4156,6 +4332,7 @@
-         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
-         self.retryOffer,self.acceptedOffer=nil,nil
-         if not showable() then
-+            cancelPassivePreviewInput()
-             hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
-             self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
-             local waiting,context=pauseRun()
-@@ -4199,6 +4376,8 @@
-             return
-         end
-         if run and not owns() then clear() end
-+        if previewPress.map and not samePreviewScene(previewPress.map,run)
-+            or previewPress.next and not samePreviewScene(previewPress.next,run) then cancelPassivePreviewInput() end
-         local detailsShown=desk:IsShown() and desk.details:IsShown()
-         local view=desk:IsShown() and not detailsShown
-         local armable=view and option(desk.area,desk.item)
-@@ -4230,6 +4409,7 @@
-         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
-         sheet:SetShown(not not presenting)
-         if not presenting then
-+            cancelPassivePreviewInput()
-             hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
-             self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
-             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
-@@ -4340,6 +4520,7 @@
-         self.nextLeg=ended and nextLeg(run,endState) or nil
-         self.nextState=self.nextLeg and endState or nil
-         self.next:SetShown(not not self.nextLeg)
-+        if not self.nextLeg and previewPress.next then previewPress.next=false end
-         if self.nextLeg then
-             local c=self.nextLeg.contact
-             local heading=("Next contact: %s  (%.1f, %.1f)\n%s\n\nPreview this stop without changing your pin or quest tracking.")
-@@ -4348,6 +4529,7 @@
-         end
-         self.mapProof,self.mapMember=proof or nil,proof and member or nil
-         self.map:SetShown(not not proof)
-+        if not proof and previewPress.map then previewPress.map=false end
-         self.map.caption:SetText(terrain and terrain.button or mapPhase=="turn_in" and "Hand-in map" or "Objective map")
-         local navigation=member and member.phase=="held" and exactLocalFocus(q,mapPhase,proof,fee)
-         local offerFocus=navigation=="available" and ww>=468
-@@ -6835,6 +7017,11 @@
-                 or "%d confirmed offers vs %d in %s. Unknown XP stays separate.")
-                 :format(r.confirmed,r.comparedConfirmed,r.otherName)
-         end
-+        if d.winner and d.winner.kind=="outdoor" and zones and zones[1] and d.winner.id==zones[1].id
-+            and not comparison then
-+            local r=AT.GetLevelingDecisionReceipt(zones[1],zones,self.levelingProspectAreas,snapshot)
-+            d.reason=AT.FormatLevelingDecisionLine(r) or d.reason
-+        end
-         d.prepOptions=dungeonOptions
-         d.payout=activity and activity.payout
-         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
-@@ -6928,6 +7115,7 @@
-         areaPicker.planHereOwner=canPlan and characterKey() or nil
-         planHere:SetShown(areaPicker.planHereOwner~=nil)
-         focusedArea=selected
-+        frame.levelingProspectAreas=planner and areas or nil
-         frame.activityBestArea=planner and topZones and topZones[1] or nil
-         frame.activityBoardZones=planner and topZones or nil
-         if planner then frame:RefreshLevelingActivity()
+-        local ping=pingReady() and (pick and pingTarget or blindPing) or ""
+-        local markCondition=pick and "[nodead]" or "[harm,nodead]"
+-        body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
++        local ping=pingReady() and blindPing or ""
++        body=body..(index and ("\n/tm "..hostileTarget.." ~"..index) or "")
+             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
+         if not pick then
+             if not smart then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1669
-+## Version: 1.5.1670
+-## Version: 1.5.1670
++## Version: 1.5.1671
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -6414,7 +6414,170 @@
-     if (x-A)^2+(y-B)^2<=6^2 then return stage==1 and "lower" or "upper" end
- end
- 
-+local gromgolSignedStage={
-+    [1959950]="5555333333",
-+    [1964046]="3555333333",
-+    [1964047]="555333333",
-+    [1964048]="55533333",
-+    [1964049]="5553333",
-+    [1968141]="55333333333",
-+    [1968144]="55333333",
-+    [1968145]="5533333",
-+    [1968146]="553333",
-+    [1968147]="55333",
-+    [1972237]="53333333333",
-+    [1972238]="5333333333",
-+    [1972240]="53333333",
-+    [1972241]="5333333",
-+    [1972242]="533333",
-+    [1972243]="53333",
-+    [1972244]="5333",
-+    [1972245]="533",
-+    [1972246]="53",
-+    [1976333]="33333333333",
-+    [1976334]="3333333333",
-+    [1976335]="333333333",
-+    [1976336]="33333333",
-+    [1976337]="3333333",
-+    [1976338]="333333",
-+    [1976339]="33333",
-+    [1976340]="3333",
-+    [1976341]="333",
-+    [1976342]="33",
-+    [1976343]="3",
-+    [1980431]="733333333",
-+    [1980432]="73333333",
-+    [1980433]="7333333",
-+    [1980434]="733333",
-+    [1980437]="733",
-+    [1980438]="73",
-+    [1980439]="7",
-+    [1984527]="773333333",
-+    [1984528]="77333333",
-+    [1984530]="2733333",
-+    [1984533]="773",
-+    [1984534]="77",
-+    [1988622]="7773333333",
-+    [1976344]="",
-+}
-+
-+-- Path 285's authored Grom'gol stop is off the ordinary ground mesh.
-+-- This table ends at the independently admitted mainland cell; never
-+-- continue to the berth, through the sea, or across the other continent.
-+local function gromgolScope(from,goal)
-+    if not (from and goal and from.map==1434 and goal.map==1411 and AT.db
-+        and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
-+        and C_Map and playerSide()==2) then return end
-+    local _,build=call(GetBuildInfo)
-+    local function plain(v) return not issecretvalue or not issecretvalue(v) end
-+    local function no(fn,...)
-+        local x=call(fn,...);return plain(x) and x==false
-+    end
-+    if not (plain(build) and build=="71346" and no(IsIndoors) and no(IsInInstance)
-+         and no(IsSwimming) and no(IsFlying) and no(UnitOnTaxi,"player") and no(InCombatLockdown)
-+         and no(IsFalling) and (type(UnitInVehicle)~="function" or no(UnitInVehicle,"player"))
-+         and (type(UnitIsDeadOrGhost)~="function" or no(UnitIsDeadOrGhost,"player"))) then return end
-+    local world,x,y=project(from)
-+    if world~=0 or x< -12576 or x> -12393 or y<90 or y>350 then return end
-+    local W,X,Y=project(goal)
-+    if W~=1 or (X-1360.9)^2+(Y+4631.3)^2>.10^2 then return end
-+    local active=call(C_Map.GetBestMapForUnit,"player")
-+    if not finite(active) or active~=1434 then return end
-+    local map=call(C_Map.GetMapInfo,1434)
-+    local dest=call(C_Map.GetMapInfo,1411)
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    if not plain(map) or type(map)~="table" or not plain(dest) or type(dest)~="table"
-+        or not finite(rawget(map,"mapID")) or rawget(map,"mapID")~=1434
-+        or not finite(rawget(dest,"mapID")) or rawget(dest,"mapID")~=1411
-+        or not finite(rawget(map,"mapType")) or rawget(map,"mapType")~=zone
-+        or not finite(rawget(dest,"mapType")) or rawget(dest,"mapType")~=zone
-+        or not finite(rawget(map,"parentMapID")) or rawget(map,"parentMapID")~=1415
-+        or not finite(rawget(dest,"parentMapID")) or rawget(dest,"parentMapID")~=1414 then return end
-+    local D=data(from)
-+    if not D or D.world~=0 or D.navigationBuild~=71139 or D.cells~=67
-+        or D.topologyProof~=dryFeederTopology[0] or not D.endpointFlags2 then return end
-+    local i,j=floor(x/TILE*D.cells),floor(y/TILE*D.cells)
-+    local order=gromgolSignedStage[(i+2048)*4096+j+2048]
-+    if order==nil or #order>12 then return end
-+    local px,py,z,w=call(UnitPosition,"player")
-+    if not (finite(px) and finite(py) and finite(z) and finite(w) and w==0 and (x-px)^2+(y-py)^2<=.10^2
-+        and AT.IsRecoveredWaypointOriginGround(from,0,px,py,z)) then return end
-+    local p=projectOut(0,x,y,1434)
-+    if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
-+    local raw=call(AT.GetGromgolStagePinWitness,goal)
-+    if not plain(raw) or type(raw)~="table" then return end
-+    return D,i,j,order,raw,x,y
-+end
-+
-+local function gromgolStagePath(from,goal)
-+    local maps,character=C_Map,AT.char
-+    local D,A,B,order,raw=gromgolScope(from,goal)
-+    if not D or #order==0 then return end
-+    local h=factionHazards(0)
-+    if not h then return end
-+    local function exactPoint(x,y)
-+        local p=projectOut(0,x,y,1434)
-+        if not p then return end
-+        local w,X,Y=project(p)
-+        if w==0 and (x-X)^2+(y-Y)^2<=.10^2 then return p end
-+    end
-+    local i,j=A-D.tx*D.cells,B-D.ty*D.cells
-+    local x,y=cellCenter(D,i,j)
-+    local p,c,dist={exactPoint(x,y)},{0},0
-+    if not p[1] then return end
-+    for k=1,#order do
-+        local d=order:byte(k)-48
-+        if not dx[d] then return end
-+        local I,J=i+dx[d],j+dy[d]
-+        local F,_,A,B=bits(D,i,j)
-+        local G,_,a,b=bits(D,I,J)
-+        local rev=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
-+        if not (F and G and not A and not B and not a and not b and floor(F/2^(d-1))%2==1
-+            and floor(G/2^(rev-1))%2==1) then return end
-+        local X,Y=cellCenter(D,I,J)
-+        local next=not intersects(h.rows,x,y,X,Y) and exactPoint(X,Y)
-+        if not next then return end
-+        dist=dist+costs[d]/UNIT*TILE/D.cells
-+        p[#p+1],c[#c+1]=next,dist
-+        i,j,x,y=I,J,X,Y
-+    end
-+    if i+D.tx*D.cells~=-1566 or j+D.ty*D.cells~=24 or dist>95
-+        or not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
-+    local d,a,b,again=gromgolScope(from,goal)
-+    if d~=D or a~=A or b~=B or again~=order then return end
-+    return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
-+        gromgolApproach={goal=raw,maps=maps,character=character}}
-+end
-+
-+function AT.IsGromgolWalkStageCurrent(path,from)
-+    local mark=path.gromgolApproach
-+    return mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)
-+        and gromgolScope(from,mark.goal)~=nil
-+end
-+
-+function AT.IsAtGromgolWalkStage(from,goal)
-+    local d,_,_,_,_,x,y=gromgolScope(from,goal)
-+    if not d then return false end
-+    local A,B=(-1566+.5)*TILE/67,(24+.5)*TILE/67
-+    return (x-A)^2+(y-B)^2<=6^2
-+end
-+
- function api.WalkPinnedPath(owner,from,to,callback,onWork)
-+    if from and to and from.map==1434 and to.map==1411 then
-+        local function resolved(path,why,...)
-+            if not path and why=="offmesh" then
-+                local partial=gromgolStagePath(from,to)
-+                if partial then return callback(partial) end
-+            end
-+            return callback(path,why,...)
-+        end
-+        local cancel,why=walkPinnedStock(owner,from,to,resolved,onWork)
-+        if not cancel and why=="offmesh" then
-+            local partial=gromgolStagePath(from,to)
-+            if partial then callback(partial);return function()end end
-+        end
-+        return cancel,why
-+    end
-     if not (from and to and from.map==1441 and to.map==1441) then
-         return walkPinnedStock(owner,from,to,callback,onWork)
-     end
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -754,7 +754,7 @@
-                 ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
-                 -- This short return-to-route lead is visual guidance only:
-                 -- it does not replace verified terrain or change the ETA.
--                if not d.path.freewindApproach and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
-+                if not d.path.freewindApproach and not d.path.gromgolApproach and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
-                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
-                     local x0,y0=projectedPoint(d,i)
-                     local tx,ty=projectedPoint(d,i+1)
-@@ -962,10 +962,17 @@
-         targetX,targetY = projectedPoint(d,count)
-     end
-     local remaining = remainingWalkingYards(d,candidate,fraction,best,count)
-+    if d.path.gromgolApproach and not d.recoveredOrigin then
-+        local ox,oy=offset(d,count)
-+        if ox and ox*ox+oy*oy<=6^2 then
-+            arrival=nil
-+            return 0,"zeppelin_staging"
-+        end
-+    end
-     if d.recoveredOrigin then arrival=nil
--    elseif d.path.freewindApproach then
-+    elseif d.path.freewindApproach or d.path.gromgolApproach then
-         arrival=nil
--        if remaining<=6 then return 0,"lift_staging" end
-+        if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
-     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
-     if not targetX or not targetY or remaining==math.huge then arrival = nil end
-     -- Geometry follows a one-way trim for this solved path, independent
-@@ -1166,6 +1173,7 @@
- local function drawMeter(yards)
-     if not meter then return end
-     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
-+    if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
-     if routeStatus=="lift_staging" then setHudLabel(meter.label,"LIFT APPROACH");meter:Show();return end
-     if not finite(yards) then meter:Hide(); return end
-     local ok,offset=pcall(meterOffset)
-@@ -1176,7 +1184,8 @@
-         meter.atOffset=offset
-     end
-     setHudLabel(meter.label,math.floor(yards+.5) .. (mapRoute and mapRoute.caveStaging and " yd  |  CAVE STAGING"
--        or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH" or " yd"))
-+        or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH"
-+        or mapRoute and mapRoute.path and mapRoute.path.gromgolApproach and " yd  |  ZEPPELIN APPROACH" or " yd"))
-     meter:Show()
- end
- 
-@@ -1262,6 +1271,7 @@
- -- route also needs its original independent floor proof on fast redraws.
- local function routeFloorCurrent(path,from)
-     if not path then return true end
-+    if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
-     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
-     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
-     if path.measuredFloorOrigin and (not from or call(AT.IsMeasuredFloorOriginCurrent,path,from)~=true) then return false end
-@@ -1410,7 +1420,7 @@
-     end
-     if count==0 then
-         painted,currentPath=nil,nil
--        routeStatus=steadyStatus(d.path.freewindApproach and "lift_staging" or d.caveStaging and "replan" or "arrival",d.origin.map)
-+        routeStatus=steadyStatus(d.path.gromgolApproach and "zeppelin_staging" or d.path.freewindApproach and "lift_staging" or d.caveStaging and "replan" or "arrival",d.origin.map)
-         hide(); return
-     end
-     if not mapRoute then
-@@ -1449,7 +1459,7 @@
- function AT.GetWaypointWalkingDistance(point)
-     if type(point)~="table" or not scopeWaypoint or not mapRoute or not travelDetail then return end
-     local p=mapRoute.selected
--    if p and p.map==point.map and p.x==point.x and p.y==point.y and not mapRoute.path.freewindApproach then
-+    if p and p.map==point.map and p.x==point.x and p.y==point.y and not mapRoute.path.freewindApproach and not mapRoute.path.gromgolApproach then
-         return travelDetail.remain
-     end
- end
-@@ -1619,7 +1629,7 @@
-         return holdFastMinimapWithoutPosition(p,cached,nav,now)
-     end
-     p.coldGround=coldGround==true
--    if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach)
-+    if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
-         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
-     local rotating=rotateEnabled()
-     if not ordinary(rotating) or type(rotating)~="boolean" then return heldMinimapProjectionMatches(p) end
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -612,6 +612,32 @@
-     local world,wx,wy=fromMap(chart,actual)
-     if world~=dock.world or (wx-dock.wx)^2+(wy-dock.wy)^2>2^2 then return end
-     return actual
-+end
-+
-+-- Exact native outbound path-285 witness for the separate Grom'gol
-+-- ordinary ground stage. The berth points are not walking destinations.
-+function AT.GetGromgolStagePinWitness(goal)
-+    local maps,character=C_Map,AT.char
-+    if not transitEnabled() or buildEpoch()~="71346" or not maps or not checkedPoint(goal)
-+        or goal.map~=1411 or safe(UnitFactionGroup,"player")~="Horde" then return end
-+    local function owns()
-+        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or safe(maps.HasUserWaypoint)~=true then return end
-+        local nav,kind=safe(AT.GetWalkingNavigationID)
-+        if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
-+        local raw=safe(AT.GetNativeUserWaypoint)
-+        if checkedPoint(raw) and raw.map==1411 and raw.x==goal.x and raw.y==goal.y then return raw end
-+    end
-+    local original=owns()
-+    if not original then return end
-+    local bw,bx,by=fromMap(1411,goal)
-+    if bw~=1 or (bx-orgrimmarFromGromgol.wx)^2+(by-orgrimmarFromGromgol.wy)^2>.10^2 then return end
-+    local depart,land=projectShipStop(gromgolToOrgrimmar),projectShipStop(orgrimmarFromGromgol)
-+    if not depart or not land then return end
-+    local w,x,y=fromMap(1434,depart)
-+    local W,X,Y=fromMap(1411,land)
-+    if w~=0 or W~=1 or (x-gromgolToOrgrimmar.wx)^2+(y-gromgolToOrgrimmar.wy)^2>.10^2
-+        or (X-bx)^2+(Y-by)^2>.10^2 then return end
-+    return owns()
- end
- 
- -- The verified neutral ferry can also advise a manual pin at the opposite
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -1868,7 +1868,8 @@
-             if pinChangedFloor(state) then clear() end
-         end
-     end
--    if saved and saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true then
-+    if saved and (saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true
-+        or saved.path.gromgolApproach and safe(AT.IsGromgolWalkStageCurrent,saved.path,from)~=true) then
-         AT.CancelQuestWalking()
-         saved=nil
-     end
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -807,6 +807,12 @@
-         return
-     end
-     local playerMap=origin.map
-+    if kind=="waypoint" and status=="zeppelin_staging" then
-+        if call(AT.IsAtGromgolWalkStage,origin,target)==true then
-+            return "Walk toward Grom'gol zeppelin tower for Orgrimmar. The verified walking line ends before the tower.",false,"zeppelin_option"
-+        end
-+        return
-+    end
-     local zephras=kind=="waypoint" and playerMap==2521
-     local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
-         or call(AT.IsKnownCrossingCapital,target.map)==true)
-@@ -997,18 +1003,19 @@
-         end
-     end
+@@ -818,6 +818,52 @@
+         and safe(AT.IsZephrasSkycutterGround,{map=map,x=x,y=y},a,b,z)==true
+ end
  
--    if walk and snapshot.path.freewindApproach then
--        local pos=call(C_Map.GetPlayerMapPosition,1441,"player")
-+    if walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach) then
-+        local map=snapshot.path.gromgolApproach and 1434 or 1441
-+        local validate=snapshot.path.gromgolApproach and AT.IsGromgolWalkStageCurrent or AT.IsFreewindWalkStageCurrent
-+        local pos=call(C_Map.GetPlayerMapPosition,map,"player")
-         local x,y=travelXY(pos)
--        if not fraction(x,y)
--            or call(AT.IsFreewindWalkStageCurrent,snapshot.path,{map=1441,x=x,y=y})~=true then
--            AT.HideWorldQuestRoute("lift floor or pin changed")
-+        if not fraction(x,y) or call(validate,snapshot.path,{map=map,x=x,y=y})~=true then
-+            AT.HideWorldQuestRoute("transport floor or pin changed")
-             return
-         end
++-- Capital charts can lose only their stock position vector on a
++-- chart/transport transition. A positive city-scoped inverse may own
++-- walking XY, but not arrival, a layered berth or an inferred landing.
++local function capitalInversePhase(maps,map,world)
++    if not rawequal(C_Map,maps) or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
++        or not verifiedOutdoors() or safe(maps.IsCityMap,map)~=true then return end
++    local active=safe(maps.GetBestMapForUnit,"player")
++    if not finite(active) or active~=map then return end
++    local side=safe(UnitFactionGroup,"player")
++    local cityWorld=safe(AT.GetFriendlyCrossingCapitalWorld,map,side)
++    if not finite(cityWorld) or cityWorld~=world then return end
++    local function off(fn,...)
++        local v=safe(fn,...)
++        return clean(v) and v==false
++    end
++    if not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
++        or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
++        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
++    return side
++end
++
++local function capitalInverseStillBlank(maps,map,world,side,wx,wy,z,character,db)
++    local ok,p=pcall(maps.GetPlayerMapPosition,map,"player")
++    if not ok or not clean(p) then return end
++    if p~=nil then
++        local u,v=safe(function()return p:GetXY()end)
++        if not finite(u) or not finite(v) then return end
++        if u~=0 or v~=0 then
++            -- Never turn a now-readable native frame into inferred
++            -- state. If it contradicts live world XY, withhold outright.
++            local w,vect=safe(maps.GetWorldPosFromMapPos,map,p)
++            local X,Y
++            if clean(vect) and vect then X,Y=safe(function()return vect:GetXY()end) end
++            if finite(w) and finite(X) and finite(Y) and (w~=world or (X-wx)^2+(Y-wy)^2>.10^2) then
++                return nil,"position_conflict"
++            end
++            return
++        end
++    end
++    if not rawequal(AT.char,character) or not rawequal(AT.db,db) or capitalInversePhase(maps,map,world)~=side then return end
++    local a,b,h,w=safe(UnitPosition,"player")
++    if not (finite(a) and finite(b) and finite(h) and finite(w) and w==world
++        and (a-wx)^2+(b-wy)^2<=.10^2 and math.abs(h-z)<=.50) then return nil,"position_conflict" end
++    return true
++end
++
+ -- Shared by map-pin progress and near-pin arrival. A healthy map sample
+ -- remains the default. UnitPosition is not a vote to choose between two
+ -- plausible but contradictory positions; that state cannot advance a route.
+@@ -828,7 +874,8 @@
+         if clean(v) and v then return safe(function() return v:GetXY() end) end
      end
-     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
-     local flight
--    if not staging and not (walk and snapshot.path.freewindApproach) then
-+    if not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
-         flight=call(flightInstruction,status,quest,kind,snapshot)
-     end
-     local calculating=status=="planning" or status=="replan" or status=="loading"
-@@ -1193,7 +1200,8 @@
+     local pos,stockOK=rawSample,true
+-    if map==2521 and allowRecovery then
++    local knownCity=map>=1453 and map<=1458
++    if (map==2521 or knownCity) and allowRecovery then
+         if not clean(pos) then return end
+         if not pos then
+             stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
+@@ -836,7 +883,7 @@
          end
-         flush()
-         if used>0 then
--            text=(path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
-+            text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
-+                or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
-             if turnIn then
-                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
-                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end
+     else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
+     local x,y=vectorXY(pos)
+-    local blankStock=map==2521 and stockOK and clean(pos)
++    local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
+         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
+     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
+     local wx,wy,z,world=safe(UnitPosition,"player")
+@@ -866,7 +913,15 @@
+     local info=safe(maps.GetMapInfo,map)
+     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+     local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
+-    if not finite(kind) or kind~=zone then return end
++    local city=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
++    local capital=knownCity and finite(kind) and kind==city
++    local phase,character,db
++    if capital then
++        if not blankStock or current~=map then return end
++        character,db=AT.char,AT.db
++        phase=capitalInversePhase(maps,map,world)
++        if not phase then return end
++    elseif not finite(kind) or kind~=zone then return end
+     local point=safe(CreateVector2D,wx,wy)
+     if not clean(point) or not point then return end
+     local ok,id,result=pcall(maps.GetMapPosFromWorldPos,world,point,map)
+@@ -874,6 +929,7 @@
+     x,y=vectorXY(result)
+     local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
+     if blank then
++        if capital then return end -- no capital affine/contained recovery
+         local reason
+         x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
+         if not finite(x) or not finite(y) then return nil,nil,reason end
+@@ -882,7 +938,7 @@
+         local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
+         local u,v=vectorXY(raw)
+         if not (finite(area) and area==world and finite(u) and finite(v)
+-            and (u-wx)^2+(v-wy)^2<=.5^2) then return end
++            and (u-wx)^2+(v-wy)^2<=(capital and .10^2 or .5^2)) then return end
+     end
+     local origin={map=map,x=x,y=y}
+     -- A round trip gives a coordinate, not evidence of a ground floor
+@@ -895,6 +951,15 @@
+         -- This source is still ground-derived. Both renderers must drop
+         -- the recovered pixels if a later proof is unreadable; the fifth
+         -- result follows that render contract even with a positive inverse.
++        return x,y,nil,true,true
++    elseif capital then
++        local still,reason=capitalInverseStillBlank(maps,map,world,phase,wx,wy,z,character,db)
++        if not still then return nil,nil,reason end
++        if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
++            return nil,nil,"position_conflict"
++        end
++        -- Ground-derived even though a scoped native inverse was positive:
++        -- both the map and fast minimap must discard stale proof/pixels.
+         return x,y,nil,true,true
+     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
+         return nil,nil,"position_conflict"
