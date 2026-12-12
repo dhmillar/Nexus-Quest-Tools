@@ -1367,6 +1367,21 @@ local function active(quest)
         and AT.GetWalkingNavigationID()==quest
 end
 
+local function ownAutoQuest(quest,source)
+    local id,mode=safe(AT.GetWalkingNavigationID)
+    return finite(id) and id==quest and clean(mode) and mode==source
+        and (mode=="nearby" or mode=="nearby-turn-in")
+        and AT.db and AT.db.enabled~=false and AT.db.autoFocus==true and AT.db.showQuestRoute~=false
+end
+
+function AT.InvalidateAutoQuestRouteTargets(quest,source)
+    if not ownAutoQuest(quest,source) then return end
+    -- Expire only the target observation. Same fingerprint means reuse
+    -- the existing in-flight or solved route, not restart the provider.
+    if candidateCache and candidateCache.quest==quest then candidateCache=nil end
+    return true
+end
+
 local function clear()
     local old = state
     state = nil
@@ -1611,7 +1626,17 @@ local function acceptPath(job,path,why,projectionReady)
                 if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
             else path.observedApproach=true end
         end
-        if latest.stale or loadingPin then job.waitingPath = path else job.path = path end
+        if latest.stale or loadingPin then job.waitingPath = path
+        else
+            job.path=path
+            if ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
+                local owner=AT.char
+                AT.QueueCurrentAutoQuestPaint(path,function()
+                    return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)
+                        and isTurnIn(job.quest)==job.turnIn and not travelSuspension()
+                end)
+            end
+        end
 end
 local chooseWalkingPath
 local function tryNearbyApproach(job,why)
@@ -2229,7 +2254,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not state and not cache.stale then
         local turnIn=cache.turnIn
         local originZ,originWorld,originWorldX,originWorldY=currentFloorSample()
-        state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
+        local _,source=safe(AT.GetWalkingNavigationID)
+        state = {quest=quest, source=source, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,

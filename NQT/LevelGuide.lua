@@ -1870,6 +1870,17 @@ function AT.IsExactLevelGuideCampingOffer(q,g,map,side)
 end
 end
 
+-- These Forever-authored transitions point at a useful *check* after confirmed
+-- payment, not an inferred quest offer (or a new required prerequisite).
+-- Contact signatures are independently recorded starts, never turn-in pins.
+AT.LevelGuideProjectedChapterChecks={
+    -- Prior quest, canonical outdoor chart, starter entity, starter name.
+    [92500]={92171,2482,254131,"Skylord Omnuron"},
+    [93831]={92111,2482,256646,"Osi Mistpaw"},
+    [93547]={93407,2482,40833,"Tiala Whitemane"},
+    [92328]={92011,2482,249235,"Kaylaena Springwhisper"},
+    [96931]={96930,2482,257753,"Curious Crow"},
+}
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1897,6 +1908,16 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
+    local projectedOwner
+    if type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+        and positive(race) and positive(class) and level==reported and level<60 and safe(IsInInstance)==false then
+        local locale=safe(GetLocale)
+        local v,b=safe(GetBuildInfo)
+        b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
+        if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346) then
+            projectedOwner=true
+        end
+    end
     local centaurReactions,campingSkills,leather={},{},nil
     local awaitingRace,awaitingClass
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
@@ -3127,6 +3148,36 @@ function AT.BuildLevelGuide(playerLevel,size)
                         score.levelingGroupAdvice=groupAdvice[q] or nil
                     end
                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
+                    if projectedOwner and recordedGiver and isDone==false and not xpTooLow and positive(score.potential)
+                        and currentArea==p and p.kind=="zone" and rawCurrent==p.map and d[4]==0
+                        and recordedGiver.map==p.map and positive(recordedGiver.npc) and validName(recordedGiver.name)
+                        and not (recordedGiver.displayOnly or recordedGiver.pickup) then
+                        local check=AT.LevelGuideProjectedChapterChecks[q]
+                        local authored=check and p.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
+                        local signed=not authored and campaign and not campaign[10] and all and #all>0 and #all<=3
+                            and p.map==campaign[8] and recordedGiver.npc==campaign[9] and not repID
+                        if (authored or signed) and nonrepeatable(q) and safe(Q and Q.IsOnQuest,q)==false
+                            and safe(Q and Q.IsQuestDisabledForSession,q)==false and safe(Q and Q.IsQuestReplayable,q)~=true
+                            and pickupOwner==AT.char and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player") then
+                            local function paid(id)
+                                return data[id] and nonrepeatable(id) and safe(Q and Q.IsOnQuest,id)==false
+                                    and ((historyLoaded and completed[id]==true) or completionFlag(id)==true
+                                        or pickupOwner.levelGuideTurnIns and pickupOwner.levelGuideTurnIns[id]==true)
+                            end
+                            local prior=authored and check[1] or all[1]
+                            local paidCount=0
+                            if authored then
+                                paidCount=paid(prior) and 1 or 0
+                            else
+                                for _,id in ipairs(all) do if paid(id) then paidCount=paidCount+1 end end
+                            end
+                            if paidCount==(authored and 1 or #all) and validName(data[prior][9]) then
+                                score.levelingProjected={prior=prior,priorTitle=data[prior][9],priorCount=paidCount,
+                                    actor=recordedGiver.name,map=p.map,owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
+                            end
+                        end
+                    end
                     score.held=h~=nil
                     score.journeyLiveIncomplete=liveIncomplete or nil
                     score.journeyFailed=failed or nil

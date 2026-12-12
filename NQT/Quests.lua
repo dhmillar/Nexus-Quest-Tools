@@ -2030,7 +2030,7 @@ local function updateQuestRuntime()
             end
         end
         if not reconcile then
-            queued=nil
+            queued,runtime.routeDirty=nil,nil
             if runtime.timer then call(runtime.timer.Cancel,runtime.timer);runtime.timer=nil end
         end
     end
@@ -2044,6 +2044,10 @@ local function updateQuestRuntime()
     end
 end
 
+local function sameTurnInRoute(a,b)
+    return a==b or type(a)=="table" and type(b)=="table" and a[1]==b[1] and a[2]==b[2] and a[3]==b[3]
+end
+
 function AT.RefreshQuests(routeAlreadyHandled)
     if running then return end
     updateQuestRuntime()
@@ -2055,7 +2059,16 @@ function AT.RefreshQuests(routeAlreadyHandled)
     if perf then AT.PerfEnd("Quest focus",perf) end
     running=nil
     updateQuestRuntime()
-    if routeAlreadyHandled~=true and (oldFocus~=focus or oldRole~=focusTurnIn) then call(AT.RefreshQuestRoute) end
+    local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn)
+    local changedTarget
+    if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
+        runtime.routeDirty=nil
+        local q,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+        if q==focus and validID(q) and (source=="nearby" or source=="nearby-turn-in") then
+            changedTarget=call(AT.InvalidateAutoQuestRouteTargets,q,source)==true or nil
+        end
+    end
+    if routeAlreadyHandled~=true and (switched or changedTarget) then call(AT.RefreshQuestRoute) end
     if not ok and AT.db and AT.db.debug then
         local handler=geterrorhandler and geterrorhandler()
         if handler then handler(err) end
@@ -2151,8 +2164,16 @@ function AT.InitQuests()
         end
     end
     runtime.frame=CreateFrame("Frame")
+    local targetEvents={QUEST_POI_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
+        QUEST_COMPLETE=true,QUEST_FINISHED=true,QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true}
     runtime.frame:SetScript("OnEvent",function(_,event,id)
         if not shouldReconcile() then return end
+        local db=AT.db
+        local autoRoute=db and db.enabled~=false and db.autoFocus==true and db.showQuestRoute~=false
+        -- Native objective evidence can change without a super-tracked
+        -- ID transition. Read it once after the coalesced focus commit.
+        if event=="QUEST_POI_UPDATE" and not autoRoute then return end
+        if autoRoute and targetEvents[event] then runtime.routeDirty=true end
         if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
         else
             if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
@@ -2166,7 +2187,7 @@ function AT.InitQuests()
         "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_MAP_CHANGED",
         "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
         "QUEST_ACCEPTED", "QUEST_COMPLETE", "QUEST_FINISHED", "QUEST_LOG_UPDATE",
-        "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "USER_WAYPOINT_UPDATED",
+        "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_POI_UPDATE", "USER_WAYPOINT_UPDATED",
     }
     updateQuestRuntime()
     schedule()

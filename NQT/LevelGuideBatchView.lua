@@ -682,13 +682,19 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
             local preferred=confirmed and math.max(0,(a.preferredCount or 0)-(a.preferredZero or 0))
             local matched=preferred and preferred>0
             local partial=matched and preferred<all
-            local tier=a.prospects and (confirmed and (all>0 and (matched and 2 or 1) or -1) or 0) or 1
+            -- A completed chapter plus an exact recorded next contact is
+            -- stronger than an undirected scout, never stronger than a
+            -- genuine XP-bearing offer. Estimate the checkpoint only.
+            local projected=not confirmed and a.prospects and (a.projectedCount or 0)>0
+            local tier=a.prospects and (confirmed and (all>0 and (matched and 2 or 1) or -1)
+                or projected and .5 or 0) or 1
             local verified=partial and a.preferredVerified or a.verified or 0
             local estimated=partial and a.preferredEstimated
-                or confirmed and (a.pickupEstimated or 0) or a.estimated or 0
+                or confirmed and (a.pickupEstimated or 0) or projected and a.projectedEstimatedXP or a.estimated or 0
             local xp=verified+.75*estimated
-            local pool=partial and preferred or confirmed and all or a.prospects and .55*a.leads or n
-            local work=math.max(0,partial and a.preferredWork or confirmed and (a.pickupWork or 0) or a.score or 0)
+            local pool=partial and preferred or confirmed and all or projected and a.projectedCount or a.prospects and .55*a.leads or n
+            local work=math.max(0,partial and a.preferredWork or confirmed and (a.pickupWork or 0)
+                or projected and a.projectedWork or a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
             local fit=gap and 1/(1+.22*gap) or .5
             local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
@@ -965,6 +971,7 @@ function AT.BuildLevelingProspects(snapshot)
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
+                projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns}
             local unique={}
@@ -1033,6 +1040,25 @@ function AT.BuildLevelingProspects(snapshot)
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,chain=q.chain==true}
+                            local projected=recorded and q.levelingProjected
+                            local identity=snapshot.levelingOfferIdentity
+                            if projected and identity and projected.owner==AT.char and projected.owner==identity.owner
+                                and projected.guid==identity.guid and projected.guid==read(UnitGUID,"player")
+                                and projected.faction==identity.faction and projected.faction==read(UnitFactionGroup,"player")
+                                and projected.level==level and projected.level==read(UnitLevel,"player")
+                                and projected.map==p.map and projected.map==currentMap
+                                and projected.map==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                                and read(IsInInstance)==false then
+                                -- Do not retain the character table or make this
+                                -- a live action. No reported XP until an actual offer.
+                                local estimate=id(forecastEstimate) and forecastEstimate or nil
+                                row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
+                                    actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate}
+                                a.projectedCount=a.projectedCount+1
+                                a.projectedEstimatedXP=a.projectedEstimatedXP+(estimate or 0)
+                                a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
+                                a.projectedWork=a.projectedWork+order
+                            end
                             row.delivery=proof and read(AT.GetLevelingCrossChartDelivery,q,offer,snapshot) or nil
                             row.materialsReady=proof and read(AT.GetLevelingMaterialPrep,q,offer,snapshot,materialCounts) or nil
                             a.rows[#a.rows+1]=row
@@ -1136,6 +1162,7 @@ function AT.BuildLevelingProspects(snapshot)
                 end
                 table.sort(a.rows,function(x,y)
                     if x.actionable~=y.actionable then return x.actionable end
+                    if not x.actionable and (x.projected~=nil)~=(y.projected~=nil) then return x.projected~=nil end
                     if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
                     if x.actionable and y.actionable and (x.materialsFirst==true)~=(y.materialsFirst==true) then
                         return x.materialsFirst==true
@@ -1880,7 +1907,7 @@ local function expedition(area,snapshot,contacts,canPick)
         -- XP-oriented pickup. Keep it in the itinerary and manual preview.
         if xpAlternative and knownNoXP(e.item) then return 5 end
         return (e.item.materialsFirst and 1.30 or 0)+(e.item.laterDelivery and -1.20 or 0)
-            +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
+            +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or e.item.projected and 3 or 0)
             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
             +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
             -- Within the same verified contact tier, a timed pickup
@@ -5380,9 +5407,17 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
         self:Show()
     end
-    function pane:PaintScoutRecovery(why,hasZones)
+    function pane:PaintScoutRecovery(why,hasZones,areas)
         local here=safeTitle(w.result.currentPlaceName)
         self.work=currentWork()
+        local check
+        for _,a in ipairs(areas or {}) do
+            if a.here and a.map==w.result.rawPlayerMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
+                local r=a.rows[1]
+                if r and r.projected and not r.actionable then check=r end
+                break
+            end
+        end
         self.tag:SetText(here and ("HERE / "..here) or "LEVELING WORKSPACE")
         if self.work then
             local q=self.work
@@ -5393,6 +5428,15 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 or "No new leveling pickup is verified. This quest is already in your log.")
             place(self.localWork,self,hasZones and 181 or 15,154,143,28)
             self.localWork:Show()
+        elseif check then
+            local proof=check.projected
+            self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
+            self.title:SetText("Check the next chapter nearby")
+            self.summary:SetText(("%s / %s (%s)."):format(check.name,proof.actor,check.recordedPoint))
+            local xp=proof.estimatedXP and ("~"..rewardNumber(proof.estimatedXP).." XP if offered.") or "XP unknown."
+            local paid=proof.priorCount>1 and ("all "..proof.priorCount.." required steps") or proof.priorTitle
+            self.next:SetText(("Completed %s. %s %s"):format(paid,
+                why=="full" and "Log full; pickup unconfirmed." or "Pickup unconfirmed.",xp))
         elseif why=="full" then
             self.title:SetText("Your quest log is full")
             self.summary:SetText("No new quest can be picked up yet. Finish or turn in a quest to free a slot.")
@@ -8096,7 +8140,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
                 emptyPane.compare:Show()
             elseif scoutRecovery and not autoNext then
-                emptyPane:PaintScoutRecovery(scoutRecovery,#topZones>0)
+                emptyPane:PaintScoutRecovery(scoutRecovery,#topZones>0,areas)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
                 if bag==autoNext then
@@ -8163,7 +8207,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if not ordinal then
                         caption=(count==0 and "Scout only" or "Zero XP")..(caption~="" and "  /  "..caption or "")
                     end
-                    if scouts>0 then
+                    if count==0 and (item.projectedCount or 0)>0 then
+                        caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
+                    elseif scouts>0 then
                         caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
                     end
                     row.detail:SetText(caption)

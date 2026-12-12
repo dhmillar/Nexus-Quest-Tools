@@ -2,6 +2,7 @@ local _, AT = ...
 local frame, lines, elapsed = nil, nil, 0
 local observer, routePolling, controlEvents, eventPending, mapHooked, routeTimer
 local refresh, stopRoute
+local autoPaintPending,refreshing
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
 local minimapPeriod, lastRefreshAt = .075, nil
 local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
@@ -1657,6 +1658,8 @@ local function updateStockQuestArrow()
 end
 
 refresh=function()
+    if refreshing then return end
+    refreshing=true
     lastRefreshAt=call(GetTime)
     local perf=AT.PerfBegin and AT.PerfBegin()
     distanceSource,drawFailure=nil,nil
@@ -1680,6 +1683,7 @@ refresh=function()
         if not mapOK and AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute) end
     end
     if perf then AT.PerfEnd("Quest route",perf) end
+    refreshing=nil
 end
 
 local function enabled()
@@ -1691,6 +1695,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    autoPaintPending=nil
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
@@ -1949,6 +1954,24 @@ local function ensureRouteArt()
             pcall(makeMeter)
         else overlay:Hide() end
     end
+end
+
+-- Walking finishes cooperatively. Give the exact current job one shared
+-- minimap/world-map repaint instead of waiting for an unrelated poll.
+function AT.QueueCurrentAutoQuestPaint(path,stillCurrent)
+    if not (observer and wantRoute() and type(stillCurrent)=="function"
+        and type(path)=="table" and C_Timer and C_Timer.After) then return end
+    if autoPaintPending then autoPaintPending.valid,autoPaintPending.path=stillCurrent,path;return end
+    local pending={valid=stillCurrent,path=path}
+    autoPaintPending=pending
+    C_Timer.After(0,function()
+        if autoPaintPending~=pending then return end
+        autoPaintPending=nil
+        if not refreshing and not (mapRoute and mapRoute.path==pending.path) and wantRoute()
+            and call(InCombatLockdown)~=true and call(pending.valid)==true then
+            AT.RefreshQuestRoute()
+        end
+    end)
 end
 
 function AT.RefreshQuestRoute()
