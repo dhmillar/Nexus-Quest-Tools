@@ -945,7 +945,7 @@ local function run()
     if best then
         if best==focus or acquire(best,bestTurnIn) then
             focusTurnIn=bestTurnIn
-            if bestTurnIn and (bestTurnIn[1] or bestTurnIn.awaitingNative) then
+            if bestTurnIn and (bestTurnIn[1] or bestTurnIn.awaitingNative or bestTurnIn.liveSight) then
                 -- A late event must not give a cached role to another character/settings owner.
                 bestTurnIn.autoRouteOwner,bestTurnIn.autoRouteSettings=AT.char,db
             end
@@ -1086,7 +1086,7 @@ local function movingReadyScene(t)
     local db=AT.db
     if not (t and t.owner==AT.char and t.db==db and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
         and db.enabled==true and db.showQuestRoute~=false and db.autoFocus==true and focus==t.quest
-        and focusTurnIn and not focusTurnIn.liveSight and autoFocusArea==t.map
+        and focusTurnIn and (focusTurnIn.liveSight==true)==(t.liveSight==true) and autoFocusArea==t.map
         and focusTurnIn.autoRouteOwner==t.owner and focusTurnIn.autoRouteSettings==db
         and call(M.GetBestMapForUnit,"player")==t.map and call(UnitFactionGroup,"player")==t.side) then return false end
     local _,build=call(GetBuildInfo)
@@ -1140,6 +1140,98 @@ local function readableMovingNative(row,t)
         or not finite(id) or id~=t.map or not ordinary(ui) or ui and ui~=id
         or not ordinary(transition) or transition and transition~=false or not xyValid(x,y) then return false end
     return true,x,y
+end
+
+local function readyNativeGround(t,world,wx,wy)
+    local back,vector=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,wx,wy),t.map)
+    local ux,uy=call(function()return vector:GetXY()end)
+    if back~=t.map or not xyValid(ux,uy) then return false end
+    local inverse,X,Y=worldPosition(t.map,ux,uy)
+    if inverse~=world or (X-wx)^2+(Y-wy)^2>.1^2 then return false end
+    local pos=call(M.GetPlayerMapPosition,t.map,"player")
+    local px,py=call(function()return pos:GetXY()end)
+    if not xyValid(px,py) or px==0 and py==0 then return false end
+    local w,x,y=worldPosition(t.map,px,py)
+    local ok,bx,by,bz,bw=pcall(UnitPosition,"player")
+    if not ok or w~=world or not finite(bw) or bw~=world or not finite(bx) or not finite(by) or not finite(bz)
+        or (bx-x)^2+(by-y)^2>.5^2 or not call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=px,y=py},world,bx,by,bz)
+        or not movingReadyScope(t) then return false end
+    return true
+end
+
+-- A plotted live-sighting leg is not a cached native POI. When the client
+-- takes over that same receiver, admit only its current exact ready marker.
+-- This proof is scoped to the existing rendered source and one stock event.
+function AT.GetLiveFinisherNativeHandoffToken(previous)
+    local a,db=focusTurnIn,AT.db
+    if not (a and a.liveSight==true and previous and previous.liveFinisher==true
+        and previous.map==autoFocusArea and xyValid(previous.x,previous.y)
+        and AT.char and db and a.autoRouteOwner==AT.char and a.autoRouteSettings==db
+        and ownedSuper==focus and not focusFromOrder and not manualHUDQuest
+        and validID(focus) and validID(autoFocusArea) and Q and M and S) then return end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if (build=="71139" or build=="71309" or build=="71346") and (side=="Alliance" or side=="Horde") then
+        return {quest=focus,map=autoFocusArea,point=a,owner=AT.char,db=db,side=side,build=build,
+            liveSight=true,previous=previous,poi=Q.GetQuestsOnMap,ready=Q.ReadyForTurnIn,
+            tracked=S.GetSuperTrackedQuestID,chart=M.GetBestMapForUnit}
+    end
+end
+
+local function readSightReadyPacket(t)
+    local points=call(Q.GetQuestsOnMap,t.map)
+    if not isType(points,"table") or #points>256 then return false end
+    local gx,gy
+    for _,row in ipairs(points) do
+        local ok,x,y=readableMovingNative(row,t)
+        if ok==false then return false end
+        if ok then
+            local hidden=rawget(row,"isHidden")
+            if not ordinary(hidden) or hidden and hidden~=false or gx and (gx~=x or gy~=y) then return false end
+            gx,gy=x,y
+        end
+    end
+    return gx,gy
+end
+
+local function sightReadyScope(t)
+    return t and t.liveSight and ownedSuper==t.quest and not focusFromOrder and not manualHUDQuest
+        and t.poi==Q.GetQuestsOnMap and t.ready==Q.ReadyForTurnIn
+        and t.tracked==S.GetSuperTrackedQuestID and t.chart==M.GetBestMapForUnit
+        and movingReadyScope(t) and call(Q.IsFailed,t.quest)==false
+        and call(Q.IsQuestDisabledForSession,t.quest)==false
+end
+
+function AT.WakeLiveFinisherNativeHandoff(t)
+    if not sightReadyScope(t) then return false end
+    local rows=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[t.quest]
+    if not isType(rows,"table") or #rows<2 or #rows>16 then return false end
+    local info=call(M.GetMapInfo,t.map)
+    local world=field(info,"parentMapID")==1415 and 0 or 1
+    local prior,ox,oy=worldPosition(t.map,t.previous.x,t.previous.y)
+    if prior~=world or not finite(ox) or not finite(oy) then return false end
+    local gx,gy=readSightReadyPacket(t)
+    if not gx or not matchesTurnInReference(t.quest,t.map,gx,gy) then return false end
+    local w,wx,wy=worldPosition(t.map,gx,gy)
+    if w~=world or not finite(wx) or not finite(wy) or (wx-ox)^2+(wy-oy)^2<=.1^2 then return false end
+    local side=t.side=="Alliance" and 1 or 2
+    local recipient,count,near=nil,0,false
+    for _,r in ipairs(rows) do
+        if r[6]==0 or r[6]==side then
+            if r[1]~=t.map or r[4]~=1 or not validID(r[5]) or recipient and recipient~=r[5]
+                or not isType(r[7],"string") or r[7]=="" or not xyValid(r[2],r[3]) then return false end
+            local rw,rx,ry=worldPosition(t.map,r[2],r[3])
+            if rw~=world or not finite(rx) or not finite(ry) then return false end
+            recipient,count=r[5],count+1
+            if (rx-wx)^2+(ry-wy)^2<=2^2 then near=true end
+        end
+    end
+    if not (near and count>=2 and call(AT.IsBundledColdOutdoorPin,{map=t.map,x=gx,y=gy},world)==true
+        and readyNativeGround(t,world,wx,wy) and ownedSuper==t.quest) then return false end
+    -- Keep the live-sighting role until the normal nearby scan. A deferred
+    -- solve must re-read the scoped packet, not use B as cached permission.
+    t.point.nativePacket={token=t,x=gx,y=gy,world=world,wx=wx,wy=wy}
+    return true
 end
 
 -- A ranking-only reference can leave Auto on a ready quest with no GPS
@@ -1196,19 +1288,7 @@ function AT.WakeAwaitingNativeTurnInRoute(t)
     local known,rx,ry=worldPosition(t.map,ref[2],ref[3])
     local actual,wx,wy=worldPosition(t.map,gx,gy)
     if known~=world or actual~=world or (wx-rx)^2+(wy-ry)^2>2^2 then return false end
-    local back,vector=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,wx,wy),t.map)
-    local ux,uy=call(function()return vector:GetXY()end)
-    if back~=t.map or not xyValid(ux,uy) then return false end
-    local inverse,X,Y=worldPosition(t.map,ux,uy)
-    if inverse~=world or (X-wx)^2+(Y-wy)^2>.1^2 then return false end
-    local pos=call(M.GetPlayerMapPosition,t.map,"player")
-    local px,py=call(function()return pos:GetXY()end)
-    if not xyValid(px,py) or px==0 and py==0 then return false end
-    local w,x,y=worldPosition(t.map,px,py)
-    local ok,bx,by,bz,bw=pcall(UnitPosition,"player")
-    if not ok or w~=world or not finite(bw) or bw~=world or not finite(bx) or not finite(by) or not finite(bz)
-        or (bx-x)^2+(by-y)^2>.5^2 or not call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=px,y=py},world,bx,by,bz)
-        or not movingReadyScope(t) then return false end
+    if not readyNativeGround(t,world,wx,wy) then return false end
     focusTurnIn={t.map,gx,gy,autoRouteOwner=t.owner,autoRouteSettings=t.db}
     return true
 end
@@ -1585,6 +1665,20 @@ function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
     if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
     if holdMovingReadyRoute(id) and not AT.GetQuestHUDManualFocus() then return end
+    if focus==id and focusTurnIn and focusTurnIn.nativePacket and not AT.GetQuestHUDManualFocus() then
+        local r=focusTurnIn.nativePacket
+        if sightReadyScope(r.token) then
+            local x,y=readSightReadyPacket(r.token)
+            if x==r.x and y==r.y then
+                local world,wx,wy=worldPosition(r.token.map,x,y)
+                if world==r.world and finite(wx) and finite(wy)
+                    and (wx-r.wx)^2+(wy-r.wy)^2<=.1^2 and readyNativeGround(r.token,world,wx,wy) then
+                    return r.token.map,x,y
+                end
+            end
+        end
+        return
+    end
     if focus==id and focusTurnIn and focusTurnIn[1] and not AT.GetQuestHUDManualFocus() then return unpack(focusTurnIn) end
     local m,x,y=resolveTurnInPoint(id,viewMap,false)
     if m then return m,x,y end

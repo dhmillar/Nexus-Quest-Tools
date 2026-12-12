@@ -216,6 +216,17 @@ end
 -- Short-horizon advice is deliberately separate from the original
 -- sustained zone rank. Require comparable native offer cohorts with no
 -- unknown, estimated, or group-deferred rewards muddling the comparison.
+local function pairedOutdoorEvidence(base,p)
+    if not (base and p and base.horizon and p.horizon and p~=base) then return end
+    local a,b=base.horizon,p.horizon
+    return a.fullyReported and b.fullyReported and a.workload>0 and b.workload>=a.workload*.60
+        and a.confirmed>=1 and b.confirmed>=math.ceil(a.confirmed*.75)
+        and a.reported>=base.evidence.reportedXP and b.reported>=p.evidence.reportedXP
+        and b.reported>=a.reported*.80 and base.evidence.reportedXP>0 and p.evidence.reportedXP>0
+        and base.evidence.rewardScope=="after_outdoor_quest" and p.evidence.rewardScope=="after_outdoor_quest"
+        and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
+        and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0
+end
 local function comparableOutdoor(base,p)
     if not (base and p and base.horizon and p.horizon and p~=base) then return end
     local a,b=base.horizon,p.horizon
@@ -227,13 +238,7 @@ local function comparableOutdoor(base,p)
         and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
         and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
         and base.evidence.reportedXP>0 then return "prepared_local_level",true end
-    if not (a.fullyReported and b.fullyReported and a.workload>0 and b.workload>=a.workload*.60
-        and a.confirmed>=1 and b.confirmed>=math.ceil(a.confirmed*.75)
-        and a.reported>=base.evidence.reportedXP and b.reported>=p.evidence.reportedXP
-        and b.reported>=a.reported*.80 and base.evidence.reportedXP>0 and p.evidence.reportedXP>0
-        and base.evidence.rewardScope=="after_outdoor_quest" and p.evidence.rewardScope=="after_outdoor_quest"
-        and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
-        and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0) then return end
+    if not pairedOutdoorEvidence(base,p) then return end
     local at,bt=a.firstPickupSeconds,b.firstPickupSeconds
     local ay,by=a.firstPickupYards,b.firstPickupYards
     local paired,walk=at~=nil and bt~=nil,ay~=nil and by~=nil
@@ -291,6 +296,21 @@ local function chooseNextOutdoor(admitted)
         end
     end
     return optional
+end
+-- Two similarly paying outdoor plans do not need a race to the next level
+-- to make measuring the first pickups useful. Return this only for the
+-- already-displayed pair, without reordering them or starting a route.
+local function offerFirstPickupWalks(base,p)
+    if not pairedOutdoorEvidence(base,p) then return end
+    local a,b=base.horizon,p.horizon
+    if a.completionWindow or b.completionWindow or a.workTravel or b.workTravel or a.deliveryArea or b.deliveryArea
+        or p.evidence.coversNextLevel~=base.evidence.coversNextLevel or p.evidence.reportedXP<base.evidence.reportedXP
+        or a.firstPickupSeconds~=nil and b.firstPickupSeconds~=nil then return end
+    local ay,by=a.firstPickupYards,b.firstPickupYards
+    local checked=ay~=nil and by~=nil
+    return {basis=checked and "checked_first_pickup_walks" or "check_first_pickup_walks",
+        reference=base,candidate=p,referenceID=base.id,alternativeID=p.id,recommendedID=base.id,
+        referenceFirstPickupYards=checked and ay or nil,firstPickupYards=checked and by or nil}
 end
 local prepMethods={map_offer=true,gossip=true,greeting=true,detail=true}
 local function prepIdentity(context,p)
@@ -389,6 +409,7 @@ function AT.DecideLevelingActivity(context,candidates)
         return a.id<b.id
     end)
     out.comparison=chooseNextOutdoor(admitted)
+    if not out.comparison then out.walkCandidate=offerFirstPickupWalks(admitted[1],admitted[2]) end
     for _,p in ipairs(admitted) do
         if p.kind=="bag" and #out.bags<25 then out.bags[#out.bags+1]=p end
     end

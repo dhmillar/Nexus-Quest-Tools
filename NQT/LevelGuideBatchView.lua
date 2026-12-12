@@ -8209,6 +8209,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
+    local function walkPairUnstarted(pair)
+        local api=C_QuestLog
+        if not api then return false end
+        local function pending(plan)
+            local q=plan and plan.steps and plan.steps[1] and plan.steps[1].questID
+            return id(q) and read(api.IsQuestDisabledForSession,q)==false
+                and read(api.IsQuestFlaggedCompleted,q)==false and read(api.IsOnQuest,q)==false
+        end
+        return pending(pair.reference) and pending(pair.candidate)
+    end
     if desk and AT.CreateLevelGuidePlanBoard then
         planBoard=AT.CreateLevelGuidePlanBoard(areaPicker,theme,{
             allowed=function() return w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling" end,
@@ -8237,7 +8247,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if frame.walkBusy or type(AT.CheckLevelingWalkApproaches)~="function" then return end
                 local prior=w.result
                 local decision=frame:RefreshLevelingActivity()
-                local request=decision and read(AT.LevelingApproachRequest,frame.activityContextForBoard,decision.comparison)
+                local proposed=decision and (decision.comparison or decision.walkCandidate)
+                local shown=frame.walkPairShown
+                if shown and not (proposed and proposed==decision.walkCandidate
+                    and AT.SameLevelingActivityChoice(shown.reference,proposed.reference)
+                    and AT.SameLevelingActivityChoice(shown.candidate,proposed.candidate)
+                    and walkPairUnstarted(proposed)) then
+                    frame.walkNote="The pickups changed or cannot be verified. Review your plans."
+                    frame.walkNoteSnapshot=w.result
+                    frame:RefreshPlanBoard()
+                    return
+                end
+                local request=proposed and (not decision.walkCandidate or proposed~=decision.walkCandidate or shown)
+                    and read(AT.LevelingApproachRequest,frame.activityContextForBoard,proposed)
                 if not request then return end
                 frame.walkBusy,frame.walkNote,frame.walkNoteSnapshot=true,nil,nil
                 local function visible()
@@ -8245,6 +8267,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         and frame.areaMode=="leveling" and planBoard:IsShown() and not planBoard.preview and not planBoard.bagOnly
                 end
                 local cancel=AT.CheckLevelingWalkApproaches(request,visible,function(evidence)
+                    if shown and evidence and not walkPairUnstarted(proposed) then evidence=nil end
                     frame.walkBusy,frame.walkCancel,frame.walkEvidence=nil,nil,evidence
                     if visible() then
                         frame.walkNote=not evidence and "No paired walking approaches verified. Travel time remains unknown." or nil
@@ -8268,6 +8291,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             close=function()
                 if frame.walkCancel then frame.walkCancel() end
                 frame.walkBusy,frame.walkCancel,frame.walkEvidence,frame.walkNote,frame.walkNoteSnapshot=nil,nil,nil,nil,nil
+                frame.walkPairShown=nil
                 if planBoard then planBoard.notice,planBoard.owner,planBoard.character=nil,nil,nil end
             end,
             dungeons=function()
@@ -8491,6 +8515,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+        local walkCandidate=not comparison and not dungeonPlan and not planBoard.preview and not planBoard.bagOnly
+            and activity and activity.walkCandidate
+        local walkRequest
+        self.walkPairShown=nil
+        if walkCandidate and d.winner and d.winner.id==walkCandidate.referenceID
+            and d.alternatives[1] and d.alternatives[1].id==walkCandidate.alternativeID then
+            if not self.walkEvidence then
+                walkRequest=read(AT.LevelingApproachRequest,self.activityContextForBoard,walkCandidate)
+            end
+            if walkRequest or walkCandidate.basis=="checked_first_pickup_walks" then comparison=walkCandidate end
+        end
         if comparison then
             local first,second=d.winner,d.alternatives[1]
             local reference=first and first.id==comparison.referenceID and first or second
@@ -8504,8 +8539,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- A fresh display may differ from the comparison snapshot.
             -- Both named contacts must still match before showing the reason.
             if agrees(reference,comparison.reference) and agrees(alternate,comparison.candidate) then
-                d.reason=safeTitle(activity.reason)
                 local kind=comparison.basis
+                if comparison==walkCandidate then
+                    self.walkPairShown=walkRequest and walkCandidate or nil
+                    d.reason=kind=="checked_first_pickup_walks"
+                        and "Checked both pickup walks. First plan stays recommended. No trip ETA."
+                        or "Compare the walks to the first pickups only."
+                    if comparison.firstPickupYards then
+                        alternate.horizon={kind="steady",yards=comparison.firstPickupYards}
+                    end
+                else d.reason=safeTitle(activity.reason) end
                 if kind=="first_pickup_travel" or kind=="first_pickup_approach" then
                     alternate.horizon={kind="early_pickup",seconds=comparison.firstPickupSeconds,
                         yards=comparison.firstPickupYards}
@@ -8516,7 +8559,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 reference.horizon={kind="sustained",yards=comparison.referenceFirstPickupYards}
                 local working=self.walkBusy==true
-                d.walkCheck=not self.walkEvidence and (working or read(AT.LevelingApproachRequest,self.activityContextForBoard,comparison)~=nil)
+                d.walkCheck=not self.walkEvidence and (working or walkRequest~=nil
+                    or comparison~=walkCandidate and read(AT.LevelingApproachRequest,self.activityContextForBoard,comparison)~=nil)
                 d.walkBusy,d.walkMonitor=working,self.walkEvidence~=nil
             else d,comparison=displayOutdoor(zones),nil end
         end

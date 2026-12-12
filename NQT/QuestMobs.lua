@@ -3196,12 +3196,110 @@ function AT.GetRankQuestChainTileSuppression(qid)
     -- list and existing hardware-click recheck consult this same decision.
     return bossPending and p[7] or p[8]
 end
+
+-- Read-only right-hand item captions. Every tool has a progressed exact
+-- Forever use witness and the admitted builds have the same native objective.
+-- Intentionally do not add a tile or hook, start a sampler, or change its click.
+local witnessedTileHints={
+    [3912]={"Meet at the Grave",490,"ffffffffffffffff","",0,11243,417627,{[71139]=true,[71309]=true,[71346]=true},"Drink the Videre Elixir at the graveyard just outside Gadgetzan, then continue to Gaeriyan.",{{477491,271897,"monster",1,"videre elixir used at gravestone"}}},
+    [3962]={"It's Dangerous to Go Alone",490,"ffffffffffffffff","",0,11522,14247,{[71139]=true,[71309]=true,[71346]=true},"Use the Silver Totem on Blazerunner to strip his protective aura before fighting him on Fire Plume Ridge.",{{382976,9376,"monster",1,"blazerunner"}}},
+    [5441]={"Lazy Peons",363,"ffffffffffffffff","Horde",0,16114,19938,{[71139]=true,[71309]=true,[71346]=true},"Use the Foreman’s Blackjack on a sleeping Lazy Peon in the Valley of Trials, not one already awake.",{{383344,10556,"monster",5,"peons awoken"}}},
+    [8924]={"Hunting for Ectoplasm",440,"ffffffffffffffff","",0,21946,27433,{[71139]=true,[71309]=true,[71346]=true},"Use the Distiller near incorporeal undead in the region for a still-unfinished ectoplasm counter.",{{383822,21937,"item",12,"scorched ectoplasm"},{383823,21936,"item",12,"frozen ectoplasm"},{383824,21935,"item",12,"stable ectoplasm"}},{"Scorched in Silithus","Frozen in Winterspring","Stable in Eastern Plaguelands"}},
+    [65604]={"The Binding",0,"ffffffffffffffff","Horde",9,190187,366902,{[71139]=true,[71309]=true,[71346]=true},"At the summoning circle in Neeru’s tent, use the Withered Scarf if the incubus is not already present.",{{423144,185335,"monster",1,"summoned incubus"}}},
+    [76240]={"Stalk With The Earthmother",215,"0000000000000020","Horde",0,206344,412718,{[71139]=true,[71309]=true,[71346]=true},"Bring a Raw Brilliant Smallfish to Boarton Shadetotem in Thunder Bluff. Use the Knife Set in front of him.",{{436442,206345,"item",1,"fish chunks"}}},
+    [86667]={"Snowbound",38,"55155555b1354c4d","Alliance",0,279380,1306628,{[71139]=true,[71309]=true,[71346]=true},"Fill the ceramic jar with snow at the tunnel entrance of South Gate Pass, then bring it to Norric Lochthane.",{{476820,279379,"item",1,"jar of snow"}}},
+    [92683]={"Flutterfly Dust",16593,"ffffffffffffffff","",0,253666,1257010,{[71139]=true,[71309]=true,[71346]=true},"Use the Flutterfly Swatter on Flutterflies in the Gustberry Lowlands to collect their dust.",{{465407,253595,"item",5,"flutterfly dust"}}},
+    [93404]={"Rot and Regret",2100,"ffffffffffffffff","",0,258296,1265776,{[71139]=true,[71309]=true,[71346]=true},"Carry the Vial of Earth Song Water out of Maraudon and use it to extinguish Woodwyrd at the Forlorn Gardens.",{{466929,255638,"monster",1,"woodwyrd extinguished"}}},
+    [94888]={"No Soldier Left Behind",16591,"55155555b1354c4d","Alliance",0,265821,1277271,{[71139]=true,[71309]=true,[71346]=true},"Use the Twilight Cage Key on a still-closed Twilight Cage to free a Farholde Scout, not on the scout directly.",{{469299,272737,"monster",5,"farholde scouts rescued"}}},
+    [95267]={"The Monster Surfaces",16591,"ffffffffffffffff","",0,268647,1283137,{[71139]=true,[71309]=true,[71346]=true},"If the sea monster has not surfaced, use the bait on the fresh wreckage by the murloc islands before collecting its head.",{{470205,268633,"item",1,"sea monster's head"}}},
+    [96018]={"Powering the Pylons",16651,"ffffffffffffffff","",0,271882,1289727,{[71139]=true,[71309]=true,[71346]=true},"After collecting the mana, use these parts to restore the western or eastern pylon whose repair remains unfinished.",{{471842,263435,"monster",1,"western pylon repaired"},{471843,263436,"monster",1,"eastern pylon repaired"}},{"western pylon","eastern pylon"}},
+    [96082]={"Doctor's Orderly",16591,"55155555b1354c4d","Alliance",0,272126,1290242,{[71139]=true,[71346]=true},"Use the Makeshift Bandages to treat a wounded soldier who still needs medical attention at Farholde Keep.",{{472119,263614,"monster",3,"wounded soldier treated"}}},
+    [96084]={"Something's in the Water",16591,"55155555b1354c4d","Alliance",0,281229,1310594,{[71139]=true,[71309]=true,[71346]=true},"Fill the empty phial at a pool in the plains north of Farholde Keep, then return the water sample to Sister Rowland.",{{472121,281228,"item",1,"filled freshwater phial"}}},
+}
+local inactiveTileQuestStates={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
+local function exactCurrentTileQuest(qid,p)
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[3]~=p[2] or def[5]~=p[3] or def[9]~=p[1]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.GetTitleForQuestID,qid)~=p[1] then return end
+    for _,state in ipairs(inactiveTileQuestStates) do
+        local read=Q[state]
+        if type(read)=="function" then
+            local ok,v=pcall(read,qid)
+            if not ok or not (public(v,"nil") or public(v,"boolean") and not v
+                or public(v,"number") and v==0) then return end
+        elseif read~=nil then return end
+    end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid then return end
+    local complete=info.isComplete
+    if not (public(complete,"nil") or public(complete,"boolean") and not complete
+        or public(complete,"number") and complete==0) then return end
+    local side=value(UnitFactionGroup,"player")
+    if (side~="Alliance" and side~="Horde") or p[4]~="" and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    if p[5]~=0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[5] then return end
+    end
+    return Q
+end
+function AT.GetRankQuestWitnessedTileHint(qid,item)
+    local p=pos(qid) and witnessedTileHints[qid]
+    if not p or not pos(item) or item~=p[6] or not english() then return end
+    local build,version=cohortClientBuild()
+    if not build or version~="1.60.1" or p[8][build]~=true then return end
+    local Q=exactCurrentTileQuest(qid,p)
+    if not Q then return end
+    local list=value(Q.GetQuestObjectives,qid)
+    if not public(list,"table") or #list<1 or #list>25 then return end
+    local seen,pending
+    local areas=p[11] and {}
+    for i,r in ipairs(p[10]) do
+        seen=false
+        for _,o in ipairs(list) do
+            if not public(o,"table") then return end
+            local match=chainTileObjectiveMatches(o,r)
+            if match then
+                if seen then return end
+                seen=true
+                if not o.finished then
+                    pending=true
+                    if areas then areas[#areas+1]=p[11][i] end
+                end
+            else
+                local explicit=public(o.objectiveID,"number") and o.objectiveID==r[1]
+                    or public(o.objectiveId,"number") and o.objectiveId==r[1]
+                local line=public(o.text,"string") and cleanObjective(o.text)
+                line=line and line:gsub("[%.!]+$","")
+                if explicit or line and (line==r[5] or r[3]=="monster" and killSubject(line)==r[5]) then return end
+            end
+        end
+        if not seen then return end
+    end
+    if not pending then return end
+    local carried=value(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+    if not pos(carried) then return end
+    local spell=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if type(spell)~="function" then return end
+    local ok,_,cast=pcall(spell,item)
+    if not ok or not pos(cast) or cast~=p[7] then return end
+    if areas then return p[9].." Remaining: "..table.concat(areas,"; ").."." end
+    return p[9]
+end
 end
 
 function AT.GetRankQuestToolTileHint(qid,item)
     if not AT.db or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed or not pos(item) then return end
     local rule,actual,pending=exactToolTilePhase(qid)
-    if not rule or actual~=item or not pending then return end
+    if not rule then return AT.GetRankQuestWitnessedTileHint(qid,item) end
+    if actual~=item or not pending then return end
     local count=value(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
     if not pos(count) then return end
     local spell=C_Item and C_Item.GetItemSpell or GetItemSpell
