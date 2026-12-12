@@ -1,8 +1,5 @@
-## World quest loot and transit
-- Adds verified creature markers and hover details for loot objectives across 152 quests. Tooltips show the exact item and its progress, not estimated drop odds. Existing targeting macros are unchanged.
-- Restores ferry and zeppelin suggestions for 52 cross-continent stock-map pin cases when map coordinates briefly aren't available. Suggestions don't replace the pin or draw an unverified walking route.
-
-## Level Guide
-- Labels the game’s recorded limits for 28 timed quests and keeps timed rewards from automatically beating comparable untimed choices. Timed quests remain available to choose.
-- The Steps you’re reading stay open when movement changes the recommendation. **Done** returns to the current suggestion.
-- Gnomeregan now shows which terminal matches the punch card you’re carrying, the optional Sparklematic requirements, and the verified Kernobee escort hand-in.
+## Level Guide and Rank Quest
+- Camping lessons no longer inflate recommendations unless the required profession rank is verified. The change covers 70 lessons without blocking normal introductions, genuine NPC offers, or quests already in your log.
+- Rank Quest displays Blizzard's live countdown beside XP for active timed quests. It stops updating when the quest is no longer visible or the countdown ends.
+- A manually selected Atlas stop stays selected as you move until you choose **Resume Auto** or its offer changes. A partly finished stop can preview the next verified contact without marking withdrawn quests complete.
+- Ruins of Lordaeron now gives the exact next step for seven quests, keeping Alliance and Horde crest items, objectives, and hand-ins separate.
