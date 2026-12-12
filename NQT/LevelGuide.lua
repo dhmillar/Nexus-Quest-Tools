@@ -8822,7 +8822,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
-    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892)
+    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892 or q.id==893 or q.id==896 or q.id==899)
         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
         and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
@@ -8838,6 +8838,10 @@ function AT.GetLevelGuideActionText(q)
             or id==891 and {{3393,1,"Captain Fairmount",nil,"kill"},{3455,1,"Cannoneer Whessan",nil,"kill"},
                 {3454,1,"Cannoneer Smythe",nil,"kill"},{5078,10,"Theramore Medal","Northwatch Hold defenders"}}
             or ledger and {{5080,1,"Gazlowe's Ledger"}}
+            or id==893 and {{5093,1,"Razormane Backstabber","Razormane Pathfinders or Stalkers"},
+                {5092,1,"Charred Razormane Wand","Razormane Seers"},{5094,1,"Razormane War Shield","Razormane Warfrenzies"}}
+            or id==896 and {{5097,1,"Cats Eye Emerald","Venture Co. Enforcers or Overseers"}}
+            or id==899 and {{5085,60,"Bristleback Quilboar Tusk","Bristleback quilboar"}}
             or {{5098,8,"Altered Snapjaw Shell","Oasis Snapjaws"}}
         if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==#spec then
             local seen,remaining,valid={},{},true
@@ -8856,7 +8860,7 @@ function AT.GetLevelGuideActionText(q)
                             and (alias==nil or alias==r[1]) and (entity==r[1] or alias==r[1] or named)
                             and (not validName(line) or named) and want==r[2] and count<=want
                             and field(o,"finished")== (count==want) then index=i;break end
-                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or nil) then
+                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or id==899 and "Bristleback Quilboar Tusks" or nil) then
                         index=i;break
                     end
                 end
@@ -8864,7 +8868,7 @@ function AT.GetLevelGuideActionText(q)
                 seen[index]=true
                 if count<want then
                     local r=spec[index]
-                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or r[3]
+                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or id==899 and "Bristleback Quilboar Tusks" or r[3]
                     if id==891 and r[5]=="kill" then label="Defeat "..label end
                     remaining[#remaining+1]=("%s (%d/%d)%s"):format(label,count,want,r[4] and " from "..r[4] or "")
                 end
@@ -8881,6 +8885,9 @@ function AT.GetLevelGuideActionText(q)
                 if id==890 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
                 if id==891 then npc,actor,place,faction=3339,"Captain Thalo'thas Brightsun","in Ratchet",0 end
                 if id==892 then npc,actor,place,faction=3391,"Gazlowe","in Ratchet",0 end
+                if id==893 then npc,actor,place=3433,"Tatternack Steelforge","at Camp Taurajo" end
+                if id==896 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
+                if id==899 then npc,actor,place=3432,"Mankrik","at the Crossroads" end
                 local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
                 local exact=type(refs)=="table" and #refs>0
                 if exact then for _,r in ipairs(refs) do
