@@ -1,7 +1,7 @@
 ## Routing
-- Keep automatic quest routing active when crossing between supported neighboring zones and WoW still reports the old zone globally but has already verified the new objective locally.
-- Restore 36 verified pin routes along the eastern Barrens to Thousand Needles crossing without moving pins or changing the established crossings.
+- Draw routes to verified quest turn-in NPCs on both maps when WoW sends their ready waypoint after the quest was already marked ready.
+- Restore 39 verified manual pin routes across Dustwallow Marsh to the Barrens and Burning Steppes to Redridge.
 ## Level Guide
-- Separate verified quest-only pickups from recommended dungeon runs, with the level warning and original run count unchanged.
+- Prefer a verified pair of concurrent quests at the same first camp when their reported XP meets the current level gap and the nearest verified single pickup would not. No changes to pins or the existing zone ranking.
 ## Rank Quest
-- Show 23 additional exact creature-loot observations on existing source hovers. Counts are observations, not drop-rate estimates.
+- Show six verified missing turn-in contact names without changing GPS.
