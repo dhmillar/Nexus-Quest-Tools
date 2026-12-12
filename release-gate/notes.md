@@ -1,8 +1,11 @@
 ## Level Guide
-- Atlas maps now list other verified stops when their markers overlap or cannot fit. Choose one to preview its exact location without moving a pin or starting tracking.
+- Verified courier quests show their later destination separately. Comparable nearby work can come first without hiding the delivery or inflating the XP total.
+- Follow shows how much you're short on an exact in-game hand-in fee instead of just saying to wait. It never pays the fee or turns in the quest for you.
 
-## Rank Quest
-- Hover an entry in the additional-source menu to see its exact historical loot evidence, when available. This restores evidence for 124 tested cases across 41 quests and does not turn old samples into current drop-rate estimates.
+## Rank Quest and dungeon guidance
+- Nineteen mount quests now show which previews still need inspecting and what to do once the game confirms they're finished.
+- Deadmines now distinguishes the two quest phases that share an item, using the game's exact current slot data, and shows the appropriate hand-off.
 
-## Dungeons
-- Lower Blackrock Spire separates the three Warlord's Command boss credits from the documents and follows Bijou's correct faction-specific delivery. Fresh bag metadata identifies the correct dossier quest; the shared instance ID does not prove a wing or floor.
+## Routing
+- Added 30 independently checked short walk approaches to existing gateways across 12 map pairings. A path is only drawn when the current floor, pin and route proof agree and the bounded map projection completes; no new gateway, automatic pin removal or transport assumption.
+- In cloud timing tests, 26–30 of the 30 signed paths drew within the projection limit, depending on the client fixture. Paths exceeding the limit kept the prior no-line behavior. No live client testing.
