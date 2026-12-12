@@ -4627,20 +4627,36 @@ local function reverseWitness(D,from,to,sx,sy,tx,ty,build)
     for _,r in ipairs(current.rows or {}) do
         if r[1]==from.map and r[2]==to.map and r[4]==sx+X and r[5]==sy+Y
             and r[6]==tx+X and r[7]==ty+Y
-            and component(D,sx,sy)==r[3] and component(D,tx,ty)==r[3] then return true end
+            and component(D,sx,sy)==r[3] and component(D,tx,ty)==r[3] then
+            if r[9]==nil then return true end
+            local side=playerSide()
+            local a,_,layer,narrow=bits(D,sx,sy)
+            local b,_,goalLayer,goalNarrow=bits(D,tx,ty)
+            if (side==1 or side==2) and (r[8]==0 or r[8]==side)
+                and a and b and not (layer or narrow or goalLayer or goalNarrow)
+                and call(IsIndoors)==false and call(IsInInstance)==false then
+                -- Reordering is allowed only when both endpoints still
+                -- belong to their original dry cells, and the real start
+                -- is known to be on the surveyed surface.
+                local w,x,y=project(from)
+                local px,py,pz,pw=call(UnitPosition,"player")
+                if w==D.world and finite(pw) and pw==w and finite(px) and finite(py) and finite(pz)
+                    and (x-px)^2+(y-py)^2<=.5^2 and abs(pz-r[9])<=2 then return r end
+            end
+        end
     end
     return false
 end
 
-local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork)
+local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass)
     local stopped,job=false,nil
-    job=beginPath(D,tx,ty,sx,sy,to,{from},function(path,why)
+    job=beginPath(D,tx,ty,sx,sy,to,{from},function(path,why,winner,projectionReady)
         if stopped then return end
         if not path then
-            -- This proved orientation is a preference only. If its search
-            -- now exhausts a budget, preserve the normal caller's attempt.
-            if why=="budget" then job=beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
-            else callback(nil,why) end
+            -- Old exact query keeps its legacy fallback. The new cohort
+            -- selects order up front with only one ordinary search budget.
+            if why=="budget" and not singlePass then job=beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork)
+            else callback(nil,why,winner,projectionReady) end
             return
         end
         local n=#path.waypoints
@@ -5047,11 +5063,12 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack,shortcutEndcap)
         if contours then return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours) end
     end
-    if allowReverse and reverseWitness(D,from,to,sx,sy,tx,ty,build) then
+    local reverse=allowReverse and reverseWitness(D,from,to,sx,sy,tx,ty,build)
+    if reverse then
         local h=factionHazards(D.world)
         if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
             or cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
-        return solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork)
+        return solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,type(reverse)=="table")
     end
     if allowRelay then
         local anchor,i,j=pinGuardRelay(D,from,to,sx,sy,tx,ty,build)

@@ -11719,6 +11719,84 @@ local function renderAreaReward(w,level)
     w.heroXP:SetText(rewards)
     fitLine(w.heroXP,w.hero:GetWidth()-25)
 end
+-- Blizzard lists these opening quests, not a complete entrance predicate:
+-- https://news.blizzard.com/en-us/article/24301455/explore-the-new-dungeons-of-world-of-warcraft-forever
+-- Exact IDs, min levels and contacts come from NQT's admitted Forever
+-- 71139 catalog. Completing the intro is never proof of instance access.
+function AT.GetLevelGuideDungeonPrep(result,place)
+    if not (place and place.id=="dungeon:city of dalaran" and place.kind=="dungeon" and result) then return end
+    if result.currentPlaceID==place.id and safe(IsInInstance)==true then
+        return {stage="inside",fact="Inside City of Dalaran",action="You are already inside. Use the dungeon quest list.",
+            note="Entry verified for this visit only."}
+    end
+    local faction=safe(UnitFactionGroup,"player")
+    local spec=faction=="Alliance" and {side=1,ids={92432},npc=247264,city="Southshore"}
+        or faction=="Horde" and {side=2,ids={93680,544},npc=2410,city="Tarren Mill"}
+    local unknown={stage="unknown",fact="Entry status unknown",action="Check attunement with your faction's contact.",
+        note="Instance access is not verified."}
+    if not spec then return unknown end
+    local pending,priority,complete=nil,-1,0
+    for _,id in ipairs(spec.ids) do
+        local row=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+        if not (row and validName(row[9]) and positive(row[1])) then return unknown end
+        local item={id=id,title=row[9],min=row[1]}
+        for _,r in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[id] or {}) do
+            if r[1]==1424 and r[4]==spec.side and r[5]==spec.npc and validName(r[6]) then item.actor=r[6];break end
+        end
+        if not item.actor then return unknown end
+        local on=safe(Q and Q.IsOnQuest,id)
+        local held=on==true or result.listedQuestIDs and result.listedQuestIDs[id]==true
+            or result.pendingAccepted and result.pendingAccepted[id]
+        local done=completionFlag(id)
+        if result.completed and result.completed[id]==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true then done=true end
+        local stage,rank
+        if held then
+            if safe(Q and Q.IsFailed,id)==true then stage,rank="retry",4
+            elseif safe(Q and Q.ReadyForTurnIn,id)==true or safe(Q and Q.IsComplete,id)==true then stage,rank="turnin",6
+            else stage,rank="continue",5 end
+        elseif done==true then complete=complete+1
+        elseif safe(Q and Q.IsQuestDisabledForSession,id)==true then stage,rank="blocked",1
+        elseif done~=false then stage,rank="unknown",0
+        elseif not positive(result.level) or result.level<item.min then stage,rank="level",2
+        else stage,rank="ask",3 end
+        if stage and rank>priority then
+            item.stage=stage;pending,priority=item,rank
+        end
+    end
+    if complete==#spec.ids then
+        return {stage="introduced",fact="Opening quests done",action="Verify sewer access before traveling to the dungeon.",
+            note="Opening quests are not proof the entrance is unlocked."}
+    end
+    local p=pending or unknown
+    if not pending then return unknown end
+    p.faction,p.owner,p.guid=faction,AT.char,safe(UnitGUID,"player")
+    p.fact="Entry prep"
+    local at=p.actor.." in "..spec.city
+    if p.stage=="turnin" then
+        p.action="Turn in "..p.title..". Check the recipient in your quest log."
+    elseif p.stage=="continue" then
+        p.action="Continue "..p.title.." in your quest log."
+    elseif p.stage=="retry" then
+        p.action="Check how to retry "..p.title.." in your quest log."
+    elseif p.stage=="ask" then
+        p.action="Ask "..at.." about "..p.title.."."
+        if positive(safe(M and M.GetBestMapForUnit,"player")) and validName(field(mapInfo(1424),"name")) then p.map=1424 end
+    elseif p.stage=="level" then
+        p.fact="Entry prep from Lv "..p.min
+        p.action="At level "..p.min..", ask "..at.." about "..p.title.."."
+    elseif p.stage=="blocked" then
+        p.action=p.title.." is unavailable in this session. Check with "..p.actor.."."
+    else
+        p.fact="Entry status unknown"
+        p.action="Check attunement with "..at.."."
+    end
+    p.note=faction=="Horde" and complete==0 and "Horde opening: Key to the City and Prison Break In." or "Instance access is not verified."
+    p.explain=faction=="Horde"
+        and "The Horde introduction starts with Key to the City and Prison Break In. Finishing them does not confirm sewer access."
+        or "An Alarming Request begins the Alliance attunement. Check your quest log for the next stage and verify sewer access."
+    return p
+end
 render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
@@ -11901,6 +11979,10 @@ render=function()
             or ("  |  %d later pickups"):format(waiting))
     end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
+    local entryPrep=w.mode=="dungeons" and AT.GetLevelGuideDungeonPrep(result,chosen)
+    if entryPrep then
+        fact=entryPrep.fact.."  |  "..(fact:match("^.-  |  (.*)$") or fact)
+    end
     local hiddenHeld=false
     if chosen and w.hideHeld and total==0 then
         for _,q in ipairs(chosen.quests) do
@@ -11948,7 +12030,7 @@ render=function()
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
-        w.heroAction:SetText(browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+        w.heroAction:SetText(entryPrep and entryPrep.action or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
@@ -11959,8 +12041,8 @@ render=function()
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
     end
-    w.heroNote:SetText(chosen and chosen.note or "")
-    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP}) do fitLine(line,w.hero:GetWidth()-25) end
+    w.heroNote:SetText(entryPrep and entryPrep.note or chosen and chosen.note or "")
+    for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP,w.heroNote}) do fitLine(line,w.hero:GetWidth()-25) end
     for _,badge in ipairs(w.badges) do
         local value=mix[badge.key]
         badge.label:SetText(value.." "..badge.typeLabel)
@@ -11976,11 +12058,16 @@ render=function()
     if selectedQuest then
         drawGuideObjectives(w,selectedQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
     else
-        w.objectives.title:SetText("Quest Details");fitLine(w.objectives.title,w.questWidth-18)
+        w.objectives.title:SetText(entryPrep and "Dungeon preparation" or "Quest Details")
+        w.objectives.empty:SetText(entryPrep and (entryPrep.explain or entryPrep.action)
+            or "Select a quest to see its starting point and objectives.")
+        fitLine(w.objectives.title,w.questWidth-18)
     end
     w.art:SetHeight(w.mapHeight)
     local map=heldPreview or dest and dest.map or chosen and (chosen.artMap or chosen.map)
     if pickupProof then map=pickupProof.map end
+    local prepMap=entryPrep and not selectedQuest and not (browseChoice and browseChoice.pending) and entryPrep.map
+    if prepMap then map=prepMap end
     local mixedSelection=selectedHeld and mixedDungeonQuests[selectedQuest.id] and selectedQuest.status=="In log"
     if mixedSelection then map=heldPreview end
     local viewMap=map
@@ -11992,7 +12079,8 @@ render=function()
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.dungeonPickupProof=pickupProof or nil
-    w.mapButton.caption:SetText(pickupProof and (pickupProof.kind=="point" and "Pickup map"
+    w.mapButton.entryPrep=prepMap and entryPrep or nil
+    w.mapButton.caption:SetText(prepMap and "Prep map" or pickupProof and (pickupProof.kind=="point" and "Pickup map"
         or pickupProof.kind=="area" and "Pickup area" or "Lead map") or "View map")
     w.mapButton:SetWidth(pickupProof and 94 or 72)
     w.mapButton.quest=selectedHeld and selectedQuest or nil
@@ -12030,11 +12118,11 @@ render=function()
         w.art.services,w.art.serviceCounts=guideServicePoints(map,w.npcOptions)
     end
     local displayMap=positive(map) and field(mapInfo(map),"name")
-    local mapLabel=dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
+    local mapLabel=prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
         or "DUNGEON OVERVIEW") or "QUEST MAP"
-    w.mapHeading:SetText(validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
+    w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
     local mapBand=band
-    local exteriorPickup=pickupProof and outdoor(map)==map
+    local exteriorPickup=(prepMap or pickupProof) and outdoor(map)==map
     if chosen and (exteriorPickup or (dest and chosen.kind=="zone" or selectedHeld and heldPreview)
         and map~=chosen.map and map~=chosen.artMap) then
         local root=outdoor(map) or map
@@ -12778,6 +12866,22 @@ local function buildWindow()
             if current then AT.ViewLevelGuideJourneyStep(current,"turn_in",proof.recipientChart,true) end
             render()
             return
+        end
+        local prep=self.entryPrep
+        if prep then
+            if not (w:IsShown() and self:IsShown() and w.mode=="dungeons" and not w.selectedQuest
+                and w.renderedPlaceID=="dungeon:city of dalaran" and prep.stage=="ask" and prep.owner==AT.char
+                and validName(prep.guid) and prep.guid==safe(UnitGUID,"player")) then return end
+            if not (w:RefreshJourneyEvidence() and prep.owner==AT.char and prep.guid==safe(UnitGUID,"player")) then return end
+            for _,p in ipairs(w.result.places or {}) do
+                if p.id==w.renderedPlaceID then
+                    local fresh=AT.GetLevelGuideDungeonPrep(w.result,p)
+                    if fresh and fresh.stage==prep.stage and fresh.faction==prep.faction and fresh.id==prep.id
+                        and fresh.map==prep.map and fresh.actor==prep.actor then openMap(fresh.map) end
+                    break
+                end
+            end
+            render();return
         end
         local shown=self.dungeonPickupProof
         if shown then

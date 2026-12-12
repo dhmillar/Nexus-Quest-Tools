@@ -7768,7 +7768,15 @@ end
 -- Separated in-game charts: use the successful reciprocal search order
 -- only for the observed Mulgore to Shen'dralas native pin cell pair.
 -- Same world, prevalidated ordinary dry component; no new route or Z.
-db.MapPinReverseSearch={[1]={build="71139",rows={{1412,2652,5422,-386,8,-363,75}}}}
+db.MapPinReverseSearch={[1]={build="71139",rows={
+ {1412,2652,5422,-386,8,-363,75},
+ -- Exact dry cell pairs whose reciprocal A* search was independently
+ -- replayed at identical optimum and current faction boundary. The
+ -- world position must still corroborate the starting floor.
+ {1413,1411,5422,-38,-343,-20,-587,1,93.55955505371094},
+ {1443,1411,5422,-177,190,-20,-587,0,58.9791145324707},
+ {1412,1411,5422,-295,-63,-20,-587,0,-8.854120254516602},
+}}}
 
 
 -- Efficient Games (https://efficient.games), CC BY 4.0; pinned same-build typed quest, creature and objective credit at each witnessed site.
