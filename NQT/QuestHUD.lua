@@ -3207,6 +3207,76 @@ function lifecycle.overflowRecord(objective)
     return a or b,true
 end
 
+-- A vendor portrait belongs to one unfinished native item counter, not the
+-- entire quest. Snapshot who needs what at render, then check it at hover
+-- and the existing secure click without relying on a later redraw.
+function lifecycle.vendorObjectiveProof(qid,o,item)
+    if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
+    local label=field(o,"text")
+    if not is(label,"string") or #label>240 then return end
+    local caption=dropName(label)
+    if not caption or caption=="" then return end
+    local record,valid=lifecycle.overflowRecord(o)
+    if not valid then return end
+    for _,key in ipairs(lifecycle.overflowItemIDs) do
+        local v=o[key]
+        if not ordinary(v) or v~=nil and v~=item then return end
+    end
+    for _,key in ipairs(lifecycle.overflowForeignIDs) do
+        local v=o[key]
+        if not ordinary(v) or v~=nil then return end
+    end
+    for _,key in ipairs({"questID","questId","objectiveType"}) do
+        local v=o[key]
+        if not ordinary(v) or v~=nil and v~=(key=="objectiveType" and 1 or qid) then return end
+    end
+    for linked in label:gmatch("|Hitem:(%d+)") do
+        if tonumber(linked)~=item then return end
+    end
+    if objectiveDropItem(qid,o,label)~=item then return end
+    local have,need=o.numFulfilled,o.numRequired
+    if not ordinary(have) or not ordinary(need)
+        or have~=nil and (not is(have,"number") or have<0 or have%1~=0)
+        or need~=nil and not id(need) then return end
+    local plain=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local h,n=plain:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    if not h then h,n=plain:match("[%s:(]+(%d+)%s*/%s*(%d+)%)?%s*$") end
+    h,n=tonumber(h),tonumber(n)
+    if have and h and have~=h or need and n and need~=n then return end
+    have,need=have or h,need or n
+    if not id(need) or not is(have,"number") or have>=need then return end
+    return caption,record,need
+end
+
+function lifecycle.currentVendorQuest(qid)
+    local index=call(Q and Q.GetLogIndexForQuestID,qid)
+    local info=id(index) and call(Q.GetInfo,index)
+    if field(info,"questID")~=qid then info=nil end
+    return Q and lifecycle.supplementalToolStillActive(qid,info)
+end
+
+function AT.IsRankQuestVendorActionCurrent(qid,owner)
+    if not id(qid) or not owner or owner.questId~=qid or not id(owner.vendorItem)
+        or not lifecycle.currentVendorQuest(qid) then return end
+    local proof=owner.vendorProof
+    local objectives=call(Q.GetQuestObjectives,qid)
+    if proof then
+        local o=is(objectives,"table") and objectives[proof.index]
+        local caption,record,need=lifecycle.vendorObjectiveProof(qid,o,owner.vendorItem)
+        if not caption or caption~=proof.caption or record~=proof.record or need~=proof.need then return end
+    else
+        -- A crafted quest's ingredients have no individual native item
+        -- counters. Preserve only the existing exact, still-missing parts.
+        local matched
+        for _,p in ipairs(call(AT.GetMissingQuestVendorComponents,qid,objectives) or {}) do
+            if p.item==owner.vendorItem and p.npc==owner.npcID and p.vendor==owner.mobName then matched=true;break end
+        end
+        if not matched then return end
+    end
+    local name,npc=call(AT.GetQuestObjectiveVendor,qid,owner.vendorItem)
+    return name==owner.mobName and npc==owner.npcID
+end
+
 function lifecycle.overflowSignature(objective)
     if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
     local label=dropName(field(objective,"text"))
@@ -3681,6 +3751,9 @@ local function wireObjectiveMobHover(button,b)
         if not objectiveMobIsCurrent(self,b) or not lifecycle.combatClickCurrent(self)
             or self.authoredMobIDs and self.mobName and self.authoredMobIDs[self.mobName]
                 and not lifecycle.lootClickCurrent(self) then return end
+        if self.vendorItem and not AT.IsRankQuestVendorActionCurrent(b.qid,self) then
+            hideObjectiveMobTip(self);return
+        end
         stopQuestHover()
         showObjectiveMobTip(self)
     end)
@@ -3712,13 +3785,20 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
         button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
     end
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
+    local before,after=button.vendorProof,vendor and vendor.proof
+    if before and after and before.index==after.index and before.record==after.record
+        and before.caption==after.caption and before.need==after.need then
+        after=before
+    end
+    if before~=after then hideObjectiveMobTip(button) end
+    button.vendorProof=after
 end
 local function resetObjectiveMobButtons(buttons,first)
     for i=first or 1,#buttons do
         local button=buttons[i]
         hideObjectiveMobTip(button)
         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
-        button.sharedDropPortrait=nil
+        button.sharedDropPortrait,button.vendorProof=nil,nil
         button.allowLootSample=nil;button.lootWitnessObjective=nil
         button.sparseLootSignature,button.sparseLootRecord=nil,nil
         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
@@ -3863,14 +3943,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective,sourceIndex,authored) end
         height=math.max(height,y+math.ceil(units/cols)*stride+2)
     end
-    local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
+    local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action,proof)
         local indent=inlineMobSize+7
         local f,y,h
         local actionLabel=targetOnlyLabels[action]
         label=(actionLabel and ("("..actionLabel[1]..")  ") or "(NPC)  ")..label
         if done then f,y,h=add(label,indent,.64,.78,.68)
         else f,y,h=add(label,indent) end
-        local vendor={item=item,npc=npc,display=display,objective=objectiveIndex,action=action}
+        local vendor={item=item,npc=npc,display=display,objective=objectiveIndex,action=action,proof=proof}
         addObjectiveMobIcon(name,nil,12,y,vendor)
         addObjectiveMobHit(f,name,indent,y,h,vendor)
         height=math.max(height,y+inlineMobSize+3)
@@ -3940,6 +4020,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     if is(list,"table") then
         local shownFieldHint,shownCreditHints
+        local vendorQuestActive
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
@@ -3955,8 +4036,17 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
                     findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
                 end
-                local vendor,npc,display
-                if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
+                local vendor,npc,display,vendorProof
+                if not done and not ready and not row.partyOnly and not findNpc and id(item) then
+                    vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item)
+                    if vendor then
+                        if vendorQuestActive==nil then vendorQuestActive=lifecycle.currentVendorQuest(row.id)==true end
+                        local caption,record,need=lifecycle.vendorObjectiveProof(row.id,o,item)
+                        if vendorQuestActive and caption then
+                            vendorProof={index=objectiveIndex,caption=caption,record=record,need=need}
+                        else vendor=nil end
+                    end
+                end
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
                 local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
@@ -4018,7 +4108,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
                 if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
-                elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
+                elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,false,nil,nil,vendorProof)
                 elseif captureNames then
                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
@@ -4099,6 +4189,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         if assemblyState and assemblyState.hint then add("|cff9bd6d4"..assemblyState.hint.."|r",0) end
         for _,part in ipairs(call(AT.GetMissingQuestVendorComponents,row.id,list) or {}) do
+            if not lifecycle.currentVendorQuest(row.id) then break end
             addObjectiveWithNPC("Buy "..part.name,part.vendor,part.npc,part.display,part.item,false)
         end
     end

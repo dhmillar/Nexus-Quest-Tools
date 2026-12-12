@@ -13748,6 +13748,48 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
         end
     end
 end
+-- A ready journal entry and an in-dungeon recipient are distinct.
+-- Require both, the true destination floor (not a waypoint), and the
+-- already supported phase-specific provider before suggesting a hand-in.
+function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows)
+    local attempts=0
+    for _,q in ipairs(rows) do
+        if q.held and q.confirmed and q.status=="Turn in" and positive(q.id)
+            and not (q.journeyFailed or q.journeyUnavailable or q.levelingPayoutDelay
+                or q.levelingCentaurPayout or q.journeyLiveIncomplete
+                or q.waitingForWool or q.waitingForSilk or q.journeyWingMap==false
+                or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
+            local membership=safe(AT.ForeverDungeonsForQuest,q.id)
+            local held,ready=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,false)
+            if type(membership)=="table" and #membership==1 and membership[1]==place.name
+                and held==true and ready==true and safe(Q and Q.IsQuestDisabledForSession,q.id)==false
+                and safe(_G.GetQuestUiMapID,q.id,true)==floor then
+                local evidence=safe(AT.GetDungeonRecipientEvidence,q.id,place.name)
+                local objectives=safe(Q and Q.GetQuestObjectives,q.id)
+                local complete=type(objectives)=="table" and #objectives<=32
+                if complete then
+                    for _,o in ipairs(objectives) do
+                        if field(o,"finished")~=true then complete=false;break end
+                    end
+                end
+                if complete and field(evidence,"placement")=="dungeon" and field(evidence,"scope")==place.name
+                    and validName(field(evidence,"actor")) then
+                    attempts=attempts+1
+                    local p=safe(AT.GetLevelGuideDungeonPlan,result,place,q.id,{intent=true})
+                    local step,receiver=field(p,"next"),field(p,"recipient")
+                    local m=field(step,"mapID")
+                    if field(field(p,"arrival"),"floorID")==floor and field(step,"kind")=="turn_in"
+                        and field(step,"questID")==q.id and (m==nil or m==floor)
+                        and field(step,"canRoute")==false and field(step,"evidenceKind")=="scoped_dungeon_recipient"
+                        and field(receiver,"placement")=="dungeon" and field(receiver,"scope")==place.name
+                        and field(receiver,"actor")==evidence.actor and field(step,"actor")==evidence.actor
+                        and validName(field(step,"label")) then return step.label end
+                    if attempts>=3 then break end
+                end
+            end
+        end
+    end
+end
 render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
@@ -13986,7 +14028,8 @@ render=function()
         elseif visitRaid~=false then
             hereAction="Group type unavailable. Verify quest credit before continuing."
         else
-            hereAction=not w.hideHeld and AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list)
+            hereAction=not w.hideHeld and (AT.GetLevelGuideCurrentDungeonHandoff(result,chosen,visitFloor,list)
+                    or AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list))
                 or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
                 or w.hideHeld and "Uncheck In Quest Log to show active dungeon objectives."

@@ -72,9 +72,20 @@ local function verifiedNearbyUnit(npc)
     end
 end
 local targetOnlyActions={capture="Capture target",recruit="Recruitment target",heal="Healing target",corpse="Quest remains"}
+local function currentVendorBinding(b)
+    local t=b.tile
+    return not suspended and b.row and not b.row.partyOnly and b.row.qid==b.qid
+        and t and t.questId==b.qid and t.vendorItem==b.vendorItem and t.vendorProof==b.vendorProof
+        and t.npcID==b.npcID and t.mobName==b.name and call(t.IsVisible,t)==true
+        and call(AT.IsRankQuestVendorActionCurrent,b.qid,t)==true
+end
 local function tooltip(button)
     local binding=button.bound
     if not binding or not GameTooltip then return end
+    if binding.vendorItem and not currentVendorBinding(binding) then
+        if GameTooltip.IsOwned and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        return
+    end
     GameTooltip:SetOwner(button,"ANCHOR_LEFT")
     if binding.kind then
         GameTooltip:SetText(binding.name)
@@ -190,11 +201,7 @@ local function validate(b)
     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
     if b.kind then
         if b.vendorItem then
-            if not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true
-                or call(C_QuestLog.ReadyForTurnIn,b.qid)==true or b.tile.questId~=b.qid
-                or b.tile.vendorItem~=b.vendorItem or b.tile.npcID~=b.npcID or b.tile.mobName~=b.name then return false end
-            local name,npc=call(AT.GetQuestObjectiveVendor,b.qid,b.vendorItem)
-            return npc==b.npcID and npcMacro(name,true)==b.token
+            return currentVendorBinding(b) and npcMacro(b.name,true)==b.token
         end
         if b.npcObjective then
             if not liveObjectiveQuest(b.qid) or b.tile.questId~=b.qid
@@ -343,7 +350,8 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
                         local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
                         if token then
                             targets[#targets+1]={row=row,tile=tile,token=token,kind=identity and "target" or "macro",
-                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
+                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,vendorProof=tile.vendorProof,
+                                npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
                         end
                     end
                 end
