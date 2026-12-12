@@ -4470,6 +4470,14 @@ db.VerifiedCompletionTurnIns={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- These are named loot sources, never a drop chance, route pin, or NPC targeting action.
 db.NamedObjectPickups={
+ -- Hyjal: Efficient Games Forever observations (CC BY 4.0), pinned 4168be3.
+ -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
+ -- Native 71346 objective ID/count: 470949/10 and 470950/12. Positive ordinary object opens on 71346.
+ [95568]={[260176]={{642129,"Untainted Flower"},{642131,"Untainted Flower"}}},
+ [95569]={[269920]={{644820,"Hyjal Owl Egg"}}},
+ -- Native 71346 #467338/6 and same template; direct loot witness from build 71037 only.
+ -- The other item (#251641, Hyjal Venison Cut) is a separate creature collection.
+ [93759]={[267289]={{626685,"Scarlet Dart Tuber"}}},
  [3521]={[10639]={{152094,"Hyacinth Mushroom"}}}, -- distinct gathering alternative explicitly described in 71139
  -- Exact positive openings in the Forever 71139 object loot ledger.
  [79097]={[208800]={{407566,"Goblin Tome"}}},
@@ -6453,6 +6461,10 @@ db.ObservedTurnInNames={
 -- An exact chest pickup with a separate required combat objective; the
 -- optional Classic aggregate incorrectly suggests a kill-drop percentage.
 db.ContainerOnlyQuestItems={
+ -- Three exact ordinary gathering objectives; never label them as kill-drop odds.
+ [95568]={[260176]=true},
+ [95569]={[269920]=true},
+ [93759]={[267289]=true},
  [1951]={[7274]=true},
  -- Game-derived object/item witnesses: no NPC drop or chance.
  [96800]={[273169]=true},
