@@ -1,1 +1,1 @@
-- Samophlange now lists only the valves left to close, distinguishes collecting the Console Key from turning it in, and directs the final handoff to Sputtervalve. No terrain or routing changed.
+- Expanded the Samophlange follow-up guide with the Sludge Fen tool buckets, the device deliveries and the Boulder Lode Mine manual. Valve progress also recognizes the exact object IDs when the game does not return the label. No new route geometry.
