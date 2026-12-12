@@ -1,7 +1,8 @@
-## Nexus Quest Tools 1.5.1726 for WoW Forever
+## Nexus Quest Tools 1.5.1727 for WoW Forever
 
-- Restores 125 previously blank walking routes to tested pins in Burning Steppes, Loch Modan, the Badlands, and from Swamp of Sorrows to Redridge. Previously working Wetlands routes are unchanged.
-- Level Guide no longer recommends a paid turn-in the character cannot afford. Dungeon Browse rechecks the occupied floor when opened so a stale ready quest does not look available to turn in.
-- Rank Quest adds actionable clues for 39 investigations that previously showed blank instructions, including the separate Captain Sander treasure steps and Hyjal searches.
+- Auto Focus now draws a route when a newly tracked quest supplies a verified native objective marker before its waypoint is available. If WoW withdraws that marker while a route is calculating, the old result cannot draw a stale line. Manual tracking and pins are unchanged.
+- Restores 156 previously blank walking routes to tested Kalimdor pins in Stonetalon Mountains, Azshara, and Thousand Needles, and from The Barrens to Stonetalon.
+- Level Guide no longer tells players to start a quest the selected party profile has deferred. It keeps that quest visible for planning and can show the next verified local prerequisite instead.
+- Rank Quest adds landmark directions to 76 creature objectives across 44 quests without replacing native counters or changing targeting.
 
-Verified with offline Forever event replays. These fixes do not guarantee a route for every possible quest or map pin.
+Verified in offline event replays on Forever builds 71139, 71309 and 71346. This is not universal route coverage or a live-client test.
