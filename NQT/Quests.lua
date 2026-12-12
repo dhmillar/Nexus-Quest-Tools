@@ -7,6 +7,7 @@ local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
 local autoFocusArea, darkmoonTurnIn
 local runtime={}
+local exactAutomaticObjective
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -765,6 +766,7 @@ end
 
 local function run()
     local db = AT.db
+    runtime.autoAlternate=nil
     local reassertMapQuest=reassertMapQuestOnce
     reassertMapQuestOnce=nil
     if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
@@ -776,8 +778,8 @@ local function run()
     if db.autoFocus~=true and db.hideCompleted~=true and not focus and not manualHUDQuest and not retiringManual
         and (type(order)~="table" or #order==0) then return end
     local hasWaypoint=AT.HasPriorityWaypoint or AT.GetSelectedUserWaypoint
-    if hasWaypoint and hasWaypoint() then return end
-    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then return end
+    if hasWaypoint and hasWaypoint() then runtime.autoFallback=nil;return end
+    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then runtime.autoFallback=nil;return end
     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap=manualHUDQuest,nil,nil,nil
     end
@@ -842,6 +844,27 @@ local function run()
     end
     local best,bestDist,bestTurnIn,areaFallback
     local currentZone=not blocked and ctx and zoneID(ctx.id)
+    local nextBest,nextDist,nextTurnIn
+    local fallback=runtime.autoFallback
+    if fallback then
+        local w,x,y
+        if ctx then w,x,y=getPlayerWorld(ctx) end
+        local z,side
+        if w~=nil then
+            local ok,px,py,pz,pw=pcall(UnitPosition,"player")
+            if ok and finite(px) and finite(py) and finite(pz) and finite(pw) and pw==w
+                and (px-x)^2+(py-y)^2<=.5^2 then z=pz end
+            side=call(UnitFactionGroup,"player")
+        end
+        if AT.db.showQuestRoute==false or fallback.owner~=AT.char or currentZone~=fallback.map
+            or ctx.id~=fallback.map or focus~=fallback.alternate or w~=fallback.world or not finite(z)
+            or not call(fallback.sameGround,w,x,y,z)
+            or side~=fallback.side
+            or not exactAutomaticObjective(fallback.primary,ctx,fallback.primaryPoint)
+            or not exactAutomaticObjective(fallback.alternate,ctx,fallback.alternatePoint) then
+            runtime.autoFallback=nil;fallback=nil
+        end
+    end
     local mapLists,remaining={},24
     if ctx then mapLists[ctx.id]=ctx.points or false end
     if parent then mapLists[parent.id]=parent.list or false end
@@ -852,10 +875,16 @@ local function run()
         end
         return mapLists[map]
     end
+    local function nearer(id,d,other,otherDistance)
+        return not otherDistance or d<otherDistance or d==otherDistance and (id==focus or other~=focus and id<other)
+    end
     local function consider(id,d,point)
-        if finite(d) and d>=0 and (not bestDist or d<bestDist
-            or d==bestDist and (id==focus or best~=focus and id<best)) then
+        if not finite(d) or d<0 or (fallback and id==fallback.primary and not point) then return end
+        if nearer(id,d,best,bestDist) then
+            nextBest,nextDist,nextTurnIn=best,bestDist,bestTurnIn
             best,bestDist,bestTurnIn=id,d,point
+        elseif nearer(id,d,nextBest,nextDist) then
+            nextBest,nextDist,nextTurnIn=id,d,point
         end
     end
     for id in pairs(ids) do
@@ -886,6 +915,10 @@ local function run()
             focusTurnIn=bestTurnIn
             autoFocusArea=currentZone or ctx and ctx.id
             noteNear(best,ctx,bestDist)
+            if not bestTurnIn and nextBest and not nextTurnIn and currentZone==ctx.id
+                and db.showQuestRoute~=false then
+                runtime.autoAlternate={primary=best,alternate=nextBest,map=currentZone,owner=AT.char}
+            end
         end
     elseif focus then
         release()
@@ -1361,7 +1394,7 @@ local function liveObjectiveID(id,o,kind)
     return validID(found) and found or nil,false
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives)
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -1446,7 +1479,7 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             end
             local only=b[1]
             local marked=matches==1 and exact or nil
-            if not marked and not entry.requireIdentity and not matches and #b==1 and counts[key]==1
+            if not marked and not strictIdentity and not entry.requireIdentity and not matches and #b==1 and counts[key]==1
                 and not only.blocked and not only.typed and (not validID(r[6]) or not only.invalidRecord and not only.record) then marked=only end
             if marked and (marked.unfinished or byObjective) then
                 for _,p in ipairs(r[4]) do
@@ -1721,6 +1754,67 @@ function AT.GetNearbyObservedQuestObjectiveSpots(map,offZone)
     if type(offZone)~="table" or #offZone==0 or zoneID(map)~=map then return end
     -- This read does not enumerate native quest POIs or invoke the solver.
     return nearbyObservedObjectiveSpots({id=map},offZone)
+end
+
+exactAutomaticObjective=function(id,ctx,expected)
+    if call(Q.IsOnQuest,id)~=true or completed(id) or AT.IsQuestExcluded(id)
+        or call(Q.IsFailed,id)==true or call(Q.IsQuestDisabledForSession,id)==true then return end
+    local map,x,y=ctx.id
+    local conflict
+    local function capture(u,v)
+        if not xyValid(u,v) then return end
+        if x and (math.abs(x-u)>.000001 or math.abs(y-v)>.000001) then conflict=true
+        else x,y=u,v end
+    end
+    capture(call(Q.GetNextWaypointForMap,id,map))
+    local native,u,v=call(Q.GetNextWaypoint,id)
+    if validID(native) and xyValid(u,v) then
+        if native~=map then return end
+        capture(u,v)
+    end
+    for _,poi in ipairs(ctx.points or {}) do
+        if field(poi,"questID")==id and field(poi,"mapID")==map and field(poi,"inProgress")==true
+            and field(poi,"isQuestStart")~=true and field(poi,"isMapTransition")~=true then
+            capture(field(poi,"x"),field(poi,"y"))
+        end
+    end
+    if conflict or not x or expected and (expected.map~=map or expected.x~=x or expected.y~=y) then return end
+    for _,p in ipairs(AT.GetObservedQuestObjectiveSpots(id,map,false,false,true) or {}) do
+        if p[1]==map and math.abs(p[2]-x)<=.000001 and math.abs(p[3]-y)<=.000001 then
+            return {map=map,x=x,y=y}
+        end
+    end
+end
+
+local function readAutoAlternate(quest,from,primary,expected)
+    local selected,source=AT.GetWalkingNavigationID()
+    local row=runtime.autoAlternate
+    if selected~=quest or source~="nearby" or not row or row.primary~=quest
+        or row.map~=from.map or row.owner~=AT.char or InCombatLockdown and InCombatLockdown()
+        or expected and (expected.owner~=row.owner or expected.alternate~=row.alternate)
+        or call(IsIndoors)~=false or call(IsInInstance)~=false then return end
+    local ctx=mapContext()
+    if not ctx or ctx.id~=row.map or zoneID(ctx.id)~=ctx.id then return end
+    local p=exactAutomaticObjective(quest,ctx,primary)
+    local q=exactAutomaticObjective(row.alternate,ctx,expected and expected.alternatePoint)
+    if not p or not q then return end
+    return {owner=row.owner,primary=quest,alternate=row.alternate,map=ctx.id,primaryPoint=p,alternatePoint=q}
+end
+
+function AT.GetAutomaticQuestRouteAlternative(quest,from,primary)
+    return readAutoAlternate(quest,from,primary)
+end
+
+function AT.CommitAutomaticQuestRouteAlternative(choice,from,x,y,z,world,sameGround)
+    local fresh=readAutoAlternate(choice.primary,from,choice.primaryPoint,choice)
+    local side=call(UnitFactionGroup,"player")
+    if not fresh or (side~="Alliance" and side~="Horde")
+        or call(sameGround,world,x,y,z)~=true or not acquire(fresh.alternate) then return end
+    autoFocusArea=fresh.map
+    fresh.world,fresh.side,fresh.sameGround=world,side,sameGround
+    runtime.autoFallback=fresh
+    runtime.autoAlternate=nil
+    return fresh.alternate
 end
 
 function AT.GetFocusedQuestRouteTargets(mapID)

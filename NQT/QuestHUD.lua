@@ -3928,7 +3928,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
                 local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
-                local acquisition=not done and (objectWork or call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o))
+                local objectItem=not row.partyOnly and not done and not item and not objectWork
+                    and call(AT.GetRankQuestObjectItemState,row.id,o)
+                local acquisition=not done and (objectWork or objectItem or call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o))
                 local fieldHint=not row.partyOnly and not done and not acquisition
                     and (call(AT.GetRankQuestNativeFieldHint,row.id,o)
                         or call(AT.GetRankQuestExplorationHint,row.id,o,list))

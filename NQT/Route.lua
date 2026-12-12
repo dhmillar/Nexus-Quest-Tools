@@ -1520,7 +1520,8 @@ local function draw()
         -- One quest ID can transition from its Guide pickup to a different
         -- held objective. Never reuse the previous role's route or yards.
         metadata=nil
-        if AT.CancelQuestWalking then AT.CancelQuestWalking() end
+        if AT.BeginQuestWalkingScope then AT.BeginQuestWalkingScope(quest,origin=="nearby" and not turnIn)
+        elseif AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
         lastWalkAt,lastWalkMap=nil,nil
         painted,taskArrivalAt,currentPath=nil,nil,nil

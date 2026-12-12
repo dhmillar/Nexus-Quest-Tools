@@ -1522,6 +1522,18 @@ function AT.CancelQuestWalking()
     lastSignedRefusal=nil
 end
 
+-- A genuine alternate has already solved and revalidated the new exact
+-- objective. An ordinary renderer scope change must not discard that one
+-- result; every other GetWalkingNavigationID transition cancels as before.
+function AT.BeginQuestWalkingScope(quest,automatic)
+    if automatic and state and state.autoHandoff and state.path and state.quest==quest
+        and ownAutoQuest(quest,"nearby") and not travelSuspension() then
+        state.autoHandoff=nil
+        return
+    end
+    AT.CancelQuestWalking()
+end
+
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
     if lastPublished and path==lastPublished.path and goodPlace(from) and finite(yards) and yards<=8 then
         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
@@ -1723,6 +1735,11 @@ local function bindSolvedNativeGoal(job,cache)
     job.rawPin,job.nativeProjection=cache.rawPin,cache.nativeProjection
 end
 
+local tryAutomaticAlternate
+local function failActiveDestination(job,why,projectionReady)
+    if not tryAutomaticAlternate or not tryAutomaticAlternate(job,why) then fail(job,why,projectionReady) end
+end
+
 local function acceptPath(job,path,why,projectionReady)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -1746,7 +1763,7 @@ local function acceptPath(job,path,why,projectionReady)
         end
         if why or type(path) ~= "table" or type(path.waypoints) ~= "table"
             or #path.waypoints < 1 or not finite(path.yards) or path.yards < 0
-            or path.navVersion ~= job.nav then fail(job, why, projectionReady); return end
+            or path.navVersion ~= job.nav then failActiveDestination(job, why, projectionReady); return end
         for _, point in ipairs(path.waypoints) do
             if not goodPlace(point) then fail(job, "invalid"); return end
         end
@@ -1815,7 +1832,7 @@ local function tryNearbyApproach(job,why)
                 -- If an exact endpoint was on the grid but disconnected,
                 -- an empty nearby search must not mislabel it as off-grid.
                 local cause=reason=="offmesh" and why=="unreachable" and why or reason or why
-                fail(job,cause)
+                failActiveDestination(job,cause)
             end
             return true
         end
@@ -1857,8 +1874,70 @@ local function tryTanarisCoastObjective(job,why)
     return true
 end
 
+-- The ordinary same-quest target set already refused. Only the one exact
+-- runner-up from the same automatic scan gets a bounded solve. Keep the
+-- old native selection until a genuine ordinary path and fresh proof exist.
+tryAutomaticAlternate=function(job,why)
+    if (why~="unreachable" and why~="offmesh") or job.autoAlternateTried or job.road
+        or job.turnIn or job.source~="nearby" or not job.autoAuthority
+        or not AT.GetAutomaticQuestRouteAlternative or not AT.CommitAutomaticQuestRouteAlternative
+        or not ownAutoQuest(job.quest,job.source) or not verifiedOutdoors()
+        or not AT.GetAutomaticDryAlternativeWitness or not C_Timer or not C_Timer.After then return false end
+    job.autoAlternateTried=true
+    local function pose()
+        local z,w,x,y=currentFloorSample()
+        if finite(z) and finite(w) and finite(x) and finite(y) and (w==0 or w==1)
+            and z==job.originZ and w==job.originWorld
+            and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.02^2 then return x,y,z,w end
+    end
+    local px,py,pz,world=pose()
+    if not px then return false end
+    local choice=safe(AT.GetAutomaticQuestRouteAlternative,job.quest,job.from,job.autoAuthority)
+    if not clean(choice) or type(choice)~="table" or not goodPlace(choice.alternatePoint) then return false end
+    local goal=choice.alternatePoint
+    local sameGround=safe(AT.GetAutomaticDryAlternativeWitness,job.from,job.autoAuthority,goal,world,px,py,pz)
+    if type(sameGround)~="function" then return false end
+    request(job,job.api.WalkPath,goal,function(path,reason)
+        local x,y,z,w=pose()
+        if not x or reason or type(path)~="table" or type(path.waypoints)~="table" or #path.waypoints<2
+            or path.navVersion~=job.nav or not finite(path.yards) or path.yards<=0
+            or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.roadAware then
+            fail(job,why);return
+        end
+        for _,p in ipairs(path.waypoints) do if not goodPlace(p) or p.map~=goal.map then fail(job,why);return end end
+        -- No proxy terminal or manual-only provider leg authorizes changing
+        -- focus. This is the originally requested objective's ordinary floor.
+        local last=path.waypoints[#path.waypoints]
+        local dx,dy=(last.x-goal.x)*job.width,(last.y-goal.y)*job.height
+        if dx*dx+dy*dy>8^2 then fail(job,why);return end
+        -- The provider can finish during the renderer's old-ID paint.
+        -- Commit on the next UI pulse before either map republishes.
+        local stopped=false
+        job.lastWork=time()
+        job.cancel=function()stopped=true end
+        C_Timer.After(0,function()
+            if stopped or state~=job then return end
+            job.cancel=nil
+            if not valid(job) then clear();return end
+            local X,Y,Z,W=pose()
+            if not X then fail(job,why);return end
+            local id=safe(AT.CommitAutomaticQuestRouteAlternative,choice,job.from,X,Y,Z,W,sameGround)
+            if not finite(id) or id~=choice.alternate then fail(job,why);return end
+            if state~=job or not active(id) then return end
+            local cache=currentTargets(id,job.from.map,true)
+            if not cache.autoAuthority or not sameExactSurvey(cache.autoAuthority,goal) or cache.stale then clear();return end
+            job.quest,job.key,job.best,job.autoAuthority=id,cache.key,cache.autoAuthority,cache.autoAuthority
+            job.targets,job.primaryTargets,job.backups=cache.points,cache.points,cache.backups
+            job.usingBackup,job.nearbyTried=nil,nil
+            acceptPath(job,path)
+            if state==job and job.path==path then job.autoHandoff=true end
+        end)
+    end,function()fail(job,why);return true end)
+    return true
+end
+
 local function failDestination(job,why)
-    if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then fail(job,why) end
+    if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then failActiveDestination(job,why) end
     return true -- request() must not apply its default failure a second time.
 end
 
@@ -1921,9 +2000,9 @@ chooseWalkingPath = function(job)
     request(job,job.api.WalkBestPath,job.targets,function(path,why)
         if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
-        if not job.best then fail(job,why);return end
+        if not job.best then failActiveDestination(job,why);return end
         acceptPath(job,path,why)
-    end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) end)
+    end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) or tryAutomaticAlternate(job,why) end)
 end
 
 local function positivelyCompletedNativeTarget(quest,point)

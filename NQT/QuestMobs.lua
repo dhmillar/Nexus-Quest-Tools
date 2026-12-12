@@ -1597,8 +1597,58 @@ local rankExactObjectWork={
     },
 }
 
-function AT.GetRankQuestExactObjectWork(qid,o)
-    local p=pos(qid) and rankExactObjectWork[qid]
+-- Verified Native Forever World Objects with required carried supplies.
+-- Follow the held objective and player bags; no cast, item counts-to-charges, or routing claim.
+local rankExactInventoryObjectWork={
+    [849]={"Revenge of Gann","ffffffffffffffff","H",item=5021,
+        {380666,3644,1,"bael modan flying machine destroyed","Not in bags: Explosive Stick. Bring it to the flying machine at Bael Modan.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [877]={"The Stagnant Oasis","ffffffffffffffff","H",item=5068,
+        {380853,3737,1,"test the dried seeds","Not in bags: Dried Seeds. Bring them to the Bubbling Fissure at the Stagnant Oasis.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [957]={"Bashal'Aran","ffffffffffffffff","A",item=5338,
+        {380821,16393,1,"destroy the seal at the ancient flame","Not in bags: Ancient Moonstone Seal. Bring the seal to the blue flame at Ameth'Aran.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [2994]={"Saving Sharpbeak","ffffffffffffffff","A",item=9472,
+        {382233,144070,1,"open sharpbeak's cage","Not in bags: Hexx's Key. Get the key from Vile Priestess Hexx before opening the cage atop Jintha'Alor.",{[71139]=true,[71309]=true,[71346]=true},"Use Hexx's Key from your bags to open Sharpbeak's cage atop Jintha'Alor.","In your bank: Hexx's Key. Retrieve it before opening Sharpbeak's cage atop Jintha'Alor."},
+    },
+    [3463]={"Set Them Ablaze!","ffffffffffffffff","",item=10515,
+        {382262,149025,1,"western tower ablaze","Not in bags: Torch of Retribution. Take it inside the western sentry tower to light it.",{[71139]=true,[71309]=true,[71346]=true}},
+        {382263,149030,1,"southern tower ablaze","Not in bags: Torch of Retribution. Take it inside the southern sentry tower to light it.",{[71139]=true,[71309]=true,[71346]=true}},
+        {382264,149031,1,"eastern tower ablaze","Not in bags: Torch of Retribution. Take it inside the eastern sentry tower to light it.",{[71139]=true,[71309]=true,[71346]=true}},
+        {382265,149032,1,"northern tower ablaze","Not in bags: Torch of Retribution. Take it inside the northern sentry tower to light it.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [3825]={"Ogre Head On A Stick = Party","ffffffffffffffff","A",item=11079,
+        {381999,160840,1,"gor'tesh head planted","Not in bags: Gor'tesh's head on a pike. Plant the pike in the soft dirt at the top of Dreadmaul Rock.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [5165]={"Dousing the Flames of Protection","ffffffffffffffff","",item=12906,
+        {383128,176158,1,"extinguish the brazier of pain","Not in bags: Purified Moonwell Water. Bring it to the Brazier of Pain inside Shadow Hold, Jaedenar.",{[71139]=true,[71309]=true,[71346]=true}},
+        {383129,176159,1,"extinguish the brazier of malice","Not in bags: Purified Moonwell Water. Bring it to the Brazier of Malice inside Shadow Hold, Jaedenar.",{[71139]=true,[71309]=true,[71346]=true}},
+        {383130,176160,1,"extinguish the brazier of suffering","Not in bags: Purified Moonwell Water. Bring it to the Brazier of Suffering inside Shadow Hold, Jaedenar.",{[71139]=true,[71309]=true,[71346]=true}},
+        {383131,176161,1,"extinguish the brazier of hatred","Not in bags: Purified Moonwell Water. Bring it to the Brazier of Hatred inside Shadow Hold, Jaedenar.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [6381]={"New Life","ffffffffffffffff","H",item=16208,
+        {383476,177929,10,"gaea seed planted","Not in bags: Enchanted Gaea Seeds. Bring them to the dirt mounds in the Charred Vale; keep any remaining seeds for Tammra.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [93547]={"A Thorny Solution","ffffffffffffffff","",item=259268,
+        {466733,613773,1,"thorn seed planted near inn","Not in bags: thorn seeds. Bring a seed for the planting spot by the loyalist camp inn.",{[71139]=true,[71309]=true,[71346]=true}},
+        {475072,659199,1,"thorn seed planted near storage tower","Not in bags: thorn seeds. Bring a seed for the planting spot near the loyalist camp storage tower.",{[71139]=true,[71309]=true,[71346]=true}},
+        {475073,659200,1,"thorn seed planted near group of trees","Not in bags: thorn seeds. Bring a seed for the planting spot near the trees by the loyalist camp road.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [94829]={"What We Lost","55155555b1354c4d","A",item=266148,
+        {469212,621813,5,"mementos buried","Not in bags: Farmers' Mementos. Recover them from Twilight Raiders before returning to the graves west of Elbrim's Farm.",{[71139]=true,[71309]=true,[71346]=true},"Use your carried Farmers' Mementos at the graves west of Elbrim's Farm. Follow the remaining count to see if you need more.","In your bank: Farmers' Mementos. Retrieve them before returning to the graves west of Elbrim's Farm."},
+    },
+    [95615]={"In Memoriam","55155555b1354c4d","A",item=269997,
+        {471055,642517,3,"candles replaced","Not in bags: Bundle of Candles. Take the candle bundle to the Farholde chapel graveyard and replace candles that have gone out.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [97663]={"Supplies and Studies","ffffffffffffffff","H",item=278515,
+        {476288,668003,1,"small rock rubbing","Not in bags: Mus'hale's Stolen Supplies. Recover the supplies from Dustbowl ogres before making the small etched-stone rubbing.",{[71139]=true,[71309]=true,[71346]=true},"Use the recovered supplies in your bags at the small etched stone in the Dustbowl.","In your bank: Mus'hale's Stolen Supplies. Retrieve them before making the small etched-stone rubbing in the Dustbowl."},
+        {476289,668004,1,"large rock rubbing","Not in bags: Mus'hale's Stolen Supplies. Recover the supplies from Dustbowl ogres before making the large etched-stone rubbing.",{[71139]=true,[71309]=true,[71346]=true},"Use the recovered supplies in your bags at the large etched stone in the Dustbowl.","In your bank: Mus'hale's Stolen Supplies. Retrieve them before making the large etched-stone rubbing in the Dustbowl."},
+    },
+}
+
+local function exactRankObjectWork(lookup,qid,o)
+    local p=pos(qid) and lookup[qid]
     if not p or not english() or not public(o,"table") or not public(o.type,"string")
         or (o.type~="gameObject" and o.type~="object")
         or not public(o.finished,"boolean") or o.finished then return end
@@ -1653,7 +1703,35 @@ function AT.GetRankQuestExactObjectWork(qid,o)
             end
         end
     end
+    return match,p
+end
+
+function AT.GetRankQuestExactObjectWork(qid,o)
+    local match=exactRankObjectWork(rankExactObjectWork,qid,o)
     return match and match[5]
+end
+
+function AT.GetRankQuestObjectItemState(qid,o)
+    -- This augments Rank Quest only. Keep the stock item action and original
+    -- acquisition directions when carried count is absent or unreadable.
+    if not pos(qid) or not rankExactInventoryObjectWork[qid] or not AT.db
+        or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed then return end
+    local r,profile=exactRankObjectWork(rankExactInventoryObjectWork,qid,o)
+    if not r then return end
+    for _,field in ipairs({"criteriaTreeID","criteriaTreeId","questItemID","questItemId"}) do
+        if not public(o[field],"nil") then return end
+    end
+    local getCount=C_Item and C_Item.GetItemCount or GetItemCount
+    local count=value(getCount,profile.item,false,false,false,false)
+    if not public(count,"number") or count%1~=0 or count<0 then return end
+    if count==0 then
+        if r[8] then
+            local includingBank=value(getCount,profile.item,true,false,false,false)
+            if pos(includingBank) then return r[8] end
+        end
+        return r[5]
+    end
+    return r[7]
 end
 
 

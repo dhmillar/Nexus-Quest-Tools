@@ -8402,6 +8402,49 @@ function AT.IsRecoveredWaypointOriginGround(point,world,x,y,z)
     return blocked~=nil and not intersects(blocked.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,x,y)
 end
 
+-- This witness records only a packed ordinary dry component. It does not
+-- draw or extend any route, or make either objective usable by itself.
+function AT.GetAutomaticDryAlternativeWitness(from,primary,alternate,world,x,y,z)
+    if (world~=0 and world~=1) or from.map~=primary.map or from.map~=alternate.map
+        or call(IsIndoors)~=false or call(IsInInstance)~=false then return end
+    local D,owner,side=eligible(from),C_Map,playerSide()
+    if not (D and D.world==world and D.navigationBuild==71139 and D.cells==67 and D.endpointFlags2
+        and D.topologyProof==dryFeederTopology[world] and geometryEvidenceBuild()=="71139"
+        and (side==1 or side==2)) then return end
+    local hazards=factionHazards(world)
+    if not hazards then return end
+    local step=TILE/D.cells
+    local function componentAt(p,X,Y,Z)
+        local i,j=floor(X/step-D.tx*D.cells),floor(Y/step-D.ty*D.cells)
+        local mask,h,layered,narrow=bits(D,i,j)
+        if mask and not layered and not narrow and (Z==nil or abs(Z-h)<=2)
+            and approachSafe(D,hazards,p,i,j) then return component(D,i,j),i,j end
+    end
+    local w,X,Y=project(from)
+    local a,ax,ay=project(primary)
+    local b,bx,by=project(alternate)
+    if w~=world or a~=world or b~=world or (X-x)^2+(Y-y)^2>.02^2 then return end
+    local origin,i,j=componentAt(from,x,y,z)
+    local rejected=componentAt(primary,ax,ay)
+    local possible,I,J=componentAt(alternate,bx,by)
+    if not (origin and rejected and rejected~=origin and origin==possible and not cutSeparated(D,i,j,I,J)) then return end
+    local map=from.map
+    return function(w,x,y,z)
+        if w~=world or not (finite(x) and finite(y) and finite(z))
+            or not rawequal(C_Map,owner) or not rawequal(data(from),D) or playerSide()~=side
+            or call(owner.GetBestMapForUnit,"player")~=map
+            or call(IsIndoors)~=false or call(IsInInstance)~=false
+            or call(IsSwimming)==true or call(IsFlying)==true or call(UnitOnTaxi,"player")==true
+            or call(UnitInVehicle,"player")==true then return false end
+        local p=projectOut(w,x,y,map)
+        if not p then return false end
+        local w,X,Y=project(p)
+        if w~=world or (X-x)^2+(Y-y)^2>.02^2 then return false end
+        local group,i,j=componentAt(p,x,y,z)
+        return group==origin and not cutSeparated(D,i,j,I,J)
+    end
+end
+
 -- Re-check an existing short signed segment's reciprocal ordinary ground.
 -- No point, edge or fallback route is produced here.
 function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H)

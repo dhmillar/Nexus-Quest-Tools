@@ -2406,6 +2406,34 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             r.pickup=nil
         end
     end
+    local function sameChapterSite(now,expected)
+        return now and expected and now.map==expected.map and now.npc==expected.npc and now.actor==expected.actor
+            and now.faction==expected.faction and math.abs(now.x-expected.x)+math.abs(now.y-expected.y)<=.0015
+    end
+    -- Recheck a pickup already selected inside the opted-in chapter. An
+    -- offer appearing is not acceptance; if it vanishes again we must not
+    -- silently switch the displayed itinerary while keeping the chapter.
+    function desk:CurrentChapterOffer(r,areas,snap)
+        local p=r.pickup
+        local slot=questlogSlots(C_QuestLog,snap)
+        if not (p and p.id==r.quest and p.areaID==r.source and id(slot)
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+        local prev=r.index>0 and r.edges[r.index]
+        local paid=prev and prev.requires
+        if paid and not (snap.completed and snap.completed[paid]==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[paid]==true) then return end
+        for _,a in ipairs(areas or {}) do
+            if a.id==r.source and a.map==r.map and a.kind=="zone" then
+                for _,row in ipairs(a.rows) do
+                    if row.id==r.quest and row.actionable and row.action=="pick_up" and not row.partyDeferred
+                        and sameContact(chapterContact(a,row,r.map),r.contact) then
+                        return a,row
+                    end
+                end
+                return
+            end
+        end
+    end
     function desk:ChapterChoice(areas)
         local r=self.chapterRun
         if not r then return end
@@ -2447,9 +2475,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                         if row.id==nextStep.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred then
                             local now=chapterContact(a,row,map)
                             local expected=nextStep.contact
-                            if now and now.map==expected.map and now.npc==expected.npc and now.actor==expected.actor
-                                and now.faction==expected.faction
-                                and math.abs(now.x-expected.x)+math.abs(now.y-expected.y)<=.0015 then
+                            if sameChapterSite(now,expected) then
                                 r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
                                 r.pickup=chapterLegStamp(a,row)
                                 self.focus,self.reading=row.id,nil
@@ -2469,54 +2495,70 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             return
         end
         if not r.accepted and not r.waiting then
-            for _,a in ipairs(areas) do
-                if a.id==r.source then
-                    for _,row in ipairs(a.rows) do
-                        if row.id==r.quest and row.actionable and row.action=="pick_up" and not row.partyDeferred
-                            and sameContact(chapterContact(a,row,map),r.contact) then
-                            self.focus=row.id
-                            return a
-                        end
-                    end
-                    break
-                end
-            end
+            local area,row=self:CurrentChapterOffer(r,areas,w.result)
+            if row then self.focus=row.id;return area end
         end
     end
-    function desk:ChapterReview()
+    function desk:ChapterReview(areas)
         local r,snap=self.chapterRun,w.result
-        if not (r and r.waiting and snap and id(snap.level) and snap.level<60 and snap.currentMap==r.map
+        if not (r and (r.waiting or not r.accepted) and snap and id(snap.level) and snap.level<60 and snap.currentMap==r.map
             and read(AT.GetLiveLevelGuideLevel)==snap.level and read(IsInInstance)==false
             and read(UnitOnTaxi,"player")~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
             and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")
             and not (self.preview or self.followHere or self.roadbook)) then return end
         if r.openPickup and r.openPickup.snapshot==snap then return end
-        local step=r.edges[r.index+1]
-        local actor=step and step.contact and safeTitle(step.contact.actor)
-        local title=step and safeTitle(step.title)
-        if not (title and actor and id(step.questID) and not step.dungeon
-            and step.contact.map==r.map and step.areaID==r.source and step.requires==r.quest) then return end
-        local qid,Q=step.questID,C_QuestLog
-        local history=snap.completed and snap.completed[r.quest]==true
-            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
+        local current=not r.waiting
+        local contact,title,qid,prior
+        if current then
+            local pickup=r.pickup
+            if not (pickup and pickup.id==r.quest and pickup.areaID==r.source
+                and r.contact and r.contact.map==r.map) then return end
+            if areas==nil then
+                -- Only Resume Auto needs a new prospect list on demand;
+                -- normal painting reuses the already evaluated census.
+                areas=read(AT.BuildLevelingProspects,snap)
+            end
+            if type(areas)~="table" or self:CurrentChapterOffer(r,areas,snap) then return end
+            local edge=r.index>0 and r.edges[r.index]
+            if r.index>0 and not (edge and edge.questID==r.quest and edge.areaID==r.source
+                and not edge.dungeon and sameChapterSite(r.contact,edge.contact)) then return end
+            contact,title,qid,prior=r.contact,safeTitle(pickup.name),r.quest,edge and edge.requires
+        else
+            local step=r.edges[r.index+1]
+            if not (step and step.contact and step.contact.map==r.map and step.areaID==r.source
+                and step.requires==r.quest and not step.dungeon) then return end
+            contact,title,qid,prior=step.contact,safeTitle(step.title),step.questID,r.quest
+        end
+        local actor=safeTitle(contact.actor)
+        if not (id(qid) and title and actor) then return end
+        local Q=C_QuestLog
+        local history=not prior or snap.completed and snap.completed[prior]==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[prior]==true
         local slots=questlogSlots(Q,snap)
-        local stage,note="Waiting for the next offer","This pickup is not confirmed. The guide will wait for the matching in-game offer."
+        local stage=current and "Chapter offer needs rechecking" or "Waiting for the next offer"
+        local note=current and "The selected quest isn't confirmed right now. Your chapter stays selected; wait for the matching offer or resume Auto."
+            or "This pickup is not confirmed. The guide will wait for the matching in-game offer."
         if not history then
             stage,note="Waiting for quest history","Hand-in recorded. The game hasn't confirmed completion history yet."
         elseif snap.completed and snap.completed[qid]==true then
-            stage,note="Next quest already completed","The guide won't skip to a later step. Compare other plans or resume Auto."
+            stage,note=current and "Chapter step already completed" or "Next quest already completed",
+                "The guide won't skip to a later step. Compare other plans or resume Auto."
         elseif read(Q and Q.IsQuestDisabledForSession,qid)==true then
-            stage,note="Next quest unavailable","The game has disabled the next quest for this session."
+            stage,note=current and "Chapter step unavailable" or "Next quest unavailable",
+                "The game has disabled this quest for this session."
         elseif read(Q and Q.IsOnQuest,qid)==true then
-            stage,note="Next quest already in your log","The guide won't adopt a pickup that happened outside this chapter's verified sequence."
+            stage,note=current and "Chapter step already in your log" or "Next quest already in your log",
+                "The guide won't adopt a pickup that happened outside this chapter's verified sequence."
         elseif read(Q and Q.IsQuestTrivial,qid)==true then
-            stage,note="Next quest below your range","This quest is now marked trivial. Compare other plans or resume Auto."
+            stage,note=current and "Chapter step below your range" or "Next quest below your range",
+                "This quest is now marked trivial. Compare other plans or resume Auto."
         elseif slots==0 then
-            stage,note="Make room for the next quest","Your quest log is full. The guide hasn't confirmed an offer it can advance to."
+            stage,note=current and "Make room for this chapter step" or "Make room for the next quest",
+                "Your quest log is full. The guide hasn't confirmed an offer it can advance to."
         elseif not slots then
-            stage,note="Check quest-log space","The guide can't read how much room is left or confirm a usable next pickup."
+            stage,note="Check quest-log space","The guide can't read how much room is left or confirm a usable pickup."
         end
-        return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note}
+        return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note,current=current}
     end
     -- Areas score where qualifying work happens. This narrow, passive
     -- arrival cue uses the separately verified pickup on the chart the
@@ -5479,7 +5521,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and pane.owner==AT.char and pane.character==characterKey() and desk.chapterRun==shown.scope) then return end
         local refreshed=read(w.RefreshJourneyEvidence,w)
         local fresh=refreshed and desk:ChapterReview()
-        if fresh and fresh.scope==shown.scope and fresh.questID==shown.questID then
+        if fresh and fresh.scope==shown.scope and fresh.questID==shown.questID and fresh.current==shown.current then
             if parent.expeditionFollow then parent.expeditionFollow:Clear() end
             desk:Reset()
         end
@@ -5722,7 +5764,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.chapter=chapter
         self.tag:SetText("FOLLOWING CHAPTER")
         self.title:SetText(chapter.stage)
-        self.summary:SetText("Recorded next: "..chapter.title.."  /  "..chapter.actor)
+        self.summary:SetText((chapter.current and "Selected step: " or "Recorded next: ")..chapter.title.."  /  "..chapter.actor)
         self.next:SetText(chapter.note)
         self.action.caption:SetText("Compare zones")
         self.destination="rank"
@@ -8276,7 +8318,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Keep verified areas accessible in Top 10 while location loads.
             if knownLocation and desk then
                 selected,rank,scoutRecovery=desk:Choice(topZones,areas)
-                chapterReview=desk:ChapterReview()
+                chapterReview=desk:ChapterReview(areas)
                 if chapterReview then selected,rank=nil,nil end
             elseif knownLocation then selected=topZones[1] end
         elseif areaChoice then
