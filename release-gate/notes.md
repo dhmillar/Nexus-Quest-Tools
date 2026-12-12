@@ -1,7 +1,6 @@
 ## Routing
-- When Auto Focus switches quests before WoW has loaded the new objective waypoint, NQT now draws the verified route on both maps as soon as WoW supplies the matching waypoint. No new polling, route guesses, or changes to manual pins.
-- Pin directions stay in sync with the currently open flight master's verified flight options instead of sending you back to a previously visited master. If the current board can't verify an option, normal route selection still applies. NQT does not board flights.
+- When WoW moves the waypoint for the same automatically focused quest, both maps now replace the outdated route without waiting for another quest-map event. No added polling or route guesses.
+- When a manual pin loses local map coordinates while you are standing on verified outdoor ground, NQT can recover the original route from corroborated continent coordinates. Unverified charts and destinations remain unchanged.
 
-## Rank Quest
-- Restores the manual NPC shortcuts for following Aamelia and rescuing Metzen on Alliance.
-- Rechecks NPC shortcuts at click time so you cannot use outdated buttons after the objective or quest state changes.
+## Level Guide
+- If a comparable local plan has verified quest rewards, it takes priority over a trip offering only timed quests with unverified completion time. Timed quests remain visible, and clearly stronger or mixed remote options still compete normally.

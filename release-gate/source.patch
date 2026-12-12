@@ -1,444 +1,429 @@
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -616,10 +616,33 @@
+             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
+     end
+ end
+--- This first-action preference is not a new forecast or XP/hour rate:
+--- if the nominal winner pays *only* after documented out-of-area
+--- deliveries, keep comparable exact work on the present chart first.
+--- Unpaired / unknown / estimated XP and any ordinary remote offer veto.
++-- A recorded clock is not elapsed work. Only an exact independent
++-- native pickup and signed contact can participate in this comparison.
++local function verifiedTimedPickup(row,source,area,snapshot)
++    local stamp=snapshot.levelingOfferIdentity
++    local faction=read(UnitFactionGroup,"player")
++    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++    local q=source.quest
++    local place=source.offerPlaceID
++    local point=q and q.levelingOfferPoints and q.levelingOfferPoints[place]
++    if not (id(row.completionWindow) and row.completionWindow<=14400 and not row.crossChartWork
++        and snapshot.completed and snapshot.completed[row.id]==false
++        and side and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
++        and stamp.faction==faction and stamp.level==snapshot.level and stamp.level==read(UnitLevel,"player")
++        and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
++        and place==area.id and hasOffer(q,place) and q.journeyOffers[place]=="map_offer"
++        and type(point)=="table" and point.map==area.map
++        and ordinary(point.x) and type(point.x)=="number" and point.x>0 and point.x<1
++        and ordinary(point.y) and type(point.y)=="number" and point.y>0 and point.y<1
++        and safeTitle(row.giver)) then return end
++    local who,entity=read(AT.MatchLevelGuideMapOfferContact,row.id,area.map,point.x,point.y,side)
++    local actor,_,nativeEntity=read(AT.GetLevelGuideOfferActor,q,place)
++    return who==row.giver and actor==who and id(entity) and (nativeEntity==nil or nativeEntity==entity)
++end
++-- This first-action preference is not a new forecast or XP/hour rate.
++-- Prefer comparable exact work here when the competing payout requires
++-- either a documented extra chart or only documented timed work. Mixed,
++-- ordinary, unknown or estimated alternatives keep their original rank.
+ local function preferCoherentLocalPayout(candidates,snapshot,slots)
+     local first=candidates[1]
+     local a=first and first.area
+@@ -627,17 +650,22 @@
+         and a.map~=snapshot.currentMap and id(slots) and id(a.preferredVerified)
+         and a.preferredUnknown==0 and a.preferredEstimated==0
+         and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
+-    local reported,count,destination,multiple,hasReport=0,0
++    local reported,count,destination,multiple,hasReport,kind=0,0
+     for _,row in ipairs(a.rows) do
+         if row.actionable and not row.partyDeferred and not knownNoXP(row) then
+             local source=a.sources[row.id]
+             local d=row.delivery
+             if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp)
+-                and source and source.offerMap==a.map and d and id(d.map) and d.map~=a.map and safeTitle(d.area)) then return end
++                and source and source.offerMap==a.map) then return end
++            if d and id(d.map) and d.map~=a.map and safeTitle(d.area) and (not kind or kind=="delivery") then
++                kind="delivery"
++                if destination and destination~=d.area then multiple=true end
++                destination=d.area
++                hasReport=hasReport or d.report
++            elseif not d and (not kind or kind=="timed") and verifiedTimedPickup(row,source,a,snapshot) then
++                kind="timed"
++            else return end
+             reported,count=reported+row.xp,count+1
+-            if destination and destination~=d.area then multiple=true end
+-            destination=d.area
+-            hasReport=hasReport or d.report
+         end
+     end
+     if reported~=a.preferredVerified or not id(count) or count~=a.preferredCount-a.preferredZero then return end
+@@ -654,7 +682,8 @@
+                     local pick=table.remove(candidates,i)
+                     table.insert(candidates,1,pick)
+                     pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
+-                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil}
++                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil,
++                        timed=kind=="timed" or nil}
+                 end
+             end
+             break
+@@ -1347,7 +1376,10 @@
+     local a,b=receipt.recommended,receipt.compared
+     if not b then return a.name..": "..receiptScope(a).."." end
+     local r=receipt.localPayout
+-    if r then
++    if r and r.timed then
++        return ("%s: %s reported XP from work here. %s: %s reported XP from timed quests; work time unverified.")
++            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
++    elseif r then
+         return ("%s: %s XP reported here. %s: %s XP after %s; onward travel unverified.")
+             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),
+                 r.report and "off-chart hand-in" or "delivery")
+@@ -1374,7 +1406,10 @@
+     line(decision.recommended)
+     if decision.compared then line(decision.compared) end
+     local r=decision.localPayout
+-    if r then
++    if r and r.timed then
++        tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP from timed quests elsewhere. Finishing within those limits is not verified.")
++            :format(rewardNumber(r.reported),rewardNumber(r.comparedReported)),.85,.84,.75,true)
++    elseif r then
+         tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP after %s. This is a first-action preference, not a faster-trip claim.")
+             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),
+                 r.report and (r.destination and ("hand-in in "..r.destination) or "hand-in on other charts")
+@@ -3935,7 +3970,8 @@
+             self.reason.receipt=r
+             if r and r.localPayout then
+                 comparison=fmt(r.localPayout.reported).." XP reported here"
+-                upside=r.compared.name..(r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
++                upside=r.compared.name..(r.localPayout.timed and " / timed work"
++                    or r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
+             elseif r and r.compared and not r.incompleteComparison then
+                 local here=r.compared
+                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1706
-+## Version: 1.5.1707
+-## Version: 1.5.1707
++## Version: 1.5.1708
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestItems.lua
-+++ b/NQT/QuestItems.lua
-@@ -169,6 +169,23 @@
- end
- AT.GetRankQuestNPCMacro=npcMacro
- 
-+local inactiveObjectiveStates={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
-+local function liveObjectiveQuest(qid)
-+    local q=C_QuestLog
-+    if not q or call(q.IsOnQuest,qid)~=true then return end
-+    -- Reject only invalid live snapshots, not a repeatable quest's historical
-+    -- completion on an earlier run. Unsupported optional readers are harmless.
-+    for _,key in ipairs(inactiveObjectiveStates) do
-+        local reader=q[key]
-+        if type(reader)=="function" then
-+            local ok,state=pcall(reader,qid)
-+            if not ok or not (readable(state,"nil") or readable(state,"boolean") and state==false
-+                or readable(state,"number") and state==0) then return end
-+        end
-+    end
-+    return true
-+end
-+
- local function validate(b)
-     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
-     if b.kind then
-@@ -180,8 +197,7 @@
-             return npc==b.npcID and npcMacro(name,true)==b.token
-         end
-         if b.npcObjective then
--            if not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true
--                or call(C_QuestLog.ReadyForTurnIn,b.qid)==true or b.tile.questId~=b.qid
-+            if not liveObjectiveQuest(b.qid) or b.tile.questId~=b.qid
-                 or b.tile.npcObjective~=b.npcObjective or b.tile.objectiveAction~=b.objectiveAction or b.tile.npcID~=b.npcID or b.tile.mobName~=b.name then return false end
-             local objectives=call(C_QuestLog.GetQuestObjectives,b.qid)
-             local o=readable(objectives,"table") and objectives[b.npcObjective]
-@@ -195,7 +211,9 @@
-                 end
-                 return false
-             end
--            local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text)
-+            -- The Aamelia follow action depends on a different native row
-+            -- already being credited; revalidate the same list the HUD uses.
-+            local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text,objectives)
-             if npc~=b.npcID or name~=b.name or action~=b.objectiveAction then return false end
-             if action=="exact" then return b.kind=="target" and b.token==npc end
-             return npcMacro(name,true,action)==b.token
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -1057,6 +1057,15 @@
-     local kind=objective.type
-     if not public(kind,"string") then return end
-     if reportSources[qid] and kind=="item" then return reportNPC(qid,objective,label) end
-+    if qid==79492 then
-+        -- The Alliance rescue variant shares Metzen, not a kill credit. Its
-+        -- supported build and exact active scene are already verified there.
-+        if kind~="monster" or not AT.GetRankQuestManualSceneHint
-+            or not value(AT.GetRankQuestManualSceneHint,qid,objective) then return end
-+        local metzen=mob(15664)
-+        if metzen and metzen[1]=="Metzen the Reindeer" then return metzen[1],15664,metzen[5],"exact" end
-+        return
-+    end
-     if qid==92693 and cleanObjective(label)==aameliaFollowCaption then
-         -- 71139: #474454 is Aamelia's readiness dialogue, then #465421
-         -- credits Ferauu but directs the player to follow Aamelia #252800.
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -451,6 +451,10 @@
- 
- To diagnose a visible stutter, use `/nqt perf start`, play the same route or move through the same area, then use `/nqt perf stop`. Peak module time and call counts are local to your game. Compare the same situation with the feature off and on; total frame rate also depends on WoW and any other addons.
- 
-+### Exact quest NPC actions
-+
-+For an unfinished objective, the NPC shortcut is only active while the live quest still allows that action. In Standing Our Ground the follow shortcut uses Aamelia Windfield after the preceding conversation is credited. The matching Alliance Metzen rescue offers an exact nearby-unit shortcut alongside the existing reindeer dust control. These are manual targeting actions, not automatic movement, interactions, casts, markings, or pings for those two exact shortcuts. Quest evidence adapts [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-+
- ### Rank Quest physical hand-ins
- 
- Ready personal quests may show how to finish at a chest, grave, console, cauldron or another physical object. Instructions adapt [Efficient Games](https://efficient.games) original native quest text and object-role observations ([pinned WoW Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and established endpoint references above. No new coordinates or character actions are supplied by these directions.
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -1932,7 +1932,7 @@
-     end)
- end
- 
--local routeEvents={"SUPER_TRACKING_CHANGED","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
-+local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
- local function updateObserver()
-     if not observer then return end
-     local active=wantRoute() and frame~=nil or false
-@@ -2030,7 +2030,19 @@
+@@ -2030,13 +2030,13 @@
      if observer or not CreateFrame then return end
      ensureRouteArt()
      observer=CreateFrame("Frame")
-+    local nativeChanged,nativePathUpdated,normalEvent
+-    local nativeChanged,nativePathUpdated,normalEvent
++    local nativeChanged,nativePathUpdated,warmPath,normalEvent
      observer:SetScript("OnEvent",function(_,event)
-+        if event=="SUPER_TRACKING_PATH_UPDATED" then
-+            -- This stock event can fire on a healthy route or a different
-+            -- tracker. Only an actually cold matching scope needs work.
-+            if call(AT.HasColdAutomaticNativeQuestRoute,false,true)~=true then return end
-+            nativePathUpdated=true
-+        else
-+            normalEvent=true
-+            if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
-+                nativeChanged=true
-+            end
-+        end
-         -- A manual clear/re-pin at the same coordinates is still a new
-         -- destination. Invalidate synchronously, before coalescing paint.
-         if event=="USER_WAYPOINT_UPDATED" then
-@@ -2038,14 +2050,19 @@
-             call(AT.OnPinnedTravelNativeWaypointChanged)
-         end
-         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
-+            if not eventPending then normalEvent=nil end
-             pcall(updateStockQuestArrow);updateObserver();return
-         end
-         if eventPending then return end
+         if event=="SUPER_TRACKING_PATH_UPDATED" then
+-            -- This stock event can fire on a healthy route or a different
+-            -- tracker. Only an actually cold matching scope needs work.
+-            if call(AT.HasColdAutomaticNativeQuestRoute,false,true)~=true then return end
+-            nativePathUpdated=true
++            local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
++            local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
++            if not (cold or warm) then return end
++            if cold then nativePathUpdated=true else warmPath=warm end
+         else
+             normalEvent=true
+             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
+@@ -2057,11 +2057,15 @@
          eventPending=true
          local function update()
              eventPending=nil
--            if wantRoute() then AT.RefreshQuestRoute()
--            elseif enabled() then refreshControl() end
-+            local normal,changed,path=normalEvent,nativeChanged,nativePathUpdated
-+            normalEvent,nativeChanged,nativePathUpdated=nil,nil,nil
-+            if wantRoute() then
-+                local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
-+                if normal or wake then AT.RefreshQuestRoute() end
-+            elseif normal and enabled() then refreshControl() end
+-            local normal,changed,path=normalEvent,nativeChanged,nativePathUpdated
+-            normalEvent,nativeChanged,nativePathUpdated=nil,nil,nil
++            local normal,changed,path,previous=normalEvent,nativeChanged,nativePathUpdated,warmPath
++            normalEvent,nativeChanged,nativePathUpdated,warmPath=nil,nil,nil,nil
+             if wantRoute() then
+                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
+-                if normal or wake then AT.RefreshQuestRoute() end
++                local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
++                -- Never hold the old path across a just-proven goal change,
++                -- including when player coordinates briefly aren't readable.
++                if advanced then painted=nil end
++                if normal or wake or advanced then AT.RefreshQuestRoute() end
+             elseif normal and enabled() then refreshControl() end
          end
          if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
-     end)
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -2,6 +2,8 @@
- local watcher, watching, volatile
- local open, openGeneration = false, 0
- local liveBoard, taxiCue, taxiText, taxiMark
-+local manualCueGeneration,manualCueBoard,manualCueLanding,manualCuePending
-+local manualBoardOpening
- local refreshTaxiCue, liveFlightChain
- local MAX_BOARDS, MAX_LANDS = 64, 320
- local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
-@@ -323,6 +325,17 @@
-     local known={}
-     for _,id in ipairs(result.land) do known[id]=true end
-     local alternative=secondary and rememberSecondaryTaxiBoard(result,secondary,origin,state)
-+    if not manualBoardOpening or manualBoardOpening.generation~=openGeneration then
-+        local raw=rawTaxiPin()
-+        if raw and taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) then
-+            local world,X,Y,z=taxiGroundPose()
-+            local w,a,b=fromMap(origin.map,origin)
-+            if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2 then
-+                manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
-+                    map=raw.map,x=raw.x,y=raw.y,world=world,bodyZ=z,bodyX=X,bodyY=Y}
-+            end
-+        end
-+    end
-     liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
-         faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch(),alternative=alternative}
-     safe(AT.InvalidateTravelAdvice)
-@@ -551,6 +564,57 @@
-     return live and live.id==known.id and live.name==known.name
-         and math.abs(live.x-known.x)<=.00001 and math.abs(live.y-known.y)<=.00001
- end
-+-- Only a proven native choice under the currently open, manual stock pin
-+-- may displace a competing saved station. Offline estimates stay estimates.
-+local function rawPinCoversGoal(goal)
-+    local raw=rawTaxiPin()
-+    if not raw then return end
-+    local w,x,y=fromMap(raw.map,raw)
-+    local W,X,Y=fromMap(goal.map,goal)
-+    if num(w) and W==w and (x-X)^2+(y-Y)^2<=.10^2 then return raw,w end
-+end
-+local function manualFlightWitness(origin,goal,snapshot)
-+    local board,m,taxi,character=liveBoard,C_Map,C_TaxiMap,AT.char
-+    local opening=manualBoardOpening
-+    if not open or not board or not opening or opening.generation~=openGeneration or opening.id~=board.id
-+        or not rawequal(opening.character,character) or not snapshot or snapshot.generation~=openGeneration
-+        or not rawequal(board.character,character) or not taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame)
-+        or not m or not taxi or not taxiFlag(m.GetBestMapForUnit,origin.map,"player") then return end
-+    local build=buildEpoch()
-+    if build~="71139" and build~="71309" and build~="71346" or board.build~=build
-+        or not taxiFlag(UnitFactionGroup,board.faction,"player") then return end
-+    local raw,pinWorld=rawPinCoversGoal(goal)
-+    if not raw or opening.map~=raw.map or opening.x~=raw.x or opening.y~=raw.y then return end
-+    local w,x,y,z=taxiGroundPose()
-+    if w~=pinWorld or w~=opening.world or math.abs(z-opening.bodyZ)>3
-+        or (x-opening.bodyX)^2+(y-opening.bodyY)^2>150^2 then return end
-+    local active=safe(m.GetMapInfo,origin.map)
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    if field(active,"mapID")~=origin.map or field(active,"mapType")~=zone then return end
-+    local u,v=coordinates(safe(m.GetPlayerMapPosition,origin.map,"player"))
-+    if not u then return end
-+    local A,X,Y=fromMap(origin.map,origin)
-+    local B,px,py=fromMap(origin.map,{x=u,y=v})
-+    if A~=w or B~=w or (X-x)^2+(Y-y)^2>.10^2 or (px-x)^2+(py-y)^2>.10^2 then return end
-+    return {map=raw.map,x=raw.x,y=raw.y,world=w,bodyX=x,bodyY=y,bodyZ=z,
-+        character=character,board=board,api=m,taxi=taxi,best=m.GetBestMapForUnit,
-+        position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,info=m.GetMapInfo,
-+        all=taxi.GetAllTaxiNodes,directory=taxi.GetTaxiNodesForMap,native=AT.GetNativeUserWaypoint,
-+        has=m.HasUserWaypoint,body=UnitPosition,generation=openGeneration,
-+        stockCount=NumTaxiNodes,stockType=TaxiNodeGetType,stockName=TaxiNodeName,
-+        stockHops=GetNumRoutes,stockSlot=TaxiGetNodeSlot}
-+end
-+local function sameManualFlightWitness(a,b)
-+    return b and a.map==b.map and a.x==b.x and a.y==b.y and a.world==b.world
-+        and (a.bodyX-b.bodyX)^2+(a.bodyY-b.bodyY)^2<=.10^2 and math.abs(a.bodyZ-b.bodyZ)<=1
-+        and a.generation==b.generation and rawequal(a.character,b.character) and rawequal(a.board,b.board)
-+        and rawequal(a.api,b.api) and rawequal(a.taxi,b.taxi) and rawequal(a.best,b.best)
-+        and rawequal(a.position,b.position) and rawequal(a.forward,b.forward) and rawequal(a.info,b.info)
-+        and rawequal(a.all,b.all) and rawequal(a.directory,b.directory) and rawequal(a.native,b.native)
-+        and rawequal(a.has,b.has) and rawequal(a.body,b.body) and rawequal(a.stockCount,b.stockCount)
-+        and rawequal(a.stockType,b.stockType) and rawequal(a.stockName,b.stockName)
-+        and rawequal(a.stockHops,b.stockHops) and rawequal(a.stockSlot,b.stockSlot)
-+end
- local function flightAdvice(origin,goal,currentOnly,snapshot)
-     if not transitEnabled() then return end
-     if not checkedPoint(origin) or not checkedPoint(goal) then return end
-@@ -560,14 +624,15 @@
-     if not cache then return end
-     local direct=distance(origin,goal)
-     if not direct or direct<1200 then return end
--    local best,bestLive,lookup,approaches,directoryDuplicates=nil,nil,{},{},{}
-+    local best,bestLive,bestActionable,lookup,approaches,directoryDuplicates=nil,nil,nil,{},{},{}
-+    local allowPreference=not currentOnly and snapshot~=nil
-     for id,entry in pairs(cache) do
-         local map,landing=field(entry,"map"),field(entry,"land")
-         local alternate=snapshot and snapshot.alternate and snapshot.board==id
-         if alternate then map,landing=snapshot.map,{} end
-         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==snapshot.board) then
-             if not lookup[map] then
--                local wantNew=snapshot and snapshot.map==map and snapshot.available~=nil
-+                local wantNew=snapshot and snapshot.map==map and (snapshot.available~=nil or allowPreference)
-                 lookup[map],directoryDuplicates[map]=discovered(map,wantNew,alternate and 1024 or nil)
-             end
-             approaches[map]=approaches[map] or {}
-@@ -619,12 +684,21 @@
-                             -- is confirmed, or when planning off the board.
-                             local live=currentOnly and liveKind=="REACHABLE"
-                             local better=live and bestLive or best
--                            if (live and not bestLive) or not better or yards<better.groundYards
--                                or (yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)) then
-+                            local oldWinner=(live and not bestLive) or not better or yards<better.groundYards
-+                                or yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)
-+                            local duplicates=allowPreference and directoryDuplicates[map]
-+                            local actionWinner=duplicates and snapshot.board==id and snapshot.map==map
-+                                and liveKind=="REACHABLE" and not duplicates[id] and not duplicates[landID]
-+                                and (not bestActionable or yards<bestActionable.groundYards
-+                                    or yards==bestActionable.groundYards and landID<bestActionable.land.id)
-+                                and freshLandingMatches(map,snapshot.nodes[id],board)
-+                                and freshLandingMatches(map,snapshot.nodes[landID],land)
-+                            if oldWinner or actionWinner then
-                                 local option={board=board,land=land,groundYards=yards,improvement=improvement,
-                                     metric="straight-line ground access",alternate=alternate==true or nil,
-                                     detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
--                                if live then bestLive=option else best=option end
-+                                if oldWinner then if live then bestLive=option else best=option end end
-+                                if actionWinner then bestActionable=option end
-                             end
-                         end
-                     end
-@@ -634,10 +708,17 @@
-     end
-     best=bestLive or best
-     if not best then return end
-+    if bestActionable and best.board.id~=bestActionable.board.id then
-+        local proof=manualFlightWitness(origin,goal,snapshot)
-+        local chain=proof and liveFlightChain(bestActionable.board.id,bestActionable.land.id,snapshot)
-+        if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
-+            best=bestActionable;best.liveChain=chain
-+        end
-+    end
-     -- A recovered screen must expose the actual ordered stock route.
-     -- Never backfill missing hops from local or previously learned topology.
-     if best.alternate then
--        best.liveChain=liveFlightChain(best.board.id,best.land.id,snapshot)
-+        best.liveChain=best.liveChain or liveFlightChain(best.board.id,best.land.id,snapshot)
-         if not best.liveChain then return end
-     end
-     local gap=distance(origin,best.board)
-@@ -661,7 +742,14 @@
- 
- function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
-     if not transitEnabled() or not checkedPoint(origin) or not checkedPoint(goal) then return end
--    return flightAdvice(origin,goal,currentOnly,currentTaxiSnapshot())
-+    local snapshot=currentTaxiSnapshot()
-+    if not snapshot and currentOnly~=true and open and liveBoard
-+        and taxiFlag(TaxiFrame and TaxiFrame.IsVisible,true,TaxiFrame) and rawPinCoversGoal(goal) then
-+        -- A world-card read may have seen the dropout before the cue.
-+        -- Allow one invalidation when the still-open native route returns.
-+        manualCuePending=openGeneration
-+    end
-+    return flightAdvice(origin,goal,currentOnly,snapshot)
- end
- 
- -- Exact quest IDs and endpoints, never quest titles or a broad zone category.
-@@ -2004,21 +2092,41 @@
-     if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
- end
- 
-+local function syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
-+    -- Invalidate only when a manual cue is actually added/replaced or lost.
-+    -- Keep the existing repaint timer; world refresh is not a new route solve.
-+    local generation,board,land
-+    if snapshot and flight and chain and button and num(quest) and quest==-1
-+        and ordinary(kind) and kind=="waypoint" then
-+        generation,board,land=snapshot.generation,flight.board.id,flight.land.id
-+        if generation==manualCueGeneration and board==manualCueBoard and land==manualCueLanding
-+            and manualCuePending~=generation then return end
-+        if not rawPinCoversGoal(goal) then generation,board,land=nil,nil,nil end
-+    end
-+    if generation~=manualCueGeneration or board~=manualCueBoard or land~=manualCueLanding
-+        or generation~=nil and manualCuePending==generation then
-+        if generation then manualCuePending=nil end
-+        manualCueGeneration,manualCueBoard,manualCueLanding=generation,board,land
-+        safe(AT.InvalidateTravelAdvice)
-+    end
-+end
-+
- local function updateTaxiCue()
-     taxiText:SetText("")
-     taxiMark:Hide()
--    if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return end
-+    if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return syncManualTaxiCue() end
-     local quest,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
-     local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
--    if not origin or not goal then return end
--    if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return end
-+    if not origin or not goal then return syncManualTaxiCue() end
-+    if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return syncManualTaxiCue() end
-     local snapshot=currentTaxiSnapshot()
-     local flight=flightAdvice(origin,goal,true,snapshot)
--    if not flight or flight.stage~="choose_flight" then return end
-+    if not flight or flight.stage~="choose_flight" then return syncManualTaxiCue() end
-     local button,unavailable=liveLandingButton(flight.land,snapshot)
--    if unavailable then return end
-+    if unavailable then return syncManualTaxiCue() end
-     local title="NQT suggested landing: "..flight.land.name
-     local chain=flight.liveChain or liveFlightChain(flight.board.id,flight.land.id,snapshot)
-+    syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
-     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
-     taxiText:SetText(title)
-     if button then
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -5,6 +5,7 @@
- local lastRouteProgress, lastSignedRefusal
+@@ -6,6 +6,7 @@
  local providerBackoff=setmetatable({},{__mode="k"})
  local autoProjectionBackoff
-+local coldAutoNativeWake
+ local coldAutoNativeWake
++local warmNativeGeneration=0
  local NO_CANCEL = function() end
  
  local function finite(n)
-@@ -1527,6 +1528,60 @@
-         and AT.db and AT.db.enabled~=false and AT.db.autoFocus==true and AT.db.showQuestRoute~=false
+@@ -810,7 +811,99 @@
+ -- map vector and scoped inverse loading gap. It does not prove a vehicle
+ -- arrival, change walking geometry, or grant waypoint-clear authority.
+ local coldPlayerAxis={}
+-local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
++-- A blank overview inverse is not a contradiction. After transfers the
++-- independent stock overview player sample can already agree with the
++-- live body before either inverse or the direct Zone vector populates.
++-- This is renderer-only evidence for a current raw native waypoint.
++local function overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
++    local owner,character,db=nativeRoutingOwner,AT.char,AT.db
++    local get,has,best,position,meta,inverse,forward,hit,city,body=
++        maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,maps.GetPlayerMapPosition,
++        maps.GetMapInfo,maps.GetMapPosFromWorldPos,maps.GetWorldPosFromMapPos,
++        maps.GetMapInfoAtPosition,maps.IsCityMap,UnitPosition
++    local faction=safe(UnitFactionGroup,"player")
++    local _,build=safe(GetBuildInfo)
++    local epoch=clean(build) and tostring(build)
++    local pin=rawNativeWaypoint()
++    if not owner or not goodPlace(pin) or not db or not clean(faction)
++        or faction~="Alliance" and faction~="Horde"
++        or epoch~="71139" and epoch~="71309" and epoch~="71346"
++        or safe(AT.IsActiveTownServiceWaypoint,pin)==true then return end
++    local function off(fn,...)
++        local value=safe(fn,...)
++        return clean(value) and value==false
++    end
++    local types=Enum and Enum.UIMapType
++    local zone,root=types and types.Zone or 3,types and types.Continent or 2
++    local function typed(id,kind,parent)
++        local row=safe(meta,id)
++        if not clean(row) or type(row)~="table" then return false end
++        local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++        return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==parent
++    end
++    local function owns()
++        if not rawequal(C_Map,maps) or not rawequal(owner,nativeRoutingOwner)
++            or not rawequal(character,AT.char) or not rawequal(db,AT.db)
++            or db.enabled==false or db.showQuestRoute==false
++            or not rawequal(get,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
++            or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(position,maps.GetPlayerMapPosition)
++            or not rawequal(meta,maps.GetMapInfo) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
++            or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(hit,maps.GetMapInfoAtPosition)
++            or not rawequal(city,maps.IsCityMap) or not rawequal(body,UnitPosition) then return false end
++        local current,side=safe(best,"player"),safe(UnitFactionGroup,"player")
++        local _,currentBuild=safe(GetBuildInfo)
++        if not finite(current) or current~=map or not clean(side) or side~=faction
++            or not clean(currentBuild) or tostring(currentBuild)~=epoch or not verifiedOutdoors()
++            or not typed(map,zone,continent) or not typed(continent,root,947) or not off(city,map)
++            or not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
++            or not off(UnitInVehicle,"player") or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player")
++            or not off(InCombatLockdown) then return false end
++        local observed=safe(has)
++        if not clean(observed) or observed~=true then return false end
++        local id,kind=safe(AT.GetWalkingNavigationID)
++        if not finite(id) or id~=WAYPOINT_ID or not clean(kind) or kind~="waypoint" then return false end
++        local raw=rawNativeWaypoint()
++        return goodPlace(raw) and raw.map==pin.map and raw.x==pin.x and raw.y==pin.y
++            and rawequal(owner,nativeRoutingOwner) and safe(AT.IsActiveTownServiceWaypoint,raw)~=true
++    end
++    if not owns() then return end
++    local ok,v=pcall(position,continent,"player")
++    if not ok or not clean(v) or not v then return end
++    local function currentBody()
++        local x,y,z,w=safe(body,"player")
++        return finite(x) and finite(y) and finite(z) and finite(w) and w==world
++            and (x-wx)^2+(y-wy)^2<=.03^2 and math.abs(z-wz)<=.20
++    end
++    if not currentBody() then return end
++    local function xy(vector)
++        if clean(vector) and vector then return safe(vector.GetXY,vector) end
++    end
++    local u,vcoord=xy(v)
++    if not goodPlace({map=continent,x=u,y=vcoord}) or u==0 and vcoord==0 then return end
++    local function blankVector(v)
++        if not clean(v) then return false end
++        if v==nil then return true end
++        local a,b=xy(v)
++        return finite(a) and finite(b) and a==0 and b==0
++    end
++    return v,function()
++        -- A new positive/contradictory native zone or overview inverse
++        -- gets the next normal solve; do not supersede it with this read.
++        local ok,near=pcall(position,map,"player")
++        if not ok or not blankVector(near) then return false end
++        local readable,id,back=pcall(inverse,world,point,continent)
++        if not readable or not clean(id) or not clean(back)
++            or not (id==nil and back==nil or finite(id) and id==continent and blankVector(back)) then return false end
++        local success,again=pcall(position,continent,"player")
++        local a,b=xy(again)
++        local here=safe(hit,continent,u,vcoord)
++        local active=clean(here) and type(here)=="table" and rawget(here,"mapID")
++        local kind=clean(here) and type(here)=="table" and rawget(here,"mapType")
++        return success and finite(a) and finite(b) and math.abs(a-u)<=1e-7 and math.abs(b-vcoord)<=1e-7
++            and finite(active) and active==map and finite(kind) and kind==zone and owns() and currentBody()
++    end
++end
++local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy,wz,manualVisual)
+     local declared=rawget(info,"mapID")
+     if current~=map or finite(declared) and declared~=map then return nil,nil,"position_conflict" end
+     if not finite(declared) or (world~=0 and world~=1)
+@@ -849,8 +942,22 @@
+     -- the broad native inverse must describe this exact world point,
+     -- and native hit-testing there must still name our actual player Zone.
+     local continent=world==0 and 1415 or 1414
+-    local id,location=safe(maps.GetMapPosFromWorldPos,world,point,continent)
+-    if not finite(id) or not clean(location) or not location then return end
++    local readOK,id,location=pcall(maps.GetMapPosFromWorldPos,world,point,continent)
++    if not readOK or not clean(id) or not clean(location) then return end
++    local finalStockWitness
++    if manualVisual then
++        local placeholder
++        if finite(id) and id==continent and location then
++            local u,v=safe(function()return location:GetXY()end)
++            placeholder=finite(u) and finite(v) and u==0 and v==0
++        end
++        if id==nil and location==nil or finite(id) and id==continent and (location==nil or placeholder) then
++            location,finalStockWitness=overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
++            if not finalStockWitness then return end
++            id=continent
++        end
++    end
++    if not finite(id) or not location then return end
+     if id~=continent then return nil,nil,"position_conflict" end
+     local u,v=safe(function()return location:GetXY()end)
+     if not goodPlace({map=continent,x=u,y=v}) or (u==0 and v==0) then return end
+@@ -867,7 +974,7 @@
+     if hitMap~=map or hitKind~=zone then return nil,nil,"position_conflict" end
+ 
+     local exact=safe(AT.ProjectExactColdWalkChart,world,point,map,coldPlayerAxis,false)
+-    if exact then return exact.x,exact.y end
++    if exact and (not finalStockWitness or finalStockWitness()) then return exact.x,exact.y,nil,finalStockWitness~=nil end
  end
  
-+-- Stock tracking can acknowledge a new automatic quest before the native
-+-- waypoint exists. Wake only a cold entry, never refresh a healthy or
-+-- pending route because an unrelated stock tracker changed.
-+local function coldNativeScope(changed,updated)
-+    local cache=candidateCache
-+    local scope=cache and cache.coldNative
-+    if not scope or #cache.points~=0 or cache.stale or cache.turnIn
-+        or cache.quest==WAYPOINT_ID or state or lastPublished
-+        or scope.owner~=AT.char or scope.maps~=C_Map or scope.stock~=C_SuperTrack then return end
-+    local attempted=coldAutoNativeWake
-+    if attempted and attempted.quest==cache.quest and attempted.map==cache.map and attempted.owner==scope.owner then
-+        if attempted.spent or not ((changed and not attempted.changed) or (updated and not attempted.updated)) then return end
-+    end
+ -- The signed ordinary Zephras tiles are available but world 2991 has no
+@@ -1133,12 +1240,13 @@
+     if not ok or not clean(id) or not clean(result) then return end
+     x,y=vectorXY(result)
+     local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
++    local stockOverview
+     if blank then
+         local reason
+         if capital then
+             x,y,reason=capitalColdCoordinates(maps,map,info,kind,world,point,wx,wy)
+         else
+-            x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
++            x,y,reason,stockOverview=coldLandedOrigin(maps,map,current,info,world,point,wx,wy,z,minimapVisual==true)
+         end
+         if not finite(x) or not finite(y) then return nil,nil,reason end
+     else
+@@ -1170,6 +1278,7 @@
+         -- both the map and fast minimap must discard stale proof/pixels.
+         return x,y,nil,true,true,nil,nil,blank
+     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
++        if stockOverview then return nil,nil,"position_conflict" end
+         -- Renderer-only narrow stand proof. Do not give it to travel
+         -- advice, arrival or callers without an explicitly blank stock
+         -- read. Always invalidate cached paint when this proof expires.
+@@ -1582,6 +1691,60 @@
+     return true
+ end
+ 
++-- A PATH_UPDATED with the same stock quest can name a new native goal while
++-- the old one is still painted or solving. Scope the event to that exact
++-- automatic job and let the existing authority/solver verify the replacement.
++function AT.GetWarmAutomaticNativeQuestRouteToken()
++    local c=candidateCache
++    local job=state or lastPublished
++    if c and c.warmNative and job and not job.turnIn and not job.road and job.quest==c.quest
++        and exactDryRetryGoal(job.autoAuthority,c.autoAuthority) then return c end
++end
++
++function AT.WakeWarmAutomaticNativeQuestRoute(expected)
++    local scope=expected and expected.warmNative
++    if not scope or scope.generation~=warmNativeGeneration or scope.owner~=AT.char or scope.settings~=AT.db
++        or scope.maps~=C_Map or scope.stock~=C_SuperTrack or scope.log~=C_QuestLog then return false end
++    local current=candidateCache
++    local job=state or lastPublished
++    local q,stock,id=scope.log,scope.stock,expected.quest
 +    local now=time()
-+    if not finite(now) or now<cache.at or now-cache.at>2 then return end
-+    local stock=scope.stock
-+    local tracking=safe(stock and stock.IsSuperTrackingQuest)
-+    local id=safe(stock and stock.GetSuperTrackedQuestID)
-+    if not clean(tracking) or tracking~=true or not finite(id) or id~=cache.quest then return end
-+    return cache,scope
-+end
-+
-+function AT.HasColdAutomaticNativeQuestRoute(changed,updated)
-+    return coldNativeScope(changed,updated)~=nil
-+end
-+
-+function AT.WakeColdAutomaticNativeQuestRoute(changed,updated)
-+    local cache,scope=coldNativeScope(changed,updated)
-+    if not cache or not ownAutoQuest(cache.quest,"nearby") or travelSuspension()
-+        or safe(InCombatLockdown)==true or not verifiedOutdoors()
-+        or safe(C_Map.GetBestMapForUnit,"player")~=cache.map then return false end
-+    local q=C_QuestLog
-+    if not q or safe(q.IsOnQuest,cache.quest)~=true
-+        or safe(AT.IsQuestReadyForTurnIn,cache.quest)~=false then return false end
-+    if not coldAutoNativeWake or coldAutoNativeWake.quest~=cache.quest or coldAutoNativeWake.map~=cache.map
-+        or coldAutoNativeWake.owner~=scope.owner then
-+        coldAutoNativeWake={quest=cache.quest,map=cache.map,owner=scope.owner}
++    if not current or not current.autoAuthority or current.quest~=id or current.map~=expected.map
++        or not finite(now) or now<expected.at or now-expected.at>2 or not q then return false end
++    local tracking,selected=safe(stock and stock.IsSuperTrackingQuest),safe(stock and stock.GetSuperTrackedQuestID)
++    if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then return false end
++    local mx,my=safe(q.GetNextWaypointForMap,id,expected.map)
++    local old=expected.autoAuthority
++    if not finite(mx) or not finite(my) or mx<0 or my<0 or mx>1 or my>1 or mx==0 and my==0
++        or mx==old.x and my==old.y then return false end
++    -- Unchanged notifications stop at the three lightweight native reads.
++    if not ownAutoQuest(id,"nearby") or travelSuspension() or safe(InCombatLockdown)~=false
++        or not verifiedOutdoors() or safe(C_Map.GetBestMapForUnit,"player")~=expected.map then return false end
++    local held,ready=safe(q.IsOnQuest,id),safe(AT.IsQuestReadyForTurnIn,id)
++    if not clean(held) or held~=true or not clean(ready) or ready~=false then return false end
++    local point={map=expected.map,x=mx,y=my}
++    local m,x,y=safe(q.GetNextWaypoint,id)
++    if not (clean(m) and clean(x) and clean(y)) or (m~=nil or x~=nil or y~=nil)
++        and not exactDryRetryGoal(point,{map=m,x=x,y=y}) then return false end
++    if safe(UnitFactionGroup,"player")~=scope.side or (scope.side~="Alliance" and scope.side~="Horde") then return false end
++    if candidateCache~=current or not ownAutoQuest(id,"nearby") then return false end
++    -- An old callback may already have read the replacement, rejected its
++    -- own goal, and left precisely this duplicate observation in the cache.
++    if current~=expected then
++        local newer=current.warmNative
++        if not newer or newer.generation~=scope.generation or newer.owner~=scope.owner
++            or newer.maps~=scope.maps or newer.stock~=scope.stock or newer.log~=scope.log
++            or newer.settings~=scope.settings or newer.side~=scope.side then return false end
++        if exactDryRetryGoal(current.autoAuthority,point) then
++            return not (job and (job.quest~=id or job.turnIn or exactDryRetryGoal(job.autoAuthority,point)))
++        end
++        if not exactDryRetryGoal(current.autoAuthority,expected.autoAuthority) then return false end
 +    end
-+    local attempted=coldAutoNativeWake
-+    attempted.changed,attempted.updated=attempted.changed or changed,attempted.updated or updated
-+    local function place(x,y)
-+        return finite(x) and finite(y) and x>=0 and y>=0 and x<=1 and y<=1 and (x~=0 or y~=0)
-+    end
-+    local x,y=safe(q.GetNextWaypointForMap,cache.quest,cache.map)
-+    local m,u,v=safe(q.GetNextWaypoint,cache.quest)
-+    if not (clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
-+    local localPoint,other=place(x,y),place(u,v)
-+    if other and (not finite(m) or m~=cache.map or localPoint and (math.abs(x-u)>.000001 or math.abs(y-v)>.000001))
-+        or not (localPoint or other) or candidateCache~=cache then return false end
-+    attempted.spent=true
-+    candidateCache=nil
-+    return true
++    -- A matching local waypoint alone is insufficient: reject an old or
++    -- conflicting native map POI before replacing a visible path.
++    return currentTargets(id,expected.map,true,{cache=current,point=point})~=nil
 +end
 +
  function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
      if not ownAutoQuest(quest,source) then return end
      -- Expire only the target observation. Same fingerprint means reuse
-@@ -1548,7 +1603,7 @@
- function AT.CancelQuestWalking()
+@@ -1604,6 +1767,7 @@
      clear()
      candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
--    lastSignedRefusal,autoProjectionBackoff=nil,nil
-+    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake=nil,nil,nil
+     lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake=nil,nil,nil
++    warmNativeGeneration=warmNativeGeneration+1
  end
  
  -- A genuine alternate has already solved and revalidated the new exact
-@@ -2151,7 +2206,8 @@
+@@ -2118,7 +2282,7 @@
+     local changed=safe(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y)
+     return clean(changed) and changed==true
+ end
+-currentTargets = function(quest, map, force)
++currentTargets = function(quest, map, force, warm)
+     if quest==WAYPOINT_ID then
+         -- Read on every waypoint job validation so replacement/clear never
+         -- publishes geometry for the previous pin or reuses quest POIs.
+@@ -2190,6 +2354,8 @@
+             signature[#signature+1]="B:"..point.map..":"..point.x..":"..point.y..(point.keepTurnInMarker and ":stand" or "")
+         end
+     end
++    if warm and (candidateCache~=warm.cache or #list~=1 or list[1]~=authority
++        or not exactDryRetryGoal(authority,warm.point)) then return end
+     local now=time()
+     if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
+         and now-lastGoodTargets.at < 2 then
+@@ -2205,6 +2371,10 @@
+     end
      candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
          autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil}
++    if candidateCache.autoAuthority then
++        candidateCache.warmNative={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,
++            maps=C_Map,stock=C_SuperTrack,log=C_QuestLog,side=safe(UnitFactionGroup,"player")}
++    end
      candidateCache.liveUnit=#list==1 and (list[1].liveFinisher==true or list[1].liveObjective==true)
--    if #list>0 then lastGoodTargets=candidateCache end
-+    if #list>0 then lastGoodTargets=candidateCache
-+    elseif not turnIn then candidateCache.coldNative={owner=AT.char,maps=C_Map,stock=C_SuperTrack} end
-     return candidateCache
- end
- 
+     if #list>0 then lastGoodTargets=candidateCache
+     elseif not turnIn then candidateCache.coldNative={owner=AT.char,maps=C_Map,stock=C_SuperTrack} end
