@@ -1,6 +1,3 @@
-## Dungeon Guide
-- Shows verified outdoor pickups for dungeon quests when the character meets the quest's actual minimum, even below the suggested dungeon level. Picking up a quest does not mean the character or group is ready to enter.
-- When you're inside a recognized dungeon with a verified unfinished quest, the Dungeons tab defaults to that dungeon and objective. An explicit selection or search still takes priority.
-
-## Rank Quest
-- Hides outdated add-on quest item buttons when the quest stops being actionable. Valid item tools and Blizzard's own quest item buttons remain unchanged.
+## Routing
+- Keeps an automatic quest route visible on both maps when the zone coordinate API goes blank during a verified outdoor transition. NQT only recovers if WoW independently confirms the player's exact position, the ground, and the same sole quest objective. It does not guess a path or change quest focus.
+- Restores the three verified Silverpine-to-Tirisfal pin paths that still failed when the source chart stopped returning coordinates. Repairs only the confirmed source chart; the exact pinned destination and existing walking path stay the same.
