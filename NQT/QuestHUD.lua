@@ -4703,6 +4703,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                     add(bullet..label,0)
                 end
+                if not ready and not done and not row.partyOnly and not item and not omitLoot
+                    and not acquisition and not creditHint and not fieldHint then
+                    -- The note is a label only, below the original objective.
+                    -- Do not widen an NPC/creature button's clickable area.
+                    local note=call(AT.GetRankQuestVerifiedObjectiveDirection,row.id,o,list)
+                    if is(note,"string") then add(note,16,.56,.86,.83) end
+                end
                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
                 if not done and not ready and not row.partyOnly and not item
                     and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then

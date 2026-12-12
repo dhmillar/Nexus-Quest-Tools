@@ -2432,9 +2432,17 @@ function AT.InitQuestRoute()
             -- The tagged watch signal must identify this replacement;
             -- both signals still require current native objective proof.
             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
-            if not token or (event=="QUEST_WATCH_UPDATE"
-                and (not finite(questID) or questID~=scopeQuest or questID~=token.quest)) then return end
-            questWaypoint=token
+            local tagged=event=="QUEST_WATCH_UPDATE"
+            local matches=tagged and finite(questID) and questID==scopeQuest
+            if token and (not tagged or matches and questID==token.quest) then
+                questWaypoint=token
+            elseif newFocusPose and newFocusPose.empty and newFocusPose.quest==scopeQuest
+                and (matches or not tagged and ordinary(questID) and questID==nil) then
+                -- No census existed when both pose and destination were
+                -- unavailable. The same bounded PATH handoff can also
+                -- hear these native signals; they never supply the goal.
+                positionWake=newFocusPose
+            else return end
         else
             normalEvent=true
             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then

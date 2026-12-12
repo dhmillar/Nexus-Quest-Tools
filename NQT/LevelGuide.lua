@@ -905,18 +905,66 @@ local outdoorPaidPrior={
     [110]={39,48,440,0,"Insect Part Analysis",0,1446,7724,"Senior Surveyor Fizzledowser",10},
     [113]={39,48,440,0,"Insect Part Analysis",0,1446,5594,"Alchemist Pestlezugg",110},
 }
+-- All-of gates independently described by original Forever player
+-- traces (a4c5425, handoffs and offer sets across 100+ characters);
+-- each row also signs the quest and actual starter. These are not
+-- optional breadcrumbs, and one member of the group is never enough.
+local outdoorPaidGroup={
+    [19]={18,25,44,1,"Tharil'zun",1,1433,382,"Marshal Marris",{20,98387}},
+    [115]={18,23,44,1,"Shadow Magic",1,1433,382,"Marshal Marris",{20,98387}},
+    [355]={7,10,85,0,"Speak with Sevren",2,1420,1500,"Coleman Farthing",{354,362}},
+    [480]={10,22,130,0,"The Weaver",2,1421,2121,"Shadow Priest Allister",{479,95981}},
+    [574]={30,38,33,0,"Special Forces",1,1434,733,"Sergeant Yohwa",{203,204}},
+    [598]={30,42,33,0,"Split Bone Necklace",2,1434,2519,"Kin'weelay",{596,629}},
+    [7732]={39,48,357,0,"Zukk'ash Report",2,1444,7875,"Hadoken Swiftstrider",{7730,7731}},
+    [90487]={54,56,616,0,"Ancient Allies",0,2482,256222,"Ketharas",{93747,95611}},
+    [90647]={54,57,616,0,"The Staff of the Mountain",0,2482,256222,"Ketharas",{92317,92335,92500}},
+    [91770]={54,56,616,0,"Bark Bite",0,2482,248367,"Hyacinth",{91754,91755}},
+    [92685]={5,9,16593,0,"The Hills Have Eyes",0,2521,252800,"Aamelia Windfield",{92683,92684}},
+    [92745]={9,14,40,0,"The State of the Mines",1,1436,253092,"Alba Fairmoon",{92742,92744}},
+    [92880]={6,11,16593,0,"Return to Valanaar",0,2521,252378,"Yorana Windyreed",{92642,92645}},
+    [93759]={54,56,616,0,"The Bounty of Nature",0,2482,256222,"Ketharas",{95568,95569}},
+    [93948]={6,9,16593,0,"Deliver the Signet",0,2521,251523,"Constable Aonda",{92550,93927}},
+    [94483]={36,39,16591,0,"Show Them How It's Done",2,2548,256418,"Krom'rosh",{93786,93787}},
+    [94489]={8,12,16593,0,"The Wounds of Betrayal",0,2521,257944,"Elegael Thornpaw",{94485,94487}},
+    [94668]={36,41,16591,0,"Bloodmaster's Ring",2,2548,255829,"Clugfist",{95424,95425}},
+    [94727]={36,40,16591,0,"Digging for Answers",2,2548,256710,"Tran'gul",{94672,94680}},
+    [94768]={38,46,16591,1,"Bring Me His Head",2,2548,258570,"Da'grosh",{94745,94748}},
+    [94890]={38,46,16591,1,"Bring Me His Head",1,2548,258023,"Sergeant Riftan",{94888,94889}},
+    [95066]={36,39,16591,0,"The Rog'mar Situation",1,2548,259352,"Watcher Cornelius",{95064,95426}},
+    [95316]={54,57,616,0,"The Experimental Method",0,2482,257753,"Curious Crow",{95380,96262}},
+    [95427]={36,41,16591,1,"Twilight No More!",2,2548,260931,"Clubtoe",{95601,95602}},
+    [95428]={36,41,16591,0,"Clugfist's Decree",2,2548,255829,"Clugfist",{95424,95425}},
+    [96125]={38,43,16591,0,"In Need of Relief",1,2548,259352,"Watcher Cornelius",{94924,94925}},
+    [96899]={10,12,85,0,"Bandarion Keep",0,1420,267009,"Hadric Harlson",{96897,96898}},
+    [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,4631,"Wharfmaster Lozgil",{97328,97331}},
+}
 function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
-    local rule=outdoorPaidPrior[q]
+    local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q]
     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
-        and place.kind=="zone" then return rule end
+        and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7]) then return rule end
 end
-function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
-    local id=rule[10]
+local function outdoorPriorPaid(id,done,held)
     local live=safe(Q and Q.IsOnQuest,id)
     if held[id] or live==true then return false end
     local paid=done(id)
     if paid==false then return false end
     if paid==true and live==false then return true end
+end
+function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
+    local prior=rule[10]
+    if type(prior)~="table" then return outdoorPriorPaid(prior,done,held),prior end
+    local pending,unpaid,unknown,count=nil,false,false,0
+    for _,id in ipairs(prior) do
+        local state=outdoorPriorPaid(id,done,held)
+        if state~=true then count=count+1;pending=id end
+        unpaid=unpaid or state==false
+        unknown=unknown or state==nil
+    end
+    -- Commit to the single-prerequisite preview only when every other
+    -- member is known paid. Known unfinished wins over protected history.
+    if unpaid then return false,count==1 and pending or nil end
+    if not unknown then return true end
 end
 function AT.ExactLevelGuideOutdoorPriorOffer(rule,offer,current,raw)
     return current and current.kind=="zone" and current.map==rule[7] and raw==current.map
@@ -3611,7 +3659,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if side<=0 or rule[6]>0 and side~=rule[6] then
                             canConsider,canOffer,liveOffer=false,false,false
                         else
-                            local paid=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held)
+                            local paid,finalPrior=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held)
                             -- An open, exactly matching native offer can
                             -- settle unreadable history, not a known unpaid
                             -- or still-held prerequisite or a wrong contact.
@@ -3621,7 +3669,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
                                 and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
                                 and AT.ExactLevelGuideOutdoorPriorOffer(rule,gossipOffer,currentArea,rawCurrent)
-                            chain,latestOutdoorPrior=true,rule[10]
+                            chain,latestOutdoorPrior=true,finalPrior
                             if paid==true or verified then pendingChain=false
                             else
                                 outdoorHard=paid==false and "unpaid_outdoor_prior" or "unknown_outdoor_prior"

@@ -4365,8 +4365,26 @@ local manualSceneCredits={
     [100362]={"Special Deliveries","55155555b1354c4d","A",0,{"craftsman's writs fulfilled",481846,280676,"monster",0,3,71346,"Fulfill Craftsman’s Writs for the customers named in the orders, then return to Marcy Baker. Crafting the requested item alone isn’t delivery.",{[71346]=true}}},
     [100363]={"Special Deliveries","aa2aaaaa4e0ab3b2","H",0,{"craftsman's writs fulfilled",481847,280676,"monster",0,3,71346,"Fulfill Craftsman’s Writs for the customers named in the orders, then return to Dokimi. Crafting the requested item alone isn’t delivery.",{[71346]=true}}},
 }
-function AT.GetRankQuestManualSceneHint(qid,o)
-    local p=pos(qid) and manualSceneCredits[qid]
+-- Exact instructions on existing held field counters. Keep this table
+-- separate from scene/creature/target classification; these are notes only.
+-- Pinned enUS Forever quest templates and observed gossip (CC BY 4.0, README).
+local rankPassiveFieldDirections={
+    [5097]={"All Along the Watchtowers","ffffffffffffffff","A",0,{"tower one marked",382627,10902,"monster",0,1,71139,"Stand in Andorhal watchtower 1's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}},{"tower two marked",382628,10903,"monster",0,1,71139,"Stand in Andorhal watchtower 2's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}},{"tower three marked",382629,10904,"monster",0,1,71139,"Stand in Andorhal watchtower 3's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}},{"tower four marked",382630,10905,"monster",0,1,71139,"Stand in Andorhal watchtower 4's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [8105]={"The Battle for Arathi Basin!","ffffffffffffffff","A",0,{"mine assaulted",383427,15005,"monster",0,1,71139,"In Arathi Basin, assault the Mine by interacting with its enemy banner.",{[71139]=true,[71346]=true}},{"lumber mill assaulted",383428,15004,"monster",0,1,71139,"In Arathi Basin, assault the Lumber Mill by interacting with its enemy banner.",{[71139]=true,[71346]=true}},{"blacksmith assaulted",383429,15002,"monster",0,1,71139,"In Arathi Basin, assault the Blacksmith by interacting with its enemy banner.",{[71139]=true,[71346]=true}},{"farm assaulted",383430,15003,"monster",0,1,71139,"In Arathi Basin, assault the Farm by interacting with its enemy banner.",{[71139]=true,[71346]=true}}},
+    [8120]={"The Battle for Arathi Basin!","ffffffffffffffff","H",0,{"mine assaulted",383501,15005,"monster",0,1,71139,"In Arathi Basin, assault the Mine by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}},{"lumber mill assaulted",383502,15004,"monster",0,1,71139,"In Arathi Basin, assault the Lumber Mill by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}},{"blacksmith assaulted",383503,15002,"monster",0,1,71139,"In Arathi Basin, assault the Blacksmith by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}},{"stable assaulted",383504,15001,"monster",0,1,71139,"In Arathi Basin, assault the Stable by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [9419]={"Scouring the Desert","ffffffffffffffff","A",0,{"return silithyst",381845,17090,"monster",0,1,71139,"Carry gathered Silithyst to the Silithyst Extractor, then report to Marshal Bluewall near Hive'Zora.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [9422]={"Scouring the Desert","ffffffffffffffff","H",0,{"deliver silithyst",381953,18199,"monster",0,1,71139,"Carry gathered Silithyst to the Silithyst Extractor, then report to General Kirika near Hive'Regal.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [92640]={"Desperate Times","ffffffffffffffff","",0,{"speak with valennia stormfist",465840,252383,"monster",0,1,71139,"Ask Valennia in Valanaar how to prepare the assault.",{[71139]=true,[71309]=true,[71346]=true}},{"recruit the windshapers",465809,251968,"monster",0,1,71139,"Explain Valennia's plan to Ayessa Dawnsinger to recruit the Windshapers.",{[71346]=true}},{"recruit the high order",465810,252475,"monster",0,1,71139,"Explain Valennia's plan to Elaadrin Evengale to recruit the High Order.",{[71346]=true}}},
+    [92894]={"Bone Raising","ffffffffffffffff","",0,{"summon or slay haggard bones",465787,253446,"monster",0,10,71139,"Use the Enhanced Necromancy Staff on the half-raised undead in the Valley of Bones. Fight the ones that resist.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [93739]={"Exploring the Horde","0000000200000000","H",0,{"obtain instructions from nazgrel",467266,3230,"monster",0,1,71139,"Ask Nazgrel in Grommash Hold for the directions to the Horde leaders.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [93746]={"A Firm Response","aa2aaaaa4e0ab3b2","H",0,{"confront belathaan brightwish",467315,256247,"monster",0,1,71139,"Look for Belathaan on the road north from town toward the Shrine of Akir.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [93963]={"Exploring the Alliance","0000000100000000","A",0,{"receive instructions from randal emerson",479017,275491,"monster",0,1,71139,"Ask Randal Emerson for directions in the southern antechamber of Stormwind Keep.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [94727]={"Digging for Answers","aa2aaaaa4e0ab3b2","H",0,{"twilight miner convinced",469088,260931,"monster",0,1,71139,"Return to Sunnyglade and question a Twilight's Hammer miner about the dig.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [94888]={"No Soldier Left Behind","55155555b1354c4d","A",0,{"farholde scouts rescued",469299,272737,"monster",0,5,71139,"Get cage keys from Twilight Champions, then use them to free Farholde Scouts in the Twilight's Shroud.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [95925]={"Mapping the Way Forward","55155555b1354c4d","A",0,{"pillar of assimilation",471744,263458,"monster",0,1,71139,"Use the explorer's map at the Pillar of Assimilation in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the achromatic crystal",471746,263277,"monster",0,1,71139,"Use the explorer's map at the Achromatic Crystal in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the western gates",471870,263461,"monster",0,1,71139,"Use the explorer's map at the Western Gates in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the regrowth vestibule",471871,263460,"monster",0,1,71139,"Use the explorer's map at the Regrowth Vestibule in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the unearthed stone watcher",471872,263462,"monster",0,1,71139,"Look near the Western Gates for the Unearthed Stone Watcher. Use the explorer's map there.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [98067]={"Eyes of the Sentinels","55155555b1354c4d","A",0,{"cenarion hold depths entrance",476834,270418,"monster",0,1,71139,"Place a Sentinel Owl at the tunnel entrance on the north side of Darnassus.",{[71139]=true,[71346]=true}},{"darnassus bank",476835,270419,"monster",0,1,71139,"Place a Sentinel Owl at the bank near the center of Darnassus.",{[71139]=true,[71346]=true}},{"craftsman's terrace inn",476836,270420,"monster",0,1,71139,"Place a Sentinel Owl at the Craftsman's Terrace inn, in northeastern Darnassus.",{[71139]=true,[71346]=true}},{"city gate",476837,270421,"monster",0,1,71139,"Place a Sentinel Owl at the Darnassus city gate.",{[71139]=true,[71346]=true}}},
+}
+local function rankExactManualSceneHint(qid,o,p)
     if not p or not public(o,"table") or not public(o.finished,"boolean") or o.finished
         or not public(o.text,"string") or #o.text>190 or not english() then return end
     local caption=cleanObjective(o.text)
@@ -4414,6 +4432,38 @@ function AT.GetRankQuestManualSceneHint(qid,o)
         if not ok or not pos(id) or id~=p[4] then return end
     end
     return rule[8]
+end
+
+function AT.GetRankQuestManualSceneHint(qid,o)
+    return rankExactManualSceneHint(qid,o,pos(qid) and manualSceneCredits[qid])
+end
+
+function AT.GetRankQuestVerifiedObjectiveDirection(qid,o,list)
+    local p=pos(qid) and rankPassiveFieldDirections[qid]
+    if not p or not public(list,"table") or #list>32 then return end
+    if not public(o,"table") then return end
+    for _,key in ipairs({"typeId","typeID"}) do
+        local typ=o[key]
+        if not public(typ,"nil") and (not public(typ,"number") or typ~=0) then return end
+    end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[5]~=p[2] then return end
+    local note=rankExactManualSceneHint(qid,o,p)
+    if not note then return end
+    local wanted=cleanObjective(o.text)
+    if not wanted then return end
+    wanted=wanted:gsub("[%.!]+$","")
+    local identical,seen=0,0
+    for _,candidate in ipairs(list) do
+        if not public(candidate,"table") or not public(candidate.type,"string")
+            or not (public(candidate.text,"nil") or public(candidate.text,"string")) then return end
+        if candidate==o then seen=seen+1 end
+        if candidate.type==o.type then
+            local caption=cleanObjective(candidate.text)
+            if caption and caption:gsub("[%.!]+$","")==wanted then identical=identical+1 end
+        end
+    end
+    if identical==1 and seen==1 then return note end
 end
 
 function AT.GetRankQuestCreditActionHint(qid,o)
