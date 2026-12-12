@@ -1,3 +1,4 @@
-### Enemy Threat %
-- Fixed the missing percentage next to hostile nameplates on supported WoW Forever clients. Uses the game's native text and visibility controls to display threat, anchors beside the stock health bar when possible, and hides when you hold aggro.
-- Enable **Nameplates → Enemy Threat %**. If the game does not provide a usable threat value, nothing is shown.
+### Enemy Threat % follow-up
+- Rebuilt the nameplate label's anchor and display frame; the label refreshes when combat starts or ends. A readable non-tanking state no longer needs the restricted visibility API to draw an available real threat percentage.
+- Enable **Nameplates → Enemy Threat %**. In combat the value appears only when WoW provides it and you don't hold aggro.
+- To check the display, target a hostile NPC with a visible nameplate and type **/nqt threatcheck preview**. It briefly prints a clearly labeled test marker and a local status line, without showing any hidden game values.
