@@ -5,7 +5,8 @@ local candidateCache, state, currentTargets, lastPublished, lastGoodTargets
 local lastRouteProgress, lastSignedRefusal
 local providerBackoff=setmetatable({},{__mode="k"})
 local autoProjectionBackoff
-local coldAutoNativeWake
+local coldAutoNativeWake, retiredObjectiveGap
+local clear
 local warmNativeGeneration=0
 local NO_CANCEL = function() end
 
@@ -1719,35 +1720,142 @@ end
 -- A PATH_UPDATED with the same stock quest can name a new native goal while
 -- the old one is still painted or solving. Scope the event to that exact
 -- automatic job and let the existing authority/solver verify the replacement.
+-- Credit can briefly leave only the independently verified recorded
+-- alternatives. Their route has no warm native owner; keep one short
+-- receipt for the exact retired native primary, not a fallback position.
+local postCreditStockConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
+local function postCreditContext(token)
+    local old=token and token.warmNative
+    local now=time()
+    if not old or old.generation~=warmNativeGeneration or not rawequal(old.owner,AT.char)
+        or not rawequal(old.settings,AT.db) or not rawequal(old.maps,C_Map)
+        or not rawequal(old.stock,C_SuperTrack) or not rawequal(old.log,C_QuestLog)
+        or not finite(now) or now<token.at or now-token.at>.8
+        or not ownAutoQuest(token.quest,"nearby") or not verifiedOutdoors() or travelSuspension() then return end
+    local _,build=safe(GetBuildInfo)
+    local raw=safe(old.maps.GetBestMapForUnit,"player")
+    local info=safe(old.maps.GetMapInfo,token.map)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not clean(build) or build~=old.build or not finite(raw) or raw~=token.map
+        or not clean(info) or type(info)~="table" then return end
+    local chart,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+    local side=safe(UnitFactionGroup,"player")
+    if not finite(chart) or chart~=raw or not finite(kind) or kind~=zone
+        or not finite(parent) or parent~=old.parent or not clean(side) or side~=old.side then return end
+    local function off(fn,...)
+        local v=safe(fn,...);return clean(v) and v==false
+    end
+    if not (off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
+        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return end
+    local track,id=safe(old.stock.IsSuperTrackingQuest),safe(old.stock.GetSuperTrackedQuestID)
+    local held,ready=safe(old.log.IsOnQuest,token.quest),safe(AT.IsQuestReadyForTurnIn,token.quest)
+    if not clean(track) or track~=true or not finite(id) or id~=token.quest or not clean(held) or held~=true
+        or not clean(ready) or ready~=false then return end
+    local types=Enum and Enum.SuperTrackingType
+    if types and types.Quest~=nil then
+        local kind=safe(old.stock.GetHighestPrioritySuperTrackingType)
+        if not clean(kind) or kind~=types.Quest then return end
+    end
+    for _,name in ipairs(postCreditStockConflicts) do
+        local read=rawget(old.stock,name)
+        if not clean(read) or type(read)=="function" and not off(read) then return end
+    end
+    local ok,pos=pcall(old.maps.GetPlayerMapPosition,raw,"player")
+    if not ok or not clean(pos) or not pos then return end
+    local x,y=safe(function()return pos:GetXY()end)
+    return goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) or nil
+end
+
+local function rememberPostCredit(cache,primary)
+    if not cache or cache.turnIn or cache.stale or cache.autoAuthority or cache.liveUnit or #cache.points==0
+        or not primary or primary.map~=cache.map then return end
+    local maps,stock,log=C_Map,C_SuperTrack,C_QuestLog
+    if not maps or not stock or not log then return end
+    local _,build=safe(GetBuildInfo)
+    local side=safe(UnitFactionGroup,"player")
+    local info=safe(maps.GetMapInfo,cache.map)
+    local parent=clean(info) and type(info)=="table" and rawget(info,"parentMapID")
+    if not clean(build) or build~="71139" and build~="71309" and build~="71346"
+        or not clean(side) or side~="Alliance" and side~="Horde"
+        or not finite(parent) or parent~=1414 and parent~=1415 then return end
+    local token={postCredit=true,quest=cache.quest,map=cache.map,autoAuthority=primary,at=time(),
+        warmNative={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,maps=maps,
+            stock=stock,log=log,build=build,parent=parent,side=side}}
+    if not postCreditContext(token) then return end
+    -- A failed/hidden reader or mixed native markers are not the explicit
+    -- destination gap. The normal quest observer handles those states.
+    local localOK,x,y=pcall(log.GetNextWaypointForMap,cache.quest,cache.map)
+    local globalOK,m,u,v=pcall(log.GetNextWaypoint,cache.quest)
+    local points=safe(log.GetQuestsOnMap,cache.map)
+    if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)
+        and x==nil and y==nil and m==nil and u==nil and v==nil
+        and clean(points) and type(points)=="table" and #points<=256) then return end
+    for _,p in ipairs(points) do
+        if not clean(p) or type(p)~="table" then return end
+        local id,starter=rawget(p,"questID"),rawget(p,"isQuestStart")
+        if not finite(id) or not clean(starter) or id==cache.quest and starter~=true then return end
+    end
+    if candidateCache==cache then retiredObjectiveGap=token end
+end
+
+local function postCreditJob(job,token)
+    return not job or job.quest==token.quest and (job.map or job.from and job.from.map)==token.map
+        and not job.turnIn and not job.road and (not job.source or job.source=="nearby")
+        and not exactDryRetryGoal(job.autoAuthority,token.autoAuthority)
+end
+
 function AT.GetWarmAutomaticNativeQuestRouteToken()
     local c=candidateCache
     local job=state or lastPublished
     if c and c.warmNative and job and not job.turnIn and not job.road and job.quest==c.quest
         and exactDryRetryGoal(job.autoAuthority,c.autoAuthority) then return c end
+    local token=retiredObjectiveGap
+    if token and c and job and not token.attempted and not c.turnIn and not c.stale
+        and c.quest==token.quest and c.map==token.map and postCreditJob(job,token) then
+        local now=time()
+        if finite(now) and now>=token.at and now-token.at<=.8 then return token end
+        retiredObjectiveGap=nil
+    end
 end
 
 function AT.WakeWarmAutomaticNativeQuestRoute(expected)
     local scope=expected and expected.warmNative
+    local resumed=expected and expected.postCredit
     if not scope or scope.generation~=warmNativeGeneration or scope.owner~=AT.char or scope.settings~=AT.db
-        or scope.maps~=C_Map or scope.stock~=C_SuperTrack or scope.log~=C_QuestLog then return false end
+        or scope.maps~=C_Map or scope.stock~=C_SuperTrack or scope.log~=C_QuestLog then
+        if resumed and retiredObjectiveGap==expected then retiredObjectiveGap=nil end
+        return false
+    end
     local current=candidateCache
     local job=state or lastPublished
     local q,stock,id=scope.log,scope.stock,expected.quest
     local now=time()
-    if not current or not current.autoAuthority or current.quest~=id or current.map~=expected.map
+    if not current or (not resumed and not current.autoAuthority) or current.quest~=id or current.map~=expected.map
         or not finite(now) or now<expected.at or now-expected.at>2 or not q then return false end
+    if resumed then
+        if retiredObjectiveGap~=expected or expected.attempted then return false end
+        if not ownAutoQuest(id,"nearby") then retiredObjectiveGap=nil;return false end
+    end
     local tracking,selected=safe(stock and stock.IsSuperTrackingQuest),safe(stock and stock.GetSuperTrackedQuestID)
-    if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then return false end
+    if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then
+        if resumed then retiredObjectiveGap=nil end
+        return false
+    end
     local exposed,mx,my=pcall(q.GetNextWaypointForMap,id,expected.map)
     if not exposed or not clean(mx) or not clean(my) then return false end
     local globalOnly=mx==nil and my==nil
     local m,x,y
+    local function readGlobal()
+        if resumed then return pcall(q.GetNextWaypoint,id) end
+        return true,safe(q.GetNextWaypoint,id)
+    end
     if globalOnly then
         -- The chart reader may return nothing while stock already names
         -- the next waypoint on that same chart. Don't treat an error,
         -- partial, hidden, sentinel or cross-chart sample as that gap.
-        m,x,y=safe(q.GetNextWaypoint,id)
-        if not finite(m) or m~=expected.map then return false end
+        local ok
+        ok,m,x,y=readGlobal()
+        if not ok or not finite(m) or m~=expected.map then return false end
         mx,my=x,y
     end
     local old=expected.autoAuthority
@@ -1759,11 +1867,40 @@ function AT.WakeWarmAutomaticNativeQuestRoute(expected)
     local held,ready=safe(q.IsOnQuest,id),safe(AT.IsQuestReadyForTurnIn,id)
     if not clean(held) or held~=true or not clean(ready) or ready~=false then return false end
     local point={map=expected.map,x=mx,y=my}
-    if not globalOnly then m,x,y=safe(q.GetNextWaypoint,id) end
+    if not globalOnly then
+        local ok
+        ok,m,x,y=readGlobal()
+        if not ok then return false end
+    end
     if not (clean(m) and clean(x) and clean(y)) or (m~=nil or x~=nil or y~=nil)
         and not exactDryRetryGoal(point,{map=m,x=x,y=y}) then return false end
     if safe(UnitFactionGroup,"player")~=scope.side or (scope.side~="Alliance" and scope.side~="Horde") then return false end
     if candidateCache~=current or not ownAutoQuest(id,"nearby") then return false end
+    if resumed then
+        if not postCreditContext(expected) or not postCreditJob(state,expected)
+            or not postCreditJob(lastPublished,expected) then retiredObjectiveGap=nil;return false end
+        -- Credit must still be current. Never return to the retired leg,
+        -- or make an unrelated stock projection into route authority.
+        local credit=safe(AT.IsCompletedNativeQuestObjectivePoint,id,old.map,old.x,old.y)
+        if not clean(credit) or credit~=true then retiredObjectiveGap=nil;return false end
+        if current.autoAuthority and not exactDryRetryGoal(current.autoAuthority,point) then return false end
+        -- At most one full current-source inspection for this handoff.
+        -- The ordinary POI observer remains responsible for ambiguous data.
+        expected.attempted=true
+        local function revalidate()
+            return retiredObjectiveGap==expected and postCreditContext(expected)
+                and postCreditJob(state,expected) and postCreditJob(lastPublished,expected)
+        end
+        if not currentTargets(id,expected.map,true,{cache=current,point=point,revalidate=revalidate}) then return false end
+        retiredObjectiveGap=nil
+        if lastPublished and exactDryRetryGoal(lastPublished.target,point)
+            and (not state or state.path==lastPublished.path) then return false end
+        -- The verified fallback can still be part of the solver's candidate
+        -- list. Once B is proved, do not reuse its older solved/pending job.
+        clear()
+        lastPublished,lastRouteProgress=nil,nil
+        return true
+    end
     -- An old callback may already have read the replacement, rejected its
     -- own goal, and left precisely this duplicate observation in the cache.
     if current~=expected then
@@ -1809,7 +1946,7 @@ function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
     return true
 end
 
-local function clear()
+clear=function()
     local old = state
     state = nil
     if old and old.cancel then pcall(old.cancel) end
@@ -1818,7 +1955,7 @@ end
 function AT.CancelQuestWalking()
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
-    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake=nil,nil,nil
+    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake,retiredObjectiveGap=nil,nil,nil,nil
     warmNativeGeneration=warmNativeGeneration+1
 end
 
@@ -2408,7 +2545,8 @@ currentTargets = function(quest, map, force, warm)
         end
     end
     if warm and (candidateCache~=warm.cache or #list~=1 or list[1]~=authority
-        or not exactDryRetryGoal(authority,warm.point)) then return end
+        or not exactDryRetryGoal(authority,warm.point) or warm.revalidate and not warm.revalidate()
+        or candidateCache~=warm.cache) then return end
     local now=time()
     if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
         and now-lastGoodTargets.at < 2 then
@@ -2858,9 +2996,16 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     -- and never reuse it while the fresh remaining-objective query runs.
     local published=saved and saved.quest==quest and saved.map==from.map and (saved.turnIn and saved.primary or saved.target)
     local queued=state and state.quest==quest and state.from.map==from.map and (state.turnIn and state.primaryTargets and state.primaryTargets[1] or state.best)
-    if quest~=WAYPOINT_ID and (superseded(quest,cache.turnIn,published) or (queued~=published and superseded(quest,cache.turnIn,queued))) then
+    local retiredPublished=quest~=WAYPOINT_ID and superseded(quest,cache.turnIn,published)
+    local retiredQueued=quest~=WAYPOINT_ID and not retiredPublished and queued~=published and superseded(quest,cache.turnIn,queued)
+    if retiredPublished or retiredQueued then
+        local owner,goal
+        if retiredPublished then owner,goal=saved,published else owner,goal=state,queued end
+        local primary=not cache.turnIn and owner and not owner.road
+            and exactDryRetryGoal(owner.autoAuthority,goal) and owner.autoAuthority or nil
         AT.CancelQuestWalking()
         cache=currentTargets(quest,from.map,true)
+        if primary then rememberPostCredit(cache,primary) end
         saved=nil
     end
     if saved and saved.path.signedAlternative then

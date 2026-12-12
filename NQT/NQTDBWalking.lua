@@ -5386,7 +5386,8 @@ local function matchesPinWitness(r,D,from,to,side)
                             prefix=function()return verify() and occupiedFloor() end
                         end
                     end
-                    return true,prefix
+                    if pair.terminalTail and not f then return false end
+                    return true,prefix,pair.terminalTail
                 end
             end
         end
@@ -5715,6 +5716,105 @@ local function gatewayProjectionWitness(world,x,y,hints,build)
     end
 end
 
+-- The existing long crossing is solved to its original signed terminus.
+-- Only an explicit reciprocal ordinary tail may continue it to this pin.
+local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
+    if D.world~=0 or from.map~=1425 or to.map~=1417 or not h or goalGroup~=10661
+        or type(tail)~="string" or #tail==0 or #tail>8 or (side~=1 and side~=2) then return end
+    local map,character,settings=C_Map,AT.char,AT.db
+    local mask,z,layer,narrow=bits(D,sx,sy)
+    local W,X,Y=project(from)
+    if not mask or layer or narrow or not finite(z) or W~=D.world then return end
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    local function off(f,...)
+        local v=call(f,...)
+        return clean(v) and v==false
+    end
+    local active,module,raw=call(AT.GetSelectedUserWaypoint)
+    local function same(p)
+        return type(p)=="table" and (not issecretvalue or not issecretvalue(p))
+            and finite(p.map) and finite(p.x) and finite(p.y)
+            and p.map==to.map and p.x==to.x and p.y==to.y
+    end
+    if not same(active) or not clean(raw) or (not finite(raw) and (not clean(module) or type(module)~="table")) then return end
+    local function chart(id)
+        local info=call(map.GetMapInfo,id)
+        if type(info)~="table" or issecretvalue and issecretvalue(info) then return false end
+        local m,k,p=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        return finite(m) and m==id and finite(k) and k==zone and finite(p) and p==1415
+    end
+    local function current()
+        if not rawequal(C_Map,map) or not rawequal(AT.char,character) or not rawequal(AT.db,settings)
+            or not settings or settings.enabled==false or settings.showQuestRoute==false
+            or playerSide()~=side or geometryEvidenceBuild()~="71139"
+            or not off(IsIndoors) or not off(IsInInstance)
+            or not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
+            or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player")
+            or type(IsFalling)=="function" and not off(IsFalling)
+            or type(UnitIsDeadOrGhost)=="function" and not off(UnitIsDeadOrGhost,"player")
+            or type(InCombatLockdown)=="function" and not off(InCombatLockdown) then return false end
+        local q,source=call(AT.GetWalkingNavigationID)
+        local best=call(map.GetBestMapForUnit,"player")
+        if not finite(q) or q~=-1 or not clean(source) or source~="waypoint" or not finite(best) or best~=from.map
+            or not chart(from.map) or not chart(to.map) then return false end
+        local x,y,H,w=call(UnitPosition,"player")
+        local v=call(map.GetPlayerMapPosition,from.map,"player")
+        if not(finite(x) and finite(y) and finite(H) and finite(w) and w==W
+             and abs(H-z)<=.8 and (x-X)^2+(y-Y)^2<.02^2 and v and clean(v)) then return false end
+        local p,r=call(v.GetXY,v)
+        if not(finite(p) and finite(r) and abs(p-from.x)<=.000001 and abs(r-from.y)<=.000001) then return false end
+        local pin,owner,original=call(AT.GetSelectedUserWaypoint)
+        if not same(pin) or not clean(original) then return false end
+        if finite(raw) then
+            return finite(original) and raw==to.map and original==raw
+                and same(call(AT.GetNativeUserWaypoint))
+        end
+        return original==nil and clean(owner) and rawequal(owner,module)
+    end
+    if not current() then return end
+    local i,j=-119-D.tx*D.cells,-392-D.ty*D.cells
+    local a,b=i,j
+    if component(D,i,j)~=goalGroup then return end
+    local path,dist={},0
+    for k=1,#tail do
+        local d=tail:byte(k)-48
+        if not dx[d] then return end
+        local x,y=i+dx[d],j+dy[d]
+        local u,_,ul,un=bits(D,i,j)
+        local v,_,vl,vn=bits(D,x,y)
+        local r=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
+        if not(u and v and not ul and not un and not vl and not vn
+            and floor(u/2^(d-1))%2==1 and floor(v/2^(r-1))%2==1)
+            or component(D,x,y)~=goalGroup or cutSeparated(D,i,j,x,y) then return end
+        local px,py=cellCenter(D,i,j)
+        local X,Y=cellCenter(D,x,y)
+        if intersects(h.rows,px,py,X,Y) then return end
+        dist=dist+sqrt((px-X)^2+(py-Y)^2)
+        path[k]={X,Y,dist}
+        i,j=x,y
+    end
+    local w,gx,gy=project(to)
+    local X,Y=cellCenter(D,tx,ty)
+    if i~=tx or j~=ty or w~=D.world or (gx-X)^2+(gy-Y)^2>.002^2
+        or component(D,tx,ty)~=goalGroup then return end
+    local px,py=cellCenter(D,a,b)
+    return a,b,function(points,costs)
+        if not current() then return false end
+        local W,x,y=project(points[#points])
+        if W~=D.world or (x-px)^2+(y-py)^2>.002^2 then return false end
+        local d=costs[#costs]
+        for _,r in ipairs(path) do
+            local p=projectOut(D.world,r[1],r[2],to.map)
+            local world,U,V=project(p)
+            if world~=D.world or p.map~=to.map or (U-r[1])^2+(V-r[2])^2>.10^2 then return false end
+            points[#points+1]=p
+            costs[#costs+1]=d+r[3]
+        end
+        return current()
+    end
+end
+
 local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     if not coastObjective then
         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
@@ -5882,7 +5982,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         local mask,_,layer,narrow=bits(D,x,y)
         return mask and not layer and not narrow and component(D,x,y)==g
     end
-    local function edge(src,dst,A,B,X,Y,raw,reverse,prefix)
+    local function edge(src,dst,A,B,X,Y,raw,reverse,prefix,terminalTail)
         local x,y=cellCenter(D,A,B)
         local u,v=cellCenter(D,X,Y)
         local path={{x,y,0}}
@@ -5903,7 +6003,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         end
         if not vertex(u,v) then return end
         graph[src]=graph[src] or {}
-        graph[src][#graph[src]+1]={dst,A,B,X,Y,path,prefix}
+        graph[src][#graph[src]+1]={dst,A,B,X,Y,path,prefix,terminalTail}
     end
     local function inScope(box,x,y)
         return type(box)=="table" and finite(box[1]) and finite(box[2]) and finite(box[3]) and finite(box[4])
@@ -5939,9 +6039,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
                 and (px-wx)^2+(py-wy)^2<.05^2 and abs(pz-origin[6])<=.8
             if extension then extension=e[3] end
         end
-        local matchesPinScope,prefix=r[11]==nil,nil
+        local matchesPinScope,prefix,terminalTail=r[11]==nil,nil,nil
         if r==scopedDomainRow and scopedPrefix then matchesPinScope,prefix=true,scopedPrefix
-        elseif r[11] and (not scopedDomainRow or r==scopedDomainRow) then matchesPinScope,prefix=matchesPinWitness(r,D,from,to,side) end
+        elseif r[11] and (not scopedDomainRow or r==scopedDomainRow) then matchesPinScope,prefix,terminalTail=matchesPinWitness(r,D,from,to,side) end
         local region=r[8]
         local function applies(box,a,b,group)
             return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy) or extension==group)
@@ -5952,8 +6052,8 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
             and not cutSeparated(D,x,y,X,Y) then
-            edge(g[1],g[2],x,y,X,Y,r[5],false,prefix)
-            edge(g[2],g[1],X,Y,x,y,r[5],true)
+            edge(g[1],g[2],x,y,X,Y,r[5],false,prefix,terminalTail)
+            if not terminalTail then edge(g[2],g[1],X,Y,x,y,r[5],true) end
         end
     end
     local chain,used={},{}
@@ -5975,6 +6075,13 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         chain[1]=graph[startGroup] and graph[startGroup][1]
         if not chain[1] then return existing() end
     elseif not reach(startGroup) then return existing() end
+    local finalX,finalY,finish=tx,ty,nil
+    local tail=chain[1] and chain[1][8]
+    if tail then
+        if #chain~=1 then return existing() end
+        finalX,finalY,finish=fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
+        if not finish then return existing() end
+    end
     local cancelled,sub,section=false,nil,1
     local points,cumulative={},{}
     local distance=0
@@ -5990,7 +6097,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     local function nextSection()
         if cancelled then return end
         local r=chain[section]
-        local x,y=r and r[2] or tx,r and r[3] or ty
+        local x,y=r and r[2] or finalX,r and r[3] or finalY
         if cutSeparated(D,sx,sy,x,y) then fail("hostile_settlement");return end
         sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why,_,projectionReady)
             if cancelled then return end
@@ -6008,7 +6115,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
                 distance=offset+path.yards
                 if not r then
                     local prefix=chain[1] and chain[1][7]
-                    if prefix and not prefix(points,cumulative) then fail("offmesh");return end
+                    if prefix and not prefix(points,cumulative) or finish and not finish(points,cumulative) then
+                        fail("offmesh");return
+                    end
                     callback({waypoints=points,cumulativeYards=cumulative,yards=cumulative[#cumulative],
                         navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
                     return
@@ -9052,3 +9161,61 @@ function AT.IsMeasuredFloorOriginCurrent(path, point)
 end
 
 
+
+-- Preserve the exact existing long crossing and region constraints.
+-- Additional pin targets only on independently replayed reciprocal Arathi
+-- terminal cells. Both charts must round-trip and the actual body must
+-- match the signed outdoor floor; keep the same asynchronous solver.
+do
+    local db=AT.NQTDB
+    local domain=db and db.MapPinDryLinks and db.MapPinDryLinks[0]
+    if domain and domain.build=="71139" then
+        local layout={
+            [136]={-6,-301,-3,-303,14435,5},
+            [137]={12,-237,16,-244,14630,27},
+            [138]={32,-311,30,-314,14838,9},
+        }
+        local extra={
+ {136,1,{
+  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3068.656716417911,originFloors={152,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-001
+  {-43.7810945273632,-2392.03980099502,-943.2835820895523,-3076.616915422886,originFloors={152,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-002
+  {-43.7810945273632,-2392.03980099502,-911.4427860696518,-3100.497512437811,originFloors={152,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-003
+  {-43.7810945273632,-2392.03980099502,-935.3233830845771,-3092.537313432836,originFloors={152,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-004
+ }},
+ {136,2,{
+  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3108.457711442786,originFloors={152,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-005
+ }},
+ {137,1,{
+  {99.5024875621891,-1882.58706467662,-927.363184079602,-3068.656716417911,originFloors={192,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-006
+  {99.5024875621891,-1882.58706467662,-943.2835820895523,-3076.616915422886,originFloors={192,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-007
+  {99.5024875621891,-1882.58706467662,-911.4427860696518,-3100.497512437811,originFloors={192,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-008
+  {99.5024875621891,-1882.58706467662,-935.3233830845771,-3092.537313432836,originFloors={192,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-009
+ }},
+ {137,2,{
+  {99.5024875621891,-1882.58706467662,-927.363184079602,-3108.457711442786,originFloors={192,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-010
+ }},
+ {138,1,{
+  {258.706467661692,-2471.64179104478,-927.363184079602,-3068.656716417911,originFloors={170,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-011
+  {258.706467661692,-2471.64179104478,-943.2835820895523,-3076.616915422886,originFloors={170,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-012
+  {258.706467661692,-2471.64179104478,-911.4427860696518,-3100.497512437811,originFloors={170,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-013
+  {258.706467661692,-2471.64179104478,-935.3233830845771,-3092.537313432836,originFloors={170,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-014
+ }},
+ {138,2,{
+  {258.706467661692,-2471.64179104478,-927.363184079602,-3108.457711442786,originFloors={170,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-015
+ }},
+        }
+        for _,entry in ipairs(extra) do
+            local source,expected=domain.rows[entry[1]],layout[entry[1]]
+            local scope=source and source[11]
+            if scope and scope[1][1]==1425 and scope[1][2]==1417 and #scope[2]==1
+                and source[1]==expected[1] and source[2]==expected[2]
+                and source[3]==expected[3] and source[4]==expected[4]
+                and source[7][1]==expected[5] and source[7][2]==10661
+                and #source[5]==expected[6] and source[6]==nil
+                and source[9]=="exact-pair" and source[10]==nil then
+                domain.rows[#domain.rows+1]={source[1],source[2],source[3],source[4],
+                    source[5],entry[2],source[7],source[8],source[9],nil,{scope[1],entry[3]}}
+            end
+        end
+    end
+end

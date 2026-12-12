@@ -3905,6 +3905,14 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
         local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
         if containers and containers[qid] and containers[qid][item] then return end
     end
+    if recentKind=="creature" then
+        if not lifecycle.currentVendorQuest(qid) then return end
+        for _,key in ipairs({"typeId","typeID","questId","questID"}) do
+            local v=o[key]
+            local want=(key=="typeId" or key=="typeID") and 1 or qid
+            if not ordinary(v) or v~=nil and v~=want then return end
+        end
+    end
     local mode=group and 1 or 0
     local rows=entry[mode]
     if recentKind=="material" then
@@ -3936,9 +3944,11 @@ function lifecycle.sparseOpenedTip(qid,item,o,npc)
     if not archived then return end
     -- Do not compete with a newer exact, same-creature/mode receipt, even
     -- when the latter is shown in the separate recent-evidence line.
-    local current,_,liveBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,o,"creature")
+    local current=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,o,"creature")
     for _,r in ipairs(current or {}) do
-        if r[1]==npc and r[5]<=liveBuild then return end
+        -- Current receipt admission already requires the exact live build.
+        -- Its fifth field is the actor's name, not the archived row's build.
+        if r[1]==npc then return end
     end
     for _,r in ipairs(archived) do
         if r[1]==npc and r[5]<newBuild then
@@ -4003,7 +4013,7 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
         a:SetScript("OnEnter",function(self)
             if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
             local kind=self.recentKind
-            if kind=="material" then lifecycle.closeOpenedReceipt(self) end
+            if kind=="material" or kind=="creature" then lifecycle.closeOpenedReceipt(self) end
             local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
             if not live then return end
             local bucket
@@ -4041,13 +4051,18 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
                 tip:AddLine("Ordinary materials from recorded loot. Not a drop chance, route, or exclusive source.",.68,.74,.80,true)
             elseif kind=="creature" then
                 tip:SetText("Recent creature observations")
-                tip:AddLine(("Forever b%d · %s · Dec 9–11, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
+                local endDay=rows[1] and rows[1][7] or 11
+                local mixed
+                for _,r in ipairs(rows) do if (r[7] or 11)~=endDay then mixed=true;break end end
+                local period=not mixed and (" · Dec 9–%d, 2026"):format(endDay) or ""
+                tip:AddLine(("Forever b%d · %s%s"):format(build,mode==1 and "party" or "solo",period),.69,.82,.88,true)
                 for _,r in ipairs(rows) do
                     local where=mapName(r[4])
                     if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
                     tip:AddLine(("%s (NPC %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
-                    tip:AddLine(("%d item slot%s / %d opened loot window%s"):format(
-                        r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
+                    local capture=mixed and (" · Dec 9–%d, 2026"):format(r[7] or 11) or ""
+                    tip:AddLine(("%d item slot%s / %d opened loot window%s%s"):format(
+                        r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s",capture),.69,.82,.88,true)
                 end
                 tip:AddLine("Recorded loot only. Not a drop chance or a new target.",.68,.74,.80,true)
             else
@@ -6441,7 +6456,7 @@ function AT.InitQuestHUD()
         end
         if event=="PLAYER_ENTERING_WORLD" then lifecycle.bankOpen=nil end
         local material=lifecycle.openedReceiptOwner
-        if material and material.recentKind=="material" and (event=="GROUP_ROSTER_UPDATE"
+        if material and (material.recentKind=="material" or material.recentKind=="creature") and (event=="GROUP_ROSTER_UPDATE"
             or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
             lifecycle.closeOpenedReceipt(material)
         end

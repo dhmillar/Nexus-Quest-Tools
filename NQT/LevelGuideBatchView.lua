@@ -6933,7 +6933,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:IsTopZonesShown()
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
     end
+    function frame:GetLevelingUnlockScope()
+        local areaPicker=self.areaPicker
+        if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and AT.db and AT.db.enabled~=false)
+            or areaChoice or nextAreaPreviewRecord or areaPicker.leadMode
+            or areaPicker.planBoard and areaPicker.planBoard:IsShown() then return end
+        if self.areaMode=="topZones" then return self.levelingUnlockScope end
+        local desk=areaPicker.fieldGuide
+        if self.areaMode=="leveling" and desk and not (desk.preview or desk.chosen or desk.chapterRun or desk.roadbook
+            or desk.followHere or desk.focusStamp) then return self.levelingUnlockScope end
+    end
     function frame:ShowLeveling()
+        self.levelingUnlockScope={}
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
@@ -6952,6 +6963,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
+        frame.levelingUnlockScope={}
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         frame:Update()
         return true

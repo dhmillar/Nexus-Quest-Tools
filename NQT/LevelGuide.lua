@@ -14527,6 +14527,103 @@ local function trackBrowseQuest(self,row)
     -- A refreshed different actor is a new choice, not permission to route.
     render()
 end
+-- The turn-in event is synchronous, but a fresh successor POI need not
+-- already be part of that census. Only a signed, previously gated local
+-- start can ask the visible comparison for a few extra chart reads.
+function AT.WatchLevelingPaidUnlock(w,paid)
+    local s,probe,view=w.result,w.levelingProbe,w.batchView
+    local stamp=s and s.levelingOfferIdentity
+    local scope=view and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()
+    if not (scope and probe and stamp and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
+        and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
+        and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player") and stamp.faction==safe(UnitFactionGroup,"player")
+        and stamp.level==s.level and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
+        and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
+        and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
+        and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
+    local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
+    local ids,n={},0
+    for _,p in ipairs(s.places) do
+        if p.id==s.currentPlaceID and p.kind=="zone" then
+            for _,q in ipairs(p.lockedChains or {}) do
+                local rule=AT.GetLevelGuideCampaignRule(q.id,field(data,q.id))
+                local strict=field(db and db.RecordedStartPrerequisites,q.id) or rule and rule[7]
+                local linked=strict or field(db and db.GuideChainPredecessors,q.id)
+                local needs,others=false,true
+                for _,prior in ipairs(type(linked)=="table" and linked or {}) do
+                    if prior==paid then needs=true
+                    elseif strict and s.completed[prior]~=true then others=false end
+                end
+                local g=q.giver
+                if needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
+                    and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
+                    and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
+                    ids[q.id],n={x=g.x,y=g.y,name=g.name},n+1
+                    if n==4 then break end
+                end
+            end
+            break
+        end
+    end
+    if n>0 then probe.unlock={paid=paid,scope=scope,left=3,ids=ids,stamp=stamp} end
+end
+function AT.PeekLevelingPaidUnlock(w,s,probe)
+    local u=probe.unlock
+    if not u then return end
+    local stamp,view=s.levelingOfferIdentity,w.batchView
+    if not (stamp and stamp.owner==u.stamp.owner and stamp.owner==AT.char
+        and stamp.guid==u.stamp.guid and stamp.guid==safe(UnitGUID,"player")
+        and stamp.faction==u.stamp.faction and stamp.faction==safe(UnitFactionGroup,"player")
+        and stamp.level==u.stamp.level and stamp.level==AT.GetLiveLevelGuideLevel()
+        and stamp.rawMapID==u.stamp.rawMapID and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and view and view:GetLevelingUnlockScope()==u.scope and s.completed[u.paid]==true) then
+        probe.unlock=nil;return
+    end
+    -- If the ordinary event census has already learned these exact
+    -- starts or a later phase, it needs no extra chart read.
+    for _,p in ipairs(s.places) do
+        if p.id==s.currentPlaceID and p.kind=="zone" then
+            for _,q in ipairs(p.quests) do
+                if u.ids[q.id] and (q.held or q.confirmed and q.status=="Pick up" and q.journeyOffers
+                    and q.journeyOffers[p.id]) then u.ids[q.id]=nil end
+            end
+            break
+        end
+    end
+    for id in pairs(u.ids) do
+        if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id] then u.ids[id]=nil end
+    end
+    if not next(u.ids) or u.left<=0 then probe.unlock=nil;return end
+    u.left=u.left-1
+    if u.left==0 then probe.unlock=nil end
+    local rows=safe(Q and Q.GetQuestsOnMap,s.currentMap)
+    if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
+    local candidates={}
+    for _,v in ipairs(rows) do
+        local id=field(v,"questID")
+        local expected=positive(id) and u.ids[id]
+        if expected and field(v,"isQuestStart")==true and field(v,"mapID")==s.currentMap
+            and AT.LevelGuideMapOfferOwnsChart(v,s.currentMap,s.currentMap) then
+            local x,y=field(v,"x"),field(v,"y")
+            local actor=field(v,"questGiverName")
+            local matched=validPoint(x,y) and abs(x-expected.x)+abs(y-expected.y)<=.006
+                and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor) and key(actor)==key(expected.name))
+                and field(v,"inProgress")==false
+            for _,flag in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
+                if not plain(v[flag]) or v[flag]~=nil and v[flag]~=false then matched=false end
+            end
+            candidates[id]=matched and candidates[id]~=false or false
+        end
+    end
+    for id,match in pairs(candidates) do
+        if match and safe(Q and Q.IsOnQuest,id)==false and completionFlag(id)==false
+            and safe(Q and Q.IsQuestDisabledForSession,id)==false
+            and safe(Q and Q.IsRepeatableQuest,id)==false then
+            probe.unlock=nil
+            return true
+        end
+    end
+end
 -- A zone notification can precede the actual map change. The visible
 -- guide checks only the player's chart, never the user's world map.
 -- For a few seconds after arrival, compare just local starter witnesses
@@ -14560,6 +14657,8 @@ function AT.FollowLevelingLocation(self)
             local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
             changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
         end
+    elseif not changed and probe.unlock then
+        changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
     end
     if changed then
         if self:RefreshJourneyEvidence() then render() end
@@ -15946,7 +16045,9 @@ local function buildWindow()
                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
             end
         end
-        if event=="QUEST_TURNED_IN" and positive(qid) then AT.InvalidateZoneQuestProgress(qid)
+        if event=="QUEST_TURNED_IN" and positive(qid) then
+            AT.WatchLevelingPaidUnlock(w,qid)
+            AT.InvalidateZoneQuestProgress(qid)
         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
         -- A pin or native tracker change affects ownership and route
         -- controls, not eligibility, objective progress or the catalog.

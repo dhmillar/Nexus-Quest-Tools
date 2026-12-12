@@ -14728,3 +14728,112 @@ AT.RankQuestOrdinaryMaterialEvidence={
         [6889]={[0]={{251291,2,4,2521,"Hippogryph Youth",71309,1},{251261,1,1,2521,"Hippogryph Matriarch",71139,1},{251284,5,7,2521,"Hippogryph Protector",71139,0},{251291,1,4,2521,"Hippogryph Youth",71139,1},{251661,3,14,2521,"Galestrider",71139,0}},[1]={{251284,2,4,2521,"Hippogryph Protector",71346,0},{251661,4,24,2521,"Galestrider",71346,0},{251284,1,2,2521,"Hippogryph Protector",71139,0},{259394,1,1,2521,"Snapbeak the Quick",71139,0}},record=465053,count=3,side=0,title="Restocking the Larders",mask="ffffffffffffffff"},
     },
 }
+
+-- Same-build expanded quest-conditioned creature captures (Dec 9–12, 2026).
+-- Efficient Games, CC BY 4.0, revision d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
+-- quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639; loot blob 91626b44d90f6c697ee402e9cdcc478421ad2042.
+-- Native objective ID / item / required amount. Rows are NPC, item slots,
+-- opened windows, observed UI map, canonical English name, contributors,
+-- capture end day. Same actor/mode/build snapshot replaces, never adds.
+-- These are read-only receipts, not rates, target options or route evidence.
+do
+local expanded={
+    [126]={
+        [3614]={record=379990,count=1,title="Howling in the Hills",mask="ffffffffffffffff",side=0,[1]={{518,1,1,1433,"Yowler",1,12}}},
+    },
+    [347]={
+        [2798]={record=380279,count=5,title="Rethban Ore",mask="ffffffffffffffff",side=0,[1]={{580,2,4,1433,"Redridge Drudger",1,12}}},
+    },
+    [671]={
+        [4495]={record=380623,count=10,title="Foul Magics",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{2586,1,2,1417,"Syndicate Highwayman",1,12},{2587,5,8,1417,"Syndicate Pathstalker",1,12},{2589,4,12,1417,"Syndicate Mercenary",1,12}}},
+    },
+    [672]={
+        [4512]={record=381087,count=10,title="Raising Spirits",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{2559,9,19,1417,"Highland Strider",1,12},{2560,1,1,1417,"Highland Thrasher",1,12}}},
+    },
+    [789]={
+        [4862]={record=380649,count=10,title="Sting of the Scorpid",mask="ffffffffffffffff",side=0,[0]={{3124,9,13,1411,"Scorpid Worker",1,12},{3281,1,1,1411,"Sarkoth",1,12}}},
+    },
+    [790]={
+        [4905]={record=380806,count=1,title="Sarkoth",mask="ffffffffffffffff",side=0,[0]={{3281,1,1,1411,"Sarkoth",1,12}}},
+    },
+    [791]={
+        [4870]={record=381150,count=8,title="Carry Your Weight",mask="ffffffffffffffff",side=0,[0]={{3128,5,10,1411,"Kul Tiras Sailor",1,12},{3129,3,8,1411,"Kul Tiras Marine",1,12}}},
+    },
+    [794]={
+        [4859]={record=381383,count=1,title="Burning Blade Medallion",mask="ffffffffffffffff",side=0,[0]={{3183,1,1,1411,"Yarrog Baneshadow",1,12}}},
+    },
+    [817]={
+        [4892]={record=381213,count=4,title="Practical Prey",mask="ffffffffffffffff",side=0,[0]={{3121,4,6,1411,"Durotar Tiger",1,12}}},
+    },
+    [818]={
+        [4887]={record=380770,count=4,title="A Solvent Spirit",mask="ffffffffffffffff",side=0,[0]={{3103,4,8,1411,"Makrura Clacker",1,12}}},
+        [4888]={record=380771,count=8,title="A Solvent Spirit",mask="ffffffffffffffff",side=0,[0]={{3106,8,10,1411,"Pygmy Surf Crawler",1,12}}},
+    },
+    [1485]={
+        [6487]={record=381426,count=6,title="Vile Familiars",mask="ffffffffffffffff",side=0,[0]={{3101,6,6,1411,"Vile Familiar",1,12}}},
+    },
+    [5726]={
+        [14544]={record=383869,count=1,title="Hidden Enemies",mask="ffffffffffffffff",side=0,[0]={{3198,2,17,1411,"Burning Blade Apprentice",1,12}},[1]={{3197,1,6,1411,"Burning Blade Fanatic",1,12}}},
+    },
+    [86757]={
+        [279507]={record=476917,count=4,title="Slowing the Orc Advance",mask="55155555b1354c4d",side=1,[0]={{11680,4,4,1440,"Horde Scout",1,12}}},
+        [279505]={record=476916,count=6,title="Slowing the Orc Advance",mask="55155555b1354c4d",side=1,[0]={{11682,5,5,1440,"Horde Grunt",1,12}},[1]={{11682,1,1,1440,"Horde Grunt",1,12}}},
+    },
+    [92684]={
+        [253597]={record=465409,count=7,title="Ornery Ornery Galestriders",mask="ffffffffffffffff",side=0,[0]={{251707,7,17,2521,"Ornery Galestrider",1,12}}},
+    },
+    [92685]={
+        [253596]={record=465408,count=7,title="The Hills Have Eyes",mask="ffffffffffffffff",side=0,[0]={{252820,7,13,2521,"Bandit Highwayman",1,12}}},
+    },
+    [93317]={
+        [257941]={record=466417,count=6,title="Crab Season",mask="ffffffffffffffff",side=0,[0]={{254588,6,13,2521,"Windsong Crawler",1,12}},[1]={{254588,6,21,2521,"Windsong Crawler",1,12}}},
+    },
+    [93736]={
+        [262357]={record=467317,count=10,title="Unwelcome Spirits",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{251676,10,16,2521,"Wind Hollow",1,12}}},
+    },
+    [93740]={
+        [255658]={record=467270,count=10,title="Blood for Blood",mask="aa2aaaaa4e0ab3b2",side=2,[1]={{253511,2,3,2521,"Al'Aketh Pillager",1,12},{270201,8,29,2521,"Al'Aketh Brawler",1,12}}},
+    },
+    [94486]={
+        [265140]={record=468817,count=20,title="Feathers for Binding",mask="ffffffffffffffff",side=0,[0]={{256092,7,7,2521,"Shadowgale Shriekling",1,12}}},
+    },
+    [94487]={
+        [265141]={record=468818,count=10,title="Unwanted and Unworthy",mask="ffffffffffffffff",side=0,[0]={{252664,10,11,2521,"Al'Aketh Stormchaser",1,12},{252665,1,1,2521,"Al'Aketh Footsoldier",1,12}}},
+    },
+    [97223]={
+        [277128]={record=475459,count=1,title="Bloodtalon Matriarch",mask="ffffffffffffffff",side=0,[0]={{268530,1,1,1411,"Bloodtalon Matriarch",1,12}}},
+    },
+    [97539]={
+        [278225]={record=476080,count=12,title="Silky Sutures",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{2563,5,9,1417,"Plains Creeper",1,12},{2565,7,11,1417,"Giant Plains Creeper",1,12}}},
+    },
+    [99156]={
+        [286326]={record=479477,count=1,title="Rear Guard Patrol",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{276020,1,1,1420,"Riptear",1,12}}},
+    },
+}
+for quest,items in pairs(expanded) do
+    local byQuest=AT.RankQuestRecentCreatureEvidence[quest]
+    if not byQuest then byQuest={};AT.RankQuestRecentCreatureEvidence[quest]=byQuest end
+    for item,record in pairs(items) do
+        local old=byQuest[item]
+        if not old then byQuest[item]=record
+        elseif old.record==record.record and old.count==record.count and old.title==record.title and old.mask==record.mask then
+            for mode=0,1 do
+                if record[mode] then
+                    local current=old[mode] or {}
+                    old[mode]=current
+                    for _,sample in ipairs(record[mode]) do
+                        local which
+                        for n,prior in ipairs(current) do if prior[1]==sample[1] then which=n;break end end
+                        if which then
+                            -- Both records are cumulative same-build snapshots.
+                            -- Preserve current proof if new input ever shrinks.
+                            local prior=current[which]
+                            if sample[2]>=prior[2] and sample[3]>=prior[3] then current[which]=sample end
+                        else current[#current+1]=sample end
+                    end
+                end
+            end
+        end
+    end
+end
+end
