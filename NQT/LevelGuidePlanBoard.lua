@@ -47,6 +47,7 @@ local function samePreview(a,b)
                 or c.npc~=d.npc or c.actor~=d.actor or c.map~=d.map or c.x~=d.x or c.y~=d.y or c.faction~=d.faction then return false end
         end
     end
+    if (a.stopOrder or b.stopOrder) and not AT.SameLevelingRewardStop(a.stopOrder,b.stopOrder) then return false end
     if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
     if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
     local p,q=a.token,b.token
@@ -60,7 +61,7 @@ local function samePreview(a,b)
     -- Match all four displayed steps, including grouped pickup labels.
     -- A new member or later contact is a new preview even if the first
     -- quest and its verified point have not changed.
-    for i=1,4 do
+    for i=1,math.max(#a.steps,#b.steps) do
         local x,y=a.steps[i],b.steps[i]
         if (x==nil)~=(y==nil) then return false end
         if x then
@@ -419,7 +420,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
                 local stop=p and p.stopYield
                 if stop and not short and not earlier and not chapterVisible then
-                    risk=stop.covers and ("%s XP after %d hand-ins: enough to level")
+                    risk=stop.solo and brief("One hand-in can level you: "..stop.solo.name,math.max(36,math.floor(fieldW*.19)))
+                        or stop.covers and ("%s XP after %d hand-ins: enough to level")
                         :format(numbers(stop.xp),#stop.members)
                         or ("%s reported XP after %d hand-ins"):format(numbers(stop.xp),#stop.members)
                 end
@@ -460,7 +462,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local stepY=chapterVisible and 77 or 106
                 local noteY=p and actionY-25 or 55
                 local limit=math.min(preview and #c.steps or 3,math.max(1,math.floor((noteY-2-stepY)/stepSize)))
-                local total=chapterVisible and #chapter or p and #p.steps or 0
+                local visibleSteps=p and (not preview and p.compactSteps or p.steps)
+                local total=chapterVisible and #chapter or visibleSteps and #visibleSteps or 0
                 local firstStep=1
                 if preview and total>limit then
                     local anchor=math.min(total,self.stepAnchor or 1)
@@ -477,7 +480,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 end
                 for j,row in ipairs(c.steps) do
                     local index=firstStep+j-1
-                    local step=p and j<=limit and p.steps[index]
+                    local step=visibleSteps and j<=limit and visibleSteps[index]
                     if chapterVisible then
                         local edge=j<=limit and chapter[index]
                         step=edge and {kind="inspect",title=edge.title,
@@ -499,7 +502,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 c.notice:SetShown(not chapterVisible or noteY>=stepY+math.min(limit,total)*stepSize)
                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
                 box(c.preview,c,12,actionY,116,24)
-                c.preview.caption:SetText(total>limit and ("Preview %d steps"):format(total) or "Preview")
+                local fullCount=not chapterVisible and p and p.compactSteps and #p.steps or total
+                c.preview.caption:SetText(fullCount>limit and ("Preview %d steps"):format(fullCount) or "Preview")
                 c.chapterToggle:SetShown(not not (p and preview and chapter))
                 c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
                 box(c.chapterToggle,c,12,actionY,127,24)

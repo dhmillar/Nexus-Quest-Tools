@@ -1527,7 +1527,17 @@ function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
         if not (endAt and endAt.actor==contact.actor and endAt.entity==contact.npc) then return end
         local rec=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
         local expected=rec and rec[10]
-        local obs=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q]
+        local db=AT.NQTDB
+        local obs=db and db.ObjectiveSpots and db.ObjectiveSpots[q]
+        -- Some audited multi-target work is recorded separately. Use
+        -- that source only when the ordinary corpus has no record, never
+        -- to replace disagreement, and reconcile the whole set below.
+        if obs==nil and db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[q] then
+            local version,build=read(GetBuildInfo)
+            if version=="1.60.1" and (build=="71139" or build=="71309" or build=="71346") then
+                obs=db.ExactDuplicateApproaches[q]
+            end
+        end
         if not (rec and rec[4]==0 and type(expected)=="table" and #expected>0 and #expected<=8
             and type(obs)=="table") then return end
         -- Reconcile every objective, not merely one convenient map record.
@@ -1556,19 +1566,53 @@ function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
     local a=payment(first)
     if not a then return end
     local result={members={a},xp=a.xp,needed=gap,contact=contact.actor}
-    local one=a.xp>=gap
+    local solo=a.xp>=gap and a or nil
     for i=1,math.min(3,#group) do
         local more=payment(group[i])
         if more and more.id~=a.id then
             result.members[#result.members+1]=more
             result.xp=result.xp+more.xp
-            one=one or more.xp>=gap
+            if more.xp>=gap and (not solo or more.xp>solo.xp) then solo=more end
         end
     end
     if #result.members<2 then return end
-    result.covers=not one and result.xp>=gap
+    result.covers=not solo and result.xp>=gap
+    result.solo=solo
     return result
 end
+
+function AT.SameLevelingRewardStop(a,b)
+    if not a or not b then return not a and not b end
+    if not sameContact(a.contact,b.contact) or #a.members~=#b.members then return false end
+    for i,r in ipairs(a.members) do
+        local other=b.members[i]
+        if r.id~=other.id or r.xp~=other.xp or r.name~=other.name then return false end
+    end
+    return true
+end
+
+-- A live group is not a common objective, route, or ready reward. Carry
+-- only the already qualified reward members into their individual stages.
+function AT.BuildLevelingRewardStop(stop,contact,area,pickup)
+    if not (stop and stop.covers and contact and pickup and area.map==contact.map) then return end
+    local members=stop.members
+    local steps={pickup}
+    for _,r in ipairs(members) do
+        local goal=safeTitle(read(AT.GetLevelingFieldGoal,r.id))
+        if not goal or not safeTitle(r.name) then return end
+        steps[#steps+1]={kind="objectives",title=r.name,detail=goal,questID=r.id,
+            mapID=contact.map,routeEvidence="unknown",actionable=false}
+    end
+    local finish={kind="turnin",title=("Return to %s"):format(contact.actor),
+        detail=("Turn in each of your %d quests here for its own reward."):format(#members),
+        actor=contact.actor,mapID=contact.map,routeEvidence="unknown",actionable=false}
+    steps[#steps+1]=finish
+    local compact={pickup,{kind="objectives",title=("Complete %d separate quests"):format(#members),
+        detail="Preview for each objective; finish each quest before handing it in.",
+        mapID=contact.map,routeEvidence="unknown",actionable=false},finish}
+    return steps,compact,{contact=contact,members=members}
+end
+
 local function contactPlanText(item,contact,group,total)
     local names={item.name}
     for i=1,math.min(#group,3) do names[#names+1]=group[i].item.name end
@@ -7085,7 +7129,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
         local take={}
-        local stopYield
+        local stopYield,stopOrder,compactSteps
         if first then
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
@@ -7109,7 +7153,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
             end
             take[1]=pickup(first,names,buddies and contact.actor)
-            if first.item.actionable then
+            if stopYield and stopYield.covers then
+                local earned={}
+                for _,r in ipairs(stopYield.members) do earned[#earned+1]=r.name end
+                local confirmed=pickup(first,earned,contact.actor)
+                local full,compact,receipt=AT.BuildLevelingRewardStop(stopYield,contact,a,confirmed)
+                if full then take,compactSteps,stopOrder=full,compact,receipt end
+            end
+            if not stopOrder and first.item.actionable then
                 local q=first.item.id
                 local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
                 local actor,areaName=read(AT.GetLevelingFieldFinish,q)
@@ -7139,13 +7190,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     questID=q,mapID=delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
                     routeEvidence="unknown",actionable=false}
             end
-            for _,e in ipairs(order.entries) do
-                if #take>=4 then break end
-                if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
+            if not stopOrder then
+                for _,e in ipairs(order.entries) do
+                    if #take>=4 then break end
+                    if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
+                end
             end
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
+            stopOrder=stopOrder,compactSteps=compactSteps,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
                 reportedZeroRewards=a.pickupZero,unknownRewards=a.pickupUnknown,scouts=a.leads},
@@ -7266,6 +7320,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local firstLeg=updated and updated.steps[1]
                 if not (fresh and first and firstLeg and updated.disposition=="actionable" and
                     firstLeg.title==p.steps[1].title and firstLeg.detail==p.steps[1].detail and
+                    AT.SameLevelingRewardStop(p.stopOrder,updated.stopOrder) and
                     first.item.actionable and not first.item.partyDeferred and
                     t.faction and read(UnitFactionGroup,"player")==t.faction and
                     t.owner==AT.char and t.character==characterKey() and first.item.id==t.step.id and

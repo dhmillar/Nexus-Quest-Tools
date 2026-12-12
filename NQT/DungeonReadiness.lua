@@ -411,6 +411,27 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==34 then
+        if intents and selected then
+            local resultStep=safe(AT.GetStockadeQuestEvidence,result,place,r.quest,status,plan.arrival)
+            if resultStep then
+                plan.stockadeQuest=resultStep
+                plan.preparation={note=resultStep.note}
+                local keepPoint=resultStep.stage=="handoff" and plan.next.kind=="turn_in"
+                    and plan.next.actor==resultStep.next.actor and plan.next.mapID==resultStep.handoffMap
+                if keepPoint then plan.next.label=resultStep.next.label
+                else plan.next=resultStep.next end
+            end
+        elseif not selectedQuestID and plan.next.kind=="scout" and plan.readyPickupCount==0
+            and plan.inLogCount==0 and plan.readyToTurnIn==0 then
+            local follow=safe(AT.GetStockadeFollowUp,result,place)
+            if follow then
+                plan.stockadeFollowUp=follow
+                plan.preparation={note=follow.note}
+                plan.next=follow.next
+            end
+        end
+    end
     if inspectScene and spec[2]==70 and not selectedQuestID and plan.next.kind=="scout"
         and not plan.belowBand and not plan.aboveBand and plan.readyPickupCount==0
         and plan.readyToTurnIn==0 and plan.inLogCount==0 then

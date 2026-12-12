@@ -864,6 +864,72 @@ local function capitalInverseStillBlank(maps,map,world,side,wx,wy,z,character,db
     return true
 end
 
+-- A known current capital can lose its own position read and the
+-- scoped inverse together. Only a live parent player read, precise
+-- native City containment and a native City forward round trip may
+-- supply those fractions. A map rectangle by itself proves nothing.
+local function capitalColdCoordinates(maps,map,info,kind,world,point,wx,wy)
+    local function fact(t,k)
+        if clean(t) and type(t)=="table" then
+            local v=rawget(t,k)
+            if clean(v) then return v end
+        end
+    end
+    local function xy(v)
+        if clean(v) and v then return safe(function() return v:GetXY() end) end
+    end
+    local parent=fact(info,"parentMapID")
+    local types=Enum and Enum.UIMapType
+    local continent=world==0 and 1415 or world==1 and 1414
+    -- The six signed native capital charts are direct children of
+    -- their classic continent. An orphan or unexpected phase is not it.
+    if not continent or parent~=continent then return end
+    local parentInfo=safe(maps.GetMapInfo,parent)
+    if fact(parentInfo,"mapID")~=parent
+        or fact(parentInfo,"mapType")~=(types and types.Continent or 2) then return end
+    local v=safe(maps.GetPlayerMapPosition,parent,"player")
+    local u,w=xy(v)
+    if not goodPlace({map=parent,x=u,y=w}) or u==0 and w==0 then return end
+    local area,p=safe(maps.GetWorldPosFromMapPos,parent,v)
+    local X,Y=xy(p)
+    if not (finite(area) and finite(X) and finite(Y)) then return end
+    if area~=world or (X-wx)^2+(Y-wy)^2>.10^2 then return nil,nil,"position_conflict" end
+    local hit=safe(maps.GetMapInfoAtPosition,parent,u,w)
+    local id,k,parentHit=fact(hit,"mapID"),fact(hit,"mapType"),fact(hit,"parentMapID")
+    if not (finite(id) and finite(k) and finite(parentHit)) then return end
+    if id~=map or k~=kind or parentHit~=parent then return nil,nil,"position_conflict" end
+    local a,b,c,d=safe(maps.GetMapRectOnMap,map,parent)
+    if not (finite(a) and finite(b) and finite(c) and finite(d) and 0<=a and a<b and b<=1
+        and 0<=c and c<d and d<=1 and u>=a and u<=b and w>=c and w<=d) then return end
+    local x,y=(u-a)/(b-a),(w-c)/(d-c)
+    if not goodPlace({map=map,x=x,y=y}) or x==0 and y==0 then return end
+    local mapped,q=safe(maps.GetWorldPosFromMapPos,map,safe(CreateVector2D,x,y))
+    local A,B=xy(q)
+    if not (finite(mapped) and finite(A) and finite(B)) then return end
+    if mapped~=world or (A-wx)^2+(B-wy)^2>.10^2 then return nil,nil,"position_conflict" end
+    local current=safe(maps.GetMapInfo,map)
+    if fact(current,"mapID")~=map or fact(current,"mapType")~=kind or fact(current,"parentMapID")~=parent then return end
+    -- Do not use derived geometry after the normal scoped inverse wakes
+    -- or changes phase while we are assembling this one observation.
+    local ok,scoped,position=pcall(maps.GetMapPosFromWorldPos,world,point,map)
+    if not ok or not clean(scoped) or not clean(position) then return end
+    if (scoped~=nil and scoped~=map) or (scoped==nil and position~=nil) then return nil,nil,"position_conflict" end
+    if position~=nil then
+        local g,h=xy(position)
+        if not (finite(g) and finite(h)) then return end
+        if g~=0 or h~=0 then
+            local nativeWorld,raw=safe(maps.GetWorldPosFromMapPos,map,position)
+            local nx,ny=xy(raw)
+            if finite(nativeWorld) and finite(nx) and finite(ny)
+                and (nativeWorld~=world or (nx-wx)^2+(ny-wy)^2>.10^2) then
+                return nil,nil,"position_conflict"
+            end
+            return
+        end
+    end
+    return x,y
+end
+
 -- The existing stock map vector stays authoritative for route planning,
 -- world progress and pin arrival. Return a separate, tightly corroborated
 -- pose only when two ordinary ground observations narrowly disagree.
@@ -974,9 +1040,12 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
     x,y=vectorXY(result)
     local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
     if blank then
-        if capital then return end -- no capital affine/contained recovery
         local reason
-        x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
+        if capital then
+            x,y,reason=capitalColdCoordinates(maps,map,info,kind,world,point,wx,wy)
+        else
+            x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
+        end
         if not finite(x) or not finite(y) then return nil,nil,reason end
     else
         if not finite(id) or id~=map or not goodPlace({map=map,x=x,y=y}) or (x==0 and y==0) then return end
@@ -1005,7 +1074,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
         end
         -- Ground-derived even though a scoped native inverse was positive:
         -- both the map and fast minimap must discard stale proof/pixels.
-        return x,y,nil,true,true
+        return x,y,nil,true,true,nil,nil,blank
     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
         return nil,nil,"position_conflict"
     end
@@ -2151,3 +2220,21 @@ end
 
 
 
+
+-- Only the exact, freshly witnessed City origin may stand in for its
+-- absent scoped inverse while serializing a verified manual route. No
+-- other vertex, floor, endpoint or owner takes this capability.
+function AT.GetExactColdCapitalRouteVertex(from,world,x,y)
+    if not from or not finite(from.map) or from.map<1453 or from.map>1458
+        or not finite(x) or not finite(y) then return end
+    local maps=C_Map
+    if not maps then return end
+    local projected,q=safe(maps.GetWorldPosFromMapPos,from.map,safe(CreateVector2D,from.x,from.y))
+    if not clean(q) or not q then return end
+    local a,b=safe(function() return q:GetXY() end)
+    if not (finite(projected) and projected==world and finite(a) and finite(b)
+        and (a-x)^2+(b-y)^2<=.000001^2) then return end
+    local u,v,why,verified,_,_,_,cold=AT.GetWaypointPlayerCoordinates(from.map,true)
+    if not why and verified==true and cold==true and rawequal(maps,C_Map) and finite(u) and finite(v)
+        and math.abs(u-from.x)<=1e-9 and math.abs(v-from.y)<=1e-9 then return from end
+end

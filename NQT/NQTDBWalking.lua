@@ -1163,7 +1163,7 @@ local function mapCandidates(from,to)
     end
     return out
 end
-local function projectOut(world,x,y,hint,strictBlank)
+local function projectOut(world,x,y,hint,strictBlank,reportZero)
     local map,p,blank
     if strictBlank then
         local ok
@@ -1184,6 +1184,9 @@ local function projectOut(world,x,y,hint,strictBlank)
     local result={map=map,x=u,y=v}
     local w,rx,ry=project(result)
     if w==world and (rx-x)^2+(ry-y)^2<=1 then return result end
+    -- Only the exact City origin adds this sentinel observation. Keep
+    -- the ordinary pending/missing meanings for every existing caller.
+    if reportZero and strictBlank and hint==map and u==0 and v==0 then return nil,w==nil,false,true end
     if w==nil then return nil,true end -- Forward transform is not ready either.
 end
 -- A restored chart coordinate does not establish a dry or reachable endpoint.
@@ -1331,8 +1334,17 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local directCache,decision,originalProjectionOwner
         local parentProof,parentChart,parentDecision,usedParent
         local directAllowed=directPin and not coldWaypoint
+        local cityPin=directAllowed and from.coldCapitalSource==true
+            and from.map==to.map and from.map>=1453 and from.map<=1458
+        local cityX,cityY
+        if cityPin then
+            local world,x,y=project(from)
+            if world==projectionWorld then cityX,cityY=x,y end
+        end
         local function projectKnown(x,y,hint)
-            if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint,directAllowed) end
+            if not coldCaches or not hint then
+                return projectOut(projectionWorld,x,y,hint,directAllowed,cityPin and hint==from.map)
+            end
             local vector=CreateVector2D(x,y)
             local ok,map,p=pcall(C_Map.GetMapPosFromWorldPos,projectionWorld,vector,hint)
             if not ok or issecretvalue and (issecretvalue(map) or issecretvalue(p)) then return end
@@ -1357,7 +1369,26 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
             end
         end
         local function projectVertex(x,y,lastHint)
-            local point,_,empty=projectKnown(x,y,lastHint)
+            local point,_,empty,zero=projectKnown(x,y,lastHint)
+            -- Keep a signed same-city walk projected on its real chart
+            -- when only the actual origin's inverse is blank. Do not
+            -- override positive contradictory data or project any other vertex.
+            if not point and cityX and lastHint==from.map and (x-cityX)^2+(y-cityY)^2<=.000001^2 then
+                if empty==true or zero==true then
+                    point=call(AT.GetExactColdCapitalRouteVertex,from,projectionWorld,x,y)
+                end
+                if not point then
+                    -- Do not publish a City solve under a revoked
+                    -- originating witness. Existing projection-not-ready
+                    -- backoff may observe just this exact vertex later.
+                    local function ready()
+                        local projected,_,blank,sentinel=projectKnown(x,y,lastHint)
+                        return projected~=nil or (blank==true or sentinel==true)
+                            and call(AT.GetExactColdCapitalRouteVertex,from,projectionWorld,x,y)~=nil
+                    end
+                    return nil,lastHint,false,ready
+                end
+            end
             local allBlank=directAllowed and empty==true
             if not point then
                 for _,hint in ipairs(candidates) do
@@ -1478,7 +1509,11 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 end
                 local x,y
                 if type(k)=="table" then x,y=k[1],k[2] else x,y=cellCenter(D,floor(k/W),k%W) end
-                local point,hint,mayLoad=projectVertex(x,y,lastHint)
+                local point,hint,mayLoad,coldCapitalReady=projectVertex(x,y,lastHint)
+                if coldCapitalReady then
+                    callback(nil,"projection",winner,coldCapitalReady)
+                    return
+                end
                 if point then lastHint=hint end
                 if not point then
                     -- A later chart may be populating. Preserve the verified
