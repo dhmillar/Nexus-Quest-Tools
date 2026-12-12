@@ -297,8 +297,16 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             actor=field(r.quest,"journeyDialogActor") or field(r.quest,"journeyTurnInActor")
             if not (chart(m) and title(actor)) then m,actor=nil,nil end
         end
-        next("turn_in",title(actor) and ("Turn in "..r.name.." to "..actor..".") or
-            ("Turn in "..r.name..". Check the recipient in your quest log."),r,m,actor,x,y,xy(x,y) and "verified_recipient_point")
+        local recipient
+        if not title(actor) then recipient=safe(AT.ResolveDungeonBrowseRecipient,result,place,r.quest,plan.arrival) end
+        if recipient and (not positive(m) or m==recipient.mapID) then
+            plan.recipient=recipient
+            next("turn_in","Turn in "..r.name..(recipient.npc and " to " or " at ")..recipient.actor
+                .." in "..recipient.area..".",r,recipient.mapID,recipient.actor,nil,nil,recipient.evidenceKind)
+        else
+            next("turn_in",title(actor) and ("Turn in "..r.name.." to "..actor..".") or
+                ("Turn in "..r.name..". Check the recipient in your quest log."),r,m,actor,x,y,xy(x,y) and "verified_recipient_point")
+        end
     elseif status=="pickup" and (plan.available or intents) then
         local p=r.proof
         local actor=field(p,"actor")

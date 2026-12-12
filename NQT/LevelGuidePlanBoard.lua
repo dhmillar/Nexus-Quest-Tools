@@ -35,6 +35,20 @@ end
 local function samePlan(a,b)
     return a and b and a.id==b.id and a.kind==b.kind and a.stage==b.stage
 end
+local function samePreview(a,b)
+    if not samePlan(a,b) or a.disposition~=b.disposition then return false end
+    if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
+    local p,q=a.token,b.token
+    if p or q then
+        if type(p)~="table" or type(q)~="table" then return false end
+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","mapID","placeID"}) do
+            if p[k]~=q[k] then return false end
+        end
+    end
+    local x,y=a.steps[1],b.steps[1]
+    return x and y and x.kind==y.kind and x.questID==y.questID and x.actor==y.actor
+        and x.mapID==y.mapID and x.x==y.x and x.y==y.y
+end
 local function brief(value,cap)
     if not text(value) or #value<=cap then return value end
     local boundary=cap+1
@@ -62,7 +76,8 @@ local function sortedDecision(d)
         end
     end
     add(d.winner)
-    for _,p in ipairs(d.alternatives or {}) do if #out<2 then add(p) end end
+    local limit=d.compareAlternatives and 3 or 2
+    for _,p in ipairs(d.alternatives or {}) do if #out<limit then add(p) end end
     return out
 end
 
@@ -85,6 +100,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if sheet.preview then sheet.preview=nil;handlers.refresh() else sheet:Close() end
     end)
     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
+    sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
+        if not sheet.preview then
+            sheet.compareOutdoor=not sheet.compareOutdoor or nil
+            handlers.refresh()
+        end
+    end)
+    sheet.compareAlternative:Hide()
     local function card()
         local c=CreateFrame("Frame",nil,sheet)
         fill(theme,c,panel):SetAllPoints()
@@ -109,11 +131,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end
     sheet.cards={card(),card()}
     function sheet:Close()
-        self.preview=nil;self:Hide()
+        self.preview,self.compareOutdoor=nil,nil;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
-        if handlers.allowed() then self.preview=nil;self:Show();handlers.refresh() end
+        if handlers.allowed() then self.preview,self.compareOutdoor=nil,nil;self:Show();handlers.refresh() end
     end
     function sheet:Paint(decision,context)
         if not self:IsShown() then return end
@@ -121,7 +143,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local choices=sortedDecision(decision)
         local preview
         if self.preview then
-            for _,p in ipairs(choices) do if samePlan(p,self.preview) then preview=p;break end end
+            for _,p in ipairs(choices) do if samePreview(self.preview,p) then preview=p;break end end
             self.preview=preview
         end
         local empty=#choices==0
@@ -137,7 +159,18 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local cardHeight=math.max(1,bottom-top)
         local cardW=math.floor((w-38)/2)
         local mode=context.mode
-        local first,second=preview or choices[1],not preview and choices[2] or nil
+        local outdoor,dungeon
+        if decision.compareAlternatives and choices[1] and choices[1].kind=="outdoor" then
+            for i=2,#choices do
+                local a=choices[i]
+                if a.disposition=="actionable" and a.kind=="outdoor" and not outdoor then outdoor=a
+                elseif a.disposition=="actionable" and a.kind=="dungeon" and not dungeon then dungeon=a end
+            end
+        end
+        local switch=outdoor and dungeon and mode~="unknownLocation"
+        if not switch then self.compareOutdoor=nil end
+        local primarySecond=switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
+        local first,second=preview or choices[1],not preview and primarySecond or nil
         for i,c in ipairs(self.cards) do
             local p=i==1 and first or i==2 and second
             c.plan=p or nil
@@ -212,8 +245,16 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             end
         end
         box(self.dungeons,self,w-102,h-33,88,24)
-        fieldText(self.foot,self,14,h-31,w-126,24,
-            "Use a plan to open its next step. Track is separate and never runs from Preview.")
+        local showSwitch=not not (switch and not preview)
+        self.compareAlternative:SetShown(showSwitch)
+        if showSwitch then
+            box(self.compareAlternative,self,14,h-33,145,24)
+            self.compareAlternative.caption:SetText(self.compareOutdoor and "Compare dungeon" or "Compare zone plan")
+        end
+        local x=showSwitch and 170 or 14
+        fieldText(self.foot,self,x,h-31,w-x-112,24,
+            showSwitch and "Preview keeps your guide and pin unchanged."
+                or "Use a plan to open its next step. Track is separate and never runs from Preview.")
     end
     return sheet
 end

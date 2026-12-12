@@ -4788,11 +4788,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local current=frame:RefreshLevelingActivity()
                     local compare=current and current.comparison
                     local best=current and current.winner and current.winner.steps[1]
-                    local dungeon
-                    for _,a in ipairs(current and current.ranked or {}) do
-                        if a.kind=="dungeon" and a.disposition=="actionable" then dungeon=true;break end
-                    end
-                    if not (not dungeon and compare and compare.basis=="first_reported_payout"
+                    if not (compare and compare.basis=="first_reported_payout"
                         and compare.recommendedID==fresh.id and id(compare.firstPayoutXP) and best
                         and best.questID==firstLeg.questID and best.actor==firstLeg.actor and best.mapID==firstLeg.mapID
                         and best.x==firstLeg.x and best.y==firstLeg.y) then
@@ -4857,10 +4853,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local known=id(snapshot.currentMap)
         local activity=self.activityDecision
         local dungeonPlan=nextDungeonAlternatives(activity)
-        -- Don't replace a genuine dungeon alternative with the second
-        -- outdoor card. Those workflows still have the C1 side-by-side.
-        local comparison=not (dungeonPlan and dungeonPlan.disposition=="actionable")
-            and activity and activity.comparison
+        -- A local dungeon pickup is a distinct alternative, not a reason
+        -- to erase the answer to the next-level vs longer-zone question.
+        local comparison=activity and activity.comparison
         local picks=zones
         if comparison then
             local ordering={}
@@ -4915,6 +4910,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif comparison then d.alternatives[#d.alternatives+1]=dungeonPlan
             else table.insert(d.alternatives,1,dungeonPlan) end
             if not comparison and not activity.comparison then d.reason=safeTitle(activity.reason) end
+        end
+        if d.winner and d.winner.kind=="outdoor" and dungeonPlan and dungeonPlan.disposition=="actionable" then
+            for _,option in ipairs(d.alternatives) do
+                if option.kind=="outdoor" and option.disposition=="actionable" and option.id~=d.winner.id then
+                    d.compareAlternatives=true
+                    break
+                end
+            end
         end
         local r=zones and zones[1] and zones[1].offerComparison
         if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
