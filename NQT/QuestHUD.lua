@@ -3343,6 +3343,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         height=height+lineHeight+2
         return f,lineTop,lineHeight
     end
+    if not row.partyOnly and lifecycle.standingView then
+        local standing,status=call(AT.GetRankQuestStandingGate,row.id,list,ready,lifecycle.standingView)
+        if is(standing,"string") then
+            if status=="below" then add(standing,0,1,.68,.40)
+            else add(standing,0,.56,.86,.83) end
+        end
+    end
     local inlineMobSize=18
     local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC,lootObjective)
         iconsUsed=iconsUsed+1
@@ -3514,7 +3521,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         local shownFieldHint,shownCreditHints
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
-            if is(label,"string") and label~="" then
+            if is(label,"nil") or is(label,"string") and label=="" then
+                local direction=not row.partyOnly and call(AT.GetRankQuestExplorationHint,row.id,o,list)
+                if is(direction,"string") then add(direction,0,.56,.86,.83) end
+            elseif is(label,"string") then
                 local kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label)
                 local item=objectiveDropItem(row.id,o,label)
                 local done=field(o,"finished")==true
@@ -3528,7 +3538,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
                 local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
                 local fieldHint=not row.partyOnly and not done and not acquisition
-                    and call(AT.GetRankQuestNativeFieldHint,row.id,o)
+                    and (call(AT.GetRankQuestNativeFieldHint,row.id,o)
+                        or call(AT.GetRankQuestExplorationHint,row.id,o,list))
                 if is(fieldHint,"string") and fieldHint~=shownFieldHint then
                     shownFieldHint=fieldHint
                     if findNpc then label=label.."  |cff9bd6d4"..fieldHint.."|r"
@@ -4250,6 +4261,35 @@ function lifecycle.feeMoneyChanged()
     pushRefresh()
 end
 
+function lifecycle.standingSet(wanted)
+    if not lifecycle.watcher or lifecycle.standingActive==wanted then return end
+    local method=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
+    call(method,lifecycle.watcher,"UPDATE_FACTION")
+    lifecycle.standingActive=wanted
+end
+
+function lifecycle.standingStop()
+    lifecycle.standingView=nil
+    lifecycle.standingSet(false)
+end
+
+function lifecycle.standingChanged()
+    if not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
+        or hud.IsVisible and not hud:IsVisible() then return end
+    local batch=lifecycle.standingView
+    if not batch or not next(batch.pointGoals) then return end
+    for id,before in pairs(batch.snapshot) do
+        local now=call(AT.ReadRankQuestFactionStanding,id) or false
+        if (before and not now) or (now and not before) or before and now
+            and (now[1]~=before[1] or now[2]~=before[2]
+            or now[3]~=before[3] and (not now[3] or not before[3]
+                or math.min(now[3],before[3])<batch.pointGoals[id])) then
+            pushRefresh()
+            return
+        end
+    end
+end
+
 local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     local activeID,source=call(AT.GetQuestNavigationID)
@@ -4506,6 +4546,7 @@ local function arrange()
     drawTree("completed","Completed",completed)
     local feeView={maximum=0}
     lifecycle.feeView=feeView
+    lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
     for _,e in ipairs(visual) do
         if e.group then
             shownGroups=shownGroups+1
@@ -4666,6 +4707,7 @@ local function arrange()
             b:Show()
         end
     end
+    lifecycle.standingSet(lifecycle.standingView and next(lifecycle.standingView.pointGoals)~=nil or false)
     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
     for n=shownRows+1,#hud.rows do
         local row=hud.rows[n]
@@ -4881,6 +4923,7 @@ function AT.RefreshQuestHUD()
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.clockStop()
         lifecycle.feeView=nil
+        lifecycle.standingStop()
     end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
@@ -5376,7 +5419,7 @@ function AT.InitQuestHUD()
     hud.scroll=wheelFrame(body,66,true)
     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
     hud:SetScript("OnShow",lifecycle.clockViewport)
-    hud:SetScript("OnHide",lifecycle.clockStop)
+    hud:SetScript("OnHide",function() lifecycle.clockStop();lifecycle.standingStop() end)
     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
     hud.scroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-13,15)
@@ -5405,6 +5448,7 @@ function AT.InitQuestHUD()
     watcher:SetScript("OnEvent",function(_,event,first,second)
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
+        if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_PORTRAIT_UPDATE" then
             if event=="PLAYER_TARGET_CHANGED" or (ordinary(first) and first=="target") then AT.RefreshRankQuestMobPortraits() end
             return

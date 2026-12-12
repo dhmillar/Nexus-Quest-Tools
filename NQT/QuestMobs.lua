@@ -2261,6 +2261,159 @@ local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
 local fieldItemSubject={"itemID","itemId"}
 local fieldNonSubjects={"gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
 local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldItemSubject,fieldNonSubjects}
+-- Exact English Forever MinReputation counters (not rewards, War toggles, or
+-- addon gates); extracted from pinned native 71139/71309/71346, CC BY 4.0.
+local rankReputationRequirements={
+    [1368]={"Gelkis Alliance",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381185,92,5},
+    [1370]={"Stealing Supplies",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381629,92,5},
+    [1371]={"Gizmo for Warug",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381762,93,5},
+    [1373]={"Ongeku",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381230,92,5},
+    [1382]={"Strange Alliance",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381571,92,5},
+    [1384]={"Raid on the Kolkar",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381348,92,5},
+    [1385]={"Brutal Politics",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381398,93,5},
+    [1386]={"Assault on the Kolkar",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381577,93,5},
+    [5504]={"Mantles of the Dawn",28,"ffffffffffffffff","",{[71139]=true,[71346]=true},381749,529,7},
+    [5507]={"Mantles of the Dawn",28,"ffffffffffffffff","",{[71139]=true,[71346]=true},381773,529,7},
+    [5513]={"Mantles of the Dawn",139,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382839,529,7},
+    [5517]={"Chromatic Mantle of the Dawn",139,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381631,529,8},
+    [8057]={"Paragons of Power: The Haruspex's Bracers",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383093,270,5},
+    [8058]={"Paragons of Power: The Vindicator's Armguards",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383084,270,5},
+    [8060]={"Paragons of Power: The Illusionist's Wraps",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382897,270,5},
+    [8061]={"Paragons of Power: The Confessor's Wraps",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383182,270,5},
+    [8065]={"Paragons of Power: The Haruspex's Tunic",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382986,270,7},
+    [8067]={"Paragons of Power: The Predator's Mantle",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382951,270,7},
+    [8068]={"Paragons of Power: The Illusionist's Mantle",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383120,270,6},
+    [8069]={"Paragons of Power: The Illusionist's Robes",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383184,270,7},
+    [8071]={"Paragons of Power: The Confessor's Mantle",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383141,270,7},
+    [8072]={"Paragons of Power: The Madcap's Mantle",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383025,270,6},
+    [8073]={"Paragons of Power: The Madcap's Tunic",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382899,270,7},
+    [8076]={"Paragons of Power: The Demoniac's Mantle",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383099,270,6},
+    [8077]={"Paragons of Power: The Demoniac's Robes",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383147,270,7},
+    [8078]={"Paragons of Power: The Vindicator's Belt",19,"ffffffffffffffff","",{[71139]=true,[71346]=true},383046,270,6},
+    [8079]={"Paragons of Power: The Vindicator's Breastplate",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383410,270,7},
+    [8261]={"Arathor Standard Care Package",3358,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},384280,509,5},
+    [8263]={"Defiler's Basic Care Package",3358,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},383722,510,5},
+    [8470]={"Deadwood Ritual Totem",361,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},384186,576,4},
+    [8471]={"Winterfall Ritual Totem",618,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},384105,576,4},
+    [8481]={"The Root of All Evil",1769,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381714,576,8},
+    [92743]={"A Conqueror's Crown",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465539,93,5},
+    [92754]={"A New Need for Shadow Protection",405,"ffffffffffffffff","",{[71139]=true,[71346]=true},465560,93,5},
+    [92818]={"Big, No, MASSIVE Iron Axes",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465591,93,5},
+    [92846]={"Outcast Necromancers",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465674,93,6},
+    [92847]={"Corrupting Tears",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465681,93,6},
+    [92873]={"Proof of Concept",16651,"ffffffffffffffff","",{[71139]=true,[71346]=true},465735,93,6},
+    [93034]={"Valley of Bones",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465977,92,6},
+    [93035]={"Ravaging Ravagers",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465979,92,6},
+    [93037]={"Outing Outcasts",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465981,92,6},
+    [93041]={"Facing the Truth",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465989,92,6},
+    [93044]={"A Cleansing Cry",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465992,92,6},
+    [93045]={"Test Your Theory",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466000,92,6},
+    [93058]={"Saving Our Own",16651,"ffffffffffffffff","",{[71139]=true,[71346]=true},466021,92,6},
+    [93066]={"Bristleback Retreat",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466042,93,6},
+    [93128]={"Khan Jehn",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466189,92,6},
+    [93129]={"Threat of Starvation",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466191,93,6},
+    [93188]={"Return to Orgrul",16651,"ffffffffffffffff","",{[71139]=true,[71346]=true},473357,93,6},
+    [93196]={"Khan Jehn",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466303,93,6},
+    [93226]={"Buying Friendship: Magram",405,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},472290,93,4},
+    [93227]={"Buying Friendship: Gelkis",405,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},472288,92,4},
+    [94504]={"Barkskin Beginnings",616,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},468839,2747,4},
+    [94872]={"Buying Friendship: Magram",405,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},472291,93,4},
+    [94873]={"Buying Friendship: Gelkis",405,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},472289,92,4},
+    [96666]={"Burrow Bonding",616,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},473851,2747,5},
+    [98911]={"Darkspear's Standard Care Package",16606,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},478937,2798,5},
+    [98912]={"Darkspear's Advanced Care Package",16606,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},478938,2798,5},
+    [98913]={"Theramore Basic Care Package",16606,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},478939,2799,5},
+    [98914]={"Theramore Standard Care Package",16606,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},478940,2799,5},
+    [98915]={"Theramore Advanced Care Package",16606,"ffffffffffffffff","",{[71139]=true,[71346]=true},478950,2799,5},
+}
+local rankStandingName={"Hated","Hostile","Unfriendly","Neutral","Friendly","Honored","Revered","Exalted"}
+local rankStandingEdge={-42000,-6000,-3000,0,3000,9000,21000,42000}
+function AT.ReadRankQuestFactionStanding(factionID)
+    if not pos(factionID) then return false end
+    local data=value(C_Reputation and C_Reputation.GetFactionDataByID,factionID)
+    if not public(data,"table") or not pos(data.factionID) or data.factionID~=factionID
+        or not public(data.isHeader,"boolean") or data.isHeader
+        or not public(data.name,"string") or data.name=="" or #data.name>160 or data.name:find("[|\n\r]") then return false end
+    local current,points=data.reaction,data.currentStanding
+    if not pos(current) or not rankStandingName[current] then return false end
+    local bottom,top=data.currentReactionThreshold,data.nextReactionThreshold
+    -- Ordinary reputation shares these absolute edges. If a client changes
+    -- its scale or omits the exact bar fields, keep the native named rank
+    -- but do not guess a point deficit. No points are needed at Exalted.
+    if not (current<8 and public(bottom,"number") and bottom==rankStandingEdge[current]
+        and public(top,"number") and top==rankStandingEdge[current+1] and public(points,"number")
+        and points%1==0 and points>=bottom and points<top) then points=nil end
+    return {data.name,current,points}
+end
+local rankFactionFields={"factionID","factionId","reputationFactionID","reputationFactionId","objectID","objectId"}
+local rankStandingAliases={reputation=true,minReputation=true,minimumReputation=true,maxReputation=true,maximumReputation=true}
+local function rankStandingLiveCompatible(list,p)
+    if public(list,"nil") then return true end
+    if not public(list,"table") or #list>25 then return false end
+    local seen
+    for _,o in ipairs(list) do
+        if not public(o,"table") then return false end
+        local typ,kind=o.objectiveType,o.type
+        if not (public(typ,"nil") or public(typ,"number")) or not (public(kind,"nil") or public(kind,"string")) then return false end
+        if typ==6 or typ==7 or rankStandingAliases[kind] then
+            if seen or typ==7 or kind=="maxReputation" or kind=="maximumReputation"
+                or typ~=nil and typ~=6
+                or not nativeActionIdentity(o,fieldRecordFields,p[6])
+                or not nativeActionIdentity(o,rankFactionFields,p[7]) then return false end
+            local n=o.numRequired
+            if not (public(n,"nil") or public(n,"number") and (n==1 or n==rankStandingEdge[p[8]])) then return false end
+            seen=true
+        end
+    end
+    return true
+end
+function AT.GetRankQuestStandingGate(qid,list,ready,batch)
+    local p=pos(qid) and rankReputationRequirements[qid]
+    if not p or not english() or not batch then return end
+    local b,v=cohortClientBuild()
+    if not public(v,"string") or v~="1.60.1" or not p[5][b] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] or title~=nil and title~=p[1]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[4]~="" and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+    end
+    if ready then list=value(Q and Q.GetQuestObjectives,qid) end
+    if not rankStandingLiveCompatible(list,p) then return end
+    local faction,goal=p[7],p[8]
+    if batch.snapshot[faction]==nil then batch.snapshot[faction]=AT.ReadRankQuestFactionStanding(faction) end
+    local standing=batch.snapshot[faction]
+    local old=batch.pointGoals[faction]
+    local goalPoints=rankStandingEdge[goal]
+    batch.pointGoals[faction]=old and math.max(old,goalPoints) or goalPoints
+    local wanted=rankStandingName[goal]
+    if not standing then return "Requires "..wanted.." reputation (current standing unavailable).","unknown" end
+    local name,reaction,points=standing[1],standing[2],standing[3]
+    local current=rankStandingName[reaction]
+    if reaction>=goal then return name..": "..current.." (requires "..wanted.." or higher).","met" end
+    local nativeReady=value(Q and Q.ReadyForTurnIn,qid)
+    if nativeReady==true or nativeReady==1 or ready then
+        -- The native Ready state controls the quest, never this annotation.
+        return name..": recorded requirement "..wanted..". Verify at hand-in.","unknown"
+    end
+    local deficit=points and goalPoints-points
+    local tail=""
+    if deficit and deficit>0 then
+        local shown=value(BreakUpLargeNumbers,deficit)
+        if not public(shown,"string") or shown=="" then shown=tostring(deficit) end
+        tail="; "..shown..(deficit==1 and " point short" or " points short")
+    end
+    return name..": "..current.." (needs "..wanted..tail..").","below"
+end
+
 local function nativeFieldMatch(o,rule,caption)
     if caption~=rule[1] or not public(o.type,"string") then return false end
     local kind,want=o.type,rule[4]
@@ -2329,6 +2482,120 @@ function AT.GetRankQuestNativeFieldHint(qid,o)
             value(AT.QuestCatalogRaceAllows,p[2],race,faction=="Horde" and 2 or 1)~=true then return end
     end
     return rule[8]
+end
+
+-- Read-only authored scouting/contact instructions from exact native quests.
+-- A reported exploration requirement is not a waypoint or known walk.
+-- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.
+local exactExplorationDirections={
+    [25]={"Stonetalon Standstill",331,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},2,{{385521,2926,nil,10,1,"Scout the lakeside gazebo overlooking the Alliance outpost on Mystral Lake, southwest of Splintertree Post."}}},
+    [76]={"The Jasperlode Mine",12,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},1,{{385473,87,nil,10,1,"Follow the road east to the Tower of Azora, then head north into the foothills to reach Jasperlode Mine."}}},
+    [201]={"Investigate the Camp",33,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},1,{{385476,98,nil,10,1,"Find the hunters’ camp upstream of the Venture Company mining camp on Lake Nazferiti."}}},
+    [273]={"Resupplying the Excavation",38,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},1,{{385478,45628,nil,19,0,"Look for Huldar along the road south from town around the loch, or at the excavation if they have arrived."}}},
+    [287]={"Frostmane Hold",1,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},2,{{385475,97,nil,10,1,"Head north from Kharanos to the bridge, follow the frozen river west to Iceflow Lake, then look southwest of Brewnall Village."}}},
+    [437]={"The Dead Fields",130,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},2,{{385479,173,nil,10,1,"Look for the rot hides at the old Dead Fields farm in northern Silverpine. If Nightlash is absent, defeat rot hides until she appears."}}},
+    [455]={"The Algaz Gauntlet",11,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},3,{{385480,175,nil,10,1,"Pass through Dun Algaz into the Wetlands. After scouting and fighting the orcs, continue north and take the west fork for Menethil Harbor."}}},
+    [503]={"Gol'dir",267,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},2,{{385481,178,nil,10,1,"Search the large Syndicate base toward Alterac Mountains for Gol’dir, then help free him."}}},
+    [1265]={"The Missing Diplomat",1519,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},1,{{385516,1667,nil,10,1,"Look for Private Hendel at Sentry Point, the first tower outside Theramore. This clue is not in Stormwind."}}},
+    [1699]={"The Rethban Gauntlet",0,"ffffffffffffffff","Alliance",{[71309]=true,[71346]=true},1,{{385494,482,nil,10,1,"Find the Rethban Caverns in the foothills north of Lakeshire. After the scripted drink, reach the first fork and return without releasing your spirit."}}},
+    [2240]={"The Hidden Chamber",1517,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},1,{{385513,822,nil,10,1,"Read Baelog’s journal on the table for the locked-door instructions, then explore the Chamber of Khaz’mul."}}},
+    [2989]={"The Altar of Zul",47,"ffffffffffffffff","Alliance",{[71139]=true,[71346]=true},1,{{385514,1205,nil,10,1,"Scout the top of the Altar of Zul at the western edge of Vilebranch territory."}}},
+    [4842]={"Strange Sources",618,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},1,{{385518,2327,nil,10,1,"Travel all the way to southern Winterspring; the darker sky and thick, muggy air signal the area Donova described."}}},
+    [5156]={"Verifying the Corruption",361,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},3,{{385517,2206,nil,10,1,"Search the Shatter Scar Vale craters east of the road for fel water. The two infernal counters are separate."}}},
+    [92401]={"A Frightened Request",16611,"aa2aaaaa4e0ab3b2","Horde",{[71139]=true,[71309]=true,[71346]=true},1,{{464558,39396,nil,19,0,"Look for Edward at the graveyard in the Ruins of Lordaeron, where he went to search for his son."}}},
+    [92914]={"Strange Pylons",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},3,{{465811,39990,"western pylon found",19,0,"Approach the western pylon in Shen’dralas to explore it. This is separate from the eastern and temple pylons."},{465812,39991,"eastern pylon found",19,0,"Approach the eastern pylon in Shen’dralas to explore it. This is separate from the western and temple pylons."},{465813,39992,"temple pylon found",19,0,"Approach the temple pylon in Shen’dralas to explore it. This is separate from the western and eastern pylons."}}},
+    [78261]={"The Horn of Xelthos",0,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},2,{{477011,4086,"find veenix",3,1,"Meet Veenix in the Stonetalon Mountains before entering Shadowfang Keep. He can help with the courtyard gate; this job is solo."}}},
+    [81764]={"The Mysterious Merchant",0,"55155555b1354c4d","Alliance",{[71139]=true,[71309]=true,[71346]=true},1,{{448779,221575,"travel to theramore and find the mysterious merchant",3,1,"Find the merchant at the Theramore Inn in Dustwallow Marsh, not just anywhere on the island."}}},
+    [92514]={"Welcome to Shen'dar Village",16593,"aa2aaaaa4e0ab3b2","Horde",{[71139]=true,[71346]=true},2,{{464991,251902,"speak with illaya amberwind",3,1,"Look near the village center for the Windshaper elder, Illaya Amberwind."},{468024,254089,"speak with the innkeeper",3,1,"Find Coriella Calmbreeze inside the Shen’dar Village inn."}}},
+    [92679]={"Blood Tithe",16593,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},2,{{465404,252800,"find aamelia windfield",3,1,"Meet Aamelia at the Windfield Orchard in the lowlands west of Valanaar."}}},
+}
+local function explorationKind(o,typ)
+    if not public(o,"table") then return false end
+    local k,t=o.type,o.objectiveType
+    if not public(k,"string") or not (public(t,"nil") or public(t,"number") and t==typ) then return false end
+    if typ==3 then return k=="talk" or k=="talkTo" or k=="monster" and t==3 end
+    if k=="event" or k=="areatrigger" then return true end
+    if typ==19 then return k=="areaTriggerEnter" or k=="areaTrigger" end
+    return k=="areaTrigger"
+end
+local function explorationProgressMatches(o,r)
+    if not public(o.finished,"boolean") or o.finished then return false end
+    local need,have=o.numRequired,o.numFulfilled
+    local needOne=r[5]==1
+    if not (public(need,"nil") or public(need,"number") and (need==1 or not needOne and need==0))
+        or not (public(have,"nil") or public(have,"number") and have==0) then return false end
+    if public(o.text,"string") then
+        if #o.text>190 then return false end
+        local got,want=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("(%d+)%s*/%s*(%d+)")
+        if got and (tonumber(got)~=0 or tonumber(want)~=1 and (needOne or tonumber(want)~=0)
+            or need~=nil and tonumber(want)~=need) then return false end
+    elseif not public(o.text,"nil") then return false end
+    return true
+end
+function AT.GetRankQuestExplorationHint(qid,o,list)
+    local p=pos(qid) and exactExplorationDirections[qid]
+    if not p or not english() or not public(o,"table") or not public(list,"table") or #list~=p[6] then return end
+    local b,v=cohortClientBuild()
+    if not public(v,"string") or v~="1.60.1" or not p[5][b] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3]
+        or title~=nil and title~=p[1] or value(Q and Q.IsOnQuest,qid)~=true
+        or value(Q and Q.IsFailed,qid)==true or value(Q and Q.IsQuestDisabledForSession,qid)==true
+        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true or ready==true or ready==1 then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[4]~="" and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+    end
+    local index
+    for _,r in ipairs(p[7]) do
+        if explorationKind(o,r[4]) and explorationProgressMatches(o,r) then
+            local requiredCaption=r[3]
+            local caption=cleanObjective(o.text)
+            if caption then caption=caption:gsub("[%.!]+$","") end
+            if not requiredCaption or caption==requiredCaption then
+                local subjects=r[4]==3 and fieldNPCSubject or fieldAreaSubject
+                local recordOK,recordID=nativeActionIdentity(o,fieldRecordFields,r[1])
+                local objectOK,objectID=nativeActionIdentity(o,fieldGenericSubject,r[2])
+                local typeOK,typedID=nativeActionIdentity(o,subjects,r[2])
+                local indistinct=o.type=="event" and public(o.objectiveType,"nil") and not requiredCaption
+                if recordOK and objectOK and typeOK and (not indistinct or recordID or objectID or typedID) then
+                    for _,family in ipairs(fieldTypedSubjects) do
+                        if family~=subjects then
+                            for _,k in ipairs(family) do if not public(o[k],"nil") then return end end
+                        end
+                    end
+                    if index then return end
+                    index=r
+                end
+            end
+        end
+    end
+    if not index then return end
+    local count,seen=0,0
+    -- Older native templates have no per-objective caption. The exact quest
+    -- manifest must have exactly one matching native event with no conflicting
+    -- typed IDs; never choose between two mystery events by list position.
+    for _,row in ipairs(list) do
+        if not public(row,"table") then return end
+        local k,t=row.type,row.objectiveType
+        if not public(k,"string") or not (public(t,"nil") or public(t,"number")) then return end
+        if row==o then seen=seen+1 end
+        if explorationKind(row,index[4]) then
+            if not index[3] then count=count+1
+            else
+                local caption=cleanObjective(row.text)
+                if caption and caption:gsub("[%.!]+$","")==index[3] then count=count+1 end
+            end
+        end
+    end
+    if seen==1 and count==1 then return index[6] end
 end
 
 -- The objective subjects are display mounts, not target candidates. Keep this

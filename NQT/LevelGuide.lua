@@ -860,16 +860,23 @@ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local delta=level-qLevel
     local scale=delta<=3 and 1 or max(.16,1-(delta-3)*.15)
     local apiXP
+    local dialogXP=info.dialogueXP
     if info.queryReward~=false and (info.status~="In range" or info.queryReward) then
         -- Forever exposes the character reward by ID without selecting a quest.
-        if info.held or info.status=="Pick up" then apiXP=safe(_G.GetQuestLogRewardXP,q) end
-        if not positive(apiXP) or apiXP%1~=0 then apiXP=safe(Q and Q.GetQuestRewardXP,q) end
-        if not positive(apiXP) or apiXP%1~=0 then apiXP=nil end
+        if dialogXP~=nil then apiXP=dialogXP
+        else
+            if info.held or info.status=="Pick up" then apiXP=safe(_G.GetQuestLogRewardXP,q) end
+            if not positive(apiXP) or apiXP%1~=0 then apiXP=safe(Q and Q.GetQuestRewardXP,q) end
+            if not positive(apiXP) or apiXP%1~=0 then apiXP=nil end
+        end
     end
     local relative=(qLevel+7)^1.25*(data and tierWeight[data[6]] or .77)*(data and data[7] or 1)*scale
     -- The first-time quest with the same name (#1707) still gives XP.
     if q==1878 then relative,apiXP=0,nil end
-    return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=positive(apiXP) and apiXP or nil,
+    local noPayout=apiXP==0 and dialogXP==0
+    if noPayout then relative=0 end
+    return {kind=category,remainingKind=remainingKind,work=work,potential=relative,exactXP=apiXP,
+        levelingNoPayout=noPayout or nil,
         lowRate=slowest,unknown=unknown>0,kills=kills,items=items,level=qLevel,vendorItems=shopTypes,vendorVisits=visits,
         journeySplitDungeonProgress=splitProgress}
 end
@@ -2229,6 +2236,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- the exact unaccepted detail stays open. This is live NPC evidence,
     -- not an offer remembered after closing, a party share, or a position.
     local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+    local openRewardID,openRewardXP
     if area and (area.kind=="zone" or area.kind=="dungeon" and safe(IsInInstance)==true)
         and safe(detail and detail.IsVisible,detail)==true
         and safe(accept and accept.IsVisible,accept)==true
@@ -2236,6 +2244,39 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- The stock Accept button may still be disabled during text fade.
         local id,npc=safe(GetQuestID),safe(UnitName,"questnpc")
         local entity=offerEntity("questnpc")
+        -- The current native detail has its own payout query. A selected
+        -- quest-log row or a zero return from a cold ID lookup is not it.
+        local info=_G.QuestInfoFrame
+        local reward=field(info,"rewardsFrame")
+        local title=safe(GetTitleText)
+        local xpFrame=field(reward,"XPFrame")
+        if positive(id) and id==floor(id) and positive(entity) and validName(npc) and validName(title)
+            and plausibleQuest(id,title) and field(info,"acceptButton")==accept
+            and field(info,"questLog")~=true and field(info,"mapView")~=true
+            and reward==_G.QuestInfoRewardsFrame and safe(field(reward,"IsVisible"),reward)==true
+            and safe(Q and Q.ShouldShowQuestRewards,id)==true then
+            local xp=safe(GetRewardXP)
+            local shown=safe(field(xpFrame,"IsShown"),xpFrame)
+            local supported=positive(xp) and xp==floor(xp) and xp<=2147483647 and shown==true
+            if xp==0 and shown==false then
+                -- In the stock rewards renderer, no XP child plus another
+                -- genuinely rendered reward corroborates the exact zero.
+                -- Hidden/empty panels still mean the reward is unknown.
+                local elements=field(reward,"activeRewardElements")
+                if type(elements)=="table" then
+                    for i=1,min(32,#elements) do
+                        local element=field(elements,i)
+                        if element~=xpFrame and safe(field(element,"IsVisible"),element)==true then supported=true;break end
+                    end
+                end
+            end
+            if supported and id==safe(GetQuestID) and title==safe(GetTitleText) and offerEntity("questnpc")==entity and safe(UnitName,"questnpc")==npc
+                and rawCurrent==safe(M and M.GetBestMapForUnit,"player") and pickupOwner==AT.char
+                and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player") then
+                openRewardID,openRewardXP=id,xp
+            end
+        end
         -- A dungeon detail needs a confirmed creature. Item or shared details
         -- must not borrow instance membership from the open map.
         if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id]
@@ -2990,6 +3031,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     local xpTooLow=trivial(q,qLevel,h~=nil or liveOffer==true) or q==WATER_POUCH_REPEAT or zeroXPRepeat or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
+                        dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
+                            and live[q] and live[q][currentArea.id] and openRewardXP or nil,
                         queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if p.kind=="zone" and not h and liveOffer and not xpTooLow then
@@ -3251,7 +3294,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local exactSum,relativeSum,sampled=0,0,{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.quests) do
-            if q.confirmed and not q.levelingReputationDelay and (q.fits or q.availableHere) and q.exactXP and q.potential>0 and not sampled[q.id] then
+            if q.confirmed and not q.levelingReputationDelay and (q.fits or q.availableHere) and positive(q.exactXP) and q.potential>0 and not sampled[q.id] then
                 exactSum=exactSum+q.exactXP;relativeSum=relativeSum+q.potential;sampled[q.id]=true
             end
         end
@@ -13190,7 +13233,8 @@ render=function()
         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
         or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed"
         or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed"
-        or dungeonPlan.deadminesQuest and dungeonPlan.deadminesQuest.stage=="starter_unconfirmed")
+        or dungeonPlan.deadminesQuest and dungeonPlan.deadminesQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.razorfenChain and dungeonPlan.razorfenChain.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
@@ -14924,6 +14968,14 @@ local function buildWindow()
             end
             return
         end
+        if event=="QUEST_ITEM_UPDATE" then
+            local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+            if w:IsShown() and safe(detail and detail.IsVisible,detail)==true and safe(accept and accept.IsVisible,accept)==true
+                and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
+                queueRefresh()
+            end
+            return
+        end
         if event=="PLAYER_ENTERING_WORLD" then safe(AT.InvalidateLevelGuideBagStarts) end
         if event=="GET_ITEM_INFO_RECEIVED" then
             local phase=positive(qid) and requestedPhaseItems[qid]
@@ -15005,7 +15057,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-        "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED"}) do
+        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w

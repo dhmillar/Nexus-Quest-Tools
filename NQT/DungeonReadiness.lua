@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553}
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682}
 local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -249,7 +249,11 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         plan.rows[#plan.rows+1]=r
         if q.id==selectedQuestID then selected=r end
         local reward=plan.rewardKnowledge
-        if state=="pickup" then
+        if state=="pickup" and opts.passive==true and safe(AT.IsLevelingRazorfenExteriorQuest,r.questID,place.id)==true then
+            -- Explicit Browse keeps this related quest. It is not XP from
+            -- entering the dungeon, nor a candidate for the same-contact stack.
+            plan.exteriorPickupCount=(plan.exteriorPickupCount or 0)+1
+        elseif state=="pickup" then
             plan.readyPickupCount=plan.readyPickupCount+1
             local rank=nextPickupRank(r,result.currentMap,scope,inside==false)
             if not firstPickRank or rank>firstPickRank then firstPick,firstPickRank=r,rank end
@@ -405,6 +409,19 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and (spec[2]==47 or spec[2]==129) and intents and selected then
+        local chain=safe(AT.GetRazorfenChainEvidence,result,place,r.quest,status,plan.arrival)
+        if chain then
+            plan.razorfenChain=chain
+            plan.preparation={note=chain.note}
+            if chain.exterior then plan.partyRequired=false end -- only the known exterior leg
+            if chain.next.kind=="turn_in" and plan.next.kind=="turn_in" and plan.next.actor==chain.next.actor
+                and (chain.handoffMap and plan.next.mapID==chain.handoffMap
+                    or chain.inDungeon and positive(plan.arrival.floorID) and plan.next.mapID==plan.arrival.floorID) then
+                plan.next.label=chain.next.label
+            else plan.next=chain.next end
+        end
+    end
     if inspectScene and spec[2]==36 and intents and selected and r.questID==92753 then
         local deadmines=safe(AT.GetDeadminesQuestEvidence,result,place,r.quest,status,plan.arrival)
         if deadmines then
@@ -648,6 +665,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                             and q.entity==p.entity and q.owner==owner and q.guid==guid
                             and q.x==step.x and q.y==step.y
                             and not AT.IsLevelingUpperBlackrockPrep(row.questID,place.id)
+                            and safe(AT.IsLevelingRazorfenExteriorQuest,row.questID,place.id)~=true
                             and (q.method=="gossip" or q.method=="greeting" or q.method=="detail" or q.method=="map_offer") then
                             local lanes=safe(AT.ForeverDungeonsForQuest,row.questID)
                             if usable(lanes,"table") and #lanes==1 and lanes[1]==place.name then

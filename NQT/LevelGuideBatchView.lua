@@ -834,8 +834,9 @@ function AT.BuildLevelingProspects(snapshot)
                             local forecastEstimate=q.levelingEstimatedXP
                             if not q.levelingForecast then forecastEstimate=q.estimatedXP end
                             local xp=id(q.exactXP) and q.exactXP or id(forecastEstimate) and forecastEstimate or 0
+                            local knownZero=proof and q.levelingNoPayout==true
                             local effort=math.max(1,tonumber(q.work) or 10)
-                            local order=math.sqrt(xp>0 and xp or math.max(1,q.levelingPotential or q.potential or 0))/effort^.5
+                            local order=knownZero and 0 or math.sqrt(xp>0 and xp or math.max(1,q.levelingPotential or q.potential or 0))/effort^.5
                             -- Account for a higher-level challenge equally in
                             -- the usual presentation and common-evidence pace.
                             local pace=proof and q.levelingForecast and id(q.level) and q.levelingPotential
@@ -860,7 +861,7 @@ function AT.BuildLevelingProspects(snapshot)
                             local partyDeferred=advice==true or id(advice) and advice>party
                             local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
                                 action=proof and "pick_up" or "investigate",actionable=proof,
-                                xp=xp,xpConfidence=proof and id(q.exactXP) and "verified" or xp>0 and "estimate" or "none",
+                                xp=xp,xpConfidence=proof and (id(q.exactXP) or knownZero) and "verified" or xp>0 and "estimate" or "none",
                                 order=order,giver=actor or not proof and g.name or nil,
                                 completionWindow=proof and completionWindow(q.id) or nil,
                                 -- Rank-only unitless evidence, never billed as XP
@@ -883,7 +884,7 @@ function AT.BuildLevelingProspects(snapshot)
                                     if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
                                     else a.preferredEstimated=a.preferredEstimated+xp end
                                 end
-                                if xp==0 then a.pickupUnknown=a.pickupUnknown+1 end
+                                if row.xpConfidence=="none" then a.pickupUnknown=a.pickupUnknown+1 end
                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
                                 else
                                     a.estimated=a.estimated+xp
@@ -2676,7 +2677,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,details)
-        local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
+        local xp=(item.xp>0 or item.xpConfidence=="verified")
+            and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
         local group=groupNotice(item.groupAdvice)
         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
         label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")
