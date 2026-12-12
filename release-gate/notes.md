@@ -1,10 +1,8 @@
-## Level Guide and Rank Quest
-- Twenty Leatherworking offers now check the character's earned skill, verified prerequisite turn-ins, and current specialization where applicable.
-- Follow stops offering an old objective map when all verified objectives are complete but WoW hasn't confirmed the quest is ready to turn in.
-- Added verified collection and source instructions for 38 held quests, including distinct Kurzen tablets, the marked Wetlands barrels, and Hyjal harpy nests.
+## Level Guide
+- If the correct quest hand-in dialog is already open, Follow directs you to that dialog instead of telling you to wait or offering a map. Only the game's actual turn-in counts as completion.
+
+## Rank Quest
+- Shows the required quest fee and how much you're short, using the game's current figures. It never spends money or calls a quest ready on its own.
 
 ## Dungeons
-- Blackfathom Deeps guidance now distinguishes the Fathom Stone, Damp Note, Aquanis Globe, and the faction-specific head turn-ins. The globe is only a confirmed offer when WoW reports the exact quest on the item.
-
-## Routing
-- Eligible Skyborne characters on Zephras now see the appropriate outbound Skycutter option for supported mainland pins even when the destination isn't the landing dock. This is a transport suggestion, not walking guidance, a return route, or a schedule.
+- Krol'dok guidance separates the mould pickup, the verified Horde leather and iron-bar counts, and the Eye and Tome turn-ins. It does not treat any of them as dungeon entry requirements.
