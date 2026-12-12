@@ -3355,12 +3355,53 @@ local exactScriptedEscorts={
     [96811]={"Escaping the Shadows",4,"55155555b1354c4d",1,0,"Escort Sergeant Danneth out of the Serpent’s Coil caves and back to Nethergarde Keep.",{[71139]=true,[71309]=true,[71346]=true}},
     [97331]={"Zimmix's Great Escape",33,"ffffffffffffffff",0,0,"Stay with Zimmix Sputterspark until he escapes the Ruins of Zul’Kunda, then inform Wharfmaster Lozgil in Booty Bay.",{[71139]=true,[71309]=true,[71346]=true}},
 }
+-- Scripted investigations have no native counter; do not infer pins or clicks.
+local exactScriptedInvestigations={
+    [37]={"Find the Lost Guards",12,"ffffffffffffffff",1,0,"Follow the river north from Guard Thomas. Look for Rolf and Malakai, or evidence of what happened to them.",{[71139]=true,[71309]=true,[71346]=true}},
+    [45]={"Discover Rolf's Fate",12,"ffffffffffffffff",1,0,"Follow the webbed footprints east along Stone Cairn Lake to the murloc village. Search the village for signs of Rolf.",{[71139]=true,[71309]=true,[71346]=true}},
+    [138]={"Captain Sander's Hidden Treasure",40,"ffffffffffffffff",0,0,"Head east up the Westfall bluffs to the road. Search the old barrel by the ruined chimney for Sander’s next clue.",{[71139]=true,[71309]=true,[71346]=true}},
+    [139]={"Captain Sander's Hidden Treasure",40,"ffffffffffffffff",0,0,"From the old barrel, head north to the lone windmill on the sea bluffs. Inspect the empty jug beside the windmill.",{[71139]=true,[71309]=true,[71346]=true}},
+    [165]={"The Hermit",10,"ffffffffffffffff",1,0,"Check the old man’s shack overlooking the Raven Hill cemetery rather than searching the graves themselves.",{[71139]=true,[71309]=true,[71346]=true}},
+    [472]={"Fall of Dun Modr",11,"ffffffffffffffff",1,0,"Look for Longbraid near Dun Modr, where the regiment retreated after the ambush.",{[71139]=true,[71309]=true,[71346]=true}},
+    [729]={"The Absent Minded Prospector",148,"ffffffffffffffff",1,0,"Travel south from Auberdine to check on Prospector Remtravel at the excavation overrun by golems.",{[71139]=true,[71309]=true,[71346]=true}},
+    [749]={"The Ravaged Caravan",215,"ffffffffffffffff",2,0,"Inspect the Venture Co. supply crates at the burned caravan on Stonebull Lake’s north shore.",{[71139]=true,[71309]=true,[71346]=true}},
+    [752]={"A Humble Task",220,"ffffffffffffffff",2,0,"Check on Chief Hawkwind’s mother at the water well southeast of Camp Narache.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1259]={"Lieutenant Paval Reethe",15,"ffffffffffffffff",1,0,"Ask Adjutant Tesoran in Theramore to check the guard records for Lieutenant Paval Reethe.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1437]={"Vahlarriel's Search",405,"ffffffffffffffff",0,0,"Look in Desolace for Tyranis and Dalinda Malem’s wagon. Search the wagon itself for evidence of the missing nobles.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1643]={"The Tome of Divinity",0,"0000000000000001",1,2,"Find Stephanie Turner in Stormwind’s Trade District. This is the Stormwind chapter of the Tome of Divinity.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1647]={"The Tome of Divinity",0,"0000000000000004",1,2,"Find John Turner on Ironforge’s outer ring. This is the Ironforge chapter of the Tome of Divinity.",{[71139]=true,[71309]=true,[71346]=true}},
+    [2458]={"Deep Cover",0,"ffffffffffffffff",2,4,"At the Venture Co. tower north of Sludge Fen, fire two flares before approaching Fizzule. Then give the Shattered Hand salute.",{[71139]=true,[71309]=true,[71346]=true}},
+    [2721]={"Kirith",4,"ffffffffffffffff",0,0,"Search the cave in the Blasted Lands where Allistarj imprisoned Lieutenant Kirith; look for evidence of what happened to him.",{[71139]=true,[71309]=true,[71346]=true}},
+    [2866]={"The Ruins of Solarsal",357,"ffffffffffffffff",1,0,"Scout the Ruins of Solarsal in Feralas and investigate why the Hatecrest naga have moved in.",{[71139]=true,[71309]=true,[71346]=true}},
+    [3509]={"The Name of the Beast",16,"ffffffffffffffff",0,0,"Begin along Azshara’s waterline. Find the Temple of Arkkoran and talk to Lord Arkkoroc about the demon’s true name.",{[71139]=true,[71309]=true,[71346]=true}},
+    [3844]={"It's a Secret to Everybody",490,"ffffffffffffffff",0,0,"Search the pond water around the wrecked raft in Un’Goro. The clue is to the raft’s owner, not another raft on the shore.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4135]={"The Writhing Deep",357,"ffffffffffffffff",1,0,"Follow Raschal’s note to the Writhing Deep, south of the Woodpaw gnoll camps. Search for Raschal or his remains there.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4285]={"The Northern Pylon",490,"ffffffffffffffff",0,0,"Search northern Un’Goro Crater for the Northern Crystal Pylon. This is the discovery step, not a crystal-combination task.",{[71139]=true,[71346]=true}},
+    [4287]={"The Eastern Pylon",490,"ffffffffffffffff",0,0,"Search eastern Un’Goro Crater for the Eastern Crystal Pylon. This is separate from the north and west discoveries.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4288]={"The Western Pylon",490,"ffffffffffffffff",0,0,"Search western Un’Goro Crater for the Western Crystal Pylon. You’re locating it, not combining crystals.",{[71139]=true,[71309]=true,[71346]=true}},
+    [5084]={"Falling to Corruption",618,"ffffffffffffffff",0,0,"Search the Deadwood furbolg camp in northern Felwood, just past Timbermaw Hold, for evidence of dealings with Winterfall.",{[71139]=true,[71309]=true,[71346]=true}},
+    [5846]={"Of Love and Family",139,"ffffffffffffffff",0,0,"Search Caer Darrow for the artist Renfray or clues about the portrait. This chapter is the search for the painting’s whereabouts.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6567]={"The Champion of the Horde",1637,"ffffffffffffffff",2,0,"Look for Rexxar along his roaming route through Desolace between Stonetalon and Feralas; the quest does not name a fixed camp.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6609]={"I Got Nothin' Left!",0,"ffffffffffffffff",1,0,"Look for Nat Pagle on an island south of Theramore, rather than in the main town.",{[71139]=true,[71309]=true,[71346]=true}},
+    [8307]={"Desert Recipe",0,"ffffffffffffffff",0,0,"Look for instructions on preparing Sandworm Meat at the Twilight’s Hammer camp west of Cenarion Hold.",{[71139]=true,[71309]=true,[71346]=true}},
+    [79192]={"Stepping Stones",17,"ffffffffffffffff",0,0,"Follow the note’s lead to the mountains between the Barrens and Desolace. It points to a secluded place to talk.",{[71139]=true,[71309]=true,[71346]=true}},
+    [91860]={"A Grim Fate",0,"0000000000000010",2,2,"Investigate the pyre on Fenris Isle’s shore for evidence of the missing Earthen Ring party.",{[71139]=true,[71309]=true,[71346]=true}},
+    [91861]={"Into Fenris Keep",0,"0000000000000010",2,2,"Continue north into Fenris Keep and search deeper in the fortress for the missing High Elf. This follows the shoreline investigation.",{[71139]=true,[71309]=true,[71346]=true}},
+    [92094]={"Rocket Gnomes",616,"55155555b1354c4d",1,0,"Search Mount Hyjal south of where Wennzut last saw Fenwick drifting under his parachute.",{[71139]=true,[71309]=true,[71346]=true}},
+    [95431]={"Rumblings of Discontent",16591,"aa2aaaaa4e0ab3b2",2,0,"Look in the caves west of the current lead for the Bolder’ok warrior who is rallying the ogre dissidents.",{[71139]=true,[71309]=true,[71346]=true}},
+    [95772]={"Songblade Search",16732,"ffffffffffffffff",0,0,"Look for Daewyn Songblade at Whelgar’s Excavation Site in the Wetlands, not among the workers back in Loch Modan.",{[71139]=true,[71309]=true,[71346]=true}},
+    [96408]={"A Visitor to Dun Morogh",1,"55155555b1354c4d",1,0,"Investigate the campfire on the high eastern hillside overlooking the Gol’Bolar Quarry.",{[71139]=true,[71309]=true,[71346]=true}},
+    [96438]={"Battle at the Mannoroc Coven",0,"55155555b1354c4d",1,2,"Investigate the Mannoroc Coven in Desolace for evidence of the battle and who brought holy magic against the warlocks.",{[71139]=true,[71309]=true,[71346]=true}},
+    [96830]={"Farsight Guided",616,"ffffffffffffffff",0,0,"Look for the surviving Horde in far northwestern Mount Hyjal, where the farseers’ vision directed the search.",{[71139]=true,[71309]=true,[71346]=true}},
+    [97000]={"Grain of Memory",616,"aa2aaaaa4e0ab3b2",2,0,"Search the destroyed Alliance camps in Mount Hyjal for anything left by Lawrence Sawyer, Abigail’s father.",{[71139]=true,[71309]=true,[71346]=true}},
+    [97894]={"Business in Auberdine",148,"55155555b1354c4d",1,0,"Check on Gorbold Steelhand at his merchant stall in Auberdine, Darkshore. Look for Gorbold, not his brother Borgus.",{[71139]=true,[71309]=true,[71346]=true}},
+    [99046]={"The Lost Runner",141,"55155555b1354c4d",1,0,"Follow the road west toward Oracle Glade and look for Sentinel Eralya Leafshadow along the way.",{[71139]=true,[71309]=true,[71346]=true}},
+}
 local blockedEscortStates={"IsFailed","IsQuestDisabledForSession","IsComplete"}
 local function clearEscortStatus(v)
     return public(v,"nil") or public(v,"boolean") and not v or public(v,"number") and v==0
 end
-function AT.GetRankQuestEscortHint(qid,list)
-    local p=pos(qid) and exactScriptedEscorts[qid]
+local function scriptedFieldHint(qid,list,p)
     if not p or not english() or not public(list,"table") or next(list)~=nil then return end
     local build,version=cohortClientBuild()
     if not public(version,"string") or version~="1.60.1" or not build or not p[7][build] then return end
@@ -3396,6 +3437,13 @@ function AT.GetRankQuestEscortHint(qid,list)
         if not ok or not pos(class) or class~=p[5] then return end
     end
     return p[6]
+end
+function AT.GetRankQuestEscortHint(qid,list)
+    return scriptedFieldHint(qid,list,pos(qid) and exactScriptedEscorts[qid])
+end
+function AT.GetRankQuestScriptedFieldHint(qid,list)
+    local p=pos(qid) and (exactScriptedEscorts[qid] or exactScriptedInvestigations[qid])
+    return scriptedFieldHint(qid,list,p)
 end
 end
 

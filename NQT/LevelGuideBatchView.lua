@@ -7887,6 +7887,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if field and field.compare then field.compare.caption:SetText(payout and "Level up here" or "Compare plans") end
         return self.activityDecision
     end
+    function frame:RefreshPayoutAffordability()
+        local c,s=self.activityContextForBoard,w.result
+        if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and self.areaMode=="leveling"
+            and self.activityCache and self.activityCache.snapshot==s and c and c.owner==AT.char
+            and c.guid==characterKey() and c.level==read(AT.GetLiveLevelGuideLevel)
+            and c.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and c.faction==read(UnitFactionGroup,"player") and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false) then return end
+        if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress() end
+    end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
         if self.areaMode=="leveling" and self.activityDecision then

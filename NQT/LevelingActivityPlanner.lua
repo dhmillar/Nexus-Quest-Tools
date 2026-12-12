@@ -1258,7 +1258,21 @@ local function readyCircuit(eligible,gap)
     end
     return selected
 end
+local function carriedPayoutCopper()
+    local coins=get(GetMoney)
+    if finite(coins,9007199254740991) and coins%1==0 then return coins end
+end
+function AT.LevelingPayoutAffordabilityChanged(c)
+    local previous=type(c)=="table" and c.payoutFees
+    if type(previous)~="table" or not next(previous) then return false end
+    local coins=carriedPayoutCopper()
+    for needed,was in pairs(previous) do
+        if (coins~=nil and coins>=needed)~=was then return true end
+    end
+    return false
+end
 function AT.ChooseLevelingPayout(s,c,sources)
+    if type(c)=="table" then c.payoutFees=nil end
     if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax)
         or type(sources)~="table" or #sources==0 then return end
     local Q,M=C_QuestLog,C_Map
@@ -1270,6 +1284,7 @@ function AT.ChooseLevelingPayout(s,c,sources)
         and w>0 and h>0) then return end
     local gap=c.xpMax-c.xp
     local eligible,single,reactions={},{},{}
+    local readCoins,coins
     for _,v in ipairs(sources) do
         local q=v.questID
         local d=((v.x-px)*w)^2+((v.y-py)*h)^2
@@ -1284,9 +1299,26 @@ function AT.ChooseLevelingPayout(s,c,sources)
             local payout=get(Q and Q.GetQuestRewardXP,q)
             if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
             if id(payout) then
-                local exact={proof=v,xp=payout,distance=math.sqrt(d)}
-                eligible[#eligible+1]=exact
-                if payout>=gap then single[#single+1]=exact end
+                local listed,affordable=payout>=gap,true
+                if listed and type(Q and Q.GetRequiredMoney)=="function" then
+                    -- Ask only about this eligible held quest. A native
+                    -- ready flag can remain checked even when a known
+                    -- hand-in fee exceeds the coin actually carried.
+                    local fee=get(Q.GetRequiredMoney,q)
+                    if not finite(fee,9007199254740991) or fee%1~=0 then
+                        affordable=false -- unreadable is not an explicitly free hand-in
+                    elseif fee>0 then
+                        if not readCoins then coins=carriedPayoutCopper();readCoins=true end
+                        affordable=coins~=nil and coins>=fee
+                        c.payoutFees=c.payoutFees or {}
+                        c.payoutFees[fee]=affordable
+                    end
+                end
+                if affordable then
+                    local exact={proof=v,xp=payout,distance=math.sqrt(d)}
+                    eligible[#eligible+1]=exact
+                    if listed then single[#single+1]=exact end
+                end
             end
         end
     end

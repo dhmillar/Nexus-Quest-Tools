@@ -14920,6 +14920,26 @@ local function buildWindow()
             browseFilters[w.mode]={w.search:GetText(),w.low:GetText(),w.high:GetText(),objectiveKind=w.questKind}
         end
     end
+    local function dungeonBrowsePhaseChanged(mode)
+        local selected=rememberedBrowseArea(mode)
+        if not selected then
+            -- The automatic Dungeon Browse starts on the live instance
+            -- when no saved choice or filters override it. Check that same
+            -- verified scope before painting the cached ready/active counts.
+            local alreadyBrowsing=w.mode==mode and not (w.batchView and w.batchView:IsShown())
+            if alreadyBrowsing then
+                if w.selection or w.browseQuest or w.questKind or w.search:GetText()~=""
+                    or w.low:GetText()~="" or w.high:GetText()~="" then return false end
+            else
+                local choice,filters=browseTabs[mode],browseFilters[mode]
+                if choice or filters and (filters.objectiveKind or filters[1]~=""
+                    or filters[2]~="" or filters[3]~="") then return false end
+            end
+            selected=safe(AT.GetLevelGuideCurrentDungeonVisit,w.result)
+        end
+        return selected and (w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(selected)
+            or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(selected))
+    end
     function w:HasGuideLevelChanged()
         return self.result and AT.GetLiveLevelGuideLevel()~=self.result.level
     end
@@ -14933,8 +14953,7 @@ local function buildWindow()
             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
                 or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged()
                 or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
-                or w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(rememberedBrowseArea(mode))
-                or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))
+                or dungeonBrowsePhaseChanged(mode))
                 and not w:RefreshJourneyEvidence() then return end
             if mode=="zones" and w.HasSelectedZoneReadyChanged
                 and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
@@ -15816,6 +15835,9 @@ local function buildWindow()
             return
         end
         if event=="PLAYER_MONEY" then
+            if w:IsShown() and w.result and w.batchView and w.batchView:IsShown() then
+                safe(w.batchView.RefreshPayoutAffordability,w.batchView)
+            end
             if w:IsShown() and w.result and w.mode=="dungeons" and w.selectedQuest==2951
                 and w.dungeonPlan and w.dungeonPlan.gnomereganGate and not (w.batchView and w.batchView:IsShown())
                 and safe(AT.CheckGnomereganGateMoneyChange,w.result)==true then
