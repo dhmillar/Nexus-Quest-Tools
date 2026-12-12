@@ -4804,6 +4804,18 @@ local function matchesPinWitness(r,D,from,to,side)
                 local f=forward and exact(x,y,u,v) and exact(X,Y,U,V)
                 local b=reverse and exact(x,y,U,V) and exact(X,Y,u,v)
                 if f or b then
+                    if pair.exactChartRoundTrip then
+                        local function observedZone(p,u,v)
+                            local chart=call(C_Map.GetMapInfo,p.map)
+                            local kind=(not issecretvalue or not issecretvalue(chart))
+                                and type(chart)=="table" and rawget(chart,"mapType")
+                            local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+                            if not finite(kind) or kind~=zone then return false end
+                            local inverse=projectOut(w,u,v,p.map)
+                            return inverse~=nil and abs(inverse.x-p.x)<=.000001 and abs(inverse.y-p.y)<=.000001
+                        end
+                        if not observedZone(from,x,y) or not observedZone(to,X,Y) then return false end
+                    end
                     -- Optional live-floor witnesses bind a surveyed two-leg
                     -- composition to the exact outdoor origin in either direction.
                     local floors=pair.originFloors

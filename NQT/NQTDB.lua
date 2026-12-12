@@ -10150,6 +10150,44 @@ do
  end
 end
 
+-- The prescribed gates have one physical floor, although the native
+-- Silverpine and Tirisfal art overlap here. Bind only these exact world
+-- endpoints to their independently confirmed chart pairs. Reuse the
+-- existing reciprocal paths; do not admit Tirisfal to the overlay domain.
+do
+ local w=db.MapPinDryLinks and db.MapPinDryLinks[0]
+ if w and w.build=="71139" and w.charts[1421] and not w.charts[1420] then
+  local start={
+   {102,27,815.9203980099503,218.90547263681592,34.065147399902344,15494},
+   {107,24,855.7213930348258,195.02487562189054,35.81612014770508,15805},
+   {128,22,1022.8855721393035,179.1044776119403,36.79487228393555,15805},
+  }
+  local finish={
+   start[2],
+   {131,27,1046.766169154229,218.90547263681592,35.299537658691406,16194},
+  }
+  local function bind(a,b,charts)
+   for _,row in ipairs(w.rows) do
+    local groups=row[7]
+    if row[1]==a[1] and row[2]==a[2] and row[3]==b[1] and row[4]==b[2]
+     and row[6]==nil and groups and groups[1]==a[6] and groups[2]==b[6]
+     and type(row[5])=="table" and #row[5]>1 then
+      for _,maps in ipairs(charts) do
+       local witness={a[3],a[4],b[3],b[4],originFloors={a[5],b[5]},exactChartRoundTrip=true}
+       local scope={maps,{witness},maps==1420 and "same-chart-witness" or nil}
+       w.rows[#w.rows+1]={a[1],a[2],b[1],b[2],row[5],nil,groups,
+        {{a[1],a[2],a[1],a[2]},{b[1],b[2],b[1],b[2]}},"exact-pair",nil,scope}
+      end
+      break
+    end
+   end
+  end
+  bind(start[1],finish[1],{{1421,1420}})
+  bind(start[1],finish[2],{{1421,1420}})
+  bind(start[3],finish[2],{{1421,1420},{1420,1421},1420})
+ end
+end
+
 do
 -- Exact 71139 verified flat reciprocal dry player origin connectors, Westfall #155.
 -- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.

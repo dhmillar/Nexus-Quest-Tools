@@ -555,20 +555,30 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
     for _,a in ipairs(areas or {}) do
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
-            local xp=(a.verified or 0)+.75*(a.estimated or 0)
-            local pool=a.prospects and a.confirmed+.55*a.leads or n
-            local work=math.max(0,a.score or 0)
+            -- Actual offers and historical leads are different decisions.
+            -- A conditional payout cannot make other confirmed stops look
+            -- more rewarding. Scout-only areas stay visible after real starts.
+            local confirmed=a.prospects and a.confirmed>0
+            local tier=a.prospects and not confirmed and 0 or 1
+            local xp=(a.verified or 0)+.75*(confirmed and (a.pickupEstimated or 0) or a.estimated or 0)
+            local pool=confirmed and a.confirmed or a.prospects and .55*a.leads or n
+            local work=math.max(0,confirmed and (a.pickupWork or 0) or a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
             local fit=gap and 1/(1+.22*gap) or .5
             local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
-            if preferNearby and a.here then score=score+.035 end
-            candidates[#candidates+1]={area=a,rank=score}
+            -- When no offer is confirmed, preserve the preference for a
+            -- scout in the current zone rather than sending the player
+            -- farther on similarly uncertain information.
+            local localStart=preferNearby and (confirmed and a.firstHere==true or not confirmed and a.here==true) or false
+            if localStart then score=score+(confirmed and .025 or .035) end
+            candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart}
         end
     end
     table.sort(candidates,function(a,b)
+        if a.tier~=b.tier then return a.tier>b.tier end
         if a.rank~=b.rank then return a.rank>b.rank end
         if a.area.verified~=b.area.verified then return a.area.verified>b.area.verified end
-        if a.area.here~=b.area.here then return a.area.here end
+        if a.localStart~=b.localStart then return a.localStart==true end
         if a.area.name~=b.area.name then return a.area.name<b.area.name end
         return tostring(a.area.id)<tostring(b.area.id)
     end)
@@ -582,7 +592,7 @@ end
 function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
-    local _,currentPlace=location(snapshot)
+    local currentMap,currentPlace=location(snapshot)
     local places=snapshot.places or {}
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
@@ -591,7 +601,8 @@ function AT.BuildLevelingProspects(snapshot)
             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
-                verified=0,estimated=0,score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
+                verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
+                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
             local unique={}
             for _,q in ipairs(p.quests or {}) do
                 if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
@@ -636,11 +647,29 @@ function AT.BuildLevelingProspects(snapshot)
                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
                             if proof then
                                 a.confirmed=a.confirmed+1
+                                a.pickupWork=a.pickupWork+order
+                                if xp==0 then a.pickupUnknown=a.pickupUnknown+1 end
                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
-                                else a.estimated=a.estimated+xp end
+                                else
+                                    a.estimated=a.estimated+xp
+                                    a.pickupEstimated=a.pickupEstimated+xp
+                                end
+                                if offer.map==currentMap then
+                                    -- Only a current-chart action witness, not
+                                    -- the work area's label, earns the small
+                                    -- local preference. This is not an ETA.
+                                    local method=q.journeyOffers[offer.id]
+                                    local point=type(q.levelingOfferPoints)=="table" and q.levelingOfferPoints[offer.id]
+                                    if (method=="gossip" or method=="greeting" or method=="detail") and actor
+                                        or method=="map_offer" and type(point)=="table" and point.map==currentMap
+                                            and ordinary(point.x) and ordinary(point.y)
+                                            and type(point.x)=="number" and point.x>0 and point.x<1
+                                            and type(point.y)=="number" and point.y>0 and point.y<1 then a.firstHere=true end
+                                end
                             else
                                 a.leads=a.leads+1
                                 a.estimated=a.estimated+xp
+                                a.leadEstimated=a.leadEstimated+xp
                             end
                             if xp==0 then a.unknownXP=a.unknownXP+1 end
                             a.score=a.score+order*(proof and 1 or .55)
@@ -716,12 +745,15 @@ end
 local function areaProjection(area,level)
     local lo,hi=area.lo,area.hi
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
-    local xp=area.prospects and (area.verified or 0)+(area.estimated or 0) or area.verified
+    if area.prospects and area.confirmed==0 then
+        return band.."  |  No confirmed pickups. Scout rewards depend on offers."
+    end
+    local xp=area.prospects and (area.verified or 0)+(area.pickupEstimated or 0) or area.verified
     if not id(xp) then return band.."  |  No verified quest XP to project" end
     if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     if gain==nil then return band.."  |  Current XP unavailable" end
-    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and area.estimated>0 and "projected " or "verified ")
+    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and (area.pickupEstimated or 0)>0 and "projected " or "verified ")
     -- This is an estimate at today's quest payouts, not a final reward
     -- promise when the character levels, conditions change, or a row expires.
     if ending==60 then return from.."est. reaches level 60 (cap)" end
@@ -1157,17 +1189,21 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
     end
     local function reward(a)
-        local total=a.verified+a.estimated
-        return total>0 and fmt(total)..(a.estimated>0 and " projected XP" or " verified XP") or "XP not reported"
+        local total=a.verified+(a.pickupEstimated or 0)
+        if a.confirmed==0 then
+            return a.leadEstimated>0 and fmt(a.leadEstimated).." XP if offered" or "XP not reported"
+        end
+        return total>0 and fmt(total)..(a.pickupEstimated>0 and " projected XP" or " verified XP") or "XP not reported"
     end
     function desk:Progress()
         local a=self.area
         if not a or not self:IsShown() then return end
-        local xp=a.verified+a.estimated
+        if a.confirmed==0 then self.gain:SetText("No confirmed pickups");return end
+        local xp=a.verified+a.pickupEstimated
         local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,w.result.level,xp)
         local projection=gain and xp>0 and (ending==60 and "Est. level 60" or not full and "At least level "..ending
             or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
-        local missing=a.unknownXP>0 and (a.unknownXP.." unknown") or nil
+        local missing=a.pickupUnknown>0 and (a.pickupUnknown.." unknown") or nil
         self.gain:SetText(projection and (projection..(missing and ("  /  "..missing) or "")) or missing or "Quest rewards only")
     end
     function desk:Paint(a,zones,rank,notice)
@@ -1291,14 +1327,18 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local cw=math.floor((width-16)/3)
         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
         local alt=zones[rank==1 and 2 or 1]
-        local comparison=a.here and "Already in this zone" or match and ("Fits level "..w.result.level) or "Reward and effort"
-        if alt and a.unknownXP==0 and alt.unknownXP==0 then
-            local diff=(a.verified+a.estimated)-(alt.verified+alt.estimated)
-            if diff>0 then comparison=("+"..fmt(diff)..(a.estimated+alt.estimated>0 and " est. XP" or " XP").." vs "..alt.name)
-            elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed than "..alt.name end
+        local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
+        if a.confirmed==0 then comparison="Scout leads, not ready pickups"
+        elseif alt and alt.confirmed==0 then comparison="Confirmed work first"
+        elseif alt and a.pickupUnknown==0 and alt.pickupUnknown==0 then
+            local diff=(a.verified+a.pickupEstimated)-(alt.verified+alt.pickupEstimated)
+            if diff>0 then
+                comparison="+"..fmt(diff)..(a.pickupEstimated+alt.pickupEstimated>0 and " est. XP" or " XP").." from offers"
+            elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed offers" end
         end
+        local upside=a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
-            ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
+            upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
         self.companion=nextEntry
         card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
@@ -3241,7 +3281,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaHint:SetText(areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or planner and (capped and "Level cap reached. Open Dungeons for dungeon quests."
                 or "No eligible unfinished quest starts found. Waiting for character quest history or a verified offer.")
-            or top and not selected and "Ranked by unfinished pickups, projected XP, effort, and level fit."
+            or top and not selected and "Confirmed pickups first. Scout XP does not rank as available work."
             or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
@@ -3335,7 +3375,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
-                    if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
+                    if item.prospects then
+                        if item.pickupEstimated>0 then detail[#detail+1]=("%d est. XP from offers"):format(item.pickupEstimated) end
+                        if item.leadEstimated>0 then detail[#detail+1]=("%d XP if offered"):format(item.leadEstimated) end
+                    elseif item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
                     if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
