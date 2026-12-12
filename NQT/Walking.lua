@@ -5,7 +5,7 @@ local candidateCache, state, currentTargets, lastPublished, lastGoodTargets
 local lastRouteProgress, lastSignedRefusal
 local providerBackoff=setmetatable({},{__mode="k"})
 local autoProjectionBackoff
-local coldAutoNativeWake, retiredObjectiveGap
+local coldAutoNativeWake, retiredObjectiveGap, switchedNativeGap
 local clear
 local warmNativeGeneration=0
 local NO_CANCEL = function() end
@@ -1763,7 +1763,7 @@ local function postCreditContext(token)
     local ok,pos=pcall(old.maps.GetPlayerMapPosition,raw,"player")
     if not ok or not clean(pos) or not pos then return end
     local x,y=safe(function()return pos:GetXY()end)
-    return goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) or nil
+    if goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) then return true,x,y end
 end
 
 local function rememberPostCredit(cache,primary)
@@ -1804,6 +1804,115 @@ local function postCreditJob(job,token)
         and not exactDryRetryGoal(job.autoAuthority,token.autoAuthority)
 end
 
+-- Different-ID handoff: remember the first already loaded ordinary
+-- objective list only if stock has not yet issued any native point for B.
+local function switchedStockPoints(t,available)
+    local log,maps,stock=t.warmNative.log,t.warmNative.maps,t.warmNative.stock
+    if not (rawequal(t.scoped,log.GetNextWaypointForMap) and rawequal(t.global,log.GetNextWaypoint)
+        and rawequal(t.poi,log.GetQuestsOnMap) and rawequal(t.mapReader,maps.GetPlayerMapPosition)
+        and rawequal(t.forward,maps.GetWorldPosFromMapPos) and rawequal(t.inverse,maps.GetMapPosFromWorldPos)
+        and rawequal(t.ownerRead,stock.GetSuperTrackedQuestID) and rawequal(t.readyRead,log.ReadyForTurnIn)) then return false end
+    local localOK,x,y=pcall(t.scoped,t.quest,t.map)
+    local globalOK,m,u,v=pcall(t.global,t.quest)
+    if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
+    local goal
+    if available then
+        goal={map=m,x=x,y=y}
+        if m~=t.map or x~=u or y~=v or not goodPlace(goal) or x==0 and y==0 then return false end
+    elseif x~=nil or y~=nil or m~=nil or u~=nil or v~=nil then return false end
+    local rows=safe(t.poi,t.map)
+    if not clean(rows) or type(rows)~="table" or #rows>256 then return false end
+    for _,p in ipairs(rows) do
+        if not clean(p) or type(p)~="table" then return false end
+        local id,start=rawget(p,"questID"),rawget(p,"isQuestStart")
+        if not finite(id) or not clean(start) then return false end
+        if id==t.quest and start~=true then
+            local progress=rawget(p,"inProgress")
+            if not goal or start~=false or not clean(progress) or progress~=true
+                or not finite(rawget(p,"mapID")) or rawget(p,"mapID")~=t.map
+                or not finite(rawget(p,"x")) or not finite(rawget(p,"y"))
+                or rawget(p,"x")~=x or rawget(p,"y")~=y then return false end
+            for _,field in ipairs({"isHidden","isMapTransition","isMapIndicatorQuest","uiMapID"}) do
+                local value=rawget(p,field)
+                if not clean(value) or value~=nil and value~=(field=="uiMapID" and t.map or false) then return false end
+            end
+        end
+    end
+    return goal or true
+end
+
+local function noteSwitchedFallback(c)
+    local t=switchedNativeGap
+    if not t then return end
+    local now=time()
+    if not finite(now) or now<t.at or now-t.at>.8 then switchedNativeGap=nil;return end
+    if t.initial then return end
+    if c.quest~=t.quest or c.map~=t.map or c.turnIn or c.stale or c.autoAuthority
+        or c.liveUnit or #c.points==0 or #c.points>48
+        or not postCreditContext(t) or not switchedStockPoints(t,false) then switchedNativeGap=nil;return end
+    t.initial=c.points
+end
+
+local function switchedDryGround(t,goal)
+    local scene,x,y=postCreditContext(t)
+    local z,world,bx,by=currentFloorSample()
+    if not scene or world~=(t.warmNative.parent==1415 and 0 or 1) then return false end
+    local maps=t.warmNative.maps
+    local function reciprocal(p)
+        local w,pos=safe(maps.GetWorldPosFromMapPos,t.map,safe(CreateVector2D,p.x,p.y))
+        local a,b=safe(function()return pos:GetXY()end)
+        if w~=world or not finite(a) or not finite(b) then return end
+        local m,back=safe(maps.GetMapPosFromWorldPos,w,pos,t.map)
+        local u,v=safe(function()return back:GetXY()end)
+        if m~=t.map or not finite(u) or not finite(v) or math.abs(u-p.x)>.000001 or math.abs(v-p.y)>.000001 then return end
+        return a,b
+    end
+    local from={map=t.map,x=x,y=y}
+    local u,v=reciprocal(from)
+    return u and (u-bx)^2+(v-by)^2<=.5^2 and reciprocal(goal)~=nil
+        and safe(AT.IsRecoveredWaypointOriginGround,from,world,bx,by,z)==true
+        and safe(AT.IsBundledColdOutdoorPin,goal,world)==true
+end
+
+local function wakeSwitchedNative(t)
+    local c=candidateCache
+    if t~=switchedNativeGap or not t.initial or not c or c.quest~=t.quest or c.map~=t.map
+        or c.turnIn or c.stale or c.liveUnit or not postCreditContext(t) then return false end
+    local goal=switchedStockPoints(t,true)
+    if not goal then return false end
+    if c.autoAuthority and not exactDryRetryGoal(c.autoAuthority,goal) then return false end
+    local wasObserved
+    for _,p in ipairs(t.initial) do
+        if exactDryRetryGoal(p,goal) then wasObserved=true;break end
+    end
+    if not wasObserved or not switchedDryGround(t,goal) then return false end
+    local observed=safe(AT.GetObservedQuestObjectiveSpots,t.quest,t.map,false,false,true)
+    if not clean(observed) or type(observed)~="table" or #observed>48 then return false end
+    local pending
+    for _,p in ipairs(observed) do
+        if p[1]==t.map and p[2]==goal.x and p[3]==goal.y then pending=true;break end
+    end
+    if not pending or switchedNativeGap~=t or candidateCache~=c then return false end
+    if lastPublished and exactDryRetryGoal(lastPublished.target,goal) and state and state.path==lastPublished.path then
+        switchedNativeGap=nil -- the exact current goal already has a signed route
+        return false
+    end
+    local function still()
+        if switchedNativeGap~=t or not postCreditContext(t) then return false end
+        return exactDryRetryGoal(switchedStockPoints(t,true),goal)
+    end
+    if not currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still}) then
+        switchedNativeGap=nil
+        return false
+    end
+    -- The authored fallback may also be a backup in the native shortlist.
+    -- Do not reuse that older in-flight or completed job for the new goal.
+    switchedNativeGap=nil
+    clear()
+    lastPublished,lastRouteProgress=nil,nil
+    return true
+end
+
 function AT.GetWarmAutomaticNativeQuestRouteToken()
     local c=candidateCache
     local job=state or lastPublished
@@ -1816,9 +1925,16 @@ function AT.GetWarmAutomaticNativeQuestRouteToken()
         if finite(now) and now>=token.at and now-token.at<=.8 then return token end
         retiredObjectiveGap=nil
     end
+    local switch=switchedNativeGap
+    if switch and switch.initial and c and c.quest==switch.quest and c.map==switch.map and not c.turnIn and not c.stale then
+        local now=time()
+        if finite(now) and now>=switch.at and now-switch.at<=.8 then return switch end
+        switchedNativeGap=nil
+    end
 end
 
 function AT.WakeWarmAutomaticNativeQuestRoute(expected)
+    if expected and expected.newFocus then return wakeSwitchedNative(expected) end
     local scope=expected and expected.warmNative
     local resumed=expected and expected.postCredit
     if not scope or scope.generation~=warmNativeGeneration or scope.owner~=AT.char or scope.settings~=AT.db
@@ -1955,7 +2071,7 @@ end
 function AT.CancelQuestWalking()
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
-    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake,retiredObjectiveGap=nil,nil,nil,nil
+    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake,retiredObjectiveGap,switchedNativeGap=nil,nil,nil,nil,nil
     warmNativeGeneration=warmNativeGeneration+1
 end
 
@@ -1968,7 +2084,30 @@ function AT.BeginQuestWalkingScope(quest,automatic)
         state.autoHandoff=nil
         return
     end
+    local old,c=lastPublished,candidateCache
+    local previous=c and c.warmNative
+    local stamp
+    if automatic and old and old.path and old.quest~=quest and finite(old.quest) and old.quest>0
+        and not old.turnIn and not old.road and previous and old.quest==c.quest and old.map==c.map
+        and exactDryRetryGoal(old.target,c.autoAuthority) and rawequal(previous.owner,AT.char)
+        and rawequal(previous.settings,AT.db) and rawequal(previous.maps,C_Map)
+        and rawequal(previous.log,C_QuestLog) and rawequal(previous.stock,C_SuperTrack) then
+        local map,log=C_Map,C_QuestLog
+        local info=safe(map.GetMapInfo,old.map)
+        local parent=clean(info) and type(info)=="table" and rawget(info,"parentMapID")
+        local _,build=safe(GetBuildInfo)
+        local now=time()
+        if finite(now) and (build=="71139" or build=="71309" or build=="71346") and (parent==1414 or parent==1415) then
+            stamp={newFocus=true,quest=quest,prior=old.quest,map=old.map,at=now,
+                scoped=log.GetNextWaypointForMap,global=log.GetNextWaypoint,poi=log.GetQuestsOnMap,mapReader=map.GetPlayerMapPosition,
+                forward=map.GetWorldPosFromMapPos,inverse=map.GetMapPosFromWorldPos,
+                ownerRead=previous.stock.GetSuperTrackedQuestID,readyRead=log.ReadyForTurnIn,
+                warmNative={generation=warmNativeGeneration+1,owner=AT.char,settings=AT.db,maps=map,log=log,stock=C_SuperTrack,
+                    side=previous.side,parent=parent,build=build}}
+        end
+    end
     AT.CancelQuestWalking()
+    switchedNativeGap=stamp
 end
 
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
@@ -2572,6 +2711,7 @@ currentTargets = function(quest, map, force, warm)
     candidateCache.liveUnit=#list==1 and (list[1].liveFinisher==true or list[1].liveObjective==true)
     if #list>0 then lastGoodTargets=candidateCache
     elseif not turnIn then candidateCache.coldNative={owner=AT.char,maps=C_Map,stock=C_SuperTrack} end
+    if switchedNativeGap then noteSwitchedFallback(candidateCache) end
     return candidateCache
 end
 

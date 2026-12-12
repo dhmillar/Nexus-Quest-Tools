@@ -4697,7 +4697,82 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return a and b and a.id==b.id and a.phase==b.phase and a.map==b.map and a.actor==b.actor
             and a.x==b.x and a.y==b.y and a.terrain==b.terrain
     end
-    local function signedOffer(scope,member,contact)
+    -- Stock map POIs carry exact chart coordinates but no NPC name. For
+    -- this opt-in Follow stop only, a matching visible NPC conversation
+    -- can independently bind the stock offer to its recorded creature.
+    local function currentStockGossip()
+        local snap,Q=w.result,C_QuestLog
+        local stamp=snap and snap.levelingOfferIdentity
+        local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        local who,side=characterKey(),faction()
+        local pane,api=_G.GossipFrame,C_GossipInfo
+        if not (stamp and id(map) and who and side and stamp.owner==AT.char and stamp.guid==who
+            and stamp.faction==side and stamp.level==snap.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and snap.rawPlayerMap==map and snap.currentMap==map and stamp.rawMapID==map
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and Q
+            and read(pane and pane.IsVisible,pane)==true and read(UnitExists,"npc")==true
+            and read(UnitIsPlayer,"npc")==false) then return end
+        local version,build=read(GetBuildInfo)
+        build=tonumber(build)
+        local loc=read(GetLocale)
+        if version~="1.60.1" or not (build==71139 or build==71309 or build==71346)
+            or not (loc=="enUS" or loc=="enGB") then return end
+        local actor,guid=safeTitle(read(UnitName,"npc")),read(UnitGUID,"npc")
+        local npc=type(guid)=="string" and #guid<=96 and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+        if not (actor and id(npc)) then return end
+        local rows=read(api and api.GetAvailableQuests)
+        if not (type(rows)=="table" and #rows>=1 and #rows<=24) then return end
+        local available,seen={},{}
+        for i=1,#rows do
+            local row=rows[i]
+            if ordinary(row) and type(row)=="table" and id(row.questID) then
+                local qid=row.questID
+                local title=safeTitle(row.title)
+                if seen[qid] or not (title and ordinary(row.isTrivial) and row.isTrivial==false
+                    and ordinary(row.isIgnored) and row.isIgnored==false) then available[qid]=nil
+                else available[qid]=title end
+                seen[qid]=true
+            end
+        end
+        if read(UnitGUID,"npc")~=guid or read(pane.IsVisible,pane)~=true then return end
+        return {map=map,actor=actor,npc=npc,spawn=guid,available=available,faction=side}
+    end
+    local function stockDetailAcceptance(scope,qid)
+        local snap,pane=w.result,_G.QuestFrameDetailPanel
+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        local Q=C_QuestLog
+        -- Opening a quest detail closes Gossip; the matching visible
+        -- detail for this bound spawn plus the real acceptance may carry
+        -- the explicit stop intent, never the suddenly missing list.
+        return snap and raw==scope.map and snap.currentMap==raw and snap.rawPlayerMap==raw
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and read(AT.GetLiveLevelGuideLevel)==snap.level and read(pane and pane.IsVisible,pane)==true
+            and read(GetQuestID)==qid and read(UnitExists,"questnpc")==true and read(UnitIsPlayer,"questnpc")==false
+            and read(UnitGUID,"questnpc")==scope.stockGossip and read(UnitName,"questnpc")==scope.contact.actor
+            and read(Q and Q.IsOnQuest,qid)==true and read(Q and Q.IsQuestDisabledForSession,qid)==false
+    end
+    local function stockGossipContact(area,item,scene)
+        local Q=C_QuestLog
+        local function valid(v) return ordinary(v) and type(v)=="number" and v>0 and v<1 end
+        local src=scene and item and item.actionable and item.action=="pick_up" and not item.partyDeferred
+            and scene.available[item.id]==item.name and area.sources[item.id]
+        local q=src and src.quest
+        local place=src and src.offerPlaceID
+        local point=q and q.levelingOfferPoints and q.levelingOfferPoints[place]
+        if not (point and q.confirmed and not q.held and not q.locked and q.eligible==true
+            and q.journeyOffers and q.journeyOffers[place]=="gossip" and src.offerMap==scene.map
+            and item.giver==scene.actor and point.catalogActor==scene.actor and point.catalogEntity==scene.npc
+            and q.journeyLiveOfferActor==scene.actor and q.journeyLiveOfferEntity==scene.npc
+            and point.stockAnonymous==true and point.map==scene.map and valid(point.x) and valid(point.y)
+            and read(Q and Q.IsOnQuest,item.id)==false and read(Q and Q.IsQuestFlaggedCompleted,item.id)==false
+            and read(Q and Q.IsQuestDisabledForSession,item.id)==false) then return end
+        local actor,npc=read(AT.MatchLevelGuideMapOfferContact,item.id,scene.map,point.x,point.y,
+            scene.faction=="Alliance" and 1 or 2)
+        if actor==scene.actor and npc==scene.npc then
+            return {map=scene.map,x=point.x,y=point.y,npc=npc,actor=actor,faction=scene.faction}
+        end
+    end
+    local function signedOffer(scope,member,contact,gossipScene)
         local snap=w.result
         local placeID=member.placeID
         local qid=member.item.id
@@ -4715,6 +4790,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                         local observed=facts(qid,{q=q,place=p},snap,true)
                         if observed.turnedIn==false and observed.held==false and observed.eligible==true then
                             local a={sources={[qid]={quest=q,offerPlaceID=placeID,offerMap=scope.map}}}
+                            if scope.stockGossip then
+                                if gossipScene and gossipScene.spawn==scope.stockGossip then
+                                    return sameContact(scope.contact,stockGossipContact(a,member.item,gossipScene)),"gossip"
+                                end
+                                return
+                            end
                             return sameContact(contact or scope.contact,pickupContact(a,member.item,snap.currentMap)),
                                 q.journeyOffers and q.journeyOffers[placeID]
                         end
@@ -4765,6 +4846,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local siblings=not pendingOnly and {}
         local inspected
         local ranged,awayPickups=false,0
+        local stockScene
+        if scope.stockGossip then
+            for _,m in ipairs(scope.members) do
+                if m.phase=="armed" then stockScene=currentStockGossip();break end
+            end
+        end
         local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee,reward)
             local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint,
                 fee=fee,reward=reward}
@@ -4808,7 +4895,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 if retired then
                     m.available=nil
                     skipped=skipped+1
-                elseif signedOffer(scope,m) then
+                elseif signedOffer(scope,m,nil,stockScene) then
                     m.available=true
                     if slots and slots>0 then
                         if not ranged then
@@ -5065,9 +5152,32 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     if desk.StyleAction then desk.StyleAction(follow.focus,true) end
     follow.focus:Hide()
     local function batchHere()
-        local e=desk.active
+        local e,area,plan=desk.active,desk.area,desk.plan
         local single=desk.chosen and desk.chosen.scope=="quick_level"
-        return not single and e and e.contact and desk.contactGroup
+        if single or not e then return end
+        if e.contact and desk.contactGroup then return desk.contactGroup,e.contact end
+        if not (area and plan and #plan.entries>=2 and desk.census==w.result
+            and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()) then return end
+        local slots=questlogSlots(C_QuestLog,w.result)
+        if not (slots and slots>1) then return end
+        local witness=currentStockGossip()
+        local contact=stockGossipContact(area,e.item,witness)
+        if not contact then return end
+        local others={}
+        for offset=1,math.min(24,#plan.entries-1) do
+            local next=plan.entries[(e.ordinal-1+offset)%#plan.entries+1]
+            if pickupCompatible(e.item,next.item) and sameContact(contact,stockGossipContact(area,next.item,witness)) then
+                local compatible=true
+                for _,picked in ipairs(others) do
+                    if not pickupCompatible(picked.item,next.item) then compatible=false;break end
+                end
+                if compatible then
+                    others[#others+1]=next
+                    if #others>=math.min(3,slots-1) then break end
+                end
+            end
+        end
+        if #others>0 then return others,contact,witness.spawn end
     end
     -- Seal only the subsequent, independently signed contacts shown in
     -- this itinerary. Offers that appear after this click were not chosen.
@@ -5127,8 +5237,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local old,item=desk.area,desk.item
         local guid,team,owner=characterKey(),faction(),AT.char
         if not guid or not team or not option(old,item) then return end
-        local group,contact=batchHere(),desk.active and desk.active.contact
-        local roadbook=roadbookFor(desk.plan,desk.active,old)
+        local group,contact,stockGossip=batchHere()
+        local shown=follow.gossipShown
+        if shown then
+            if not (group and stockGossip==shown.spawn and item.id==shown.first
+                and #group==#shown.others and sameContact(contact,shown.contact)) then frame:Update();return end
+            for i,entry in ipairs(group) do
+                if entry.item.id~=shown.others[i].item.id then frame:Update();return end
+            end
+        elseif stockGossip then frame:Update();return end
+        contact=contact or desk.active and desk.active.contact
+        local roadbook=not stockGossip and roadbookFor(desk.plan,desk.active,old)
         local fresh,step=recheck(old,item)
         local source=fresh and option(fresh,step)
         if source and owner==AT.char and guid==characterKey() and team==faction() and showable() then
@@ -5137,18 +5256,25 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 -- Displayed whole-stop consent must not silently degrade to
                 -- a different/single quest after a fresh census.
                 local slots=questlogSlots(C_QuestLog,w.result)
-                if slots and slots>=math.min(4,1+#group) and sameContact(contact,pickupContact(fresh,step,intent.map)) then
+                local witness=stockGossip and currentStockGossip()
+                local function verify(entry)
+                    if stockGossip then
+                        return witness and witness.spawn==stockGossip and stockGossipContact(fresh,entry,witness)
+                    end
+                    return pickupContact(fresh,entry,intent.map)
+                end
+                if slots and slots>=math.min(4,1+#group) and sameContact(contact,verify(step)) then
                     local rows,byID,members={}, {}, {}
                     for _,row in ipairs(fresh.rows) do rows[row.id]=row end
                     for i=1,math.min(4,1+#group) do
                         local entry=i==1 and step or rows[group[i-1].item.id]
                         local original=i==1 and item or group[i-1].item
-                        if not (entry and entry.name==original.name and sameContact(contact,pickupContact(fresh,entry,intent.map))) then break end
+                        if not (entry and entry.name==original.name and sameContact(contact,verify(entry))) then break end
                         local m={item=entry,phase="armed",available=true,placeID=fresh.sources[entry.id].offerPlaceID}
                         members[#members+1]=m;byID[entry.id]=m
                     end
                     if #members==math.min(4,1+#group) then
-                        intent.members,intent.byID,intent.contact=members,byID,contact
+                        intent.members,intent.byID,intent.contact,intent.stockGossip=members,byID,contact,stockGossip
                         run=intent
                     end
                 end
@@ -5169,7 +5295,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         button:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText(self.caption:GetText())
-            local group=batchHere()
+            local group=follow.gossipShown and follow.gossipShown.others
+                or not (desk.chosen and desk.chosen.scope=="quick_level") and desk.active and desk.active.contact and desk.contactGroup
             local msg=follow.acceptedOffer and ("Continue "..follow.acceptedOffer.item.name.." after the game's confirmed pickup.")
                 or follow.retryOffer and ("Preview the verified pickup with "..follow.retryOffer.contact.actor..". Does not accept the quest.")
                 or run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
@@ -5330,8 +5457,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if not (reviewing or ownsSession()) then clear();return end
             local m=run.byID[qid]
             if not m then return end
-            if accepted and m.phase=="armed" and m.available and not instancePause(w.result)
-                and read(liveMap)==run.map and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+            local offered=m.available
+            if accepted and m.phase=="armed" and run.stockGossip then offered=stockDetailAcceptance(run,qid) end
+            if accepted and m.phase=="armed" and offered and not instancePause(w.result) and read(liveMap)==run.map
+                and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
                 m.phase,run.phase,mapNote="held","held",nil
                 watchControls(true)
             elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then
@@ -5442,6 +5571,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             and pickupRange(run)~=run.pickupRangeRead then self:Render() end
     end
     function follow:Render()
+        self.gossipShown=nil
         if reviewing then
             if not ownsCharacter() or (reviewing~="closed" and not ownsIdentity()) then self:Clear() end
             return
@@ -5556,10 +5686,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         button:SetShown(not presenting and not detailsShown and
             (phase=="held" or phase=="complete" or phase=="armed" or self.acceptedOffer~=nil or self.retryOffer~=nil
                 or (not run or phase=="withdrawn") and not ambiguous and not not armable))
+        local group,contact,stockGossip
+        if button:IsShown() and armable and not run and not self.acceptedOffer and not self.retryOffer then
+            group,contact,stockGossip=batchHere()
+        elseif not (desk.chosen and desk.chosen.scope=="quick_level") and desk.active and desk.active.contact then
+            group=desk.contactGroup
+        end
+        if stockGossip then self.gossipShown={spawn=stockGossip,first=desk.item.id,others=group,contact=contact} end
         button.caption:SetText(self.acceptedOffer and "Follow accepted" or self.retryOffer and "Retry pickup" or phase=="armed" and "Cancel follow"
             or phase=="held" and (grouped and "Continue stop" or "Continue quest")
             or phase=="complete" and (run.quickOutcome and "Review turn-in" or "Quest complete")
-            or batchHere() and "Follow stop" or "Follow quest")
+            or group and "Follow stop" or "Follow quest")
         if not presenting then return end
         local step,picked,paid,skipped,siblings,inspected,awayPickups
         if grouped then

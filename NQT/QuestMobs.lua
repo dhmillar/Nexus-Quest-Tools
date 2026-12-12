@@ -3309,6 +3309,96 @@ function AT.GetRankQuestToolTileHint(qid,item)
     return rule[3]
 end
 
+-- Scripted escort/defense quests which have no ordinary native tracker
+-- objective. This is the held quest's written goal, not an escort state,
+-- encounter start, known route, NPC selector, or completed reward.
+do
+local exactScriptedEscorts={
+    [155]={"The Defias Brotherhood",40,"ffffffffffffffff",1,0,"Stay close to the Defias Traitor and protect him until he shows you the hideout. Then report to Gryan Stoutmantle.",{[71139]=true,[71309]=true,[71346]=true}},
+    [219]={"Missing In Action",44,"ffffffffffffffff",1,0,"Protect Corporal Keeshan from the cave back toward Redridge. Stay with him until the escort is credited.",{[71139]=true,[71309]=true,[71346]=true}},
+    [435]={"Escorting Erland",130,"ffffffffffffffff",2,0,"Stay with Erland through the wolves until he reaches Deathstalker Rane Yorick.",{[71139]=true,[71309]=true,[71346]=true}},
+    [648]={"Rescue OOX-17/TN!",440,"ffffffffffffffff",0,0,"Protect the Tanaris robot OOX-17/TN on its trip to Steamwheedle Port. Report to Oglethorpe Obnoticus in Booty Bay afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [660]={"Hints of a New Plague?",267,"ffffffffffffffff",1,0,"This is Kinelory’s escort step. Stay with her and protect her until she is back with Quae.",{[71139]=true,[71309]=true,[71346]=true}},
+    [665]={"Sunken Treasure",45,"ffffffffffffffff",0,0,"Follow Professor Phizzlethorpe to the cave uphill. Defend him during the ambush while he charges the goggles, then escort him back.",{[71139]=true,[71309]=true,[71346]=true}},
+    [836]={"Rescue OOX-09/HL!",47,"ffffffffffffffff",0,0,"Protect the Hinterlands robot OOX-09/HL to the shoreline beyond Overlook Cliff. Report to Oglethorpe in Booty Bay afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [898]={"Free From the Hold",17,"aa2aaaaa4e0ab3b2",2,0,"Escort Gilthares Firebough out of the hold and back to Captain Brightsun in Ratchet.",{[71139]=true,[71309]=true,[71346]=true}},
+    [938]={"Mist",141,"ffffffffffffffff",1,0,"Stay with Mist and protect her on the way to Sentinel Arynia Cloudsbreak at the moonwell near the Oracle Tree.",{[71139]=true,[71309]=true,[71346]=true}},
+    [976]={"Supplies to Auberdine",331,"ffffffffffffffff",1,0,"Guard Feero through Ashenvale Forest, then report the safe passage to Delgren the Purifier at Maestra’s Post.",{[71139]=true,[71309]=true,[71346]=true}},
+    [994]={"Escape Through Force",148,"ffffffffffffffff",1,0,"Fight beside Volcor until you reach the road and Grimclaw. Once you are out, report to Terenthis in Auberdine.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1144]={"Willix the Importer",1717,"ffffffffffffffff",0,0,"Stay with Willix the Importer until he reaches the Razorfen Kraul exit; leave after the escort is credited.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1270]={"Stinky's Escape",15,"aa2aaaaa4e0ab3b2",2,0,"Stay with Stinky Ignatz while he searches the swamp for bogbean and gets clear. Then speak to Mebok Mizzyrix in Ratchet.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1393]={"Galen's Escape",8,"ffffffffffffffff",0,0,"Escort Galen out of danger first. Then find his camp north of Stonard and open his strongbox.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1440]={"Return to Vahlarriel",405,"ffffffffffffffff",0,0,"Escort Dalinda Malem out of Thunder Axe Fortress before returning to Vahlarriel Demonslayer.",{[71139]=true,[71309]=true,[71346]=true}},
+    [1651]={"The Tome of Valor",0,"ffffffffffffffff",1,2,"Defend Daphne Stilwell from the Defias attack and keep both of you alive. Speak with Daphne again afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [2742]={"Rin'ji is Trapped!",47,"ffffffffffffffff",2,0,"Get Rin’ji out of Quel’Danil Lodge first. Then look for his hidden secret at Overlook Cliffs to the east.",{[71139]=true,[71309]=true,[71346]=true}},
+    [2767]={"Rescue OOX-22/FE!",357,"ffffffffffffffff",0,0,"Protect the Feralas robot OOX-22/FE to the dock on the Forgotten Coast. Report to Oglethorpe in Booty Bay afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [2904]={"A Fine Mess",133,"ffffffffffffffff",0,0,"Escort Kernobee to the Clockwerk Run exit in Gnomeregan. Tell Scooty in Booty Bay afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [3525]={"Extinguishing the Idol",722,"ffffffffffffffff",0,0,"Follow Belnistrasz to the idol in Razorfen Downs. Stay to defend him until his shutdown ritual is done.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4245]={"Chasing A-Me 01",490,"ffffffffffffffff",0,0,"Stay with A-Me 01 until the robot reaches Karna Remtravel in Un’Goro Crater.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4770]={"Homeward Bound",400,"ffffffffffffffff",2,0,"Escort Pao’ka Swiftmountain out of Highperch, then report to Motega Firemane at Whitereach Post to the east.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4904]={"Free at Last",400,"ffffffffffffffff",2,0,"Get Lakota Windsong out of Darkcloud Pinnacle first. Then speak to Thalia Amberhide at Freewind Post.",{[71139]=true,[71309]=true,[71346]=true}},
+    [4966]={"Protect Kanati Greycloud",400,"ffffffffffffffff",2,0,"Stay with Kanati Greycloud and fight off the centaur assassins. The goal is keeping Kanati safe through the attack.",{[71139]=true,[71309]=true,[71346]=true}},
+    [5203]={"Rescue From Jaedenar",361,"ffffffffffffffff",0,0,"Follow Arko’narin to Lightforge and her equipment before protecting her out of Shadow Hold. Then find Jessir Moonbow in Felwood.",{[71139]=true,[71309]=true,[71346]=true}},
+    [5821]={"Bodyguard for Hire",405,"ffffffffffffffff",0,0,"Protect the Gizelton Caravan on the Kolkar village segment, then see Smeed at Scrabblescrew’s Camp.",{[71139]=true,[71309]=true,[71346]=true}},
+    [5943]={"Gizelton Caravan",405,"ffffffffffffffff",0,0,"Protect the Gizelton Caravan on the Mannoroc Coven segment, then see Smeed at Scrabblescrew’s Camp.",{[71139]=true,[71309]=true,[71346]=true}},
+    [5944]={"In Dreams",28,"ffffffffffffffff",0,0,"Stay with Taelan Fordring as he leaves Hearthglen. Follow the escort instead of going ahead to the hand-in.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6132]={"Get Me Out of Here!",405,"ffffffffffffffff",0,0,"Get Melizza Brimbuzzle safely out of the Valley of Spears, then see Hornizz at the camp by the Kodo Graveyard.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6482]={"Freedom to Ruul",331,"ffffffffffffffff",2,0,"Escort Ruul to safety first. Then report to Yama Snowhoof at Splintertree Post.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6523]={"Protect Kaya",406,"ffffffffffffffff",2,0,"Escort Kaya Flathoof to Camp Aparaje. Report to Makaba Flathoof in southeastern Stonetalon afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6544]={"Torek's Assault",331,"ffffffffffffffff",2,0,"Stay with Torek’s raiders during the attack on Silverwing Outpost and Duriel Moonfire. Report to Ertog at Splintertree Post afterward.",{[71139]=true,[71309]=true,[71346]=true}},
+    [6641]={"Vorsha the Lasher",331,"ffffffffffffffff",2,0,"Protect Muglash to the brazier, extinguish it, then protect him during the naga attack. Report Vorsha’s defeat to the Warsong Runner.",{[71139]=true,[71309]=true,[71346]=true}},
+    [87491]={"Spark of Freedom",11,"55155555b1354c4d",0,0,"Free the captive fire elemental beside the fire pit at Dun Modr, then escort it out to safety.",{[71139]=true,[71309]=true,[71346]=true}},
+    [91696]={"Open Season",616,"ffffffffffffffff",0,0,"Let the Barkskin Matriarch lead out of Deadwood Den; stay close and protect her on the way back to Barkskin Burrow.",{[71139]=true,[71309]=true,[71346]=true}},
+    [93585]={"This Light of Mine",8,"55155555b1354c4d",1,0,"Stay with Father Tuttle through the dangerous stretch beyond the bridge until he reaches the Harborage.",{[71139]=true,[71309]=true,[71346]=true}},
+    [94556]={"Jom-jom's Escape",16591,"aa2aaaaa4e0ab3b2",2,0,"Escort Jom-jom to Clugfist at Bolder’ok. Stay with Jom-jom rather than going to Clugfist first.",{[71139]=true,[71309]=true,[71346]=true}},
+    [94969]={"Krol'dok No More!",16842,"55155555b1354c4d",1,0,"Stay with Marcus Tilwell until his Krol’dok escape is credited. Do not leave him behind near the way out.",{[71139]=true,[71309]=true,[71346]=true}},
+    [96811]={"Escaping the Shadows",4,"55155555b1354c4d",1,0,"Escort Sergeant Danneth out of the Serpent’s Coil caves and back to Nethergarde Keep.",{[71139]=true,[71309]=true,[71346]=true}},
+    [97331]={"Zimmix's Great Escape",33,"ffffffffffffffff",0,0,"Stay with Zimmix Sputterspark until he escapes the Ruins of Zul’Kunda, then inform Wharfmaster Lozgil in Booty Bay.",{[71139]=true,[71309]=true,[71346]=true}},
+}
+local blockedEscortStates={"IsFailed","IsQuestDisabledForSession","IsComplete"}
+local function clearEscortStatus(v)
+    return public(v,"nil") or public(v,"boolean") and not v or public(v,"number") and v==0
+end
+function AT.GetRankQuestEscortHint(qid,list)
+    local p=pos(qid) and exactScriptedEscorts[qid]
+    if not p or not english() or not public(list,"table") or next(list)~=nil then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or not build or not p[7][build] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not Q or not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3]
+        or not public(def[10],"table") or next(def[10])~=nil
+        or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(Q.ReadyForTurnIn,qid)
+    if not (public(ready,"boolean") and not ready or public(ready,"number") and ready==0) then return end
+    for _,key in ipairs(blockedEscortStates) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not clearEscortStatus(state) then return end
+        elseif reader~=nil then return end
+    end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] or not clearEscortStatus(info.isComplete) then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or (p[4]~=0 and p[4]~=side) then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    end
+    if p[5]~=0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[5] then return end
+    end
+    return p[6]
+end
+end
+
 -- Read-only authored scouting/contact instructions from exact native quests.
 -- A reported exploration requirement is not a waypoint or known walk.
 -- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.
