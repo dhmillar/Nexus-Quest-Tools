@@ -425,6 +425,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         :format(numbers(stop.xp),#stop.members)
                         or ("%s reported XP after %d hand-ins"):format(numbers(stop.xp),#stop.members)
                 end
+                local oneSlot=stop and stop.oneSlot==true and not chapterVisible
+                if oneSlot then risk=("%s reported XP after two hand-ins"):format(numbers(stop.xp)) end
                 if payout then
                     avail="Ready to hand in"
                     risk=("%s XP needed to level"):format(numbers(p.evidence.xpToLevel))
@@ -456,6 +458,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if steady then note="Stays selected until you switch or run out of eligible starts." end
                 if h and h.yards then note=("Checked walk: about %s yd toward first pickup. No ETA."):format(numbers(math.floor(h.yards+.5)))
                 elseif short and h.unchecked then note="Travel time not verified. Returns to Auto after the quest closes or you level." end
+                if oneSlot then note="One slot: finish the first quest, then recheck the second. No time estimate." end
                 if chapterVisible then note="Later chapters are not available now. Verify each new offer after the previous hand-in." end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
@@ -513,7 +516,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
                 c.use.caption:SetText(chapterVisible and "Follow chapter" or dungeon and "Use prep plan" or short and "Use next level"
-                    or steady and "Use zone plan" or "Use this plan")
+                    or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
                 c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
                     and (not chapterVisible or not short and p.canFollow==true))
             end

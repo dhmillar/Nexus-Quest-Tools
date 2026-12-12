@@ -457,6 +457,8 @@ Ready personal quests may show how to finish at a chest, grave, console, cauldro
 
 ### Rank Quest field action credits
 
+For verified held Alterac Valley, Arathi Basin, and holiday quests, a plain event counter can explain the actual action: assault the correct flag, defeat a mine's leader, check a named landmark, use reindeer dust, or launch the right kind of fireworks. It does not queue, use items, select enemies, or imply a holiday is currently active. These instructions adapt [Efficient Games’ pinned WoW Forever templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.
 
 Rank Quest also distinguishes selected exact manual scene credits from kill counters: heal and fortify, speak and wait, release or bring someone back, and turn in a shipment or completed writ. A matched native scene keeps its own progress, current quest identity, valid role and allowed build; unrelated combat or collectible rows retain existing targets and choices. Nothing acts for you.
@@ -498,6 +500,8 @@ When the game reports a running timer for a quest you hold, Rank Quest shows the
 Held item objectives can give exact native search or preparation instructions: which of multiple tablets is in which ruin, which barrels to inspect, a collection stage that happens after defeating an enemy, or a different area than the quest giver. These notes distinguish the intended gathering action from ordinary creature loot. They do not add drop rates, automated actions, or coordinates. Sources: [Efficient Games](https://efficient.games) [Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ### Rank Quest item search directions
+
+Additional confirmed held objectives give the exact lake, cave, farmhouse, grove, or camp when only a bare item counter or generic pickup was shown. Others distinguish filling a water tube or sampling a defeated ooze from looting an ordinary drop. Existing creature and object choices remain intact. These directions use [Efficient Games' pinned Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not add waypoints or claim odds.
 
 Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
