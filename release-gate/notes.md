@@ -1,3 +1,8 @@
 ## Routing
-- Keeps an automatic quest route visible on both maps when the zone coordinate API goes blank during a verified outdoor transition. NQT only recovers if WoW independently confirms the player's exact position, the ground, and the same sole quest objective. It does not guess a path or change quest focus.
-- Restores the three verified Silverpine-to-Tirisfal pin paths that still failed when the source chart stopped returning coordinates. Repairs only the confirmed source chart; the exact pinned destination and existing walking path stay the same.
+- Expands walking-route coverage for 54 verified start and destination pairs across seven map pairings. The routes use existing terrain and connections; unverified ground remains unchanged.
+
+## Dungeon Guide
+- Shows a verified ready turn-in on your current dungeon floor before sending you to another unfinished objective. The Dungeons tab rechecks what to do next after hand-in, without overriding a manual selection.
+
+## Rank Quest
+- Hides a vendor shortcut once you have the required item. Shortcuts for unfinished objectives remain available.

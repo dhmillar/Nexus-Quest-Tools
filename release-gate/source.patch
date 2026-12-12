@@ -1,315 +1,387 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -13748,6 +13748,48 @@
+         end
+     end
+ end
++-- A ready journal entry and an in-dungeon recipient are distinct.
++-- Require both, the true destination floor (not a waypoint), and the
++-- already supported phase-specific provider before suggesting a hand-in.
++function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows)
++    local attempts=0
++    for _,q in ipairs(rows) do
++        if q.held and q.confirmed and q.status=="Turn in" and positive(q.id)
++            and not (q.journeyFailed or q.journeyUnavailable or q.levelingPayoutDelay
++                or q.levelingCentaurPayout or q.journeyLiveIncomplete
++                or q.waitingForWool or q.waitingForSilk or q.journeyWingMap==false
++                or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
++            local membership=safe(AT.ForeverDungeonsForQuest,q.id)
++            local held,ready=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,false)
++            if type(membership)=="table" and #membership==1 and membership[1]==place.name
++                and held==true and ready==true and safe(Q and Q.IsQuestDisabledForSession,q.id)==false
++                and safe(_G.GetQuestUiMapID,q.id,true)==floor then
++                local evidence=safe(AT.GetDungeonRecipientEvidence,q.id,place.name)
++                local objectives=safe(Q and Q.GetQuestObjectives,q.id)
++                local complete=type(objectives)=="table" and #objectives<=32
++                if complete then
++                    for _,o in ipairs(objectives) do
++                        if field(o,"finished")~=true then complete=false;break end
++                    end
++                end
++                if complete and field(evidence,"placement")=="dungeon" and field(evidence,"scope")==place.name
++                    and validName(field(evidence,"actor")) then
++                    attempts=attempts+1
++                    local p=safe(AT.GetLevelGuideDungeonPlan,result,place,q.id,{intent=true})
++                    local step,receiver=field(p,"next"),field(p,"recipient")
++                    local m=field(step,"mapID")
++                    if field(field(p,"arrival"),"floorID")==floor and field(step,"kind")=="turn_in"
++                        and field(step,"questID")==q.id and (m==nil or m==floor)
++                        and field(step,"canRoute")==false and field(step,"evidenceKind")=="scoped_dungeon_recipient"
++                        and field(receiver,"placement")=="dungeon" and field(receiver,"scope")==place.name
++                        and field(receiver,"actor")==evidence.actor and field(step,"actor")==evidence.actor
++                        and validName(field(step,"label")) then return step.label end
++                    if attempts>=3 then break end
++                end
++            end
++        end
++    end
++end
+ render=function()
+     local w=guide
+     if not w or not w:IsShown() or not w.result then return end
+@@ -13986,7 +14028,8 @@
+         elseif visitRaid~=false then
+             hereAction="Group type unavailable. Verify quest credit before continuing."
+         else
+-            hereAction=not w.hideHeld and AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list)
++            hereAction=not w.hideHeld and (AT.GetLevelGuideCurrentDungeonHandoff(result,chosen,visitFloor,list)
++                    or AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list))
+                 or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
+                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
+                 or w.hideHeld and "Uncheck In Quest Log to show active dungeon objectives."
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1709
-+## Version: 1.5.1710
+-## Version: 1.5.1710
++## Version: 1.5.1711
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/NQTDBWalking.lua
 +++ b/NQT/NQTDBWalking.lua
-@@ -5331,27 +5331,60 @@
-                     f=prefix~=nil
-                 end
-                 if f or b then
-+                    local stockSource
-                     if pair.exactChartRoundTrip then
--                        local function observedZone(p,u,v)
-+                        local g=r[7]
-+                        local certified=D.world==0 and from.map==1421 and to.map==1420 and f
-+                            and type(g)=="table" and r[6]==nil
-+                            and (g[1]==15494 and r[1]==102 and r[2]==27
-+                                  and (g[2]==15805 and r[3]==107 and r[4]==24 or g[2]==16194 and r[3]==131 and r[4]==27)
-+                                 or g[1]==15805 and r[1]==128 and r[2]==22 and g[2]==16194 and r[3]==131 and r[4]==27)
-+                        local function observedZone(p,u,v,classifyBlank)
-                             local chart=call(C_Map.GetMapInfo,p.map)
-                             local kind=(not issecretvalue or not issecretvalue(chart))
-                                 and type(chart)=="table" and rawget(chart,"mapType")
-                             local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-                             if not finite(kind) or kind~=zone then return false end
--                            local inverse=projectOut(w,u,v,p.map)
--                            return inverse~=nil and abs(inverse.x-p.x)<=.000001 and abs(inverse.y-p.y)<=.000001
-+                            local inverse,_,blank,zero=projectOut(w,u,v,p.map,classifyBlank,classifyBlank)
-+                            return inverse~=nil and abs(inverse.x-p.x)<=.000001 and abs(inverse.y-p.y)<=.000001,
-+                                blank==true or zero==true
-                         end
--                        if not observedZone(from,x,y) or not observedZone(to,X,Y) then return false end
-+                        local origin,blank=observedZone(from,x,y,certified)
-+                        if not origin then
-+                            -- A positive contradictory inverse must still
-+                            -- fail. Only the existing precise stock-overview
-+                            -- proof can replace a cleanly missing source here.
-+                            local function signedGoal()
-+                                local info=call(C_Map.GetMapInfo,to.map)
-+                                if type(info)~="table" or issecretvalue and issecretvalue(info) then return false end
-+                                local id,parent=rawget(info,"mapID"),rawget(info,"parentMapID")
-+                                return finite(id) and id==1420 and finite(parent) and parent==1415
-+                                    and call(C_Map.IsCityMap,to.map)==false and observedZone(to,X,Y)
-+                            end
-+                            if prefix or not certified or not blank or not signedGoal() then return false end
-+                            stockSource=call(AT.GetManualStockGatewayOriginWitness,from,to)
-+                            if not stockSource then return false end
-+                            prefix=function()
-+                                return playerSide()==side and stockSource() and signedGoal()
-+                            end
-+                        elseif not observedZone(to,X,Y) then return false end
-                     end
-                     -- Optional live-floor witnesses bind a surveyed two-leg
-                     -- composition to the exact outdoor origin in either direction.
-                     local floors=pair.originFloors
--                    if floors~=nil and not prefix then
-+                    if floors~=nil and (not prefix or stockSource) then
-                         local z=type(floors)=="table" and floors[f and 1 or 2]
--                        local px,py,pz,pw=call(UnitPosition,"player")
--                        if not finite(z) or not finite(px) or not finite(py) or not finite(pz)
--                            or not finite(pw) or pw~=w or not exact(px,py,x,y) or abs(pz-z)>.8
--                            or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
-+                        local function occupiedFloor()
-+                            local px,py,pz,pw=call(UnitPosition,"player")
-+                            return finite(z) and finite(px) and finite(py) and finite(pz)
-+                                and finite(pw) and pw==w and exact(px,py,x,y) and abs(pz-z)<=.8
-+                                and call(IsIndoors)==false and call(IsInInstance)==false
-+                        end
-+                        if not occupiedFloor() then return false end
-+                        if stockSource then
-+                            local verify=prefix
-+                            prefix=function()return verify() and occupiedFloor() end
-+                        end
-                     end
-                     return true,prefix
-                 end
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -304,6 +304,121 @@
-     return playerMap
+@@ -6052,6 +6052,93 @@
  end
  
-+-- A clean missing direct Zone position is not a reason to drop a
-+-- positively current native quest. Use only an exact native body round
-+-- trip on signed ordinary ground; this does not grant arrival authority.
-+local coldTrackingConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
-+local function coldNearbyQuestOrigin(maps,map,quest)
-+    local db,character,log,stock=AT.db,AT.char,C_QuestLog,C_SuperTrack
-+    if not db or db.autoFocus~=true or db.enabled==false or db.showQuestRoute==false or not character
-+        or not ordinary(log) or type(log)~="table" or not ordinary(stock) or type(stock)~="table"
-+        or not CreateVector2D or not UnitPosition then return end
-+    local forward,inverse,best,info,city,position,body=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
-+        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,UnitPosition
-+    local channel,global=log.GetNextWaypointForMap,log.GetNextWaypoint
-+    local _,build=call(GetBuildInfo)
-+    if not ordinary(build) or build~="71139" and build~="71309" and build~="71346" then return end
-+    local function stillOwner()
-+        local nav,source=call(AT.GetWalkingNavigationID)
-+        local stockQuest,tracking=call(stock.GetSuperTrackedQuestID),call(stock.IsSuperTrackingQuest)
-+        local held,ready=call(log.IsOnQuest,quest),call(AT.IsQuestReadyForTurnIn,quest)
-+        return rawequal(AT.char,character) and rawequal(AT.db,db) and db.autoFocus==true
-+            and db.enabled~=false and db.showQuestRoute~=false
-+            and finite(nav) and nav==quest and ordinary(source) and source=="nearby"
-+            and finite(stockQuest) and stockQuest==quest and ordinary(tracking) and tracking==true
-+            and ordinary(held) and held==true and ordinary(ready) and ready==false
-+    end
-+    local function off(fn,...)
-+        local v=call(fn,...)
-+        return ordinary(v) and v==false
-+    end
-+    local function onGround()
-+        return off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
-+            and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
-+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
-+    end
-+    if not stillOwner() or not onGround() then return end
-+    local function noOtherTracker()
-+        local types=Enum and Enum.SuperTrackingType
-+        if types and types.Quest~=nil then
-+            local highest=call(stock.GetHighestPrioritySuperTrackingType)
-+            if not ordinary(highest) or highest~=types.Quest then return false end
+ 
++-- Additional exact native cross-zone manual pin witnesses. Ordinary
++-- ends come from reciprocal cells of the same signed 71139 atlas; the
++-- id, version, side, owner, floor, existing bridge and work limits are
++-- still checked by the original exact dry-feeder solver below.
++do
++    local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
++    if type(bank)=="table" then
++        local extends={
++ [1413]={
++  {goal=1441,side=2,row=249,origin={-4405.970149253732,-1277.611940298508,-554,-161},target={-4421.890547263682,-1229.850746268657,-556,-155,122},bridge={-552,-158,-554,-155,7587,7603,11,4272219193},head="355",tail="22"}, -- r100-cz-001
++  {goal=1441,side=2,row=249,origin={-4405.970149253732,-1277.611940298508,-554,-161},target={-4390.049751243781,-1229.850746268657,-552,-155,128},bridge={-552,-158,-554,-155,7587,7603,11,4272219193},head="355",tail="11"}, -- r100-cz-002
++  {goal=1441,side=2,row=249,origin={-4382.089552238806,-1269.651741293532,-551,-160},target={-4413.930348258707,-1253.731343283582,-555,-158,128},bridge={-552,-158,-554,-155,7587,7603,11,4272219193},head="73",tail="844"}, -- r100-cz-003
++  {goal=1441,side=2,row=249,origin={-4382.089552238806,-1269.651741293532,-551,-160},target={-4382.089552238806,-1221.890547263682,-551,-154,128},bridge={-552,-158,-554,-155,7587,7603,11,4272219193},head="73",tail="115"}, -- r100-cz-004
++  {goal=1441,side=1,row=248,origin={-4413.930348258707,-1293.532338308458,-555,-163},target={-4421.890547263682,-1221.890547263682,-556,-154,122},bridge={-553,-159,-554,-155,7587,7603,9,321169154},head="5335",tail="27"}, -- r100-cz-005
++  {goal=1441,side=1,row=248,origin={-4405.970149253732,-1285.572139303483,-554,-162},target={-4421.890547263682,-1253.731343283582,-556,-158,126},bridge={-553,-159,-554,-155,7587,7603,9,321169154},head="335",tail="848"}, -- r100-cz-006
++  {goal=1441,side=1,row=248,origin={-4413.930348258707,-1293.532338308458,-555,-163},target={-4421.890547263682,-1237.810945273632,-556,-156,122},bridge={-553,-159,-554,-155,7587,7603,9,321169154},head="5335",tail="28"}, -- r100-cz-007
++  {goal=1441,side=1,row=248,origin={-4421.890547263682,-1293.532338308458,-556,-163},target={-4390.049751243781,-1229.850746268657,-552,-155,128},bridge={-553,-159,-554,-155,7587,7603,9,321169154},head="5535",tail="11"}, -- r100-cz-008
++  {goal=1441,side=1,row=248,origin={-4429.850746268657,-1285.572139303483,-557,-162},target={-4413.930348258707,-1221.890547263682,-555,-154,120},bridge={-553,-159,-554,-155,7587,7603,9,321169154},head="11535",tail="7"}, -- r100-cz-009
++  {goal=1441,side=2,row=249,origin={-4390.049751243781,-1269.651741293532,-552,-160},target={-4374.129353233831,-1237.810945273632,-550,-156,126},bridge={-552,-158,-554,-155,7587,7603,11,4272219193},head="33",tail="1116"}, -- r100-cz-010
++  {goal=1442,side=2,row=253,origin={632.8358208955224,-919.4029850746269,79,-116},target={600.9950248756219,-879.6019900497513,75,-111,256},bridge={75,-114,76,-111,12990,13335,11,2128582552},head="7227",tail="47"}, -- r100-cz-011
++  {goal=1442,side=2,row=253,origin={577.1144278606965,-871.6417910447761,72,-110},target={616.9154228855722,-887.5621890547263,77,-112,264},bridge={75,-114,76,-111,12990,13335,11,2128582552},head="46461",tail="6"}, -- r100-cz-012
++  {goal=1442,side=2,row=253,origin={561.1940298507462,-887.5621890547263,70,-112},target={616.9154228855722,-887.5621890547263,77,-112,264},bridge={75,-114,76,-111,12990,13335,11,2128582552},head="66111",tail="6"}, -- r100-cz-013
++  {goal=1442,side=2,row=253,origin={640.7960199004975,-919.4029850746269,80,-116},target={616.9154228855722,-887.5621890547263,77,-112,264},bridge={75,-114,76,-111,12990,13335,11,2128582552},head="72227",tail="6"}, -- r100-cz-014
++  {goal=1442,side=2,row=253,origin={561.1940298507462,-903.4825870646766,70,-114},target={600.9950248756219,-879.6019900497513,75,-111,256},bridge={75,-114,76,-111,12990,13335,11,2128582552},head="11111",tail="47"}, -- r100-cz-015
++  {goal=1442,side=1,row=252,origin={561.1940298507462,-903.4825870646766,70,-114},target={616.9154228855722,-879.6019900497513,77,-111,266},bridge={75,-114,77,-112,12990,13335,15,647585859},head="11111",tail="3"}, -- r100-cz-016
++  {goal=1442,side=1,row=252,origin={616.9154228855722,-919.4029850746269,77,-116},target={600.9950248756219,-879.6019900497513,75,-111,256},bridge={75,-114,77,-112,12990,13335,15,647585859},head="77",tail="27"}, -- r100-cz-017
++  {goal=1442,side=1,row=252,origin={577.1144278606965,-895.5223880597015,72,-113},target={608.955223880597,-879.6019900497513,76,-111,262},bridge={75,-114,77,-112,12990,13335,15,647585859},head="611",tail="7"}, -- r100-cz-018
++  {goal=1442,side=1,row=252,origin={624.8756218905472,-919.4029850746269,78,-116},target={616.9154228855722,-879.6019900497513,77,-111,266},bridge={75,-114,77,-112,12990,13335,15,647585859},head="727",tail="3"}, -- r100-cz-019
++  {goal=1442,side=1,row=252,origin={561.1940298507462,-887.5621890547263,70,-112},target={600.9950248756219,-879.6019900497513,75,-111,256},bridge={75,-114,77,-112,12990,13335,15,647585859},head="66111",tail="27"}, -- r100-cz-020
++ },
++ [1426]={
++  {goal=1437,side=2,row=207,origin={-4191.044776119403,-1572.139303482587,-527,-198},target={-4167.164179104478,-1524.378109452736,-524,-192,280},bridge={-527,-196,-523,-193,10714,10997,15,664078114},head="33",tail="7"}, -- r100-cz-021
++  {goal=1437,side=1,row=206,origin={-4206.965174129354,-1580.099502487562,-529,-199},target={-4167.164179104478,-1532.338308457711,-524,-193,282},bridge={-527,-197,-523,-193,10714,10997,10,1999083521},head="55",tail="2"}, -- r100-cz-022
++  {goal=1437,side=1,row=208,origin={-4159.203980099503,-1524.378109452736,-523,-192},target={-4127.363184079602,-1468.656716417911,-519,-185,226},bridge={-525,-192,-519,-186,10997,11081,15,3642312566},head="22",tail="3"}, -- r100-cz-023
++  {goal=1437,side=1,row=206,origin={-4206.965174129354,-1580.099502487562,-529,-199},target={-4167.164179104478,-1516.417910447761,-524,-191,280},bridge={-527,-197,-523,-193,10714,10997,10,1999083521},head="55",tail="37"}, -- r100-cz-024
++  {goal=1437,side=1,row=208,origin={-4159.203980099503,-1524.378109452736,-523,-192},target={-4111.442786069651,-1476.616915422886,-517,-186,220},bridge={-525,-192,-519,-186,10997,11081,15,3642312566},head="22",tail="361"}, -- r100-cz-025
++ },
++ [1428]={
++  {goal=1433,side=1,row=204,origin={-8600.995024875621,-2145.273631840796,-1081,-270},target={-8577.114427860697,-2224.875621890547,-1078,-280,300},bridge={-1081,-272,-1078,-279,4881,4991,16,3963998306},head="44",tail="4"}, -- r100-cz-026
++  {goal=1433,side=1,row=204,origin={-8616.915422885573,-2161.194029850746,-1083,-272},target={-8577.114427860697,-2224.875621890547,-1078,-280,300},bridge={-1081,-272,-1078,-279,4881,4991,16,3963998306},head="11",tail="4"}, -- r100-cz-027
++  {goal=1433,side=1,row=204,origin={-8600.995024875621,-2145.273631840796,-1081,-270},target={-8593.034825870647,-2224.875621890547,-1080,-280,302},bridge={-1081,-272,-1078,-279,4881,4991,16,3963998306},head="44",tail="82"}, -- r100-cz-028
++  {goal=1433,side=1,row=204,origin={-8616.915422885573,-2161.194029850746,-1083,-272},target={-8593.034825870647,-2224.875621890547,-1080,-280,302},bridge={-1081,-272,-1078,-279,4881,4991,16,3963998306},head="11",tail="82"}, -- r100-cz-029
++  {goal=1433,side=1,row=204,origin={-8600.995024875621,-2145.273631840796,-1081,-270},target={-8577.114427860697,-2240.796019900497,-1078,-282,294},bridge={-1081,-272,-1078,-279,4881,4991,16,3963998306},head="44",tail="444"}, -- r100-cz-030
++  {goal=1433,side=2,row=205,origin={-8632.835820895523,-2153.233830845771,-1085,-271},target={-8577.114427860697,-2224.875621890547,-1078,-280,300},bridge={-1081,-271,-1078,-279,4881,4991,14,2330593831},head="1111",tail="4"}, -- r100-cz-031
++  {goal=1433,side=2,row=205,origin={-8616.915422885573,-2153.233830845771,-1083,-271},target={-8577.114427860697,-2240.796019900497,-1078,-282,294},bridge={-1081,-271,-1078,-279,4881,4991,14,2330593831},head="11",tail="444"}, -- r100-cz-032
++  {goal=1433,side=2,row=205,origin={-8632.835820895523,-2153.233830845771,-1085,-271},target={-8593.034825870647,-2224.875621890547,-1080,-280,302},bridge={-1081,-271,-1078,-279,4881,4991,14,2330593831},head="1111",tail="82"}, -- r100-cz-033
++  {goal=1433,side=2,row=205,origin={-8632.835820895523,-2153.233830845771,-1085,-271},target={-8577.114427860697,-2240.796019900497,-1078,-282,294},bridge={-1081,-271,-1078,-279,4881,4991,14,2330593831},head="1111",tail="444"}, -- r100-cz-034
++  {goal=1433,side=2,row=205,origin={-8648.756218905473,-2153.233830845771,-1087,-271},target={-8577.114427860697,-2224.875621890547,-1078,-280,300},bridge={-1081,-271,-1078,-279,4881,4991,14,2330593831},head="111111",tail="4"}, -- r100-cz-035
++ },
++ [1434]={
++  {goal=1436,side=2,row=179,origin={-11267.66169154229,417.9104477611941,-1416,52},target={-11251.74129353234,346.2686567164179,-1414,43,58},bridge={-1417,48,-1415,47,1982,23,7,2972020040},head="8444",tail="41444"}, -- r100-cz-036
++  {goal=1436,side=2,row=179,origin={-11275.62189054726,409.9502487562189,-1417,51},target={-11267.66169154229,346.2686567164179,-1416,43,60},bridge={-1417,48,-1415,47,1982,23,7,2972020040},head="444",tail="414482"}, -- r100-cz-037
++  {goal=1436,side=2,row=179,origin={-11267.66169154229,417.9104477611941,-1416,52},target={-11227.86069651741,394.0298507462687,-1411,49,70},bridge={-1417,48,-1415,47,1982,23,7,2972020040},head="8444",tail="1551"}, -- r100-cz-038
++  {goal=1436,side=2,row=179,origin={-11275.62189054726,417.9104477611941,-1417,52},target={-11235.82089552239,409.9502487562189,-1412,51,76},bridge={-1417,48,-1415,47,1982,23,7,2972020040},head="4444",tail="15533"}, -- r100-cz-040
++  {goal=1436,side=2,row=179,origin={-11267.66169154229,417.9104477611941,-1416,52},target={-11235.82089552239,362.1890547263682,-1412,45,64},bridge={-1417,48,-1415,47,1982,23,7,2972020040},head="8444",tail="4116"}, -- r100-cz-041
++ },
++ [1436]={
++  {goal=1434,side=2,row=171,origin={-11410.94527363184,999.0049751243781,-1434,125},target={-11458.70646766169,1014.925373134328,-1440,127,102},bridge={-1435,125,-1439,124,1791,1640,5,2779095483},head="38",tail="47333"}, -- r100-cz-039
++  {goal=1434,side=2,row=171,origin={-11410.94527363184,999.0049751243781,-1434,125},target={-11474.62686567164,991.044776119403,-1442,124,96},bridge={-1435,125,-1439,124,1791,1640,5,2779095483},head="38",tail="4227"}, -- r100-cz-042
++  {goal=1434,side=2,row=171,origin={-11410.94527363184,999.0049751243781,-1434,125},target={-11458.70646766169,999.0049751243781,-1440,125,100},bridge={-1435,125,-1439,124,1791,1640,5,2779095483},head="38",tail="473"}, -- r100-cz-043
++  {goal=1434,side=2,row=171,origin={-11410.94527363184,999.0049751243781,-1434,125},target={-11458.70646766169,983.0845771144279,-1440,123,100},bridge={-1435,125,-1439,124,1791,1640,5,2779095483},head="38",tail="42"}, -- r100-cz-044
++ },
++ [1446]={
++  {goal=1441,side=1,row=116,origin={-6849.751243781095,-3538.308457711443,-861,-445},target={-6778.109452736318,-3514.427860696518,-852,-442,90},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},head="11",tail="15533"}, -- r100-cz-045
++  {goal=1441,side=1,row=116,origin={-6849.751243781095,-3538.308457711443,-861,-445},target={-6762.189054726368,-3530.348258706468,-850,-444,86},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},head="11",tail="11155"}, -- r100-cz-046
++  {goal=1441,side=1,row=116,origin={-6849.751243781095,-3538.308457711443,-861,-445},target={-6762.189054726368,-3562.189054726368,-850,-448,86},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},head="11",tail="11166"}, -- r100-cz-047
++  {goal=1441,side=1,row=116,origin={-6849.751243781095,-3538.308457711443,-861,-445},target={-6786.069651741293,-3586.069651741293,-853,-451,88},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},head="11",tail="44466"}, -- r100-cz-048
++  {goal=1441,side=1,row=116,origin={-6849.751243781095,-3538.308457711443,-861,-445},target={-6754.228855721393,-3546.268656716418,-849,-446,86},bridge={-859,-445,-855,-446,3663,3715,5,2359054393},head="11",tail="111111"}, -- r100-cz-049
++ },
++ [1448]={
++  {goal=1452,side=2,row=59,origin={6403.980099502488,-2622.885572139303,804,-330},target={6483.582089552239,-2599.004975124378,814,-327,572},bridge={804,-328,807,-327,22201,19875,13,1055804515},head="33",tail="1111111"}, -- r100-cz-050
++  {goal=1452,side=2,row=59,origin={6403.980099502488,-2622.885572139303,804,-330},target={6403.980099502488,-2567.164179104478,804,-323,552},bridge={804,-328,807,-327,22201,19875,13,1055804515},head="33",tail="3333222"}, -- r100-cz-051
++  {goal=1452,side=2,row=59,origin={6403.980099502488,-2622.885572139303,804,-330},target={6427.860696517413,-2543.283582089553,807,-320,556},bridge={804,-328,807,-327,22201,19875,13,1055804515},head="33",tail="3333333"}, -- r100-cz-052
++  {goal=1452,side=2,row=59,origin={6403.980099502488,-2622.885572139303,804,-330},target={6475.621890547264,-2614.925373134328,813,-329,568},bridge={804,-328,807,-327,22201,19875,13,1055804515},head="33",tail="111166"}, -- r100-cz-053
++  {goal=1452,side=2,row=59,origin={6403.980099502488,-2622.885572139303,804,-330},target={6451.741293532338,-2638.805970149254,810,-332,558},bridge={804,-328,807,-327,22201,19875,13,1055804515},head="33",tail="146446"}, -- r100-cz-054
++ },
++        }
++        for map,rows in pairs(extends) do
++            if not bank[map] then bank[map]=rows
++            else
++                local current=bank[map]
++                for _,row in ipairs(rows) do current[#current+1]=row end
++            end
 +        end
-+        for _,name in ipairs(coldTrackingConflicts) do
-+            local read=rawget(stock,name)
-+            if not ordinary(read) or type(read)=="function" and not off(read) then return false end
-+        end
-+        return true
 +    end
-+    if not noOtherTracker() then return end
-+    local function goal()
-+        local x,y=call(channel,quest,map)
-+        if not frac(x,y) or x==0 and y==0 then return end
-+        local m,u,v=call(global,quest)
-+        if not ordinary(m) or not ordinary(u) or not ordinary(v) then return end
-+        if (m~=nil or u~=nil or v~=nil) and (not finite(m) or m~=map or not frac(u,v) or x~=u or y~=v) then return end
-+        return x,y
-+    end
-+    local gx,gy=goal()
-+    if not gx then return end
-+    local faction=call(UnitFactionGroup,"player")
-+    if not ordinary(faction) or faction~="Alliance" and faction~="Horde" then return end
-+    local ok,wx,wy,z,world=pcall(body,"player")
-+    if not ok or not finite(wx) or not finite(wy) or not finite(z) or not finite(world)
-+        or wx==0 and wy==0 or world~=0 and world~=1 then return end
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    local function knownChart()
-+        local native,meta=call(best,"player"),call(info,map)
-+        if not finite(native) or native~=map or not ordinary(meta) or type(meta)~="table" or not off(city,map) then return false end
-+        local id,kind,parent=rawget(meta,"mapID"),rawget(meta,"mapType"),rawget(meta,"parentMapID")
-+        return finite(id) and id==map and finite(kind) and kind==zone and finite(parent)
-+            and parent==(world==0 and 1415 or 1414)
-+    end
-+    if not knownChart() then return end
-+    local mapped,v=call(inverse,world,call(CreateVector2D,wx,wy),map)
-+    if not finite(mapped) or mapped~=map or not ordinary(v) or not v then return end
-+    local x,y=call(v.GetXY,v)
-+    if not frac(x,y) or x==0 and y==0 then return end
-+    local w,raw=call(forward,map,call(CreateVector2D,x,y))
-+    local a,b
-+    if ordinary(raw) and raw then a,b=call(raw.GetXY,raw) end
-+    if not finite(w) or w~=world or not finite(a) or not finite(b) or (a-wx)^2+(b-wy)^2>.10^2
-+        or call(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,wx,wy,z)~=true then return end
-+    if not rawequal(C_Map,maps) or not rawequal(AT.char,character) or not rawequal(AT.db,db)
-+        or not rawequal(C_QuestLog,log) or not rawequal(C_SuperTrack,stock) or not rawequal(UnitPosition,body)
-+        or not rawequal(maps.GetWorldPosFromMapPos,forward) or not rawequal(maps.GetMapPosFromWorldPos,inverse)
-+        or not rawequal(maps.GetBestMapForUnit,best) or not rawequal(maps.GetMapInfo,info) or not rawequal(maps.IsCityMap,city)
-+        or not rawequal(maps.GetPlayerMapPosition,position) or not rawequal(log.GetNextWaypointForMap,channel)
-+        or not rawequal(log.GetNextWaypoint,global) or not knownChart() then return end
-+    local side=call(UnitFactionGroup,"player")
-+    local _,currentBuild=call(GetBuildInfo)
-+    local ox,oy=goal()
-+    local clear,p=pcall(position,map,"player")
-+    local read,P,Q,Z,W=pcall(body,"player")
-+    if not ordinary(side) or side~=faction or not ordinary(currentBuild) or currentBuild~=build
-+        or gx~=ox or gy~=oy or not clear or not ordinary(p) or p~=nil or not read
-+        or not finite(P) or not finite(Q) or not finite(Z) or not finite(W) or W~=world
-+        or (P-wx)^2+(Q-wy)^2>.10^2 or math.abs(Z-z)>.50
-+        or not stillOwner() or not onGround() or not noOtherTracker() then return end
-+    return x,y,{map=map,x=gx,y=gy}
 +end
 +
-+local function nearbyQuestPosition(maps,map,quest,source)
-+    local ok,v=pcall(maps.GetPlayerMapPosition,map,"player")
-+    if not ok or not ordinary(v) then return end
-+    if v then local x,y=call(v.GetXY,v);return x,y end
-+    if v==nil and source=="nearby" and not scopeTurnIn then return coldNearbyQuestOrigin(maps,map,quest) end
+ -- Separately signed ordinary approaches for exact pins whose normal
+ -- connected-component query returned unreachable. No edge is inferred:
+ -- the small bounded route joins replayed reciprocal atlas steps to the
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3207,6 +3207,76 @@
+     return a or b,true
+ end
+ 
++-- A vendor portrait belongs to one unfinished native item counter, not the
++-- entire quest. Snapshot who needs what at render, then check it at hover
++-- and the existing secure click without relying on a later redraw.
++function lifecycle.vendorObjectiveProof(qid,o,item)
++    if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
++    local label=field(o,"text")
++    if not is(label,"string") or #label>240 then return end
++    local caption=dropName(label)
++    if not caption or caption=="" then return end
++    local record,valid=lifecycle.overflowRecord(o)
++    if not valid then return end
++    for _,key in ipairs(lifecycle.overflowItemIDs) do
++        local v=o[key]
++        if not ordinary(v) or v~=nil and v~=item then return end
++    end
++    for _,key in ipairs(lifecycle.overflowForeignIDs) do
++        local v=o[key]
++        if not ordinary(v) or v~=nil then return end
++    end
++    for _,key in ipairs({"questID","questId","objectiveType"}) do
++        local v=o[key]
++        if not ordinary(v) or v~=nil and v~=(key=="objectiveType" and 1 or qid) then return end
++    end
++    for linked in label:gmatch("|Hitem:(%d+)") do
++        if tonumber(linked)~=item then return end
++    end
++    if objectiveDropItem(qid,o,label)~=item then return end
++    local have,need=o.numFulfilled,o.numRequired
++    if not ordinary(have) or not ordinary(need)
++        or have~=nil and (not is(have,"number") or have<0 or have%1~=0)
++        or need~=nil and not id(need) then return end
++    local plain=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
++    local h,n=plain:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
++    if not h then h,n=plain:match("[%s:(]+(%d+)%s*/%s*(%d+)%)?%s*$") end
++    h,n=tonumber(h),tonumber(n)
++    if have and h and have~=h or need and n and need~=n then return end
++    have,need=have or h,need or n
++    if not id(need) or not is(have,"number") or have>=need then return end
++    return caption,record,need
 +end
 +
-+local function sameColdQuestPath(path,selected,goal)
-+    return ordinary(path) and type(path)=="table" and not path.roadAware and not path.caveStaging
-+        and not path.nearbyApproach and not path.observedApproach and not path.verifiedTurnInApproach
-+        and not path.gromgolApproach and not path.freewindApproach and not path.signedAlternative
-+        and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin and not path.questSurveyPhase
-+        and ordinary(selected) and type(selected)=="table" and finite(selected.map) and selected.map==goal.map
-+        and frac(selected.x,selected.y) and selected.x==goal.x and selected.y==goal.y
++function lifecycle.currentVendorQuest(qid)
++    local index=call(Q and Q.GetLogIndexForQuestID,qid)
++    local info=id(index) and call(Q.GetInfo,index)
++    if field(info,"questID")~=qid then info=nil end
++    return Q and lifecycle.supplementalToolStillActive(qid,info)
 +end
 +
- local function data(quest)
-     local suspended=call(AT.GetWalkingTravelSuspension)
-     if suspended then return nil,suspended end
-@@ -330,13 +445,13 @@
-         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
-         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-     end
--    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow
-+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
-         if originReason then return nil,originReason end
-     else
--        local player=call(maps.GetPlayerMapPosition,playerMap,"player")
--        if ordinary(player) and player then px,py=call(player.GetXY,player) end
-+        px,py,coldGoal=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
-+        if coldGoal then recovered,coldGround=true,true end
-     end
-     if not frac(px,py) or px==0 and py==0 then return end
-     local w,h=routeMapSize(playerMap)
-@@ -349,7 +464,7 @@
-         if not finite(heading) then minimapProjection,heading=false,0 end
-     end
-     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
--        surveyedNarrowOrigin=surveyedNarrow==true or nil}
-+        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal}
-     local path, selected, why
-     if staging and playerMap==1446 then
-         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
-@@ -360,6 +475,7 @@
-         staging,original=nil,nil
-     end
-     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
-+    if coldGoal and path and not sameColdQuestPath(path,selected,coldGoal) then path,selected,why=nil,nil,"position" end
-     if staging and path then
-         local endpoint=path.waypoints and path.waypoints[#path.waypoints]
-         if not endpoint or endpoint.map~=1446 or not frac(endpoint.x,endpoint.y) or path.roadAware
-@@ -1797,13 +1913,16 @@
-     -- A fast minimap paint can precede the next full refresh. Share the
-     -- published pin's floor sampler, including when map XY is unreadable.
-     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
--    local x,y,originReason,recovered,coldGround,bodyX,bodyY
-+    local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-         x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
-         if originReason then return false end
-     else
--        local pos=call(maps.GetPlayerMapPosition,map,"player")
--        if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
-+        x,y,coldGoal=nearbyQuestPosition(maps,map,nav,source)
-+        if coldGoal then
-+            if not sameColdQuestPath(cached.path,p.snapshot.selected,coldGoal) then return false end
-+            recovered,coldGround=true,true
++function AT.IsRankQuestVendorActionCurrent(qid,owner)
++    if not id(qid) or not owner or owner.questId~=qid or not id(owner.vendorItem)
++        or not lifecycle.currentVendorQuest(qid) then return end
++    local proof=owner.vendorProof
++    local objectives=call(Q.GetQuestObjectives,qid)
++    if proof then
++        local o=is(objectives,"table") and objectives[proof.index]
++        local caption,record,need=lifecycle.vendorObjectiveProof(qid,o,owner.vendorItem)
++        if not caption or caption~=proof.caption or record~=proof.record or need~=proof.need then return end
++    else
++        -- A crafted quest's ingredients have no individual native item
++        -- counters. Preserve only the existing exact, still-missing parts.
++        local matched
++        for _,p in ipairs(call(AT.GetMissingQuestVendorComponents,qid,objectives) or {}) do
++            if p.item==owner.vendorItem and p.npc==owner.npcID and p.vendor==owner.mobName then matched=true;break end
 +        end
++        if not matched then return end
++    end
++    local name,npc=call(AT.GetQuestObjectiveVendor,qid,owner.vendorItem)
++    return name==owner.mobName and npc==owner.npcID
++end
++
+ function lifecycle.overflowSignature(objective)
+     if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
+     local label=dropName(field(objective,"text"))
+@@ -3681,6 +3751,9 @@
+         if not objectiveMobIsCurrent(self,b) or not lifecycle.combatClickCurrent(self)
+             or self.authoredMobIDs and self.mobName and self.authoredMobIDs[self.mobName]
+                 and not lifecycle.lootClickCurrent(self) then return end
++        if self.vendorItem and not AT.IsRankQuestVendorActionCurrent(b.qid,self) then
++            hideObjectiveMobTip(self);return
++        end
+         stopQuestHover()
+         showObjectiveMobTip(self)
+     end)
+@@ -3712,13 +3785,20 @@
+         button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
      end
-     if not frac(x,y) or (x==0 and y==0) then
-         if p.coldGround or p.bodyX then return false end
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1289,7 +1289,32 @@
+     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
++    local before,after=button.vendorProof,vendor and vendor.proof
++    if before and after and before.index==after.index and before.record==after.record
++        and before.caption==after.caption and before.need==after.need then
++        after=before
++    end
++    if before~=after then hideObjectiveMobTip(button) end
++    button.vendorProof=after
+ end
+ local function resetObjectiveMobButtons(buttons,first)
+     for i=first or 1,#buttons do
+         local button=buttons[i]
+         hideObjectiveMobTip(button)
+         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
+-        button.sharedDropPortrait=nil
++        button.sharedDropPortrait,button.vendorProof=nil,nil
+         button.allowLootSample=nil;button.lootWitnessObjective=nil
+         button.sparseLootSignature,button.sparseLootRecord=nil,nil
+         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
+@@ -3863,14 +3943,14 @@
+         if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective,sourceIndex,authored) end
+         height=math.max(height,y+math.ceil(units/cols)*stride+2)
+     end
+-    local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
++    local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action,proof)
+         local indent=inlineMobSize+7
+         local f,y,h
+         local actionLabel=targetOnlyLabels[action]
+         label=(actionLabel and ("("..actionLabel[1]..")  ") or "(NPC)  ")..label
+         if done then f,y,h=add(label,indent,.64,.78,.68)
+         else f,y,h=add(label,indent) end
+-        local vendor={item=item,npc=npc,display=display,objective=objectiveIndex,action=action}
++        local vendor={item=item,npc=npc,display=display,objective=objectiveIndex,action=action,proof=proof}
+         addObjectiveMobIcon(name,nil,12,y,vendor)
+         addObjectiveMobHit(f,name,indent,y,h,vendor)
+         height=math.max(height,y+inlineMobSize+3)
+@@ -3940,6 +4020,7 @@
+     end
+     if is(list,"table") then
+         local shownFieldHint,shownCreditHints
++        local vendorQuestActive
+         for objectiveIndex,o in ipairs(list) do
+             local label=field(o,"text")
+             if is(label,"nil") or is(label,"string") and label=="" then
+@@ -3955,8 +4036,17 @@
+                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
+                     findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
+                 end
+-                local vendor,npc,display
+-                if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
++                local vendor,npc,display,vendorProof
++                if not done and not ready and not row.partyOnly and not findNpc and id(item) then
++                    vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item)
++                    if vendor then
++                        if vendorQuestActive==nil then vendorQuestActive=lifecycle.currentVendorQuest(row.id)==true end
++                        local caption,record,need=lifecycle.vendorObjectiveProof(row.id,o,item)
++                        if vendorQuestActive and caption then
++                            vendorProof={index=objectiveIndex,caption=caption,record=record,need=need}
++                        else vendor=nil end
++                    end
++                end
+                 local captureNames,captureIDs
+                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
+                 local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
+@@ -4018,7 +4108,7 @@
+                 end
+                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
+                 if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
+-                elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
++                elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,false,nil,nil,vendorProof)
+                 elseif captureNames then
+                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
+                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
+@@ -4099,6 +4189,7 @@
          end
-         return nil,nil,"position_conflict"
+         if assemblyState and assemblyState.hint then add("|cff9bd6d4"..assemblyState.hint.."|r",0) end
+         for _,part in ipairs(call(AT.GetMissingQuestVendorComponents,row.id,list) or {}) do
++            if not lifecycle.currentVendorQuest(row.id) then break end
+             addObjectiveWithNPC("Buy "..part.name,part.vendor,part.npc,part.display,part.item,false)
+         end
      end
--    return x,y,nil,true,blank
-+    return x,y,nil,true,blank,nil,nil,nil,nil,stockOverview
-+end
-+
-+-- Reuse the fully guarded stock-overview origin for the source endpoint
-+-- of this surveyed Silverpine -> Tirisfal chart alias only. The raw
-+-- Blizzard destination remains the live, positively observed pin.
-+function AT.GetManualStockGatewayOriginWitness(from,to)
-+    if not goodPlace(from) or not goodPlace(to) or from.map~=1421 or to.map~=1420 then return end
-+    local owner,maps,character,settings=nativeRoutingOwner,C_Map,AT.char,AT.db
-+    if not owner or not maps or not settings then return end
-+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
-+    local side=safe(UnitFactionGroup,"player")
-+    local goalX,goalY=to.x,to.y
-+    local x,y=from.x,from.y
-+    local function witness()
-+        local currentSide=safe(UnitFactionGroup,"player")
-+        if not rawequal(owner,nativeRoutingOwner) or not rawequal(maps,C_Map) or not rawequal(character,AT.char)
-+            or not rawequal(settings,AT.db) or not rawequal(get,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
-+            or not clean(side) or not clean(currentSide) or side~=currentSide then return false end
-+        local pin=rawNativeWaypoint()
-+        if not goodPlace(pin) or pin.map~=1420 or pin.x~=goalX or pin.y~=goalY then return false end
-+        local u,v,_,ground,_,_,_,_,_,overview=AT.GetWaypointPlayerCoordinates(1421,true,nil,true)
-+        return overview==true and ground==true and finite(u) and finite(v)
-+            and math.abs(u-x)<=1e-7 and math.abs(v-y)<=1e-7
-+    end
-+    if witness() then return witness end
+--- a/NQT/QuestItems.lua
++++ b/NQT/QuestItems.lua
+@@ -72,9 +72,20 @@
+     end
  end
- 
- local function waypointDistance(pin)
-@@ -2134,6 +2159,7 @@
- -- runner-up from the same automatic scan gets a bounded solve. Keep the
- -- old native selection until a genuine ordinary path and fresh proof exist.
- tryAutomaticAlternate=function(job,why)
-+    if job.from.autoColdGoal then return end -- recovery cannot switch quest ownership
-     if (why~="unreachable" and why~="offmesh") or job.autoAlternateTried or job.road
-         or job.turnIn or job.source~="nearby" or not job.autoAuthority
-         or not AT.GetAutomaticQuestRouteAlternative or not AT.CommitAutomaticQuestRouteAlternative
-@@ -2756,6 +2782,9 @@
-         saved=nil
-     end
-     local cache = currentTargets(quest, from.map)
-+    if from.autoColdGoal and (cache.stale or cache.turnIn or not exactDryRetryGoal(cache.autoAuthority,from.autoColdGoal)) then
-+        return nil,nil,"position"
+ local targetOnlyActions={capture="Capture target",recruit="Recruitment target",heal="Healing target",corpse="Quest remains"}
++local function currentVendorBinding(b)
++    local t=b.tile
++    return not suspended and b.row and not b.row.partyOnly and b.row.qid==b.qid
++        and t and t.questId==b.qid and t.vendorItem==b.vendorItem and t.vendorProof==b.vendorProof
++        and t.npcID==b.npcID and t.mobName==b.name and call(t.IsVisible,t)==true
++        and call(AT.IsRankQuestVendorActionCurrent,b.qid,t)==true
++end
+ local function tooltip(button)
+     local binding=button.bound
+     if not binding or not GameTooltip then return end
++    if binding.vendorItem and not currentVendorBinding(binding) then
++        if GameTooltip.IsOwned and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
++        return
 +    end
-     if cache.autoAuthority and (saved or state) then
-         local retirePublished=replacedAutoAuthority(quest,cache.autoAuthority,saved,saved and saved.target)
-         local retirePending=replacedAutoAuthority(quest,cache.autoAuthority,state,state and state.best)
+     GameTooltip:SetOwner(button,"ANCHOR_LEFT")
+     if binding.kind then
+         GameTooltip:SetText(binding.name)
+@@ -190,11 +201,7 @@
+     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
+     if b.kind then
+         if b.vendorItem then
+-            if not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true
+-                or call(C_QuestLog.ReadyForTurnIn,b.qid)==true or b.tile.questId~=b.qid
+-                or b.tile.vendorItem~=b.vendorItem or b.tile.npcID~=b.npcID or b.tile.mobName~=b.name then return false end
+-            local name,npc=call(AT.GetQuestObjectiveVendor,b.qid,b.vendorItem)
+-            return npc==b.npcID and npcMacro(name,true)==b.token
++            return currentVendorBinding(b) and npcMacro(b.name,true)==b.token
+         end
+         if b.npcObjective then
+             if not liveObjectiveQuest(b.qid) or b.tile.questId~=b.qid
+@@ -343,7 +350,8 @@
+                         local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
+                         if token then
+                             targets[#targets+1]={row=row,tile=tile,token=token,kind=identity and "target" or "macro",
+-                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
++                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,vendorProof=tile.vendorProof,
++                                npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
+                         end
+                     end
+                 end
