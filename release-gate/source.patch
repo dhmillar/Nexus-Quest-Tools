@@ -1,2044 +1,592 @@
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -374,6 +374,14 @@
+     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
+     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
+     else next("scout","No new verified dungeon pickup right now.") end
++    if inspectScene and spec[2]==289 and not selectedQuestID then
++        local barrier=safe(AT.GetScholomanceDoorEvidence,result,place,plan.arrival)
++        if barrier then
++            plan.entryBarrier=barrier
++            plan.preparation={note=barrier.note}
++            if barrier.next and (barrier.priority or plan.next.kind=="scout") then plan.next=barrier.next end
++        end
++    end
+     if spec[2]==2970 and opts.passive~=true then
+         local scene=safe(AT.GetLevelGuideDrownedCityEvidence,result,place)
+         local step=field(scene,"next")
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -122,6 +122,18 @@
-         if parent==map then return end
-         map=parent
-     end
-+end
-+-- Match the Guide census's six stock capital charts. Their legacy map
-+-- type 2 is also used by continents, so neither arbitrary type-2 charts
-+-- nor unverified interiors can authorize a planning location or pickup.
-+-- This helper is deliberately not used by objective/route projection.
-+function AT.GetLevelGuidePlayerZoneChart(raw)
-+    local map,name=outdoor(raw)
-+    if map then return map,name end
-+    if not positive(raw) or raw<1453 or raw>1458 or raw%1~=0 or safe(IsInInstance)~=false then return end
-+    local info=mapInfo(raw)
-+    name=field(info,"name")
-+    if field(info,"mapType")==2 and validName(name) then return raw,name end
- end
- -- Forever's playable Skyborne race IDs use bits 32 and 33, not 94/95.
- -- Use hex digits so the upper race bits never pass through a rounded Lua number.
-@@ -13257,7 +13269,7 @@
-     end
-     probe.transient=nil
-     if not changed and positive(raw) then
--        local zone,name=outdoor(raw)
-+        local zone,name=AT.GetLevelGuidePlayerZoneChart(raw)
-         changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
-             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
-                 and snap.currentPlaceID:match("^zone:")
-@@ -13558,7 +13570,7 @@
-         local result=self.result
-         if type(result)~="table" then return true end
-         local raw=safe(M and M.GetBestMapForUnit,"player")
--        local normalized=outdoor(raw)
-+        local normalized=AT.GetLevelGuidePlayerZoneChart(raw)
-         if not normalized and type(result.currentPlaceID)=="string" and result.currentPlaceID:match("^dungeon:") and positive(raw) then
-             normalized=raw
-         end
-@@ -14425,7 +14437,7 @@
-             characterAcceptances()[acceptedID]=true
-             if batchView then
-                 safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true,function()
--                    if safe(IsInInstance)~=true then return outdoor(safe(M and M.GetBestMapForUnit,"player")) end
-+                    if safe(IsInInstance)~=true then return AT.GetLevelGuidePlayerZoneChart(safe(M and M.GetBestMapForUnit,"player")) end
-                 end)
-             end
-         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
+@@ -14349,6 +14349,11 @@
+                         queueRefresh(false,true) -- update the open panel, not the quest census
+                     end
+                 end
++                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:scholomance"
++                    and w.dungeonPlan and w.dungeonPlan.entryBarrier and not (w.batchView and w.batchView:IsShown())
++                    and safe(AT.CheckScholomanceDoorBagChange,result)==true then
++                    queueRefresh(false,true) -- one carried item, no quest census
++                end
+                 local previous=result.carriedStarts or {}
+                 local current=safe(AT.GetLevelGuideCarriedStarts) or {}
+                 local changed
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1340,7 +1340,10 @@
-     if type(g.x)~="number" or type(g.y)~="number" or not (g.x>0 and g.x<1 and g.y>0 and g.y<1) then return end
-     local chart=read(C_Map and C_Map.GetMapInfo,g.map)
-     local title=type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
--    if title then return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100) end
-+    if title then
-+        return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100),
-+            {map=g.map,npc=g.npc,actor=g.name,x=g.x,y=g.y,area=title,faction=faction}
-+    end
- end
- 
- local function unlockInstruction(area,item)
-@@ -1372,6 +1375,74 @@
-     return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
-         ..". It is not a confirmed pickup yet."
- end
-+-- Chapter continuation can use the independent stock POI + exact
-+-- same-quest catalog NPC match. It does not create a shared pickup stop.
-+local function chapterContact(area,item,map)
-+    local named=pickupContact(area,item,map)
-+    if named then return named end
-+    local source=item and item.actionable and item.action=="pick_up" and not item.partyDeferred and area.sources[item.id]
-+    local q,place=source and source.quest,source and source.offerPlaceID
-+    if not (id(map) and source and source.offerMap==map and hasOffer(q,place)
-+        and read(IsInInstance)==false and read(C_QuestLog and C_QuestLog.IsOnQuest,item.id)==false
-+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true) then return end
-+    local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
-+    local name,evidence,npc=read(AT.GetLevelGuideOfferActor,q,place)
-+    local chart=read(C_Map and C_Map.GetMapInfo,map)
-+    local faction=read(UnitFactionGroup,"player")
-+    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
-+        and (faction=="Alliance" or faction=="Horde") and evidence=="catalog_match"
-+        and id(npc) and safeTitle(name) and name==item.giver and type(point)=="table" and point.map==map
-+        and ordinary(point.x) and ordinary(point.y) and type(point.x)=="number" and type(point.y)=="number"
-+        and point.x>0 and point.x<1 and point.y>0 and point.y<1) then return end
-+    return {map=map,npc=npc,actor=name,x=point.x,y=point.y,faction=faction}
-+end
-+
-+-- A chapter is two audited hard edges at most. These records describe
-+-- conditions and a named future contact, never a live offer or an XP sum.
-+function AT.GetLevelingChapterHorizon(area,first,snapshot)
-+    if not (first and first.item.actionable and first.item.action=="pick_up" and not first.item.partyDeferred
-+        and area.nextUnlocks and type(snapshot.levelingOfferIdentity)=="table") then return end
-+    local owner,who,faction=AT.char,characterKey(),read(UnitFactionGroup,"player")
-+    local stamp=snapshot.levelingOfferIdentity
-+    if not (who and stamp.owner==owner and stamp.guid==who and stamp.level==snapshot.level
-+        and read(UnitLevel,"player")==stamp.level and stamp.faction==faction) then return end
-+    local chain,seen,previous={},{[first.item.id]=true},first.item.id
-+    for i=1,2 do
-+        local step=area.nextUnlocks[previous]
-+        local q,p=step and step.quest,step and step.place
-+        if not (q and id(q.id) and not seen[q.id] and q.locked and not q.confirmed
-+            and q.status=="Locked follow-up" and p and (p.kind=="zone" or p.kind=="dungeon")
-+            and q.eligible==true and q.fits and not q.lowXP) then break end
-+        local _,contact=verifiedUnlockContact(q)
-+        local title=safeTitle(q.name)
-+        if not (contact and title and contact.faction==faction) then break end
-+        if title==first.item.name and id(q.level) then title=title..(" (follow-up, quest level %d)"):format(q.level) end
-+        local dungeon=p.kind=="dungeon" and safeTitle(p.name)
-+        if p.kind=="dungeon" and not (dungeon and read(AT.ForeverDungeonForQuest,q.id)==dungeon) then break end
-+        chain[i]={questID=q.id,requires=previous,title=title,contact=contact,
-+            areaID=p.id,dungeon=dungeon,conditional=true}
-+        seen[q.id],previous=true,q.id
-+    end
-+    if #chain==0 then return end
-+    -- Continuation is optional and wholly scoped to the present outdoor
-+    -- chart. Cross-zone and dungeon branches can be read, never auto-aged
-+    -- into a different chart or armed as entry instructions.
-+    local contact=chapterContact(area,first.item,snapshot.currentMap)
-+    local canFollow=contact and first.map==snapshot.currentMap and read(IsInInstance)==false
-+        and chain[1].dungeon==false and chain[1].contact.map==snapshot.currentMap and chain[1].areaID==area.id
-+    return chain,not not canFollow
-+end
-+
-+function AT.SameLevelingChapterHorizon(a,b)
-+    if type(a)~="table" or type(b)~="table" or #a~=#b then return false end
-+    for i,x in ipairs(a) do
-+        local y=b[i]
-+        if y.questID~=x.questID or y.requires~=x.requires or y.title~=x.title
-+            or y.areaID~=x.areaID or y.dungeon~=x.dungeon or not sameContact(x.contact,y.contact) then return false end
-+    end
-+    return true
-+end
-+
- local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,chartFor,clearNotice)
-     local desk=CreateFrame("Frame",nil,picker)
-     picker.fieldGuide=desk
-@@ -1449,12 +1520,13 @@
-     local function selectArea(a)
-         if a then
-             if picker.expeditionFollow then picker.expeditionFollow:Clear() end
--            desk.followHere,desk.pickupHandoff,desk.roadbook=nil,nil,nil
-+            desk.followHere,desk.pickupHandoff,desk.roadbook,desk.chapterRun=nil,nil,nil,nil
-+            if desk.chosen and desk.chosen.scope=="chapter" then desk.chosen=nil end
-             desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
+@@ -2431,13 +2431,22 @@
+     local function owns()
+         return ownsSession() and showable()
+     end
+-    local function pauseSingle(includeWithdrawn)
+-        local travelling=onTaxi()
+-        return run and not run.members and (run.phase=="held" or run.phase=="complete"
+-            or includeWithdrawn and run.phase=="withdrawn") and ownsSession()
+-            and (opened==run or run.travelPaused or travelling)
+-            and (travelling or not (w.result and id(w.result.currentMap))
+-                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
++    local function pauseRun(includeWithdrawn)
++        if not (run and (run.phase=="held" or run.phase=="complete"
++            or includeWithdrawn and not run.members and run.phase=="withdrawn") and ownsSession()) then return end
++        -- A redraw can run before the queued zone/level census. Preserve
++        -- the accepted intent, not the stale coordinates or next action.
++        if onTaxi() then return "On a flight path","your location" end
++        local level=read(AT.GetLiveLevelGuideLevel)
++        if not id(level) or level>60 then return "Waiting for your level","your character level" end
++        local snap=w.result
++        if snap and snap.level~=level then
++            return ("Updating for level %d"):format(level),"your character level"
++        end
++        if not (snap and id(snap.currentMap))
++            or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged() then
++            return "Waiting for your location","your location"
++        end
+     end
+     local function option(area,item,forecast)
+         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
+@@ -2788,7 +2797,7 @@
+     local button
+     button=theme.button(picker,"Follow quest",112,22,0,0,function()
+         if not (button:IsShown() and not sheet:IsShown()) then return end
+-        if pauseSingle() then opened=run;follow:Render();return end
++        if pauseRun() then opened=run;follow:Render();return end
+         if not showable() then return end
+         if run and not owns() then clear();follow:Render();return end
+         if follow.retryOffer then
+@@ -2899,6 +2908,7 @@
+             if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
+                 and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+                 m.phase,run.phase,mapNote="held","held",nil
++                watchControls(true)
+             elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then
+                 m.phase,mapNote="complete",nil
+             elseif not accepted and event=="QUEST_REMOVED" and m.phase=="held" then m.phase,mapNote="withdrawn",nil end
+@@ -2906,7 +2916,7 @@
          end
-     end
-     function desk:Reset(keepChoice)
--        if not keepChoice then self.chosen,self.horizonFinish=nil,nil end
-+        if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
-         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
-         self.followHere,self.localArea=nil,nil
-         self.reading=nil
-@@ -1496,6 +1568,83 @@
-             and e.contact.faction==read(UnitFactionGroup,"player")) then return end
-         self.pickupHandoff={source=self.census,area=self.area.id,accepted=qid,contact=e.contact,
-             owner=AT.char,character=self.mapCharacter,members=self.contactGroup}
-+    end
-+    function desk:ArmChapter(area,first,chapter)
-+        local contact=chapterContact(area,first.item,w.result.currentMap)
-+        if not contact then return end
-+        self.chapterRun={owner=AT.char,guid=characterKey(),faction=contact.faction,map=contact.map,source=area.id,
-+            edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false}
-+    end
-+    function desk:ObserveChapter(qid,accepted,liveMap,event)
-+        local r=self.chapterRun
-+        if not r or not w:IsShown() or not frame:IsShown() then return end
-+        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self.chapterRun=nil;return end
-+        if r.quest~=qid or r.waiting then return end
-+        if accepted and read(liveMap)==r.map then
-+            r.accepted=true
-+        elseif event=="QUEST_TURNED_IN" and r.accepted then
-+            r.waiting=true
-+        end
-+    end
-+    function desk:ChapterChoice(areas)
-+        local r=self.chapterRun
-+        if not r then return end
-+        local map=w.result.currentMap
-+        if self.followHere or self.preview or self.roadbook then return end
-+        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player")
-+            or (id(map) and map~=r.map) then
-+            self.chapterRun=nil
-+            if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
-+            return
-+        end
-+        if map~=r.map or read(IsInInstance)~=false then return end
-+        local paid=w.result.completed and w.result.completed[r.quest]==true
-+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
-+        if r.waiting and paid then
-+            local nextStep=r.edges[r.index+1]
-+            if not nextStep or nextStep.dungeon or nextStep.contact.map~=r.map or nextStep.areaID~=r.source then
-+                self.chapterRun=nil
-+                if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
-+                return
-+            end
-+            local cap=questlogSlots(C_QuestLog,w.result)
-+            if not (cap and cap>0) then return end
-+            for _,a in ipairs(areas) do
-+                if a.id==r.source then
-+                    for _,row in ipairs(a.rows) do
-+                        if row.id==nextStep.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred then
-+                            local now=chapterContact(a,row,map)
-+                            local expected=nextStep.contact
-+                            if now and now.map==expected.map and now.npc==expected.npc and now.actor==expected.actor
-+                                and now.faction==expected.faction
-+                                and math.abs(now.x-expected.x)+math.abs(now.y-expected.y)<=.0015 then
-+                                r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
-+                                self.focus,self.reading=row.id,nil
-+                                self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
-+                                    level=w.result.level,questID=row.id}
-+                                return a
-+                            end
-+                        end
-+                    end
-+                    break
-+                end
-+            end
-+            return
-+        end
-+        if not r.accepted and not r.waiting then
-+            for _,a in ipairs(areas) do
-+                if a.id==r.source then
-+                    for _,row in ipairs(a.rows) do
-+                        if row.id==r.quest and row.actionable and row.action=="pick_up" and not row.partyDeferred
-+                            and sameContact(chapterContact(a,row,map),r.contact) then
-+                            self.focus=row.id
-+                            return a
-+                        end
-+                    end
-+                    break
-+                end
-+            end
-+        end
-     end
-     function desk:Choice(zones,areas)
-         if not w.result then self:Reset();return end
-@@ -1534,6 +1683,8 @@
-         -- Here follows a moving character. An explicit Top 10 comparison
-         -- stays a preview until dismissed or its offers are exhausted.
-         local desired=self.followHere and self.localArea and self.localArea.id or self.preview
-+        local branch=self:ChapterChoice(areas)
-+        if not desired and branch then desired=branch.id end
-         local nextStop=self.roadbook
-         if nextStop and nextStop.owner==AT.char and nextStop.character==characterKey()
-             and w.result.currentMap==nextStop.chart and (not desired or desired==nextStop.area) then
-@@ -1562,7 +1713,7 @@
-                 self.chosen,self.focus,self.reading=nil,nil,nil
-             end
-         end
--        if not desired and self.chosen then
-+        if not desired and self.chosen and self.chosen.scope~="chapter" then
-             local held=self.chosen.scope=="quick_level" and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true
-             for _,a in ipairs(areas) do
-                 if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then
-@@ -1969,7 +2120,12 @@
-         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
-         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
-         box(self,picker,0,0,width,height);self:Show()
--        if not self.area or self.area.id~=a.id then self.focus=nil end
-+        if not self.area or self.area.id~=a.id then
-+            local ch=self.chapterRun
-+            if not (ch and ch.source==a.id and ch.quest==self.focus and not ch.accepted and not ch.waiting) then
-+                self.focus=nil
-+            end
-+        end
-         local cap=questlogSlots(C_QuestLog,w.result)
-         local contacts=openPickupContacts(a,w.result)
-         local canPick=contacts and cap and cap>0 or false
-@@ -2261,11 +2417,12 @@
-         local f=read(UnitFactionGroup,"player")
-         if f=="Alliance" or f=="Horde" then return f end
-     end
--    local watchControls
-+    local watchControls,watchBag
-     local function clear()
-         run,opened,mapNote=nil,nil,nil
-         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
-         if watchControls then watchControls(false) end
-+        if watchBag then watchBag(false) end
-     end
-     local function ownsSession()
-         return run and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
-@@ -2314,9 +2471,23 @@
-             else read(sheet.UnregisterEvent,sheet,event) end
-         end
-     end
-+    local watchingBag
-+    watchBag=function(enabled)
-+        if watchingBag==enabled then return end
-+        watchingBag=enabled
-+        local f=enabled and sheet.RegisterEvent or sheet.UnregisterEvent
-+        read(f,sheet,"BAG_UPDATE_DELAYED")
-+    end
-+    sheet:SetScript("OnHide",function() watchBag(false) end)
-     sheet:SetScript("OnEvent",function(_,event)
--        if watching and ownsSession() and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED")
--            and follow.Render then follow:Render() end
-+        if not (follow.Render and ownsSession()) then return end
-+        if watchingBag and event=="BAG_UPDATE_DELAYED" and sheet:IsShown() then
-+            -- A visible landmark hint can depend on an owned item. Repaint
-+            -- this exact scoped drawer, not the catalog or a guide census.
-+            follow:Render()
-+        elseif watching and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED") then
-+            follow:Render()
-+        end
-     end)
-     sheet:SetFrameLevel(picker:GetFrameLevel()+36)
-     sheet:EnableMouse(true)
-@@ -2405,6 +2576,17 @@
-             lines[#lines+1]=actor and ("Return to "..actor.." to turn it in.") or "Check the in-game quest log for the hand-in recipient."
-             return "Ready to turn in",table.concat(lines,"\n\n"),"turn_in",q
-         end
-+        -- Consume one text result from the existing exact native phase
-+        -- or landmark resolver. Their optional item/spell outputs are for
-+        -- Rank Quest and are never carried into this passive Guide drawer.
-+        if q.status=="In log" and ready~=true and ready~=1 and type(rows)=="table" then
-+            local action=safeTitle(read(AT.GetRankQuestHeldItemStep,qid,rows))
-+            local landmark=not action and safeTitle(read(AT.GetRankQuestHeldLandmark,qid,rows))
-+            if action or landmark then
-+                local progress=#lines>0 and ("\n\nCurrent progress\n"..table.concat(lines,"\n")) or ""
-+                return "Next action",(action or landmark)..progress,"objectives",q,true,not not landmark
-+            end
-+        end
-         return "In progress",#lines>0 and table.concat(lines,"\n\n")
-             or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
-     end
-@@ -2473,9 +2655,9 @@
-         local here=w.result.currentMap
-         local slots=questlogSlots(C_QuestLog,w.result)
-         local best,bestScore,picked,paid,skipped=nil,0,0,0,0
--        local function keep(m,score,stage,body,phase,q,proof,terrain)
-+        local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
-             if score>bestScore then
--                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain},score
-+                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint},score
-             end
-         end
-         for _,m in ipairs(scope.members) do
-@@ -2484,19 +2666,19 @@
-             elseif m.phase=="held" then
-                 picked=picked+1
-                 if not pendingOnly then
--                    local stage,body,phase,q=status(m)
-+                    local stage,body,phase,q,liveAction,bagHint=status(m)
-                     local proof,terrain=mapProof(q,phase)
-                     local recipient=proof and phase=="turn_in" and safeTitle(proof.actor)
-                     if recipient then
-                         body="Hand in this quest to "..recipient.."."
--                    elseif phase=="objectives" then
-+                    elseif phase=="objectives" and not liveAction then
-                         local brief=safeTitle(read(AT.GetLevelingFieldGoal,m.item.id))
-                         if brief then body=brief.."\n\n"..body end
-                     end
-                     local localProof=proof and proof.map==here
-                     local score=phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
-                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
--                    keep(m,score,stage,body,phase,q,proof,terrain)
-+                    keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
-                 end
-             else
-                 local Q=C_QuestLog
-@@ -2777,6 +2959,7 @@
-         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
+         -- Payout/withdrawal receipts remain authoritative even while an
+         -- already accepted quest is crossing an unavailable native chart.
+-        if run and not owns() and not pauseSingle(true) and not pendingQuick() and not waitingForReoffer() then clear() end
++        if run and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
+         if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
+         if accepted then
+             if not showable() then return end
+@@ -2960,8 +2970,8 @@
          self.retryOffer=nil
          if not showable() then
-+            watchBag(false)
-             if pauseSingle() then
-                 run.travelPaused=true
+             watchBag(false)
+-            if pauseSingle() then
+-                run.travelPaused=true
++            local waiting,context=pauseRun()
++            if waiting then
                  local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
-@@ -2843,6 +3026,7 @@
-         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
-         sheet:SetShown(not not presenting)
-         if not presenting then
-+            watchBag(false)
-             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
-             self.map:Hide();self.next:Hide()
-             if grouped then visit(run,true) end
-@@ -2875,7 +3059,7 @@
-         if not presenting then return end
-         local sw,sh,ww=drawerLayout(self,width,height,grouped)
-         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
--        local stage,text,mapPhase,q,proof,member,title,terrain
-+        local stage,text,mapPhase,q,proof,member,title,terrain,bagHint
-         local ended=phase=="complete"
-         if grouped then
-             local step,picked,paid,skipped=visit(run)
-@@ -2886,7 +3070,8 @@
-             self.stopProgress:SetText(totals)
-             self.stopProgress:Show()
-             if step then
--                member,stage,text,mapPhase,q,proof,terrain=step.member,step.stage,step.body,step.phase,step.q,step.proof,step.terrain
-+                member,stage,text,mapPhase,q,proof,terrain,bagHint=step.member,step.stage,step.body,step.phase,step.q,
-+                    step.proof,step.terrain,step.bagHint
-                 title=member.item.name
-             elseif paid==all then
-                 stage,title,text,ended="Stop complete",run.contact.actor,
-@@ -2898,7 +3083,8 @@
-         else
-             self.stopProgress:Hide()
-             member,title=run,run.item.name
--            stage,text,mapPhase,q=status(member)
-+            local liveAction
-+            stage,text,mapPhase,q,liveAction,bagHint=status(member)
-             if phase=="held" then proof,terrain=mapProof(q,mapPhase) end
-         end
-         if terrain then
-@@ -2906,6 +3092,7 @@
-             stage,text=terrain.title,terrain.text
-             if not proof then mapNote=nil end
-         elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
-+        watchBag(not terrain and bagHint==true)
-         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
-         self.nextLeg=ended and nextLeg(run) or nil
-         self.next:SetShown(not not self.nextLeg)
-@@ -3289,7 +3476,10 @@
-         local expedition=self.areaPicker and self.areaPicker.expeditionFollow
-         if expedition then expedition:Observe(qid,accepted,liveMap,event) end
-         local desk=self.areaPicker and self.areaPicker.fieldGuide
--        if accepted and desk then desk:NoteContactAcceptance(qid,liveMap) end
-+        if desk then
-+            if accepted then desk:NoteContactAcceptance(qid,liveMap) end
-+            desk:ObserveChapter(qid,accepted,liveMap,event)
-+        end
-         local pending=openedOffer and openedOffer.id==qid and openedOffer
-         if pending then openedOffer=nil end
-         if closedBagOffer and closedBagOffer.id==qid then
-@@ -5000,7 +5190,8 @@
-                 if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
-             end
-         end
--        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,
-+        local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
-+        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,
-             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
-             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
-                 unknownRewards=a.pickupUnknown,scouts=a.leads},
-@@ -5036,7 +5227,7 @@
-                 local fn=b and b:GetScript("OnClick")
-                 if fn and b:IsShown() then fn(b,"LeftButton") end
-             end,
--            use=function(p)
-+            use=function(p,wantChapter)
-                 if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
-                 local t=p.token
-                 if p.kind=="dungeon" then
-@@ -5088,6 +5279,14 @@
-                 end
-                 local scope=p.horizon and p.horizon.kind
-                 local pay
-+                if wantChapter then
-+                    if scope=="quick_level" or not updated.canFollow or not p.canFollow or not AT.SameLevelingChapterHorizon(p.chapter,updated.chapter) then
-+                        planBoard.notice="The chapter conditions changed. Review this plan again."
-+                        frame:Update()
-+                        return
-+                    end
-+                    scope="chapter"
+                 local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
+                 local presenting=opened==run
+@@ -2975,17 +2985,21 @@
+                 position(button,picker,desk:IsShown() and left-118 or width-130,
+                     desk:IsShown() and height-103 or height-52,112,22)
+                 if desk:IsShown() then desk.compass:SetWidth(left-133) end
+-                button.caption:SetText(run.phase=="complete" and "Quest complete" or "Continue quest")
++                local completed=run.phase=="complete"
++                local grouped=run.members~=nil
++                button.caption:SetText(completed and "Quest complete" or grouped and "Continue stop" or "Continue quest")
+                 if presenting then
+                     local sw,sh=drawerLayout(self,width,height,false)
+-                    self.phase:SetText(onTaxi() and "On a flight path" or "Waiting for your location")
+-                    self.title:SetText(run.item.name)
+-                    self.stop.caption:SetText(run.phase=="complete" and "Dismiss" or "Stop following")
++                    self.phase:SetText(waiting)
++                    self.title:SetText(grouped and run.contact.actor or run.item.name)
++                    self.stop.caption:SetText(completed and "Dismiss" or "Stop following")
+                     self.mapNote:SetText("Your pin and quest tracking stay unchanged.")
+-                    body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
+-                        or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
+-                end
+-            elseif pendingQuick() or pauseSingle(true) or waitingForReoffer() or run and run.members and ownsSession() then
++                    local copy=completed and "Turn-in confirmed. The guide will update when the game confirms "
++                        or grouped and "This stop is still followed. Its next step will appear when the game confirms "
++                        or "Your quest is still followed. Its next step will appear when the game confirms "
++                    body(self,copy..context..".",sw,sh)
 +                end
-                 if scope=="quick_level" then
-                     -- Read XP and the current comparative proof again. A
-                     -- short-plan click cannot silently turn into a sustained
-@@ -5110,6 +5309,7 @@
-                 desk:Reset()
-                 desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
-                     scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
-+                if scope=="chapter" then desk:ArmChapter(fresh,first,updated.chapter) end
-                 if scope=="quick_level" and areaPicker.expeditionFollow then
-                     areaPicker.expeditionFollow:ArmQuick(desk.chosen,fresh,first.item)
-                 end
-@@ -5337,7 +5537,7 @@
-             frame:RefreshPlanBoard()
++            elseif pendingQuick() or pauseRun(true) or waitingForReoffer() or run and run.members and ownsSession() then
+                 if pendingQuick() then run.quickReady=nil end
+                 -- Transient map hydration must hide actions without losing
+                 -- the in-session stop or marking a visit on stale coordinates.
+@@ -2995,7 +3009,6 @@
              return
          end
--        if desk then desk:Hide();desk:Reset(top or planner and not knownLocation) end
-+        if desk then desk:Hide();desk:Reset(top or planner and (not knownLocation or desk.chapterRun~=nil)) end
-         if planner then frame:RefreshPlanBoard()
-         elseif planBoard and planBoard:IsShown() then planBoard:Close() end
-         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
-@@ -5426,6 +5626,12 @@
-                 emptyPane.next:SetText("Requirements, entrance and the route still need to be checked.")
-                 emptyPane.compare.caption:SetText("Inspect plans")
-                 emptyPane.compare:Show()
-+            elseif planner and knownLocation and desk and desk.chapterRun then
-+                local ch=desk.chapterRun
-+                emptyPane.title:SetText(ch.waiting and "Waiting for the next chapter offer" or "Chapter selected")
-+                emptyPane.summary:SetText(ch.waiting and "The current step was handed in. The guide will update after the next giver confirms a matching offer."
-+                    or "Follow the selected step in your quest log. New quest suggestions are separate.")
-+                emptyPane.next:SetText("The guide won't pick up a quest, move you or change your map pin.")
-             end
-         end
-         local comparing=top and not selected and not recordedOnly and #output>0
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -37,6 +37,16 @@
- end
- local function samePreview(a,b)
-     if not samePlan(a,b) or a.disposition~=b.disposition then return false end
-+    if a.kind=="outdoor" then
-+        local xx,yy=a.chapter or {},b.chapter or {}
-+        if #xx~=#yy then return false end
-+        for i,x in ipairs(xx) do
-+            local y=yy[i]
-+            local c,d=x.contact,y.contact
-+            if x.questID~=y.questID or x.requires~=y.requires or x.areaID~=y.areaID or x.dungeon~=y.dungeon
-+                or c.npc~=d.npc or c.actor~=d.actor or c.map~=d.map or c.x~=d.x or c.y~=d.y or c.faction~=d.faction then return false end
-+        end
-+    end
-     if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
-     if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
-     local p,q=a.token,b.token
-@@ -98,13 +108,13 @@
-         end)
-     end
-     sheet.close=button(sheet,"Back",82,function()
--        if sheet.preview then sheet.preview=nil;handlers.refresh()
-+        if sheet.preview then sheet.preview,sheet.chapterOnly=nil,nil;handlers.refresh()
-         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
-         else sheet:Close() end
-     end)
-     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
-     sheet.bags=button(sheet,"Bag quests",113,function()
--        sheet.preview=nil
-+        sheet.preview,sheet.chapterOnly=nil,nil
-         sheet.bagOnly,sheet.bagOffset=not sheet.bagOnly or nil,1
-         if sheet.bagOnly and handlers.refreshBag then handlers.refreshBag() end
-         handlers.refresh()
-@@ -134,6 +144,13 @@
-     sheet.compareAlternative:Hide()
-     local function card()
-         local c=CreateFrame("Frame",nil,sheet)
-+        c.chapterToggle=button(c,"Chapter details",127,function()
-+            if sheet.preview and sheet.preview.chapter and #sheet.preview.chapter>0 then
-+                sheet.chapterOnly=not sheet.chapterOnly or nil
-+                handlers.refresh()
-+            end
-+        end)
-+        c.chapterToggle:Hide()
-         fill(theme,c,panel):SetAllPoints()
-         c.accent=fill(theme,c,rule)
-         c.tag=ink(theme,c,11,mint)
-@@ -147,6 +164,7 @@
-         end
-         c.preview=button(c,"Preview",82,function()
-             if not c.plan then return end
-+            sheet.chapterOnly=nil
-             if c.plan.kind=="payout" then
-                 sheet.preview=handlers.inspectPayout and handlers.inspectPayout(c.plan)
-                 if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
-@@ -158,13 +176,13 @@
-         end)
-         c.use=button(c,"Use this plan",112,function()
-             if not c.plan or c.plan.kind=="bag" or c.plan.kind=="payout" or c.plan.disposition~="actionable" then return end
--            handlers.use(c.plan)
-+            handlers.use(c.plan,sheet.chapterOnly==true)
-         end)
-         return c
-     end
-     sheet.cards={card(),card()}
-     function sheet:Close()
--        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout=nil,nil,nil,nil,nil;self:Hide()
-+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly=nil,nil,nil,nil,nil,nil;self:Hide()
-         if handlers.close then handlers.close() end
-     end
-     function sheet:Open()
-@@ -193,8 +211,9 @@
-             end
-             self.preview=preview
-         end
-+        if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
-         local empty=#choices==0
--        local heading=preview and (preview.kind=="bag" and "Review a bag quest"
-+        local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
-                 or preview.kind=="payout" and "Review the nearby hand-in" or "Review before you go")
-             or self.bagOnly and "Quest starters in your bags" or "Choose your next plan"
-         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
-@@ -245,6 +264,8 @@
-                 local dungeon=p and p.kind=="dungeon"
-                 local bag=p and p.kind=="bag"
-                 local payout=p and p.kind=="payout"
-+                local chapter=p and p.chapter
-+                local chapterVisible=chapter and preview and self.chapterOnly
-                 local h=p and p.horizon
-                 local short=h and h.kind=="quick_level"
-                 local steady=h and h.kind=="sustained"
-@@ -272,9 +293,11 @@
-                     avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
-                     risk="Payout only after completing the quest"
-                 end
-+                if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
-                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
-                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
-                 fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
-+                c.xp:SetShown(not chapterVisible);c.risk:SetShown(not chapterVisible)
-                 local note=p and type(p.blockers)=="table" and text(p.blockers[1])
-                     or p and p.steps[1] and route[p.steps[1].routeEvidence]
-                     or (i==1 and "Wait for the game to report your current location and quest offers." or
-@@ -288,13 +311,21 @@
-                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
-                 if short then note="Returns to Auto after the quest closes or you level." end
-                 if steady then note="Stays selected until you switch or run out of eligible starts." end
-+                if chapterVisible then note="Later chapters are not available now. Verify each new offer after the previous hand-in." end
-                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
-                 local actionY=cardHeight-35
--                local stepSize=preview and 47 or 50
--                local limit=math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
-+                local stepSize=chapterVisible and 42 or preview and 47 or 50
-+                local limit=chapterVisible and #chapter
-+                    or math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
-                 for j,row in ipairs(c.steps) do
-                     local step=p and j<=limit and p.steps[j]
--                    local y=106+(j-1)*stepSize
-+                    if chapterVisible then
-+                        local edge=j<=limit and chapter[j]
-+                        step=edge and {kind="inspect",title=edge.title,
-+                            detail=("After the prior hand-in, check %s in %s%s."):format(edge.contact.actor,edge.contact.area,
-+                                edge.dungeon and ("; dungeon: "..edge.dungeon) or "")} or nil
-+                    end
-+                    local y=(chapterVisible and 77 or 106)+(j-1)*stepSize
-                     fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(j))
-                     local stepTitle=step and (text(step.title) or "Quest details")
-                     local name=step and (dungeon and j==1 and stepTitle or
-@@ -307,13 +338,18 @@
-                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
-                 end
-                 local noteY=p and actionY-25 or 55
-+                c.notice:SetShown(not chapterVisible or noteY>=77+#chapter*stepSize)
-                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
-                 box(c.preview,c,12,actionY,82,24)
-+                c.chapterToggle:SetShown(not not (p and preview and chapter))
-+                c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
-+                box(c.chapterToggle,c,12,actionY,127,24)
-                 box(c.use,c,width-124,actionY,112,24)
-                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
--                c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
-+                c.use.caption:SetText(chapterVisible and "Follow chapter" or dungeon and "Use prep plan" or short and "Use next level"
-                     or steady and "Use zone plan" or "Use this plan")
--                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation")
-+                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
-+                    and (not chapterVisible or not short and p.canFollow==true))
-             end
-         end
-         box(self.dungeons,self,w-102,h-33,88,24)
+         if run and not owns() then clear() end
+-        if run then run.travelPaused=nil end
+         local detailsShown=desk:IsShown() and desk.details:IsShown()
+         local view=desk:IsShown() and not detailsShown
+         local armable=view and option(desk.area,desk.item)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1642
-+## Version: 1.5.1643
+-## Version: 1.5.1643
++## Version: 1.5.1644
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -5316,6 +5316,46 @@
-     return true
+@@ -39,6 +39,7 @@
+ DungeonPreparationProfiles.lua
+ DungeonPreparationEvidence.lua
+ ShaperLandmarkEvidence.lua
++ScholomanceKeyEvidence.lua
+ MapCoordinates.lua
+ QuestHUD.lua
+ LevelGuideData.lua
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -468,6 +468,8 @@
  end
- 
-+-- A signed inter-component walk has its own chart projection step,
-+-- outside beginPath's ordinary vertex revalidation. Return only one
-+-- small readiness proof, not the captured A* path, chain or callbacks.
-+local function gatewayProjectionWitness(world,x,y,hints,build)
-+    local owner=C_Map
-+    local types=Enum and Enum.UIMapType
-+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
-+    local function chart(map)
-+        local info=call(owner and owner.GetMapInfo,map)
-+        if type(info)~="table" or issecretvalue and issecretvalue(info) then return end
-+        local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
-+        if not (finite(id) and id==map and finite(kind) and finite(parent) and parent>0 and parent~=id) then return end
-+        local ownContinent=world==0 and 1415 or world==1 and 1414
-+        if kind==zone or kind==continent and map==ownContinent then return kind,parent end
-+    end
-+    local owners={}
-+    for _,m in ipairs(hints) do
-+        local kind,parent=chart(m)
-+        if kind then owners[#owners+1]={m,kind,parent} end
-+    end
-+    if #owners==0 then return end
-+    return function()
-+        if not rawequal(C_Map,owner) or geometryEvidenceBuild()~=build then return false end
-+        for _,row in ipairs(owners) do
-+            local map=row[1]
-+            local kind,parent=chart(map)
-+            if kind==row[2] and parent==row[3] then
-+                local ready=projectOut(world,x,y,map)
-+                if ready then
-+                    local w,rx,ry=project(ready)
-+                    -- A loosely plausible inverse is not evidence that
-+                    -- this specific gate vertex is now available again.
-+                    if w==world and (rx-x)^2+(ry-y)^2<=.1^2 then return true end
-+                end
-+            end
-+        end
-+        return false
-+    end
-+end
-+
- local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
-     if not coastObjective then
-         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
-@@ -5624,12 +5664,19 @@
-                             nextSection()
-                             return
-                         end
--                        local out
-+                        local out,loading
-                         for _,m in ipairs(hint) do
--                            out=projectOut(D.world,v[1],v[2],m)
-+                            local missing
-+                            out,missing=projectOut(D.world,v[1],v[2],m)
-                             if out then break end
-+                            loading=loading or missing
-                         end
--                        if not out then fail("projection");return end
-+                        if not out then
-+                            local probe=not coastObjective and loading
-+                                and gatewayProjectionWitness(D.world,v[1],v[2],hint,build) or nil
-+                            fail("projection",probe)
-+                            return
-+                        end
-                         append(out,distance+v[3]);j=j+1
-                     end
-                     C_Timer.After(0,projectGate)
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -1642,7 +1642,7 @@
-     if not evidence then return end
-     if objective~=nil then
-         if not is(objective,"table") or field(objective,"type")~="item" then return nil,nil,true end
--        local checks={"objectiveID","objectiveId","numRequired","itemID","itemId"}
-+        local checks={"objectiveID","objectiveId","numRequired","itemID","itemId","objectID","objectId"}
-         for i,k in ipairs(checks) do
-             local v=objective[k]
-             local want=i<=2 and evidence.record or i==3 and evidence.count or item
-@@ -1708,7 +1708,7 @@
-         end
-         if low then
-             local a,b=fmtDrop(low),fmtDrop(high)
--            return " ("..(a==b and a or a.."\226\128\147"..b)..")",rows,grouped and "eg-group" or (openedWindows and "eg-solo-window" or "eg")
-+            return " ("..(a==b and a or a.."\226\128\147"..b)..")",rows,grouped and "eg-group" or (openedWindows and "eg-solo-window" or "eg"),"exact-window"
-         end
+ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
++    local training=AT.GetRankQuestNativeTrainingHint(qid,item,objective)
++    if training then return training end
+     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
+     if objectAction then return objectAction end
+     -- Native Ley of the Land: this collection is performed with the supplied wand.
+@@ -1483,6 +1485,173 @@
      end
-     local early=AT.ForeverEarlyDropSamples and AT.ForeverEarlyDropSamples[qid]
-@@ -1720,12 +1720,13 @@
-         end
-         if best then
-             local percent=fmtDrop(best[3]/best[4]*100)
--            if not comparison then return " ("..percent..")" end
--            return " ("..percent..", "..(mode==1 and "party" or "solo").." sample: "..best[4].." loots)"
-+            if not comparison then return " ("..percent..")",nil,nil,"exact-early",best end
-+            return " ("..percent..", "..(mode==1 and "party" or "solo").." sample: "..best[4].." loots)",nil,nil,
-+                "early-comparison",best
-         end
-     end
-     local currentMode=grouped and 1 or 0
--    local estimate=earlyRate(currentMode)
-+    local estimate,_,_,basis,source=earlyRate(currentMode)
-     if not estimate then
-         local localRates=AT.ForeverPublicDropWindows and AT.ForeverPublicDropWindows[qid]
-         local record=localRates and localRates[item]
-@@ -1733,9 +1734,10 @@
-         if window then
-             local a,b=fmtDrop(window[1]*100),fmtDrop(window[2]*100)
-             estimate=" ("..(a==b and a or a.."\226\128\147"..b)..")"
--        end
--    end
--    if estimate then return estimate end
-+            basis,source="archive-window",window
-+        end
-+    end
-+    if estimate then return estimate,nil,nil,basis,source end
-     if AT.ForeverRivergladesDropComparison and AT.ForeverRivergladesDropComparison[qid] then
-         local other
-         if grouped then other=AT.ForeverQuestDropSamples else other=AT.ForeverGroupedQuestDropSamples end
-@@ -1749,7 +1751,7 @@
-             end
-             if low then
-                 local a,b=fmtDrop(low),fmtDrop(high)
--                return " ("..(grouped and "solo: " or "party: ")..(a==b and a or a.."\226\128\147"..b)..")"
-+                return " ("..(grouped and "solo: " or "party: ")..(a==b and a or a.."\226\128\147"..b)..")",nil,nil,grouped and "solo-comparison" or "party-comparison",list
-             end
-         end
-     end
-@@ -1769,28 +1771,1223 @@
-             end
-             if minRate then
-                 local a,b=fmtDrop(minRate),fmtDrop(maxRate)
--                return " ("..(a==b and a or a.."\226\128\147"..b)..")"
--            end
--        end
--        local estimate=earlyRate(1-currentMode,true)
--        if estimate then return estimate end
-+                return " ("..(a==b and a or a.."\226\128\147"..b)..")",nil,nil,"exact-corpse",sources
-+            end
-+        end
-+        local estimate,_,_,kind,earlySource=earlyRate(1-currentMode,true)
-+        if estimate then return estimate,nil,nil,kind,earlySource end
-         local ref=AT.ForeverReportedQuestDropReferences and AT.ForeverReportedQuestDropReferences[qid]
-         local row=ref and ref[item]
--        if row then return " ("..fmtDrop(row[2]/100)..")" end
-+        if row then return " ("..fmtDrop(row[2]/100)..")",nil,nil,"published-reference",row end
-         local classic=AT.db.rankQuestLegacyDropRates~=false and AT.ClassicQuestDropReferences
-         local ref=classic and classic[qid]
-         local rate=ref and ref[item]
-         if rate then
-             local a,b=fmtDrop(rate[1]),fmtDrop(rate[2])
--            return " ("..(a==b and a or a.."\226\128\147"..b)..")"
-+            return " ("..(a==b and a or a.."\226\128\147"..b)..")",nil,nil,"classic",rate
-         end
-         return ""
-     end
-     local a,b=fmtDrop(low),fmtDrop(high)
--    return " ("..(a==b and a or a.."\226\128\147"..b)..")"
-+    return " ("..(a==b and a or a.."\226\128\147"..b)..")",nil,nil,"everloot"
+     return true,found
  end
- 
- AT.GetRankQuestDropRateSuffix=objectiveDropSuffix
-+
-+-- Exact native objective identities for fallback rates actually shown by .1641.
-+-- Derived from CC BY 4.0 Efficient Games 71139/71309/71346, see README.md.
-+AT.RankQuestFallbackLootProof={
-+ [6]="182:380121:1:71139",
-+ [10]="8593:380049:1:71139",
-+ [11]="782:380027:8:71139",
-+ [16]="159:380012:1:71139",
-+ [17]="8047:380140:12:71139",
-+ [18]="752:381191:12:71139",
-+ [19]="1260:379944:1:71139",
-+ [22]="723:380107:8:71139",
-+ [33]="750:380016:8:71139",
-+ [34]="3631:379967:1:71139",
-+ [38]="729:380058:3:71139,730:380059:3:71139,731:380060:3:71139,732:380061:3:71139",
-+ [46]="780:381283:8:71139",
-+ [47]="773:380018:10:71139",
-+ [48]="737:380050:1:71139",
-+ [49]="738:380013:1:71139,739:380014:1:71139,740:380015:1:71139",
-+ [50]="6037:379949:1:71139",
-+ [51]="742:381281:1:71139",
-+ [53]="743:380080:1:71139",
-+ [60]="772:380129:8:71139",
-+ [63]="7812:381514:1:71139",
-+ [64]="841:379995:1:71139",
-+ [70]="910:379983:1:71139",
-+ [77]="8684:380096:10:71139",
-+ [82]="8587:379952:5:71139",
-+ [83]="1019:379953:6:71139",
-+ [86]="769:380127:4:71139",
-+ [87]="981:380146:1:71139",
-+ [88]="1006:380912:1:71139",
-+ [89]="1013:380093:5:71139,2856:380092:5:71139",
-+ [90]="1015:379981:10:71139",
-+ [92]="1080:380897:5:71139,1081:380898:5:71139,2296:380896:5:71139",
-+ [93]="2251:380143:6:71139",
-+ [98]="3629:380114:1:71139",
-+ [99]="3218:380029:6:71139",
-+ [101]="1130:381502:5:71139",
-+ [102]="725:380088:8:71139",
-+ [103]="814:379975:5:71139",
-+ [104]="3636:381303:1:71139",
-+ [105]="17114:380083:1:71139",
-+ [112]="1256:380094:4:71139",
-+ [115]="1261:380123:3:71139",
-+ [117]="1274:380131:5:71139",
-+ [122]="1221:379997:6:71139",
-+ [125]="1309:380007:1:71139",
-+ [126]="3614:379990:1:71139",
-+ [127]="1467:380037:10:71139",
-+ [133]="884:380112:7:71309",
-+ [134]="1349:380144:1:71139",
-+ [142]="1381:380019:1:71139",
-+ [147]="2239:381064:1:71139",
-+ [150]="1468:380125:8:71139",
-+ [151]="1528:381110:8:71139",
-+ [156]="1598:380959:8:71139",
-+ [166]="3637:379991:1:71139",
-+ [167]="1875:381014:1:71139",
-+ [168]="1894:380036:4:71139",
-+ [169]="3633:380104:1:71139",
-+ [174]="4371:381296:1:71139",
-+ [176]="1931:380006:1:71139",
-+ [177]="1946:380105:1:71139",
-+ [179]="750:380100:8:71139",
-+ [180]="3632:379966:1:71139",
-+ [181]="1968:381141:1:71139",
-+ [188]="3879:380309:1:71139",
-+ [193]="3876:380078:1:71139",
-+ [197]="3877:379992:1:71139",
-+ [202]="3615:380026:1:71139",
-+ [204]="2633:381028:7:71139,2634:381029:1:71139",
-+ [205]="2466:380106:4:71139",
-+ [206]="3616:380259:1:71139",
-+ [207]="2005:379938:1:71139,2006:379939:1:71139,2007:379940:1:71139,2008:379941:1:71139",
-+ [208]="3880:379965:1:71139",
-+ [209]="1524:380022:18:71139",
-+ [211]="17114:380042:1:71139",
-+ [212]="2476:380174:1:71139",
-+ [214]="915:380017:10:71139",
-+ [218]="2004:381341:1:71139",
-+ [228]="3514:380038:1:71139",
-+ [249]="3617:380994:1:71139",
-+ [253]="2382:381043:1:71139",
-+ [256]="2561:380056:1:71139",
-+ [267]="2536:381216:8:71139",
-+ [271]="2713:380326:1:71139",
-+ [277]="2611:380211:9:71139",
-+ [278]="2606:380101:1:71139,2607:380102:1:71139,2939:380103:1:71139",
-+ [279]="3618:380138:1:71139",
-+ [289]="3619:379937:1:71139",
-+ [290]="2629:380011:1:71139",
-+ [296]="3638:380034:1:71139",
-+ [297]="2636:380382:8:71139",
-+ [299]="2658:380084:1:71139,2659:380085:1:71139,2660:380086:1:71139,2661:380087:1:71139",
-+ [304]="3639:380264:1:71139",
-+ [307]="2640:379974:4:71139",
-+ [312]="2667:380188:1:71139",
-+ [313]="2671:380285:8:71139",
-+ [314]="3627:380248:1:71139",
-+ [315]="2676:381240:6:71139",
-+ [317]="769:380195:4:71139,6952:380196:2:71139",
-+ [324]="2702:380252:5:71139",
-+ [335]="2779:380170:1:71139,2784:380171:1:71139",
-+ [339]="2725:381181:1:71139,2728:381182:1:71139,2730:381183:1:71139,2732:381184:1:71139",
-+ [340]="2734:380337:1:71139,2735:380338:1:71139,2738:380339:1:71139,2740:380340:1:71139",
-+ [341]="2742:380068:1:71139,2744:380069:1:71139,2745:380070:1:71139,2748:380071:1:71139",
-+ [342]="2749:380378:1:71139,2750:380379:1:71139,2751:380380:1:71139",
-+ [347]="2798:380279:5:71139",
-+ [348]="2797:380249:1:71139",
-+ [349]="2799:380213:10:71139",
-+ [354]="2828:381473:1:71139,2829:381472:1:71139,2830:381474:1:71139",
-+ [357]="2833:380173:1:71139",
-+ [365]="2846:380354:10:71139",
-+ [377]="3628:380320:1:71139",
-+ [378]="3640:380362:1:71139",
-+ [379]="8483:380197:5:71139",
-+ [382]="2885:380335:1:71139",
-+ [384]="2886:380295:6:71139",
-+ [385]="2924:380167:5:71139,2925:380168:6:71139",
-+ [386]="3630:380166:1:71139",
-+ [388]="2909:381266:10:71139",
-+ [391]="2926:380208:1:71139",
-+ [398]="3635:380308:1:71139",
-+ [399]="2998:381061:1:71139",
-+ [408]="3082:380400:1:71139",
-+ [412]="3083:380190:8:71139,3084:380191:8:71139",
-+ [416]="3110:380385:12:71139",
-+ [417]="3183:381553:1:71139",
-+ [418]="3172:380291:3:71139,3173:380292:3:71139,3174:380293:3:71139",
-+ [422]="3155:380186:1:71139",
-+ [423]="3156:380183:6:71139,3157:380184:3:71139",
-+ [424]="3634:380536:1:71139",
-+ [425]="3621:380270:1:71139",
-+ [429]="3164:380369:3:71139",
-+ [437]="3622:381342:1:71139",
-+ [442]="3623:380147:1:71139",
-+ [443]="3236:380437:8:71139",
-+ [447]="3253:380257:6:71139,3254:380258:6:71139",
-+ [450]="3255:380241:1:71139",
-+ [451]="3256:380355:6:71139,3257:380356:6:71139,3258:380357:1:71139",
-+ [459]="3297:380235:8:71139",
-+ [464]="3337:381179:8:71139",
-+ [466]="3340:380413:6:71139",
-+ [470]="3349:380636:1:71139",
-+ [471]="3348:380205:6:71139",
-+ [474]="3625:381180:1:71139",
-+ [479]="3354:380306:8:71139",
-+ [480]="3515:380347:1:71139",
-+ [488]="3409:380604:3:71309,3411:380605:3:71309,3412:380606:3:71309",
-+ [489]="3418:381249:3:71139",
-+ [496]="3476:380599:10:71139,3477:380600:1:71139",
-+ [500]="2843:380187:9:71139",
-+ [503]="3704:380595:1:71139",
-+ [509]="3502:380571:6:71139",
-+ [512]="3505:380694:7:71139",
-+ [515]="3509:380394:5:71139,3510:380395:5:71139",
-+ [517]="3517:380438:1:71139",
-+ [519]="3550:380508:1:71139,3551:380509:1:71139,3552:380510:1:71139",
-+ [520]="3553:380887:1:71139,3554:380888:1:71139",
-+ [523]="3626:380596:1:71139",
-+ [526]="2702:380631:5:71139",
-+ [529]="3564:380628:1:71139",
-+ [530]="3613:381401:1:71139",
-+ [532]="3657:380564:1:71139",
-+ [533]="3601:380662:1:71139",
-+ [535]="3703:380721:1:71139",
-+ [537]="3672:380762:1:71139",
-+ [540]="3658:381243:5:71139,3659:381244:1:71139",
-+ [543]="3684:380245:1:71139",
-+ [544]="3688:380532:1:71139,3689:380530:1:71139,3690:380531:1:71139,3691:380529:1:71139",
-+ [547]="3693:380526:1:71139",
-+ [552]="3708:380523:1:71139",
-+ [555]="3712:380611:10:71139",
-+ [557]="3715:380565:4:71139",
-+ [559]="3716:381400:10:71139",
-+ [565]="2997:380658:1:71139,3720:380661:10:71139",
-+ [566]="3626:380819:1:71139",
-+ [570]="3839:380592:1:71139",
-+ [571]="3862:381284:1:71139",
-+ [572]="3863:380458:10:71139",
-+ [573]="737:380461:1:71139",
-+ [575]="4053:380490:2:71139",
-+ [576]="3897:380540:1:71139",
-+ [580]="3900:380447:12:71139",
-+ [581]="3901:380575:9:71139",
-+ [584]="3904:380524:1:71139,3905:380525:1:71139",
-+ [586]="3909:380750:1:71139",
-+ [587]="3910:381086:15:71139",
-+ [589]="3911:380674:3:71139",
-+ [591]="3616:380502:1:71139",
-+ [598]="3916:380290:25:71139",
-+ [600]="3917:381268:10:71139",
-+ [601]="3923:380412:6:71139",
-+ [604]="3920:381236:1:71139,3921:381237:1:71139",
-+ [609]="3924:380313:1:71139,3925:380314:1:71139,3926:380315:1:71139",
-+ [610]="4027:380396:1:71139",
-+ [611]="4034:380255:1:71139",
-+ [613]="3930:381333:1:71139",
-+ [614]="3932:380391:1:71139",
-+ [618]="3935:380471:1:71139",
-+ [627]="4278:380457:4:71139",
-+ [628]="4105:381231:1:71139",
-+ [629]="4094:380189:1:71139",
-+ [630]="4103:380491:1:71139",
-+ [639]="4440:380403:1:71139",
-+ [640]="4450:380869:11:71139",
-+ [643]="4458:380418:1:71139",
-+ [644]="4466:380693:1:71139",
-+ [651]="4483:380408:1:71139,4484:380409:1:71139,4485:380410:1:71139",
-+ [652]="4469:380489:1:71139",
-+ [656]="4473:380463:1:71139",
-+ [658]="4482:380625:1:71139",
-+ [662]="4487:380613:1:71139,4488:380615:1:71139,4489:380614:1:71139,4490:380616:1:71139",
-+ [666]="4492:380638:10:71139",
-+ [672]="4512:381087:10:71139",
-+ [673]="4510:380469:1:71139",
-+ [680]="4551:380493:1:71139",
-+ [682]="4506:380868:15:71139",
-+ [684]="4515:380607:1:71139",
-+ [685]="4516:380222:1:71139,4517:380223:1:71139",
-+ [689]="4521:380593:5:71139",
-+ [691]="4522:381170:4:71139,5040:381171:1:71139",
-+ [692]="4518:380663:1:71139,4519:380664:1:71139,4520:380665:1:71139",
-+ [693]="4525:380470:1:71139",
-+ [694]="4527:380488:1:71139",
-+ [696]="4530:380991:1:71139,4531:380992:1:71139,4532:380993:1:71139",
-+ [698]="6169:381158:8:71139",
-+ [699]="6168:381332:6:71139",
-+ [701]="4513:380541:12:71139",
-+ [703]="3404:380517:4:71139",
-+ [704]="4610:380370:4:71139",
-+ [705]="4611:380219:9:71139",
-+ [706]="4612:381130:1:71139",
-+ [709]="4631:380371:1:71139",
-+ [710]="4626:381324:10:71139",
-+ [711]="4627:380542:3:71139",
-+ [712]="4628:380204:5:71139",
-+ [713]="3829:381264:1:71139",
-+ [714]="4389:380485:1:71139",
-+ [715]="929:380859:1:71139",
-+ [717]="4615:380449:1:71139,4645:380450:1:71139",
-+ [718]="4629:380494:1:71139",
-+ [719]="4616:380654:1:71139",
-+ [722]="4635:380435:1:71139",
-+ [732]="4640:380417:1:71139",
-+ [733]="4630:381428:7:71139",
-+ [735]="4641:380842:1:71139,4644:380843:1:71139,4646:380841:1:71139",
-+ [736]="4641:380652:1:71139,4644:380653:1:71139,4646:380651:1:71139",
-+ [743]="4751:380733:8:71139",
-+ [744]="4752:380827:6:71139,4753:380828:6:71139",
-+ [748]="4758:380973:6:71139,4759:380974:4:71139",
-+ [753]="4755:381223:1:71139",
-+ [756]="4801:380907:6:71139,4802:380908:6:71139",
-+ [757]="4770:381444:12:71139",
-+ [759]="4803:380796:8:71139",
-+ [761]="4769:381115:8:71139",
-+ [762]="4621:380975:1:71139",
-+ [765]="4819:380482:1:71139",
-+ [766]="4804:381163:1:71139,4805:381164:1:71139,4806:381165:1:71139,4807:381166:1:71139",
-+ [768]="2318:380719:12:71139",
-+ [769]="2318:380753:4:71139",
-+ [771]="4808:380780:2:71139,4809:380781:2:71139",
-+ [776]="4841:381149:1:71139",
-+ [778]="4847:380804:1:71139",
-+ [782]="4640:380706:1:71139",
-+ [789]="4862:380649:10:71139",
-+ [790]="4905:380806:1:71139",
-+ [791]="4870:381150:8:71139",
-+ [793]="4615:380736:1:71139,4645:380737:1:71139",
-+ [794]="4859:381383:1:71139",
-+ [806]="4869:380972:1:71139",
-+ [808]="4864:380961:1:71139",
-+ [813]="4886:380953:4:71139",
-+ [815]="4890:381247:3:71139",
-+ [816]="4891:380707:1:71139",
-+ [817]="4892:381213:4:71139",
-+ [818]="4887:380770:4:71139,4888:380771:8:71139",
-+ [821]="4894:381057:5:71139,4895:381058:1:71139",
-+ [822]="4896:380857:1:71139,4897:380856:1:71139",
-+ [825]="4863:380544:3:71139",
-+ [826]="4866:380784:1:71139",
-+ [827]="4871:380845:6:71139",
-+ [834]="4918:380769:5:71139",
-+ [841]="8483:380883:10:71139",
-+ [843]="5006:380800:1:71139",
-+ [848]="5012:380742:4:71139",
-+ [850]="5022:381010:1:71139",
-+ [851]="5023:380795:1:71139",
-+ [852]="5025:380808:1:71139",
-+ [857]="5038:380768:1:71139",
-+ [858]="5050:380702:1:71139",
-+ [861]="5203:380970:4:71139",
-+ [865]="5055:380724:5:71139",
-+ [866]="5056:380637:8:71139",
-+ [867]="5064:380967:8:71139",
-+ [868]="5058:380744:12:71139",
-+ [872]="5063:380878:1:71139",
-+ [873]="5104:381312:1:71139",
-+ [875]="5065:380657:6:71139",
-+ [876]="5067:381019:1:71139",
-+ [879]="5072:380697:1:71139,5073:380696:1:71139,5074:380695:1:71139",
-+ [881]="5100:380925:1:71139",
-+ [882]="5101:380478:1:71139",
-+ [888]="5076:380480:1:71139,5077:380481:1:71139",
-+ [893]="5092:380699:1:71139,5093:380698:1:71139,5094:380700:1:71139",
-+ [895]="5084:380511:1:71139",
-+ [896]="5097:380720:1:71139",
-+ [901]="5089:380854:1:71139",
-+ [907]="5143:381220:3:71139",
-+ [908]="16762:380459:1:71139",
-+ [913]="5164:380786:1:71139",
-+ [914]="9738:381454:1:71139,9739:381455:1:71139,9740:381456:1:71139,9741:381457:1:71139",
-+ [916]="5166:380861:10:71139",
-+ [917]="5167:381429:1:71139",
-+ [918]="5168:380858:8:71139",
-+ [919]="5169:380774:12:71139",
-+ [923]="5170:380940:5:71139",
-+ [932]="5221:381302:1:71139",
-+ [937]="5204:381159:6:71139",
-+ [939]="11674:380933:5:71139",
-+ [943]="5233:381313:1:71139,5234:381314:1:71139",
-+ [947]="5271:381214:5:71139",
-+ [951]="5273:380492:6:71139",
-+ [955]="5336:380446:8:71139",
-+ [956]="5338:380434:1:71139",
-+ [958]="5360:380884:7:71139",
-+ [959]="5334:380999:1:71139",
-+ [962]="5339:380704:10:71139",
-+ [963]="5382:380826:1:71139",
-+ [964]="14619:381054:15:71139",
-+ [966]="5348:380962:4:71139",
-+ [969]="12334:380928:10:71139",
-+ [970]="5366:381151:1:71139",
-+ [971]="5359:380712:1:71139",
-+ [973]="5533:381095:1:71139",
-+ [977]="12367:381049:2:71139",
-+ [978]="12383:380964:10:71139",
-+ [983]="5385:381048:6:71139",
-+ [986]="5386:381210:5:71139",
-+ [1001]="5412:381212:3:71139",
-+ [1002]="5413:381218:6:71139",
-+ [1003]="5414:380986:4:71139",
-+ [1007]="5424:381030:1:71139",
-+ [1008]="5490:381111:20:71139",
-+ [1009]="5445:381255:1:71139",
-+ [1010]="5437:381031:5:71139",
-+ [1011]="5440:380648:1:71139",
-+ [1013]="6283:381306:1:71139",
-+ [1014]="5442:380886:1:71139",
-+ [1017]="5537:381292:1:71139",
-+ [1023]="5463:381301:1:71139",
-+ [1026]="5464:381094:1:71139",
-+ [1027]="5519:380904:1:71139",
-+ [1031]="5461:381112:1:71139",
-+ [1032]="5481:380758:16:71139",
-+ [1033]="5493:381309:1:71139",
-+ [1034]="5494:380889:5:71139",
-+ [1035]="5508:381097:1:71139",
-+ [1038]="5520:381003:1:71139",
-+ [1050]="5536:381122:1:71139",
-+ [1051]="5538:381217:1:71139",
-+ [1054]="5544:381009:1:71139",
-+ [1058]="5582:380918:5:71139,5583:380921:1:71139,5584:380919:5:71139,5585:380920:30:71139",
-+ [1066]="5620:381198:5:71139",
-+ [1069]="5570:381044:15:71139",
-+ [1073]="2455:380690:4:71139",
-+ [1076]="5669:380885:1:71139",
-+ [1078]="5675:380811:8:71139",
-+ [1079]="5718:381211:1:71139",
-+ [1080]="5717:380924:1:71139",
-+ [1083]="5659:381069:8:71139",
-+ [1084]="5664:381547:1:71139",
-+ [1088]="5686:381559:1:71139",
-+ [1089]="5689:380726:1:71139,5690:380727:1:71139,5691:380728:1:71139",
-+ [1093]="5734:381544:1:71139",
-+ [1096]="5736:381090:1:71139",
-+ [1101]="5792:381549:1:71139",
-+ [1102]="5793:380703:1:71139",
-+ [1109]="5801:380926:1:71139",
-+ [1110]="5798:381053:30:71139",
-+ [1113]="5805:381015:20:71139",
-+ [1116]="5803:380829:10:71139",
-+ [1126]="17346:381204:1:71139",
-+ [1131]="5837:381432:1:71139",
-+ [1134]="5808:380968:12:71139",
-+ [1135]="5809:381042:10:71139",
-+ [1136]="5811:380977:1:71139",
-+ [1138]="12237:381320:6:71139",
-+ [1139]="5824:381059:1:71139",
-+ [1142]="5825:381123:1:71139",
-+ [1143]="5383:381007:1:71139",
-+ [1148]="5853:381507:3:71139,5855:381505:1:71139",
-+ [1150]="5843:381430:1:71139",
-+ [1151]="5844:381108:1:71139",
-+ [1153]="5842:381089:1:71139",
-+ [1154]="5860:380939:1:71139",
-+ [1160]="5861:381518:1:71139",
-+ [1164]="5830:380950:1:71139,5831:380952:1:71139,5832:380951:1:71139",
-+ [1169]="5840:381120:15:71139,5841:381121:15:71139",
-+ [1176]="5848:381378:10:71139",
-+ [1177]="5847:381000:12:71139",
-+ [1182]="5852:381520:1:71139",
-+ [1187]="5862:381500:1:71139",
-+ [1193]="3829:381119:1:71139,15994:381118:1:71139",
-+ [1197]="5869:381104:1:71139",
-+ [1199]="5879:381279:10:71139",
-+ [1200]="5881:380963:1:71139",
-+ [1202]="5882:381626:1:71139",
-+ [1204]="5883:381478:8:71139",
-+ [1205]="5945:381287:1:71139",
-+ [1206]="5884:381381:40:71139",
-+ [1221]="5876:381458:6:71139,5880:381459:1:71139,5897:381460:1:71139,6684:381461:1:71139",
-+ [1244]="5947:381188:1:71139",
-+ [1258]="5938:381305:12:71139",
-+ [1261]="5942:381490:1:71139",
-+ [1275]="5952:381491:8:71139",
-+ [1318]="18336:381702:1:71139",
-+ [1322]="5959:381386:6:71139",
-+ [1360]="8027:381404:1:71139",
-+ [1364]="6065:381242:1:71139",
-+ [1365]="6066:381399:1:71139",
-+ [1366]="6067:381234:15:71139",
-+ [1369]="6083:381561:3:71139",
-+ [1370]="6069:381628:6:71139",
-+ [1373]="6190:381229:1:71139",
-+ [1383]="6080:381462:5:71139,6081:381463:1:71139,6082:381464:1:71139",
-+ [1384]="6079:381347:10:71139",
-+ [1387]="6067:381331:15:71139",
-+ [1389]="6071:381365:6:71139",
-+ [1398]="6146:381805:8:71139",
-+ [1419]="6166:381583:30:71139",
-+ [1421]="6170:381722:1:71139",
-+ [1424]="6175:381541:10:71139",
-+ [1430]="6184:381385:10:71139",
-+ [1439]="6767:381508:1:71139",
-+ [1442]="6995:381175:1:71139",
-+ [1445]="6181:381339:20:71139",
-+ [1446]="6212:381343:1:71139",
-+ [1452]="6257:381434:3:71139,6258:381435:3:71139,6259:381436:3:71139",
-+ [1456]="6245:381688:1:71139",
-+ [1458]="6246:381797:10:71139,6247:381798:10:71139",
-+ [1459]="6248:381610:7:71139,6249:381611:3:71139",
-+ [1466]="6250:381756:10:71139,6251:381757:10:71139,6252:381758:10:71139",
-+ [1470]="6281:381825:3:71139",
-+ [1473]="6285:381612:1:71139",
-+ [1475]="6288:381519:10:71139",
-+ [1476]="6312:381371:1:71139,6313:381372:1:71139",
-+ [1481]="6441:381379:1:71139",
-+ [1482]="6442:381545:1:71139",
-+ [1485]="6487:381426:6:71309",
-+ [1486]="6443:381767:20:71139",
-+ [1491]="6464:381552:6:71139",
-+ [1498]="6486:381578:5:71139",
-+ [1501]="6535:381642:1:71139",
-+ [1503]="6534:381346:1:71139",
-+ [1516]="6640:381393:2:71139",
-+ [1519]="6634:381551:2:71139",
-+ [1525]="5026:381744:1:71139,6652:381745:1:71139",
-+ [1526]="6655:381494:1:71139",
-+ [1598]="6785:381001:1:71139",
-+ [1599]="6753:380366:3:71139",
-+ [1644]="2589:380427:10:71139",
-+ [1648]="2589:380538:10:71139",
-+ [1654]="6895:380824:1:71139,6994:380822:1:71139",
-+ [1655]="6992:380880:1:71139",
-+ [1678]="6799:381619:1:71139",
-+ [1681]="6800:381652:1:71139",
-+ [1683]="6805:381774:1:71139",
-+ [1686]="6808:381603:8:71139,6809:381604:1:71139",
-+ [1688]="6810:381573:1:71139",
-+ [1701]="6838:381613:50:71139,6839:381614:12:71139,6840:381615:1:71139,6841:381616:1:71139",
-+ [1705]="6844:381683:20:71309,6845:381684:1:71309",
-+ [1707]="8483:381697:5:71139",
-+ [1708]="6848:381617:20:71139",
-+ [1710]="6849:381780:20:71139",
-+ [1712]="3357:381705:8:71139,3901:381706:30:71139",
-+ [1713]="6894:381796:1:71139",
-+ [1738]="6912:381696:1:71139",
-+ [1740]="6914:381678:3:71139,6915:381679:1:71139",
-+ [1784]="6847:381623:1:71139",
-+ [1787]="6846:381437:1:71139",
-+ [1799]="7291:381418:1:71139",
-+ [1802]="6931:381694:1:71139,6997:381695:1:71139",
-+ [1803]="6931:381752:1:71139,6997:381753:1:71139",
-+ [1804]="6930:381673:3:71139",
-+ [1805]="6930:381470:3:71139",
-+ [1821]="7566:380227:1:71139,7567:380224:1:71139,7568:380225:1:71139,7569:380226:1:71139",
-+ [1824]="7119:381725:5:71139",
-+ [1838]="6841:381701:1:71139,7126:381698:15:71139,7127:381699:10:71139",
-+ [1842]="7128:382046:7:71139",
-+ [1844]="6840:381860:1:71309",
-+ [1880]="7226:381924:1:71139",
-+ [1882]="7227:381946:1:71139",
-+ [1886]="7231:381641:1:71139",
-+ [1899]="7294:381919:1:71139",
-+ [1920]="7247:381961:1:71139,7292:381960:3:71139,7308:381962:1:71139",
-+ [1921]="2589:381769:10:71139,7249:381770:6:71139",
-+ [1938]="7266:381636:1:71139",
-+ [1940]="7267:381916:8:71139",
-+ [1945]="7270:382067:12:71309",
-+ [1948]="1529:381681:1:71139,7272:381682:1:71139",
-+ [1954]="7291:381779:1:71139",
-+ [1956]="8053:381599:1:71139",
-+ [1960]="7247:382048:1:71139,7292:382047:3:71139,7308:382049:1:71139",
-+ [1961]="2589:381746:10:71139,7293:381747:6:71139",
-+ [1963]="7209:381925:1:71139",
-+ [1998]="7306:381990:1:71139",
-+ [1999]="7309:381996:1:71139",
-+ [2040]="7365:381849:1:71139",
-+ [2098]="7498:381893:1:71139,7499:381894:1:71139,7500:381895:1:71139",
-+ [2178]="5469:382002:5:71139",
-+ [2199]="2842:381620:5:71139",
-+ [2201]="7669:381790:1:71139,7670:381791:1:71139,7671:381792:1:71139",
-+ [2202]="8047:381608:12:71139",
-+ [2204]="7672:381621:1:71139",
-+ [2206]="7675:381726:1:71139",
-+ [2258]="7846:381831:10:71139,7847:381830:5:71139,7848:381832:5:71139",
-+ [2282]="7871:381847:1:71139",
-+ [2339]="7669:382022:1:71139,7670:382023:1:71139,7671:382024:1:71139,7672:382025:1:71139",
-+ [2342]="8026:381865:1:71139",
-+ [2359]="7908:381889:1:71139,7923:381890:1:71139",
-+ [2381]="7968:381826:1:71139",
-+ [2418]="8009:382055:8:71139,8052:382056:8:71139",
-+ [2438]="8048:381976:1:71139",
-+ [2478]="8073:381944:1:71139,8074:381942:1:71139",
-+ [2499]="8136:381921:1:71139",
-+ [2500]="7846:381646:10:71139,7847:381645:5:71139,7848:381647:5:71139",
-+ [2518]="8344:382027:1:71139",
-+ [2541]="8363:381586:1:71139",
-+ [2581]="8391:380474:3:71139,8392:380475:2:71139,8393:380476:1:71139",
-+ [2582]="8391:380601:3:71139,8392:380602:2:71139,8393:380603:1:71139",
-+ [2583]="8392:380801:3:71139,8393:380802:2:71139,8394:380803:1:71139",
-+ [2584]="8392:380730:3:71139,8393:380731:2:71139,8394:380732:1:71139",
-+ [2585]="8392:381018:1:71139,8393:381016:3:71139,8396:381017:2:71139",
-+ [2586]="8392:380230:1:71139,8393:380228:3:71139,8396:380229:2:71139",
-+ [2601]="8394:380349:10:71139,8396:380350:2:71139",
-+ [2603]="8391:380556:2:71139,8396:380555:10:71139",
-+ [2605]="8428:380348:1:71139",
-+ [2609]="4371:380267:1:71139,8431:380268:1:71139",
-+ [2623]="8463:382026:1:71139",
-+ [2641]="8526:381954:1:71139",
-+ [2741]="8564:381060:1:71139",
-+ [2746]="4306:381799:3:71139,8683:381800:2:71139",
-+ [2751]="5635:381319:2:71139",
-+ [2762]="6037:381878:5:71309",
-+ [2763]="3864:381625:4:71139",
-+ [2768]="8548:381618:1:71139",
-+ [2770]="8707:381708:1:71139",
-+ [2781]="8723:381930:1:71139",
-+ [2821]="8973:382163:10:71139",
-+ [2822]="8973:382119:10:71139",
-+ [2841]="9153:381898:1:71139,9299:381899:1:71139",
-+ [2845]="9189:381979:1:71139",
-+ [2846]="9234:381891:1:71139",
-+ [2847]="4304:381922:10:71139",
-+ [2848]="8153:382251:1:71139",
-+ [2849]="8153:382040:1:71139",
-+ [2850]="8153:381952:1:71139",
-+ [2851]="8153:382174:2:71139",
-+ [2852]="8153:381883:2:71139",
-+ [2854]="4304:381936:10:71139",
-+ [2855]="8153:382064:1:71139",
-+ [2856]="8153:381872:1:71139",
-+ [2857]="8153:382316:1:71139",
-+ [2858]="8153:382395:2:71139",
-+ [2859]="8153:381935:2:71139",
-+ [2865]="9238:382371:5:71139",
-+ [2869]="9247:382058:10:71139",
-+ [2870]="9248:382206:1:71139",
-+ [2873]="9244:382285:1:71139",
-+ [2875]="9246:382295:1:71139",
-+ [2880]="9259:382218:5:71139",
-+ [2882]="9275:382210:1:71139",
-+ [2922]="9277:381932:1:71139",
-+ [2924]="9278:382215:12:71139",
-+ [2928]="9309:381923:24:71139",
-+ [2934]="9322:382089:1:71139",
-+ [2937]="9324:382148:1:71139",
-+ [2948]="1206:382320:1:71139,2842:382319:1:71139",
-+ [2950]="1206:382170:1:71139,2842:382169:1:71139",
-+ [2951]="9308:382105:1:71139",
-+ [2953]="9308:382106:1:71139",
-+ [2973]="9369:382126:10:71139",
-+ [2974]="9460:382225:20:71139",
-+ [2979]="9371:382226:1:71139",
-+ [2987]="9463:382175:12:71139",
-+ [2991]="9471:382166:1:71139",
-+ [3042]="9523:382123:20:71139",
-+ [3062]="9528:381981:1:71139",
-+ [3128]="9589:382281:6:71139,9590:382280:2:71139,9591:382282:20:71139",
-+ [3161]="8443:382197:30:71139",
-+ [3281]="5061:382340:1:71139",
-+ [3341]="10420:382762:1:71139",
-+ [3372]="10442:382354:1:71139",
-+ [3375]="1708:382843:1:71139,3827:382841:1:71139,3857:382842:1:71139",
-+ [3376]="10459:382566:1:71139",
-+ [3378]="10458:382304:1:71139",
-+ [3385]="10467:379973:1:71139",
-+ [3442]="10509:383603:4:71139,10511:383604:4:71139",
-+ [3443]="10551:382664:8:71139",
-+ [3444]="10556:382202:1:71139",
-+ [3449]="10563:382494:1:71139,10564:382495:1:71139,10565:382496:1:71139,10566:382497:1:71139",
-+ [3452]="10552:382134:1:71139",
-+ [3501]="10593:382478:1:71139",
-+ [3510]="10598:382538:1:71139,10599:382537:1:71139,10600:382539:1:71139",
-+ [3517]="10538:382150:1:71139,10539:382151:1:71139,10540:382152:1:71139,10541:382153:1:71139",
-+ [3521]="10639:382368:7:71139,10640:382370:1:71139,10641:382369:4:71139",
-+ [3524]="12242:382392:1:71139",
-+ [3527]="10660:382458:1:71139,10661:382459:1:71139",
-+ [3566]="10446:382447:1:71139,10447:382446:1:71139",
-+ [3601]="10715:382704:1:71139,10717:382703:1:71139,10718:382706:1:71139,10722:382705:1:71139",
-+ [3627]="10753:382790:1:71139,10754:382791:1:71139,10755:382789:1:71139",
-+ [3628]="10759:382859:1:71139",
-+ [3661]="10819:382331:15:71139",
-+ [3741]="10958:380364:1:71139",
-+ [3761]="11018:380578:20:71139",
-+ [3764]="11018:380640:20:71139",
-+ [3783]="12366:380368:10:71139",
-+ [3802]="10999:382146:1:71139",
-+ [3822]="11058:381499:1:71139",
-+ [3824]="11080:381593:1:71139",
-+ [3881]="11112:382970:1:71139,11113:382969:1:71139",
-+ [3902]="11127:383276:6:71139",
-+ [3904]="11119:382933:8:71139",
-+ [3907]="11126:383197:1:71139",
-+ [3922]="11143:383051:15:71139",
-+ [4021]="11227:383087:1:71139",
-+ [4022]="10575:382108:1:71139",
-+ [4023]="10575:382220:1:71139",
-+ [4041]="11242:382227:1:71309",
-+ [4063]="11268:383356:1:71139,11269:383357:10:71139",
-+ [4083]="3577:381039:20:71139,6037:381040:10:71139,7910:381038:2:71139",
-+ [4084]="11172:380772:11:71139,11173:380773:1:71139",
-+ [4101]="11503:380779:15:71139",
-+ [4102]="11503:381325:15:71139",
-+ [4123]="11309:383232:1:71139",
-+ [4126]="11312:382774:1:71139",
-+ [4134]="11312:383315:1:71139",
-+ [4136]="11313:383507:1:71139",
-+ [4141]="11316:383445:15:71139",
-+ [4143]="11318:383241:5:71139",
-+ [4144]="11315:383382:3:71139",
-+ [4146]="11318:383374:5:71139",
-+ [4148]="11315:383195:1:71139",
-+ [4161]="5465:382372:7:71139",
-+ [4201]="8846:383264:4:71139,11405:383265:10:71139",
-+ [4244]="10561:383640:1:71139",
-+ [4282]="11464:383461:1:71139,11465:383462:1:71139",
-+ [4283]="11467:383607:50:71139",
-+ [4284]="11185:383624:7:71139,11186:383622:7:71139,11188:383623:7:71139",
-+ [4286]="11468:383610:20:71139",
-+ [4289]="11478:383253:2:71139,11480:383255:2:71139",
-+ [4290]="11504:383350:1:71139",
-+ [4291]="11509:383293:2:71139",
-+ [4292]="11510:383244:1:71139",
-+ [4297]="11472:383236:5:71139",
-+ [4300]="11477:383392:8:71139",
-+ [4301]="11476:383316:1:71139",
-+ [4381]="11185:383632:10:71139,11188:383631:10:71139",
-+ [4402]="11583:383296:10:71139",
-+ [4449]="4306:382716:15:71139",
-+ [4450]="11723:382103:1:71139,11724:382102:1:71139,11725:382101:20:71139,11727:382100:1:71139",
-+ [4496]="11018:382787:5:71139,11837:382786:1:71139",
-+ [4507]="11835:383159:1:71139",
-+ [4561]="12235:383243:1:71309",
-+ [4601]="9308:383242:1:71139",
-+ [4602]="9308:383212:1:71139",
-+ [4603]="9308:383213:1:71139",
-+ [4604]="9308:382960:1:71139",
-+ [4642]="12291:383413:1:71139",
-+ [4661]="12230:382643:1:71139",
-+ [4681]="12289:382968:1:71139",
-+ [4726]="12283:383361:8:71139",
-+ [4742]="12219:383552:1:71139,12335:383550:1:71139,12336:383549:1:71139,12337:383551:1:71139",
-+ [4743]="12324:383672:1:71139",
-+ [4764]="12352:380376:1:71139",
-+ [4767]="12356:383544:10:71139",
-+ [4768]="12358:383437:1:71139",
-+ [4781]="3577:383602:1:71139",
-+ [4783]="6989:383270:10:71139,6990:383271:1:71139",
-+ [4784]="6991:383370:2:71139",
-+ [4787]="12402:383439:1:71139",
-+ [4788]="12740:383297:1:71139,12741:383298:1:71139",
-+ [4809]="12444:382761:8:71139",
-+ [4821]="12467:383567:1:71139",
-+ [4862]="12530:383218:15:71139",
-+ [4864]="12524:382893:1:71139,12525:382892:1:71139",
-+ [4867]="12712:383366:1:71139",
-+ [4903]="12562:383259:1:71139",
-+ [4970]="12622:382336:5:71139,12623:382337:5:71139",
-+ [4972]="12638:382585:5:71139",
-+ [4973]="12638:382577:5:71139",
-+ [4974]="12630:382162:1:71139",
-+ [4982]="12345:382588:1:71139",
-+ [5001]="12345:382556:1:71139",
-+ [5052]="5075:382750:1:71139",
-+ [5060]="12739:382763:1:71139",
-+ [5062]="12732:382339:10:71139",
-+ [5065]="12411:382707:1:71139,12412:382708:1:71139",
-+ [5086]="12822:382929:3:71139",
-+ [5087]="12829:382962:1:71139",
-+ [5088]="12925:382793:1:71139",
-+ [5122]="12845:382878:1:71139",
-+ [5124]="7078:382418:2:71139,7910:382419:4:71139,12812:382416:1:71139",
-+ [5127]="12806:382241:1:71139",
-+ [5141]="8165:382224:10:71139",
-+ [5144]="7075:382114:2:71139,7077:382112:2:71139,7079:382113:2:71139,7081:382115:2:71139",
-+ [5145]="8165:381607:10:71139",
-+ [5146]="7075:381788:2:71139,7077:381786:2:71139,7079:381787:2:71139,7081:381789:2:71139",
-+ [5147]="12884:382278:1:71139",
-+ [5150]="11315:382208:15:71139",
-+ [5151]="12946:382530:1:71139",
-+ [5153]="12894:382467:1:71139",
-+ [5154]="12900:381750:1:71139",
-+ [5166]="12607:382743:10:71139,12735:382745:10:71139,12871:382742:1:71139,12938:382744:10:71139",
-+ [5167]="12607:382615:10:71139,12753:382617:5:71139,12871:382614:1:71139,12938:382616:10:71139",
-+ [5168]="12954:382657:1:71139,12955:382658:1:71139",
-+ [5181]="12956:382822:1:71139,12957:382823:1:71139",
-+ [5212]="13174:382779:20:71139",
-+ [5214]="13172:382378:1:71139",
-+ [5216]="13194:382376:1:71139",
-+ [5219]="13195:382610:1:71139",
-+ [5222]="13197:382767:1:71139",
-+ [5225]="13196:382633:1:71139",
-+ [5229]="13194:382624:1:71139",
-+ [5231]="13195:382686:1:71139",
-+ [5233]="13197:382579:1:71139",
-+ [5235]="13196:382490:1:71139",
-+ [5242]="13207:383209:1:71139",
-+ [5245]="12896:383388:1:71139,12897:383389:1:71139,12898:383390:1:71139,12899:383391:1:71139",
-+ [5246]="13313:383038:1:71139",
-+ [5263]="13251:383277:1:71139",
-+ [5305]="13351:382216:1:71139",
-+ [5306]="13352:381929:1:71139",
-+ [5307]="13350:381879:1:71139",
-+ [5341]="13448:381669:1:71139,13450:381670:1:71139,13451:381671:1:71139,13471:381668:1:71139",
-+ [5342]="13469:381380:1:71139",
-+ [5343]="13448:383341:1:71139,13450:383342:1:71139,13451:383343:1:71139,13471:383340:1:71139",
-+ [5344]="13470:381662:1:71139",
-+ [5381]="13542:383299:1:71139",
-+ [5421]="13545:383267:5:71139",
-+ [5461]="13585:381650:1:71139",
-+ [5466]="13626:381440:1:71139",
-+ [5481]="12737:381582:3:71139",
-+ [5482]="13702:381387:10:71139",
-+ [5501]="13703:381376:10:71139",
-+ [5515]="13725:381594:1:71139",
-+ [5518]="14048:381690:4:71139,18240:381693:1:71139",
-+ [5525]="18250:381654:1:71139",
-+ [5527]="22201:382973:1:71139",
-+ [5534]="13815:382908:1:71139",
-+ [5537]="14619:382734:15:71139",
-+ [5541]="13850:382659:1:71139",
-+ [5544]="13853:383219:15:71139",
-+ [5545]="13872:383405:8:71139",
-+ [5725]="14395:383842:1:71139,14396:383843:1:71139",
-+ [5726]="14544:383869:1:71139",
-+ [5741]="15750:382814:1:71139",
-+ [5761]="14540:383681:1:71139",
-+ [5781]="14613:383705:1:71139",
-+ [5803]="14610:383701:1:71139",
-+ [5804]="14610:383483:1:71139",
-+ [5845]="14625:383615:1:71139",
-+ [5848]="14679:383488:1:71139",
-+ [5893]="17542:383214:10:71139",
-+ [5901]="15043:382895:100:71139",
-+ [5903]="15043:383057:100:71139",
-+ [6021]="15785:381567:1:71139",
-+ [6024]="15767:381674:1:71139",
-+ [6027]="15803:383451:1:71139",
-+ [6031]="14047:383749:30:71139",
-+ [6128]="15852:383679:5:71139",
-+ [6133]="15847:381853:1:71139",
-+ [6134]="15849:382287:8:71139",
-+ [6135]="15850:383449:1:71139",
-+ [6142]="15924:381907:10:71139",
-+ [6145]="15868:383700:1:71139",
-+ [6161]="15878:383684:1:71139,15881:383685:1:71139",
-+ [6162]="15879:383463:1:71139",
-+ [6163]="15880:383861:1:71139",
-+ [6164]="15884:383596:1:71139",
-+ [6185]="16001:383589:1:71139,16002:383590:1:71139,16003:383588:1:71139",
-+ [6283]="16190:384034:1:71139",
-+ [6284]="16192:383862:1:71139",
-+ [6301]="16205:383687:10:71139",
-+ [6394]="16332:383764:1:71139",
-+ [6421]="16581:382632:10:71139",
-+ [6441]="5481:382543:16:71139",
-+ [6442]="5490:382963:20:71139",
-+ [6462]="16602:383609:8:71139",
-+ [6502]="16663:383849:1:71139",
-+ [6521]="17009:383467:1:71139",
-+ [6561]="5881:383222:1:71139",
-+ [6563]="16784:382201:20:71139",
-+ [6569]="16786:382488:20:71139",
-+ [6571]="16743:382576:1:71139,16744:382575:1:71139,16745:382574:1:71139",
-+ [6582]="16869:382560:1:71139",
-+ [6583]="16870:382353:1:71139",
-+ [6584]="16871:382437:1:71139",
-+ [6585]="16872:383082:1:71139",
-+ [6602]="16663:382571:1:71139",
-+ [6610]="8932:382884:20:71139,12207:382882:12:71139",
-+ [6621]="16976:382592:1:71139",
-+ [6921]="16762:383873:1:71139",
-+ [6962]="1179:382776:1:71139",
-+ [6985]="17522:382891:10:71139",
-+ [7003]="18956:383268:15:71139",
-+ [7025]="1179:383930:1:71139",
-+ [7028]="17684:383740:25:71139",
-+ [7044]="17702:383744:1:71139,17703:383743:1:71139",
-+ [7068]="17756:384055:10:71139",
-+ [7070]="17756:384275:10:71139",
-+ [7161]="17850:384045:1:71139",
-+ [7162]="17849:384178:1:71139",
-+ [7201]="11129:383799:10:71139",
-+ [7223]="17422:384130:20:71139",
-+ [7224]="17422:384035:20:71139",
-+ [7321]="3712:383779:10:71139",
-+ [7441]="18261:383750:1:71139",
-+ [7463]="18299:381297:1:71139",
-+ [7483]="12938:382196:2:71139,18332:382193:1:71139,18335:382194:1:71139",
-+ [7484]="12753:383042:2:71139,18333:383039:1:71139,18335:383040:1:71139",
-+ [7485]="12735:383694:1:71139,18334:383691:1:71139,18335:383692:1:71139",
-+ [7488]="18426:383521:1:71139",
-+ [7489]="18426:383539:1:71139",
-+ [7563]="18590:383446:30:71139",
-+ [7581]="18603:383713:15:71139",
-+ [7582]="18604:383561:5:71139",
-+ [7583]="18605:384114:1:71139",
-+ [7602]="18622:383557:1:71139,18623:383558:1:71139,18624:383556:1:71139",
-+ [7603]="18625:383611:1:71139",
-+ [7604]="17203:380498:1:71139",
-+ [7624]="18719:383531:1:71139",
-+ [7627]="11370:383721:25:71139",
-+ [7628]="15416:384097:35:71139",
-+ [7642]="8836:383924:10:71139,13180:383923:5:71139,14047:383925:40:71139",
-+ [7646]="12800:383729:1:71139,18335:383730:1:71139",
-+ [7647]="18792:383858:1:71139",
-+ [7667]="12800:384040:1:71139,18335:384041:1:71139",
-+ [7701]="18946:383910:1:71139",
-+ [7703]="18336:383662:1:71139",
-+ [7721]="18958:384151:10:71139",
-+ [7722]="18922:383951:1:71139",
-+ [7725]="18956:383953:10:71139",
-+ [7726]="18958:383813:6:71139",
-+ [7728]="18959:384090:1:71139,18960:384091:1:71139",
-+ [7730]="18961:383939:20:71139",
-+ [7731]="18962:383975:1:71139",
-+ [7733]="18947:384072:10:71139",
-+ [7734]="18947:384157:10:71139",
-+ [7791]="2592:384071:60:71139",
-+ [7792]="2592:383879:60:71139",
-+ [7793]="4306:381168:60:71139",
-+ [7794]="4338:384137:60:71139",
-+ [7795]="14047:381659:60:71139",
-+ [7798]="4306:382946:60:71139",
-+ [7799]="4338:383109:60:71139",
-+ [7800]="14047:384203:60:71139",
-+ [7802]="2592:383806:60:71139",
-+ [7803]="4306:383510:60:71139",
-+ [7804]="4338:380879:60:71139",
-+ [7805]="14047:380807:60:71139",
-+ [7807]="2592:384039:60:71139",
-+ [7808]="4306:384241:60:71139",
-+ [7809]="4338:383916:60:71139",
-+ [7811]="14047:384676:60:71139",
-+ [7813]="2592:383981:60:71139",
-+ [7814]="4306:383867:60:71139",
-+ [7816]="19023:384271:1:71139",
-+ [7817]="4338:384325:60:71139",
-+ [7818]="14047:384316:60:71139",
-+ [7820]="2592:384262:60:71139",
-+ [7821]="4306:384226:60:71139",
-+ [7822]="4338:383956:60:71139",
-+ [7823]="14047:384147:60:71139",
-+ [7824]="14047:384181:60:71139",
-+ [7826]="2592:384422:60:71139",
-+ [7827]="4306:384098:60:71139",
-+ [7830]="19025:384075:1:71139",
-+ [7831]="4338:384281:60:71139",
-+ [7833]="2592:384081:60:71139",
-+ [7834]="4306:384036:60:71139",
-+ [7835]="4338:384082:60:71139",
-+ [7836]="14047:383915:60:71139",
-+ [7839]="19033:384324:1:71139",
-+ [7840]="19034:384159:1:71139",
-+ [7842]="4589:383969:10:71139",
-+ [7846]="19064:384010:1:71139",
-+ [7849]="19069:383844:1:71139,19070:383845:1:71139",
-+ [7850]="19071:383874:10:71139",
-+ [7885]="15564:383994:8:71139",
-+ [7894]="4363:384112:5:71309",
-+ [7895]="4375:384783:7:71309",
-+ [7899]="5134:384493:5:71309",
-+ [7900]="11407:383854:5:71139",
-+ [7901]="4582:384069:5:71309",
-+ [7902]="5117:384292:5:71309",
-+ [7946]="11325:384323:1:71309",
-+ [8153]="20017:383636:2:71139",
-+ [8231]="20087:382167:6:71139",
-+ [8232]="20019:382147:1:71139",
-+ [8234]="19775:382373:1:71139",
-+ [8235]="20023:382584:10:71139",
-+ [8236]="20022:382805:1:71139",
-+ [8249]="16885:381719:5:71139",
-+ [8251]="20028:384526:10:71139",
-+ [8252]="20029:384714:6:71139",
-+ [8253]="20085:384062:1:71139",
-+ [8255]="20027:384154:4:71139",
-+ [8256]="7972:384158:1:71139",
-+ [8257]="20025:384022:1:71139",
-+ [8258]="18880:384008:1:71139",
-+ [8277]="20373:382581:8:71139,20376:382582:8:71139",
-+ [8278]="20374:382563:3:71139,20375:382562:3:71139,20377:382564:3:71139",
-+ [8279]="20394:382074:1:71139,20395:382075:1:71139,20396:382076:1:71139",
-+ [8282]="20379:382709:1:71139",
-+ [8283]="20385:383043:1:71139",
-+ [8284]="20378:382959:8:71139",
-+ [8310]="20457:381908:1:71139,20458:381909:1:71139,20459:381910:1:71139",
-+ [8315]="20465:383959:1:71139",
-+ [8318]="20404:381817:10:71139",
-+ [8321]="20466:381427:1:71139",
-+ [8323]="20404:381880:10:71139",
-+ [8332]="20513:382007:3:71139",
-+ [8410]="7067:384287:1:71139,7068:384286:1:71139,7069:384285:1:71139,7070:384288:1:71139",
-+ [8411]="7067:382619:1:71139,7068:382620:1:71139,7069:382618:1:71139,7070:382621:1:71139",
-+ [8412]="20610:380549:8:71139,20611:380550:8:71139",
-+ [8413]="20606:380512:2:71139,20607:380513:2:71139,20608:380514:2:71139",
-+ [8418]="20606:380618:2:71139,20607:380619:2:71139,20608:380620:2:71139",
-+ [8419]="14256:380254:1:71139",
-+ [8420]="14256:380464:1:71139",
-+ [8421]="20613:380553:10:71139,20614:380554:4:71139",
-+ [8422]="20606:382853:2:71139,20607:382854:2:71139,20608:382855:2:71139",
-+ [8425]="20606:382831:2:71139,20607:382832:2:71139,20608:382833:2:71139",
-+ [8481]="21145:381713:1:71139",
-+ [8505]="8831:380440:20:71139",
-+ [8509]="8836:382217:20:71139",
-+ [8511]="2318:383699:10:71139",
-+ [8513]="2319:383447:10:71139",
-+ [8515]="4304:384068:10:71139",
-+ [8528]="6887:382271:20:71139",
-+ [8551]="3932:384811:1:71139",
-+ [8554]="3935:384310:1:71139",
-+ [8579]="21229:382520:1:71139",
-+ [8580]="4625:382558:20:71139",
-+ [8582]="8831:383769:20:71346",
-+ [8588]="4234:383868:10:71139",
-+ [8590]="4304:384027:10:71139",
-+ [8613]="6887:384355:20:71139",
-+ [8746]="21211:384765:1:71139",
-+ [8762]="21211:381590:1:71139",
-+ [8869]="13351:385106:1:71139",
-+ [8905]="16714:381496:1:71139,21928:381495:15:71139",
-+ [8906]="16681:381468:1:71139,21928:381467:15:71139",
-+ [8907]="16683:382184:1:71139,21928:382183:15:71139",
-+ [8908]="16722:382297:1:71139,21928:382296:15:71139",
-+ [8909]="16697:382801:1:71139,21928:382800:15:71139",
-+ [8910]="16710:381914:1:71139,21928:381913:15:71139",
-+ [8911]="16703:382313:1:71139,21928:382312:15:71139",
-+ [8912]="16735:382309:1:71139,21928:382308:15:71139",
-+ [8913]="16714:382426:1:71139,22381:382425:15:71139",
-+ [8914]="16681:382678:1:71139,22381:382677:15:71139",
-+ [8915]="16683:382852:1:71139,22381:382851:15:71139",
-+ [8916]="16697:382493:1:71139,22381:382492:15:71139",
-+ [8917]="16710:382399:1:71139,22381:382398:15:71139",
-+ [8918]="16671:382663:1:71139,22381:382662:15:71139",
-+ [8919]="16703:383332:1:71139,22381:383331:15:71139",
-+ [8920]="16735:383395:1:71139,22381:383394:15:71139",
-+ [8921]="22338:383379:25:71139",
-+ [8925]="21938:383880:1:71139",
-+ [8926]="16716:383863:1:71139,16717:383864:1:71139",
-+ [8927]="16716:383706:1:71139,16717:383707:1:71139",
-+ [8931]="16680:384194:1:71139",
-+ [8932]="16684:383808:1:71139,16685:383807:1:71139",
-+ [8933]="16723:383688:1:71139",
-+ [8934]="16696:383653:1:71139",
-+ [8935]="16713:384172:1:71139",
-+ [8936]="16702:383770:1:71139,16705:383771:1:71139",
-+ [8937]="16736:384455:1:71309",
-+ [8938]="16680:384144:1:71139",
-+ [8939]="16684:384329:1:71139,16685:384328:1:71139",
-+ [8940]="16696:384239:1:71139",
-+ [8941]="16713:384244:1:71139",
-+ [8942]="16673:384085:1:71139",
-+ [8943]="16702:384116:1:71139,16705:384117:1:71139",
-+ [8944]="16736:384762:1:71139",
-+ [8949]="21982:381816:25:71139",
-+ [8950]="20520:382012:4:71139,22224:382011:1:71139",
-+ [8961]="21987:384642:1:71139,21988:384643:1:71139",
-+ [8962]="22226:380875:1:71139",
-+ [8963]="22227:384985:1:71139",
-+ [8964]="22228:384930:1:71139",
-+ [8965]="22229:385116:1:71139",
-+ [8966]="21984:384920:1:71139",
-+ [8967]="21984:384699:1:71139",
-+ [8968]="21984:384406:1:71139",
-+ [8969]="21984:385060:1:71139",
-+ [8970]="22094:384689:20:71139",
-+ [8985]="22227:384594:1:71139",
-+ [8986]="22226:384314:1:71139",
-+ [8987]="22228:384582:1:71139",
-+ [8988]="22229:379969:1:71139",
-+ [8994]="22138:385078:40:71139",
-+ [9015]="22047:381117:1:71139",
-+ [9023]="22216:383937:1:71139,22217:383938:1:71139",
-+ [9052]="22434:384449:8:71139,22435:384448:8:71139",
-+ [9053]="22444:384888:1:71139",
-+ [9121]="12363:382514:5:71139,12811:382516:1:71139",
-+ [9122]="12363:382872:2:71139",
-+ [9124]="22525:382871:30:71139",
-+ [9126]="22526:382462:30:71139",
-+ [9128]="22527:382589:30:71139",
-+ [9131]="22528:383528:30:71139",
-+ [9136]="22529:383564:30:71139",
-+ [9153]="22484:383273:10:71139",
-+ [9260]="22892:384499:3:71309",
-+ [9261]="22892:384063:3:71139",
-+ [9262]="22892:384356:3:71309",
-+ [9263]="22892:384593:3:71139",
-+ [9264]="22892:384908:3:71139",
-+ [9265]="22892:384411:3:71139",
-+ [9362]="23250:384925:1:71139",
-+ [78823]="211269:477006:1:71139",
-+ [79095]="208185:445449:1:71139",
-+ [79096]="210177:445450:1:71139",
-+ [79360]="274463:472435:1:71139",
-+ [82656]="8153:450168:1:71139",
-+ [82657]="8153:450171:1:71139",
-+ [91743]="247839:463359:8:71139",
-+ [91755]="247892:463378:12:71139",
-+ [91920]="730:463689:3:71139",
-+ [92110]="730:464216:3:71139",
-+ [92421]="268580:473553:25:71139",
-+ [92458]="251961:464809:1:71139",
-+ [92551]="252760:465048:10:71139",
-+ [92553]="5469:465052:8:71139,6889:465053:3:71139",
-+ [92609]="253341:465205:9:71139",
-+ [92706]="253710:465433:1:71139",
-+ [92811]="254432:465571:5:71139",
-+ [92812]="254432:465574:5:71139",
-+ [92960]="271220:471580:6:71139",
-+ [93224]="254432:466320:5:71139",
-+ [93225]="254432:466323:5:71139",
-+ [93319]="257945:466421:10:71139",
-+ [93740]="255658:467270:10:71139",
-+ [93788]="263972:467479:10:71139",
-+ [94213]="3385:468134:1:71139",
-+ [94262]="3827:468236:1:71139",
-+ [94434]="2589:468578:10:71139",
-+ [94680]="265745:469086:3:71139",
-+ [94734]="265806:469096:12:71139",
-+ [94829]="266148:476247:5:71139",
-+ [94858]="266252:469540:1:71139",
-+ [94881]="266425:469295:25:71139",
-+ [94925]="266888:469337:8:71139",
-+ [94975]="267091:469490:15:71139",
-+ [95065]="6530:474594:3:71139",
-+ [95121]="268345:469860:6:71139",
-+ [95162]="769:470094:10:71139",
-+ [95216]="275443:474185:1:71139",
-+ [95317]="274396:473176:12:71139",
-+ [95380]="273008:470469:8:71139",
-+ [95773]="270305:471244:10:71139",
-+ [95788]="270343:471385:5:71139",
-+ [95789]="270333:471326:10:71139",
-+ [95818]="3821:471444:5:71139,4234:471443:15:71139",
-+ [95821]="3821:471458:5:71139,4234:471456:30:71139",
-+ [95984]="271778:471752:1:71139",
-+ [96063]="272004:471899:8:71139",
-+ [96081]="4338:472118:20:71139",
-+ [96104]="271778:472307:1:71139",
-+ [96107]="271793:472319:6:71139",
-+ [96109]="266888:472325:6:71139",
-+ [96264]="274463:473215:1:71139",
-+ [96984]="251961:474656:1:71139",
-+ [96988]="275997:474659:6:71139",
-+ [97003]="276070:474697:1:71139",
-+ [97005]="276070:474706:1:71139",
-+ [97009]="276100:474726:12:71139",
-+ [97291]="281300:475748:1:71139",
-+ [97558]="278242:476113:8:71139",
-+ [97663]="278515:476287:1:71139",
-+ [98072]="279385:476845:8:71139",
-+ [98245]="280103:477104:10:71139",
-+ [98407]="280911:477582:5:71139",
-+ [99050]="159:479312:1:71139",
-+ [99051]="286008:479287:9:71139",
-+ [99130]="286215:479454:6:71139",
-+ [99152]="286259:479469:6:71139",
-+ [99191]="2592:479591:60:71139",
-+ [99192]="4306:479592:60:71139",
-+ [99193]="4338:479594:60:71139",
-+ [99196]="2592:479599:60:71139",
-+ [99197]="4306:479600:60:71139",
-+ [99198]="4338:479601:60:71139",
++-- Native quest checks adapted from Efficient Games 71139/71309/71346 (CC BY 4.0).
++-- Exact criterion, prereq caption, eligibility mask and authored trainer/camp name.
++-- Place labels are directions from the published native quest text; riding places
++-- use independently cross-checked bundled service charts, never new coordinates.
++local nativeTrainingObjectives={
++    [96031]={{473729,227814,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Gretta Finespindle","in Ironforge",0},
++    [96044]={{473723,227800,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Tognus Flintfire","in Kharanos",0},
++    [96045]={{473722,227798,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Vosur Brakthel","in Ironforge",0},
++    [96046]={{473730,227816,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Yarr Hammerstone","in Kharanos",0},
++    [96047]={{473726,227808,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Thamner Pol","in Kharanos",0},
++    [96050]={{473727,227810,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Paxton Ganter","near Iceflow Lake in Dun Morogh",0},
++    [96055]={{473728,227812,"raise your herbalism skill to 20"},false,71309,"Camping 101: Herbalism","55155555b1354c4d","Reyna Stonebranch","in Ironforge",0},
++    [96056]={{473731,227818,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Balthus Stoneflayer","in Ironforge",0},
++    [96057]={{471923,225132,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Uthrar Threx","in Ironforge",0},
++    [96058]={{473725,227806,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Bronk Guzzlegear","in Kharanos",0},
++    [96059]={{473724,227804,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Thonys Pillarstone","in Ironforge",0},
++    [96101]={{472272,225212,"sit near the campfire"},{472273,225215,"gain the boosted rest buff"},71139,"The Great Outdoors","ffffffffffffffff","Raan","",0},
++    [96604]={{473689,227678,"sit near the campfire"},{473690,227681,"gain the boosted rest buff"},71139,"The Great Outdoors","aa2aaaaa4e0ab3b2","Brakk","",0},
++    [96605]={{473693,227683,"sit near the campfire"},{473694,227686,"gain the boosted rest buff"},71139,"The Great Outdoors","aa2aaaaa4e0ab3b2","Kaga","",0},
++    [96606]={{473697,227688,"sit near the campfire"},{473698,227691,"gain the boosted rest buff"},71139,"The Great Outdoors","55155555b1354c4d","Lyreena","",0},
++    [96608]={{473705,227698,"sit near the campfire"},{473706,227701,"gain the boosted rest buff"},71139,"The Great Outdoors","55155555b1354c4d","Eric","",0},
++    [97018]={{474788,231888,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000004","Ultham Ironhorn","",1},
++    [97170]={{475266,231898,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000001","Randal Hunter","in Elwynn Forest",1},
++    [97188]={{475341,231900,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000040","Binjy Featherwhistle","",1},
++    [97194]={{475349,231902,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000002","Kildar","in Orgrimmar",1},
++    [97200]={{475358,231904,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000080","Xar'ti","in Durotar",1},
++    [97203]={{475372,231906,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000010","Velma Warnam","in Tirisfal Glades",1},
++    [97204]={{475374,231908,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000020","Kar Stormsinger","in Mulgore",1},
++    [97205]={{475376,231910,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000300000000","Genn Fairweather","on Zephras Isle",1},
++    [97899]={{476482,231021,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Whuut","in Orgrimmar",0},
++    [97900]={{476484,231023,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Dwukk","in Razor Hill",0},
++    [97901]={{476486,231027,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Jhag","in Orgrimmar",0},
++    [97902]={{476488,231029,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Mukdrak","in Razor Hill",0},
++    [97903]={{476490,231031,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Rawrk","in Razor Hill",0},
++    [97904]={{476492,231033,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Lau'Tiki","near Sen'jin Village",0},
++    [97905]={{476494,231035,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Jandi","in Orgrimmar",0},
++    [97906]={{476496,231050,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Karolek","in Orgrimmar",0},
++    [97908]={{476500,231054,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Thuwd","in Orgrimmar",0},
++    [97915]={{476513,231064,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Alchemist Mallory","in Elwynn Forest near Stormwind",0},
++    [97916]={{476515,231066,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Smith Argus","in Goldshire",0},
++    [97917]={{476517,231070,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Betty Quin","in Stormwind",0},
++    [97918]={{476519,231072,"raise your engineering skill to 20"},false,71309,"Camping 101: Engineering","55155555b1354c4d","Sprite Jumpsprocket","in Stormwind",0},
++    [97919]={{476521,231074,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Michelle Belle","in Goldshire",0},
++    [97920]={{476523,231076,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Lee Brown","near Goldshire",0},
++    [97921]={{476525,231078,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","55155555b1354c4d","Herbalist Pomeroy","in Elwynn Forest",0},
++    [97922]={{476527,231080,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Adele Fielder","in Goldshire",0},
++    [97924]={{476531,231084,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Helene Peltskinner","in Goldshire",0},
++    [97925]={{476533,231086,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Eldrin","in the Eastvale Logging Camp in Elwynn Forest",0},
++    [97927]={{476535,231088,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Kray","in Thunder Bluff",0},
++    [97928]={{476537,231090,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Thrag Stonehoof","in Thunder Bluff",0},
++    [97929]={{476539,231092,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Mot Dawnstrider","in Thunder Bluff",0},
++    [97930]={{476542,231094,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Twizwick Sprocketgrind","in the Venture Co. Mine in Mulgore",0},
++    [97931]={{476545,231096,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Vira Younghoof","in Bloodhoof Village",0},
++    [97932]={{476547,231098,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Uthan Stillwater","in Bloodhoof Village",0},
++    [97934]={{476552,231102,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Chaw Stronghide","in Bloodhoof Village",0},
++    [97935]={{476554,231104,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brek Stonehoof","in Thunder Bluff",0},
++    [97936]={{476557,231106,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Yonn Deepcut","in Bloodhoof Village",0},
++    [97939]={{476569,231112,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Elisa Steelhand","in Auberdine in Darkshore",0},
++    [97940]={{476571,231114,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Alanna Raveneye","in the Oracle Glade in Teldrassil",0},
++    [97941]={{476574,231116,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Jenna Lemkenilli","in Auberdine in Darkshore",0},
++    [97942]={{476576,231118,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Byancie","in Dolanaar",0},
++    [97943]={{476578,231120,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Astaia","in Darnassus",0},
++    [97946]={{476583,231124,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Nadyia Maneweaver","on the road to Darnassus from Dolanaar",0},
++    [97948]={{476585,231126,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Kurdram Stonehammer","in Auberdine",0},
++    [97949]={{476587,231128,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Radnaal Maneweaver","on the road to Darnassus from Dolanaar",0},
++    [97950]={{476590,231130,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Trianna","in Darnassus",0},
++    [97951]={{476592,231134,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Carolai Anise","in Brill",0},
++    [97952]={{476594,231136,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Basil Frye","in Undercity",0},
++    [97953]={{476596,231138,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Vance Undergloom","in Brill",0},
++    [97954]={{476598,231140,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Graham Van Talen","in Undercity",0},
++    [97955]={{476601,231142,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Nurse Neela","in Brill",0},
++    [97956]={{476603,231144,"raise your fishing skill to 20"},false,71309,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Clyde Kellen","in Brill",0},
++    [97957]={{476605,231146,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Faruza","in Brill",0},
++    [97958]={{476607,231148,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Shelene Rhobart","on the road to Undercity from Brill",0},
++    [97959]={{476609,231150,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brom Killian","in Undercity",0},
++    [97960]={{476611,231152,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Rand Rhobart","on the road to Undercity from Brill",0},
++    [97961]={{476613,231154,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","aa2aaaaa4e0ab3b2","Bowen Brisboise","on the road to Brill from Deathknell",0},
++    [97964]={{476624,231158,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","ffffffffffffffff","Aedi Thriceforged","in Shen'dar Village",0},
++    [97965]={{476626,231162,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","ffffffffffffffff","Naleeia Tattermend","in Shen'dar Village",0},
++    [97967]={{476628,231164,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","ffffffffffffffff","Fenn Fairweather","in Shen'dar Village",0},
++    [97969]={{476632,231168,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","ffffffffffffffff","Indari Sunseam","in Shen'dar Village",0},
++    [97970]={{476634,231170,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","ffffffffffffffff","Messana Crestwind","in Shen'dar Village",0},
++    [97971]={{476636,231172,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","ffffffffffffffff","Mendalass Tattermend","in Shen'dar Village",0},
++    [97972]={{476639,231174,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","aa2aaaaa4e0ab3b2","Taleen Shimmerthread","in Shen'dar Village",0},
++    [97973]={{476641,231176,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Taleen Shimmerthread","in Shen'dar Village",0},
++    [98284]={{477266,231647,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Nasalanna Windsinger","in Shen'dar Village",0},
++    [98285]={{477267,231649,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","ffffffffffffffff","Strange Hermit","in Shadowgale Forest",0},
++    [99201]={{479615,234945,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000080","Xar'ti","in Durotar",2},
++    [99202]={{479617,234949,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000020","Kar Stormsinger","in Mulgore",2},
++    [99203]={{479618,234953,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000300000000","Genn Fairweather","on Zephras Isle",2},
++    [99204]={{479619,234957,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000002","Kildar","in Orgrimmar",2},
++    [99205]={{479620,234961,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000008","Jartsam","in Darnassus",2},
++    [99206]={{479621,234965,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000001","Randal Hunter","in Elwynn Forest",2},
++    [99207]={{479622,234969,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000040","Binjy Featherwhistle","",2},
++    [99208]={{479623,234973,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000010","Velma Warnam","in Tirisfal Glades",2},
++    [99209]={{479624,234977,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000004","Ultham Ironhorn","",2},
 +}
-+
-+-- Keep these checks in the visible fallback only. The legacy numerical
-+-- helper remains unchanged for callers that consume its percentage strings.
-+function AT.DescribeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source)
-+    local observed=AT.RankQuestFallbackLootProof[qid]
-+    if not observed or not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
-+    local wantRecord,wantCount,firstBuild
-+    for id,record,count,build in observed:gmatch("(%d+):(%d+):(%d+):(%d+)") do
-+        if tonumber(id)==item then
-+            wantRecord,wantCount,firstBuild=tonumber(record),tonumber(count),tonumber(build)
-+            break
-+        end
-+    end
-+    if not wantRecord or call(Q and Q.IsOnQuest,qid)~=true
-+        or call(Q and Q.IsFailed,qid)==true or call(Q and Q.IsQuestDisabledForSession,qid)==true
-+        or call(Q and Q.IsQuestFlaggedCompleted,qid)==true or call(Q and Q.ReadyForTurnIn,qid)==true then return end
-+    local version,raw=call(GetBuildInfo)
-+    local build=(is(raw,"string") or is(raw,"number")) and tonumber(raw)
-+    if not is(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<firstBuild then return end
-+    local fields={"objectiveID","objectiveId","itemID","itemId","objectID","objectId","numRequired"}
-+    for i,k in ipairs(fields) do
-+        local expected=i<=2 and wantRecord or i<=6 and item or wantCount
-+        local v=o[k]
-+        if not ordinary(v) or v~=nil and v~=expected then return end
-+    end
-+    local text,needed=field(o,"text"),field(o,"numRequired")
-+    if is(text,"string") then
-+        local rawNeed=text:match("%d+%s*/%s*(%d+)")
-+        local textNeed=rawNeed and tonumber(rawNeed)
-+        if textNeed then
-+            if textNeed~=wantCount then return end
-+            needed=needed or textNeed
-+        end
-+    end
-+    if needed~=wantCount then return end
-+    local grouped=call(IsInGroup)
-+    if not is(grouped,"boolean") then return end
-+    local party=grouped and 1 or 0
-+    local function selectSample(input,mode,schema,onlyComparison)
-+        local best
-+        for _,r in ipairs(input or {}) do
-+            local npc,slots,windows,b,users
-+            if schema=="corrected-solo" then npc,slots,windows,b,users=r[1],r[3],r[4],r[7],r[6]
-+            elseif schema=="legacy-corpse" then npc,slots,windows,b=r[1],r[2],r[3],r[6]
-+            elseif schema=="early" then npc,slots,windows,b,users=r[2],r[3],r[4],r[6],r[5]
-+            else npc,slots,windows,b,users=r[1],r[2],r[3],r[5],r[4] end
-+            if id(npc) and id(slots) and id(windows) and id(b) and b<=build
-+                and (not best or b>best[5] or b==best[5] and (windows>best[3] or windows==best[3] and npc<best[1])) then
-+                best={npc,slots,windows,users,b,(slots>=3 and windows>=12 and (schema=="legacy-corpse" or id(users) and users>=2)) and 1 or 0}
-+            end
-+        end
-+        if best then
-+            return (onlyComparison and "Other mode only · " or "")..openedLootText(best,mode,true)
-+        end
-+    end
-+    if basis=="exact-window" then
-+        return selectSample(rows,party,kind=="eg" and "corrected-solo" or nil)
-+    elseif basis=="exact-corpse" then
-+        return selectSample(source,party,"legacy-corpse")
-+    elseif basis=="exact-early" then
-+        return selectSample({source},party,"early")
-+    elseif basis=="early-comparison" then
-+        return selectSample({source},1-party,"early",true)
-+    elseif basis=="solo-comparison" or basis=="party-comparison" then
-+        local solo=basis=="solo-comparison"
-+        return selectSample(source,solo and 0 or 1,solo and "corrected-solo" or nil,true)
-+    elseif basis=="archive-window" then
-+        -- The preserved aggregate lacks raw denominators/build. Report its
-+        -- unit as slots per 100 opened windows, not percentage or per kill.
-+        local function rounded(r)
-+            local s=("%.1f"):format(r*100)
-+            return (s:gsub("%.0$",""))
-+        end
-+        local a,b=rounded(source[1]),rounded(source[2])
-+        return ("%s archive: ~%s slots / 100 opened loots"):format(party==1 and "Party" or "Solo",a==b and a or a.."–"..b)
-+    elseif basis=="published-reference" then
-+        local actor=call(AT.GetForeverDropSampleSourceName,source[1])
-+        return "Reported item ref: "..old:sub(3,-2)..(actor and (" · "..actor) or "").." (quest/mode unknown)"
-+    elseif basis=="classic" then
-+        return "Classic ref: "..old:sub(3,-2).." (not Forever)"
-+    elseif basis=="everloot" then
-+        local samples=AT.ObservedQuestDrops and AT.ObservedQuestDrops.items[item]
-+        local best
-+        for _,r in ipairs(samples or {}) do
-+            -- r[6] is an explicit object/corpse discriminator. Everloot
-+            -- records item presence, not slots, quests, or party mode.
-+            if r[6]==0 and id(r[1]) and id(r[2]) and id(r[3]) and r[2]<=r[3] and id(r[5])
-+                and (not best or r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1])) then
-+                best=r
-+            end
-+        end
-+        if best then
-+            return ("Item-only Everloot: %d/%d windows had item (mode unknown)"):format(best[2],best[3])
-+        end
-+        -- No source rate for gathering/containers. The normal inline
-+        -- acquisition label is left alone.
-+    end
++local nativeTrainingFields={"objectiveID","objectiveId"}
++local nativeCriterionFields={"objectID","objectId","criteriaTreeID","criteriaTreeId"}
++local nativeTrainingNotCriteria={"itemID","itemId","npcID","npcId","monsterID","monsterId","creatureID","creatureId",
++    "gameObjectID","gameObjectId","areaTriggerID","areaTriggerId","spellID","spellId"}
++local function nativeTrainingProgress(o,group,wantDone)
++    if not public(o,"table") or not public(o.type,"string") or o.type~="criteriaTree"
++        or not public(o.finished,"boolean") or o.finished~=wantDone
++        or cleanObjective(o.text)~=group[3]
++        or not nativeActionIdentity(o,nativeTrainingFields,group[1])
++        or not nativeActionIdentity(o,nativeCriterionFields,group[2]) then return false end
++    for _,k in ipairs(nativeTrainingNotCriteria) do if not public(o[k],"nil") then return false end end
++    local n,got=o.numRequired,o.numFulfilled
++    if not public(n,"nil") and (not pos(n) or n~=1) then return false end
++    if not public(got,"nil") and (not public(got,"number") or got~=(wantDone and 1 or 0)) then return false end
++    local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
++    if left and (tonumber(left)~=(wantDone and 1 or 0) or tonumber(right)~=1) then return false end
++    return true
 +end
- 
- -- Rendering entry point shared with the published sample regression gate.
- -- Previous fallback remains compatible; only the additional exact NPC/mode
-@@ -1799,11 +2996,13 @@
-     if not id(item) or not AT.db or AT.db.rankQuestDropRates==false then return "" end
-     local known,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,o)
-     if rejected then return "" end
--    local old,_,kind=objectiveDropSuffix(qid,item)
-+    local old,rows,kind,basis,source=objectiveDropSuffix(qid,item)
-     if known and (known[6]==1 or not kind) then
-         return "  |cffb8c5d2"..openedLootText(known,mode,true).."|r"
-     end
--    return old
-+    if old=="" then return "" end
-+    local line=AT.DescribeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source)
-+    return line and ("  |cffb8c5d2"..line.."|r") or ""
- end
- 
- local objectiveMobTip
++function AT.GetRankQuestNativeTrainingHint(qid,item,o)
++    local p=pos(qid) and nativeTrainingObjectives[qid]
++    if not p or not public(item,"nil") or not english() then return end
++    local sit=nativeTrainingProgress(o,p[1],false)
++    local rest=p[2] and nativeTrainingProgress(o,p[2],false)
++    if not sit and not rest then return end
++    local build,version=cohortClientBuild()
++    if not public(version,"string") or version~="1.60.1"
++        or (build~=71139 and build~=71309 and build~=71346) or build<p[3] then return end
++    local Q=C_QuestLog
++    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
++        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
++        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
++    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    local title=value(Q and Q.GetTitleForQuestID,qid)
++    if not def or def[9]~=p[4] or title~=nil and title~=p[4] then return end
++    local faction=value(UnitFactionGroup,"player")
++    if faction~="Horde" and faction~="Alliance" then return end
++    if p[5]~="ffffffffffffffff" then
++        if type(UnitRace)~="function" then return end
++        local ok,_,_,race=pcall(UnitRace,"player")
++        if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
++            value(AT.QuestCatalogRaceAllows,p[5],race,faction=="Horde" and 2 or 1)~=true then return end
++    end
++    if p[2] then
++        if not rest then return "Sit beside "..p[6].."'s Basic Campfire" end
++        -- An unfinished rest counter isn't a reason to skip the first step.
++        -- Require the exact personal sit counter before showing the wait advice.
++        local live=value(Q and Q.GetQuestObjectives,qid)
++        if not public(live,"table") or #live~=2 then return end
++        local first,second
++        for _,row in ipairs(live) do
++            if nativeTrainingProgress(row,p[1],true) then
++                if first then return end
++                first=true
++            elseif nativeTrainingProgress(row,p[2],false) then
++                if second then return end
++                second=true
++            end
++        end
++        if first and second then return "Stay beside "..p[6].."'s Basic Campfire until Boosted Rest appears" end
++        return
++    end
++    local place=p[7]~="" and " "..p[7] or ""
++    if p[8]>0 then
++        return "Learn "..(p[8]==1 and "Apprentice" or "Journeyman").." Riding from "..p[6]..place
++    end
++    -- The native criterion is profession skill, not purchased training or
++    -- readiness for the recipe. It does not have to be trained at this NPC.
++    return "At skill 20, speak with "..(p[6]=="Strange Hermit" and "the " or "")..p[6]..place.." for the camping recipe"
++end
++
+ -- One read-only next step for exact, active tool quests. Match live identities,
+ -- not objective position, a nearby actor, or old bag links.
+ function AT.GetRankQuestHeldItemStep(qid,list)
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -324,6 +324,8 @@
+@@ -334,6 +334,8 @@
  
- Rank Quest can match exact enUS quest item names from bundled Forever client data before the item cache finishes loading. Unknown rates are not invented, and solo and group quest samples remain separate.
+ For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
  
-+Rank Quest labels older **loot evidence** by what the record actually measured. Quest-specific archives retain their solo/party mode, build and opened-loot denominator where recorded. Item-only Everloot windows are not checked for quest eligibility or group mode; object observations do not become corpse estimates. Classic and published references are marked as references, not current Forever odds. The exact quest-objective guards for historical fallbacks are from [Efficient Games’ Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
 +
- Rank Quest prioritizes observed Forever rates, then published references for exact items and creatures. Supplemental estimates in ForeverQuestFacts.lua use adapted [Efficient Games loot observations](https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered to known quest objectives and grouped by game build and solo/party mode. Loot-window samples are estimates, not guaranteed per-kill probabilities.
+ Rank Quest can show **what to do** on verified game-object steps, such as bringing the correct item, handling each object separately, or opening the right container. These are short directions adapted from [exact native Forever quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) provided by Efficient Games under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). These steps do not estimate loot, target NPCs, place pins, or use items. If the exact active counter is unavailable, NQT leaves the game’s objective wording intact.
  
- Rank Quest adds a short **Next** line to selected active tool objectives, including the correct Felwood moonwell, the Gorishi hive sample, and the supplies still required. The line clears when the exact objective finishes. For the Windfury Cone step, only cones carried in bags count; a supplemental Mortar and Pestle tile waits for all eight. Explicit in-game quest item buttons stay visible. An instruction is not a promise that the character is close enough to use the item. Adapted from [Efficient Games’ pinned Forever quest, objective and item-use records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ Performance: coalesces routine quest-watch updates and native map pin refresh bursts, and avoids scanning unopened quest starter candidates or the full loot-item catalog during routine quest progress.
+--- /dev/null
++++ b/NQT/ScholomanceKeyEvidence.lua
+@@ -0,0 +1,236 @@
++local _,AT=...
++-- The native 71139 opening quest and Skeletal Fragments explicitly
++-- describe the door and key. Neither an item nor quest history proves
++-- a door is now open, another player has a key, or a route is safe.
++local pid,instanceID,keyID,forgeItem,forgeSpell="dungeon:scholomance",289,13704,14644,18711
++local arb={1422,11056,"Alchemist Arbington","Chillwind Point"}
++local dith={1420,11057,"Apothecary Dithers","the Bulwark"}
++local der={1420,10837,"High Executor Derrington","the Bulwark"}
++local krin={1446,5411,"Krinkle Goodsteel","Gadgetzan"}
++local catalog={
++    Alliance={side=1,open=arb,steps={
++        {5533,"Scholomance",arb},{5537,"Skeletal Fragments",arb,14619,382734,15},
++        {5538,"Mold Rhymes With...",krin,14628,383073,1},
++        {5801,"Fire Plume Forged",arb,14645,383766,1},
++        {5803,"Araj's Scarab",arb,14610,383701,1},
++        {5505,"The Key to Scholomance",arb},
++    }},
++    Horde={side=2,open=dith,steps={
++        {838,"Scholomance",dith},{964,"Skeletal Fragments",dith,14619,381054,15},
++        {5514,"Mold Rhymes With...",krin,14628,382835,1},
++        {5802,"Fire Plume Forged",dith,14645,383718,1},
++        {5804,"Araj's Scarab",dith,14610,383483,1},
++        {5511,"The Key to Scholomance",der},
++    }},
++}
++local function plain(v) return not issecretvalue or not issecretvalue(v) end
++local function t(v) return plain(v) and type(v)=="table" end
++local function f(v,k) if t(v) and k~=nil and plain(v[k]) then return v[k] end end
++local function safe(fn,...)
++    if type(fn)~="function" then return end
++    local ok,a,b=pcall(fn,...)
++    if ok then
++        if not plain(a) then a=nil end;if not plain(b) then b=nil end
++        return a,b
++    end
++end
++local function int(v) return plain(v) and type(v)=="number" and v>=0 and v<1e9 and v%1==0 end
++local function signedRecipient(spec,side)
++    local expected=spec[3]
++    local found
++    for _,source in ipairs({AT.ForeverVerifiedEndpointReferences or {},AT.ForeverSupplementalTurnInReferences or {},
++        AT.ObservedQuestTurnIns or {}}) do
++        for _,r in ipairs(f(source,spec[1]) or {}) do
++            local s=f(r,6)
++            if s==0 or s==side then
++                if f(r,1)~=expected[1] or f(r,4)~=1 or f(r,5)~=expected[2] or f(r,7)~=expected[3] then return end
++                found=true
++            elseif s~=1 and s~=2 then return end
++        end
++    end
++    return found and expected or nil
++end
++local function supports(c)
++    local last=c.steps[6][1]
++    if f(f(AT.ForeverQuestItemOrigins,keyID),last)~=1 then return end
++    local forge=c.steps[4][1]
++    local use=f(f(AT.ForeverProvidedQuestUses,forge),1)
++    if f(f(AT.LevelGuideItemStarts,forge),1)~=forgeItem or f(use,1)~=forgeItem or f(use,2)~=forgeSpell then return end
++    for _,s in ipairs(c.steps) do
++        local d=f(AT.ForeverLevelGuideQuests,s[1])
++        if f(d,1)~=55 or f(d,9)~=s[2] then return end
++        if s[4] then
++            local row=f(f(d,10),1)
++            if f(row,1)~=2 or f(row,2)~=s[4] or f(row,3)~=s[6] then return end
++        end
++    end
++    return true
++end
++local function state(result,id)
++    local Q=C_QuestLog
++    if f(f(result,"hiddenQuestIDs"),id)==true or f(f(result,"retiredPending"),id)==true
++        or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "blocked" end
++    local held=safe(Q and Q.IsOnQuest,id)
++    if held==true then return safe(Q and Q.IsFailed,id)==true and "retry" or "held" end
++    local done=safe(Q and Q.IsQuestFlaggedCompleted,id)
++    if done==true or f(f(AT.char,"levelGuideTurnIns"),id)==true then return "done" end
++    if done==false and held==false then return "open" end
++    return "unknown"
++end
++local function material(spec)
++    if not spec[4] then return end
++    local Q=C_QuestLog
++    local rows=safe(Q and Q.GetQuestObjectives,spec[1])
++    local count
++    for _,o in ipairs(t(rows) and rows or {}) do
++        if not t(o) then return nil,true end
++        local id,id2,item,item2=o.objectiveID,o.objectiveId,o.itemID,o.itemId
++        if not plain(id) or not plain(id2) or not plain(item) or not plain(item2) then return nil,true end
++        if id==spec[5] or id2==spec[5] or item==spec[4] or item2==spec[4] then
++            if count~=nil or id and id~=spec[5] or id2 and id2~=spec[5] or item and item~=spec[4] or item2 and item2~=spec[4] then return nil,true end
++            local done,n,goal=f(o,"finished"),f(o,"numFulfilled"),f(o,"numRequired")
++            if goal~=spec[6] or not int(n) or n>goal or done~=(n==goal) then return nil,true end
++            count=n
++        elseif f(o,"finished")==false then
++            -- Includes the separate payment objective of Mold Rhymes With.
++            return count,true
++        end
++    end
++    return count,false
++end
++local function keyState()
++    local api=C_Item and C_Item.GetItemCount
++    if type(api)=="function" then
++        local c=safe(api,keyID,false,false,false,false)
++        return int(c) and c>0
++    end
++    local c=safe(GetItemCount,keyID,false,false,false)
++    return int(c) and c>0
++end
++local function zone(id)
++    local a=safe(C_Map and C_Map.GetMapInfo,id)
++    if f(a,"mapType")==3 and type(f(a,"name"))=="string" then return id end
++end
++local function liveOffer(id,contact)
++    if not contact or safe(IsInInstance)~=false or safe(C_Map and C_Map.GetBestMapForUnit,"player")~=contact[1] then return end
++    local guid=safe(UnitGUID,"npc")
++    if type(guid)~="string" or tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))~=contact[2] then return end
++    local items=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
++    for _,item in ipairs(t(items) and items or {}) do if f(item,"questID")==id then return true end end
++end
++local activeLabels={
++    [2]="Collect 15 Skeletal Fragments from skeletons around Andorhal.",
++    [3]="Bring the Imbued Skeletal Fragments and 15 gold to Krinkle Goodsteel in Gadgetzan.",
++    [4]="Take the Skeleton Key Mold and 2 Thorium Bars to Fire Plume Ridge in Un'Goro Crater.",
++    [5]="Defeat Araj the Summoner in Andorhal and recover Araj's Scarab.",
++    [6]="Check your quest log to finish The Key to Scholomance.",
++}
++local function scene(result,c,carried,arrival)
++    local e={scope="scholomance_door",keyItemID=keyID,personalKey=carried and "carried" or "not_verified",
++        canRoute=false,groupAccess="unverified",entryAccess="unverified",priority=false,
++        note=carried and "Skeleton Key carried. Door and party access are not verified."
++            or "Scholomance door: Check access with your group."}
++    local function step(kind,label,q,loc,map)
++        e.next={kind=kind,label=label,questID=q,mapID=zone(map or loc and loc[1]),
++            actor=loc and loc[3] or nil,canRoute=false}
++        return e
++    end
++    local inside,kind=safe(IsInInstance)
++    local function game() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
++    if inside==true and kind=="party" and f(arrival,"inside")==true and f(arrival,"instanceID")==instanceID
++        and safe(game)==instanceID then
++        e.entryAccess="inside_this_visit"
++        e.note="Inside Scholomance this visit. Future door access is not verified."
++        return e
++    end
++    if carried then
++        return step("check_door","Skeleton Key is in your bags. Check the door and your group before entering.")
++    end
++    local level=f(result,"level")
++    if not int(level) then return e end
++    if level<55 then
++        e.note="Skeleton Key quest chain opens at level 55. Check your group's door access."
++        return step("level","At level 55, ask about the Skeleton Key quest chain.")
++    end
++    local Q=C_QuestLog
++    local phases={}
++    for i,s in ipairs(c.steps) do phases[i]=state(result,s[1]) end
++    for i=#c.steps,1,-1 do
++        local s,phase=c.steps[i],phases[i]
++        if phase=="held" or phase=="retry" then
++            local contact=signedRecipient(s,c.side)
++            e.priority=true
++            local progress,conflict=material(s)
++            local ready=safe(Q and Q.ReadyForTurnIn,s[1])==true or safe(Q and Q.IsComplete,s[1])==true
++            if phase=="retry" then return step("retry","Check how to retry "..s[2]..".",s[1]) end
++            if ready and not conflict and (progress==nil or progress==s[6]) and contact then
++                return step("turn_in","Turn in "..s[2].." to "..contact[3].." at "..contact[4]..".",s[1],contact)
++            end
++            if progress~=nil and progress==s[6] and not conflict and i~=3 then
++                return step("check_ready","The required item is credited. Check whether "..s[2].." is ready to turn in.",s[1])
++            end
++            if i==1 and contact then return step("talk","Speak with "..contact[3].." at "..contact[4]..".",s[1],contact) end
++            if i==2 and progress~=nil and not conflict then
++                return step("objectives",("%d/15 fragments. Collect the rest from skeletons around Andorhal."):format(progress),s[1],nil,1422)
++            end
++            if i==4 and safe(IsInInstance)==false and safe(C_Map and C_Map.GetBestMapForUnit,"player")==1449 then
++                return step("objectives","At Fire Plume Ridge's lava lake, use the Skeleton Key Mold with 2 Thorium Bars.",s[1],nil,1449)
++            end
++            if activeLabels[i] then
++                return step("objectives",activeLabels[i],s[1],nil,i==4 and 1449 or i==3 and 1446 or (i==2 or i==5) and 1422)
++            end
++            return e
++        end
++    end
++    if phases[6]=="done" then
++        return step("check_key","The key quest is complete, but the Skeleton Key is not verified in your bags. Check your inventory or door access.")
++    end
++    for i=2,5 do
++        -- Only the first four edges are explicit native next-quest links.
++        -- Araj's quest completion alone cannot prove the terminal offer.
++        local q=c.steps[i]
++        if phases[i]=="open" and phases[i-1]=="done" then
++            local contact=signedRecipient(c.steps[i-1],c.side)
++            if liveOffer(q[1],contact) then
++                if f(result,"pickupCapacity")=="full" or f(result,"pickupCapacity")=="unknown" then
++                    return step("capacity","Check your quest-log space before accepting "..q[2]..".",q[1],contact)
++                end
++                e.priority=true
++                return step("pick_up","Pick up "..q[2].." from "..contact[3]..".",q[1],contact)
++            end
++        end
++    end
++    return step("check_contact","Ask "..c.open[3].." at "..c.open[4].." about the Skeleton Key.",nil,c.open)
++end
++local cache=setmetatable({},{__mode="k"})
++local function view(result)
++    local fct=safe(UnitFactionGroup,"player")
++    local spec=catalog[fct]
++    local locale,guid=safe(GetLocale),safe(UnitGUID,"player")
++    if not t(result) or not spec or type(guid)~="string" or guid=="" or not AT.char
++        or (locale~="enUS" and locale~="enGB") then return end
++    local v=cache[result]
++    if not v or v.owner~=AT.char or v.guid~=guid or v.fct~=fct then
++        if not supports(spec) then return end
++        v={owner=AT.char,guid=guid,fct=fct,spec=spec,carried=keyState()}
++        cache[result]=v
++    end
++    return v
++end
++function AT.CheckScholomanceDoorBagChange(result)
++    local v=cache[result]
++    if not v or v~=view(result) then return false end
++    local now=keyState()
++    if now==v.carried then return false end
++    v.carried,v.scene=now,nil
++    return true
++end
++function AT.GetScholomanceDoorEvidence(result,place,arrival)
++    if f(place,"kind")~="dungeon" or f(place,"id")~=pid then return end
++    local v=view(result)
++    if not v then return end
++    if not v.scene or v.arrived~=f(arrival,"inside") then
++        v.arrived=f(arrival,"inside");v.scene=scene(result,v.spec,v.carried,arrival)
++    end
++    return v.scene
++end
