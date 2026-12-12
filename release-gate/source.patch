@@ -1,518 +1,217 @@
-diff --git a/NQT/DungeonPosition.lua b/NQT/DungeonPosition.lua
-index f426915..5b30863 100644
---- a/NQT/DungeonPosition.lua
-+++ b/NQT/DungeonPosition.lua
-@@ -1819,7 +1819,7 @@ do
-     local lastInstance
-     local reservations = {}
-     local raidOrder={8,7,4,6,3,1,5,2}
--    local lastBossMarkNote,lastAttempt,lastPress
-+    local lastBossMarkNote,lastAttempt,lastPress,lastDispatch
-     local markRevision=0
-     local plans,planIDs,planSerial={},{},0
-     local lastTargetLabel,searchHit
-@@ -1855,6 +1855,20 @@ do
-         if not name or not id or (kind~="party" and kind~="raid") then return end
-         return name,id,kind
-     end
-+    local function clientDenies(fn, ...)
-+        local value=safe(fn,...)
-+        return usable(value,"boolean") and value==false
-+    end
-+    local function pingReady()
-+        return AT.db.bossMarkPing==true and not clientDenies(C_Ping and C_Ping.IsPingSystemEnabled)
-+    end
-+    function AT.NoteBossMacroPress(source,text)
-+        if not context() then return end
-+        lastDispatch={source=source,ping=type(text)=="string" and text:find("\n/ping ",1,true)~=nil,
-+            pingDisabled=AT.db.bossMarkPing~=true,
-+            pingUnavailable=AT.db.bossMarkPing==true and not pingReady(),
-+            combat=safe(InCombatLockdown)==true, at=safe(GetTime)}
-+    end
-     local function get(unit,fn)
-         local ok,v=pcall(fn,unit)
-         if ok and ordinary(v) then return v,true end
-@@ -2137,9 +2151,11 @@ do
-                         for i,interact in ipairs({3,2,4}) do
-                             if safe(CheckInteractDistance,unit,interact)==true then bucket=i;break end
-                         end
-+                        local markerDenied=clientDenies(CanBeRaidTarget,unit)
-                         candidateGUIDs[key]=true
-                         candidates[#candidates+1]={unit=unit,guid=guid,label=label,distance=distance,bucket=bucket,
--                            marked=mark~=nil,canMark=dead~=true and mark==nil}
-+                            marked=mark~=nil,canMark=dead~=true and mark==nil and not markerDenied,
-+                            markerDenied=markerDenied}
-                     end
-                 end
-             end
-@@ -2240,7 +2256,7 @@ do
-                 if retryOwner then
-                     -- A cleared mark outranks round-robin history.
-                     for _,c in ipairs(id==3039 and eligible or candidates) do
--                        if sameOwner(retryOwner,{guid=c.guid,name=c.label:lower(),unit=c.unit}) then
-+                        if not c.markerDenied and sameOwner(retryOwner,{guid=c.guid,name=c.label:lower(),unit=c.unit}) then
-                             c.index=icon;pick=c;break
-                         end
-                     end
-@@ -2293,12 +2309,12 @@ do
-             -- Every known candidate already has a mark. Reacquire the
-             -- last one rather than start over at an out-of-range entry.
-             return "/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"..reacquireTail(recent)
--                ..clearDead..(AT.db.bossMarkPing and blindPing or "")
-+                ..clearDead..(pingReady() and blindPing or "")
-         end
-         if #freeNames==0 then return end
-         searchSlots,searchHit={},nil
-         local body="/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"
--        local ping=AT.db.bossMarkPing and blindPing or ""
-+        local ping=pingReady() and blindPing or ""
-         local recover=reacquireTail(recent)..clearDead..ping
-         local mark=free and ("\n/tm [@target,harm,nodead] ~"..free) or ""
-         local tail,count,lastProbe
-@@ -2355,7 +2371,7 @@ do
-             end
-             local step="\n/targetexact "..label
-                 ..(index and ("\n/tm "..krolAlive.." ~"..index) or "")
--                ..(AT.db.bossMarkPing and (index or not lastPress or lastPress.name~=key)
-+                ..(pingReady() and (index or not lastPress or lastPress.name~=key)
-                    and ("\n/ping "..krolAlive.." Attack") or "")
-                 ..("\n/atmob n"..(index or 0)..":"..planFor(key)..":"..slot)
-                 ..clearDead
-@@ -2382,6 +2398,7 @@ do
-             reservations,lastInstance,stockBatch,lastAttempt,lastPress={},id,1,nil,nil
-             plans,planIDs,lastTargetLabel={},{},nil
-             bossCycle,krolRecover={},nil
-+            lastDispatch=nil
-         end
-         if (kind=="raid" or safe(IsInRaid)==true) and safe(UnitIsGroupLeader,"player")~=true
-             and safe(UnitIsGroupAssistant,"player")~=true then
-@@ -2422,7 +2439,7 @@ do
-             local action="/stopmacro [combat]"
-             if unit~="target" then action=action.."\n/target "..alive end
-             if pick.index then action=action.."\n/tm "..alive.." ~"..pick.index end
--            if AT.db.bossMarkPing and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
-+            if pingReady() and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
-                 or (lastPress.guid and pick.guid and lastPress.guid~=pick.guid)) then
-                 action=action.."\n/ping "..alive.." Attack"
-             end
-@@ -2497,7 +2514,7 @@ do
-             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
- 
-         end
--        local ping=AT.db.bossMarkPing and (pick and pingTarget or blindPing) or ""
-+        local ping=pingReady() and (pick and pingTarget or blindPing) or ""
-         local markCondition=pick and "[nodead]" or "[harm,nodead]"
-         body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
-             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
-@@ -2548,6 +2565,7 @@ do
-         local identity=usable(guid,"string") and guid or nil
-         local name=usable(label,"string") and label:lower() or nil
-         local planned=planID and plans[planID]
-+        local markerDenied=clientDenies(CanBeRaidTarget,"target") and observed~=index
-         -- Clear old target, stop if that fails, then one native /targetexact.
-         -- A living target here identifies that planned exact name even when
-         -- the client doesn't expose UnitName or UnitGUID to Lua.
-@@ -2564,7 +2582,17 @@ do
-         end
-         lastPress={name=name or "unknown boss",guid=identity,icon=index,at=GetTime(),
-             observed=validRaidIcon(observed) and observed or nil,readable=readable}
--        if index==0 then
-+        if lastDispatch then
-+            lastDispatch.acquired=name or "verified target"
-+            lastDispatch.mark=index
-+            lastDispatch.markerDenied=markerDenied or (index==0 and clientDenies(CanBeRaidTarget,"target"))
-+            lastDispatch.hasIcon=validRaidIcon(observed) and observed or nil
-+            lastDispatch.verified=readable and observed==index and index~=0
-+        end
-+        -- A native refusal with positive client evidence is not an
-+        -- uncertain marking attempt. Keep the icon available to another
-+        -- eligible boss instead of creating a phantom reservation.
-+        if index==0 or markerDenied then
-             if C_Timer and C_Timer.After and AT.RefreshBossActionBar then
-                 C_Timer.After(0,AT.RefreshBossActionBar)
-             end
-@@ -2638,13 +2666,36 @@ do
-             SlashCmdList.NEXUSCHECKBOSSMARK=function()
-                 local active,_,reason=AT.GetBossTargetMacro(true)
-                 if AT.Say then
--                    local message=reason or (active and lastBossMarkNote) or "Boss Target Marking is not active here."
--                    if active and lastPress then
-+                    local inactive
-+                    if not AT.db or AT.db.enabled==false then inactive="NQT is disabled."
-+                    elseif AT.db.bossAutoMark~=true then inactive="Dungeons > Boss Target Marking is off."
-+                    else inactive="Boss Target Marking is not active outside a dungeon or raid." end
-+                    local message=reason or (active and lastBossMarkNote) or inactive
-+                    if active and lastDispatch then
-+                        local d=lastDispatch
-+                        local summary=d.combat and "No actions in combat."
-+                            or (not d.acquired and "No living in-range boss was acquired.")
-+                            or ("Acquired "..d.acquired..".")
-+                        if d.acquired then
-+                            if d.markerDenied then summary=summary.." This boss cannot be marked according to the client."
-+                            elseif d.verified then summary=summary.." Marker "..d.mark.." confirmed."
-+                            elseif d.hasIcon then summary=summary.." Boss already has marker "..d.hasIcon.."."
-+                            elseif d.mark and d.mark>0 then summary=summary.." Marker requested; not confirmed by the client."
-+                            else summary=summary.." No marker command was sent." end
-+                            if d.pingUnavailable then summary=summary.." The client ping system was unavailable."
-+                            elseif d.pingDisabled then summary=summary.." Boss pings were off."
-+                            elseif d.ping then summary=summary.." Attack ping requested; delivery is controlled by WoW."
-+                            else summary=summary.." This press had no Attack ping command." end
-+                        end
-+                        message=message.." "..d.source..": "..summary
-+                    end
-+                    if active and lastPress and (not lastDispatch or lastDispatch.acquired) then
-                         message=message..(" Last press: %s; %s."):format(lastPress.name,
-                             lastPress.icon==0 and "no marker command was sent" or ("requested icon "..lastPress.icon))
-                         if lastPress.error then message=message.." Game: "..lastPress.error end
-                     end
--                    if active and lastAttempt and (not lastPress or lastPress.icon~=0) then
-+                    if active and lastAttempt and (not lastPress or lastPress.icon~=0)
-+                        and (not lastDispatch or lastDispatch.acquired and not lastDispatch.markerDenied) then
-                         local icon,readable=get("target",GetRaidTargetIndex)
-                         local guid=safe(UnitGUID,"target")
-                         local label=safe(UnitName,"target")
-@@ -2685,7 +2736,7 @@ do
-                 observeBossDeath(event,arg1,arg2,arg5)
-             end
-             if event=="UI_ERROR_MESSAGE" then
--                if lastPress and lastPress.icon~=0 and GetTime()-lastPress.at<1 and usable(errorText,"string") then
-+                if lastPress and (not lastDispatch or lastDispatch.acquired) and GetTime()-lastPress.at<1 and usable(errorText,"string") then
-                     lastPress.error=errorText:sub(1,110):gsub("[%c|]","")
-                 end
-                 return
-@@ -2703,6 +2754,7 @@ do
-                     reservations,lastInstance,stockBatch,lastAttempt,lastPress={},nil,1,nil,nil
-                     plans,planIDs,lastTargetLabel={},{},nil
-                     bossCycle,krolRecover={},nil
-+                    lastDispatch=nil
-                 end
-             end
-             if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index d68ac04..0ed15bb 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1378,6 +1378,19 @@ function AT.IsLevelGuideBloodyMissiveRecovery()
-     return number(count) and count==0
- end
- 
-+-- This is the native *suggestion*, not an acceptance rule. Read only for
-+-- verified fresh offers, not the thousands of recorded-only starts.
-+function AT.ReadLevelGuideGroupAdvice(q)
-+    local suggested=safe(Q and Q.GetSuggestedGroupSize,q)
-+    if positive(suggested) and suggested%1==0 and suggested<=40 then
-+        if suggested>1 then return suggested end
-+        return nil -- explicit one is stronger than a generic Group tag
-+    end
-+    local tag=field(Enum and Enum.QuestTag,"Group")
-+    if number(tag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")==tag then
-+        return true -- group-tagged, size unavailable
-+    end
-+end
- function AT.BuildLevelGuide(playerLevel,size)
-     local function knownLevel(v)
-         if positive(v) and v==floor(v) then return v end
-@@ -1425,6 +1438,7 @@ function AT.BuildLevelGuide(playerLevel,size)
-     if currentArea and currentArea.kind=="zone" then dialogQuest,dialogActor=nativeTurnInDialog() end
-     local known,live,held,ready,candidates,nativeStarts={},{},{},{},{},{}
-     local offerEvidence,nativeOfferActors,fieldPoints={},{},{}
-+    local groupAdvice={}
-     local db=AT.NQTDB or {}
-     local strictChains=db.RecordedStartPrerequisites or {}
-     local documentedChains=db.GuideChainPredecessors or {}
-@@ -2338,6 +2352,10 @@ function AT.BuildLevelGuide(playerLevel,size)
-                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
-                         queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
-                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-+                    if p.kind=="zone" and not h and liveOffer and not xpTooLow then
-+                        if groupAdvice[q]==nil then groupAdvice[q]=AT.ReadLevelGuideGroupAdvice(q) or false end
-+                        score.levelingGroupAdvice=groupAdvice[q] or nil
-+                    end
-                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
-                     score.held=h~=nil
-                     score.journeyLiveIncomplete=liveIncomplete or nil
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 7bfcdee..3541422 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -542,6 +542,12 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
-     return areas
- end
- -- Compare actionable outdoor batches on the same level-based scales.
-+-- Do not interpret no advice as proof of soloability. A generic Group
-+-- tag offers no basis to say two or three players satisfy a minimum.
-+local function groupNotice(advice)
-+    if id(advice) and advice>1 then return ("%d players suggested"):format(advice) end
-+    if advice==true then return "Group quest; size unknown" end
-+end
- -- A newly discovered zone cannot change the score of unchanged zones.
- -- Estimated rewards are useful, but never shown as verified or as XP/hour.
- function AT.RankJourneyLevelingZones(areas,level,preferNearby)
-@@ -559,17 +565,23 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
-             -- A conditional payout cannot make other confirmed stops look
-             -- more rewarding. Scout-only areas stay visible after real starts.
-             local confirmed=a.prospects and a.confirmed>0
--            local tier=a.prospects and not confirmed and 0 or 1
--            local xp=(a.verified or 0)+.75*(confirmed and (a.pickupEstimated or 0) or a.estimated or 0)
--            local pool=confirmed and a.confirmed or a.prospects and .55*a.leads or n
--            local work=math.max(0,confirmed and (a.pickupWork or 0) or a.score or 0)
-+            local matched=confirmed and a.preferredCount and a.preferredCount>0
-+            local partial=matched and a.preferredCount<a.confirmed
-+            local tier=a.prospects and (confirmed and (matched and 2 or 1) or 0) or 1
-+            local verified=partial and a.preferredVerified or a.verified or 0
-+            local estimated=partial and a.preferredEstimated
-+                or confirmed and (a.pickupEstimated or 0) or a.estimated or 0
-+            local xp=verified+.75*estimated
-+            local pool=partial and a.preferredCount or confirmed and a.confirmed or a.prospects and .55*a.leads or n
-+            local work=math.max(0,partial and a.preferredWork or confirmed and (a.pickupWork or 0) or a.score or 0)
-             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
-             local fit=gap and 1/(1+.22*gap) or .5
-             local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
-             -- When no offer is confirmed, preserve the preference for a
-             -- scout in the current zone rather than sending the player
-             -- farther on similarly uncertain information.
--            local localStart=preferNearby and (confirmed and a.firstHere==true or not confirmed and a.here==true) or false
-+            local localStart=preferNearby and (confirmed and (partial and a.preferredHere==true
-+                or not partial and a.firstHere==true) or not confirmed and a.here==true) or false
-             if localStart then score=score+(confirmed and .025 or .035) end
-             candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart}
-         end
-@@ -593,6 +605,7 @@ function AT.BuildLevelingProspects(snapshot)
-     local level=snapshot and snapshot.level
-     if not id(level) or level>=60 then return {},{} end
-     local currentMap,currentPlace=location(snapshot)
-+    local party=id(snapshot.size) and snapshot.size or 1
-     local places=snapshot.places or {}
-     local byID,areas={},{}
-     for _,p in ipairs(places) do byID[p.id]=p end
-@@ -602,6 +615,7 @@ function AT.BuildLevelingProspects(snapshot)
-                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
-                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
-                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
-+                preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
-                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
-             local unique={}
-             for _,q in ipairs(p.quests or {}) do
-@@ -636,10 +650,13 @@ function AT.BuildLevelingProspects(snapshot)
-                                     actor=safeTitle(q.journeyLiveOfferActor)
-                                 end
-                             end
-+                            local advice=proof and q.levelingGroupAdvice or nil
-+                            local partyDeferred=advice==true or id(advice) and advice>party
-                             local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
-                                 action=proof and "pick_up" or "investigate",actionable=proof,
-                                 xp=xp,xpConfidence=proof and id(q.exactXP) and "verified" or xp>0 and "estimate" or "none",
-                                 order=order,giver=actor or not proof and g.name or nil,
-+                                groupAdvice=advice,partyDeferred=partyDeferred or nil,
-                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
-                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
-                             a.rows[#a.rows+1]=row
-@@ -648,6 +665,12 @@ function AT.BuildLevelingProspects(snapshot)
-                             if proof then
-                                 a.confirmed=a.confirmed+1
-                                 a.pickupWork=a.pickupWork+order
-+                                if not partyDeferred then
-+                                    a.preferredCount=a.preferredCount+1
-+                                    a.preferredWork=a.preferredWork+order
-+                                    if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
-+                                    else a.preferredEstimated=a.preferredEstimated+xp end
-+                                end
-                                 if xp==0 then a.pickupUnknown=a.pickupUnknown+1 end
-                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
-                                 else
-@@ -664,7 +687,10 @@ function AT.BuildLevelingProspects(snapshot)
-                                         or method=="map_offer" and type(point)=="table" and point.map==currentMap
-                                             and ordinary(point.x) and ordinary(point.y)
-                                             and type(point.x)=="number" and point.x>0 and point.x<1
--                                            and type(point.y)=="number" and point.y>0 and point.y<1 then a.firstHere=true end
-+                                            and type(point.y)=="number" and point.y>0 and point.y<1 then
-+                                        a.firstHere=true
-+                                        if not partyDeferred then a.preferredHere=true end
-+                                    end
-                                 end
-                             else
-                                 a.leads=a.leads+1
-@@ -681,6 +707,7 @@ function AT.BuildLevelingProspects(snapshot)
-             if #a.rows>0 then
-                 table.sort(a.rows,function(x,y)
-                     if x.actionable~=y.actionable then return x.actionable end
-+                    if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
-                     if x.order~=y.order then return x.order>y.order end
-                     return x.id<y.id
-                 end)
-@@ -841,14 +868,15 @@ local function observedSweepDrop(item,mob)
-     end
- end
- local function fieldPartner(area,active,byID,slots)
--    if not slots or slots<2 or not active.item.actionable or not active.x or active.map~=area.map then return end
-+    if not slots or slots<2 or not active.item.actionable or active.item.partyDeferred
-+        or not active.x or active.map~=area.map then return end
-     local locale=read(GetLocale)
-     if locale~="enUS" and locale~="enGB" then return end
-     local quest=active.item.id
-     for _,s in ipairs(fieldSweeps) do
-         if s.map==area.map and (s.kill==quest or s.loot==quest) then
-             local partner=byID[s.kill==quest and s.loot or s.kill]
--            if partner and partner.item.actionable and partner.x and partner.map==area.map
-+            if partner and partner.item.actionable and not partner.item.partyDeferred and partner.x and partner.map==area.map
-                 and hasSweepObjective(s.kill,1,s.mob) and hasSweepObjective(s.loot,2,s.item)
-                 and observedSweepDrop(s.item,s.mob) then
-                 return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText)
-@@ -892,7 +920,8 @@ local function expedition(area,snapshot)
-     -- actual points on the SAME chart. Complete linkage bounds every pair:
-     -- a procession of neighboring starts cannot bridge two towns.
-     local function priority(e)
--        return (e.item.actionable and 4 or 0)+(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
-+        return (e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
-+            +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
-     end
-     local function better(a,b)
-         local x,y=priority(a),priority(b)
-@@ -907,7 +936,7 @@ local function expedition(area,snapshot)
-         for _,camp in ipairs(camps) do
-             local d=distance(e,camp.first)
-             if not d and e.hub and e.hub==camp.first.hub and e.map==camp.first.map then d=0 end
--            if d and d<=150 and (not best or d<best) then
-+            if d and d<=150 and e.item.partyDeferred==camp.first.item.partyDeferred and (not best or d<best) then
-                 local close=true
-                 for _,other in ipairs(camp.group) do
-                     local gap=distance(e,other)
-@@ -1276,8 +1305,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
-         label(self.contact,self,x,headline+48,r,33,details)
-         local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
--        self.detail:SetTextColor(unpack(item.actionable and mint or gold))
--        label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")..xp)
-+        local group=groupNotice(item.groupAdvice)
-+        self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
-+        label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")
-+            ..(group and ("  /  "..group) or xp))
-         local line=headline+(short and 99 or 109)
-         box(rule,self,x,line,r,1)
-         local noticeText=notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
-@@ -1310,6 +1341,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
-             or "Verify the offer with this NPC before planning the objective.")
-         local full=shared and (instruction.."\n\n"..shared) or instruction
-+        if group then
-+            local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
-+                or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
-+            full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
-+        end
-         local inline=goalBottom-goalY>=42
-             and (shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
-             or "Use Steps to read the details."
-@@ -1329,14 +1365,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local alt=zones[rank==1 and 2 or 1]
-         local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
-         if a.confirmed==0 then comparison="Scout leads, not ready pickups"
-+        elseif a.preferredCount==0 then comparison="Check group suggestions"
-+        elseif alt and alt.confirmed>0 and alt.preferredCount==0 then comparison="Less group preparation"
-         elseif alt and alt.confirmed==0 then comparison="Confirmed work first"
--        elseif alt and a.pickupUnknown==0 and alt.pickupUnknown==0 then
-+        elseif a.preferredCount<a.confirmed then comparison="Prioritizes your party size"
-+        elseif alt and alt.preferredCount==alt.confirmed and a.pickupUnknown==0 and alt.pickupUnknown==0 then
-             local diff=(a.verified+a.pickupEstimated)-(alt.verified+alt.pickupEstimated)
-             if diff>0 then
-                 comparison="+"..fmt(diff)..(a.pickupEstimated+alt.pickupEstimated>0 and " est. XP" or " XP").." from offers"
-             elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed offers" end
-         end
--        local upside=a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
-+        local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
-+        local upside=deferred>0 and ("%d group %s to check"):format(deferred,deferred==1 and "suggestion" or "suggestions")
-+            or a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
-         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
-             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
-         self.companion=nextEntry
-@@ -3354,8 +3395,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                             stage="Turn in to "..actor
-                         end
-                     end
-+                    local group=groupNotice(item.groupAdvice)
-                     row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
--                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason..xp)
-+                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason
-+                            ..(group and (" | "..group) or "")..xp)
-                     local track=selected.prospects and forecastTrack(selected,item)
-                     local slots=track and questlogSlots(C_QuestLog,w.result)
-                     row.browse.caption:SetText(track=="active" and "Tracking" or selected.prospects and "Track" or "Browse")
-@@ -3376,6 +3419,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
-                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
-                     if item.prospects then
-+                        local grouped=item.preferredCount and item.confirmed-item.preferredCount or 0
-+                        if grouped>0 then detail[#detail+1]=("%d group %s"):format(grouped,grouped==1 and "advisory" or "advisories") end
-                         if item.pickupEstimated>0 then detail[#detail+1]=("%d est. XP from offers"):format(item.pickupEstimated) end
-                         if item.leadEstimated>0 then detail[#detail+1]=("%d XP if offered"):format(item.leadEstimated) end
-                     elseif item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 7aa4164..104ad8a 100644
+index 104ad8a..f416211 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1611
-+## Version: 1.5.1612
+-## Version: 1.5.1612
++## Version: 1.5.1613
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/SmartTarget.lua b/NQT/SmartTarget.lua
-index 297390e..81b52a3 100644
---- a/NQT/SmartTarget.lua
-+++ b/NQT/SmartTarget.lua
-@@ -214,7 +214,10 @@ local function prepare()
-         local active,body,note=AT.GetBossTargetMacro(nil,true)
-         if active then
-             if note and AT.Say then AT.Say(note) end
--            if body then return body end
-+            if body then
-+                if AT.NoteBossMacroPress then AT.NoteBossMacroPress("Smart Target",body) end
-+                return body
-+            end
-             return nil,nil,note or "no boss found"
-         end
-     end
-diff --git a/NQT/Target.lua b/NQT/Target.lua
-index 9325ad8..7569591 100644
---- a/NQT/Target.lua
-+++ b/NQT/Target.lua
-@@ -123,6 +123,7 @@ local function targetBody(name, compact)
+diff --git a/NQT/NQTDB.lua b/NQT/NQTDB.lua
+index ce5338b..df54f13 100644
+--- a/NQT/NQTDB.lua
++++ b/NQT/NQTDB.lua
+@@ -7870,6 +7870,17 @@ refs[780][2]=refs[780][2] or {"item",4849,8,{{1412,0.558,0.875},{1412,0.5519,0.8
+ 
  end
  
- local bossMacroUntil,bossRefreshQueued=0,false
-+local ownedBossBody
- local function macroBody(name)
-     if AT.GetBossTargetMacro then
-         local prefix=marker.."\n/atmob [btn:2]e;h\n/stopmacro [btn:2][combat]\n"
-@@ -189,7 +190,7 @@ local function syncMacro(create)
-     if not label then return false, "Both Auto Track macro names are already in use." end
-     local body = macroBody(AT.GetTargetName())
-     if #body > 255 then return false, "That name is too long for a WoW macro." end
--    if id and previous == body then return true, nil, id end
-+    if id and previous == body then ownedBossBody=body;return true, nil, id end
-     local ok, result
-     if id then
-         ok, result = pcall(EditMacro, id, label, nil, body)
-@@ -198,7 +199,7 @@ local function syncMacro(create)
-     end
-     if ok then
-         local actualID, _, actualBody = findMacro()
--        if actualID and actualBody == body then return true, nil, actualID end
-+        if actualID and actualBody == body then ownedBossBody=body;return true, nil, actualID end
-     end
-     if id and type(previous)=="string" and previous:find("/cleartarget [nocombat]", 1, true) then
-         return false, "The old target macro still clears your target. Close Macros and /reload out of combat before using it."
-@@ -621,7 +622,10 @@ function AT.InitTarget()
++-- Ordered proof points on existing ordinary reciprocal edges. Stage
++-- costs are exact integer graph costs independently recomputed at release.
++-- This is not a bridge, transit permission, or a stored rendered line.
++db.MapPinOrdinaryCorridor={
++ build="71139",topology="709e75820390ed725deb8c41be51b9042ec78ba3b7a3ce0c290f4cbbec0a6b6b",component=5422,
++ a={1445,-373,-379,35.664546966552734},b={1411,-20,-587,34.78797149658203},
++ guards="1,9502,1850,10269,2969;2,1308,-5114,2304,-3650;2,-1576,-558,-819,547;1,9741,902,9874,1040;1,2700,-374,2884,-223;2,182,-4875,448,-4556;2,-502,-2767,-343,-2534;2,-2451,-2053,-2312,-1836;2,-2424,-463,-2226,-288;1,6281,458,6468,620;2,3282,931,3434,1083;2,2244,-2624,2400,-2457;2,-5537,-2521,-5345,-2355;2,834,864,1065,1100;2,-1832,3086,-1534,3324;2,-4518,132,-4335,304;2,-3212,-2945,-3048,-2766;2,3538,-4480,3720,-4330",
++ [1]={{-373,-379,0},{-443,-311,197823408},{-285,-317,397889458},{-108,-363,593943302},{29,-458,791381928},{149,-597,987501822},{-20,-587,1187354662}},
++ [2]={{-373,-379,0},{-428,-287,148438626},{-303,-313,297463038},{-173,-356,445274240},{-29,-369,594659022},{33,-484,743239788},{-20,-587,891423566}},
++}
++
+ -- BEGIN 71139 verified manual-pin standing approaches
+ -- Actual selected pin is never changed; its separate visible walking approach stops on stable ground.
+ db.MapPinApproachWitnesses = {[1]={build="71139",charts={[1446]=true,[1449]=true},map=1449,rows={
+diff --git a/NQT/NQTDBRouteWorld1.lua b/NQT/NQTDBRouteWorld1.lua
+index acacb11..069e1f1 100644
+--- a/NQT/NQTDBRouteWorld1.lua
++++ b/NQT/NQTDBRouteWorld1.lua
+@@ -650,3 +650,6 @@ AT.NQTDB.RouteWorlds[1]={world=1,cells=67,nx=56,ny=49,tx=-24,ty=-17,
+  [2226]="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",
+  [2227]="AADBC/AFUAABBBIABCBCaABFBh/AC4BhVBhTAA/CE4CKYCnTB7XB1VB5bAA+CE0COeCfVE/bD/bD9eB5bAA+CWkEffEfjE/bD/bD5bBxWAA8BUmDehEejEffE/bE/bD/bD9bB5aAA7DAnDUiEOlEebE/bE/fE/bD/bD5eAA7BEfDMiCMdEOjEfbEejEffD/XD5hBhUAA7BEiBcdBejDdfEejEffE/bD7bAA9DEZDehDdfEenEffDKjDhWAA9BEODenDchDejENfBreAA/DESDMjEOhBKdAHABBgABCBTnABCBTjDRSABBBTzDTRDBVABABS/ABEDSRDTVABABR/ABcDRRDSPDRVAA9BR/ACuBRPBSMDTTDRTDTPDBVAA8Bb/ACwDTTDRTDSPDTTDSPDTVAA8D3/ACwDfXDbXDRTDTPDRTDDRDAPAA7D//AC4D/XDaXDTTDTTDDTDCRAA8E//ACwD/fDpfDTPDTTDDTBBSAA8Ef/ACoE/jD7fB3TDbXDTRBDQAA8EX/ACoE/fE/fD/bD7XDTVDDPAA8Ee9EfjEfnE/XD7bDTTDDVAA8DdpDfnEfnE/fD/bD7bDCVAA8DWbDflEfnEfnE/bD/jD5aAA9DSODWpEfjEfnE/fD/bDphAA7DQ/ABEAABDA3DWrEPlEfnE/fD7dAA7DI/AAkDArAACDC/ACUCWxE/bD/fD5iAA/CEXEemEfhD/fDpeABAEWjEfcD7bABBEGiDPYDpdABBCGbBPbBpXABBCGfBPVBpZBhQBROBBTAA+CG/ABgCrXBzTBXTDbZAA+CE7CeZB/bDrXDXTDpZAA9BUtCcjEOnD7XC3TD/fBZZAA8BEjDchEdjC/jE/fD/bDfbDZdAA9EWnEfdE/jD/jD/bD/bDJZAA8BUbEblEXrE/fE/fDrfDjVAA9DXbEflEfnE/bE/fB7XAA9BWZDflEfnE/fE/fDrbDgVAA9DGfEelEfjEvfErbABAEGdEOfBKbAPZ",
+  }}
++
++-- Identity of the exact packaged tile payload, excluding this descriptor.
++AT.NQTDB.RouteWorlds[1].topologyProof="709e75820390ed725deb8c41be51b9042ec78ba3b7a3ce0c290f4cbbec0a6b6b"
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+index 0de9adf..d2fcca7 100644
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -1042,7 +1042,7 @@ local function startCell(from)
+     verified[from]=nil
+     return D,sx,sy,witness
+ end
+-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap)
++local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly)
+     -- The origin proof belongs to this request, not future player movement or a later objective.
+     local witness
+     if witnessOrigin then
+@@ -1165,7 +1165,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
+             C_Timer.After(0,projectBatch)
          end
-         if command == "edit" or command == "e" then AT.OpenTargetEditor(); return end
-         if command=="h" then
--            if GetTime and AT.db and AT.db.bossAutoMark then bossMacroUntil=GetTime()+.09 end
-+            if GetTime and AT.db and AT.db.bossAutoMark then
-+                bossMacroUntil=GetTime()+.09
-+                if AT.NoteBossMacroPress then AT.NoteBossMacroPress("Auto Track",ownedBossBody) end
+         projectBatch()
+-    end,false,goals,onWork,nil,verifiedContours,visitCap)
++    end,false,goals,onWork,ordinaryOnly,verifiedContours,visitCap)
+     return function() stopped=true;cancel() end
+ end
+ -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
+@@ -4976,6 +4976,126 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap
+     return contours
+ end
+ 
++local function ordinaryCorridorGuards(source,world)
++    local guard=source and source[world]
++    if not guard then return end
++    local signature={}
++    for i,r in ipairs(guard) do signature[i]=table.concat(r,",") end
++    return table.concat(signature,";")
++end
++
++local function ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
++    local rule=AT.NQTDB and AT.NQTDB.MapPinOrdinaryCorridor
++    if not rule or not D or D.world~=1 or D.cells~=67 or not D.endpointFlags2
++        or D.navigationBuild~=tonumber(build) or rule.build~=build
++        or rule.topology~=D.topologyProof then return end
++    local A,B=rule.a,rule.b
++    local X,Y=D.tx*D.cells,D.ty*D.cells
++    local function endpoint(p,i,j,r)
++        return p.map==r[1] and i+X==r[2] and j+Y==r[3]
++    end
++    local forward=endpoint(from,sx,sy,A) and endpoint(to,tx,ty,B)
++    if not forward and not (endpoint(from,sx,sy,B) and endpoint(to,tx,ty,A)) then return end
++    local side=playerSide()
++    local plan=rule[side]
++    local w,x,y=project(from)
++    local px,py,pz,pw=call(UnitPosition,"player")
++    local indoors,instance=call(IsIndoors),call(IsInInstance)
++    if not plan or #plan~=7 or issecretvalue and (issecretvalue(indoors) or issecretvalue(instance))
++        or indoors~=false or instance~=false or w~=D.world or not finite(pw) or pw~=w
++        or not (finite(px) and finite(py) and finite(pz)) or (px-x)^2+(py-y)^2>.5^2
++        or abs(pz-(forward and A or B)[4])>2 then return end
++    local function nativeZone(point,u,v)
++        local info=call(C_Map.GetMapInfo,point.map)
++        local kind=(not issecretvalue or not issecretvalue(info)) and type(info)=="table" and rawget(info,"mapType")
++        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++        if not finite(kind) or kind~=zone then return false end
++        local back=projectOut(D.world,u,v,point.map)
++        return back~=nil and abs(back.x-point.x)<=.000001 and abs(back.y-point.y)<=.000001
++    end
++    local goalWorld,goalX,goalY=project(to)
++    if goalWorld~=w or not nativeZone(from,x,y) or not nativeZone(to,goalX,goalY) then return end
++    local raw=AT.NQTDB.FactionSettlementHazards
++    if ordinaryCorridorGuards(raw,D.world)~=rule.guards then return end
++    local watched=factionHazards(D.world)
++    if not watched or not approachSafe(D,watched,from,sx,sy)
++        or not approachSafe(D,watched,to,tx,ty) or localContours(D,sx,sy,tx,ty) then return end
++    for _,r in ipairs(plan) do
++        local i,j=r[1]-X,r[2]-Y
++        local mask,_,layer,narrow=bits(D,i,j)
++        if not mask or layer or narrow or component(D,i,j)~=rule.component then return end
++    end
++    return plan,forward,side,raw
++end
++
++local function solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guardSource,callback,onWork)
++    local stopped,sub=false,nil
++    local points,cumulative={},{}
++    local index=forward and 1 or #plan
++    local direction=forward and 1 or -1
++    local total=plan[#plan][3]/UNIT*TILE/D.cells
++    local offset=0
++    local X,Y=D.tx*D.cells,D.ty*D.cells
++    local tiles,seal,guardSeal=D.tiles,D.topologyProof,AT.NQTDB.MapPinOrdinaryCorridor.guards
++    local function contextValid()
++        return not stopped and playerSide()==side and rawequal(D.tiles,tiles) and D.topologyProof==seal
++            and rawequal(AT.NQTDB.FactionSettlementHazards,guardSource)
++    end
++    local step
++    step=function()
++        if not contextValid() or ordinaryCorridorGuards(guardSource,D.world)~=guardSeal then
++            if not stopped then callback(nil,"unavailable") end
++            return
++        end
++        local a,b=plan[index],plan[index+direction]
++        if not b then
++            if #points<2 or abs(offset-total)>.00001 then callback(nil,"unavailable");return end
++            cumulative[#cumulative]=total
++            callback({waypoints=points,cumulativeYards=cumulative,yards=total,
++                navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
++            return
++        end
++        -- Six stages share no more than the original long-route ceiling.
++        -- Only ordinary atlas edges are allowed; do not restart a stage
++        -- internally to drop a shortcut or take a second visit budget.
++        sub=beginPath(D,a[1]-X,a[2]-Y,b[1]-X,b[2]-Y,from,{to},function(path,why,winner,ready)
++            if stopped then return end
++            if not contextValid() then callback(nil,"unavailable");return end
++            if not path then callback(nil,why,winner,ready);return end
++            local leg=abs(b[3]-a[3])/UNIT*TILE/D.cells
++            if abs(path.yards-leg)>.00001 or #path.waypoints<2 then callback(nil,"unavailable");return end
++            local k=1
++            if #points>0 then
++                local wa,ax,ay=project(points[#points])
++                local wb,bx,by=project(path.waypoints[1])
++                if wa~=D.world or wb~=wa or (ax-bx)^2+(ay-by)^2>.05^2 then
++                    callback(nil,"projection");return
++                end
++                k=2 -- one verified shared checkpoint, not another movement edge
 +            end
-             return
++            local function append()
++                if stopped then return end
++                if not contextValid() then callback(nil,"unavailable");return end
++                if onWork then onWork() end
++                for _=1,64 do
++                    local point=path.waypoints[k]
++                    if not point then
++                        index,offset=index+direction,offset+leg
++                        step();return
++                    end
++                    points[#points+1]=point
++                    cumulative[#cumulative+1]=offset+path.cumulativeYards[k]
++                    k=k+1
++                end
++                C_Timer.After(0,append)
++            end
++            append()
++        end,nil,onWork,nil,true,nil,floor(DISTANT_CONNECTED_VISITS/(#plan-1)),true)
++    end
++    step()
++    return function() stopped=true;if sub then sub() end end
++end
++
+ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
+     if not coastObjective then
+         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
+@@ -5036,7 +5156,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
+     else
+         shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
+     end
+-    if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork,true) end
++    local corridor=not coastObjective and D and D.world==1 and from and to
++        and (from.map==1445 and to.map==1411 or from.map==1411 and to.map==1445)
++    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor) then return api.WalkPath(owner,from,to,callback,onWork,true) end
+     local saved=verified[from]
+     local _,sx,sy=startCell(from)
+     local tx,ty=transform(D,to,false)
+@@ -5059,6 +5181,10 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
          end
-         local recovery=command:match("^v(%d+)$")
+     end
+     if not (sx and tx) then return existing() end
++    if corridor then
++        local plan,forward,side,guards=ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
++        if plan then return solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guards,callback,onWork) end
++    end
+     if shortcut then
+         local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack,shortcutEndcap)
+         if contours then return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours) end

@@ -1,2 +1,1 @@
-- Both dungeon boss Auto Macro buttons now skip bosses the client explicitly refuses to mark, instead of reserving their icon. Each press can assign the next free icon to a different eligible boss, preserve existing icons, and ping when supported and enabled.
-- The Level Guide uses Blizzard's suggested group size to prioritize manageable next steps for your current party. Suggested size is not a minimum, and group quests remain visible with their rewards.
+The verified Dustwallow–Durotar walking corridor now finishes routing in both directions for both factions. The route keeps the player's original pin, uses the existing terrain graph, and does not raise the global search budget. Other uncovered Dustwallow paths remain separate.
