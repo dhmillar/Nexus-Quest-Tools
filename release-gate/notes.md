@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1727 for WoW Forever
+## Nexus Quest Tools 1.5.1728 for WoW Forever
 
-- Auto Focus now draws a route when a newly tracked quest supplies a verified native objective marker before its waypoint is available. If WoW withdraws that marker while a route is calculating, the old result cannot draw a stale line. Manual tracking and pins are unchanged.
-- Restores 156 previously blank walking routes to tested Kalimdor pins in Stonetalon Mountains, Azshara, and Thousand Needles, and from The Barrens to Stonetalon.
-- Level Guide no longer tells players to start a quest the selected party profile has deferred. It keeps that quest visible for planning and can show the next verified local prerequisite instead.
-- Rank Quest adds landmark directions to 76 creature objectives across 44 quests without replacing native counters or changing targeting.
+- Fixed a blank Auto Focus route after WoW's first path notification has no destination. Both maps now draw when the later notification supplies matching waypoints and a verified objective marker for the newly tracked quest. Stale results cannot draw a route; manual tracking and pins are unchanged.
+- Restores 104 previously blank tested cross-zone walking pins: Stonetalon to the Barrens, Thousand Needles to Tanaris, Badlands to Loch Modan, and the Barrens to Dustwallow. These are independently verified directions, not automatic reversal of all routes.
+- Level Guide can recommend a verified quest in the same camp that will finish the current level when the closer quest's reported reward is too small.
+- Rank Quest clarifies 12 delivery objectives. It no longer points players back to earlier fights on delivery-only steps and keeps verified recovery hints where appropriate.
 
-Verified in offline event replays on Forever builds 71139, 71309 and 71346. This is not universal route coverage or a live-client test.
+Verified in offline event replays; not a live WoW test or universal coverage guarantee.
