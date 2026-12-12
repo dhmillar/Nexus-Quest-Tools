@@ -123,8 +123,8 @@ end
 -- install a click, select a unit, activate a macro or alter the objective.
 do
     local active,frame,hooked,indexedMap
-    local byNPC,lootByNPC,plates,units={},{},setmetatable({}, {__mode="k"}),{}
-    local indexedLootMode,lastGroupMode
+    local byNPC,lootByNPC,lootReceiptByNPC,plates,units={},{},{},setmetatable({}, {__mode="k"}),{}
+    local indexedLootMode,lastGroupMode,lastReceiptPreference
     local watchedTooltip
     local queued,zoneGeneration,settling=false,0,false
     local function npc(unit)
@@ -155,8 +155,11 @@ do
         for _,prior in ipairs(data) do if prior==line then return end end
         data[#data+1]=line
     end
+    local function receiptPreference()
+        return AT.db and AT.db.rankQuestDropRates~=false
+    end
     local function index()
-        byNPC,lootByNPC,indexedLootMode={},{},nil
+        byNPC,lootByNPC,lootReceiptByNPC,indexedLootMode={},{},{},nil
         local map=playerMap()
         indexedMap=map
         if not active or not C_QuestLog or not read(AT.IsExactOutdoorQuestMobMap,map) then return end
@@ -200,7 +203,7 @@ do
                                 end
                                 if corpse and corpse[id] and mode~=nil then
                                     local title=plain(q.title)
-                                    local sources,side,observed,got,need,display=AT.GetVerifiedNativeWorldLootRows(id,o,o.text,map,title,mode)
+                                    local sources,side,observed,got,need,display,receiptItem,receipts=AT.GetVerifiedNativeWorldLootRows(id,o,o.text,map,title,mode)
                                     if sources then
                                         local text=caption(o,{[4]=need},got,display)
                                         if text then
@@ -209,6 +212,15 @@ do
                                             for actor,mask in pairs(sources) do
                                                 if mask==side or mask==3 then
                                                     addLine(lootByNPC,actor,line)
+                                                    addLine(lootReceiptByNPC,actor,line)
+                                                    local receipt=receipts and receipts[actor]
+                                                    local item=receipt and plain(receiptItem)
+                                                    local slots,opened=item and whole(receipt[1]),item and whole(receipt[2])
+                                                    if slots and opened then
+                                                        local note=("Recorded loot sample: %s · %d item slot%s / %d opened %s loot%s (not per kill)."):format(
+                                                            item,slots,slots==1 and "" or "s",opened,mode==0 and "solo" or "party",opened==1 and "" or "s")
+                                                        addLine(lootReceiptByNPC,actor,note)
+                                                    end
                                                     indexedLootMode=mode
                                                 end
                                             end
@@ -264,12 +276,15 @@ do
     end
     local function appendRows(t,rows,count)
         for _,line in ipairs(rows) do
-            if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,1,.59,.22,true) end
+            if count==0 or not alreadyHas(t,line,count) then
+                if line:sub(1,21)=="Recorded loot sample:" then t:AddLine(line,.83,.90,.96,true)
+                else t:AddLine(line,1,.59,.22,true) end
+            end
         end
     end
     local function tooltipRows(id)
         if not active or indexedMap~=playerMap() then return end
-        local sources=lootByNPC[id]
+        local sources=receiptPreference() and lootReceiptByNPC[id] or lootByNPC[id]
         return byNPC[id],sources and indexedLootMode==lootMode() and sources or nil
     end
     local function nativeUnitInfo(t)
@@ -344,7 +359,7 @@ do
         settling=true
         -- Invalidate the old chart immediately, even when the client still
         -- returns it during the zone event. Re-read at bounded arrival points.
-        byNPC,lootByNPC,indexedLootMode={},{},nil
+        byNPC,lootByNPC,lootReceiptByNPC,indexedLootMode={},{},{},nil
         refreshPlates();refreshVisibleTooltip()
         if C_Timer and type(C_Timer.After)=="function" then
             for _,delay in ipairs({.15,.65}) do
@@ -375,7 +390,7 @@ do
             if mode==lastGroupMode then return end
             lastGroupMode=mode
             if indexedLootMode~=nil and indexedLootMode~=mode then
-                lootByNPC,indexedLootMode={},nil
+                lootByNPC,lootReceiptByNPC,indexedLootMode={},{},nil
                 refreshPlates();refreshVisibleTooltip()
             end
             schedule()
@@ -389,14 +404,22 @@ do
             if active then
                 active=false;zoneGeneration=zoneGeneration+1;settling=false
                 frame:UnregisterAllEvents()
-                byNPC,lootByNPC,units,indexedMap,indexedLootMode,lastGroupMode={},{},{},nil,nil,nil
+                byNPC,lootByNPC,lootReceiptByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},nil,nil,nil,nil
                 for _,m in pairs(plates) do read(m.Hide,m) end
                 refreshVisibleTooltip()
                 watchedTooltip=nil
             end
             return
         end
-        if active then return end
+        if active then
+            local preference=receiptPreference()
+            if preference~=lastReceiptPreference then
+                lastReceiptPreference=preference
+                refreshVisibleTooltip()
+            end
+            return
+        end
+        lastReceiptPreference=receiptPreference()
         if not frame then
             if type(CreateFrame)~="function" then return end
             frame=CreateFrame("Frame")

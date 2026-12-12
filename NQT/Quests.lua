@@ -3063,9 +3063,10 @@ function AT.InitQuests()
         if event=="QUEST_POI_UPDATE" and not autoRoute then return end
         if autoRoute and targetEvents[event] then runtime.routeDirty=true end
         if autoRoute and event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus
-            and not focusTurnIn and not focusFromOrder and not manualHUDQuest then
-            -- The native quest ID permits only a route proof for the live
-            -- replacement. Leave normal quest reconciliation debounced.
+            and (not focusTurnIn or focusTurnIn.awaitingNative and not focusTurnIn[1] and ownedSuper==id)
+            and not focusFromOrder and not manualHUDQuest then
+            -- Wake only the current objective or a ready role awaiting a
+            -- native receiver. Normal quest reconciliation stays debounced.
             call(AT.ObserveQuestWatchRouteUpdate,id)
         end
         if autoRoute and event=="QUEST_POI_UPDATE" then runtime.routeProjectionDirty=true end

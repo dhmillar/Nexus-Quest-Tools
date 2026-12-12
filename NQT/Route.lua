@@ -2482,20 +2482,26 @@ function AT.InitQuestRoute()
                 if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
             else return end
         elseif event=="WAYPOINT_UPDATE" or event=="QUEST_WATCH_UPDATE" then
-            -- These are QuestLog objective signals, not user map pins.
-            -- The tagged watch signal must identify this replacement;
-            -- both signals still require current native objective proof.
+            -- These QuestLog signals cannot provide a map pin, objective
+            -- point, or turn-in recipient. They only wake existing proof.
             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
             local tagged=event=="QUEST_WATCH_UPDATE"
             local matches=tagged and finite(questID) and questID==scopeQuest
+            local currentSignal=matches or not tagged and ordinary(questID) and questID==nil
             if token and (not tagged or matches and questID==token.quest) then
                 questWaypoint=token
-            elseif newFocusPose and newFocusPose.empty and newFocusPose.quest==scopeQuest
-                and (matches or not tagged and ordinary(questID) and questID==nil) then
-                -- No census existed when both pose and destination were
-                -- unavailable. The same bounded PATH handoff can also
-                -- hear these native signals; they never supply the goal.
+            elseif currentSignal and newFocusPose and (newFocusPose.empty or newFocusPose.ready)
+                and newFocusPose.quest==scopeQuest then
+                -- The same bounded PATH handoff owns the exact missing
+                -- position, whether the current leg is objective or ready.
                 positionWake=newFocusPose
+            elseif currentSignal and scopeTurnIn and selectionSource=="nearby-turn-in"
+                and routeStatus=="turnin_missing" and not painted then
+                -- A real first receiver for the current ready quest uses
+                -- the existing exact packet and first-publication proof.
+                local ready=firstReady or call(AT.GetAwaitingNativeTurnInRouteToken)
+                if not ready or ready.quest~=scopeQuest then return end
+                firstReady=ready
             else return end
         else
             normalEvent=true
@@ -2550,7 +2556,10 @@ function AT.InitQuestRoute()
         -- Quests already owns this event; do not subscribe twice or run
         -- the proximity scan just to wake an exact, currently held route.
         if routePolling and wantRoute() and finite(id) and id==scopeQuest
-            and selectionSource=="nearby" and not scopeTurnIn then
+            and (selectionSource=="nearby" and not scopeTurnIn
+                or scopeTurnIn and selectionSource=="nearby-turn-in" and not painted
+                    and (routeStatus=="turnin_missing"
+                        or routeStatus=="position" and newFocusPose and newFocusPose.ready)) then
             onEvent(observer,"QUEST_WATCH_UPDATE",id)
         end
     end

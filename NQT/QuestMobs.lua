@@ -5080,7 +5080,13 @@ function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
     local byBuild=match[6][build]
     local sources=byBuild and byBuild[mode]
     if not sources then return end
-    return sources,side,build,have,need,display
+    -- Supplemental receipt is independent of actor admission or positive
+    -- source flags; absence leaves the existing qualitative loot hint.
+    local receipts=AT.VerifiedNativeWorldLootReceipts and AT.VerifiedNativeWorldLootReceipts[qid]
+    local receipt=receipts and receipts[match[1]]
+    local waves=receipt and receipt[1]==match[2] and receipt[3][build]
+    local counts=waves and waves[mode]
+    return sources,side,build,have,need,display,counts and receipt[2],counts
 end
 
 -- Unsupported clients do not gain world marks or rewrite the existing Rank
