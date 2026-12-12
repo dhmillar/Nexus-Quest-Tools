@@ -108,6 +108,7 @@ local function updateState()
     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
     if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
     if AT.RefreshBagItemLevels then AT.RefreshBagItemLevels() end
+    if AT.RefreshWritCompletion then AT.RefreshWritCompletion() end
     if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
@@ -664,6 +665,8 @@ local function buildPanel()
     playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-73,function()
         if AT.TogglePlayerILVL then AT.TogglePlayerILVL() end
     end,false,"View equipped item levels for your party or raid.")
+    option(general,"writCompletion","Enable Writ Completion",-110,
+        "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",

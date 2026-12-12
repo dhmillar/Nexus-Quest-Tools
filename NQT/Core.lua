@@ -16,6 +16,7 @@ local defaults = {
     companionEnabled = false,
     playerILVLEnabled = false,
     playerILVLFloating = false,
+    writCompletion = false,
     playerXPPercent = false,
     playerXPPercentSize = 12,
     autoFocus = true,
@@ -204,6 +205,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Bag quest links", AT.InitBagQuestLink)
         safeInit("Bag item locks", AT.InitBagItemLocks)
         safeInit("Bag item levels", AT.InitBagItemLevels)
+        safeInit("Writ completion", AT.RefreshWritCompletion)
         safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
         safeInit("Dungeons", AT.InitDungeonPosition)
         safeInit("Dungeon Finder Tools", AT.InitDungeonFinderTools)
