@@ -726,6 +726,13 @@ end
 function AT.IsLevelingUpperBlackrockPrep(questID,placeID)
     return placeID=="dungeon:blackrock spire" and (questID==6502 or questID==6602 or questID==7761)
 end
+local function comparePrepContact(p,owner,guid,map)
+    local method=field(p,"method")
+    return field(p,"kind")=="point" and field(p,"map")==map and field(p,"owner")==owner
+        and field(p,"guid")==guid and positive(field(p,"entity")) and title(field(p,"actor"))
+        and xy(field(p,"x"),field(p,"y")) and (method=="gossip" or method=="greeting" or method=="detail" or method=="map_offer")
+end
+
 function AT.CollectLevelingDungeonActivities(snapshot,context)
     local list={}
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
@@ -782,6 +789,58 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                         rawMapID=above and snapshot.rawPlayerMap or nil,prepAboveBand=above or nil,
                         exactPickupXP=above and exact or nil} or nil}
                 local primary=list[#list]
+                if checked and not above and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
+                    and comparePrepContact(p,owner,guid,map) and not mixed
+                    and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
+                    -- Already-assessed rows only. A different giver on the
+                    -- same native chart is a distinct pickup, not a stack.
+                    -- Retain one signed candidate per known contact; a higher
+                    -- game-reported payout is not a shorter walk or an entry.
+                    local contacts,grouped={},{}
+                    for _,row in ipairs(plan.rows) do
+                        local proof,qid=row.proof,row.questID
+                        if qid~=step.questID and row.state=="pickup" and row.stillUnheld
+                            and comparePrepContact(proof,owner,guid,map)
+                            and proof.entity~=p.entity and proof.actor~=p.actor
+                            and (proof.x~=p.x or proof.y~=p.y)
+                            and not AT.IsLevelingUpperBlackrockPrep(qid,place.id)
+                            and safe(AT.IsLevelingRazorfenExteriorQuest,qid,place.id)~=true then
+                            local groups=safe(AT.ForeverDungeonsForQuest,qid)
+                            if usable(groups,"table") and #groups==1 and groups[1]==place.name then
+                                local xp,est=field(row.quest,"exactXP"),field(row.quest,"estimatedXP")
+                                local old=contacts[proof.entity]
+                                local atContact=proof.method~="map_offer"
+                                if not old or atContact and not old.atContact or atContact==old.atContact
+                                    and (number(xp) and xp or -1)>old.payout then
+                                    contacts[proof.entity]={qid=qid,proof=proof,name=row.name,xp=xp,est=est,
+                                        atContact=atContact,payout=number(xp) and xp or -1}
+                                end
+                            end
+                        end
+                    end
+                    for _,r in pairs(contacts) do grouped[#grouped+1]=r end
+                    table.sort(grouped,function(a,b)
+                        if a.atContact~=b.atContact then return a.atContact end
+                        if a.payout~=b.payout then return a.payout>b.payout end
+                        return a.qid<b.qid
+                    end)
+                    for j=1,math.min(4,#grouped) do
+                        local r=grouped[j]
+                        local q=r.proof
+                        primary.otherContacts=primary.otherContacts or {}
+                        primary.otherContacts[j]={kind="dungeon",stage="prep",id=place.id..":"..r.qid,
+                            title=place.name,mapID=map,disposition="actionable",readiness=primary.readiness,
+                            evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                                reportedXP=number(r.xp) and r.xp or 0,estimatedXP=not number(r.xp) and number(r.est) and r.est or 0,
+                                unknownRewards=not (number(r.xp) or number(r.est)) and 1 or 0,scouts=plan.scouts},
+                            steps={{kind="pickup",actionable=true,title="Pick up "..r.name.." from "..q.actor..".",
+                                questID=r.qid,mapID=map,x=q.x,y=q.y,actor=q.actor,routeEvidence="scene"}},
+                            blockers=primary.blockers,provenance=primary.provenance,
+                            token={owner=owner,guid=guid,placeID=place.id,questID=r.qid,mapID=map,rawMapID=context.rawMapID,
+                                actor=q.actor,entity=q.entity,x=q.x,y=q.y,level=context.level,faction=context.faction,
+                                method=q.method,prepContactCompare=true,exactPickupXP=number(r.xp) and r.xp or nil}}
+                    end
+                end
                 if checked and not above and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
                     -- Same confirmed pickup stop, not the same objective or
                     -- an entrance. Every alternative was assessed independently.

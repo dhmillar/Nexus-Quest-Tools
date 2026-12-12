@@ -283,24 +283,57 @@ local function prepIdentity(context,p)
     return t
 end
 
+local function comparePrepContacts(context,base,raw,options)
+    local t=prepIdentity(context,base)
+    if not (t and type(raw)=="table" and context.rawMapID==context.mapID and context.inInstance==false
+        and context.onTaxi==false and context.raid==false and not base.readiness.prepAboveBand) then return base end
+    local chosen,count=base,0
+    local seen={}
+    for i=1,min(4,#raw) do
+        local alt=normalize(context,raw[i])
+        local u=prepIdentity(context,alt)
+        if u and u.prepContactCompare==true and u.rawMapID==context.rawMapID and t.placeID==u.placeID
+            and t.mapID==u.mapID and t.questID~=u.questID and t.entity~=u.entity and t.actor~=u.actor
+            and (t.x~=u.x or t.y~=u.y) and not seen[u.entity] and not alt.readiness.prepAboveBand then
+            count=count+1
+            seen[u.entity]=true
+            options[#options+1]=alt
+            local e,current=alt.evidence,chosen.evidence
+            local known=e.rewardScope=="after_dungeon_quest" and e.reportedXP>0 and u.exactPickupXP==e.reportedXP
+                and e.unknownRewards==0 and e.estimatedXP==0
+            local better=known and (current.reportedXP==0 or e.coversNextLevel and not current.coversNextLevel)
+            local atContact=u.method~="map_offer"
+            -- A currently open giver is immediate evidence. Do not send a
+            -- player away from that offer on payout alone, nor claim that
+            -- a different payout is faster. The other offers stay inspectable.
+            if chosen.token.method=="map_offer" and (atContact or better) then chosen=alt end
+        end
+    end
+    if count==0 then return base end
+    if chosen~=base then
+        for i,o in ipairs(options) do if o==chosen then table.remove(options,i);break end end
+        table.insert(options,1,base)
+    end
+    return chosen,true,chosen~=base and chosen.token.method=="map_offer" or nil
+end
+
 -- Input is observation, not a capability. Decisions are stateless: the
 -- same inputs return the same reason and ordering without a saved plan.
 function AT.DecideLevelingActivity(context,candidates)
-    local out={alternatives={},ranked={},bags={},prepOptions={},reasonCode="waiting",reason="Waiting for current character evidence."}
+    local out={alternatives={},ranked={},bags={},prepOptions={},prepDifferentContacts={},reasonCode="waiting",reason="Waiting for current character evidence."}
     if not validCharacter(context) then
         if type(context)=="table" and context.level==60 then out.reasonCode,out.reason="capped","Level cap reached." end
         return out
     end
-    local admitted,unique={},{}
+    local admitted,unique,comparedPrep={},{},{}
     for _,p in ipairs(type(candidates)=="table" and candidates or {}) do
         local nextPlan=normalize(context,p)
         if nextPlan and (nextPlan.kind~="dungeon" or context.dungeons==true) and not unique[nextPlan.id] then
             unique[nextPlan.id]=true
-            admitted[#admitted+1]=nextPlan
-            if nextPlan.stage=="prep" and nextPlan.disposition=="actionable" and type(p.sameContact)=="table" then
+            if nextPlan.stage=="prep" and nextPlan.disposition=="actionable" then
                 local t=prepIdentity(context,nextPlan)
                 local seen,options={},{}
-                for i=1,t and min(3,#p.sameContact) or 0 do
+                for i=1,t and type(p.sameContact)=="table" and min(3,#p.sameContact) or 0 do
                     local alt=normalize(context,p.sameContact[i])
                     local u=prepIdentity(context,alt)
                     if u and t.entity==u.entity and t.actor==u.actor and t.placeID==u.placeID and t.mapID==u.mapID
@@ -314,8 +347,13 @@ function AT.DecideLevelingActivity(context,candidates)
                     if a.evidence.reportedXP~=b.evidence.reportedXP then return a.evidence.reportedXP>b.evidence.reportedXP end
                     return a.id<b.id
                 end)
-                if #options>0 then out.prepOptions[nextPlan.id]=options end
+                local chosen,different,pay=comparePrepContacts(context,nextPlan,p.otherContacts,options)
+                if pay then comparedPrep[chosen.id]=true end
+                if #options>0 then out.prepOptions[chosen.id]=options end
+                if different then out.prepDifferentContacts[chosen.id]=true end
+                nextPlan=chosen
             end
+            admitted[#admitted+1]=nextPlan
         end
     end
     table.sort(admitted,function(a,b)
@@ -366,6 +404,8 @@ function AT.DecideLevelingActivity(context,candidates)
     elseif first.stage=="prep" then
         if first.readiness.prepAboveBand then
             out.reasonCode,out.reason="local_prep_above_band","This quest still pays XP. The dungeon run is outside your recommended level range."
+        elseif comparedPrep[first.id] then
+            out.reasonCode,out.reason="local_prep_reported","This pickup has a reported quest reward after hand-in. Party, entry and travel still need checking."
         else
             out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
         end
@@ -1167,7 +1207,7 @@ function AT.SameLevelingActivityChoice(before,after)
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","exactPickupXP"}) do
+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepContactCompare","exactPickupXP"}) do
         if a[key]~=b[key] then return false end
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]

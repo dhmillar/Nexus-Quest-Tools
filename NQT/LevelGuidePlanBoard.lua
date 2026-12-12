@@ -52,9 +52,10 @@ local function samePreview(a,b)
     local p,q=a.token,b.token
     if p or q then
         if type(p)~="table" or type(q)~="table" then return false end
-        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID"}) do
+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare"}) do
             if p[k]~=q[k] then return false end
         end
+        if p.prepContactCompare and p.exactPickupXP~=q.exactPickupXP then return false end
     end
     -- Match all four displayed steps, including grouped pickup labels.
     -- A new member or later contact is a new preview even if the first
@@ -304,6 +305,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local preview
         self.payout=decision.payout
         local prepOptions=decision.prepOptions
+        local prepContacts=decision.prepDifferentContacts
         if self.preview then
             local before=self.preview
             local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans
@@ -402,13 +404,15 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     if preview and prepOptions and #prepOptions>1 and mode~="unknownLocation" then
                         for j,localPick in ipairs(prepOptions) do
                             if samePlan(p,localPick) then
-                                avail=("Same contact / pickup %d of %d"):format(j,#prepOptions)
+                                avail=(prepContacts and "Same chart / pickup %d of %d" or
+                                    "Same contact / pickup %d of %d"):format(j,#prepOptions)
                                 c.prepSibling=prepOptions[j%#prepOptions+1]
                                 break
                             end
                         end
                     elseif not preview and prepOptions and samePlan(p,prepOptions[1]) then
-                        avail=("Compare %d pickups at this contact"):format(#prepOptions)
+                        avail=(prepContacts and "Compare %d pickups on this map" or
+                            "Compare %d pickups at this contact"):format(#prepOptions)
                     end
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))

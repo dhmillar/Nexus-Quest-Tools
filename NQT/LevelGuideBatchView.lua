@@ -1918,6 +1918,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         desk.pickupHandoff=nil;desk.contactGroup=nil
         if desk.CloseOverlaps then desk.CloseOverlaps() end
         if desk.CloseLegPreview then desk:CloseLegPreview() end
+        if desk.herePress then desk.herePress=false end
+        desk.localPickup,desk.localPickupNotice=nil,nil
     end)
     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
@@ -2001,7 +2003,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             desk.focusStamp=explicit and {id=item.id,name=item.name,giver=item.giver,action=item.action,
                 offered=item.actionable,party=item.partyDeferred,map=e.map,x=e.x,y=e.y,
                 area=desk.area.id,level=w.result.level,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player")} or nil
-            desk.reading,desk.legNotice=nil,nil;clearNotice();frame:Update()
+            desk.reading,desk.legNotice,desk.localPickupNotice=nil,nil,nil;clearNotice();frame:Update()
         end
     end
     local function selectArea(a)
@@ -2018,6 +2020,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
+        if self.herePress then self.herePress=false end
+        self.localPickup,self.localPickupNotice=nil,nil
         self.reading=nil
         self.active,self.companion,self.alternate=nil,nil,nil
         self.pickupHandoff,self.contactGroup,self.roadbook=nil,nil,nil
@@ -2218,6 +2222,39 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note}
     end
+    -- Areas score where qualifying work happens. This narrow, passive
+    -- arrival cue uses the separately verified pickup on the chart the
+    -- player has actually reached; it never moves a quest's zone reward.
+    local function localPickupPreview(zones,snap,localArea)
+        if localArea and (localArea.preferredCount or 0)>0 then return end
+        local known=snap and snap.levelingOfferIdentity
+        local now=snap and snap.currentMap
+        local who=characterKey()
+        local slots=questlogSlots(C_QuestLog,snap)
+        if not (AT.db and AT.db.enabled and id(now) and who and id(slots)
+            and type(known)=="table" and known.owner==AT.char and known.guid==who
+            and known.level==snap.level and known.level==read(AT.GetLiveLevelGuideLevel)
+            and known.faction==read(UnitFactionGroup,"player") and known.rawMapID==now
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==now
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())) then return end
+        for _,a in ipairs(zones or {}) do
+            if a.map~=now then
+                for _,item in ipairs(a.rows) do
+                    local src=item.crossChartWork and item.actionable and not item.partyDeferred and a.sources[item.id]
+                    if src and src.offerMap==now then
+                        local contact=pickupContact(a,item,now) or stockPreviewContact(a,item,snap)
+                        if contact then return {areaID=a.id,quest=item.id,title=item.name,zone=a.name,contact=contact,
+                            character=who,owner=AT.char,level=snap.level} end
+                    end
+                end
+            end
+        end
+    end
+    local function sameLocalPickup(a,b)
+        return a and b and a.areaID==b.areaID and a.quest==b.quest and a.title==b.title and a.zone==b.zone
+            and a.character==b.character and a.owner==b.owner and a.level==b.level and sameContact(a.contact,b.contact)
+    end
     function desk:Choice(zones,areas)
         if not w.result then self:Reset();return end
         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
@@ -2225,6 +2262,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         for _,a in ipairs(areas) do
             if a.here and a.map==w.result.currentMap then self.localArea=a;break end
         end
+        self.localPickup=localPickupPreview(zones,w.result,self.localArea)
+        if self.localPickupNotice and self.localPickupNotice.map~=w.result.currentMap then self.localPickupNotice=nil end
         if self.census and self.census.currentMap~=w.result.currentMap and not self.preview then
             self.focus,self.focusStamp,self.reading=nil,nil,nil
         end
@@ -2372,15 +2411,86 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             desk:Reset();clearNotice();frame:Update()
         end
     end)
+    local function ordinaryHereStamp()
+        local place,snap=desk.localArea,w.result
+        local who=characterKey()
+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        local faction=read(UnitFactionGroup,"player")
+        if not (place and snap and who and id(raw) and faction and id(snap.currentMap)) then return end
+        return {ordinary=true,place=place.id,map=snap.currentMap,raw=raw,level=snap.level,
+            owner=AT.char,character=who,faction=faction}
+    end
+    local function sameOrdinaryHere(a,b)
+        return a and b and b.ordinary and a.place==b.place and a.map==b.map and a.raw==b.raw
+            and a.level==b.level and a.owner==b.owner and a.character==b.character and a.faction==b.faction
+    end
+    local function changedPickupPreview(ordinary)
+        if desk:IsShown() then
+            desk.localPickupNotice={map=w.result and w.result.currentMap,
+                text=ordinary and "Your local options changed. Review the current choice." or "Local pickup changed. Review the current offer."}
+            frame:Update()
+        end
+    end
     desk.here=click("Here",function()
-        local place=desk.localArea
-        if not place or not w:RefreshJourneyEvidence() then return end
+        local press=desk.herePress
+        desk.herePress=nil
+        local localPickup=desk.localPickup
+        local ordinaryPress=type(press)=="table" and press.ordinary
+        if ordinaryPress and localPickup then changedPickupPreview(true);return end
+        if not ordinaryPress and (press~=nil or localPickup) then
+            if desk.reading or (press~=nil and not sameLocalPickup(press,localPickup)) or not localPickup then
+                changedPickupPreview();return
+            end
+            if read(w.RefreshJourneyEvidence,w)~=true then changedPickupPreview();return end
+            frame:Update()
+            local latest=desk.localPickup
+            if not sameLocalPickup(localPickup,latest) or not desk:IsShown() or desk.reading
+                or desk.census~=w.result then changedPickupPreview();return end
+            if desk.area and desk.area.id==latest.areaID and desk.item and desk.item.id==latest.quest then return end
+            -- This is an Atlas inspection only. Preserve a selected course
+            -- and any already accepted Follow, unlike deliberately changing
+            -- to the ordinary moving Here view.
+            desk.preview,desk.followHere,desk.roadbook,desk.pickupHandoff=latest.areaID,nil,nil,nil
+            desk.focus,desk.focusStamp,desk.reading,desk.localPickupNotice=nil,nil,nil,nil
+            if desk.CloseLegPreview then desk:CloseLegPreview() end
+            frame:Update()
+            local entry=desk.area and desk.area.id==latest.areaID and desk.plan and desk.plan.byID[latest.quest]
+            if entry and sameContact(entry.previewContact,latest.contact) then
+                selectEntry(entry,true)
+            end
+            return
+        end
+        local before=ordinaryPress and press or ordinaryHereStamp()
+        if not (before and sameOrdinaryHere(before,ordinaryHereStamp()) and read(w.RefreshJourneyEvidence,w)==true)
+            then changedPickupPreview(true);return end
+        frame:Update()
+        if not (desk:IsShown() and not desk.reading and not desk.localPickup
+            and sameOrdinaryHere(before,ordinaryHereStamp())) then changedPickupPreview(true);return end
         if picker.expeditionFollow then picker.expeditionFollow:Clear() end
         desk:Reset();clearNotice()
-        if w.result.currentPlaceID==place.id then desk.followHere=true end
+        if w.result.currentPlaceID==before.place then desk.followHere=true end
         frame:Update()
     end)
     desk.here.caption:SetWordWrap(false)
+    desk.here:SetScript("OnMouseDown",function(_,mouse)
+        -- Both appearances share a physical hitbox. Never execute the other
+        -- action when an offer/zone update repaints between press and release.
+        if mouse=="LeftButton" then desk.herePress=desk.localPickup or ordinaryHereStamp() or false end
+    end)
+    desk.here:SetScript("OnEnter",function(b)
+        local q=desk.localPickup
+        if not (q and GameTooltip and desk.census==w.result and not desk.reading) then return end
+        GameTooltip:SetOwner(b,"ANCHOR_BOTTOM")
+        GameTooltip:SetText(q.title)
+        GameTooltip:AddLine(("Pick up from %s. Do the objectives in %s."):format(q.contact.actor,q.zone),1,.92,.79,true)
+        GameTooltip:AddLine("Preview only. Your current pins and tracking stay put.",.73,.88,.84,true)
+        GameTooltip:Show()
+    end)
+    local function hideLocalPickupHint(b)
+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
+    end
+    desk.here:SetScript("OnLeave",hideLocalPickupHint)
+    desk.here:SetScript("OnHide",hideLocalPickupHint)
     desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1],true)end)
     desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1],true)end)
     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
@@ -3111,16 +3221,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local travel=e.directActor or at and (e.hub or e.place) or verb
         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
         local here=safeTitle(w.result.currentPlaceName)
-        local canSwitch=self.localArea and not self.followHere
+        local pickup=self.localPickup
+        local atPickup=pickup and pickup.areaID==a.id and pickup.quest==item.id
+        local canSwitch=not self.reading and (pickup and not atPickup or not pickup and self.localArea and not self.followHere)
         local location=here and ("Here: "..here) or "Locating player..."
-        local suffix=not here and "" or not self.localArea and "  /  No starts"
+        local suffix=pickup and (atPickup and "  /  Pickup here" or "  /  Review local pickup >")
+            or not here and "" or not self.localArea and "  /  No starts"
             or canSwitch and "  /  View >" or "  /  Following"
         box(self.here,self,120,bodyTop,left-126,20)
         self.here.caption:SetWidth(left-136)
         self.here.caption:SetText(location..suffix)
         if (read(self.here.caption.GetUnboundedStringWidth,self.here.caption) or 0)>left-136 then
-            self.here.caption:SetText(location)
+            self.here.caption:SetText(pickup and (atPickup and "Here: Pickup confirmed" or "Here: Review local pickup >") or location)
         end
+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.here)==true then GameTooltip:Hide() end
         self.here:EnableMouse(not not canSwitch)
         self.here.wash:SetShown(not not canSwitch)
         desk.StyleAction(self.here,false)
@@ -3197,7 +3311,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             ..(group and ("  /  "..group) or xp))
         local line=headline+(short and 99 or 109)
         box(rule,self,x,line,r,1)
-        local noticeText=self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+        local noticeText=self.localPickupNotice and self.localPickupNotice.text
+            or self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
         local goal=read(AT.GetLevelingFieldGoal,item.id)
@@ -7183,7 +7298,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if raw then
                     local options={primary}
                     for _,alt in ipairs(raw) do options[#options+1]=dungeonBoardCard(alt) end
-                    return primary,options
+                    return primary,options,activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]
                 end
                 return primary
             end
@@ -7198,7 +7313,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local snapshot=w.result or {}
         local known=id(snapshot.currentMap)
         local activity=self.activityDecision
-        local dungeonPlan,dungeonOptions=nextDungeonAlternatives(activity)
+        local dungeonPlan,dungeonOptions,differentContacts=nextDungeonAlternatives(activity)
         -- A local dungeon pickup is a distinct alternative, not a reason
         -- to erase the answer to the next-level vs longer-zone question.
         local comparison=activity and activity.comparison
@@ -7302,7 +7417,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local r=AT.GetLevelingDecisionReceipt(zones[1],zones,self.levelingProspectAreas,snapshot)
             d.reason=AT.FormatLevelingDecisionLine(r) or d.reason
         end
-        d.prepOptions=dungeonOptions
+        d.prepOptions,d.prepDifferentContacts=dungeonOptions,differentContacts
         d.payout=activity and activity.payout
         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
         d.bagPlans=activity and activity.bags
