@@ -1,6 +1,9 @@
-## Level Guide: more next chapter checks
-- Added 62 documented follow-up quests across 12 zones. If no pickup is confirmed, the guide can name a local quest giver to check when your character has completed the exact prerequisite.
-- An in-game offer still takes priority. A chapter check is not counted as an available quest, promised XP, or a route. Faction and character history remain separate.
-- Other candidate handoffs were left out where the available evidence did not establish the correct local quest contact or conditions.
+## Walking routes when map position is temporarily missing
+- Reuses the verified walking route for supported manual pins when WoW's map-position feed is temporarily missing and the live position independently matches surveyed dry ground.
+- Offline checks covered 111 endpoint pairs on 19 charts, including the Menethil inland walk. This does not infer a ferry arrival, move a pin, or add guessed routes.
 
-Verified with offline UI replays on both factions. No routing changes.
+## Level Guide and Rank Quest
+- More exact quest contacts, including Osi Mistpaw after Sweetpaw Jam, with prerequisite checks and proper separation from live pickups.
+- Rank Quest adds five missing object directions and clarifies seven existing ones without dropping useful reagent or location hints.
+
+Verified offline; no live WoW gameplay test.

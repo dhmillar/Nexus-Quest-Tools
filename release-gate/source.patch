@@ -1,114 +1,631 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1880,6 +1880,72 @@
+@@ -1880,6 +1880,18 @@
      [93547]={93407,2482,40833,"Tiala Whitemane"},
      [92328]={92011,2482,249235,"Kaylaena Springwhisper"},
      [96931]={96930,2482,257753,"Curious Crow"},
-+    -- Efficient Games Forever authored next steps and independent NPC
-+    -- offer/take observations across 70790–71139. CC BY 4.0, see Givers.
-+    -- For this cohort, also bind faction, both titles, quest-level bounds,
-+    -- and archived contact position; never infer additional required edges.
-+    [57]={56,1431,264,"Commander Althea Ebonlocke",1,18,26,"The Night Watch","The Night Watch",0.7354,0.47},
-+    [58]={57,1431,264,"Commander Althea Ebonlocke",1,18,30,"The Night Watch","The Night Watch",0.7354,0.47},
-+    [156]={158,1431,273,"Tavernkeep Smitts",1,20,24,"Gather Rot Blossoms","Zombie Juice",0.7408,0.4484},
-+    [158]={157,1431,289,"Abercrombie",1,20,24,"Zombie Juice","Deliver the Thread",0.281,0.3149},
-+    [159]={156,1431,273,"Tavernkeep Smitts",1,20,24,"Juice Delivery","Gather Rot Blossoms",0.7408,0.4484},
-+    [160]={134,1431,289,"Abercrombie",1,20,30,"Note to the Mayor","Ogre Thieves",0.281,0.3149},
-+    [175]={174,1431,276,"Viktori Prism'Antras",1,20,25,"Look to the Stars","Look to the Stars",0.7976,0.4801},
-+    [223]={222,1431,663,"Calor",1,23,31,"Worgen in the Woods","Worgen in the Woods",0.7549,0.4784},
-+    [227]={225,1431,268,"Sirra Von'Indi",1,28,35,"Morgan Ladimore","The Weathered Grave",0.7256,0.4764},
-+    [252]={401,1431,268,"Sirra Von'Indi",1,20,30,"Translation to Ello","Wait for Sirra to Finish",0.7256,0.4764},
-+    [266]={265,1431,267,"Clerk Daltry",1,20,25,"Inquire at the Inn","The Shadowy Search Continues",0.7258,0.469},
-+    [289]={288,1437,1239,"First Mate Fitzsimmons",1,22,29,"The Cursed Crew","The Third Fleet",0.1087,0.5962},
-+    [290]={289,1437,1239,"First Mate Fitzsimmons",1,22,30,"Lifting the Curse","The Cursed Crew",0.1087,0.5962},
-+    [499]={496,1424,2216,"Apothecary Lydon",2,19,22,"Elixir of Suffering","Elixir of Suffering",0.6143,0.1929},
-+    [502]={501,1424,2216,"Apothecary Lydon",2,21,24,"Elixir of Pain","Elixir of Pain",0.6146,0.1925},
-+    [532]={529,1424,2215,"High Executor Darthalia",2,19,26,"Battle of Hillsbrad","Battle of Hillsbrad",0.6232,0.204},
-+    [539]={532,1424,2215,"High Executor Darthalia",2,19,28,"Battle of Hillsbrad","Battle of Hillsbrad",0.6234,0.2025},
-+    [559]={536,1424,2228,"Lieutenant Farren Orinelle",1,25,32,"Farren's Proof","Down the Coast",0.5143,0.5853},
-+    [560]={559,1424,2228,"Lieutenant Farren Orinelle",1,25,32,"Farren's Proof","Farren's Proof",0.5137,0.5853},
-+    [186]={185,1434,717,"Ajeck Rouack",0,28,33,"Tiger Mastery","Tiger Mastery",0.3563,0.1066},
-+    [187]={186,1434,717,"Ajeck Rouack",0,28,35,"Tiger Mastery","Tiger Mastery",0.3563,0.1066},
-+    [188]={187,1434,717,"Ajeck Rouack",0,28,37,"Tiger Mastery","Tiger Mastery",0.3563,0.1066},
-+    [191]={190,1434,718,"Sir S. J. Erlgadin",0,28,33,"Panther Mastery","Panther Mastery",0.3557,0.1054},
-+    [192]={191,1434,718,"Sir S. J. Erlgadin",0,28,38,"Panther Mastery","Panther Mastery",0.3557,0.1054},
-+    [569]={568,1434,2464,"Commander Aggro'gosh",2,33,37,"The Defense of Grom'gol","The Defense of Grom'gol",0.3213,0.2883},
-+    [571]={572,1434,2465,"Far Seer Mok'thardin",2,33,41,"Mok'thardin's Enchantment","Mok'thardin's Enchantment",0.3209,0.2919},
-+    [572]={570,1434,2465,"Far Seer Mok'thardin",2,33,41,"Mok'thardin's Enchantment","Mok'thardin's Enchantment",0.3213,0.2917},
-+    [573]={571,1434,2465,"Far Seer Mok'thardin",2,33,44,"Mok'thardin's Enchantment","Mok'thardin's Enchantment",0.3209,0.2919},
-+    [582]={581,1434,2497,"Nimboya",2,30,37,"Headhunting","Hunt for Yenniku",0.3215,0.2768},
-+    [600]={605,1434,2498,"Crank Fizzlebub",0,30,41,"Venture Company Mining","Singing Blue Shards",0.2713,0.7728},
-+    [608]={604,1434,2487,"Fleet Master Seahorn",0,37,45,"The Bloodsail Buccaneers","The Bloodsail Buccaneers",0.2713,0.7701},
-+    [674]={672,1417,2706,"Tor'gan",2,29,34,"Raising Spirits","Raising Spirits",0.7469,0.3647},
-+    [675]={674,1417,2792,"Gor'mul",2,29,34,"Raising Spirits","Raising Spirits",0.7277,0.3385},
-+    [701]={675,1417,2706,"Tor'gan",2,29,37,"Guile of the Raptor","Raising Spirits",0.7469,0.3647},
-+    [699]={698,1435,5592,"Tok'Kar",2,35,42,"Lack of Surplus","Lack of Surplus",0.8123,0.8099},
-+    [1422]={699,1435,5592,"Tok'Kar",2,35,45,"Threat From the Sea","Lack of Surplus",0.8123,0.8099},
-+    [2623]={2622,1435,7643,"Bengor",2,45,55,"The Swamp Talker","The Missing Orders",0.4499,0.5714},
-+    [82]={992,1446,7724,"Senior Surveyor Fizzledowser",0,39,47,"Noxious Lair Investigation","Gadgetzan Water Survey",0.5019,0.275},
-+    [110]={10,1446,7724,"Senior Surveyor Fizzledowser",0,39,48,"Insect Part Analysis","The Scrimshank Redemption",0.5023,0.2747},
-+    [113]={110,1446,5594,"Alchemist Pestlezugg",0,39,48,"Insect Part Analysis","Insect Part Analysis",0.5094,0.2698},
-+    [379]={243,1446,7407,"Chief Engineer Bilgewhizzle",0,38,46,"Slake That Thirst","Into the Field",0.5243,0.2848},
-+    [1691]={1690,1446,7407,"Chief Engineer Bilgewhizzle",0,40,44,"More Wastewander Justice","Wastewander Justice",0.5243,0.2848},
-+    [2606]={2605,1446,7564,"Marin Noggenfogger",0,44,49,"In Good Taste","The Thirsty Goblin",0.5177,0.2863},
-+    [2873]={2872,1446,7881,"Stoley",0,40,45,"Stoley's Shipment","Stoley's Debt",0.6706,0.2398},
-+    [95321]={95312,1446,220984,"Fizbuz Mithril",0,36,40,"Tazzik's Dues","Coming to Collect",0.5168,0.2776},
-+    [2902]={2863,1444,7875,"Hadoken Swiftstrider",2,39,43,"Woodpaw Investigation","Alpha Strike",0.7495,0.425},
-+    [2974]={2973,1444,4544,"Krueg Skullsplitter",2,38,45,"A Grim Discovery","A New Cloak's Sheen",0.7598,0.4279},
-+    [3124]={3123,1444,8115,"Witch Doctor Uzer'i",2,40,47,"Hippogryph Muisek","Testing the Vessel",0.7448,0.4338},
-+    [4841]={4542,1441,10537,"Cliffwatcher Longhorn",2,23,25,"Pacify the Centaur","Message to Freewind Post",0.4572,0.5075},
-+    [5165]={5159,1448,10922,"Greta Mosshoof",0,48,55,"Dousing the Flames of Protection","Cleansed Water Returns to Felwood",0.5109,0.8224},
-+    [92011]={92009,2482,249235,"Kaylaena Springwhisper",0,54,58,"Rubble Rummage","Crate Expectations",0.601,0.614},
-+    [96322]={96255,2482,263757,"Felflick",0,54,58,"A Revenge Now Bitter","Amalgamated Marrow",0.4932,0.7726},
-+    [93787]={93786,2548,256418,"Krom'rosh",2,36,36,"Food for the Taking","A Message in Blood",0.5945,0.4557},
-+    [93976]={93788,2548,256657,"Kreza Darkthorn",2,36,36,"The Goblin Trader","Borrowed Blades",0.5987,0.4605},
-+    [94615]={94613,2548,258317,"Benjy Wheeler",1,36,38,"Foal Play","My Kingdom for a Horse",0.5493,0.7298},
-+    [95424]={95433,2548,255829,"Clugfist",2,36,41,"Might Makes Right","Death to the Executioner",0.6453,0.149},
-+    [95913]={95561,2548,263089,"Tessa Dawnbright",1,36,38,"Fit for a Princess","Apple of My Eye",0.6383,0.8233},
-+    [95957]={95988,2548,255894,"Innkeeper Zizplink",1,36,38,"Drink Up!","Goes Down Smooth",0.7888,0.5399},
-+    [95961]={95913,2548,263089,"Tessa Dawnbright",1,36,38,"Stepped Out","Fit for a Princess",0.6383,0.8233},
-+    [95975]={95957,2548,263120,"Gray Dawnbright",1,36,41,"Her World","Drink Up!",0.788,0.5427},
-+    [95984]={95983,2548,259352,"Watcher Cornelius",1,36,39,"Song of the Strider","A Feast for Buzzards",0.5945,0.6394},
-+    [96108]={96107,2548,258031,"Neza Bloodsnout",2,36,40,"Poison Tips","Feathers for Fletching",0.6045,0.4778},
++    -- Explicitly authenticated local story checkpoints even when the
++    -- historical QuestInfo AreaTable category points elsewhere [12].
++    -- No data from these chart exceptions authorizes a route or offer.
++    [321]={270,1437,1217,"Glorin Steelbrow",1,20,29,"Lightforge Iron","The Doomed Fleet",.1062,.6049,10},
++    [658]={659,1417,2712,"Quae",1,30,36,"Hints of a New Plague?","Hints of a New Plague?",.601,.5381,267},
++    [1108]={1106,1418,4618,"Martek the Exiled",0,28,39,"Indurium","Martek the Exiled",.4216,.5289,400},
++    [1181]={1180,1434,4631,"Wharfmaster Lozgil",0,29,37,"Goblin Sponsorship","Goblin Sponsorship",.2638,.7357,400},
++    [1182]={1181,1434,2496,"Baron Revilgaz",0,29,37,"Goblin Sponsorship","Goblin Sponsorship",.2718,.7692,400},
++    [2621]={2784,1435,7572,"Fallen Hero of the Horde",2,45,50,"The Disgraced One","Fall From Grace",.3425,.6599,4},
++    -- Foreground recorded chat/author chain: Osi takes 93831 and offers
++    -- 91697 on the same witness chart. Advisory only; no new hard gate.
++    [91697]={93831,2482,256646,"Osi Mistpaw",0,54,57,"Meet the Elders","Sweetpaw Jam",.2109,.8008},
+     -- Efficient Games Forever authored next steps and independent NPC
+     -- offer/take observations across 70790–71139. CC BY 4.0, see Givers.
+     -- For this cohort, also bind faction, both titles, quest-level bounds,
+@@ -1947,6 +1959,15 @@
+     [95984]={95983,2548,259352,"Watcher Cornelius",1,36,39,"Song of the Strider","A Feast for Buzzards",0.5945,0.6394},
+     [96108]={96107,2548,258031,"Neza Bloodsnout",2,36,40,"Poison Tips","Feathers for Fletching",0.6045,0.4778},
  }
++-- Native child-map identity may witness which zone the player is in.
++-- Its local XY and navigation spaces are never transferred to the parent.
++function AT.IsLevelGuideChapterLocation(raw,canonical)
++    if not positive(raw) or not positive(canonical) then return false end
++    if raw==canonical then return true end
++    local child=mapInfo(raw)
++    return field(child,"mapType")==5 and field(child,"parentMapID")==canonical
++        and field(mapInfo(canonical),"mapType")==3
++end
  function AT.BuildLevelGuide(playerLevel,size)
      local function knownLevel(v)
-@@ -3154,6 +3220,12 @@
+         if positive(v) and v==floor(v) then return v end
+@@ -3214,12 +3235,16 @@
+                         score.levelingGroupAdvice=groupAdvice[q] or nil
+                     end
+                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
++                    local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]
++                    local anchor=p
++                    if check and check[12] and d[3]==check[12] and currentArea and currentArea.map==check[2]
++                        and (check[5]==0 or check[5]==side) then anchor=currentArea end
+                     if projectedOwner and recordedGiver and isDone==false and not xpTooLow and positive(score.potential)
+-                        and currentArea==p and p.kind=="zone" and rawCurrent==p.map and d[4]==0
+-                        and recordedGiver.map==p.map and positive(recordedGiver.npc) and validName(recordedGiver.name)
++                        and currentArea==anchor and anchor.kind=="zone" and p.kind=="zone" and d[4]==0
++                        and AT.IsLevelGuideChapterLocation(rawCurrent,anchor.map)
++                        and recordedGiver.map==anchor.map and positive(recordedGiver.npc) and validName(recordedGiver.name)
                          and not (recordedGiver.displayOnly or recordedGiver.pickup) then
-                         local check=AT.LevelGuideProjectedChapterChecks[q]
-                         local authored=check and p.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
-+                        if authored and check[5]~=nil then
-+                            local previous=data[check[1]]
-+                            authored=(check[5]==0 or check[5]==side) and previous and previous[9]==check[9]
-+                                and d[1]==check[6] and d[2]==check[7] and d[9]==check[8]
-+                                and abs(recordedGiver.x-check[10])+abs(recordedGiver.y-check[11])<=.003
-+                        end
-                         local signed=not authored and campaign and not campaign[10] and all and #all>0 and #all<=3
-                             and p.map==campaign[8] and recordedGiver.npc==campaign[9] and not repID
-                         if (authored or signed) and nonrepeatable(q) and safe(Q and Q.IsOnQuest,q)==false
+-                        local check=AT.LevelGuideProjectedChapterChecks[q]
+-                        local authored=check and p.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
++                        local authored=check and anchor.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
+                         if authored and check[5]~=nil then
+                             local previous=data[check[1]]
+                             authored=(check[5]==0 or check[5]==side) and previous and previous[9]==check[9]
+@@ -3246,7 +3271,12 @@
+                             end
+                             if paidCount==(authored and 1 or #all) and validName(data[prior][9]) then
+                                 score.levelingProjected={prior=prior,priorTitle=data[prior][9],priorCount=paidCount,
+-                                    actor=recordedGiver.name,map=p.map,owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
++                                    actor=recordedGiver.name,map=anchor.map,rawMap=rawCurrent,
++                                    owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
++                                -- Only this proven passive recorded row may
++                                -- leave its legacy category; a real held or
++                                -- available quest never takes this branch.
++                                p=anchor
+                             end
+                         end
+                     end
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -5434,8 +5434,10 @@
-             self.title:SetText("Check the next chapter nearby")
-             self.summary:SetText(("%s / %s (%s)."):format(check.name,proof.actor,check.recordedPoint))
-             local xp=proof.estimatedXP and ("~"..rewardNumber(proof.estimatedXP).." XP if offered.") or "XP unknown."
--            local paid=proof.priorCount>1 and ("all "..proof.priorCount.." required steps") or proof.priorTitle
--            self.next:SetText(("Completed %s. %s %s"):format(paid,
-+            local paid=proof.priorCount>1 and ("Completed all "..proof.priorCount.." required steps.")
-+                or proof.priorTitle==check.name and "Previous step completed."
-+                or ("Completed "..proof.priorTitle..".")
-+            self.next:SetText(("%s %s %s"):format(paid,
-                 why=="full" and "Log full; pickup unconfirmed." or "Pickup unconfirmed.",xp))
-         elseif why=="full" then
-             self.title:SetText("Your quest log is full")
+@@ -1047,7 +1047,9 @@
+                                 and projected.faction==identity.faction and projected.faction==read(UnitFactionGroup,"player")
+                                 and projected.level==level and projected.level==read(UnitLevel,"player")
+                                 and projected.map==p.map and projected.map==currentMap
+-                                and projected.map==read(C_Map and C_Map.GetBestMapForUnit,"player")
++                                and projected.rawMap==snapshot.rawPlayerMap
++                                and projected.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
++                                and read(AT.IsLevelGuideChapterLocation,projected.rawMap,projected.map)==true
+                                 and read(IsInInstance)==false then
+                                 -- Do not retain the character table or make this
+                                 -- a live action. No reported XP until an actual offer.
+@@ -5412,7 +5414,7 @@
+         self.work=currentWork()
+         local check
+         for _,a in ipairs(areas or {}) do
+-            if a.here and a.map==w.result.rawPlayerMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
++            if a.here and a.map==w.result.currentMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
+                 local r=a.rows[1]
+                 if r and r.projected and not r.actionable then check=r end
+                 break
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1692
-+## Version: 1.5.1693
+-## Version: 1.5.1693
++## Version: 1.5.1694
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -4763,7 +4763,7 @@
+   end
+  end
+ end
+-local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative)
++local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery)
+     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
+     local r,store
+     if from and to and packed then r,store=AT.GetPackedNativeSurveyHeader(from.map,playerSide())
+@@ -4846,22 +4846,27 @@
+                 itemSurvey=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
+             end
+         end
+-        if (not typedNative or itemSurvey and type(leg[3])=="table" and #leg[3]<=128) and (not leg.activeItem or itemSurvey)
++        if (not narrowRecovery or leg.pinOnly and not leg.questOnly and not leg.activeItem
++                and not leg.grog and not leg.fungal and not leg.soil and not leg.returnQuest
++                and not leg.reverseObjectiveQuest and not leg.reverseObjectiveOnly
++                and type(leg[3])=="table" and #leg[3]<=96)
++            and (not typedNative or itemSurvey and type(leg[3])=="table" and #leg[3]<=128) and (not leg.activeItem or itemSurvey)
+             and (not leg.fungal or fungal) and (not leg.grog or grog) and (not leg.soil or soil)
+             and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
+             and (not objectiveAlternative or not (leg.returnQuest or readyPin)) then
+         local a,b=leg[1],leg[2]
+         if not(a and b and leg[4]) then return end
+-        local member=leg[4][i*16384+j]
++        local member=not narrowRecovery and leg[4][i*16384+j]
+         local rev,first,expectedZ,midX,midY,tail
+         for n=1,2 do
+             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
+             local sourceMap,targetMap
+             if leg.maps then sourceMap=leg.maps[reverse and 2 or 1];targetMap=leg.maps[reverse and 1 or 2] end
+             local charts=(sourceMap and from.map==sourceMap and to.map==targetMap) or (not sourceMap and from.map==to.map)
+-            local exact=I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=.2^2
++            local exactRadius=narrowRecovery and .03 or .2
++            local exact=I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=exactRadius^2
+             local chain
+-            if not exact and pinTarget and leg.pinPads then
++            if not exact and pinTarget and leg.pinPads and not narrowRecovery then
+                 local pad=leg.pinPads[reverse and 1 or 2]
+                 local cx,cy=32*TILE-(J+.5)*cell,32*TILE-(I+.5)*cell
+                 local k,root=I*16384+J,dst[1]*16384+dst[2]
+@@ -4900,7 +4905,7 @@
+             end
+             if charts and (not leg.reverseObjectiveOnly or authorizedReturnReverse)
+                 and (not leg.forwardOnly or not reverse or authorizedReturnReverse) and (exact or chain) then
+-                if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
++                if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=exactRadius^2 then
+                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
+                 elseif member then
+                     local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
+@@ -4924,7 +4929,7 @@
+         end
+         if rev~=nil then
+             local px,py,z,world=call(UnitPosition,"player")
+-            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=2) then return end
++            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(narrowRecovery and .8 or 2)) then return end
+             local D=data(from);local h=factionHazards(w)
+             if not D or D.navigationBuild~=tonumber(build) or not h then return end
+             if checkOnly then return true end
+@@ -7695,6 +7700,15 @@
+ end
+ 
+ function api.WalkPinnedPath(owner,from,to,callback,onWork)
++    if from and from.surveyedNarrowOrigin then
++        local W,X,Y=project(from)
++        local _,_,z=call(UnitPosition,"player")
++        if call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
++        local exact=surveyedLeg(from,to,false,true,nil,nil,true)
++        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
++        exact.surveyedNarrowOrigin,exact.surveyedNarrowTarget=from,to
++        callback(exact);return function()end
++    end
+     local rule=from and to and from.map==to.map and coastArcRules[from.map]
+     if rule then
+         local stopped,job=false,nil
+@@ -8045,6 +8059,94 @@
+     return blocked~=nil and not intersects(blocked.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,x,y)
+ end
+ 
++-- A physically corroborated single-layer narrow stand can rejoin only
++-- its already surveyed, directional stock-pin route. This is never a
++-- general allowance for another platform, close-by destination, or floor.
++function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
++    local maps,character,settings=C_Map,AT.char,AT.db
++    local side=playerSide()
++    if (world~=0 and world~=1) or not maps or not settings or settings.enabled==false
++        or settings.showQuestRoute==false or (side~=1 and side~=2) or geometryEvidenceBuild()~="71139"
++        or not (finite(x) and finite(y) and finite(z)) then return end
++    local read,has,best,info,city,pose,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
++        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
++        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
++    local body=UnitPosition
++    local kind=Enum and Enum.UIMapType
++    local root=world==0 and 1415 or 1414
++    local function off(fn,...)
++        local v=call(fn,...)
++        return (not issecretvalue or not issecretvalue(v)) and v==false
++    end
++    local function status()
++        return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,settings)
++            and settings.enabled~=false and settings.showQuestRoute~=false
++            and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
++            and rawequal(best,maps.GetBestMapForUnit) and rawequal(info,maps.GetMapInfo)
++            and rawequal(city,maps.IsCityMap) and rawequal(pose,maps.GetPlayerMapPosition)
++            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
++            and rawequal(body,UnitPosition) and side==playerSide() and geometryEvidenceBuild()=="71139"
++            and call(best,"player")==origin.map and call(has)==true
++            and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
++            and off(UnitOnTaxi,"player") and off(IsFalling) and off(UnitInVehicle,"player")
++            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
++    end
++    if not status() then return end
++    local function typed(id,t,parent)
++        local r=call(info,id)
++        return type(r)=="table" and (not issecretvalue or not issecretvalue(r))
++            and finite(rawget(r,"mapID")) and rawget(r,"mapID")==id
++            and finite(rawget(r,"mapType")) and rawget(r,"mapType")==t
++            and finite(rawget(r,"parentMapID")) and rawget(r,"parentMapID")==parent
++    end
++    local function currentPin()
++        local nav,source=call(AT.GetWalkingNavigationID)
++        if not finite(nav) or nav~=-1 or issecretvalue and issecretvalue(source) or source~="waypoint" then return end
++        local raw=call(AT.GetNativeUserWaypoint)
++        if type(raw)~="table" or issecretvalue and issecretvalue(raw)
++            or not (finite(raw.map) and finite(raw.x) and finite(raw.y))
++            or call(AT.IsActiveTownServiceWaypoint,raw)==true then return end
++        local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
++        if owner~=nil or not finite(chart) or chart~=raw.map or type(selected)~="table"
++            or issecretvalue and issecretvalue(selected)
++            or not (finite(selected.map) and finite(selected.x) and finite(selected.y))
++            or selected.map~=raw.map or selected.x~=raw.x or selected.y~=raw.y then return end
++        return raw
++    end
++    local function exactBody()
++        local X,Y,Z,W=call(body,"player")
++        return finite(W) and W==world and finite(X) and finite(Y) and finite(Z)
++            and (X-x)^2+(Y-y)^2<=.02^2 and abs(Z-z)<=.20
++    end
++    local function stockBlank()
++        local ok,v=pcall(pose,origin.map,"player")
++        if not ok or issecretvalue and issecretvalue(v) then return end
++        if v==nil then return true end
++        local a,b=call(v.GetXY,v)
++        return finite(a) and finite(b) and a==0 and b==0
++    end
++    local D=eligible(origin)
++    if not D or D.world~=world or D.navigationBuild~=71139 or D.cells~=67
++        or not D.endpointFlags2 or D.topologyProof~=dryFeederTopology[world] then return end
++    local w,X,Y=project(origin)
++    if w~=world or (X-x)^2+(Y-y)^2>.02^2 then return end
++    local i,j=floor(x/TILE*67)-D.tx*67,floor(y/TILE*67)-D.ty*67
++    local mask,h,layer,narrow=bits(D,i,j)
++    if not mask or layer or not narrow or abs(z-h)>5 then return end
++    local goal=currentPin()
++    local zone=kind and kind.Zone or 3
++    if not goal or target and (target.map~=goal.map or target.x~=goal.x or target.y~=goal.y)
++        or not typed(root,kind and kind.Continent or 2,947)
++        or not typed(origin.map,zone,root) or not typed(goal.map,zone,root)
++        or not off(city,origin.map) or not off(city,goal.map) or not stockBlank() or not exactBody() then return end
++    local q,p=transform(D,goal,false)
++    local guards=factionHazards(world)
++    if not q or not guards or not approachSafe(D,guards,goal,q,p)
++        or not surveyedLeg(origin,goal,true,true,nil,nil,true) then return end
++    local current=currentPin()
++    return current and current.map==goal.map and current.x==goal.x and current.y==goal.y and status() and exactBody()
++end
++
+ -- Dry origin evidence for Zephras transfer advice only, never a new
+ -- routing capability or a substitute faction-hazard map for world 2991.
+ -- Race, native progression, live map identity and motion are separately
+@@ -8063,6 +8165,10 @@
+ 
+ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
+     local D=eligible(origin)
++    if origin and origin.surveyedNarrowOrigin then
++        if D and goal and pinTarget and surveyedLeg(origin,goal,true,true,nil,nil,true) then return api end
++        return
++    end
+     -- Layered targets remain invalid. An exact measured origin may use
+     -- its dedicated connector only while the current floor is proved.
+     if D and transform(D,origin,not snapshot,true) then return api end
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3771,7 +3771,8 @@
+         for objectiveIndex,o in ipairs(list) do
+             local label=field(o,"text")
+             if is(label,"nil") or is(label,"string") and label=="" then
+-                local direction=not row.partyOnly and call(AT.GetRankQuestExplorationHint,row.id,o,list)
++                local direction=not row.partyOnly and (call(AT.GetRankQuestExplorationHint,row.id,o,list)
++                    or call(AT.GetRankQuestExactObjectWork,row.id,o))
+                 if is(direction,"string") then add(direction,0,.56,.86,.83) end
+             elseif is(label,"string") then
+                 local kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label)
+@@ -3785,7 +3786,8 @@
+                 if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
+                 local captureNames,captureIDs
+                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
+-                local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
++                local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
++                local acquisition=not done and (objectWork or call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o))
+                 local fieldHint=not row.partyOnly and not done and not acquisition
+                     and (call(AT.GetRankQuestNativeFieldHint,row.id,o)
+                         or call(AT.GetRankQuestExplorationHint,row.id,o,list))
+@@ -3821,7 +3823,8 @@
+                 local combatNames,combatIDs
+                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
+                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
+-                if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
++                if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
++                elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
+                 elseif captureNames then
+                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
+                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -1560,6 +1560,103 @@
+     end
+     return true,found
+ end
++
++-- Verified world-object actions for exact held native objective records.
++-- Efficient Games Forever native cache (CC BY 4.0); see source/license notices.
++-- Raw ID/amount and instructions separately qualify. No positions or actions.
++local rankExactObjectWork={
++    [498]={"The Rescue","ffffffffffffffff","",
++        {381177,1721,1,"rescue drull","At Durnholde Keep, unlock the ball and chain holding Drull with the Dull Iron Key or Lockpicking 100.",{[71139]=true,[71309]=true,[71346]=true}},
++        {381178,1722,1,"rescue tog'thar","At Durnholde Keep, unlock the ball and chain holding Tog'thar with the Burnished Gold Key or Lockpicking 100.",{[71139]=true,[71309]=true,[71346]=true}},
++    },
++    [532]={"Battle of Hillsbrad","ffffffffffffffff","H",
++        {380563,1761,1,"hillsbrad proclamation destroyed","Destroy the proclamation in the Hillsbrad Fields town hall. The Town Registry is a separate objective.",{[71139]=true,[71309]=true,[71346]=true}},
++    },
++    [786]={"Thwarting Kolkar Aggression","ffffffffffffffff","H",
++        {380847,3189,1,"attack plan: valley of trials destroyed","Destroy the Valley of Trials plan inside Kolkar Crag, not at the Valley of Trials. Check the tents for the other two plans.",{[71139]=true,[71309]=true,[71346]=true}},
++        {380848,3190,1,"attack plan: sen'jin village destroyed","Destroy the Sen'jin Village plan inside Kolkar Crag, not in Sen'jin Village. Check the tents for the other two plans.",{[71139]=true,[71309]=true,[71346]=true}},
++        {380849,3192,1,"attack plan: orgrimmar destroyed","Destroy the Orgrimmar plan inside Kolkar Crag, not in the city. Check the tents for the other two plans.",{[71139]=true,[71309]=true,[71346]=true}},
++    },
++    [1172]={"The Brood of Onyxia","ffffffffffffffff","H",
++        {381035,20359,5,"egg of onyxia destroyed","Break the eggs in Wyrmbog, southern Dustwallow Marsh. This is an outdoor objective, not an Onyxia raid.",{[71139]=true,[71309]=true}},
++    },
++    [3701]={"The Smoldering Ruins of Thaurissan","ffffffffffffffff","A",
++        {382856,153556,12,"information recovered","Inspect Thaurissan Relics scattered through the ruins in Burning Steppes, not at the Ironforge hand-in.",{[71139]=true,[71309]=true}},
++    },
++    [6395]={"Marla's Last Wish","ffffffffffffffff","H",
++        {383005,178090,1,"samuel's remains buried","Recover Samuel Fipps' remains at the ruined camp northeast of Deathknell. Bury them at Marla's grave in the first row of the Deathknell graveyard.",{[71139]=true,[71309]=true,[71346]=true}},
++    },
++    [93828]={"Herbs of the Hollow","ffffffffffffffff","",
++        {467540,617129,10,"","Collect the herbs hanging throughout Barkskin Burrow. Look among the roots inside the den.",{[71139]=true,[71309]=true,[71346]=true}},
++    },
++    [94843]={"From Seed to Sprout","55155555b1354c4d","A",
++        {469232,621767,5,"sapling planted","Use Halligan Turner's tree-sprouting kit at planting spots near the lumber camp work sites.",{[71309]=true}},
++    },
++    [96296]={"Fetid Corruption","ffffffffffffffff","",
++        {472745,651430,6,"","Remove the Corrupted Knots from infected trees near the pulsing nodule in Mount Hyjal.",{[71139]=true,[71309]=true,[71346]=true}},
++    },
++}
++
++function AT.GetRankQuestExactObjectWork(qid,o)
++    local p=pos(qid) and rankExactObjectWork[qid]
++    if not p or not english() or not public(o,"table") or not public(o.type,"string")
++        or (o.type~="gameObject" and o.type~="object")
++        or not public(o.finished,"boolean") or o.finished then return end
++    local b,v=cohortClientBuild()
++    if not public(v,"string") or v~="1.60.1" or not b then return end
++    local side=value(UnitFactionGroup,"player")
++    if side~="Alliance" and side~="Horde" or p[3]~="" and side:sub(1,1)~=p[3] then return end
++    if p[2]~="ffffffffffffffff" then
++        if type(UnitRace)~="function" then return end
++        local ok,_,_,race=pcall(UnitRace,"player")
++        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
++            or value(AT.QuestCatalogRaceAllows,p[2],race,side=="Alliance" and 1 or 2)~=true then return end
++    end
++    local Q=C_QuestLog
++    local ready=value(Q and Q.ReadyForTurnIn,qid)
++    local complete=value(Q and Q.IsComplete,qid)
++    if value(Q and Q.IsOnQuest,qid)~=true or ready~=false
++        or complete==true or complete==1 or value(Q and Q.IsFailed,qid)==true
++        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
++        or value(Q and Q.IsQuestDisabledForSession,qid)==true
++        or value(Q and Q.GetTitleForQuestID,qid)~=p[1] then return end
++    for _,key in ipairs({"objectiveType","typeId","typeID"}) do
++        local field=o[key]
++        if not public(field,"nil") and (not public(field,"number") or field~=2) then return end
++    end
++    for _,key in ipairs(nativeActionNotObjects) do
++        if not public(o[key],"nil") then return end
++    end
++    -- Lower-case and strip only stock progress/color form. A truly
++    -- unlabeled native objective needs an exact objective/object identity.
++    local label=o.text
++    if not public(label,"nil") and (not public(label,"string") or #label>180) then return end
++    local caption=public(label,"string") and cleanObjective(label) or ""
++    if caption~="" then caption=caption:gsub("[%.!]+$","") end
++    local have,need=o.numFulfilled,o.numRequired
++    if not public(have,"number") or have<0 or have%1~=0 or not pos(need) or have>=need then return end
++    if public(label,"string") then
++        local done,total=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
++        local tail,tailTotal=label:match("(%d+)%s*/%s*(%d+)%)?%s*$")
++        if done and (tonumber(done)~=have or tonumber(total)~=need)
++            or tail and (tonumber(tail)~=have or tonumber(tailTotal)~=need) then return end
++    end
++    local match
++    for k=4,#p do
++        local r=p[k]
++        if r[3]==need and r[6][b] and r[4]==caption then
++            local a,record=nativeActionIdentity(o,nativeActionRecords,r[1])
++            local c,object=nativeActionIdentity(o,nativeActionSubjects,r[2])
++            if a and c and (caption~="" or record or object) then
++                if match then return end
++                match=r
++            end
++        end
++    end
++    return match and match[5]
++end
++
++
+ -- Native quest checks adapted from Efficient Games 71139/71309/71346 (CC BY 4.0).
+ -- Exact criterion, prereq caption, eligibility mask and authored trainer/camp name.
+ -- Place labels are directions from the published native quest text; riding places
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -298,9 +298,9 @@
+         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
+         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
+     end
+-    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital
++    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow
+     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
+-        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
++        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
+         if originReason then return nil,originReason end
+     else
+         local player=call(maps.GetPlayerMapPosition,playerMap,"player")
+@@ -316,7 +316,8 @@
+         heading = call(GetPlayerFacing)
+         if not finite(heading) then minimapProjection,heading=false,0 end
+     end
+-    local origin = {map=playerMap, x=px, y=py, coldCapitalSource=coldCapital==true or nil}
++    local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
++        surveyedNarrowOrigin=surveyedNarrow==true or nil}
+     local path, selected, why
+     if staging and playerMap==1446 then
+         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -971,7 +971,7 @@
+ -- Shared by map-pin progress and near-pin arrival. A healthy map sample
+ -- remains the default. UnitPosition is not a vote to choose between two
+ -- plausible but contradictory positions; that state cannot advance a route.
+-function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVisual)
++function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVisual,narrowTarget)
+     local maps=C_Map
+     if not maps or not finite(map) then return end
+     local function vectorXY(v)
+@@ -979,7 +979,7 @@
+     end
+     local pos,stockOK=rawSample,true
+     local knownCity=map>=1453 and map<=1458
+-    if (map==2521 or knownCity) and allowRecovery then
++    if (map==2521 or knownCity or minimapVisual==true) and allowRecovery then
+         if not clean(pos) then return end
+         if not pos then
+             stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
+@@ -987,6 +987,7 @@
+         end
+     else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
+     local x,y=vectorXY(pos)
++    local posx,posy=x,y
+     local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
+         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
+     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
+@@ -1076,6 +1077,14 @@
+         -- both the map and fast minimap must discard stale proof/pixels.
+         return x,y,nil,true,true,nil,nil,blank
+     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
++        -- Renderer-only narrow stand proof. Do not give it to travel
++        -- advice, arrival or callers without an explicitly blank stock
++        -- read. Always invalidate cached paint when this proof expires.
++        local cleanBlank=stockOK and clean(pos) and (pos==nil or posx==0 and posy==0)
++        if minimapVisual==true and cleanBlank
++            and safe(AT.IsRecoveredSurveyedPinOrigin,origin,world,wx,wy,z,narrowTarget)==true then
++            return x,y,nil,true,true,nil,nil,nil,true
++        end
+         return nil,nil,"position_conflict"
+     end
+     return x,y,nil,true,blank
+@@ -1358,6 +1367,7 @@
+     end
+     local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
+     if api then return api,nav,road end
++    if from.surveyedNarrowOrigin then return nil,nil,nil,lastFailure end
+     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
+     return api,nav,road,lastFailure
+ end
+@@ -1421,8 +1431,33 @@
+ 
+ -- A held paint can outlive map coordinates briefly, but not positive
+ -- evidence that its current pin path belongs to a different floor.
++local leavesSurveyedNarrowOrigin
++local function sameExactSurvey(a,b)
++    return a and b and a.map==b.map and a.x==b.x and a.y==b.y
++end
+ function AT.IsPublishedWaypointFloorCurrent(path,map)
+     local saved=lastPublished
++    if path and path.surveyedNarrowOrigin then
++        if not saved or saved.path~=path or saved.quest~=WAYPOINT_ID then return false end
++        local original=path.surveyedNarrowOrigin
++        local target,owner,chart=AT.GetSelectedUserWaypoint()
++        if not sameExactSurvey(path.surveyedNarrowTarget,target)
++            or AT.DoesPublishedWaypointMatch(path,owner,chart)~=true then
++            AT.ReplanQuestWalking(path)
++            return false
++        end
++        local x,y,_,_,_,_,_,_,scoped=AT.GetWaypointPlayerCoordinates(original.map,true,nil,true,path.surveyedNarrowTarget)
++        if scoped~=true or x~=original.x or y~=original.y then
++            -- A fast draw should give the full renderer a chance to
++            -- verify clean departure onto ordinary ground without
++            -- first erasing the unchanged signed path.
++            if finite(x) and finite(y) and leavesSurveyedNarrowOrigin(saved,{map=original.map,x=x,y=y}) then
++                return false
++            end
++            AT.ReplanQuestWalking(path)
++            return false
++        end
++    end
+     if saved and saved.path==path and saved.quest==WAYPOINT_ID
+         and ((path.durotarFloorArc or path.teldrassilFloorArc)
+             and (not AT.IsCertifiedCoastArcCurrent or not AT.IsCertifiedCoastArcCurrent(path))
+@@ -2011,7 +2046,7 @@
+             or not settings or settings.enabled==false
+             or settings.showQuestRoute==false or s.turnIn or s.dryRetry
+             or path and (path.roadAware or path.measuredFloorOrigin
+-            or path.freewindApproach or path.gromgolApproach or path.signedAlternative
++            or path.freewindApproach or path.gromgolApproach or path.signedAlternative or path.surveyedNarrowOrigin
+             or path.verifiedTurnInApproach or path.nearbyApproach or path.observedApproach
+             or path.durotarFloorArc or path.teldrassilFloorArc)
+             or safe(maps.GetBestMapForUnit,"player")~=from.map then return false end
+@@ -2054,6 +2089,46 @@
+     return path and path.questSurveyPhase and safe(AT.IsQuestSurveyPhaseCurrent,path)~=true
+ end
+ 
++-- Leave the special origin contract only at an independently observed
++-- ordinary dry point on the already signed line. Readable stock XY alone
++-- is not proof of the floor, nor authorization to snap to another line.
++leavesSurveyedNarrowOrigin=function(saved,from)
++    local mark=saved.path.surveyedNarrowOrigin
++    if not mark or from.surveyedNarrowOrigin or from.map~=mark.map then return false end
++    local maps=C_Map
++    local z,w,x,y=currentFloorSample()
++    if not maps or (w~=0 and w~=1) or safe(maps.GetBestMapForUnit,"player")~=from.map
++        or not verifiedOutdoors() or not CreateVector2D then return false end
++    local function off(fn,...)
++        local value=safe(fn,...)
++        return clean(value) and value==false
++    end
++    if not (off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
++        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
++    local function point(p)
++        local world,pos=safe(maps.GetWorldPosFromMapPos,p.map,safe(CreateVector2D,p.x,p.y))
++        local X,Y
++        if clean(pos) and pos then X,Y=safe(pos.GetXY,pos) end
++        if world==w and finite(X) and finite(Y) then return X,Y end
++    end
++    local X,Y=point(from)
++    if not X or (x-X)^2+(y-Y)^2>.10^2 or safe(AT.IsRecoveredWaypointOriginGround,from,w,x,y,z)~=true then return false end
++    local A,B
++    for _,p in ipairs(saved.path.waypoints) do
++        local U,V=point(p)
++        if U and A then
++            local dx,dy=U-A,V-B
++            local n=dx*dx+dy*dy
++            if n>0 then
++                local s=math.max(0,math.min(1,((x-A)*dx+(y-B)*dy)/n))
++                if (x-A-s*dx)^2+(y-B-s*dy)^2<=.15^2 and rawequal(maps,C_Map) then return true end
++            end
++        end
++        A,B=U,V
++    end
++    return false
++end
++
+ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
+     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
+         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
+@@ -2094,6 +2169,24 @@
+     if quest==WAYPOINT_ID and #cache.points>0 and saved and saved.quest==WAYPOINT_ID
+         and not sameWaypointOwner(saved,cache) then
+         lastPublished,lastRouteProgress,saved=nil,nil,nil
++    end
++    if quest==WAYPOINT_ID and saved and saved.path.surveyedNarrowOrigin
++        and #cache.points==1 and saved.key==cache.key and sameWaypointOwner(saved,cache)
++        and sameExactSurvey(saved.path.surveyedNarrowTarget,cache.points[1])
++        and saved.faction==walkingFaction(saved.api) and leavesSurveyedNarrowOrigin(saved,from) then
++        saved.path.surveyedNarrowOrigin,saved.path.surveyedNarrowTarget=nil,nil
++        if state and state.path==saved.path then state.from=from end
++    end
++    if from.surveyedNarrowOrigin or saved and saved.path.surveyedNarrowOrigin
++        or state and state.from.surveyedNarrowOrigin then
++        local function same(p,target,owner)
++            return p and from.surveyedNarrowOrigin and p.surveyedNarrowOrigin and sameExactSurvey(from,p)
++                and #cache.points==1 and sameExactSurvey(target,cache.points[1]) and sameWaypointOwner(owner,cache)
++        end
++        if saved and not same(saved.path.surveyedNarrowOrigin,saved.path.surveyedNarrowTarget,saved) then
++            lastPublished,lastRouteProgress,saved=nil,nil,nil
++        end
++        if state and not same(state.from,state.best,state) then clear() end
+     end
+     -- Native objective credit can land inside the sampling interval even
+     -- with a healthy player position. Drop only a proven completed target,
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1010,6 +1010,12 @@
+         end
+     end
+ 
++    if walk and snapshot.path.surveyedNarrowOrigin
++        and call(AT.IsPublishedWaypointFloorCurrent,snapshot.path,snapshot.path.surveyedNarrowOrigin.map)~=true then
++        AT.HideWorldQuestRoute("surveyed pin origin changed")
++        return
++    end
++
+     if walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach) then
+         local mark=snapshot.path.gromgolApproach
+         local map=mark and (mark.source or 1434) or 1441
