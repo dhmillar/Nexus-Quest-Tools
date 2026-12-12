@@ -1,7 +1,7 @@
 ## Level Guide
-- Follow keeps verified Lore delivery instructions across Undercity and outdoor zones. Conversation quests with verified contacts now highlight the remaining people and stop showing a completed objective map while waiting for the game's hand-in confirmation.
-- The Paladin charger guide distinguishes Alliance and Forsaken preparation, including feed providers and the right barding, Scryer and soul. It doesn't claim access or repeat a ritual already credited.
+- Applies verified class restrictions for 34 quests, including nine Sunken Temple finales. Ineligible class quests no longer drive zone recommendations, pickup counts, or estimated XP. Completion history still takes priority.
+- The Rogue Talisman of Kazdor quest now shows its solo requirement instead of advising a normal Zul'Farrak group run. The guide points to Fahrad only when the turn-in is verified.
+- Follow shows recorded objectives for two verified quests when the live objective list is unavailable. Live objective details take over when they return; recorded text never supplies a new pin.
 
-## Rank Quest and routing
-- Adds missing field directions for 52 quests across 68 objectives. Follow the correct summon, placement, or other field action rather than just seeing the progress counter.
-- On 21 existing walking routes, navigation can start a short way along the first verified flat segment. Unverified nearby ground, slopes, and different floors do not gain new coverage.
+## Rank Quest
+- Adds missing search directions for 45 quests across 70 exact item objectives, including shipwrecks, Nat Pagle's distinct fishing sites, and the pickpocket action for Barton's report. Existing progress and loot evidence labels are preserved.
