@@ -1340,7 +1340,8 @@ end
 function AT.IsPublishedWaypointFloorCurrent(path,map)
     local saved=lastPublished
     if saved and saved.path==path and saved.quest==WAYPOINT_ID
-        and (path.durotarFloorArc and (not AT.IsDurotarFloorArcCurrent or not AT.IsDurotarFloorArcCurrent(path))
+        and ((path.durotarFloorArc or path.teldrassilFloorArc)
+            and (not AT.IsCertifiedCoastArcCurrent or not AT.IsCertifiedCoastArcCurrent(path))
             or publishedPinChangedFloor(saved,WAYPOINT_ID,finite(map) and map or saved.map)) then
         AT.ReplanQuestWalking(path)
         return false
@@ -1979,7 +1980,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             if pinChangedFloor(state) then clear() end
         end
     end
-    if saved and (saved.path.durotarFloorArc and safe(AT.IsDurotarFloorArcCurrent,saved.path,from)~=true
+    if saved and ((saved.path.durotarFloorArc or saved.path.teldrassilFloorArc)
+            and safe(AT.IsCertifiedCoastArcCurrent,saved.path,from)~=true
         or saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true
         or saved.path.gromgolApproach and safe(AT.IsGromgolWalkStageCurrent,saved.path,from)~=true) then
         AT.CancelQuestWalking()

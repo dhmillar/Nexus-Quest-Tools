@@ -43,3 +43,15 @@ start/destination admission is unchanged; isolated traces require
 compatible live floor evidence. Local admission scores derive from
 the exact converted terrain, these typed approaches, and faction
 restrictions. This is not generic cave, swimming or phase coverage.
+
+## Scoped Teldrassil coast floor link
+
+The three reciprocal dry links in world 1, tile 1979 and their signed
+typed approach records derive from the same attributed SPF v1.51.1
+GPL-3.0-or-later terrain. The source is `Nav1_31.lua`, blob
+`e0ccbf3d65c07c62e16b988496985df486f5abde`. The exact source trace
+is 1055/0 → 1056/1 → 1057/1 → 1058/0; the three physical connections
+are distinct from the higher surfaces at these coordinates. Neither
+typed terminal is admitted as an ordinary destination or player origin.
+This only covers the proven Alliance outdoor approach, not ships,
+ports, phase changes, other floor transitions, or all of Teldrassil.
