@@ -2057,13 +2057,19 @@ function AT.RefreshQuests(routeAlreadyHandled)
     updateQuestRuntime()
     if not shouldReconcile() then return end
     running=true
-    local oldFocus,oldRole=focus,focusTurnIn
+    local oldFocus,oldRole,oldAutoArea=focus,focusTurnIn,autoFocusArea
     local perf=AT.PerfBegin and AT.PerfBegin()
     local ok, err=pcall(run)
     if perf then AT.PerfEnd("Quest focus",perf) end
     running=nil
     updateQuestRuntime()
-    local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn)
+    -- A quest can have genuine objective points in two different zones.
+    -- The ID/role may stay the same after the renderer drops the old chart.
+    local changedChart=focus and oldFocus==focus and validID(oldAutoArea)
+        and validID(autoFocusArea) and oldAutoArea~=autoFocusArea
+        and AT.db.showQuestRoute~=false and zoneID(autoFocusArea)==autoFocusArea
+        and call(IsIndoors)~=true and call(IsInInstance)~=true
+    local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn) or changedChart
     local changedTarget
     if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
         runtime.routeDirty=nil
@@ -2079,9 +2085,21 @@ function AT.RefreshQuests(routeAlreadyHandled)
     end
 end
 
-local function schedule(delay)
-    if queued or not shouldReconcile() then return end
-    local token={}
+local function schedule(delay,playerChartEvent)
+    if not shouldReconcile() then return end
+    if queued then
+        if not (playerChartEvent and queued.routine) then return end
+        -- Do not let an unrelated buffered log event delay a positively new
+        -- player chart. Duplicate map/zone notifications stay coalesced.
+        local map=call(M and M.GetBestMapForUnit,"player")
+        local area=zoneID(map)
+        if not validID(autoFocusArea) or not validID(area) or area==autoFocusArea
+            or call(IsIndoors)==true or call(IsInInstance)==true then return end
+        local timer=runtime.timer
+        queued,runtime.timer=nil,nil
+        if timer then call(timer.Cancel,timer) end
+    end
+    local token={routine=delay~=nil and delay>0}
     queued=token
     local function apply()
         if queued~=token then return end
@@ -2184,7 +2202,7 @@ function AT.InitQuests()
             -- The native log can emit a burst of updates per combat or loot
             -- action. Coalesce routine updates into one proximity scan.
             local routine=event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_WATCH_LIST_CHANGED"
-            schedule(routine and .22 or 0)
+            schedule(routine and .22 or 0,autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"))
         end
     end)
     runtime.events={

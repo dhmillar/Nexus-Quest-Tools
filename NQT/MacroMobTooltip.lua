@@ -125,11 +125,12 @@ do
     local active,frame,hooked,indexedMap
     local byNPC,lootByNPC,plates,units={},{},setmetatable({}, {__mode="k"}),{}
     local indexedLootMode,lastGroupMode
+    local watchedTooltip
     local queued,zoneGeneration,settling=false,0,false
     local function npc(unit)
         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
         local guid=plain(read(UnitGUID,unit))
-        return guid and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+        return guid and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")),guid
     end
     local function playerMap()
         return C_Map and read(C_Map.GetBestMapForUnit,"player")
@@ -261,22 +262,70 @@ do
             if not seen[p] then paint(p,nil,false) end
         end
     end
-    local function rebuild()
-        index();refreshPlates()
-    end
     local function appendRows(t,rows,count)
         for _,line in ipairs(rows) do
             if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,1,.59,.22,true) end
         end
     end
+    local function tooltipRows(id)
+        if not active or indexedMap~=playerMap() then return end
+        local sources=lootByNPC[id]
+        return byNPC[id],sources and indexedLootMode==lootMode() and sources or nil
+    end
+    local function nativeUnitInfo(t)
+        local unitType=Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit
+        if not unitType or type(t.RefreshDataNextUpdate)~="function"
+            or read(t.IsTooltipType,t,unitType)~=true then return end
+        local info=read(t.GetPrimaryTooltipInfo,t)
+        if type(info)=="table" then return info end
+    end
+    local function sameLines(a,b)
+        if a==b then return true end
+        if not a or not b or #a~=#b then return false end
+        for i=1,#a do if a[i]~=b[i] then return false end end
+        return true
+    end
     local function tooltip(t)
-        if not active or (not next(byNPC) and not next(lootByNPC)) or indexedMap~=playerMap() then return end
+        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC) then return end
         local _,unit=read(t.GetUnit,t)
-        local id=npc(plain(unit))
-        if not id or type(t.AddLine)~="function" then return end
+        unit=plain(unit)
+        local id,guid=npc(unit)
+        if not id or type(t.AddLine)~="function" then watchedTooltip=nil;return end
+        local regular,sources=tooltipRows(id)
+        local last=watchedTooltip
+        local sameUnit=last and last.unit==unit and last.guid==guid
+        local info=(regular or sources or sameUnit) and nativeUnitInfo(t)
+        -- Observe only a real Unit tooltip to which we contributed, and
+        -- remember its native identity through a finish -> needed transition.
+        if info and (regular or sources or sameUnit and last.info==info) then
+            if sameUnit and last.info==info and sameLines(last.regular,regular) and sameLines(last.sources,sources) then
+                last.pending=nil
+            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources} end
+        else watchedTooltip=nil end
+        if not regular and not sources then return end
         local count=whole(read(t.NumLines,t)) or 0
-        if byNPC[id] then appendRows(t,byNPC[id],count) end
-        if lootByNPC[id] and indexedLootMode==lootMode() then appendRows(t,lootByNPC[id],count) end
+        if regular then appendRows(t,regular,count) end
+        if sources then appendRows(t,sources,count) end
+    end
+    local function refreshVisibleTooltip()
+        local old,t=watchedTooltip,GameTooltip
+        if not old then return end
+        if not t or read(t.IsShown,t)~=true or nativeUnitInfo(t)~=old.info then
+            watchedTooltip=nil;return
+        end
+        local _,unit=read(t.GetUnit,t)
+        unit=plain(unit)
+        local id,guid=npc(unit)
+        if not id or unit~=old.unit or guid~=old.guid then watchedTooltip=nil;return end
+        local regular,sources=tooltipRows(id)
+        if old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) then return end
+        -- Let Blizzard do its ordinary next-update rebuild. It keeps native
+        -- content/owner selection and reruns the safe Unit tooltip post-call.
+        -- No ClearLines, SetUnit, named region rewrite, or new ticking job.
+        old.pending=pcall(t.RefreshDataNextUpdate,t)
+    end
+    local function rebuild()
+        index();refreshPlates();refreshVisibleTooltip()
     end
     local function schedule()
         if queued or settling then return end
@@ -296,7 +345,7 @@ do
         -- Invalidate the old chart immediately, even when the client still
         -- returns it during the zone event. Re-read at bounded arrival points.
         byNPC,lootByNPC,indexedLootMode={},{},nil
-        refreshPlates()
+        refreshPlates();refreshVisibleTooltip()
         if C_Timer and type(C_Timer.After)=="function" then
             for _,delay in ipairs({.15,.65}) do
                 C_Timer.After(delay,function()
@@ -327,7 +376,7 @@ do
             lastGroupMode=mode
             if indexedLootMode~=nil and indexedLootMode~=mode then
                 lootByNPC,indexedLootMode={},nil
-                refreshPlates()
+                refreshPlates();refreshVisibleTooltip()
             end
             schedule()
         elseif event~="UNIT_QUEST_LOG_CHANGED" or unit=="player" then
@@ -342,6 +391,8 @@ do
                 frame:UnregisterAllEvents()
                 byNPC,lootByNPC,units,indexedMap,indexedLootMode,lastGroupMode={},{},{},nil,nil,nil
                 for _,m in pairs(plates) do read(m.Hide,m) end
+                refreshVisibleTooltip()
+                watchedTooltip=nil
             end
             return
         end
