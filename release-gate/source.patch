@@ -1,370 +1,535 @@
+--- a/NQT/ForeverQuestFacts.lua
++++ b/NQT/ForeverQuestFacts.lua
+@@ -14140,3 +14140,52 @@
+  [99130]={[286215]={record=479454,count=6,[0]={{113,11,25,2,70938,1}}}},
+  [99152]={[286259]={record=479469,count=6,[0]={{260428,5,13,0,71037,1}}}},
+ }
++
++-- Exact quest/item source provenance without odds. Efficient Games (CC BY 4.0).
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
++-- [item] = {current native objective record, required count, verified faction,
++--           {{NPC template, historical build, 0 solo / 1 party, UiMap, add missing source}}}
++-- The chart describes the historical observed source, not a spawn coordinate.
++AT.ForeverRankQuestSourceWitnesses={
++ [19]={[1260]={379944,1,"Alliance",{{486,71346,1,1433,false}}}},
++ [34]={[3631]={379967,1,"Alliance",{{345,71346,1,1433,false}}}},
++ [101]={[1129]={381501,10,"Alliance",{{210,71346,1,1431,false}}},[1130]={381502,5,"Alliance",{{569,71346,1,1431,false}}}},
++ [115]={[1261]={380123,3,"Alliance",{{436,71346,1,1433,false}}}},
++ [169]={[3633]={380104,1,"Alliance",{{334,71346,1,1433,false}}}},
++ [177]={[1946]={380105,1,"Alliance",{{511,71346,0,1431,false},{511,71346,1,1431,false}}}},
++ [180]={[3632]={379966,1,"Alliance",{{703,71346,1,1433,false}}}},
++ [181]={[1968]={381141,1,"Alliance",{{300,71346,1,1431,false}}}},
++ [249]={[3617]={380994,1,"Alliance",{{397,71346,1,1433,false}}}},
++ [256]={[2561]={380056,1,"Alliance",{{1210,71346,1,1432,false}}}},
++ [279]={[3618]={380138,1,"Alliance",{{1259,71346,1,1437,false}}}},
++ [376]={[3264]={380345,6,"Horde",{{1513,71346,0,1420,false}}}},
++ [381]={[3266]={380334,12,"Horde",{{1667,71346,0,1420,false}}}},
++ [451]={[3258]={380357,1,"Horde",{{1909,71346,0,1421,false}}}},
++ [470]={[3349]={380636,1,"Alliance",{{1032,71346,0,1437,false},{1032,71346,1,1437,false}}}},
++ [474]={[3625]={381180,1,"Alliance",{{2091,71346,1,1437,false}}}},
++ [544]={[3688]={380532,1,"Horde",{{2414,71346,0,1416,false}}},[3689]={380530,1,"Horde",{{2411,71346,0,1416,false}}},[3690]={380531,1,"Horde",{{2412,71346,0,1416,false}}},[3691]={380529,1,"Horde",{{2413,71346,0,1416,false}}}},
++ [552]={[3708]={380523,1,"Horde",{{2249,71346,1,1424,false}}}},
++ [776]={[4841]={381149,1,"Horde",{{3058,71346,0,1412,false}}}},
++ [827]={[4871]={380845,6,"Horde",{{3196,71346,0,1411,false}}}},
++ [873]={[5104]={381312,1,"Horde",{{3476,71346,0,1413,false}}}},
++ [882]={[5101]={380478,1,"Horde",{{3257,71346,0,1413,false}}}},
++ [913]={[5164]={380786,1,"Horde",{{3424,71346,0,1413,false}}}},
++ [1136]={[5811]={380977,1,"Horde",{{4504,71346,0,1416,false}}}},
++ [1164]={[5830]={380950,1,"Horde",{{4480,71346,0,1417,false}}},[5831]={380952,1,"Horde",{{4479,71346,0,1417,false}}},[5832]={380951,1,"Horde",{{4481,71346,0,1417,false}}}},
++ [4283]={[11467]={383607,50,"Alliance",{{7026,71309,1,1428,true},{7029,71309,1,1428,true}}}},
++ [4300]={[11477]={383392,8,"Horde",{{6506,71139,0,1449,true},{6506,71139,1,1449,true}}}},
++ [5726]={[14544]={383869,1,"Horde",{{3198,71346,0,1411,false}}}},
++ [6583]={[16870]={382353,1,"Horde",{{12900,71346,1,1435,false}}}},
++ [91923]={[282028]={463696,1,"",{{249051,71346,1,2482,false}}}},
++ [92470]={[252665]={464781,1,"",{{251115,71346,0,2521,false}}}},
++ [92550]={[252661]={466245,1,"",{{251966,71346,1,2521,false}}}},
++ [92706]={[253710]={465433,1,"",{{209797,71346,0,1413,false}}}},
++ [93318]={[257942]={466418,1,"",{{254589,71346,1,2521,false}}}},
++ [93759]={[251641]={467337,2,"",{{248041,71346,0,2482,false}}}},
++ [95378]={[273290]={472570,1,"",{{260818,71346,0,2482,false}}},[273291]={470465,1,"",{{260444,71346,0,2482,false}}},[273292]={472569,1,"",{{260443,71346,0,2482,false}}}},
++ [95999]={[271872]={471791,1,"Alliance",{{214519,71346,1,1433,false}}}},
++ [97490]={[278091]={476017,1,"",{{269213,71139,1,1452,true}}}},
++ [98282]={[280319]={477235,1,"Alliance",{{1111,71346,1,1437,false}}}},
++ [98283]={[280331]={477866,1,"Alliance",{{271334,71346,0,1437,false}}}},
++ [98427]={[281048]={477626,1,"Horde",{{272173,71139,0,1412,true}}}},
++}
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -4523,8 +4523,15 @@
-         local source=picked.steps[1]
-         local first={}
-         for k,v in pairs(source) do first[k]=v end
--        if safeTitle(first.actor) and type(first.x)=="number" and type(first.y)=="number" then
--            first.detail=("%s / %.1f, %.1f"):format(first.actor,first.x*100,first.y*100)
-+        if safeTitle(first.actor) then
-+            local suffix=" from "..first.actor
-+            local at=first.title:find(suffix,1,true)
-+            if at and (first.title:sub(at+#suffix)=="" or first.title:sub(at+#suffix)==".") then
-+                first.title=first.title:sub(1,at-1)
-+            end
-+            if type(first.x)=="number" and type(first.y)=="number" then
-+                first.detail=("%s / %.1f, %.1f"):format(first.actor,first.x*100,first.y*100)
-+            end
+@@ -4037,7 +4037,7 @@
+     end
+     -- Policy/result handoff for the Plan Board. The chart and existing
+     -- preview controls remain in charge of what is on screen.
+-    function frame:RefreshLevelingActivity()
++    function frame:RefreshLevelingActivity(reuseContacts)
+         if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
+             or type(AT.BuildLevelingActivityDecision)~="function" then
+             self.activityDecision,self.activityCache=nil,nil
+@@ -4054,13 +4054,36 @@
+                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
+             self.activityCache,cached=c,c
          end
-         -- The provider attests only an outdoor dungeon-quest pickup.
-         -- The next steps are expressly conditional, not a verified path.
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -34,6 +34,16 @@
++        local zones=self.activityBoardZones
++        if areaPicker.planBoard and areaPicker.planBoard:IsShown() and type(zones)=="table" and id(c.mapID) and c.slots and c.slots>0 then
++            local memo=cached.outdoors
++            local same=memo and memo.zones==zones
++            local contacts
++            if not same or not reuseContacts then
++                contacts={}
++                for i=1,math.min(4,#zones) do contacts[i]=openPickupContacts(zones[i],w.result) end
++                if same then for i=1,math.min(4,#zones) do
++                    if not samePickupContacts(memo.contacts[i],contacts[i]) then same=false;break end
++                end end
++            end
++            if not same then
++                memo={zones=zones,contacts=contacts,choices={}}
++                for i=1,math.min(4,#zones) do
++                    local area=zones[i]
++                    local first=expedition(area,w.result,contacts[i],true).entries[1]
++                    if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
++                end
++                cached.outdoors=memo
++            end
++            c.outdoorOptions=memo.choices
++        else cached.outdoors=nil end
+         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon)
+         return self.activityDecision
+     end
+     function frame:UpdateAreaProgress()
+         if not areaPicker:IsShown() then return end
+         if self.areaMode=="leveling" and self.activityDecision then
+-            self:RefreshLevelingActivity()
++            self:RefreshLevelingActivity(true)
+             if self.RefreshPlanBoard then self:RefreshPlanBoard() end
+         end
+         if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
+@@ -4557,32 +4580,59 @@
+         planBoard.owner,planBoard.character=AT.char,who
+         local snapshot=w.result or {}
+         local known=id(snapshot.currentMap)
+-        local d={alternatives={}}
+-        if id(snapshot.level) then
+-            local capacity=questlogSlots(C_QuestLog,snapshot)
+-            for i,a in ipairs(zones or {}) do
+-                if i>2 then break end
+-                local contacts=openPickupContacts(a,snapshot)
+-                local p=fromOutdoor(a,snapshot,capacity,contacts)
+-                if p then
+-                    if i==1 and p.disposition=="actionable" then d.winner=p
+-                    else d.alternatives[#d.alternatives+1]=p end
+-                end
+-            end
+-        end
+         local activity=self.activityDecision
+         local dungeonPlan=nextDungeonAlternatives(activity)
++        -- Don't replace a genuine dungeon alternative with the second
++        -- outdoor card. Those workflows still have the C1 side-by-side.
++        local comparison=not (dungeonPlan and dungeonPlan.disposition=="actionable")
++            and activity and activity.comparison
++        local picks=zones
++        if comparison then
++            local ordering={}
++            for i=1,math.min(4,#(zones or {})) do
++                local area=zones[i]
++                if area.id==comparison.recommendedID then ordering[1]=area
++                elseif area.id==comparison.referenceID then ordering[2]=area end
++            end
++            if ordering[1] and ordering[2] then picks=ordering else comparison=nil end
++        end
++        local capacity=id(snapshot.level) and questlogSlots(C_QuestLog,snapshot)
++        local function displayOutdoor(options)
++            local d={alternatives={}}
++            if id(snapshot.level) then
++                for i,a in ipairs(options or {}) do
++                    if i>2 then break end
++                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
++                    if p then
++                        if i==1 and p.disposition=="actionable" then d.winner=p
++                        else d.alternatives[#d.alternatives+1]=p end
++                    end
++                end
++            end
++            return d
++        end
++        local d=displayOutdoor(picks)
++        if comparison then
++            local a=d.winner and d.winner.steps[1]
++            local b=activity.winner and activity.winner.steps[1]
++            -- Fresh display proof may differ from the comparison snapshot.
++            -- Never reuse a confidence tag or reason for a different pickup.
++            if a and b and a.questID==b.questID and a.actor==b.actor and a.mapID==b.mapID
++                and a.x==b.x and a.y==b.y then
++                d.reason=safeTitle(activity.reason)
++            else d,comparison=displayOutdoor(zones),nil end
++        end
+         if dungeonPlan then
+             if activity.winner and activity.winner.kind=="dungeon" and activity.winner.id==dungeonPlan.id then
+                 if d.winner then table.insert(d.alternatives,1,d.winner) end
+                 d.winner=dungeonPlan
+-            else
+-                table.insert(d.alternatives,1,dungeonPlan)
+-            end
+-            d.reason=safeTitle(activity.reason)
++            elseif comparison then d.alternatives[#d.alternatives+1]=dungeonPlan
++            else table.insert(d.alternatives,1,dungeonPlan) end
++            if not comparison and not activity.comparison then d.reason=safeTitle(activity.reason) end
+         end
+         local r=zones and zones[1] and zones[1].offerComparison
+-        if not dungeonPlan and r and d.winner and id(r.confirmed) and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
++        if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
++            and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
+             d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
+         end
+         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -7,6 +7,10 @@
+     return ordinary(v) and type(v)=="number" and v==v and v>=0 and v<=2147483647 and v%1==0
  end
- local function samePlan(a,b)
-     return a and b and a.id==b.id and a.kind==b.kind and a.stage==b.stage
+ local function id(v) return n(v) and v>0 end
++local function finite(v,limit)
++    return ordinary(v) and type(v)=="number" and v==v and v>=0 and v<=limit
 +end
-+local function brief(value,cap)
-+    if not text(value) or #value<=cap then return value end
-+    local boundary=cap+1
-+    while boundary>1 do
-+        local byte=value:byte(boundary)
-+        if not byte or byte<128 or byte>191 then break end
-+        boundary=boundary-1
-+    end
-+    return value:sub(1,boundary-1).."…"
++local function coordinate(v) return finite(v,1) and v>0 and v<1 end
+ local function text(v)
+     return ordinary(v) and type(v)=="string" and #v>0 and #v<=2048 and not v:find("[|%z\1-\31\127]") and v or nil
  end
- local function labels(e,dungeon)
-     local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
-@@ -164,7 +174,7 @@
-                 end
-                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
-                 local actionY=cardHeight-35
--                local stepSize=preview and 41 or 34
-+                local stepSize=preview and 47 or 50
-                 local limit=math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
-                 for j,row in ipairs(c.steps) do
-                     local step=p and j<=limit and p.steps[j]
-@@ -173,9 +183,11 @@
-                     local stepTitle=step and (text(step.title) or "Quest details")
-                     local name=step and (dungeon and j==1 and stepTitle or
-                         ((verbs[step.kind] or "Review")..": "..stepTitle))
-+                    if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
-                     fieldText(row.title,c,38,y,fieldW-26,17,name)
-                     local detail=step and (text(step.detail) or text(step.actor) or route[step.routeEvidence])
--                    fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,detail)
-+                    fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,
-+                        brief(detail,preview and math.max(85,math.floor((fieldW-26)*.23)) or math.max(65,math.floor((fieldW-26)*.23))))
-                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
-                 end
-                 local noteY=p and actionY-25 or 55
+@@ -39,6 +43,23 @@
+         if r.reportedXP>=r.xpToLevel then r.coversNextLevel=true end
+     end
+     return r
++end
++-- Cost is for the exact first pickup only. A transport hint, range,
++-- remembered waypoint, or one verified walking leg is not a door-to-door cost.
++local function firstPickupCost(c,p,first)
++    local t=type(c.pickupTravel)=="table" and c.pickupTravel[p.id]
++    local o=type(c.origin)=="table" and c.origin
++    if type(t)~="table" or not o or first.routeEvidence~="scene" or first.kind~="pickup" or not first.actionable
++        or not first.x or not first.actor or not first.questID or c.inInstance~=false or c.onTaxi~=false
++        or t.scope~="complete_first_pickup" or t.completed~=true or t.waitsIncluded~=true
++        or not (t.mode=="walking" or t.mode=="multimodal")
++        or not (t.owner==c.owner and t.guid==c.guid and t.faction==c.faction and t.level==c.level)
++        or not (id(o.mapID) and o.mapID==c.rawMapID and t.fromMap==o.mapID and coordinate(o.x) and coordinate(o.y)
++            and t.fromX==o.x and t.fromY==o.y)
++        or not (t.mapID==first.mapID and t.x==first.x and t.y==first.y and t.actor==first.actor and t.questID==first.questID) then return end
++    if not (finite(t.seconds,7200) and finite(t.at,2147483647) and finite(c.now,2147483647)
++        and c.now>=t.at and c.now-t.at<=5) then return end
++    return t.seconds
+ end
+ local function normalize(context,p)
+     if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon") or not stages[p.stage]
+@@ -89,9 +110,18 @@
+     -- Future steps remain previews. Buying in to a plan is not a
+     -- substitute for state-specific acceptance, entry or turn-in proof.
+     for i=2,#steps do steps[i].actionable=false end
++    local h=type(p.horizon)=="table" and p.horizon
++    local horizon=action and p.kind=="outdoor" and h and {
++        confirmed=id(h.confirmed) and h.confirmed or 0,
++        reported=id(h.reported) and h.reported or 0,
++        fullyReported=h.fullyReported==true,
++        workload=finite(h.workload,1000000000) and h.workload or 0,
++        onCurrentChart=first.mapID==context.mapID,
++        firstPickupSeconds=firstPickupCost(context,p,first),
++    } or nil
+     return {kind=p.kind,stage=p.stage,id=p.id,title=p.title,mapID=id(p.mapID) and p.mapID or first.mapID,
+         disposition=action and "actionable" or p.disposition=="blocked" and "blocked" or "preview",
+-        evidence=e,steps=steps,blockers=blockers,readiness=ready,
++        evidence=e,steps=steps,blockers=blockers,readiness=ready,horizon=horizon,
+         provenance=type(p.provenance)=="table" and p.provenance or text(p.provenance) or {},token=p.token,
+         sourceRank=type(p.sourceRank)=="number" and n(p.sourceRank) and p.sourceRank or 999}
+ end
+@@ -101,6 +131,48 @@
+         return p.kind=="outdoor" and 4 or 3
+     end
+     return p.disposition=="preview" and 2 or 1
++end
++-- Short-horizon advice is deliberately separate from the original
++-- sustained zone rank. Require comparable native offer cohorts with no
++-- unknown, estimated, or group-deferred rewards muddling the comparison.
++local function comparableOutdoor(base,p)
++    if not (base and p and base.horizon and p.horizon and p~=base) then return end
++    local a,b=base.horizon,p.horizon
++    if not (a.fullyReported and b.fullyReported and a.workload>0 and b.workload>=a.workload*.60
++        and a.confirmed>=1 and b.confirmed>=math.ceil(a.confirmed*.75)
++        and a.reported>=base.evidence.reportedXP and b.reported>=p.evidence.reportedXP
++        and b.reported>=a.reported*.80 and base.evidence.reportedXP>0 and p.evidence.reportedXP>0
++        and base.evidence.rewardScope=="after_outdoor_quest" and p.evidence.rewardScope=="after_outdoor_quest"
++        and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
++        and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0) then return end
++    local at,bt=a.firstPickupSeconds,b.firstPickupSeconds
++    local paired=at~=nil and bt~=nil
++    if p.evidence.coversNextLevel and not base.evidence.coversNextLevel
++        and (paired and bt<=at+15 or not paired and a.onCurrentChart==b.onCurrentChart) then
++        return "first_reported_payout",at,bt
++    end
++    if paired and p.evidence.coversNextLevel==base.evidence.coversNextLevel
++        and p.evidence.reportedXP>=base.evidence.reportedXP
++        and bt<=at*.75 and at-bt>=30 then
++        return "first_pickup_travel",at,bt
++    end
++end
++
++local function chooseNextOutdoor(admitted)
++    local base=admitted[1]
++    if not (base and base.horizon) then return end
++    for i=2,min(4,#admitted) do
++        local nextPlan=admitted[i]
++        local basis,a,b=comparableOutdoor(base,nextPlan)
++        if basis then
++            table.remove(admitted,i)
++            table.insert(admitted,1,nextPlan)
++            return {basis=basis,referenceID=base.id,referenceTitle=base.title,recommendedID=nextPlan.id,
++                firstPayoutXP=nextPlan.evidence.reportedXP,xpToLevel=nextPlan.evidence.xpToLevel,
++                referenceFirstPickupSeconds=(a~=nil and b~=nil) and a or nil,
++                firstPickupSeconds=(a~=nil and b~=nil) and b or nil}
++        end
++    end
+ end
+ -- Input is observation, not a capability. Decisions are stateless: the
+ -- same inputs return the same reason and ordering without a saved plan.
+@@ -129,11 +201,20 @@
+         if a.steps[1].questID~=b.steps[1].questID then return (a.steps[1].questID or 0)<(b.steps[1].questID or 0) end
+         return a.id<b.id
+     end)
++    out.comparison=chooseNextOutdoor(admitted)
+     for i=1,min(8,#admitted) do out.ranked[i]=admitted[i] end
+     local first=admitted[1]
+     if first and first.disposition=="actionable" then out.winner=first end
+     if not out.winner then
+         out.reasonCode,out.reason="no_action","No next action has enough current evidence. You can inspect verified leads."
++    elseif out.comparison then
++        local c=out.comparison
++        out.reasonCode=c.basis
++        if c.basis=="first_reported_payout" then
++            out.reason=("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
++        else
++            out.reason=("Verified first pickup is closer in travel time. %s is the longer plan."):format(c.referenceTitle)
++        end
+     elseif first.stage=="prep" then
+         out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
+     elseif first.stage=="run" then
+@@ -169,7 +250,7 @@
+         xp=get(UnitXP,"player"),xpMax=get(UnitXPMax,"player"),partyCount=n(party) and party or nil,
+         raid=get(IsInRaid),inInstance=get(IsInInstance),dungeons=true}
+ end
+-local function outdoorActivity(c,a,item)
++local function outdoorActivity(c,a,item,sourceRank)
+     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
+     if item then
+         local shown
+@@ -196,7 +277,9 @@
+         unknownRewards=confidence~="verified" and confidence~="estimate" and 1 or 0,scouts=a.leads or 0,
+         rewardScope="after_outdoor_quest"}
+     return {kind="outdoor",stage="expedition",id=a.id,title=a.name,mapID=a.map,
+-        disposition=action and "actionable" or "preview",evidence=e,sourceRank=1,
++        disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,
++        horizon={confirmed=a.preferredCount,reported=a.preferredVerified,workload=a.preferredWork,
++            fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
+         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
+         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
+         steps={{kind=observed and "pickup" or "scout",actionable=action,
+@@ -215,8 +298,19 @@
+     local c=context or AT.ReadLevelingActivityContext(snapshot)
+     if not validCharacter(c) then return AT.DecideLevelingActivity(c,{}) end
+     local candidates={}
+-    local p=outdoorActivity(c,outdoor,activeStep)
+-    if p then candidates[1]=p end
++    local p
++    if type(c.outdoorOptions)=="table" then
++        for i=1,min(4,#c.outdoorOptions) do
++            local entry=c.outdoorOptions[i]
++            if type(entry)=="table" then
++                p=outdoorActivity(c,entry.area,entry.step,i)
++                if p then candidates[#candidates+1]=p end
++            end
++        end
++    else
++        p=outdoorActivity(c,outdoor,activeStep)
++        if p then candidates[1]=p end
++    end
+     if dungeonCandidates==nil and type(AT.CollectLevelingDungeonActivities)=="function" then
+         dungeonCandidates=AT.CollectLevelingDungeonActivities(snapshot,c)
+     end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1628
-+## Version: 1.5.1629
+-## Version: 1.5.1629
++## Version: 1.5.1630
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -121,22 +121,12 @@
-         if not positiveID(map) or visited[map] then break end
-         visited[map]=true
-         local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
--        local count,current,land,contents,distinct,slots,owners,duplicates=0,nil,{},{},{},{},{},{}
-+        local count,current,land,contents,distinct=0,nil,{},{},{}
-         if ordinary(rows) and type(rows)=="table" then
-             for _,row in ipairs(rows) do
-                 local info=field(row,"state")
-                 local p=location(map,row)
-                 if p then
--                    local slot=field(row,"slotIndex")
--                    if positiveID(slot) then
--                        local prior=owners[slot]
--                        if prior and prior~=p.id then
--                            slots[prior]=nil; duplicates[prior]=true; duplicates[p.id]=true
--                        end
--                        if slots[p.id] and slots[p.id]~=slot then duplicates[p.id]=true end
--                        if duplicates[p.id] then slots[p.id]=nil else slots[p.id]=slot end
--                        owners[slot]=prior or p.id
--                    end
-                     if info==state.Current then current=p; count=count+1 end
-                     if info==state.Reachable and field(row,"isMapLayerTransition")==false and not distinct[p.id] and #contents<MAX_LANDS then
-                         distinct[p.id]=true; contents[#contents+1]=p.id
-@@ -147,7 +137,7 @@
-         local gap=count==1 and current and distance(current,origin)
-         if gap and gap<=150 and (not result or #contents>#result.land) then
-             for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end
--            result={id=current.id,map=map,land=land,slots=slots}
-+            result={id=current.id,map=map,land=land}
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1892,13 +1892,24 @@
+     if id(npc) and not owner.sharedDropPortrait then
+         if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc,true) end
+     end
+-    if sample then labelWidth=math.max(labelWidth,193) end
++    local source
++    if not sample and owner.lootWitnessObjective and id(npc) and not owner.sharedDropPortrait then
++        local build,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,owner.lootWitnessObjective,npc)
++        local region=id(map) and mapName(map)
++        if id(build) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
++            and not region:find("[|%c]") then
++            source=("Source recorded in %s\nForever build %d · %s observation\nNot a verified drop rate."):format(
++                region,build,kind==1 and "party" or "solo")
++        end
++    end
++    local loot=sample and openedLootText(sample,mode,false) or source
++    if loot then labelWidth=math.max(labelWidth,193) end
+     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
+-    tip.loot:SetText(sample and openedLootText(sample,mode,false) or "")
+-    tip.loot:SetShown(sample~=nil)
++    tip.loot:SetText(loot or "")
++    tip.loot:SetShown(loot~=nil)
+     local labelHeight=call(tip.mob.GetStringHeight,tip.mob)
+     local instructionHeight=call(tip.instruction.GetStringHeight,tip.instruction)
+-    local lootHeight=sample and call(tip.loot.GetStringHeight,tip.loot)
++    local lootHeight=loot and call(tip.loot.GetStringHeight,tip.loot)
+     tip:SetSize(77+labelWidth,math.max(66,32+(is(labelHeight,"number") and labelHeight or 14)
+         +(is(instructionHeight,"number") and instructionHeight or 12)+(is(lootHeight,"number") and lootHeight+5 or 0)))
+     if not liveMobPortrait(owner,tip.portrait) then bundledMobPortrait(owner,tip.portrait) end
+@@ -1929,14 +1940,17 @@
+     elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
+     local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective,nil,true)
+     local allowLoot=lootObjective~=nil and not rejected
++    local witness=lootObjective and id(npc) and not shared
++        and call(AT.GetRankQuestSourceWitness,qid,sourceItem,lootObjective,npc) and lootObjective or nil
+     if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
+-        or button.allowLootSample~=allowLoot
++        or button.allowLootSample~=allowLoot or button.lootWitnessObjective~=witness
+         or button.objectiveAction~=(vendor and vendor.action) or button.vendorItem~=(vendor and vendor.item) or button.npcObjective~=(vendor and vendor.objective) or button.npcID~=npc or button.dropItem~=sourceItem then
+         hideObjectiveMobTip(button)
+     end
+     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
+     button.sharedDropPortrait=shared
+     button.allowLootSample=allowLoot
++    button.lootWitnessObjective=witness
+     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
+ end
+ local function resetObjectiveMobButtons(buttons,first)
+@@ -1945,7 +1959,7 @@
+         hideObjectiveMobTip(button)
+         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
+         button.sharedDropPortrait=nil
+-        button.allowLootSample=nil
++        button.allowLootSample=nil;button.lootWitnessObjective=nil
+         button:Hide()
+     end
+ end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -1788,6 +1788,62 @@
+     if #names>0 then return names,ids end
+ end
+ 
++-- A positive item/source witness is not a chance estimate. The proof must
++-- belong to the exact live objective and the current solo/party scope.
++local witnessIdentity={"objectiveID","objectiveId","itemID","itemId","objectID","objectId"}
++local function currentRankSourceWitness(qid,item,o)
++    local q=pos(qid) and AT.ForeverRankQuestSourceWitnesses and AT.ForeverRankQuestSourceWitnesses[qid]
++    local e=q and pos(item) and q[item]
++    if not e or not public(o,"table") or not public(o.type,"string") or o.type~="item"
++        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string") then return end
++    if type(GetBuildInfo)~="function" then return end
++    local ok,v,raw=pcall(GetBuildInfo)
++    local build=ok and (public(raw,"number") or public(raw,"string")) and tonumber(raw)
++    if not public(v,"string") or v~="1.60.1" or not pos(build)
++        or build<71139 or build>71346 then return end
++    local party=value(IsInGroup)
++    if not public(party,"boolean") then return end
++    if e[3]~="" and value(UnitFactionGroup,"player")~=e[3] then return end
++    local evidence=false
++    for i,k in ipairs(witnessIdentity) do
++        local v=o[k]
++        if not public(v,"nil") then
++            if not pos(v) or v~=(i<=2 and e[1] or item) then return end
++            evidence=true
++        end
++    end
++    for _,k in ipairs({"npcID","npcId","creatureID","creatureId","monsterID","monsterId",
++        "gameObjectID","gameObjectId","areaTriggerID","areaTriggerId"}) do
++        if not public(o[k],"nil") then return end
++    end
++    local text=o.text
++    if #text>180 then return end
++    local tDone,tNeed=text:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
++    if not tDone then tDone,tNeed=text:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
++    tDone,tNeed=tonumber(tDone),tonumber(tNeed)
++    local have,need=o.numFulfilled,o.numRequired
++    if not public(have,"nil") and (not public(have,"number") or have<0 or have%1~=0
++        or tDone and tDone~=have) then return end
++    if not public(need,"nil") and (not pos(need) or tNeed and tNeed~=need) then return end
++    if (need or tNeed)~=e[2] or (have or tDone or 0)>=e[2] then return end
++    if not evidence and value(AT.ResolveRankQuestObjectiveItem,qid,o,text)~=item then return end
++    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
++    local db=AT.NQTDB
++    local objects=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
++    local start=db and db.ItemStarterWitnesses and db.ItemStarterWitnesses[qid]
++    local starter=AT.LevelGuideItemStarts and AT.LevelGuideItemStarts[qid]
++    if origin and origin[qid]==2 or objects and objects[item]
++        or start and start[1]==item or starter and starter[1]==item then return end
++    return e[4],party and 1 or 0,build
++end
++function AT.GetRankQuestSourceWitness(qid,item,objective,npc)
++    if not english() or not pos(npc) then return end
++    local rows,mode,b=currentRankSourceWitness(qid,item,objective)
++    for _,r in ipairs(rows or {}) do
++        if r[1]==npc and r[2]<=b and r[3]==mode then return r[2],r[3],r[4] end
++    end
++end
++
+ function AT.GetQuestDropMobNames(item,qid,objective)
+     if not english() or not pos(item) then return end
+     local exactOutdoor,blocked,build
+@@ -1824,10 +1880,19 @@
+     local additional=exact and cohortObjectiveMatches(exact,item,objective) and verified[item]
+     -- An outdoor list is evidence-build-specific; it can never be reused
+     -- by the ordinary/legacy path or by an older qualified client.
++    local witnesses,wmode,wbuild=currentRankSourceWitness(qid,item,objective)
++    local missing
++    for _,r in ipairs(witnesses or {}) do
++        if r[5] and r[2]<=wbuild and r[3]==wmode then
++            missing=missing or {};missing[#missing+1]=r[1]
++        end
++    end
+     local key=exactOutdoor and qid..":"..item..":outdoor:"..build
+         or additional and qid..":"..item..":observed"
+         or (direct or classic or supplement or published) and qid..":"..item or item
+-    if itemNames[key]~=nil then return itemNames[key] or nil,key,exactOutdoor and itemSources[key] end
++    -- Never pollute existing names or another build/mode with a new source.
++    if missing then key=qid..":"..item..":witness:"..wbuild..":"..wmode..":"..key end
++    if itemNames[key]~=nil then return itemNames[key] or nil,key,(exactOutdoor or missing) and itemSources[key] end
+     local rows=pack and pack.items and pack.items[item]
+     local names,seen,shared={}, {}, {}
+     itemSources[key],itemSharedDisplays[key]=seen,shared
+@@ -1860,6 +1925,7 @@
+     for _,r in ipairs(exactOutdoor or {}) do
+         for npc,first in pairs(r[7]) do if build>=first then add(npc) end end
+     end
++    for _,npc in ipairs(missing or {}) do add(npc) end
+     table.sort(names)
+     -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
+     if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then
+@@ -1871,7 +1937,7 @@
          end
-         local mapInfo=safe(m.GetMapInfo,map)
-         map=field(mapInfo,"parentMapID")
-@@ -160,7 +150,8 @@
-     -- Replace, don't union: a fresh, explicitly opened map supersedes
-     -- its prior availability. No player names or travel history are stored.
-     cache[result.id]={map=result.map,land=result.land}
--    liveBoard={id=result.id,generation=openGeneration,slots=result.slots}
-+    liveBoard={id=result.id,map=result.map,generation=openGeneration,
-+        faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch()}
-     safe(AT.InvalidateTravelAdvice)
-     return true
- end
-@@ -220,24 +211,97 @@
- 
- -- The exact slots captured for this open map can become unavailable
- -- before a fresh C_TaxiMap snapshot. Unknown legacy state remains advisory.
--local function liveTaxiSlot(id)
--    if not open or not liveBoard or liveBoard.generation~=openGeneration then return end
--    local slot=liveBoard.slots[id]
-+-- Taxi button indices are reassigned when the screen's native nodes
-+-- rebuild. The saved observation proves only directed reachability seen
-+-- at the earlier opening; it cannot identify an on-screen control now.
-+-- One positive native snapshot per cue refresh; never cache its slots.
-+local function currentTaxiSnapshot()
-+    if not open or not liveBoard or liveBoard.generation~=openGeneration
-+        or safe(InCombatLockdown)==true or not rawequal(liveBoard.character,AT.char)
-+        or not liveBoard.build or buildEpoch()~=liveBoard.build then return end
-+    local side=safe(UnitFactionGroup,"player")
-+    if not ordinary(side) or (side~="Alliance" and side~="Horde")
-+        or not ordinary(liveBoard.faction) or side~=liveBoard.faction then return end
-+    local map,state=liveBoard.map,Enum and Enum.FlightPathState
-+    local m=C_Map
-+    if not state or not num(state.Current) or not num(state.Reachable) or not m then return end
-+    local originMap=safe(m.GetBestMapForUnit,"player")
-+    if not positiveID(originMap) then return end
-+    local x,y=coordinates(safe(m.GetPlayerMapPosition,originMap,"player"))
-+    if not x then return end
-+    local expected=liveBoard.id
-+    local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
-+    if not ordinary(rows) or type(rows)~="table" or #rows>1024 then return end
-+    local current,currentCount,ids,reverse,duplicate,slotConflict=nil,0,{},{},{},{}
-+    for _,row in ipairs(rows) do
-+        local id,kind=field(row,"nodeID"),field(row,"state")
-+        if kind==state.Current then
-+            currentCount=currentCount+1
-+            if id==expected and field(row,"isMapLayerTransition")==false then current=location(map,row) end
-+        end
-+        if positiveID(id) then
-+            local slot=field(row,"slotIndex")
-+            if ids[id] then duplicate[id]=true else ids[id]=row end
-+            if positiveID(slot) then
-+                if reverse[slot] then slotConflict[slot]=true else reverse[slot]=id end
-+            end
-+        end
-+    end
-+    local approach=currentCount==1 and current and not duplicate[expected]
-+        and distance(current,{map=originMap,x=x,y=y})
-+    if not approach or approach>150 then return end
-+    local slots={}
-+    for id,rec in pairs(ids) do
-+        if duplicate[id] then ids[id]=nil
-+        else
-+            local slot=field(rec,"slotIndex")
-+            if positiveID(slot) and not slotConflict[slot] then slots[id]=slot end
-+        end
-+    end
-+    return {board=expected,map=map,generation=openGeneration,nodes=ids,slots=slots,reachable=state.Reachable}
-+end
-+
-+local function liveTaxiReachable(snapshot,id)
-+    local row=snapshot and snapshot.nodes[id]
-+    return row and field(row,"state")==snapshot.reachable
-+        and field(row,"isMapLayerTransition")==false
-+end
-+
-+local function stockTaxiNodeData(button)
-+    return button.taxiNodeData
-+end
-+
-+local function liveTaxiSlot(snapshot,id)
-+    if not snapshot or not open or snapshot.generation~=openGeneration then return end
-+    local slot=snapshot.slots[id]
-     local count=safe(NumTaxiNodes)
--    if not positiveID(slot) or not positiveID(count) or slot>count then return end
-+    if not positiveID(slot) or not positiveID(count) or count>1024 or slot>count then return end
-     local kind=safe(TaxiNodeGetType,slot)
--    return slot, ordinary(kind) and kind or nil
-+    -- The stock controls may lag the fresh C_TaxiMap rows. Where the
-+    -- legacy API exposes a positive name, it must corroborate this slot.
-+    local expected=field(snapshot.nodes[id],"name")
-+    local name=safe(TaxiNodeName,slot)
-+    local conflict=type(name)=="string" and ordinary(name) and name~=""
-+        and type(expected)=="string" and expected~=name
-+    local button=_G["TaxiButton"..slot]
-+    if ordinary(button) and button and safe(button.IsVisible,button)==true then
-+        -- Some stock controls expose a native node token as well as the
-+        -- reused button ID. A positively different token wins.
-+        local token=field(safe(stockTaxiNodeData,button),"nodeID")
-+        if positiveID(token) and token~=id then conflict=true end
-+    end
-+    return slot,ordinary(kind) and kind or nil,conflict
- end
- 
- local function unavailableTaxiState(kind)
-     return kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE"
- end
- 
--function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
-+local function flightAdvice(origin,goal,currentOnly,snapshot)
-     if not transitEnabled() then return end
-     if not checkedPoint(origin) or not checkedPoint(goal) then return end
-     currentOnly=currentOnly==true
--    if currentOnly and (not open or not liveBoard or liveBoard.generation~=openGeneration) then return end
-+    if currentOnly and not snapshot then return end
-     local cache=evidence(false)
-     if not cache then return end
-     local direct=distance(origin,goal)
-@@ -245,7 +309,7 @@
-     local best, bestLive, lookup, approaches = nil, nil, {}, {}
-     for id,entry in pairs(cache) do
-         local map,landing=field(entry,"map"),field(entry,"land")
--        if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==liveBoard.id) then
-+        if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==snapshot.board) then
-             lookup[map]=lookup[map] or discovered(map)
-             approaches[map]=approaches[map] or {}
-             local board=lookup[map][id]
-@@ -256,9 +320,12 @@
-                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
-                     local liveKind
-                     if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
--                        local _
--                        _,liveKind=liveTaxiSlot(landID)
--                        if unavailableTaxiState(liveKind) then land=nil end
-+                        if not liveTaxiReachable(snapshot,landID) then land=nil
-+                        else
-+                            local _,kind,conflict=liveTaxiSlot(snapshot,landID)
-+                            liveKind=kind
-+                            if conflict or unavailableTaxiState(liveKind) then land=nil end
-+                        end
-                     end
-                     local arrival=land and approaches[map][landID]
-                     if land and arrival==nil then
-@@ -291,8 +358,7 @@
-     best=bestLive or best
-     if not best then return end
-     local gap=distance(origin,best.board)
--    if open and liveBoard and liveBoard.generation==openGeneration
--        and liveBoard.id==best.board.id and gap and gap<=150 then
-+    if snapshot and snapshot.board==best.board.id and gap and gap<=150 then
-         best.instruction="Optional flight: select "..best.land.name.." on the flight map."
-         best.stage="choose_flight"
-     elseif gap and gap<=40 then
-@@ -308,6 +374,11 @@
-         best.stage="approach"
      end
-     return best
-+end
-+
-+function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
-+    if not transitEnabled() or not checkedPoint(origin) or not checkedPoint(goal) then return end
-+    return flightAdvice(origin,goal,currentOnly,currentTaxiSnapshot())
+     itemNames[key]=#names>0 and names or false
+-    return itemNames[key] or nil,key,exactOutdoor and itemSources[key]
++    return itemNames[key] or nil,key,(exactOutdoor or missing) and itemSources[key]
  end
+ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
+     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -326,7 +326,7 @@
  
- -- Exact quest IDs and endpoints, never quest titles or a broad zone category.
-@@ -1033,17 +1104,18 @@
- end
+ Rank Quest prioritizes observed Forever rates, then published references for exact items and creatures. Supplemental estimates in ForeverQuestFacts.lua use adapted [Efficient Games loot observations](https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered to known quest objectives and grouped by game build and solo/party mode. Loot-window samples are estimates, not guaranteed per-kill probabilities.
  
+-Rank Quest also shows **Forever loot samples** on supported item objectives and per-mob portrait hovers. Each sample is tied to one verified quest objective, NPC, party mode and historical client build. The numbers are observed item slots and opened loots, not a probability per kill. “Limited sample” marks a small or single-contributor sample. The exact native quest/item matches and numeric observations were adapted from [Efficient Games’ pinned Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Different builds and solo/party observations were not pooled. A missing sample is unknown, not 0%.
++Rank Quest also shows **Forever loot samples** on supported item objectives and per-mob portrait hovers. Each sample is tied to one verified quest objective, NPC, party mode and historical client build. The numbers are observed item slots and opened loots, not a probability per kill. “Limited sample” marks a small or single-contributor sample. The exact native quest/item matches and numeric observations were adapted from [Efficient Games’ pinned Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Different builds and solo/party observations were not pooled. A missing sample is unknown, not 0%. Some exact creature sources have a verified recorded region, client build and solo/party context but no usable numeric sample. The creature's Rank Quest tooltip labels that as a source observation, not a drop rate. The region is where that source was observed, not a pin or guarantee; a newer/unknown client or a different quest objective cannot reuse it.
  
--local function liveFlightChain(boardID,landID)
--    if not open or not liveBoard or liveBoard.generation~=openGeneration
--        or boardID~=liveBoard.id or safe(InCombatLockdown)==true then return end
--    local slots=liveBoard.slots
-+local function liveFlightChain(boardID,landID,snapshot)
-+    if not open or not snapshot or snapshot.generation~=openGeneration
-+        or boardID~=snapshot.board or safe(InCombatLockdown)==true then return end
-+    if not liveTaxiReachable(snapshot,landID) then return end
-+    local slots=snapshot.slots
-     local boardSlot,landSlot=slots[boardID],slots[landID]
-     local count=safe(NumTaxiNodes)
-     if not positiveID(count) or count>1024 or not positiveID(boardSlot)
-         or not positiveID(landSlot) or boardSlot>count or landSlot>count or boardSlot==landSlot then return end
--    local startType=safe(TaxiNodeGetType,boardSlot)
--    local endType=safe(TaxiNodeGetType,landSlot)
--    if not ordinary(startType) or not ordinary(endType) or startType~="CURRENT" or endType~="REACHABLE" then return end
-+    local _,startType,startConflict=liveTaxiSlot(snapshot,boardID)
-+    local _,endType,endConflict=liveTaxiSlot(snapshot,landID)
-+    if startConflict or endConflict or startType~="CURRENT" or endType~="REACHABLE" then return end
-     local hops=safe(GetNumRoutes,landSlot)
-     if not positiveID(hops) or hops>math.min(count-1,64) then return end
-     local ids={}
-@@ -1057,8 +1129,8 @@
-         local dst=safe(TaxiGetNodeSlot,landSlot,hop,false)
-         if not positiveID(src) or not positiveID(dst) or src~=previous or dst>count
-             or not ids[dst] or seen[dst] or (dst==landSlot)~=(hop==hops) then return end
--        local kind=safe(TaxiNodeGetType,dst)
--        if not ordinary(kind) or (kind~="DISTANT" and kind~="REACHABLE") then return end
-+        local _,kind,conflict=liveTaxiSlot(snapshot,ids[dst])
-+        if conflict or (kind~="DISTANT" and kind~="REACHABLE") then return end
-         seen[dst]=true
-         chain[#chain+1]=ids[dst]
-         previous=dst
-@@ -1071,15 +1143,15 @@
- function AT.GetLiveFlightRouteChain(boardID,landID)
-     if not transitEnabled()
-         or not positiveID(boardID) or not positiveID(landID) then return end
--    return liveFlightChain(boardID,landID)
-+    return liveFlightChain(boardID,landID,currentTaxiSnapshot())
- end
+ For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
  
- 
- -- By design these are our own noninteractive regions, not hooks to stock
- -- buttons. Name or raw coordinate matching is unsafe on the legacy taxi map.
--local function liveLandingButton(land)
--    local slot,kind=liveTaxiSlot(land.id)
--    if unavailableTaxiState(kind) then return nil,true end
-+local function liveLandingButton(land,snapshot)
-+    local slot,kind,conflict=liveTaxiSlot(snapshot,land.id)
-+    if conflict or unavailableTaxiState(kind) then return nil,true end
-     if not slot or kind~="REACHABLE" then return end
-     local button=_G["TaxiButton"..slot]
-     if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
-@@ -1088,17 +1160,18 @@
- local function updateTaxiCue()
-     taxiText:SetText("")
-     taxiMark:Hide()
--    if not open or not liveBoard or safe(InCombatLockdown)==true then return end
-+    if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return end
-     local quest,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
-     local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
-     if not origin or not goal then return end
-     if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return end
--    local flight=AT.GetFlightRouteAdvice(origin,goal,true)
-+    local snapshot=currentTaxiSnapshot()
-+    local flight=flightAdvice(origin,goal,true,snapshot)
-     if not flight or flight.stage~="choose_flight" then return end
--    local button,unavailable=liveLandingButton(flight.land)
-+    local button,unavailable=liveLandingButton(flight.land,snapshot)
-     if unavailable then return end
-     local title="NQT suggested landing: "..flight.land.name
--    local chain=AT.GetLiveFlightRouteChain(flight.board.id,flight.land.id)
-+    local chain=liveFlightChain(flight.board.id,flight.land.id,snapshot)
-     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
-     taxiText:SetText(title)
-     if button then
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -604,7 +604,9 @@
-     end
-     -- A capital option needs a current two-source player position and
-     -- positive pin/typed chart. Never reuse across a phase that loses one.
--    if not capital and current and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
-+    -- A "select this flight" instruction belongs to the current live
-+    -- taxi snapshot, never the ordinary off-board advice cache.
-+    if not capital and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
-         and current.quest==quest and current.kind==kind and current.map==playerMap
-         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
-         and now>=current.at and now-current.at<.8 then
-@@ -664,6 +666,7 @@
-     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
-         and type(advice.instruction)=="string" and advice.instruction~="" then
-         lastFlight.text=advice.instruction
-+        lastFlight.liveFlight=clean(advice.stage) and advice.stage=="choose_flight"
-         lastFlight.mode=clean(advice.mode) and advice.mode or nil
-         lastFlight.ferry=lastFlight.mode=="ferry"
-         if (lastFlight.ferry or lastFlight.mode=="zeppelin" or lastFlight.mode=="skycutter") and clean(advice.board) and type(advice.board)=="table"

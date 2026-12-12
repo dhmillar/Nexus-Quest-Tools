@@ -1,2 +1,2 @@
-- Fixed flight directions when the stock taxi map moves an available destination to a different button during the same visit. Verified directions now follow the correct current destination and stop when the map cannot confirm it. NQT does not select flights for you.
-- Fixed overlapping instructions on the compact Level Guide Plan Board. Long objective text wraps safely, and dungeon pickup summaries are easier to scan.
+- Compare Plans can now surface a verified quest opportunity that closes your current XP gap, without replacing the stronger long-term zone plan. The comparison reacts to the XP bar and confirmed availability and keeps relevant dungeon preparation visible. Unknown travel times are not estimated.
+- Rank Quest gained 53 NPC/item evidence entries across 41 quests. Tooltips show where and how the exact source was observed rather than guessing a drop rate. Includes five previously missing NPC choices in four quests.
