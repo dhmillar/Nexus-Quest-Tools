@@ -892,9 +892,19 @@ end
 -- When the same admitted outdoor walk briefly leaves the minimap and
 -- curls back in, show its first returning interval too. It is a separate,
 -- muted preview along exact existing edges, not a new line over the gap.
-local function admitsMinimapReturn(d,exitEdge)
+local function mayReturnForNearbyObjective(d)
+    local path=d.path
+    return selectionSource=="nearby" and not scopeTurnIn and not scopeWaypoint and not scopeGuide
+        and not d.caveStaging and not d.recoveredOrigin and not d.minimapRecovering
+        and path.roadAware==false and not path.measuredFloorOrigin and not path.signedAlternative
+        and not path.nearbyApproach and not path.observedApproach and not path.verifiedTurnInApproach
+        and not path.surveyedNarrowOrigin and not path.durotarFloorArc and not path.teldrassilFloorArc
+        and not path.freewindApproach and not path.gromgolApproach
+end
+
+local function admitsMinimapReturn(d,exitEdge,nearby)
     local path,chart=d.path,d.origin.map
-    if not scopeWaypoint or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
+    if not (scopeWaypoint or nearby) or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
         or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return end
     local points,cost=path.waypoints,path.cumulativeYards
     if not ordinary(cost) or type(cost)~="table" or #cost~=#points or cost[1]~=0
@@ -903,8 +913,28 @@ local function admitsMinimapReturn(d,exitEdge)
     return true
 end
 
-local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned)
-    if not admitsMinimapReturn(d,exitEdge) then return used end
+local function canPaintMinimapReturn(d,nearby)
+    if not nearby then return true end
+    -- The full/fast renderers already checked position and ownership.
+    -- Recheck the held phase once, only if there is visible geometry to add.
+    local log=C_QuestLog
+    local held,inside,indoors=call(log and log.IsOnQuest,scopeQuest),call(IsInInstance),call(IsIndoors)
+    if not ordinary(held) or held~=true or not ordinary(inside) or inside~=false
+        or not ordinary(indoors) or indoors~=false then return end
+    if d.path.questSurveyPhase then
+        local phase=call(AT.IsQuestSurveyPhaseCurrent,d.path)
+        if not ordinary(phase) or phase~=true then return end
+    end
+    return true
+end
+
+local function styleMinimapReturn(line,nearby)
+    if nearby then line:SetColorTexture(1,.88,.19,.67)
+    else line:SetColorTexture(.25,.65,1,.67) end
+    line.autoTrackGlow:Hide()
+end
+
+local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned,nearby)
     local path,chart=d.path,d.origin.map
     local points,cost=path.waypoints,path.cumulativeYards
     local left=96-math.sqrt((ax-exitX)^2+(ay-exitY)^2)
@@ -936,12 +966,11 @@ local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,
         end
         if x1 then
             if returned and math.abs(x1-ax)+math.abs(y1-ay)>1e-6
-                or not returned and (x1-ax)^2+(y1-ay)^2>left*left then break end
+                or not returned and ((x1-ax)^2+(y1-ay)^2>left*left or not canPaintMinimapReturn(d,nearby)) then break end
             used=used+1
             local line=lineFor(used)
             place(line,x1*scale,y1*scale,x2*scale,y2*scale)
-            line:SetColorTexture(.25,.65,1,.67)
-            line.autoTrackGlow:Hide()
+            styleMinimapReturn(line,nearby)
             returned=true
             if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
         elseif returned then
@@ -960,6 +989,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
     local ax,ay=offset(d,candidate)
     local stop=math.min(count-1,candidate+minimapScanBudget-1)
     local hasGap
+    local nearby=mayReturnForNearbyObjective(d)
     local margin=1.05/scale
     local gx,gy=xLimit-margin,yLimit and yLimit-margin
     local gr,pad=gy and math.min(gx,gy) or gx,2.05/scale
@@ -989,7 +1019,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                     end
                 end
             end
-            local seekReturn=mask and not hasGap and scopeWaypoint
+            local seekReturn=mask and not hasGap and (scopeWaypoint or nearby)
             local x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
             if x1 then
                 used=used+1
@@ -998,18 +1028,19 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 -- edge on an oblong mixed mask. Keep a single muted return,
                 -- never color the intervening offscreen pixels.
                 if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then
+                    local admits=not hasGap and admitsMinimapReturn(d,i,nearby)
                     if u1 then u1,v1=insetRimEntry(u1,v1,u2,v2,scale,math.min(xLimit,yLimit)) end
-                    if u1 and admitsMinimapReturn(d,i) and (u1-x2)^2+(v1-y2)^2<=96^2 then
+                    if u1 and admits and (u1-x2)^2+(v1-y2)^2<=96^2 then
+                        if not canPaintMinimapReturn(d,nearby) then break end
                         used=used+1
                         local line=lineFor(used)
                         place(line,u1*scale,v1*scale,u2*scale,v2*scale)
-                        line:SetColorTexture(.25,.65,1,.67)
-                        line.autoTrackGlow:Hide()
+                        styleMinimapReturn(line,nearby)
                         if math.abs(u2-bx)<=1e-6 and math.abs(v2-by)<=1e-6 then
-                            used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true)
+                            used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true,nearby)
                         end
-                    elseif not hasGap then
-                        used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2)
+                    elseif admits then
+                        used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,false,nearby)
                     end
                     break
                 end
@@ -1952,7 +1983,8 @@ local function fastMinimap()
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
-    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,recoveredOrigin=recovered==true or coldGround==true}
+    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
+        recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
     d.bodyX,d.bodyY=bodyX,bodyY
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction

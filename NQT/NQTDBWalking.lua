@@ -6394,14 +6394,21 @@ local function exactDryPinFeeder(rows,from,to)
     if hash~=meta[8] then return end
     px,py=meta[3]-D.tx*D.cells,meta[4]-D.ty*D.cells
     if not vertex(cellCenter(D,px,py)) or not feeder(t,U,V,meta[6]) or #raw<2 or #raw>24 then return end
-    local function on(chart,a,b)
+    local function on(chart,a,b,witnessOnly)
         local id,p=call(apiMap.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),chart)
-        if not finite(id) or id~=chart or not clean(p) or not p then return end
+        if not clean(id) or id~=chart or not clean(p) or not p then return end
         local u,v=call(p.GetXY,p)
-        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 then return end
-        local out={map=id,x=u,y=v}
-        local w,x,y=project(out)
-        if w==world and (x-a)^2+(y-b)^2<=.10^2 then return out end
+        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 or not(CreateVector2D and C_Map) then return end
+        -- The admitted chart and captured finite UV are already checked.
+        -- Keep the independent native forward observation from rebuilt UV;
+        -- do not build a route-point table for an endpoint-only witness.
+        local w,back=call(C_Map.GetWorldPosFromMapPos,chart,CreateVector2D(u,v))
+        if not clean(w) or w~=world or not back or not clean(back) then return end
+        local x,y=call(back.GetXY,back)
+        if finite(x) and finite(y) and (x-a)^2+(y-b)^2<=.10^2 then
+            if witnessOnly then return true end
+            return {map=id,x=u,y=v}
+        end
     end
     -- The prelude is bounded by 12 dry steps and 32 signed witnesses.
     -- Like the existing solver, time the native projection work itself.
@@ -6412,7 +6419,7 @@ local function exactDryPinFeeder(rows,from,to)
         local now=call(debugprofilestop)
         return finite(now) and now>=begin and now-begin<=1.5
     end
-    if not on(from.map,hx,hy) or not on(to.map,tx,ty) then return end
+    if not on(from.map,hx,hy,true) or not on(to.map,tx,ty,true) then return end
     local points,cumulative,yards={from},{0},0
     for i=2,#raw do
         if (i%4==0 or i==#raw) and not inBudget() then return end
