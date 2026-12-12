@@ -599,6 +599,30 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
     return out
 end
 
+-- A short, documented hand-off can cross a chart or change from
+-- outdoor prep to dungeon work without becoming part of today's pickup plan.
+local function strictProspectUnlocks(places,snapshot)
+    local links=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
+    local unlocks={}
+    for _,p in ipairs(places) do
+        for _,q in ipairs(p.lockedChains or {}) do
+            local link=links and links[q.id]
+            if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
+                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
+                and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
+                local earlier=link[1]
+                local other=unlocks[earlier]
+                if other==nil then unlocks[earlier]={quest=q,place=p}
+                elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
+                    -- Ambiguous even if the alternate isn't in this area's rows.
+                    unlocks[earlier]=false
+                end
+            end
+        end
+    end
+    return unlocks
+end
+
 -- A leveling forecast is a pool of future pickups, not a snapshot of
 -- today's active log or a batch bounded by its available slots.
 function AT.BuildLevelingProspects(snapshot)
@@ -607,7 +631,7 @@ function AT.BuildLevelingProspects(snapshot)
     local currentMap,currentPlace=location(snapshot)
     local party=id(snapshot.size) and snapshot.size or 1
     local places=snapshot.places or {}
-    local prerequisites=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
+    local unlocks=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
     for _,p in ipairs(places) do
@@ -617,21 +641,7 @@ function AT.BuildLevelingProspects(snapshot)
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
                 preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
-                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks={}}
-            for _,q in ipairs(p.lockedChains or {}) do
-                local link=prerequisites and prerequisites[q.id]
-                if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
-                    and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
-                    and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
-                    -- A strict single edge can explain what to check next.
-                    -- Advisory chains or competing branches never nominate
-                    -- an action or increase this area's forecast totals.
-                    local earlier=link[1]
-                    local other=a.nextUnlocks[earlier]
-                    if other==nil then a.nextUnlocks[earlier]=q
-                    elseif other and other.id~=q.id then a.nextUnlocks[earlier]=false end
-                end
-            end
+                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
             local unique={}
             for _,q in ipairs(p.quests or {}) do
                 if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
@@ -993,13 +1003,60 @@ local function expedition(area,snapshot)
     return {stops=stops,entries=entries,origin=origin,byID=byID}
 end
 
+-- Match the future giver to a unique packaged exact NPC start. An
+-- item, modern POI, reused actor name or alternate point cannot stand in.
+local function verifiedUnlockContact(q)
+    local g=q.giver
+    if type(g)~="table" or not id(g.map) or not id(g.npc) or g.npc~=g.entity
+        or g.displayOnly or g.startReference or g.pickup or not safeTitle(g.name) then return end
+    local faction=read(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return end
+    local seen
+    local function check(rows,admit)
+        for _,r in ipairs(rows or {}) do
+            if r[4]==0 or r[4]==side then
+                if r[7]==1 or r[1]~=g.map or r[5]~=g.npc or r[6]~=g.name
+                    or r[2]~=g.x or r[3]~=g.y then return false end
+                if admit then seen=true end
+            end
+        end
+        return true
+    end
+    local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
+    local other=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q.id]
+    local curated=AT.NQTDB and AT.NQTDB.Starts and AT.NQTDB.Starts[q.id]
+    if not check(starts,true) or not seen or not check(other,false) or not check(curated,false) then return end
+    if type(g.x)~="number" or type(g.y)~="number" or not (g.x>0 and g.x<1 and g.y>0 and g.y<1) then return end
+    local chart=read(C_Map and C_Map.GetMapInfo,g.map)
+    local title=type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
+    if title then return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100) end
+end
+
 local function unlockInstruction(area,item)
     if not (item.actionable and item.action=="pick_up") then return end
-    local locked=area.nextUnlocks and area.nextUnlocks[item.id]
+    local nextStep=area.nextUnlocks and area.nextUnlocks[item.id]
+    local locked=nextStep and nextStep.quest
     local title=locked and safeTitle(locked.name)
     if not title then return end
     if title==item.name and id(locked.level) then title=title..(" (follow-up, quest level %d)"):format(locked.level) end
-    local g=locked.giver
+    local p,g=nextStep.place,locked.giver
+    local source=area.sources[item.id]
+    local pickupMap=source and source.offerMap
+    local boundary=p.kind~="zone" or p.id~=area.id or type(g)=="table" and g.map~=(pickupMap or area.map)
+    local destination=p.kind=="dungeon" and safeTitle(p.name)
+    if boundary then
+        local contact=verifiedUnlockContact(locked)
+        if not (id(pickupMap) and contact) then
+            if p.kind~="zone" or p.id~=area.id then return end
+        elseif p.kind=="zone" or destination and read(AT.ForeverDungeonForQuest,locked.id)==destination then
+            local objective=safeTitle(read(AT.GetLevelingFieldGoal,locked.id))
+            return "After turning this in, check for "..title.." with "..contact..". It is not a confirmed pickup yet."
+                ..(destination and ("\nDungeon objectives: "..destination..".") or "")
+                ..(objective and ("\nIf offered: "..objective) or "")
+        else return end
+    end
+    if p.id~=area.id then return end
     local contact=type(g)=="table" and id(g.entity) and g.map==area.map
         and not (g.displayOnly or g.startReference or g.pickup) and safeTitle(g.name)
     return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
@@ -1212,6 +1269,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     details.scroll:SetScrollChild(content)
     details.body=ink(content,15,white,true)
     details.body:SetPoint("TOPLEFT",content,"TOPLEFT")
+    details.acquireHead=ink(content,12,mint)
+    details.acquireText=ink(content,14,white,true)
     details.finishHead=ink(content,12,mint)
     details.finishText=ink(content,14,white,true)
     details.xpHead=ink(content,12,mint)
@@ -1370,12 +1429,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local bh=math.max(18,math.ceil(read(body.GetStringHeight,body) or (#text/30+1)*17)+3)
             body:SetHeight(bh);h=h+32+bh
         end
+        -- Selection alone must not fetch or show actionable loot notes.
+        -- Read and render only inside the open, confirmed pickup Steps sheet.
+        local acquisition=item.actionable==true and item.action=="pick_up" and read(AT.GetLevelGuideFieldAcquisition,item.id)
+        local hasAcquisition=type(acquisition)=="string" and acquisition~=""
+        details.acquireHead:SetShown(hasAcquisition);details.acquireText:SetShown(hasAcquisition)
+        if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition)
+        else details.acquireText:SetText("") end
         block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish)
         block(details.xpHead,details.xpText,"QUEST XP",whyXP)
         h=math.max(sh,h+4)
         content:SetSize(sw,h)
         details.scrollMax=math.max(0,h-sh)
-        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0) end
+        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0)
+        elseif details.scroll:GetVerticalScroll()>details.scrollMax then details.scroll:SetVerticalScroll(details.scrollMax) end
         details.rendered,details.viewportHeight=item.id,sh
         label(details.foot,details,12,boxH-26,boxW-24,23,details.scrollMax>3 and "Scroll for more" or contact)
         -- Do not leave hidden buttons, badge or focus changing clicks
@@ -1541,8 +1608,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
         end
         local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
-        local elsewhere=finisher and finishMap~=e.map
-        local finish=finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
+        local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
+        local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
+        local finish=handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
+            or finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
             or "No recorded turn-in to show. Check the quest log once the objectives are done."
         local whyXP
         if item.xpConfidence=="verified" then
@@ -1554,7 +1623,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
         end
         local inline=goalBottom-goalY>=42
-            and (elsewhere and ("Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
+            and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
+                or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
                 or shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
             or "Use Steps to read the details."
         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)

@@ -1612,10 +1612,10 @@ end
 
 -- Show the denominator as recorded (item slots/opened loots), never a
 -- kill percentage. A sparse observation is a source lead, not an estimate.
-function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc)
+function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,includeHistory)
     if not id(qid) or not id(item) or npc~=nil and not id(npc)
         or not AT.db or AT.db.rankQuestDropRates==false then return end
-    local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item)
+    local evidence,history=call(AT.GetForeverPublishedLootEvidence,qid,item,includeHistory)
     if not evidence then return end
     if objective~=nil then
         if not is(objective,"table") or field(objective,"type")~="item" then return nil,nil,true end
@@ -1631,18 +1631,21 @@ function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc)
     local mode=group and 1 or 0
     local _,client=call(GetBuildInfo)
     local liveBuild=(is(client,"string") or is(client,"number")) and tonumber(client)
-    local rows=evidence[mode]
     local best
-    for _,r in ipairs(rows or {}) do
-        if (not npc or r[1]==npc) and (not liveBuild or r[5]<=liveBuild) then
-            -- Prefer independently sampled sources and sample size, not lucky
-            -- rolls. No averaging or pooling of builds or different mobs.
-            if not best or r[6]>best[6] or r[6]==best[6] and
-                (r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1])) then
-                best=r
+    local function compare(rows)
+        for _,r in ipairs(rows or {}) do
+            if (not npc or r[1]==npc) and (not liveBuild or r[5]<=liveBuild) then
+                -- Prefer qualified or newer evidence; do not pool outcomes
+                -- across builds, modes or different creatures.
+                if not best or r[6]>best[6] or r[6]==best[6] and
+                    (r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1])) then
+                    best=r
+                end
             end
         end
     end
+    compare(evidence[mode])
+    if history then compare(history[mode]) end
     return best,mode
 end
 local function openedLootText(row,mode,compact)
@@ -1653,8 +1656,9 @@ local function openedLootText(row,mode,compact)
         local qualifier=row[6]==1 and "sample" or "limited sample"
         return ("%s: %d slots / %d %s loots (%s, b%d)"):format(actor,row[2],row[3],kind,qualifier,row[5])
     end
-    return ("%s: %d item slots / %d opened %s loots\nForever build %d · %d contributor%s\nNot a per-kill chance."):format(
-        state,row[2],row[3],kind,row[5],row[4],row[4]==1 and "" or "s")
+    local witnesses=id(row[4]) and (" · %d contributor%s"):format(row[4],row[4]==1 and "" or "s") or ""
+    return ("%s: %d item slots / %d opened %s loots\nForever build %d%s\nNot a per-kill chance."):format(
+        state,row[2],row[3],kind,row[5],witnesses)
 end
 
 local function objectiveDropSuffix(qid,item)
@@ -1886,7 +1890,7 @@ local function showObjectiveMobTip(owner)
     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
     local sample,mode
     if id(npc) and not owner.sharedDropPortrait then
-        if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc) end
+        if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc,true) end
     end
     if sample then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
@@ -1923,7 +1927,7 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     local display,npc,shared
     if vendor then display,npc=vendor.display,vendor.npc
     elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
-    local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective)
+    local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective,nil,true)
     local allowLoot=lootObjective~=nil and not rejected
     if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
         or button.allowLootSample~=allowLoot
@@ -2140,7 +2144,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
                 local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
-                local names=not differentObjective and call(AT.GetQuestDropMobNames,item,row.id)
+                local names=not differentObjective and call(AT.GetQuestDropMobNames,item,row.id,o)
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
@@ -2164,7 +2168,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     -- A sourced collection can have both a clickable creature and a real world object.
-                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item)
+                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item,o)
                     if is(object,"string") and object~="" then
                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
                         label=label.."  |cff9bd6d4"..detail.."|r"
@@ -2172,7 +2176,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                     addObjectiveWithMobs(bullet..label,names,done,item,nil,not done and o or nil)
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
-                    local object=call(AT.GetQuestLootObjectName,row.id,item)
+                    local object=call(AT.GetQuestLootObjectName,row.id,item,o)
                     if is(object,"string") and object~="" then
                         -- The in-game item often shares its object's name.
                         local detail=label:find(object,1,true) and "Loot object" or "Loot: "..object

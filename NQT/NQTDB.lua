@@ -4470,6 +4470,15 @@ db.VerifiedCompletionTurnIns={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- These are named loot sources, never a drop chance, route pin, or NPC targeting action.
 db.NamedObjectPickups={
+ -- Exact typed Forever item/object observations, CC BY 4.0 (Efficient Games).
+ -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
+ -- Native 71346 item identities and object templates; positive compatible build
+ -- openings only. These labels do not establish odds, exclusivity, or GPS.
+ [299]={[2658]={{35252,"Ancient Relic"}},[2659]={{334,"Ancient Relic"}},[2660]={{333,"Ancient Relic"}},[2661]={{331,"Loose Soil"}}},
+ [969]={[12334]={{175324,"Frostmaul Shards"}}},
+ [1948]={[7272]={{103662,"Bolt Charged Bramble"}}},
+ [8921]={[22338]={{181098,"Volcanic Ash"}}},
+ [96898]={[275851]={{656366,"Naxxramas Crystal Fragment"}}},
  -- Efficient Games 71346 observations (CC BY 4.0), pinned 4168be3.
  -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf/1.60.1.71346
  -- Exact required items and observed object opens; no sample is a rate or a route point.
@@ -4624,6 +4633,33 @@ db.NamedObjectPickups={
  [99153]={[286269]={{694895,"Glowing Crystal Fragment"}}},
 }
 -- END NQTDB named object pickups
+
+-- Verify new object advice against the native item record, amount and source build.
+db.ExactBatchObjectObjectives={
+ [299]={[2658]={380084,1,71309},[2659]={380085,1,71309},[2660]={380086,1,71309},[2661]={380087,1,71309}},
+ [969]={[12334]={380928,10,71309}},
+ [1948]={[7272]={381682,1,71309}},
+ [8921]={[22338]={383379,25,71309}},
+ [96898]={[275851]={474508,12,71139}},
+}
+-- Current native item identity and compatible build floor for added corpse names.
+db.ExactBatchCorpseObjectives={
+ [277]={[2611]={380211,9,71309}},
+ [733]={[4630]={381428,7,71309}},
+ [827]={[4871]={380845,6,71346}},
+ [3128]={[9591]={382282,20,71139}},
+ [4084]={[11172]={380772,11,71309}},
+}
+-- Exact quest-conditioned creature witnesses from Efficient Games, CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
+-- Confirmed additional sources only; no probabilities or locations.
+db.ObservedAdditionalQuestDropSources={
+ [277]={[2611]={1009,1011}},
+ [733]={[4630]={2701,2907}},
+ [827]={[4871]={3196}},
+ [3128]={[9591]={5305}},
+ [4084]={[11172]={8959}},
+}
 -- Quest/item -> confirmed alternate corpse source alongside the named pickup.
 db.MixedObjectLootSources={[92551]={[252760]=252068}}
 

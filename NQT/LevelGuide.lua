@@ -4527,7 +4527,7 @@ do
     end
 end
 
-local function objectiveIcon(r,catalog,qid)
+local function objectiveIcon(r,catalog,qid,objective)
     local row=positive(r.npc) and catalog and catalog[r.npc]
     if r.kind=="kill" then
         -- Resolve by the exact quest mob ID; unlike raw catalogue slot [5],
@@ -4540,7 +4540,7 @@ local function objectiveIcon(r,catalog,qid)
         r.icon=r.icon or badges[2][3]
         -- Match the same verified drop sources as Rank Quest. If no exact mob
         -- portrait is known, keep the item's own art instead of guessing.
-        local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid)
+        local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid,objective)
         for _,name in ipairs(type(drops)=="table" and drops or {}) do
             local display,npc,shared=safe(AT.GetQuestMobDisplayID,name,true,qid,r.item)
             if positive(display) and positive(npc) then
@@ -4553,7 +4553,7 @@ local function objectiveIcon(r,catalog,qid)
         -- The quest/item identity is exact, so the same world-object evidence
         -- as the floating log is useful even before the quest is accepted.
         if positive(r.item) then
-            local object=safe(AT.GetQuestLootObjectName,qid,r.item)
+            local object=safe(AT.GetQuestLootObjectName,qid,r.item,objective)
             if validName(object) then
                 r.source=object
                 local db=AT.NQTDB
@@ -4611,7 +4611,7 @@ function AT.GetLevelGuideObjectiveRows(qid)
                 local talk,talkID,portrait
                 if kind~="item" and not isKill and not exactScript then talk,talkID,portrait=safe(AT.GetQuestObjectiveNPC,qid,o,value) end
                 local r=objectiveIcon({text=value,kind=isKill and "kill" or kind=="item" and "collect" or "other",
-                    npc=isKill and (resolved or nativeNPC) or talkID,item=item,mob=knownMob or talk,done=done},catalog,qid)
+                    npc=isKill and (resolved or nativeNPC) or talkID,item=item,mob=knownMob or talk,done=done},catalog,qid,o)
                 if positive(portrait) then r.display=portrait end
                 lines[#lines+1]=r
                 local choices=not done and kind~="item" and not exactScript and safe(AT.GetQuestObjectiveTargetChoices,qid,o,value)
@@ -4678,6 +4678,111 @@ function AT.GetLevelGuideObjectiveText(qid)
     local lines={}
     for _,row in ipairs(rows) do lines[#lines+1]=row.text end
     return #lines>0 and table.concat(lines,"\n") or nil,live
+end
+-- Read-only field instructions. Use the exact required quest/item pair;
+-- named objects never become kill odds or route points.
+function AT.GetLevelGuideFieldAcquisition(qid)
+    if not positive(qid) or qid~=floor(qid) then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not q or type(q[10])~="table" then return end
+    local held=safe(Q and Q.IsOnQuest,qid)==true
+    if not held and safe(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local live=safe(Q and Q.GetQuestObjectives,qid)
+    local liveCheck=type(live)=="table" and #live>0
+    if held and not liveCheck then return end
+    local matches={}
+    for _,o in ipairs(liveCheck and live or {}) do
+        if field(o,"type")=="item" then
+            local item=field(o,"itemID") or field(o,"itemId")
+            local text=field(o,"text")
+            if not positive(item) and validName(text) then item=safe(AT.ResolveRankQuestObjectiveItem,qid,o,text) end
+            if positive(item) then
+                if matches[item]~=nil then matches[item]=false else matches[item]=o end
+            end
+        end
+    end
+    local grouped=safe(IsInGroup)
+    local mode=type(grouped)=="boolean" and (grouped and 1 or 0) or nil
+    local db=AT.NQTDB
+    local allowSamples=AT.db and AT.db.rankQuestDropRates~=false and mode~=nil
+    local rawBuild=select(2,safe(GetBuildInfo))
+    local client=type(rawBuild)=="string" and tonumber(rawBuild) or type(rawBuild)=="number" and rawBuild or nil
+    local function label(t)
+        return validName(t) and #t<=128 and not t:find("[|%z\1-\31\127]") and t or nil
+    end
+    local function verified(o,item,count)
+        if field(o,"finished")~=false or field(o,"numRequired")~=count then return false end
+        for _,k in ipairs({"itemID","itemId","objectID","objectId"}) do
+            local v=o[k]
+            if not plain(v) or v~=nil and v~=item then return false end
+        end
+        return true
+    end
+    local occurrences={}
+    for _,r in ipairs(q[10]) do
+        if r[1]==2 and positive(r[2]) then occurrences[r[2]]=(occurrences[r[2]] or 0)+1 end
+    end
+    local lines,hasSample={},false
+    for _,r in ipairs(q[10]) do
+        local item,count=r[2],r[3]
+        local o=matches[item]
+        local sheet=positive(item) and AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+        local action=o and safe(AT.GetQuestObjectiveAcquisitionHint,qid,item,o)
+        if r[1]==2 and positive(item) and positive(count) and occurrences[item]==1
+            and not (sheet and sheet[qid]==2) and not action
+            and (not liveCheck or o and verified(o,item,count))
+            and not safe(AT.GetQuestCaptureCombatSources,qid,item)
+            and not (o and safe(AT.GetQuestObjectiveVendor,qid,item)) then
+            local name=label(objectiveItemName(item))
+            local object=label(safe(AT.GetQuestLootObjectName,qid,item,o))
+            local mixed=db and db.MixedObjectLootSources and db.MixedObjectLootSources[qid]
+            local exactNPC=object and mixed and mixed[item]
+            local actor=exactNPC and label(safe(AT.GetForeverDropSampleSourceName,exactNPC))
+            local published=safe(AT.GetForeverPublishedLootEvidence,qid,item,true)
+            local rejected=published and published.count~=count
+            if published and o then
+                for _,k in ipairs({"objectiveID","objectiveId"}) do
+                    local v=o[k]
+                    if not plain(v) or v~=nil and v~=published.record then rejected=true end
+                end
+            end
+            local sample,_
+            if allowSamples then
+                if not rejected then sample,_,rejected=safe(AT.GetRankQuestOpenedLootSample,qid,item,o,exactNPC,true) end
+                -- The existing exact, quest-conditioned corpse estimator is
+                -- also evidence. Use only its original opened-loot counts,
+                -- never its per-kill calculation or another party mode.
+                local legacy=db and db.ExactQuestCorpseRates and db.ExactQuestCorpseRates[qid]
+                local known=legacy and legacy[item]
+                for _,x in ipairs(not rejected and known and known[mode] or {}) do
+                    if (not exactNPC or exactNPC==x[1]) and positive(x[2]) and positive(x[3])
+                        and x[2]<=x[3] and positive(x[6]) and (not client or x[6]<=client)
+                        and (not sample or sample[6]~=1 or x[6]>sample[5]) then
+                        -- No contributor count exists in this condensed row.
+                        sample={x[1],x[2],x[3],nil,x[6],1}
+                    end
+                end
+            end
+            if name and not rejected then
+                if object then
+                    lines[#lines+1]=name..": Open "..object..(actor and (" or loot "..actor) or "").."."
+                end
+                local source=sample and label(safe(AT.GetForeverDropSampleSourceName,sample[1]))
+                if source then
+                    local who=actor==source and source or name..": "..source
+                    local tier=sample[6]==1 and "Sample" or "Limited sample"
+                    lines[#lines+1]=("%s  ·  %s: %d slots / %d opened %s loots (b%d)."):format(
+                        who,tier,sample[2],sample[3],mode==1 and "party" or "solo",sample[5])
+                    hasSample=true
+                end
+            end
+        end
+    end
+    if #lines==0 then return end
+    if hasSample then lines[#lines+1]="Historical observations, not per-kill odds." end
+    return table.concat(lines,"\n")
 end
 -- Recorded client metadata for quests the character has not accepted yet.
 -- Do not turn XP difficulty tiers into an XP amount or treat spells applied
@@ -8612,6 +8717,82 @@ function AT.GetLevelingFieldFinish(qid)
     local kind,area=field(info,"mapType"),field(info,"name")
     if (kind~=2 and kind~=3) or not name(area) then return end
     return result.actor,area,result.map
+end
+
+
+-- Extend the planning sheet with independently corroborated, authored
+-- hand-in descriptions. The chapter name may be more useful than its map
+-- label (for example Feathermoon Stronghold vs Feralas). It is never a pin.
+function AT.GetLevelingFieldHandoff(qid,finisher,finishMap)
+    local handoff=positive(qid) and exactColdHandoffs[qid]
+    if not handoff or not positive(handoff[1]) then return end
+    -- The Fallen Hero's old border wording names the Blasted Lands while
+    -- this exact recorded recipient is on the Swamp of Sorrows chart.
+    -- Keep the planning claim withheld instead of choosing a side.
+    if qid==2681 then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or handoff[3] and handoff[3]~=faction then return end
+    local _,_,class=safe(UnitClass,"player")
+    local _,_,race=safe(UnitRace,"player")
+    local def=field(AT.ForeverLevelGuideQuests,qid)
+    if type(def)~="table" or not positive(class) or not positive(race)
+        or handoff[4] and class~=handoff[4] or handoff[5] and race~=handoff[5]
+        or not AT.QuestCatalogRaceAllows(def[5],race,side) or not maskHas(recordedClassMask[qid] or def[8],class)
+        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsOnQuest,qid)==true
+        or safe(Q and Q.IsFailed,qid)==true or completionFlag(qid)==true then return end
+    local map,caption=handoff[1],handoff[2]
+    local chart=mapInfo(map)
+    local kind,chartName=field(chart,"mapType"),field(chart,"name")
+    if (kind~=2 and kind~=3) or not validName(chartName) or not validName(caption)
+        or #caption>150 or caption:find("[|$%c]") then return end
+
+    local normalized=lower(caption):gsub("^the%s+","")
+    local function matches(candidate)
+        if not validName(candidate) then return false end
+        local actor=lower(candidate):gsub("^the%s+","")
+        local suffix=normalized:sub(#actor+1)
+        return normalized:sub(1,#actor)==actor and (suffix=="" or suffix:match("^ in ")
+            or suffix:match("^ at ") or suffix:match("^ near ") or suffix:match("^ on ") or suffix:match("^ outside "))
+    end
+    if finisher~=nil and (finishMap~=map or not matches(finisher)) then return end
+
+    local entity,matched,matchedActor,xMin,xMax,yMin,yMax
+    local function agree(refs)
+        local rows=field(refs,qid)
+        for _,r in ipairs(type(rows)=="table" and rows or {}) do
+            local owner=field(r,6)
+            if owner==0 or owner==side then
+                local npc,actor=field(r,5),field(r,7)
+                local x,y=field(r,2),field(r,3)
+                if field(r,1)~=map or field(r,4)~=1 or not positive(npc) or npc~=floor(npc)
+                    or entity and npc~=entity or validName(actor) and not matches(actor)
+                    or not (number(x) and number(y) and x>0 and x<1 and y>0 and y<1) then return false end
+                xMin,xMax=min(xMin or x,x),max(xMax or x,x)
+                yMin,yMax=min(yMin or y,y),max(yMax or y,y)
+                -- A single chart may still have multiple possible neighborhoods.
+                -- This is a consistency veto, not a waypoint or a distance estimate.
+                if xMax-xMin+yMax-yMin>.015 then return false end
+                entity=npc
+                if matches(actor) then matched,matchedActor=true,actor end
+            elseif owner~=1 and owner~=2 then return false end
+        end
+        return true
+    end
+    local db=AT.NQTDB
+    if not agree(AT.ObservedQuestTurnIns) or not agree(AT.ForeverVerifiedEndpointReferences)
+        or not agree(field(db,"VerifiedCompletionTurnIns")) or not agree(field(db,"TurnIns"))
+        or not agree(AT.ForeverSupplementalTurnInReferences) or not agree(AT.ForeverQuestNPCReferences)
+        or not agree(AT.ForeverATTQuestNPCReferences) or not matched then return end
+    -- Same exact recipient with no more specific context should keep the
+    -- existing authoritative line, not inflate the coverage by rewording it.
+    if finisher and (normalized==lower(finisher):gsub("^the%s+","")
+        or normalized==lower(finisher.." in "..chartName):gsub("^the%s+","")) then return end
+
+    if normalized==lower(matchedActor):gsub("^the%s+","") then caption=caption.." in "..chartName end
+    return caption,map
 end
 
 function AT.GetLevelGuideActionText(q)

@@ -1447,8 +1447,34 @@ local verifiedObjectAlternatives={
 }
 -- Object loot cannot be macro-targeted like an NPC. Only use an exact,
 -- qualified current objective item and a single observed named object.
-function AT.GetQuestLootObjectName(qid,item)
+local function cohortClientBuild()
+    if type(GetBuildInfo)~="function" then return end
+    local ok,_,raw=pcall(GetBuildInfo)
+    local build=ok and (public(raw,"string") or public(raw,"number")) and tonumber(raw)
+    if pos(build) and build==math.floor(build) and build<=71346 then return build end
+end
+local function cohortObjectiveMatches(need,item,objective)
+    if not need then return false end
+    local build=cohortClientBuild()
+    if not build or build<need[3] then return false end
+    if not public(objective,"nil") then
+        if not public(objective,"table") or not public(objective.type,"string") or objective.type~="item"
+            or public(objective.finished,"boolean") and objective.finished then return false end
+        for _,k in ipairs({"objectiveID","objectiveId","numRequired","itemID","itemId","objectID","objectId"}) do
+            local v=objective[k]
+            local expected=(k=="objectiveID" or k=="objectiveId") and need[1] or k=="numRequired" and need[2] or item
+            if not public(v,"nil") and (not pos(v) or v~=expected) then return false end
+        end
+    end
+    return true
+end
+function AT.GetQuestLootObjectName(qid,item,objective)
     if not english() or not pos(qid) or not pos(item) then return end
+    local exact=AT.NQTDB and AT.NQTDB.ExactBatchObjectObjectives
+    local need=exact and exact[qid] and exact[qid][item]
+    if need then
+        if not cohortObjectiveMatches(need,item,objective) then return end
+    end
     local catalog=AT.NQTDB and AT.NQTDB.NamedObjectPickups
     local objectives=catalog and catalog[qid]
     local rows=objectives and objectives[item]
@@ -1520,24 +1546,27 @@ local exactQuestCaptionSources={
 }
 -- A read-only lookup, not a client loot calculation. Keep the exact native
 -- requirement/count for HUD consumers and don't turn object pickups into drops.
-function AT.GetForeverPublishedLootEvidence(qid,item)
+function AT.GetForeverPublishedLootEvidence(qid,item,includeHistory)
     if not pos(qid) or not pos(item) then return end
     local q=AT.ForeverPublishedLootEvidence and AT.ForeverPublishedLootEvidence[qid]
     local loot=q and q[item]
-    if not loot then return end
+    local archived=includeHistory and cohortClientBuild() and AT.ForeverHistoryLootEvidence and AT.ForeverHistoryLootEvidence[qid]
+    local history=archived and archived[item]
+    if loot and history and (loot.record~=history.record or loot.count~=history.count) then history=nil end
+    if not loot and not history then return end
     local db=AT.NQTDB
     local containers=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
     local capture=corpseCaptureCombat[qid]
     if containers and containers[item] or origin and origin[qid]==2 or capture and capture[1]==item then return end
-    return loot
+    return loot or history,loot and history or nil
 end
 function AT.GetForeverDropSampleSourceName(npc)
     if not english() or not pos(npc) then return end
     local row=mob(npc)
     if row then return row[1] end
 end
-function AT.GetQuestDropMobNames(item,qid)
+function AT.GetQuestDropMobNames(item,qid,objective)
     if not english() or not pos(item) then return end
     local pack=AT.ObservedQuestDrops
     local data=AT.QuestMobData
@@ -1552,8 +1581,14 @@ function AT.GetQuestDropMobNames(item,qid)
     local bySupplement=pos(qid) and AT.ObservedQuestCorpseSupplements and AT.ObservedQuestCorpseSupplements[qid]
     local supplement=bySupplement and bySupplement[item]
     local published=AT.GetForeverPublishedLootEvidence(qid,item)
-    local key=(direct or classic or supplement or published) and qid..":"..item or item
-    if itemNames[key]~=nil then return itemNames[key] or nil end
+    local extra=AT.NQTDB and AT.NQTDB.ObservedAdditionalQuestDropSources
+    local verified=pos(qid) and extra and extra[qid]
+    local ids=AT.NQTDB and AT.NQTDB.ExactBatchCorpseObjectives
+    local exact=verified and ids and ids[qid] and ids[qid][item]
+    local additional=exact and cohortObjectiveMatches(exact,item,objective) and verified[item]
+    local key=additional and qid..":"..item..":observed"
+        or (direct or classic or supplement or published) and qid..":"..item or item
+    if itemNames[key]~=nil then return itemNames[key] or nil,key end
     local rows=pack and pack.items and pack.items[item]
     local names,seen,shared={}, {}, {}
     itemSources[key],itemSharedDisplays[key]=seen,shared
@@ -1582,6 +1617,7 @@ function AT.GetQuestDropMobNames(item,qid)
     end
     if #names==0 then for _,npc in ipairs(classic or {}) do add(npc) end end
     for _,npc in ipairs(supplement or {}) do add(npc) end
+    for _,npc in ipairs(additional or {}) do add(npc) end
     table.sort(names)
     -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
     if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then
@@ -1593,7 +1629,7 @@ function AT.GetQuestDropMobNames(item,qid)
         end
     end
     itemNames[key]=#names>0 and names or false
-    return itemNames[key] or nil
+    return itemNames[key] or nil,key
 end
 function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end
@@ -1610,8 +1646,8 @@ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
         return
     end
     if pos(sourceItem) then
-        AT.GetQuestDropMobNames(sourceItem,qid)
-        local indexed=itemSources and ((pos(qid) and itemSources[qid..":"..sourceItem]) or itemSources[sourceItem])
+        local _,sourceKey=AT.GetQuestDropMobNames(sourceItem,qid)
+        local indexed=sourceKey and itemSources and itemSources[sourceKey]
         local source=indexed and indexed[name]
         if source==false then
             -- Shared art alone does not resolve the NPC. Require every exact source ID to agree.
