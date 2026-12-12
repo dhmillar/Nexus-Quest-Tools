@@ -615,8 +615,52 @@ local function remedyMissingRewards(candidates)
             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
     end
 end
+-- This first-action preference is not a new forecast or XP/hour rate:
+-- if the nominal winner pays *only* after documented out-of-area
+-- deliveries, keep comparable exact work on the present chart first.
+-- Unpaired / unknown / estimated XP and any ordinary remote offer veto.
+local function preferCoherentLocalPayout(candidates,snapshot,slots)
+    local first=candidates[1]
+    local a=first and first.area
+    if not (first and first.tier==2 and a.prospects and not a.offerComparison and not a.here
+        and a.map~=snapshot.currentMap and id(slots) and id(a.preferredVerified)
+        and a.preferredUnknown==0 and a.preferredEstimated==0
+        and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
+    local reported,count,destination,multiple=0,0
+    for _,row in ipairs(a.rows) do
+        if row.actionable and not row.partyDeferred and not knownNoXP(row) then
+            local source=a.sources[row.id]
+            local d=row.delivery
+            if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp)
+                and source and source.offerMap==a.map and d and id(d.map) and d.map~=a.map and safeTitle(d.area)) then return end
+            reported,count=reported+row.xp,count+1
+            if destination and destination~=d.area then multiple=true end
+            destination=d.area
+        end
+    end
+    if reported~=a.preferredVerified or not id(count) or count~=a.preferredCount-a.preferredZero then return end
+    for i=2,#candidates do
+        local localArea=candidates[i]
+        if localArea.tier~=2 then break end
+        if localArea.area.here and localArea.area.map==snapshot.currentMap then
+            -- Competitive = at least 80% of the fully reported remote
+            -- payout. A clearly larger known reward remains first.
+            local xp=localArea.area.preferredVerified
+            if id(xp) and 5*xp>=4*reported then
+                local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea.area,snapshot,slots)
+                if proof and proof.reported==xp then
+                    local pick=table.remove(candidates,i)
+                    table.insert(candidates,1,pick)
+                    pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
+                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil}
+                end
+            end
+            break
+        end
+    end
+end
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
-function AT.RankJourneyLevelingZones(areas,level,preferNearby)
+function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
     if not id(level) or level>=60 then return {} end
     local candidates={}
     local levelXP=AT.NQTDB and AT.NQTDB.GuideLevelXP and AT.NQTDB.GuideLevelXP[level]
@@ -625,7 +669,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
         or (100+2.8*level*level)
     local workAnchor=18+level*.44
     for _,a in ipairs(areas or {}) do
-        a.offerComparison=nil
+        a.offerComparison,a.payoutComparison=nil,nil
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
             -- Actual offers and historical leads are different decisions.
@@ -666,6 +710,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
         return tostring(a.area.id)<tostring(b.area.id)
     end)
     remedyMissingRewards(candidates)
+    if preferNearby and snapshot then preferCoherentLocalPayout(candidates,snapshot,slots) end
     local out={}
     for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
     return out
@@ -1051,7 +1096,7 @@ function AT.BuildLevelingProspects(snapshot)
             end
         end
     end
-    return areas,AT.RankJourneyLevelingZones(areas,level,true)
+    return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots)
 end
 
 local function recordedAreaFallback(areas,level)
@@ -1128,9 +1173,10 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     local physical=snapshot.currentPlaceID
     for _,a in ipairs(areas or ranked or {}) do if a.id==physical then here=a;break end end
     local compared,otherLocal
-    local exception=winner.offerComparison
-    if exception then
-        for _,a in ipairs(ranked or {}) do if a.id==exception.otherId then compared=a;break end end
+    local exception,localPayout=winner.offerComparison,winner.payoutComparison
+    if exception or localPayout then
+        local other=(exception or localPayout).otherId
+        for _,a in ipairs(ranked or {}) do if a.id==other then compared=a;break end end
         otherLocal=compared and compared.id==physical
     elseif winner.id~=physical and id(snapshot.currentMap) and physical=="zone:"..snapshot.currentMap
         and safeTitle(snapshot.currentPlaceName) then
@@ -1151,7 +1197,7 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     end
     local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
         compared=bName and section(compared,bName,otherLocal) or nil,historyIncomplete=snapshot.historyLoaded~=true,
-        incompleteComparison=not not exception,level=snapshot.level}
+        incompleteComparison=not not exception,localPayout=compared and localPayout or nil,level=snapshot.level}
     -- Scope and counts used by the true common-evidence override may be
     -- smaller than total current offers (party-deferred/known-zero work).
     if exception then
@@ -1178,6 +1224,11 @@ function AT.FormatLevelingDecisionLine(receipt)
     if not receipt then return end
     local a,b=receipt.recommended,receipt.compared
     if not b then return a.name..": "..receiptScope(a).."." end
+    local r=receipt.localPayout
+    if r then
+        return ("%s: %s XP reported here. %s: %s XP after delivery; onward travel unverified.")
+            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
+    end
     local tail=b.paid>0 and ("; %d already done"):format(b.paid)
         or b.active>0 and ("; %d already in log"):format(b.active)
         or b.scouts>0 and ("; %d scout only"):format(b.scouts) or ""
@@ -1199,6 +1250,12 @@ local function showDecisionReceipt(button)
     end
     line(decision.recommended)
     if decision.compared then line(decision.compared) end
+    local r=decision.localPayout
+    if r then
+        tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP after %s. This is a first-action preference, not a faster-trip claim.")
+            :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),
+                r.destination and ("delivery to "..r.destination) or "delivery to other charts"),.85,.84,.75,true)
+    end
     if decision.incompleteComparison then
         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
     end
@@ -3516,7 +3573,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         elseif rank==1 and not scope then
             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
             self.reason.receipt=r
-            if r and r.compared and not r.incompleteComparison then
+            if r and r.localPayout then
+                comparison=fmt(r.localPayout.reported).." XP reported here"
+                upside=r.compared.name.." / onward delivery"
+            elseif r and r.compared and not r.incompleteComparison then
                 local here=r.compared
                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
                     comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)

@@ -1,5 +1,11 @@
 # Nexus Quest Tools
 
+## Level Guide and Rank Quest
+
+Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
+
+Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
+
 ## Rank Quest: Nightmare Incursion targets
 
 Rank Quest identifies 16 separately tracked defeat objectives on nine held Nightmare Incursion missions across Duskwood, Ashenvale, the Hinterlands, and Feralas. Same-count objectives stay separate (e.g. Lost Daughter vs. Vengeful Son and Dreamfire Hellcaller vs. Dreamfire Betrayer). Use the existing player-clicked target controls; when current verified portrait art is missing, the standard target icon is used. This does not predict when a mission is offered, identify an untargetable phase, create routes or drop rates, or turn rescue objectives into kills.

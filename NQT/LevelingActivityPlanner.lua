@@ -678,6 +678,62 @@ function AT.GetLevelingSameChartPayout(q,chart,s)
     end
 end
 
+-- Exact chartered work for a competitive first action. A static finish
+-- or one checked walking leg alone does not make an expedition local.
+function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
+    if not (type(area)=="table" and area.kind=="zone" and type(s)=="table"
+        and area.here and area.map==s.currentMap and s.rawPlayerMap==s.currentMap and id(slots)
+        and get(UnitOnTaxi,"player")==false and area.preferredUnknown==0
+        and area.preferredEstimated==0 and id(area.preferredVerified)) then return end
+    local side=courierSide(s)
+    local v,build,buildDate,interface
+    if type(GetBuildInfo)=="function" then
+        local ok
+        ok,v,build,buildDate,interface=pcall(GetBuildInfo)
+        if not ok then return end
+    end
+    if not (side and ordinary(v) and v=="1.60.1" and ordinary(build)
+        and (build=="71139" or build=="71309" or build=="71346")
+        and (ordinary(interface) and (interface==16000 or interface==16001))) then return end
+    local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
+    local sum,count=0,0
+    for _,row in ipairs(area.rows) do
+        if row.actionable and not row.partyDeferred and row.xp>0 then
+            local from=area.sources[row.id]
+            local q=from and from.quest
+            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[from.offerPlaceID]
+            if not (row.action=="pick_up" and row.xpConfidence=="verified" and not row.delivery
+                and not row.crossChartWork and not row.completionWindow and q and q.journeyOffers
+                and from.offerMap==area.map and from.offerPlaceID==area.id
+                and q.journeyOffers[from.offerPlaceID]=="map_offer" and type(point)=="table"
+                and point.map==area.map and coordinate(point.x) and coordinate(point.y)) then return end
+            local actor=get(AT.GetLevelGuideOfferActor,q,from.offerPlaceID)
+            -- get() returns just the first value. Independently match the
+            -- observed point to the recorded starter, including faction.
+            local matched=get(AT.MatchLevelGuideMapOfferContact,row.id,area.map,point.x,point.y,side)
+            if not (text(actor) and matched==actor and AT.GetLevelingSameChartPayout(row.id,area.map,s)) then return end
+            local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+            local goals=def and def[10]
+            local spots=source and source[row.id]
+            if not (def and def[4]==0 and type(goals)=="table" and #goals>0 and #goals<=8
+                and type(spots)=="table" and #spots==#goals) then return end
+            for i,o in ipairs(goals) do
+                local record=spots[i]
+                local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+                if not (kind and id(o[2]) and id(o[3]) and record and record[1]==kind
+                    and record[2]==o[2] and record[3]==o[3] and type(record[4])=="table" and #record[4]>0) then return end
+                for _,p in ipairs(record[4]) do
+                    if not (p[1]==area.map and coordinate(p[2]) and coordinate(p[3])) then return end
+                end
+            end
+            sum,count=sum+row.xp,count+1
+        end
+    end
+    if count>0 and sum==area.preferredVerified and count==area.preferredCount-area.preferredZero then
+        return {reported=sum,count=count}
+    end
+end
+
 -- Exact, independently observed ordinary-item hand-ins. Each row declares
 -- quest fingerprint, current pickup and matching return, and the *whole*
 -- listed requirement. A bag count cannot prove availability or readiness.
