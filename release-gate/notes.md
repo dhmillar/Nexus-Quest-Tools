@@ -1,8 +1,6 @@
-## Automatic quest routing
-- When a tracked quest becomes ready to turn in, both maps immediately switch from the last objective to the verified hand-in destination. If the new path is still calculating, the old line clears. Manual pins remain yours.
+## Quest and map routing
+- For supported auto-tracked quest objectives, both maps can recover a verified walking path as soon as you move onto the connected ground, instead of waiting for the old retry timer. Stationary checks do not add repeated route work. Existing terrain, manual pins, and unsupported floors are unchanged.
+- Walking lines and late walking results are hidden while WoW confirms you are seated in a vehicle. Confirmed transit guidance can remain visible, and the original pin stays in place. When you get out, the maps resume only if there is a verified walking path.
 
 ## Level Guide
-- In Desolace, the Guide keeps eligible quests visible but no longer counts a reputation-gated reward as immediate XP. Quests whose objective is to gain standing still appear as work you can start. Verified 16 distinct quest IDs.
-
-## Quest loot sources
-- Shows 41 verified ordinary-material loot observations across ten quests, including cooking and gathering objectives. Recorded sources are labeled as observations rather than drop rates, and existing target choices are unchanged.
+- An unfinished exploration objective no longer appears as ready to turn in when WoW explicitly confirms it is not ready. Verified six named exploration quests using stock objective fields, including Rootwork. Real native ready-to-turn-in states are preserved.
