@@ -858,7 +858,7 @@ function AT.BuildLevelingProspects(snapshot)
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
-                preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
+                preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
             local unique={}
             local list=p.quests or {}
@@ -939,7 +939,8 @@ function AT.BuildLevelingProspects(snapshot)
                                     if knownZero then a.preferredZero=a.preferredZero+1 end
                                     a.preferredWork=a.preferredWork+order
                                     if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
-                                    else a.preferredEstimated=a.preferredEstimated+xp end
+                                    elseif row.xpConfidence=="estimate" then a.preferredEstimated=a.preferredEstimated+xp
+                                    else a.preferredUnknown=a.preferredUnknown+1 end
                                 end
                                 if row.xpConfidence=="none" then a.pickupUnknown=a.pickupUnknown+1
                                 elseif knownZero then a.pickupZero=a.pickupZero+1 end
@@ -1916,6 +1917,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk:HookScript("OnHide",function()
         desk.pickupHandoff=nil;desk.contactGroup=nil
         if desk.CloseOverlaps then desk.CloseOverlaps() end
+        if desk.CloseLegPreview then desk:CloseLegPreview() end
     end)
     local gold,white,mint,muted={1,.78,.40,1},{1,.95,.84,1},{.48,.88,.78,1},{.76,.78,.76,1}
     local dark,slate={.050,.043,.034,1},{.087,.074,.056,1}
@@ -1999,7 +2001,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             desk.focusStamp=explicit and {id=item.id,name=item.name,giver=item.giver,action=item.action,
                 offered=item.actionable,party=item.partyDeferred,map=e.map,x=e.x,y=e.y,
                 area=desk.area.id,level=w.result.level,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player")} or nil
-            desk.reading=nil;clearNotice();frame:Update()
+            desk.reading,desk.legNotice=nil,nil;clearNotice();frame:Update()
         end
     end
     local function selectArea(a)
@@ -2012,6 +2014,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     function desk:Reset(keepChoice)
         if self.CloseOverlaps then self.CloseOverlaps() end
+        if self.CloseLegPreview then self:CloseLegPreview() end
         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
@@ -2358,7 +2361,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     desk.chartFrame=theme.journeyChart and theme.journeyChart(desk)
-    desk.map=click("Open map",function() openMap(desk) end)
+    desk.map=click("Open map",function()
+        if desk.OpenDisplayedMap then return desk:OpenDisplayedMap() end
+        openMap(desk)
+    end)
     desk.browse=click("Track",function() track(desk) end)
     desk.first=click("Resume auto",function()
         if w:RefreshJourneyEvidence() then
@@ -2506,6 +2512,112 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         for k,v in pairs(b) do if a[k]~=v then return false end end
         return true
     end
+    local function outdoorName(m)
+        local chart=id(m) and read(C_Map and C_Map.GetMapInfo,m)
+        if type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
+    end
+    local function sameLeg(a,b)
+        return a and b and a.key==b.key and a.map==b.map and a.zone==b.zone and a.direction==b.direction
+            and sameStep(a.step,b.step)
+    end
+    local function legsFor(e,a,finisher,finishMap,handoff,handoffMap)
+        local item=e.item
+        local work=safeTitle(item.crossChartWork)
+        local delivery=item.delivery -- existing exact supplied-item courier proof
+        local destination=handoff and handoffMap or finisher and finishMap or delivery and delivery.map
+        -- Common local work needs no extra scene/API reads or controls.
+        if not (desk.chartFrame and item.actionable and item.action=="pick_up"
+            and (work or id(destination) and destination~=e.map)
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")~=true) then return end
+        local workMap=work and a.map~=e.map and outdoorName(a.map)==work and a.map
+        local destinationName=outdoorName(destination)
+        local contact=safeTitle(handoff) or safeTitle(finisher) or delivery and safeTitle(delivery.actor)
+        if not workMap and not (destinationName and contact and destination~=e.map) then return end
+        local pickupName=outdoorName(e.map)
+        local step=stepStamp(e,a)
+        if not (step and id(step.here) and id(step.raw) and pickupName) then return end
+        local out={pickup={key="pickup",map=e.map,zone=pickupName,step=step}}
+        if workMap then
+            out.work={key="work",map=workMap,zone=work,step=step,
+                direction="After accepting, do the objectives in "..work..". This is an area preview, not a route."}
+        end
+        if destinationName and contact then
+            out.handin={key="handin",map=destination,zone=destinationName,step=step,
+                direction="After the objectives: "..contact..". Recorded hand-in; not ready yet."}
+        end
+        return out
+    end
+    local function mayPreviewLeg()
+        return AT.db and AT.db.enabled and desk:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown()
+            and frame.areaMode=="leveling" and desk.census==w.result and desk.mapOwner==AT.char
+            and desk.mapCharacter==characterKey() and not desk.reading and not details:IsShown()
+            and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
+            and not (picker.planBoard and picker.planBoard:IsShown())
+    end
+    local function previewChanged()
+        if mayPreviewLeg() then
+            desk.legNotice="Leg changed. Review the current step."
+            frame:Update()
+        end
+    end
+    desk.legTabs={}
+    desk.legPlace=ink(desk,12,muted)
+    desk.legPlace:SetJustifyH("RIGHT")
+    local legOrder={{"pickup","Pickup"},{"work","Work area"},{"handin","Hand-in"}}
+    for _,spec in ipairs(legOrder) do
+        local key=spec[1]
+        local button=theme.button(desk,spec[2],102,21,0,0,function(b,mouse)
+            if mouse and mouse~="LeftButton" then return end
+            local prior=b.press
+            b.press=nil
+            if not (mayPreviewLeg() and b:IsShown() and b.receipt) then return end
+            if prior==nil then prior=b.receipt end
+            if not sameLeg(prior,b.receipt) then previewChanged();return end
+            local checked=read(w.RefreshJourneyEvidence,w)
+            frame:Update()
+            local latest=mayPreviewLeg() and desk.legOptions and desk.legOptions[key]
+            if checked~=true or not sameLeg(prior,latest) then previewChanged();return end
+            if desk.CloseOverlaps then desk.CloseOverlaps() end
+            desk.legChoice=key~="pickup" and latest or nil
+            desk.legNotice=nil
+            frame:Update()
+        end)
+        desk.StyleAction(button,false)
+        face(button.caption,12)
+        button:SetScript("OnMouseDown",function(b,mouse)
+            if mouse=="LeftButton" then b.press=mayPreviewLeg() and b.receipt or false end
+        end)
+        button:Hide()
+        desk.legTabs[key]=button
+    end
+    function desk:CloseLegPreview()
+        self.legChoice,self.legShown,self.legOptions,self.legNotice=nil,nil,nil,nil
+        for _,b in pairs(self.legTabs) do
+            if b.press then b.press=false end
+            b.receipt=nil;b:Hide()
+        end
+        if self.map.legPress then self.map.legPress=false end
+        self.legPlace:Hide()
+    end
+    desk.map:SetScript("OnMouseDown",function(b,mouse)
+        if mouse=="LeftButton" then b.legPress=mayPreviewLeg() and desk.legShown or nil end
+    end)
+    function desk:OpenDisplayedMap()
+        local prior=self.map.legPress
+        self.map.legPress=nil
+        local shown=self.legShown
+        if prior~=nil and not sameLeg(prior,shown) then previewChanged();return end
+        if not shown or shown.key=="pickup" then openMap(self);return end
+        if not mayPreviewLeg() then return end
+        local checked=read(w.RefreshJourneyEvidence,w)
+        frame:Update()
+        if checked~=true or not mayPreviewLeg() or not sameLeg(shown,self.legShown) then previewChanged();return end
+        if read(AT.ViewLevelingProspectZone,shown.map)~=true then
+            self.legNotice="Area map unavailable. Read Steps for the next leg."
+            frame:Update()
+        end
+    end
+    desk.legPlace:Hide()
     desk.read=click("Steps",function()
         desk.reading=stepStamp(desk.active,desk.area)
         frame:Update()
@@ -2710,7 +2822,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.you:Hide()
             local g=self.mapGeometry
             local fw,fh=self:GetWidth(),self:GetHeight()
-            local ready=g and self.baseArt and desk.active
+            local alternate=desk.legShown and desk.legShown.key~="pickup"
+            local ready=g and self.baseArt and desk.active and not alternate
             local previous=self.overlaps
             local overlaps={}
             self.overlaps=overlaps
@@ -2744,6 +2857,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                     if not same then pile.changed,pile.page=true,1 end
                     layoutPile()
                 end
+            end
+            if alternate then
+                legend(g and self.baseArt and "Area preview  /  No route checked" or "No chart  /  Use Steps")
+                return
             end
             if not ready then legend("No chart  /  Use Steps");return end
             -- Keep zoom buttons out of the selected stop, even at the edge.
@@ -3008,16 +3125,49 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.here.wash:SetShown(not not canSwitch)
         desk.StyleAction(self.here,false)
         self.here.caption:SetTextColor(unpack(canSwitch and mint or muted))
-        label(self.leg,self,12,bodyTop+22,left-20,23,travel.."   |   "..point)
+        local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
+        local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
+        local options=legsFor(e,a,finisher,finishMap,handoff,handoffMap)
+        local chosen=self.legChoice
+        if chosen and not sameLeg(chosen,options and options[chosen.key]) then self.legChoice=nil;chosen=nil end
+        local variant=options and (chosen and options[chosen.key] or options.pickup)
+        self.legOptions,self.legShown=options,variant
+        local alternate=variant and variant.key~="pickup"
         local chartHeight=foot-bodyTop-103
+        local raised=options and chartHeight>=159 and 24 or 0
+        local tabY=bodyTop+(raised>0 and 47 or 22)
+        local tabX,number=12,0
+        for _,spec in ipairs(legOrder) do
+            local b=self.legTabs[spec[1]]
+            b.receipt=options and options[spec[1]]
+            b:SetShown(b.receipt~=nil)
+            b:EnableMouse(not self.reading and b.receipt~=nil)
+            if b.receipt then
+                number=number+1
+                b.caption:SetText(("%d  %s"):format(number,spec[2]))
+                local highlighted=variant and variant.key==spec[1]
+                desk.StyleAction(b,highlighted);face(b.caption,12)
+                box(b,self,tabX,tabY,99,21)
+                tabX=tabX+104
+            elseif b.press then b.press=false end
+        end
+        local legText=alternate and variant.zone.."   |   Area preview" or travel.."   |   "..point
+        label(self.leg,self,12,bodyTop+22,left-20,23,legText)
+        self.leg:SetShown(not options or raised>0)
+        self.legPlace:SetShown(options~=nil and raised==0)
+        if self.legPlace:IsShown() then
+            label(self.legPlace,self,tabX,tabY+3,left-tabX-9,17,variant.zone)
+        end
         if chart then
-            chart.railTop=bodyTop+48
-            box(chart,self,0,bodyTop+48,left,chartHeight)
-            chart:ShowFieldMap(e.map,e.x,e.y)
+            chart.railTop=bodyTop+48+raised
+            box(chart,self,0,chart.railTop,left,chartHeight-raised)
+            if alternate then chart:ShowFieldMap(variant.map,nil,nil)
+            else chart:ShowFieldMap(e.map,e.x,e.y) end
         end
         local info=e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
-        label(self.compass,self,12,foot-25,left-22,18,info.."   /   Not a walking route")
+        label(self.compass,self,12,foot-25,left-22,18,
+            alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
@@ -3047,7 +3197,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             ..(group and ("  /  "..group) or xp))
         local line=headline+(short and 99 or 109)
         box(rule,self,x,line,r,1)
-        local noticeText=notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+        local noticeText=self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
         local goal=read(AT.GetLevelingFieldGoal,item.id)
@@ -3098,8 +3248,6 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
         end
-        local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
-        local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
         local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
         local finish=materials and ("Return to "..materials.actor.." once the quest confirms the materials. The reward is not ready yet.")
             or handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
@@ -3120,13 +3268,18 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 or shared and ("Do both quests in one trip. See Steps for the shared target"..(killOnly and "." or " and loot."))
                 or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
             or "Use Steps to read the details."
+        if alternate then
+            self.goalLabel:SetText(variant.key=="work" and "AFTER PICKUP" or "AFTER OBJECTIVES")
+            inline=variant.direction
+        end
         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
         self.goal:SetShown(goalBottom-goalY>=20)
         label(self.note,self,x,buttons-31,r,30,noticeText or "")
         self.note:SetShown(not not noticeText)
-        self.map:SetShown(id(self.chart))
+        self.map.caption:SetText(alternate and "Area map" or "Open map")
+        self.map:SetShown(alternate or id(self.chart))
         self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
-        self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
+        self.browse:SetShown(not alternate and not not (trackState=="active" or trackState=="available" and cap and cap>0))
         self.read:Show();self.first:SetShown(not not (self.focus or self.preview or self.followHere or self.chosen))
         local offset=0
         for _,b in ipairs({self.read,self.browse,self.map,self.first}) do
@@ -4544,7 +4697,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             position(button,picker,left-118,height-103,112,22)
             if armable or self.acceptedOffer or phase and phase~="withdrawn" then
                 desk.compass:SetWidth(left-133)
-                if desk.active and desk.active.coords then
+                if desk.active and desk.active.coords and not (desk.legShown and desk.legShown.key~="pickup") then
                     desk.compass:SetText(not desk.item.actionable and "Recorded point / Not a walking route"
                         or (desk.active.map==w.result.currentMap and "Local offer" or "Remote offer").." / Not a walking route")
                 end

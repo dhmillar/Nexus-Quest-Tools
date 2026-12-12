@@ -1162,10 +1162,18 @@ local function mapCandidates(from,to)
     end
     return out
 end
-local function projectOut(world,x,y,hint)
-    local map,p=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),hint)
+local function projectOut(world,x,y,hint,strictBlank)
+    local map,p,blank
+    if strictBlank then
+        local ok
+        ok,map,p=pcall(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),hint)
+        if not ok or issecretvalue and (issecretvalue(map) or issecretvalue(p)) then return nil,true,false end
+        blank=(map==nil or hint and map==hint) and p==nil
+    else
+        map,p=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(x,y),hint)
+    end
     if not finite(map) or map<1 or not p or issecretvalue and issecretvalue(p) then
-        return nil,true -- The chart did not produce readable coordinates.
+        return nil,true,blank -- The chart did not produce readable coordinates.
     end
     -- A client may ignore a projection hint. Handle that result only through
     -- the native-chart path below, which verifies the chart is outdoors.
@@ -1200,7 +1208,86 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy,witness
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint)
+-- Only a real direct stock Zone pin can sponsor missing intermediate
+-- coordinate projections. The two native endpoint anchors still have
+-- to be readable; pre-existing overview and special-floor routes are
+-- separate. This cannot authorize a terrain edge or arrival.
+local function directProjectionOwner(D,from,to)
+    local maps,character,db=C_Map,AT.char,AT.db
+    if not maps or type(character)~="table" or not db or db.enabled==false or db.showQuestRoute==false
+        or type(AT.ProjectExactColdWalkChart)~="function" or not (D.world==0 or D.world==1)
+        or D.navigationBuild~=71139 or geometryEvidenceBuild()~="71139" then return end
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    if not clean(character) then return end
+    local fwd,inv,meta,stock,position=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfo,
+        maps.GetUserWaypoint,maps.GetPlayerMapPosition
+    local best,isCity,hasPin,body=maps.GetBestMapForUnit,maps.IsCityMap,maps.HasUserWaypoint,UnitPosition
+    local side=playerSide()
+    if side~=1 and side~=2 then return end
+    local root=D.world==0 and 1415 or 1414
+    local types=Enum and Enum.UIMapType
+    local function typed(map,kind,parent)
+        local row=call(meta,map)
+        if not clean(row) or type(row)~="table" then return false end
+        local m,t,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        return finite(m) and m==map and finite(t) and t==kind and finite(p) and p==parent
+    end
+    local function off(fn,...)
+        local v=call(fn,...)
+        return clean(v) and v==false
+    end
+    local function still()
+        if not rawequal(C_Map,maps) or not rawequal(AT.char,character) or not rawequal(AT.db,db)
+            or db.enabled==false or db.showQuestRoute==false or playerSide()~=side
+            or not rawequal(maps.GetWorldPosFromMapPos,fwd) or not rawequal(maps.GetMapPosFromWorldPos,inv)
+            or not rawequal(maps.GetMapInfo,meta) or not rawequal(maps.GetUserWaypoint,stock)
+            or not rawequal(maps.GetPlayerMapPosition,position) or not rawequal(maps.GetBestMapForUnit,best)
+            or not rawequal(maps.IsCityMap,isCity) or not rawequal(maps.HasUserWaypoint,hasPin)
+            or not rawequal(UnitPosition,body) or geometryEvidenceBuild()~="71139" then return false end
+        local map=call(best,"player")
+        local q,kind=call(AT.GetWalkingNavigationID)
+        local has=call(hasPin)
+        if not (finite(map) and map==from.map and finite(q) and q==-1 and clean(kind) and kind=="waypoint"
+            and clean(has) and has==true and off(IsIndoors) and off(IsInInstance)
+            and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
+            and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
+        local p=call(AT.GetNativeUserWaypoint)
+        return clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
+            and p.map==to.map and p.x==to.x and p.y==to.y
+    end
+    local zone=types and types.Zone or 3
+    local function roundtrip(point)
+        local w,x,y=project(point)
+        if w~=D.world then return end
+        local id,v=call(inv,w,CreateVector2D(x,y),point.map)
+        if not finite(id) or id~=point.map or not clean(v) or not v then return end
+        local u,b=call(v.GetXY,v)
+        if not (finite(u) and finite(b) and u>=0 and u<=1 and b>=0 and b<=1
+                and abs(u-point.x)<=1e-7 and abs(b-point.y)<=1e-7) then return end
+        local W,X,Y=project({map=id,x=u,y=b})
+        if W==w and (X-x)^2+(Y-y)^2<=.10^2 then return x,y end
+    end
+    local function verify()
+        if not still() or not typed(root,types and types.Continent or 2,947)
+            or not typed(from.map,zone,root) or not typed(to.map,zone,root)
+            or not off(isCity,from.map) or not off(isCity,to.map) then return false end
+        local X,Y=roundtrip(from)
+        if not X or not roundtrip(to) or call(AT.IsBundledColdOutdoorPin,to,D.world)~=true then return false end
+        local pos=call(position,from.map,"player")
+        if not clean(pos) or not pos then return false end
+        local a,b=call(pos.GetXY,pos)
+        if not finite(a) or not finite(b) or a<0 or a>1 or b<0 or b>1 then return false end
+        local live={map=from.map,x=a,y=b}
+        local w,x,y=project(live)
+        local wx,wy,z,world=call(body,"player")
+        return w==D.world and finite(world) and world==w and finite(wx) and finite(wy) and finite(z)
+            and (X-x)^2+(Y-y)^2<=18^2 and (wx-x)^2+(wy-y)^2<=.10^2
+            and call(AT.IsRecoveredWaypointOriginGround,live,w,x,y,z)==true and still()
+    end
+    if verify() then return verify end
+end
+
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
     -- The origin proof belongs to this request, not future player movement or a later objective.
     local witness
     if witnessOrigin then
@@ -1220,8 +1307,10 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local attempts,totalRetries=0,0
         local projectionWorld=D.world
         local coldCaches=coldWaypoint and {} or nil
+        local directCache,decision,originalProjectionOwner
+        local directAllowed=directPin and not coldWaypoint
         local function projectKnown(x,y,hint)
-            if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint) end
+            if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint,directAllowed) end
             local vector=CreateVector2D(x,y)
             local ok,map,p=pcall(C_Map.GetMapPosFromWorldPos,projectionWorld,vector,hint)
             if not ok or issecretvalue and (issecretvalue(map) or issecretvalue(p)) then return end
@@ -1246,12 +1335,14 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
             end
         end
         local function projectVertex(x,y,lastHint)
-            local point=projectKnown(x,y,lastHint)
+            local point,_,empty=projectKnown(x,y,lastHint)
+            local allBlank=directAllowed and empty==true
             if not point then
                 for _,hint in ipairs(candidates) do
                     if hint~=lastHint then
-                        point=projectKnown(x,y,hint)
+                        point,_,empty=projectKnown(x,y,hint)
                         if point then return point,hint end
+                        allBlank=allBlank and empty==true
                     end
                 end
             end
@@ -1260,7 +1351,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 -- A path may pass through an outdoor chart other than
                 -- the start, destination or an available parent. Ask
                 -- the client for that chart and verify its round trip.
-                local native,pending=projectOut(projectionWorld,x,y,nil)
+                local native,pending,missing=projectOut(projectionWorld,x,y,nil,directAllowed)
                 local info=native and call(C_Map.GetMapInfo,native.map)
                 mayLoad=pending or native and (not issecretvalue or not issecretvalue(info)) and info==nil
                 if native and (not issecretvalue or not issecretvalue(info)) and type(info)=="table" then
@@ -1269,11 +1360,31 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         return native,native.map
                     end
                 end
+                if allBlank and missing==true then
+                    if decision==nil then decision=directProjectionOwner(D,from,to) or false end
+                    if decision then
+                        directCache=directCache or {}
+                        local vector=CreateVector2D(x,y)
+                        local function on(map)
+                            if not directCache[map] then directCache[map]={} end
+                            return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,map,directCache[map],false)
+                        end
+                        local first=lastHint==to.map and to.map or from.map
+                        local second=first==from.map and to.map or from.map
+                        local result=on(first)
+                        if not result and second~=first then result=on(second) end
+                        if result then originalProjectionOwner=decision;return result,result.map end
+                    end
+                end
             end
             return point,lastHint,mayLoad
         end
         local function projectBatch()
             if stopped then return end
+            if originalProjectionOwner and not originalProjectionOwner() then
+                callback(nil,"projection",winner);return
+            end
+            decision=originalProjectionOwner
             if onWork then onWork() end
             -- Small batches keep long multi-tile paths from blocking a frame.
             for _=1,48 do
@@ -1301,7 +1412,10 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         end
                         points,cumulativeYards,yards=prefix,distances,yards+offset
                     end
-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=coldWaypoint and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                    if originalProjectionOwner and not originalProjectionOwner() then
+                        callback(nil,"projection",winner);return
+                    end
+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
                 end
                 local k=keys[i]
@@ -1332,6 +1446,8 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         -- instead of re-running A* while it is unavailable.
                         local recordedHint=lastHint
                         local function projectionReady()
+                            if originalProjectionOwner and not originalProjectionOwner() then return false end
+                            decision=originalProjectionOwner
                             return projectVertex(x,y,recordedHint)~=nil
                         end
                         callback(nil,"projection",winner,projectionReady)
@@ -4806,8 +4922,9 @@ function api.WalkPath(_,from,to,callback,onWork,pinTarget)
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
     local ok,contours=exactConnection(D,sx,sy,tx,ty)
     if not ok then return nil,"unreachable" end
+    local projectDirect=pinTarget and not witness and not contours
     return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness,nil,nil,pinTarget and not witness,
-        pinTarget and not witness and not contours and call(AT.IsNavigationColdForwardPin,to)==true)
+        projectDirect and call(AT.IsNavigationColdForwardPin,to)==true,projectDirect)
 end
 -- Direction is a search order, never a new terrain edge. Ordinary dry
 -- group adjacency, contours and faction cuts used here are reciprocal.

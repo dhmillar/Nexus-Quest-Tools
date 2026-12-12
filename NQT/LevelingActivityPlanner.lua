@@ -734,6 +734,18 @@ local function outdoorActivity(c,a,item,sourceRank)
     local delivery=observed and item.delivery
     if delivery then blockers[#blockers+1]="The XP pays after delivery in "..delivery.area.."; that trip is not verified." end
     local confidence=observed and item.xpConfidence
+    -- The short comparison uses the same party-appropriate working set
+    -- as the ranker's preferred counts/rewards. Keep deferred offers
+    -- visible, but neither credit their XP nor let an unread deferred
+    -- reward invalidate two otherwise complete first-pickup alternatives.
+    local fullyReported
+    if n(a.preferredUnknown) and n(a.preferredEstimated) then
+        fullyReported=a.preferredUnknown==0 and a.preferredEstimated==0
+    else
+        -- Older adapters without scoped evidence stay conservative.
+        fullyReported=a.confirmed-(a.pickupZero or 0)==(a.preferredCount or 0)-(a.preferredZero or 0)
+            and a.pickupUnknown==0 and a.pickupEstimated==0
+    end
     local goal=text(get(AT.GetLevelingFieldGoal,item.id))
     local e={available=a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
         estimatedXP=confidence=="estimate" and item.xp or 0,
@@ -745,8 +757,7 @@ local function outdoorActivity(c,a,item,sourceRank)
         horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
             reported=a.preferredVerified,workload=a.preferredWork,
             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
-            fullyReported=a.confirmed-(a.pickupZero or 0)==(a.preferredCount or 0)-(a.preferredZero or 0)
-                and a.pickupUnknown==0 and a.pickupEstimated==0},
+            fullyReported=fullyReported},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
