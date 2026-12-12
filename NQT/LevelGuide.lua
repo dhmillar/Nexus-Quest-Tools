@@ -2930,6 +2930,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
+        levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+            and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,

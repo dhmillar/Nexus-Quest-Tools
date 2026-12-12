@@ -154,7 +154,7 @@ local function assess(q,result,place,pending)
     local kind=field(proof,"kind")
     if (kind=="area" or kind=="point") and positive(field(proof,"map")) then
         -- an actual offer, not a banked/historical source or a lead XY.
-        return "pickup",proof
+        return "pickup",proof,liveHeld==false
     end
     if positive(field(q,"journeyCarriedStartItem")) and field(field(q,"giver"),"carried")==true then return "pickup",nil end
     -- Same visit, same actor. A visible in-person offer stays valid for
@@ -162,14 +162,40 @@ local function assess(q,result,place,pending)
     local actor=field(q,"journeyLiveOfferActor")
     local method=field(field(q,"journeyOffers"),field(result,"currentPlaceID"))
     if title(actor) and (method=="gossip" or method=="greeting" or method=="detail") then
-        return "pickup",{kind="in_person",actor=actor}
+        return "pickup",{kind="in_person",actor=actor},liveHeld==false
     end
     return "scout"
+end
+
+-- Runtime proof reads can describe an old row using today's player APIs.
+-- Require the census itself to have been captured by this character in
+-- this exact kit of level, faction and physical map before recommending.
+local function offerScope(result)
+    local captured=field(result,"levelingOfferIdentity")
+    local owner,guid=field(captured,"owner"),field(captured,"guid")
+    local faction,level,rawMapID=field(captured,"faction"),field(captured,"level"),field(captured,"rawMapID")
+    if not (type(owner)=="table" and rawequal(owner,AT.char) and title(guid) and guid:match("^Player%-%d+%-%x+$")
+        and guid==safe(UnitGUID,"player") and (faction=="Alliance" or faction=="Horde")
+        and faction==safe(UnitFactionGroup,"player") and positive(level) and level==result.level
+        and level==safe(UnitLevel,"player") and positive(rawMapID) and rawMapID==result.rawPlayerMap
+        and rawMapID==safe(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
+    return captured
+end
+
+local function nextPickupRank(row,map,scope,outside)
+    local p=row.proof
+    if p and field(p,"map")==map then
+        if scope and outside and row.stillUnheld and field(p,"kind")=="point" and xy(p.x,p.y) and title(p.actor)
+            and p.owner==scope.owner and p.guid==scope.guid then return 3 end
+        return 2
+    end
+    return 1
 end
 
 function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local spec=matchingPlace(place)
     if not spec or not usable(result,"table") then return end
+    local inspectScene=usable(opts,"table") and opts.passive~=true
     opts=usable(opts,"table") and opts or {}
     local faction=safe(UnitFactionGroup,"player")
     local entry=entrance(spec,faction)
@@ -207,19 +233,22 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             if q.id==id and q.confirmed and q.held and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then return true end
         end
     end) or {}
-    local firstPick,firstReady,firstHeld,firstLocked,selected
+    local firstPick,firstPickRank,firstReady,firstHeld,firstLocked,selected
+    local scope=offerScope(result)
     local function add(q,lockedTable)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
-        local state,proof=assess(q,result,place,paymentWaits)
+        local state,proof,stillUnheld=assess(q,result,place,paymentWaits)
         if lockedTable and state=="scout" then state="locked" end
-        local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q}
+        local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q,
+            stillUnheld=stillUnheld or nil}
         plan.rows[#plan.rows+1]=r
         if q.id==selectedQuestID then selected=r end
         local reward=plan.rewardKnowledge
         if state=="pickup" then
             plan.readyPickupCount=plan.readyPickupCount+1
-            if not firstPick or field(proof,"map")==result.currentMap and field(firstPick.proof,"map")~=result.currentMap then firstPick=r end
+            local rank=nextPickupRank(r,result.currentMap,scope,inside==false)
+            if not firstPickRank or rank>firstPickRank then firstPick,firstPickRank=r,rank end
             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
             -- Explicit multi-dungeon requirements stay deferred.
             local ids=safe(AT.ForeverDungeonsForQuest,q.id)
@@ -250,6 +279,14 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         plan.next={kind=kind,label=label,questID=row and row.questID,mapID=map,
             actor=actor,x=x,y=y,evidenceKind=evidence or (map and "chart_only" or "unverified"),
             canRoute=false}
+    end
+    if inspectScene and spec[2]==2998 then
+        local scene=safe(AT.GetLevelGuideWetlandsExcavationEvidence,result,place,plan.arrival)
+        local step=field(scene,"next")
+        if step and (not selectedQuestID or step.questID==selectedQuestID) then
+            plan.scene,plan.next=scene,step
+            return plan
+        end
     end
     local r=selected or (intents and firstReady or nil) or firstPick or (intents and (firstHeld or firstLocked) or nil)
     local status=r and r.state
@@ -317,6 +354,16 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if spec[2]==2970 and opts.passive~=true then
+        local scene=safe(AT.GetLevelGuideDrownedCityEvidence,result,place)
+        local step=field(scene,"next")
+        if step and (not selectedQuestID or step.questID==selectedQuestID) then
+            -- A quest chain is not the entrance, does not grant access and
+            -- must never rewrite the native portal/floor/party proof.
+            plan.scene=scene
+            plan.next=step
+        end
+    end
     return plan
 end
 
@@ -328,19 +375,22 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
     if field(context,"dungeons")~=true or not usable(snapshot,"table")
         or not owner or owner~=AT.char or not title(guid) or guid~=safe(UnitGUID,"player")
+        or not offerScope(snapshot)
         or not positive(map) or snapshot.currentMap~=map
         or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
-            local plan=AT.GetLevelGuideDungeonPlan(snapshot,place)
+            local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true})
             local step=plan and plan.next
             if plan and plan.available and step.kind=="pick_up" then
-                local p,quest
-                for _,row in ipairs(plan.rows) do if row.questID==step.questID then p,quest=row.proof,row.quest;break end end
+                local p,quest,stillUnheld
+                for _,row in ipairs(plan.rows) do
+                    if row.questID==step.questID then p,quest,stillUnheld=row.proof,row.quest,row.stillUnheld;break end
+                end
                 local localMethod=p and (p.method=="gossip" or p.method=="greeting" or p.method=="detail" or p.method=="map_offer")
                 local checked=step.evidenceKind=="verified_pickup_point" and step.mapID==map and title(step.actor)
-                    and localMethod and p.owner==owner and p.guid==guid
+                    and stillUnheld and localMethod and p.owner==owner and p.guid==guid
                     and number(context.slots) and context.slots>=1 and safe(IsInInstance)==false
                 -- The board presents this one named pickup, not every
                 -- quest in the dungeon. Do not sum deferred/split rewards.
