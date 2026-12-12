@@ -301,6 +301,34 @@ local function nextPickupRank(row,map,scope,outside)
     return 1
 end
 
+-- The individual quest may be verifiably offered outside the suggested
+-- run band. Use this same admission in Compare and in explicit Browse.
+local function questOnlyCandidate(q,place)
+    local id=field(q,"id")
+    if not (positive(id) and positive(field(q,"exactXP")) and field(q,"held")==false
+        and not field(q,"journeyCarriedStartItem") and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
+        and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true) then return end
+    local memberships=safe(AT.ForeverDungeonsForQuest,id)
+    return usable(memberships,"table") and #memberships==1 and memberships[1]==place.name
+end
+local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld)
+    if not (state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
+        and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor) and xy(p.x,p.y)) then return end
+    local id=q.id
+    if below then
+        -- Below the normal run range, only the current exact native
+        -- detail, with the individual quest's own minimum met, qualifies.
+        local def=field(AT.ForeverLevelGuideQuests,id)
+        local minimum,live=field(def,1),safe(UnitLevel,"player")
+        if not (positive(minimum) and field(q,"min")==minimum and positive(live)
+            and live>=minimum and live<place.lo and result.rawPlayerMap==map
+            and field(result.completed,id)==false
+            and safe(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,id)==false
+            and p.method=="detail" and field(q,"journeyLiveOfferEntity")==p.entity) then return end
+    end
+    return true
+end
+
 function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local spec=matchingPlace(place)
     if not spec or not usable(result,"table") then return end
@@ -344,17 +372,28 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     end) or {}
     local firstPick,firstPickRank,firstReady,firstHeld,firstLocked,selected
     local scope=offerScope(result)
+    local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
+        and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
+        and positive(safe(AT.GetLevelGuideFreeSlots,C_QuestLog,result))
     local function add(q,lockedTable)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
-        local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID)
+        local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
+        local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID,selectedBand)
+        if selectedBand and state=="pickup" then
+            if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld) then
+                state="quest_only_pickup"
+            else state,proof="out_of_band",nil end
+        end
         if lockedTable and state=="scout" then state="locked" end
         local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q,
             stillUnheld=stillUnheld or nil}
         plan.rows[#plan.rows+1]=r
         if q.id==selectedQuestID then selected=r end
         local reward=plan.rewardKnowledge
-        if state=="pickup" and opts.passive==true and safe(AT.IsLevelingRazorfenExteriorQuest,r.questID,place.id)==true then
+        if state=="quest_only_pickup" then
+            plan.questOnlyPickupCount=(plan.questOnlyPickupCount or 0)+1
+        elseif state=="pickup" and opts.passive==true and safe(AT.IsLevelingRazorfenExteriorQuest,r.questID,place.id)==true then
             -- Explicit Browse keeps this related quest. It is not XP from
             -- entering the dungeon, nor a candidate for the same-contact stack.
             plan.exteriorPickupCount=(plan.exteriorPickupCount or 0)+1
@@ -397,6 +436,14 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         plan.next={kind=kind,label=label,questID=row and row.questID,mapID=map,
             actor=actor,x=x,y=y,evidenceKind=evidence or (map and "chart_only" or "unverified"),
             canRoute=false}
+    end
+    if selected and selected.state=="quest_only_pickup" then
+        local p=selected.proof
+        -- This is the pickup, not a verified visit or a way to enter the
+        -- dungeon. Do not add its XP or count it as an ordinary run option.
+        next("pick_up","Pick up "..selected.name.." from "..p.actor..".",selected,p.map,p.actor,p.x,p.y,
+            "verified_quest_only_pickup")
+        return plan
     end
     if inspectScene and spec[2]==2998 then
         local scene=safe(AT.GetLevelGuideWetlandsExcavationEvidence,result,place,plan.arrival)
@@ -832,35 +879,13 @@ local function outsideBandPickup(result,place,owner,guid,map,below)
     local best,step
     for _,q in ipairs(place.quests) do
         local id=field(q,"id")
-        if positive(id) and positive(field(q,"exactXP")) and field(q,"held")==false
-            and not field(q,"journeyCarriedStartItem") and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
-            and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true then
-            local memberships=safe(AT.ForeverDungeonsForQuest,id)
-            if usable(memberships,"table") and #memberships==1 and memberships[1]==place.name then
-                local state,p,stillUnheld=assess(q,result,place,{},false,true)
-                local early=true
-                if below then
-                    -- The starting dialog, quest minimum and actual current
-                    -- character must agree. A historical or even exact map
-                    -- POI alone is not this stronger lower-band witness.
-                    local def=field(AT.ForeverLevelGuideQuests,id)
-                    local minimum,live=field(def,1),safe(UnitLevel,"player")
-                    local method=field(p,"method")
-                    early=positive(minimum) and field(q,"min")==minimum and positive(live)
-                        and live>=minimum and live<place.lo and result.rawPlayerMap==map
-                        and field(result.completed,id)==false
-                        and safe(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,id)==false
-                        and method=="detail"
-                        and field(q,"journeyLiveOfferEntity")==field(p,"entity")
-                end
-                if early and state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
-                    and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor)
-                    and xy(p.x,p.y) and (not best or q.exactXP>best.quest.exactXP
-                        or q.exactXP==best.quest.exactXP and id<best.quest.id) then
-                    best={proof=p,quest=q,stillUnheld=true}
-                    step={kind="pick_up",questID=id,label="Pick up "..(title(q.name) and q.name or ("Quest #"..id)).." from "..p.actor..".",
-                        mapID=map,x=p.x,y=p.y,actor=p.actor,evidenceKind="verified_pickup_point"}
-                end
+        if questOnlyCandidate(q,place) then
+            local state,p,stillUnheld=assess(q,result,place,{},false,true)
+            if exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld)
+                and (not best or q.exactXP>best.quest.exactXP or q.exactXP==best.quest.exactXP and id<best.quest.id) then
+                best={proof=p,quest=q,stillUnheld=true}
+                step={kind="pick_up",questID=id,label="Pick up "..(title(q.name) and q.name or ("Quest #"..id)).." from "..p.actor..".",
+                    mapID=map,x=p.x,y=p.y,actor=p.actor,evidenceKind="verified_pickup_point"}
             end
         end
     end

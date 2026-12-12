@@ -5,7 +5,7 @@ local focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, running, queued, 
 local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
 local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
-local autoFocusArea, darkmoonTurnIn
+local autoFocusArea, darkmoonTurnIn, bridgeScopedAutoObjective
 local movingReadyHold
 local runtime={}
 local exactAutomaticObjective, liveMovingHandIn
@@ -180,6 +180,7 @@ local function release()
     end
     focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, focusTurnIn = nil, nil, nil, nil, nil, nil
     autoFocusArea,movingReadyHold=nil,nil
+    runtime.solvedNativeChart,runtime.splitNativeChart=nil,nil
     save()
 end
 
@@ -333,7 +334,10 @@ local function nativeDistance(id, ctx, poi)
     local d, continent = call(Q.GetDistanceSqToQuest, id)
     local native = finite(d) and d>0 and continent==true and d or nil
     if ctx then
-        local x, y = call(Q.GetNextWaypointForMap, id, ctx.id)
+        local x,y
+        local split=ctx.splitNativeAuto
+        if split and split.quest==id then x,y=split.x,split.y
+        else x,y=call(Q.GetNextWaypointForMap,id,ctx.id) end
         local otherMap, otherX, otherY
         if not xyValid(x, y) then
             local mapID, wx, wy = call(Q.GetNextWaypoint, id)
@@ -578,7 +582,13 @@ local function progressInZone(id,ctx,poi,parent,zone)
     if localPOI(ctx,poi,true) or localPOI(parent,up,true) then return true end
     local map,x,y=call(Q.GetNextWaypoint,id)
     local destination=validID(map) and xyValid(x,y) and zoneID(map)
-    if destination then return destination==zone end
+    if destination then
+        if destination==zone then return true end
+        -- Only an already owned, signed route on the adjoining chart can
+        -- justify a brief split between two otherwise authoritative APIs.
+        if bridgeScopedAutoObjective and bridgeScopedAutoObjective(id,ctx,zone,map,x,y) then return true end
+        return false
+    end
     local known=zoneID(call(Q.GetQuestUiMapID,id,false))
     if known and known~=zone then return false end
     local function point(context,row)
@@ -2121,6 +2131,172 @@ exactAutomaticObjective=function(id,ctx,expected)
     end
 end
 
+-- The stock general waypoint can briefly remain on the old chart
+-- after the scoped query starts reporting the newly local objective.
+-- A published native automatic route, not a remembered offer, proves A.
+function AT.NoteSolvedNativeObjectiveChart(quest,p)
+    local db=AT.db
+    if not (db and db.autoFocus==true and db.showQuestRoute~=false and AT.char and focus==quest
+        and ownedSuper==quest and not focusTurnIn and not focusFromOrder and p and xyValid(p.x,p.y) and p.map==autoFocusArea
+        and Q==C_QuestLog and M==C_Map and S==C_SuperTrack and call(M.GetBestMapForUnit,"player")==p.map) then return end
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    if (side~="Alliance" and side~="Horde") or (build~="71139" and build~="71309" and build~="71346") then return end
+    runtime.solvedNativeChart={quest=quest,map=p.map,x=p.x,y=p.y,owner=AT.char,settings=db,side=side,build=build,
+        best=M.GetBestMapForUnit,info=M.GetMapInfo,project=M.GetWorldPosFromMapPos,inverse=M.GetMapPosFromWorldPos,
+        general=Q.GetNextWaypoint,scoped=Q.GetNextWaypointForMap}
+end
+
+local splitTrackingElsewhere={"IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingCorpse","IsSuperTrackingContent"}
+local function splitNativeScene(old,ctx)
+    local db=AT.db
+    if not (old and ctx and old.owner==AT.char and old.settings==db and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+        and db.enabled==true and db.autoFocus==true and db.showQuestRoute~=false and focus==old.quest
+        and ownedSuper==old.quest and not focusFromOrder and not focusTurnIn and not manualHUDQuest
+        and old.best==M.GetBestMapForUnit and old.info==M.GetMapInfo and old.project==M.GetWorldPosFromMapPos
+        and old.inverse==M.GetMapPosFromWorldPos and old.general==Q.GetNextWaypoint and old.scoped==Q.GetNextWaypointForMap
+        and call(M.GetBestMapForUnit,"player")==ctx.id and call(UnitFactionGroup,"player")==old.side
+        and call(Q.IsOnQuest,old.quest)==true and call(Q.ReadyForTurnIn,old.quest)==false
+        and (Q.IsFailed==nil or call(Q.IsFailed,old.quest)==false)
+        and (Q.IsQuestDisabledForSession==nil or call(Q.IsQuestDisabledForSession,old.quest)==false)
+        and not completed(old.quest) and not AT.IsQuestExcluded(old.quest)
+        and call(S.IsSuperTrackingQuest)==true and call(S.GetSuperTrackedQuestID)==old.quest
+        and call(Q.GetQuestUiMapID,old.quest,false)==ctx.id) then return end
+    local _,build=call(GetBuildInfo)
+    if build~=old.build then return end
+    local function off(fn,...)return call(fn,...)==false end
+    if not (off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+        and off(InCombatLockdown)) then return end
+    local types=Enum and Enum.SuperTrackingType
+    if types and types.Quest~=nil and call(S.GetHighestPrioritySuperTrackingType)~=types.Quest then return end
+    for _,name in ipairs(splitTrackingElsewhere) do
+        local f=rawget(S,name)
+        if not ordinary(f) or type(f)=="function" and not off(f) then return end
+    end
+    local ok,nav,source=pcall(AT.GetWalkingNavigationID)
+    if not ok or not ordinary(nav) or not ordinary(source)
+        or not (nav==nil and source==nil and autoFocusArea==old.map
+            or nav==old.quest and source=="nearby" and autoFocusArea==ctx.id) then return end
+    local a,b=call(old.info,old.map),call(old.info,ctx.id)
+    local zone=(Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3
+    local parent=field(a,"parentMapID")
+    return field(a,"mapID")==old.map and field(b,"mapID")==ctx.id and field(a,"mapType")==zone and field(b,"mapType")==zone
+        and field(b,"parentMapID")==parent and (parent==1414 or parent==1415)
+end
+
+local function splitNativePoints(old,ctx)
+    if not splitNativeScene(old,ctx) or not isType(ctx.points,"table") or #ctx.points>256 then return end
+    for _,p in ipairs(ctx.points) do
+        if field(p,"questID")==old.quest and field(p,"isQuestStart")~=true then return end
+    end
+    local ok,map,x,y=pcall(old.general,old.quest)
+    local ready,u,v=pcall(old.scoped,old.quest,ctx.id)
+    if not ok or not validID(map) or map~=old.map or not xyValid(x,y) or x~=old.x or y~=old.y
+        or not ready or not xyValid(u,v) then return end
+    return u,v
+end
+
+local function verifySplitObjective(old,ctx,expected)
+    local x,y=splitNativePoints(old,ctx)
+    if not x or expected and (x~=expected.x or y~=expected.y) then return end
+    local previous,current=worldRect(old.map),worldRect(ctx.id)
+    if not previous or not current or previous.world~=current.world
+        or math.max(previous.minX,current.minX)>=math.min(previous.maxX,current.maxX)
+        or math.max(previous.minY,current.minY)>=math.min(previous.maxY,current.maxY) then return end
+    local u,v=mapPlayer(ctx)
+    if not u then return end
+    local world,wx,wy=worldPosition(ctx.id,u,v)
+    local raw,px,py,pz,pw=pcall(UnitPosition,"player")
+    if not raw or (world~=0 and world~=1) or world~=current.world or not (finite(px) and finite(py) and finite(pz) and finite(pw))
+        or pw~=world or (wx-px)^2+(wy-py)^2>.5^2
+        or call(AT.IsRecoveredWaypointOriginGround,{map=ctx.id,x=u,y=v},world,px,py,pz)~=true then return end
+    local a,ax,ay=worldPosition(old.map,old.x,old.y)
+    local b,bx,by=worldPosition(ctx.id,x,y)
+    if a~=world or b~=world or (ax-bx)^2+(ay-by)^2<=2^2 then return end
+    local function roundTrip(m,wx,wy,x,y)
+        local id,pos=call(old.inverse,world,call(CreateVector2D,wx,wy),m)
+        local u,v
+        if ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
+        return id==m and xyValid(u,v) and math.abs(x-u)<=.000001 and math.abs(y-v)<=.000001
+    end
+    if not roundTrip(ctx.id,wx,wy,u,v) or not roundTrip(old.map,ax,ay,old.x,old.y)
+        or not roundTrip(ctx.id,bx,by,x,y) then return end
+    local live=call(Q.GetQuestObjectives,old.quest)
+    if not isType(live,"table") or #live<1 or #live>8 then return end
+    local pending,kind,item,count
+    for i,o in ipairs(live) do
+        local done,n,have=field(o,"finished"),field(o,"numRequired"),field(o,"numFulfilled")
+        if not isType(done,"boolean") or not validID(n) or not finite(have) or have%1~=0 or have<0 or have>n
+            or done~=(have==n) then return end
+        if not done then
+            if pending then return end
+            kind=field(o,"type")
+            if kind~="item" and kind~="monster" then return end
+            item=liveObjectiveID(old.quest,o,kind)
+            if not item then return end
+            pending,count=i,n
+        end
+    end
+    if not pending or expected and (pending~=expected.slot or item~=expected.item or kind~=expected.kind or count~=expected.count) then return end
+    local _,_,slots=AT.GetObservedQuestObjectiveSpots(old.quest,ctx.id,true,true,true,live)
+    if not slots or not slots[pending] then return end
+    local was,will=false,false
+    for _,p in ipairs(slots[pending]) do
+        if p[1]==old.map and p[2]==old.x and p[3]==old.y then was=true end
+        if p[1]==ctx.id and p[2]==x and p[3]==y then will=true end
+    end
+    if not (was and will) then return end
+    local px,py=splitNativePoints(old,ctx)
+    if px~=x or py~=y then return end
+    return {quest=old.quest,map=ctx.id,x=x,y=y,slot=pending,item=item,kind=kind,count=count}
+end
+
+local function liveSplitReceipt(receipt)
+    local at=call(GetTime)
+    return receipt and finite(at) and at>=receipt.at and at-receipt.at<=1.75
+end
+
+bridgeScopedAutoObjective=function(q,ctx,zone,oldMap,oldX,oldY)
+    if focus~=q or ctx.id~=zone then return end
+    local receipt=runtime.splitNativeChart
+    if receipt and receipt.goal.quest==q and receipt.goal.map==zone then
+        if not liveSplitReceipt(receipt) or not verifySplitObjective(receipt.old,ctx,receipt.goal) then return end
+        ctx.splitNativeAuto=receipt.goal
+        return true
+    end
+    local old=runtime.solvedNativeChart
+    if not old or old.quest~=q or old.map~=oldMap or old.x~=oldX or old.y~=oldY or old.map~=autoFocusArea or old.map==zone then return end
+    local goal=verifySplitObjective(old,ctx)
+    local at=call(GetTime)
+    if goal and finite(at) then
+        ctx.splitNativeAuto=goal
+        runtime.splitNativeChart={old=old,goal=goal,at=at}
+        return true
+    end
+end
+
+local function readSplitObjective(q,ctx,source)
+    local receipt=runtime.splitNativeChart
+    if source~="nearby" or not receipt or receipt.goal.quest~=q or receipt.goal.map~=ctx.id then return end
+    local ok,m,x,y=pcall(receipt.old.general,q)
+    if ok and validID(m) and m==ctx.id and xyValid(x,y) then
+        runtime.splitNativeChart=nil -- the stock readers have converged
+        return
+    end
+    for _,p in ipairs(ctx.points or {}) do
+        local transition=isType(p,"table") and rawget(p,"isMapTransition")
+        if ordinary(transition) and (transition==false or transition==nil)
+            and field(p,"questID")==q and field(p,"mapID")==ctx.id and field(p,"inProgress")==true and field(p,"isQuestStart")==false
+            and xyValid(field(p,"x"),field(p,"y")) then
+            runtime.splitNativeChart=nil -- a normal positively local POI has arrived
+            return
+        end
+    end
+    local exact=liveSplitReceipt(receipt) and verifySplitObjective(receipt.old,ctx,receipt.goal)
+    return true,exact and {map=exact.map,x=exact.x,y=exact.y} or nil
+end
+
 local function readAutoAlternate(quest,from,primary,expected)
     local selected,source=AT.GetWalkingNavigationID()
     local row=runtime.autoAlternate
@@ -2157,6 +2333,8 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     if not id then return end
     local ctx = mapContext()
     if not ctx or ctx.id ~= mapID then return id end
+    local split,point=readSplitObjective(id,ctx,source)
+    if split then return id,point and {point} or {},{},point,true end
     local targets, seen, backups = {}, {}, {}
     local function capture(x, y, otherMap, into)
         if not xyValid(x, y) then return end

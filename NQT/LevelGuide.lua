@@ -14043,7 +14043,9 @@ render=function()
     end
     if dungeonPlan then
         local shown=dungeonPlan
-        local counts=("%d pickup  |  %d active  |  %d ready  |  %d locked"):format(shown.readyPickupCount,
+        local picks=shown.questOnlyPickupCount and ("%d quest-only pickup%s"):format(shown.questOnlyPickupCount,
+            shown.questOnlyPickupCount==1 and "" or "s") or ("%d pickup"):format(shown.readyPickupCount)
+        local counts=("%s  |  %d active  |  %d ready  |  %d locked"):format(picks,
             shown.inLogCount,shown.readyToTurnIn,shown.locked)
         local state=shown.arrival.inside and (entryPrep and entryPrep.fact or "Inside this dungeon")
             or access and access.personalKey.state=="owned" and "Sewer key carried"

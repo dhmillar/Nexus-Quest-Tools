@@ -2529,7 +2529,7 @@ currentTargets = function(quest, map, force, warm)
     -- while a path is being calculated. Never show the old objective route.
     if not force and candidateCache and not candidateCache.liveUnit and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
-    local ok,id,points,backup,authority = pcall(AT.GetFocusedQuestRouteTargets,map)
+    local ok,id,points,backup,authority,split = pcall(AT.GetFocusedQuestRouteTargets,map)
     if not ok or id~=quest or type(points)~="table" then points,backup,authority={},nil,nil end
     local list,signature,backups={},{turnIn and "turn-in" or "objective"},{}
     for _, point in ipairs(points) do
@@ -2548,6 +2548,9 @@ currentTargets = function(quest, map, force, warm)
         or not exactDryRetryGoal(authority,warm.point) or warm.revalidate and not warm.revalidate()
         or candidateCache~=warm.cache) then return end
     local now=time()
+    if split==true and #list==0 and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map then
+        lastGoodTargets=nil -- a formerly admitted split is no longer authenticated
+    end
     if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
         and now-lastGoodTargets.at < 2 then
         if not turnIn then
@@ -3215,6 +3218,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
+        if not state.turnIn and not state.road and exactDryRetryGoal(state.autoAuthority,state.best) then
+            safe(AT.NoteSolvedNativeObjectiveChart,quest,state.best)
+        end
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end

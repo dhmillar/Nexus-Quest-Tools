@@ -14837,3 +14837,72 @@ for quest,items in pairs(expanded) do
     end
 end
 end
+
+-- Current-build source observations on already available exact NPC choices.
+-- Efficient Games (CC BY 4.0), d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
+-- Native quests blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639 and
+-- quest-conditioned loot blob 91626b44d90f6c697ee402e9cdcc478421ad2042.
+-- Tuple: NPC, observed item slots, quest-conditioned opened windows, UI map,
+-- exact name, contributors. Solo and party observations stay separate.
+-- No position, click binding, or rate is inferred from these receipts.
+AT.RankQuestExactChoiceOpenedEvidence={
+    [271]={
+        [2713]={record=380326,count=1,title="Vyrin's Revenge",mask="ffffffffffffffff",side=1,[1]={{1225,1,1,1432,"Ol' Sooty",1}},},
+    },
+    [376]={
+        [3264]={record=380345,count=6,title="The Damned",mask="ffffffffffffffff",side=2,[0]={{1513,3,3,1420,"Mangy Duskbat",1}},},
+    },
+    [381]={
+        [3266]={record=380334,count=12,title="The Scarlet Crusade",mask="ffffffffffffffff",side=2,[0]={{1667,1,1,1420,"Meven Korgal",1}},},
+    },
+    [451]={
+        [3258]={record=380357,count=1,title="A Recipe For Death",mask="ffffffffffffffff",side=2,[0]={{1909,1,1,1421,"Vile Fin Lakestalker",1}},},
+    },
+    [544]={
+        [3688]={record=380532,count=1,title="Prison Break In",mask="ffffffffffffffff",side=2,[0]={{2414,1,1,1416,"Kegan Darkmar",1}},},
+        [3689]={record=380530,count=1,title="Prison Break In",mask="ffffffffffffffff",side=2,[0]={{2411,1,1,1416,"Ricter",1}},},
+        [3690]={record=380531,count=1,title="Prison Break In",mask="ffffffffffffffff",side=2,[0]={{2412,1,1,1416,"Alina",1}},},
+        [3691]={record=380529,count=1,title="Prison Break In",mask="ffffffffffffffff",side=2,[0]={{2413,1,1,1416,"Dermot",1}},},
+    },
+    [552]={
+        [3708]={record=380523,count=1,title="Helcular's Revenge",mask="ffffffffffffffff",side=2,[1]={{2249,1,17,1424,"Ferocious Yeti",1}},},
+    },
+    [776]={
+        [4841]={record=381149,count=1,title="Rites of the Earthmother",mask="ffffffffffffffff",side=2,[0]={{3058,1,1,1412,"Arra'chea",1}},},
+    },
+    [827]={
+        [4871]={record=380845,count=6,title="Skull Rock",mask="ffffffffffffffff",side=2,[0]={{3196,1,1,1411,"Burning Blade Neophyte",1}},},
+    },
+    [873]={
+        [5104]={record=381312,count=1,title="Isha Awak",mask="ffffffffffffffff",side=2,[0]={{3476,1,1,1413,"Isha Awak",1}},},
+    },
+    [882]={
+        [5101]={record=380478,count=1,title="Ishamuhale",mask="ffffffffffffffff",side=2,[0]={{3257,2,2,1413,"Ishamuhale",1}},},
+    },
+    [913]={
+        [5164]={record=380786,count=1,title="Cry of the Thunderhawk",mask="ffffffffffffffff",side=2,[0]={{3424,2,2,1413,"Thunderhawk Cloudscraper",1}},},
+    },
+    [1136]={
+        [5811]={record=380977,count=1,title="Frostmaw",mask="ffffffffffffffff",side=2,[0]={{4504,1,1,1416,"Frostmaw",1}},},
+    },
+    [1164]={
+        [5830]={record=380950,count=1,title="To Steal From Thieves",mask="ffffffffffffffff",side=2,[0]={{4480,1,1,1417,"Kenata Dabyrie",1}},},
+        [5831]={record=380952,count=1,title="To Steal From Thieves",mask="ffffffffffffffff",side=2,[0]={{4479,1,1,1417,"Fardel Dabyrie",1}},},
+        [5832]={record=380951,count=1,title="To Steal From Thieves",mask="ffffffffffffffff",side=2,[0]={{4481,1,1,1417,"Marcel Dabyrie",1}},},
+    },
+    [6582]={
+        [16869]={record=382560,count=1,title="The Test of Skulls, Scryer",mask="ffffffffffffffff",side=2,[1]={{10664,2,2,1452,"Scryer",2}},},
+    },
+    [6583]={
+        [16870]={record=382353,count=1,title="The Test of Skulls, Somnus",mask="ffffffffffffffff",side=2,[1]={{12900,2,2,1435,"Somnus",2}},},
+    },
+    [6584]={
+        [16871]={record=382437,count=1,title="The Test of Skulls, Chronalis",mask="ffffffffffffffff",side=2,[1]={{8197,2,2,1446,"Chronalis",2}},},
+    },
+    [6585]={
+        [16872]={record=383082,count=1,title="The Test of Skulls, Axtroz",mask="ffffffffffffffff",side=2,[1]={{12899,2,2,1437,"Axtroz",2}},},
+    },
+    [91317]={
+        [270435]={record=462544,count=1,title="The Tarnished",mask="0000000000000010",side=2,[0]={{259431,1,1,1420,"Rudolph Gelhardt",1}},},
+    },
+}
