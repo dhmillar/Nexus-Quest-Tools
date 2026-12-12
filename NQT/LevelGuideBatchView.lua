@@ -2710,9 +2710,16 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local here=w.result.currentMap
         local slots=questlogSlots(C_QuestLog,w.result)
         local best,bestScore,picked,paid,skipped=nil,0,0,0,0
+        local siblings=not pendingOnly and {}
+        local inspected
         local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
-            if score>bestScore then
-                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint},score
+            local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint}
+            if score>bestScore then best,bestScore=entry,score end
+            if siblings and q and phase then
+                -- Only already accepted, still-readable statuses. Missing
+                -- objective map proof remains missing when inspected.
+                siblings[#siblings+1]=entry
+                if m.item.id==scope.memberReview then inspected=#siblings end
             end
         end
         for _,m in ipairs(scope.members) do
@@ -2755,8 +2762,48 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 elseif held~=true or here~=scope.map then m.available=nil end
             end
         end
-        return best,picked,paid,skipped
+        return inspected and siblings[inspected] or best,picked,paid,skipped,siblings,inspected
     end
+    local function hideSiblings()
+        follow.siblingChoice=nil
+        follow.siblingNext:Hide();follow.siblingAuto:Hide();follow.siblingLabel:Hide()
+    end
+    local function nextSibling(rows,from)
+        if not rows or #rows<2 then return end
+        for i,step in ipairs(rows) do
+            if step.member==from then return rows[i%#rows+1].member end
+        end
+        return rows[1].member
+    end
+    local function mayInspect(button)
+        return button:IsShown() and sheet:IsShown() and run and opened==run and run.members and owns()
+    end
+    follow.siblingLabel=theme.label(sheet,"GameFontHighlightSmall","",accent)
+    follow.siblingLabel:SetWordWrap(false)
+    follow.siblingNext=theme.button(sheet,"Next quest",90,22,0,0,function(b)
+        if not mayInspect(b) then return end
+        local shown=follow.siblingChoice
+        local now,_,_,_,rows=visit(run)
+        local next=now and nextSibling(rows,now.member)
+        -- It is a display-only choice. Re-read the exact scoped native
+        -- statuses, and never substitute another member under a stale click.
+        if not (shown and now and shown.from==now.member and shown.to==next and next) then
+            mapNote="Quest choices changed. Review the updated order."
+        else
+            run.memberReview,mapNote=next.item.id,nil
+        end
+        follow:Render()
+    end)
+    follow.siblingAuto=theme.button(sheet,"Auto order",92,22,0,0,function(b)
+        if not mayInspect(b) or not run.memberReview then return end
+        run.memberReview,mapNote=nil,nil
+        follow:Render()
+    end)
+    if desk.StyleAction then
+        desk.StyleAction(follow.siblingNext,true)
+        desk.StyleAction(follow.siblingAuto,false)
+    end
+    hideSiblings()
     local function settle(stop)
         if stop.members then
             for _,m in ipairs(stop.members) do if m.phase~="complete" then return false end end
@@ -2925,7 +2972,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function hideReviewControls()
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,mapNote=nil,nil,nil,nil,nil
         button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
-        watchControls(false);watchBag(false)
+        hideSiblings();watchControls(false);watchBag(false)
     end
     function follow:Clear()
         clear();hideReviewControls()
@@ -3032,7 +3079,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             watchControls(false)
         end
     end
-    local function drawerLayout(self,width,height,grouped)
+    local function drawerLayout(self,width,height,grouped,inspecting)
         local ww,hh=math.min(536,width-28),math.min(318,height-22)
         position(sheet,picker,math.floor((width-ww)/2),math.floor((height-hh)/2),ww,hh)
         position(self.phase,sheet,16,13,ww-32,18)
@@ -3042,8 +3089,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         position(self.map,sheet,134,hh-37,118,24)
         position(self.next,sheet,134,hh-37,118,24)
         position(self.mapNote,sheet,16,hh-60,ww-32,18)
-        local sw,sh=ww-32,hh-(grouped and 165 or 143)
-        position(self.scroll,sheet,16,grouped and 104 or 82,sw,sh)
+        local y=grouped and (inspecting and 132 or 104) or 82
+        local sw,sh=ww-32,hh-y-61
+        position(self.scroll,sheet,16,y,sw,sh)
         return sw,sh,ww
     end
     local function body(self,text,sw,sh)
@@ -3062,7 +3110,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer=nil
         if not showable() then
-            watchBag(false)
+            hideSiblings();watchBag(false)
             local waiting,context=pauseRun()
             if waiting then
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
@@ -3133,7 +3181,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
         if not presenting then
-            watchBag(false)
+            hideSiblings();watchBag(false)
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
             self.map:Hide();self.next:Hide()
             if grouped then visit(run,true) end
@@ -3165,12 +3213,29 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             or phase=="complete" and (run.quickOutcome and "Review turn-in" or "Quest complete")
             or batchHere() and "Follow stop" or "Follow quest")
         if not presenting then return end
-        local sw,sh,ww=drawerLayout(self,width,height,grouped)
+        local step,picked,paid,skipped,siblings,inspected
+        if grouped then
+            step,picked,paid,skipped,siblings,inspected=visit(run)
+            if run.memberReview and not inspected then run.memberReview,mapNote=nil,nil end
+        end
+        local navigating=siblings and (#siblings>1 or inspected~=nil)
+        local sw,sh,ww=drawerLayout(self,width,height,grouped,navigating)
+        if navigating then
+            local next=nextSibling(siblings,step and step.member)
+            self.siblingChoice=next and {from=step and step.member,to=next} or nil
+            position(self.siblingLabel,sheet,16,104,ww-230,18)
+            position(self.siblingAuto,sheet,ww-208,103,92,22)
+            position(self.siblingNext,sheet,ww-106,103,90,22)
+            self.siblingLabel:SetText(inspected and ("Viewing quest %d of %d"):format(inspected,#siblings)
+                or ("Auto order / %d quests"):format(#siblings))
+            self.siblingNext:SetShown(next~=nil)
+            self.siblingAuto:SetShown(inspected~=nil)
+            self.siblingLabel:Show()
+        else hideSiblings() end
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
         local stage,text,mapPhase,q,proof,member,title,terrain,bagHint
         local ended=phase=="complete"
         if grouped then
-            local step,picked,paid,skipped=visit(run)
             local all=#run.members
             local totals=("%d / %d picked up   |   %d / %d handed in"):format(picked,all,paid,all)
             if skipped>0 then totals=totals.."   |   "..skipped.." not active" end
@@ -4946,6 +5011,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             c.outdoorOptions=memo.choices
         else cached.outdoors=nil end
+        if self.walkEvidence then
+            c.pickupApproaches=read(AT.LevelingApproachesFor,c,self.walkEvidence)
+            if not c.pickupApproaches then self.walkEvidence=nil end
+        end
+        self.activityContextForBoard=c
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
         local payout=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources)
         self.activityDecision.payout=payout
@@ -5381,7 +5451,43 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- A board open with no bag evidence needs no extra census.
                 if type(starts)=="table" and next(starts) and refreshEvidence() then frame:RefreshLevelingActivity(true) end
             end,
-            close=function() if planBoard then planBoard.notice,planBoard.owner,planBoard.character=nil,nil,nil end end,
+            checkWalks=function()
+                if frame.walkBusy or type(AT.CheckLevelingWalkApproaches)~="function" then return end
+                local prior=w.result
+                local decision=frame:RefreshLevelingActivity()
+                local request=decision and read(AT.LevelingApproachRequest,frame.activityContextForBoard,decision.comparison)
+                if not request then return end
+                frame.walkBusy,frame.walkNote,frame.walkNoteSnapshot=true,nil,nil
+                local function visible()
+                    return w.result==prior and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
+                        and frame.areaMode=="leveling" and planBoard:IsShown() and not planBoard.preview and not planBoard.bagOnly
+                end
+                local cancel=AT.CheckLevelingWalkApproaches(request,visible,function(evidence)
+                    frame.walkBusy,frame.walkCancel,frame.walkEvidence=nil,nil,evidence
+                    if visible() then
+                        frame.walkNote=not evidence and "No paired walking approaches verified. Travel time remains unknown." or nil
+                        frame.walkNoteSnapshot=frame.walkNote and w.result or nil
+                        frame:RefreshLevelingActivity(true)
+                        frame:RefreshPlanBoard()
+                    end
+                end)
+                if frame.walkBusy then
+                    if type(cancel)=="function" then frame.walkCancel=cancel else frame.walkBusy=nil end
+                end
+                frame:RefreshPlanBoard()
+            end,
+            walkPulse=function()
+                if frame.walkEvidence and not read(AT.LevelingApproachesFor,frame.activityContextForBoard,frame.walkEvidence) then
+                    frame.walkEvidence=nil
+                    frame:RefreshLevelingActivity(true)
+                    frame:RefreshPlanBoard()
+                end
+            end,
+            close=function()
+                if frame.walkCancel then frame.walkCancel() end
+                frame.walkBusy,frame.walkCancel,frame.walkEvidence,frame.walkNote,frame.walkNoteSnapshot=nil,nil,nil,nil,nil
+                if planBoard then planBoard.notice,planBoard.owner,planBoard.character=nil,nil,nil end
+            end,
             dungeons=function()
                 local b=w.tabs and w.tabs.dungeons
                 local fn=b and b:GetScript("OnClick")
@@ -5447,9 +5553,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     frame.activityBoardZones,frame.activityBestArea=ranked,ranked and ranked[1]
                     local current=frame:RefreshLevelingActivity()
                     local compare=current and current.comparison
-                    local best=current and current.winner and current.winner.steps[1]
-                    if not (compare and compare.basis=="first_reported_payout"
-                        and compare.recommendedID==fresh.id and id(compare.firstPayoutXP) and best
+                    local best=compare and compare.candidate and compare.candidate.steps[1]
+                    if not (compare and (compare.basis=="first_reported_payout" or compare.basis=="reported_payout_unchecked"
+                        or compare.basis=="reported_payout_walk" or compare.basis=="reported_payout_time")
+                        and compare.alternativeID==fresh.id and id(compare.firstPayoutXP) and best
                         and best.questID==firstLeg.questID and best.actor==firstLeg.actor and best.mapID==firstLeg.mapID
                         and best.x==firstLeg.x and best.y==firstLeg.y) then
                         planBoard.notice="The reason for the next-level plan changed. Review the options."
@@ -5536,8 +5643,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local ordering={}
             for i=1,math.min(4,#(zones or {})) do
                 local area=zones[i]
+                local other=comparison.recommendedID==comparison.referenceID and comparison.alternativeID or comparison.referenceID
                 if area.id==comparison.recommendedID then ordering[1]=area
-                elseif area.id==comparison.referenceID then ordering[2]=area end
+                elseif area.id==other then ordering[2]=area end
             end
             if ordering[1] and ordering[2] then picks=ordering else comparison=nil end
         end
@@ -5558,24 +5666,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local d=displayOutdoor(picks)
         if comparison then
-            local a=d.winner and d.winner.steps[1]
-            local b=activity.winner and activity.winner.steps[1]
-            -- Fresh display proof may differ from the comparison snapshot.
-            -- Never reuse a confidence tag or reason for a different pickup.
-            if a and b and a.questID==b.questID and a.actor==b.actor and a.mapID==b.mapID
-                and a.x==b.x and a.y==b.y then
+            local first,second=d.winner,d.alternatives[1]
+            local reference=first and first.id==comparison.referenceID and first or second
+            local alternate=first and first.id==comparison.alternativeID and first or second
+            local function agrees(display,policy)
+                if not display or not policy or display.id~=policy.id or display.disposition~="actionable" then return end
+                local a,b=display.steps[1],policy.steps[1]
+                return a and b and a.questID==b.questID and a.actor==b.actor and a.mapID==b.mapID
+                    and a.x==b.x and a.y==b.y
+            end
+            -- A fresh display may differ from the comparison snapshot.
+            -- Both named contacts must still match before showing the reason.
+            if agrees(reference,comparison.reference) and agrees(alternate,comparison.candidate) then
                 d.reason=safeTitle(activity.reason)
-                if comparison.basis=="first_reported_payout" and id(comparison.firstPayoutXP) and id(comparison.xpToLevel) then
-                    d.winner.horizon={kind="quick_level",payout=comparison.firstPayoutXP,gap=comparison.xpToLevel}
-                elseif comparison.basis=="first_pickup_travel" and type(comparison.firstPickupSeconds)=="number" then
-                    d.winner.horizon={kind="early_pickup",seconds=comparison.firstPickupSeconds}
+                local kind=comparison.basis
+                if kind=="first_pickup_travel" or kind=="first_pickup_approach" then
+                    alternate.horizon={kind="early_pickup",seconds=comparison.firstPickupSeconds,
+                        yards=comparison.firstPickupYards}
+                elseif id(comparison.firstPayoutXP) and id(comparison.xpToLevel) then
+                    alternate.horizon={kind="quick_level",payout=comparison.firstPayoutXP,gap=comparison.xpToLevel,
+                        unchecked=kind=="reported_payout_unchecked",yards=comparison.firstPickupYards}
                 end
-                for _,option in ipairs(d.alternatives) do
-                    if option.id==comparison.referenceID and option.kind=="outdoor" then
-                        option.horizon={kind="sustained"}
-                        break
-                    end
-                end
+                reference.horizon={kind="sustained",yards=comparison.referenceFirstPickupYards}
+                local working=self.walkBusy==true
+                d.walkCheck=not self.walkEvidence and (working or read(AT.LevelingApproachRequest,self.activityContextForBoard,comparison)~=nil)
+                d.walkBusy,d.walkMonitor=working,self.walkEvidence~=nil
             else d,comparison=displayOutdoor(zones),nil end
         end
         if dungeonPlan then
@@ -5614,7 +5729,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
-            notice=planBoard.notice,mode=known and "normal" or "unknownLocation"})
+            notice=planBoard.notice or self.walkNoteSnapshot==w.result and self.walkNote,
+            mode=known and "normal" or "unknownLocation"})
     end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
     areaPicker.recovery=emptyPane

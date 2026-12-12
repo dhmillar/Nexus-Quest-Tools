@@ -14353,6 +14353,11 @@ local function buildWindow()
                     and safe(AT.CheckShadowforgeKeyBagChange,result)==true then
                     queueRefresh(false,true) -- two exact carried items, no recensus
                 end
+                local dire=w.dungeonPlan and w.dungeonPlan.direMaulChoice
+                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:dire maul" and dire and dire.questWing=="north"
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckDireMaulNorthBagChange,result)==true then
+                    queueRefresh(false,true) -- selected North quest's carried materials only, no recensus
+                end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
                     and not (w.batchView and w.batchView:IsShown()) then

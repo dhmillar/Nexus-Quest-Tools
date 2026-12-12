@@ -61,6 +61,18 @@ local function firstPickupCost(c,p,first)
         and c.now>=t.at and c.now-t.at<=5) then return end
     return t.seconds
 end
+-- Measured packed-grid approaches are not door-to-door trip times. The
+-- walking route may terminate at the centre of the tested NPC's cell.
+local approachSources=setmetatable({},{__mode="k"})
+local function firstPickupApproach(c,p,first)
+    local evidence=c.pickupApproaches
+    if type(evidence)~="table" or not approachSources[evidence] then return end
+    local q=evidence.costs[p.id]
+    if q and first.actionable and first.kind=="pickup" and first.routeEvidence=="scene"
+        and first.questID==q.questID and first.actor==q.actor and first.mapID==q.map and first.x==q.x and first.y==q.y then
+        return q.yards
+    end
+end
 local function normalize(context,p)
     if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon" or p.kind=="bag") or not stages[p.stage]
         or not text(p.id) or not text(p.title) or type(p.steps)~="table" or type(p.evidence)~="table"
@@ -129,6 +141,7 @@ local function normalize(context,p)
         workload=finite(h.workload,1000000000) and h.workload or 0,
         onCurrentChart=first.mapID==context.mapID,
         firstPickupSeconds=firstPickupCost(context,p,first),
+        firstPickupYards=firstPickupApproach(context,p,first),
     } or nil
     return {kind=p.kind,stage=p.stage,id=p.id,title=p.title,mapID=id(p.mapID) and p.mapID or first.mapID,
         disposition=action and "actionable" or p.disposition=="blocked" and "blocked" or "preview",
@@ -157,33 +170,51 @@ local function comparableOutdoor(base,p)
         and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
         and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0) then return end
     local at,bt=a.firstPickupSeconds,b.firstPickupSeconds
-    local paired=at~=nil and bt~=nil
-    if p.evidence.coversNextLevel and not base.evidence.coversNextLevel
-        and (paired and bt<=at+15 or not paired and a.onCurrentChart==b.onCurrentChart) then
-        return "first_reported_payout",at,bt
+    local ay,by=a.firstPickupYards,b.firstPickupYards
+    local paired,walk=at~=nil and bt~=nil,ay~=nil and by~=nil
+    local coverage=p.evidence.coversNextLevel and not base.evidence.coversNextLevel
+    if coverage then
+        if paired and bt<=at+15 or not paired and walk and by<=ay-30 then
+            return "first_reported_payout",true,paired and at,paired and bt,walk and ay,walk and by
+        elseif not paired and not walk and a.onCurrentChart and b.onCurrentChart then
+            return "first_reported_payout",true
+        end
+        -- Still a useful reward choice. Two unknown remote trips cannot
+        -- stand in for paired times, nor can a longer known walking leg.
+        return walk and "reported_payout_walk" or paired and "reported_payout_time" or "reported_payout_unchecked",
+            false,paired and at,paired and bt,walk and ay,walk and by
     end
-    if paired and p.evidence.coversNextLevel==base.evidence.coversNextLevel
-        and p.evidence.reportedXP>=base.evidence.reportedXP
-        and bt<=at*.75 and at-bt>=30 then
-        return "first_pickup_travel",at,bt
+    if p.evidence.coversNextLevel==base.evidence.coversNextLevel
+        and p.evidence.reportedXP>=base.evidence.reportedXP then
+        if paired and bt<=at*.75 and at-bt>=30 then return "first_pickup_travel",true,at,bt end
+        if not paired and walk and by<=ay*.75 and ay-by>=60 then
+            return "first_pickup_approach",true,nil,nil,ay,by
+        end
     end
 end
 
 local function chooseNextOutdoor(admitted)
     local base=admitted[1]
     if not (base and base.horizon) then return end
+    local optional
     for i=2,min(4,#admitted) do
         local nextPlan=admitted[i]
-        local basis,a,b=comparableOutdoor(base,nextPlan)
+        local basis,promote,a,b,ay,by=comparableOutdoor(base,nextPlan)
         if basis then
-            table.remove(admitted,i)
-            table.insert(admitted,1,nextPlan)
-            return {basis=basis,referenceID=base.id,referenceTitle=base.title,recommendedID=nextPlan.id,
-                firstPayoutXP=nextPlan.evidence.reportedXP,xpToLevel=nextPlan.evidence.xpToLevel,
-                referenceFirstPickupSeconds=(a~=nil and b~=nil) and a or nil,
-                firstPickupSeconds=(a~=nil and b~=nil) and b or nil}
+            local comparison={basis=basis,referenceID=base.id,referenceTitle=base.title,
+                reference=base,candidate=nextPlan,alternativeID=nextPlan.id,
+                recommendedID=promote and nextPlan.id or base.id,firstPayoutXP=nextPlan.evidence.reportedXP,
+                xpToLevel=nextPlan.evidence.xpToLevel,referenceFirstPickupSeconds=a or nil,
+                firstPickupSeconds=b or nil,referenceFirstPickupYards=ay or nil,firstPickupYards=by or nil}
+            if promote then
+                table.remove(admitted,i)
+                table.insert(admitted,1,nextPlan)
+                return comparison
+            end
+            optional=optional or comparison
         end
     end
+    return optional
 end
 local prepMethods={map_offer=true,gossip=true,greeting=true,detail=true}
 local function prepIdentity(context,p)
@@ -256,7 +287,16 @@ function AT.DecideLevelingActivity(context,candidates)
         local c=out.comparison
         out.reasonCode=c.basis
         if c.basis=="first_reported_payout" then
-            out.reason=("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
+            out.reason=c.firstPickupYards and "Shorter checked walk to the first pickup; the reward covers the level after hand-in. No trip ETA."
+                or ("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
+        elseif c.basis=="reported_payout_unchecked" then
+            out.reason="One alternative could cover the next level after hand-in. Travel times aren't verified; the zone plan stays first."
+        elseif c.basis=="reported_payout_walk" then
+            out.reason="The alternative could cover the level after hand-in. Checked walking approaches exclude travel ETA and quest time."
+        elseif c.basis=="reported_payout_time" then
+            out.reason="The alternative could cover the level after hand-in, but its checked first trip is longer."
+        elseif c.basis=="first_pickup_approach" then
+            out.reason="Shorter checked walk to the first pickup. This is not a trip ETA or quest completion time."
         else
             out.reason=("Verified first pickup is closer in travel time. %s is the longer plan."):format(c.referenceTitle)
         end
@@ -303,6 +343,136 @@ function AT.ReadLevelingActivityContext(snapshot)
         xp=get(UnitXP,"player"),xpMax=get(UnitXPMax,"player"),partyCount=n(party) and party or nil,
         raid=get(IsInRaid),inInstance=get(IsInInstance),onTaxi=get(UnitOnTaxi,"player"),bagFlavor=foreverBagSchema(),dungeons=true}
 end
+
+local function walkScene(c)
+    local db,maps=AT.db,C_Map
+    if not (validCharacter(c) and db and db.enabled~=false and db.showQuestRoute~=false
+        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
+        and c.faction==get(UnitFactionGroup,"player") and c.rawMapID==c.mapID
+        and c.mapID==get(maps and maps.GetBestMapForUnit,"player") and get(IsInInstance)==false
+        and get(IsIndoors)==false and get(UnitOnTaxi,"player")==false
+        and get(IsSwimming)~=true and get(IsFlying)~=true and get(InCombatLockdown)~=true
+        and not get(AT.GetWalkingTravelSuspension)) then return end
+    local info=get(maps.GetMapInfo,c.mapID)
+    if type(info)~="table" or not ordinary(info.mapType) or info.mapType~=3 then return end
+    local p=get(maps.GetPlayerMapPosition,c.mapID,"player")
+    if not p then return end
+    local ok,x,y=pcall(function() return p:GetXY() end)
+    if ok and coordinate(x) and coordinate(y) then
+        local pos,pz,pw
+        if type(UnitPosition)=="function" then
+            local read,_,_,z,world=pcall(UnitPosition,"player")
+            if read and ordinary(z) and type(z)=="number" and z==z and math.abs(z)<100000 and n(world) then
+                pos,pz,pw=true,z,world
+            end
+        end
+        return {map=c.mapID,x=x,y=y,knownFloor=pos,z=pz,world=pw}
+    end
+end
+local function physical(p)
+    if not (p and id(p.map) and coordinate(p.x) and coordinate(p.y) and type(CreateVector2D)=="function"
+        and C_Map and type(C_Map.GetWorldPosFromMapPos)=="function") then return end
+    local ok,w,x,y=pcall(function()
+        local world,coords=C_Map.GetWorldPosFromMapPos(p.map,CreateVector2D(p.x,p.y))
+        local a,b=coords:GetXY()
+        return world,a,b
+    end)
+    if ok and n(w) and ordinary(x) and ordinary(y) and type(x)=="number" and x==x and math.abs(x)<100000
+        and type(y)=="number" and y==y and math.abs(y)<100000 then return {world=w,x=x,y=y} end
+end
+local function physicalGap(a,b)
+    if not a or not b or a.world~=b.world then return math.huge end
+    return (a.x-b.x)^2+(a.y-b.y)^2
+end
+local function approachTarget(plan)
+    local s=plan and plan.steps[1]
+    if plan and plan.kind=="outdoor" and plan.disposition=="actionable" and s
+        and s.kind=="pickup" and s.actionable and s.routeEvidence=="scene" and id(s.questID) and text(s.actor)
+        and id(s.mapID) and coordinate(s.x) and coordinate(s.y) then
+        return {id=plan.id,questID=s.questID,actor=s.actor,map=s.mapID,x=s.x,y=s.y}
+    end
+end
+-- Cheap admission only. Do not acquire an atlas provider or start a route
+-- unless the player explicitly asks to compare both short dry approaches.
+function AT.LevelingApproachRequest(c,comparison)
+    if type(AT.GetBundledWalkingAPI)~="function" or not comparison then return end
+    local origin=walkScene(c)
+    local a,b=approachTarget(comparison.reference),approachTarget(comparison.candidate)
+    local o=physical(origin)
+    if not (o and a and b and a.id~=b.id) then return end
+    local x,y=physical(a),physical(b)
+    local ax,bx=physicalGap(o,x),physicalGap(o,y)
+    if ax<20^2 or bx<20^2 or ax>1250^2 or bx>1250^2 or physicalGap(x,y)<25^2 then return end
+    return {context=c,origin=origin,worldPoint=o,targets={a,b},physical={x,y}}
+end
+local function freshApproach(c,request)
+    local old,original=request.context,request.origin
+    if not (c and old and old.owner==c.owner and old.guid==c.guid and old.faction==c.faction and old.level==c.level) then return end
+    local origin=walkScene(c)
+    return origin and origin.map==original.map and origin.knownFloor==original.knownFloor and origin.world==original.world
+        and (not origin.knownFloor or math.abs(origin.z-original.z)<=1)
+        and physicalGap(request.worldPoint,physical(origin))<=.5^2
+end
+function AT.LevelingApproachesFor(c,evidence)
+    local stamp=evidence and approachSources[evidence]
+    local now=get(GetTime)
+    if stamp and finite(now,2147483647) and finite(stamp.at,2147483647) and now>=stamp.at and now-stamp.at<=12
+        and freshApproach(c,stamp.request) then return evidence end
+end
+function AT.CheckLevelingWalkApproaches(request,visible,report)
+    if not request or not visible() or not freshApproach(request.context,request) then return end
+    local started=get(GetTime)
+    if not finite(started,2147483647) then return end
+    local active,stop,done,costs=0,nil,false,{}
+    local function finish(ok,quiet)
+        if done then return end
+        done=true
+        if stop then pcall(stop) end
+        if quiet then return end
+        if ok then
+            local evidence={costs=costs}
+            approachSources[evidence]={request=request,at=get(GetTime)}
+            report(evidence)
+        else report(nil) end
+    end
+    local function current()
+        local now=get(GetTime)
+        return not done and finite(now,2147483647) and now>=started and now-started<=3
+            and visible() and freshApproach(request.context,request)
+    end
+    local function begin(i)
+        if not current() then return finish(false) end
+        local target=request.targets[i]
+        if not target then return finish(true) end
+        active=i
+        local api=get(AT.GetBundledWalkingAPI,request.origin,nil,target,false)
+        if type(api)~="table" or api.version~=2 or not finite(api.minor,100) or api.minor<7
+            or api.progressCallbacks~=true or type(api.WalkPath)~="function" then return finish(false) end
+        local work=0
+        local ok,cancel=pcall(api.WalkPath,"NQTLevelGuideCheck",request.origin,target,function(path)
+            if active~=i or done then return end
+            if not current() then return finish(false) end
+            local route=ordinary(path) and type(path)=="table" and path.waypoints
+            if not ordinary(route) or type(route)~="table" or #route<2 or #route>512 or path.roadAware~=false or path.targetIndex~=1
+                or not text(path.navVersion) or path.navVersion~=get(api.NavVersion)
+                or not finite(path.yards,1800) or path.yards<1 or path.nearbyApproach
+                or physicalGap(physical(route[1]),request.worldPoint)>6^2
+                or physicalGap(physical(route[#route]),request.physical[i])>6^2 then return finish(false) end
+            costs[target.id]={actor=target.actor,questID=target.questID,map=target.map,x=target.x,y=target.y,yards=path.yards}
+            stop=nil
+            begin(i+1)
+        end,function()
+            work=work+1
+            if work>=26 or not current() then finish(false) end
+        end)
+        if done or active~=i then if ok and type(cancel)=="function" then pcall(cancel) end;return end
+        if not ok or type(cancel)~="function" then return finish(false) end
+        stop=cancel
+    end
+    begin(1)
+    return function()finish(false,true)end
+end
+
 local function outdoorActivity(c,a,item,sourceRank)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
     if item then

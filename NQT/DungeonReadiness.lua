@@ -398,6 +398,14 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             if barrier.next and (barrier.priority or plan.next.kind=="scout") then plan.next=barrier.next end
         end
     end
+    if inspectScene and spec[2]==429 and intents and selected then
+        local choice=safe(AT.GetDireMaulChoiceEvidence,result,place,r.quest,status,plan.arrival)
+        if choice then
+            plan.direMaulChoice=choice
+            plan.preparation={note=choice.note}
+            if choice.next then plan.next=choice.next end
+        end
+    end
     if spec[2]==2970 and opts.passive~=true then
         local scene=safe(AT.GetLevelGuideDrownedCityEvidence,result,place)
         local step=field(scene,"next")

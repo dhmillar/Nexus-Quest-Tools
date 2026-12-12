@@ -142,6 +142,18 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
     end)
     sheet.compareAlternative:Hide()
+    sheet.walks=button(sheet,"Check walks",112,function()
+        if handlers.checkWalks then handlers.checkWalks() end
+    end)
+    sheet.walks:Hide()
+    local walkRefresh=0
+    local function updateWalk(_,elapsed)
+        walkRefresh=walkRefresh+elapsed
+        if walkRefresh>=1 then
+            walkRefresh=0
+            if handlers.walkPulse then handlers.walkPulse() end
+        end
+    end
     local function card()
         local c=CreateFrame("Frame",nil,sheet)
         c.chapterToggle=button(c,"Chapter details",127,function()
@@ -191,7 +203,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end
     sheet.cards={card(),card()}
     function sheet:Close()
-        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly=nil,nil,nil,nil,nil,nil;self:Hide()
+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly=nil,nil,nil,nil,nil,nil
+        self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
@@ -204,6 +217,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     function sheet:Paint(decision,context)
         if not self:IsShown() then return end
         local w,h=context.width,context.height
+        self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
         local choices=sortedDecision(decision)
         local bagPlans=type(decision.bagPlans)=="table" and decision.bagPlans or {}
         if #bagPlans==0 then self.bagOnly,self.bagOffset=nil,nil end
@@ -282,9 +296,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local short=h and h.kind=="quick_level"
                 local steady=h and h.kind=="sustained"
                 local earlier=h and h.kind=="early_pickup"
-                local tag=short and "NEXT LEVEL / ONE QUEST"
+                local tag=short and (h.unchecked and "NEXT LEVEL / TRAVEL NOT VERIFIED" or "NEXT LEVEL / ONE QUEST")
                     or steady and "SUSTAINED / ZONE PLAN"
-                    or earlier and "EARLIER VERIFIED PICKUP"
+                    or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and "DUNGEON PREP" or kinds[p.kind])
                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
@@ -336,6 +350,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
                 if short then note="Returns to Auto after the quest closes or you level." end
                 if steady then note="Stays selected until you switch or run out of eligible starts." end
+                if h and h.yards then note=("Checked walk: about %s yd toward first pickup. No ETA."):format(numbers(math.floor(h.yards+.5)))
+                elseif short and h.unchecked then note="Travel time not verified. Returns to Auto after the quest closes or you level." end
                 if chapterVisible then note="Later chapters are not available now. Verify each new offer after the previous hand-in." end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
@@ -393,6 +409,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             self.bagMore.caption:SetText(self.bagOffset+1>=#bagPlans and "First bag quests" or "More bag quests")
         end
         local x=(showSwitch or showMore) and 170 or 14
+        local check=decision.walkCheck and not self.bagOnly and not preview and mode~="unknownLocation" and w-x>=245
+        self.walks:SetShown(not not check)
+        if check then
+            box(self.walks,self,x,h-33,112,24)
+            self.walks.caption:SetText(decision.walkBusy and "Checking walks…" or "Check walks")
+            x=x+120
+        end
         fieldText(self.foot,self,x,h-31,w-x-112,24,
             (self.bagOnly or preview and preview.kind=="bag") and "Bag quests never change your map pin, route or tracking."
                 or (preview and preview.kind=="payout" or choices[1] and choices[1].kind=="payout") and "Manual hand-in; your selected plan and pin stay unchanged."
