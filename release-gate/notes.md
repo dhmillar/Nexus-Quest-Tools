@@ -1,7 +1,5 @@
-## Rank Quest loot evidence
-- Shows previously missing source observations and makes nine obscured historical sample rows reachable, across 112 distinct quests. Each observation keeps its build, loot mode, and sample counts. Samples that are too small remain source evidence, not an estimated drop rate.
-- Target selection, marking, and routing are unchanged.
-
 ## Level Guide
-- Compare Plans can keep an optional, exact, verified XP-paying dungeon quest pickup visible even if you've outleveled the dungeon's recommended run range. Six quests across five dungeons were verified in offline replays.
-- This is a quest pickup suggestion, not advice to enter the dungeon or a claim of group readiness. Turning off Dungeons hides it, and a stronger paying outdoor plan stays first.
+- Counts five cross-zone quests toward the zone where their verified objectives take place, while still showing the real pickup first. Tested objective coverage spans Alterac, Arathi, and Stonetalon. It counts each quest's XP once and doesn't change your pin or claim a shortcut.
+
+## Minimap
+- Keeps route glow within round minimap rims. On mixed rounded/square minimaps, a verified route can reappear where the same segment comes back inside the visible mask without drawing across the outside gap. This is a display fix, not new walking coverage.
