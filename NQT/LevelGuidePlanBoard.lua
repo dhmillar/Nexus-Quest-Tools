@@ -151,6 +151,15 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             end
         end)
         c.chapterToggle:Hide()
+        c.otherPickup=button(c,"Next local pickup",156,function()
+            local other=c.prepSibling
+            if sheet.preview and other then
+                if handlers.inspectDungeon and handlers.inspectDungeon(other) then sheet.preview=other
+                else sheet.preview=nil;sheet.notice="That pickup changed. Review the refreshed plans." end
+                handlers.refresh()
+            end
+        end)
+        c.otherPickup:Hide()
         fill(theme,c,panel):SetAllPoints()
         c.accent=fill(theme,c,rule)
         c.tag=ink(theme,c,11,mint)
@@ -204,8 +213,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         local preview
         self.payout=decision.payout
+        local prepOptions=decision.prepOptions
         if self.preview then
-            local scope=self.preview.kind=="payout" and {self.payout} or self.preview.kind=="bag" and bagPlans or choices
+            local scope=self.preview.kind=="payout" and {self.payout} or self.preview.kind=="bag" and bagPlans
+                or self.preview.kind=="dungeon" and prepOptions or choices
             for _,p in ipairs(scope) do
                 if samePreview(self.preview,p) then preview=p;break end
             end
@@ -254,7 +265,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local first,second=preview or choices[1],not preview and primarySecond or nil
         for i,c in ipairs(self.cards) do
             local p=i==1 and first or i==2 and second
-            c.plan=p or nil
+            c.plan,c.prepSibling=p or nil,nil
+            c.otherPickup:Hide()
             c:SetShown(not not p or i==1 or not preview)
             if c:IsShown() then
                 local width=preview and w-28 or cardW
@@ -282,7 +294,18 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local avail,xp,risk=labels(p and p.evidence or {},dungeon)
                 if dungeon and p.evidence then
                     if int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
-                    elseif p.evidence.coversNextLevel then risk="This payout would cover the next level" end
+                    elseif p.evidence.coversNextLevel then risk="This payout would cover the next level after hand-in" end
+                    if preview and prepOptions and #prepOptions>1 and mode~="unknownLocation" then
+                        for j,localPick in ipairs(prepOptions) do
+                            if samePlan(p,localPick) then
+                                avail=("Same contact / pickup %d of %d"):format(j,#prepOptions)
+                                c.prepSibling=prepOptions[j%#prepOptions+1]
+                                break
+                            end
+                        end
+                    elseif not preview and prepOptions and samePlan(p,prepOptions[1]) then
+                        avail=("Compare %d pickups at this contact"):format(#prepOptions)
+                    end
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
@@ -305,8 +328,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if dungeon then
                     local ready=p.readiness or {}
                     local party=ready.party=="formed" and "Party formed, readiness unverified"
+                        or ready.party=="raid" and "Switch from raid to a five-player party"
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                    note=party..". Entry and travel not verified."
+                    note=ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
+                        or party..". Entry and travel not verified."
                 end
                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
                 if short then note="Returns to Auto after the quest closes or you level." end
@@ -344,6 +369,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 c.chapterToggle:SetShown(not not (p and preview and chapter))
                 c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
                 box(c.chapterToggle,c,12,actionY,127,24)
+                box(c.otherPickup,c,12,actionY,156,24)
+                c.otherPickup:SetShown(c.prepSibling~=nil)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
                 c.use.caption:SetText(chapterVisible and "Follow chapter" or dungeon and "Use prep plan" or short and "Use next level"

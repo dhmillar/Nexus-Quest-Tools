@@ -14348,6 +14348,11 @@ local function buildWindow()
                     and safe(AT.CheckBlackrockSpireSealChange,result)==true then
                     queueRefresh(false,true) -- two exact key-state items, no recensus
                 end
+                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackrock depths"
+                    and w.dungeonPlan and w.dungeonPlan.shadowforge and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.CheckShadowforgeKeyBagChange,result)==true then
+                    queueRefresh(false,true) -- two exact carried items, no recensus
+                end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
                     and not (w.batchView and w.batchView:IsShown()) then

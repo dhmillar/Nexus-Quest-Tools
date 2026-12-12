@@ -85,10 +85,12 @@ local function normalize(context,p)
         if text(b) and #blockers<6 then blockers[#blockers+1]=b end
     end
     local r=type(p.readiness)=="table" and p.readiness or {}
-    local ready={party=(r.party=="formed" or r.party=="not_formed" or r.party=="ready") and r.party or "unknown",
+    local ready={party=(r.party=="formed" or r.party=="not_formed" or r.party=="ready" or r.party=="raid") and r.party or "unknown",
         entry=(r.entry=="verified" or r.entry=="blocked") and r.entry or "unknown",
         travel=(r.travel=="here" or r.travel=="accessible" or r.travel=="blocked") and r.travel or "unknown"}
     local first=steps[1]
+    ready.upperAccessCheck=p.stage=="prep" and get(AT.IsLevelingUpperBlackrockPrep,first.questID,
+        type(p.token)=="table" and p.token.placeID or p.id:match("^(.*):%d+$"))==true or nil
     local action=p.disposition=="actionable" and first.actionable and e.available>0
     if first.kind=="pickup" or first.kind=="open_item" then
         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
@@ -183,10 +185,22 @@ local function chooseNextOutdoor(admitted)
         end
     end
 end
+local prepMethods={map_offer=true,gossip=true,greeting=true,detail=true}
+local function prepIdentity(context,p)
+    local t=p and p.token
+    local s=p and p.steps[1]
+    if type(t)~="table" or p.stage~="prep" or p.disposition~="actionable" or p.readiness.upperAccessCheck or not s
+        or t.owner~=context.owner or t.guid~=context.guid or t.faction~=context.faction or t.level~=context.level
+        or not id(t.entity) or not id(t.questID) or not prepMethods[t.method] or not text(t.placeID)
+        or s.questID~=t.questID or s.actor~=t.actor or s.mapID~=t.mapID
+        or s.x~=t.x or s.y~=t.y or not coordinate(t.x) or not coordinate(t.y) then return end
+    return t
+end
+
 -- Input is observation, not a capability. Decisions are stateless: the
 -- same inputs return the same reason and ordering without a saved plan.
 function AT.DecideLevelingActivity(context,candidates)
-    local out={alternatives={},ranked={},bags={},reasonCode="waiting",reason="Waiting for current character evidence."}
+    local out={alternatives={},ranked={},bags={},prepOptions={},reasonCode="waiting",reason="Waiting for current character evidence."}
     if not validCharacter(context) then
         if type(context)=="table" and context.level==60 then out.reasonCode,out.reason="capped","Level cap reached." end
         return out
@@ -197,6 +211,25 @@ function AT.DecideLevelingActivity(context,candidates)
         if nextPlan and (nextPlan.kind~="dungeon" or context.dungeons==true) and not unique[nextPlan.id] then
             unique[nextPlan.id]=true
             admitted[#admitted+1]=nextPlan
+            if nextPlan.stage=="prep" and nextPlan.disposition=="actionable" and type(p.sameContact)=="table" then
+                local t=prepIdentity(context,nextPlan)
+                local seen,options={},{}
+                for i=1,t and min(3,#p.sameContact) or 0 do
+                    local alt=normalize(context,p.sameContact[i])
+                    local u=prepIdentity(context,alt)
+                    if u and t.entity==u.entity and t.actor==u.actor and t.placeID==u.placeID and t.mapID==u.mapID
+                        and t.x==u.x and t.y==u.y and t.questID~=u.questID and alt.id~=nextPlan.id and not seen[u.questID] then
+                        options[#options+1]=alt;seen[u.questID]=true
+                    end
+                end
+                -- Larger stated payouts belong to their own alternatives.
+                -- They do not change the world winner or imply less play time.
+                table.sort(options,function(a,b)
+                    if a.evidence.reportedXP~=b.evidence.reportedXP then return a.evidence.reportedXP>b.evidence.reportedXP end
+                    return a.id<b.id
+                end)
+                if #options>0 then out.prepOptions[nextPlan.id]=options end
+            end
         end
     end
     table.sort(admitted,function(a,b)

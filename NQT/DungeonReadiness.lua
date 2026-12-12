@@ -362,6 +362,8 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             next("access_check",prep.action or "Check attunement before traveling.",r,prep.map,prep.actor)
         elseif inside~=false then
             next("instance_check","Confirm your current instance before traveling.",r)
+        elseif groupStatus~="formed" and AT.IsLevelingUpperBlackrockPrep(r.questID,place.id) then
+            next("group","Check Upper-wing group access and quest credit before traveling.",r)
         elseif groupStatus~="formed" then
             next("group",groupStatus=="raid" and "Use a five-player party, not a raid, for dungeon quest credit."
                 or "Check your party before heading to the entrance.",r)
@@ -380,6 +382,14 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==230 and (not selectedQuestID or intents and selected) then
+        local key=safe(AT.GetShadowforgeKeyEvidence,result,place,selected and r.quest or nil,status,plan.arrival)
+        if key then
+            plan.shadowforge=key
+            plan.preparation={note=key.note}
+            if selected and key.next then plan.next=key.next end
+        end
+    end
     if inspectScene and spec[2]==289 and not selectedQuestID then
         local barrier=safe(AT.GetScholomanceDoorEvidence,result,place,plan.arrival)
         if barrier then
@@ -404,6 +414,11 @@ end
 -- Cross-lane view for the Plan Board. Dungeon intent is explicit. Do not
 -- use a held-only plan, old character snapshot, or projected local XY as a
 -- new leveling recommendation. Rooms, portals and routes stay separate.
+-- The native instance ID for Lower/Upper is shared; these signed Upper
+-- quest IDs only alter wording and suppress generic pairing/party guidance.
+function AT.IsLevelingUpperBlackrockPrep(questID,placeID)
+    return placeID=="dungeon:blackrock spire" and (questID==6502 or questID==6602 or questID==7761)
+end
 function AT.CollectLevelingDungeonActivities(snapshot,context)
     local list={}
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
@@ -441,10 +456,43 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                     steps={{kind="pickup",actionable=checked or false,title=step.label,questID=step.questID,mapID=step.mapID,
                         x=step.x,y=step.y,actor=step.actor,routeEvidence=step.mapID and "scene" or "unknown"}},
                     blockers={"Dungeon access and route not verified."},
-                    readiness={party=plan.groupStatus=="formed" and "formed" or plan.groupStatus=="unknown" and "unknown" or "not_formed",
+                    readiness={party=plan.groupStatus=="formed" and "formed" or plan.groupStatus=="raid" and "raid"
+                        or plan.groupStatus=="unknown" and "unknown" or "not_formed",
                         entry="unknown",travel=checked and "here" or "unknown"},provenance="Dungeon Browse confirmed pickup",
                     token=checked and {owner=owner,guid=guid,placeID=place.id,questID=step.questID,mapID=map,actor=step.actor,
                         entity=p.entity,x=step.x,y=step.y,level=context.level,faction=context.faction,method=p.method} or nil}
+                local primary=list[#list]
+                if checked and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
+                    -- Same confirmed pickup stop, not the same objective or
+                    -- an entrance. Every alternative was assessed independently.
+                    for _,row in ipairs(plan.rows) do
+                        local q=row.proof
+                        if row.questID~=step.questID and row.state=="pickup" and row.stillUnheld and q
+                            and q.kind=="point" and q.map==step.mapID and q.actor==step.actor
+                            and q.entity==p.entity and q.owner==owner and q.guid==guid
+                            and q.x==step.x and q.y==step.y
+                            and not AT.IsLevelingUpperBlackrockPrep(row.questID,place.id)
+                            and (q.method=="gossip" or q.method=="greeting" or q.method=="detail" or q.method=="map_offer") then
+                            local lanes=safe(AT.ForeverDungeonsForQuest,row.questID)
+                            if usable(lanes,"table") and #lanes==1 and lanes[1]==place.name then
+                                local xp,est=field(row.quest,"exactXP"),field(row.quest,"estimatedXP")
+                                primary.sameContact=primary.sameContact or {}
+                                local options=primary.sameContact
+                                options[#options+1]={kind="dungeon",stage="prep",id=place.id..":"..row.questID,
+                                    title=place.name,mapID=step.mapID,disposition="actionable",readiness=primary.readiness,
+                                    evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                                        reportedXP=number(xp) and xp or 0,estimatedXP=not number(xp) and number(est) and est or 0,
+                                        unknownRewards=not (number(xp) or number(est)) and 1 or 0,scouts=plan.scouts},
+                                    steps={{kind="pickup",actionable=true,title="Pick up "..row.name.." from "..q.actor..".",
+                                        questID=row.questID,mapID=q.map,actor=q.actor,x=q.x,y=q.y,routeEvidence="scene"}},
+                                    blockers=primary.blockers,provenance=primary.provenance,
+                                    token={owner=owner,guid=guid,placeID=place.id,questID=row.questID,mapID=q.map,
+                                        actor=q.actor,entity=q.entity,x=q.x,y=q.y,level=context.level,faction=context.faction,method=q.method}}
+                                if #options==3 then break end
+                            end
+                        end
+                    end
+                end
             end
         end
     end

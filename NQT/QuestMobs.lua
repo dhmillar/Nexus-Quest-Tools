@@ -2063,6 +2063,78 @@ local verifiedFieldHints={
     [96799]={"A Heavy Responsibility","55155555b1354c4d",{"speak with sergeant danneth",474290,266593,"talkTo",3,1,71139,"Speak with Sergeant Danneth at Nethergarde Keep."}},
     [98319]={"Secure the Mountain","ffffffffffffffff",{"mountaineer cornelius found",477368,44117,"areaTriggerEnter",19,0,71139,"Enter the Grizzled Den north of Mountaineer Gretchen to look for Cornelius."}},
 }
+-- Named display-only recipient for an active native-ready quest. No coordinates.
+-- Efficient Games original quest-specific completion dialogue and NPC role/zone
+-- observations (CC BY 4.0); pinned export and details in README.md.
+local recordedRankReadyRecipients={
+    [275]={[1]={1437,"Rethiel the Greenwarden",71309,"Blisters on the Land","ffffffffffffffff",0,"Wetlands"}},
+    [305]={[1]={1437,"Merrin Rockweaver",71309,"In Search of the Excavation Team","ffffffffffffffff",0,"Wetlands"}},
+    [311]={[1]={1426,"Marleth Barleybrew",71139,"Return to Marleth","ffffffffffffffff",0,"Dun Morogh"}},
+    [314]={[1]={1426,"Rudra Amberstill",71139,"Protecting the Herd","ffffffffffffffff",0,"Dun Morogh"}},
+    [315]={[1]={1426,"Rejold Barleybrew",71139,"The Perfect Stout","ffffffffffffffff",0,"Dun Morogh"}},
+    [432]={[1]={1426,"Foreman Stonebrow",71139,"Those Blasted Troggs!","ffffffffffffffff",0,"Dun Morogh"}},
+    [433]={[1]={1426,"Senator Mehr Stonehallow",71139,"The Public Servant","ffffffffffffffff",0,"Dun Morogh"}},
+    [786]={[2]={1411,"Lar Prowltusk",71139,"Thwarting Kolkar Aggression","ffffffffffffffff",0,"Durotar"}},
+    [5481]={[2]={1420,"Junior Apothecary Holland",71139,"Gordo's Task","ffffffffffffffff",0,"Tirisfal Glades"}},
+    [5482]={[2]={1420,"Junior Apothecary Holland",71139,"Doom Weed","ffffffffffffffff",0,"Tirisfal Glades"}},
+    [8978]={[2]={1454,"Mokvar",71309,"Return to Mokvar","aa2aaaaa4e0ab3b2",0,"Orgrimmar"}},
+    [79093]={[1]={1453,"Garion Wendell",71139,"Rumi of Gnomeregan: The Collected Works","ffffffffffffffff",0,"Stormwind City"}},
+    [84395]={[2]={1458,"Oran Snakewrithe",71139,"Undead Potatoes","ffffffffffffffff",0,"Undercity"}},
+    [92679]={[2]={2521,"Aamelia Windfield",71346,"Blood Tithe","ffffffffffffffff",0,"Zephras Isle"}},
+    [92682]={[2]={2521,"Aamelia Windfield",71346,"Make Yourself Useful","ffffffffffffffff",0,"Zephras Isle"}},
+    [92683]={[2]={2521,"Aamelia Windfield",71346,"Flutterfly Dust","ffffffffffffffff",0,"Zephras Isle"}},
+    [92685]={[1]={2521,"Aamelia Windfield",71139,"The Hills Have Eyes","ffffffffffffffff",0,"Zephras Isle"},[2]={2521,"Aamelia Windfield",71346,"The Hills Have Eyes","ffffffffffffffff",0,"Zephras Isle"}},
+    [92693]={[1]={2521,"Aamelia Windfield",71139,"Standing Our Ground","ffffffffffffffff",0,"Zephras Isle"},[2]={2521,"Aamelia Windfield",71346,"Standing Our Ground","ffffffffffffffff",0,"Zephras Isle"}},
+    [92698]={[2]={2521,"Aamelia Windfield",71346,"What Is My Purpose?","ffffffffffffffff",0,"Zephras Isle"}},
+    [94468]={[1]={1426,"Bruegs Kindleborn",71139,"Call of Fire","55155555b1354c4d",7,"Dun Morogh"}},
+    [95212]={[1]={1426,"Rudra Amberstill",71139,"Never Saddle on Quality","ffffffffffffffff",0,"Dun Morogh"}},
+    [95213]={[1]={1426,"Quarrymaster Thesten",71139,"Stolen Blasting Powder","ffffffffffffffff",0,"Dun Morogh"}},
+    [95214]={[1]={1426,"Quarrymaster Thesten",71139,"Stolen Blasting Powder","ffffffffffffffff",0,"Dun Morogh"}},
+    [96390]={[1]={1426,"Earthseer Farsen",71139,"Nip 'Em in the Bud","ffffffffffffffff",0,"Dun Morogh"}},
+    [97286]={[1]={1453,"Garion Wendell",71139,"Research Access","ffffffffffffffff",8,"Stormwind City"}},
+    [98326]={[1]={1426,"Gretta Ganter",71139,"Frosthowl","ffffffffffffffff",0,"Dun Morogh"}},
+}
+function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
+    local rows=pos(qid) and recordedRankReadyRecipients[qid]
+    if not rows or not english() then return end
+    local faction=value(UnitFactionGroup,"player")
+    local s=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local p=s and rows[s]
+    if not p then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or
+        (build~=71139 and build~=71309 and build~=71346) or build<p[3] then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true then return end
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if ready~=true and ready~=1 then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[4] or title~=nil and title~=p[4] then return end
+    if p[5]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
+            value(AT.QuestCatalogRaceAllows,p[5],race,s)~=true then return end
+    end
+    if p[6]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[6] then return end
+    end
+    -- Only a display label. Never compete with a live destination on a
+    -- different chart or turn a recorded city/zone into a waypoint.
+    if not public(resolvedChart,"nil") and (not pos(resolvedChart) or resolvedChart~=p[1]) then return end
+    if value(IsInInstance)==true then return end
+    local info=value(C_Map and C_Map.GetMapInfo,p[1])
+    local name=public(info,"table") and info.name
+    local area=public(name,"string") and #name<=80 and not name:find("[|%c]") and name~="" and name or p[7]
+    if not public(existingArea,"nil") and (not public(existingArea,"string")
+        or existingArea~=p[7] and existingArea~=area) then return end
+    return p[2],area
+end
+
 local fieldRecordFields={"objectiveID","objectiveId"}
 local fieldGenericSubject={"objectID","objectId"}
 local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}

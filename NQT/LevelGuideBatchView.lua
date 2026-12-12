@@ -1646,6 +1646,40 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         end
     end
+    function desk:ChapterReview()
+        local r,snap=self.chapterRun,w.result
+        if not (r and r.waiting and snap and id(snap.level) and snap.level<60 and snap.currentMap==r.map
+            and read(AT.GetLiveLevelGuideLevel)==snap.level and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+            and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")
+            and not (self.preview or self.followHere or self.roadbook)) then return end
+        local step=r.edges[r.index+1]
+        local actor=step and step.contact and safeTitle(step.contact.actor)
+        local title=step and safeTitle(step.title)
+        if not (title and actor and id(step.questID) and not step.dungeon
+            and step.contact.map==r.map and step.areaID==r.source and step.requires==r.quest) then return end
+        local qid,Q=step.questID,C_QuestLog
+        local history=snap.completed and snap.completed[r.quest]==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
+        local slots=questlogSlots(Q,snap)
+        local stage,note="Waiting for the next offer","This pickup is not confirmed. The guide will wait for the matching in-game offer."
+        if not history then
+            stage,note="Waiting for quest history","Hand-in recorded. The game hasn't confirmed completion history yet."
+        elseif snap.completed and snap.completed[qid]==true then
+            stage,note="Next quest already completed","The guide won't skip to a later step. Compare other plans or resume Auto."
+        elseif read(Q and Q.IsQuestDisabledForSession,qid)==true then
+            stage,note="Next quest unavailable","The game has disabled the next quest for this session."
+        elseif read(Q and Q.IsOnQuest,qid)==true then
+            stage,note="Next quest already in your log","The guide won't adopt a pickup that happened outside this chapter's verified sequence."
+        elseif read(Q and Q.IsQuestTrivial,qid)==true then
+            stage,note="Next quest below your range","This quest is now marked trivial. Compare other plans or resume Auto."
+        elseif slots==0 then
+            stage,note="Make room for the next quest","Your quest log is full. The guide hasn't confirmed an offer it can advance to."
+        elseif not slots then
+            stage,note="Check quest-log space","The guide can't read how much room is left or confirm a usable next pickup."
+        end
+        return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note}
+    end
     function desk:Choice(zones,areas)
         if not w.result then self:Reset();return end
         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
@@ -1710,6 +1744,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if w.result.level>chosen.level or logged or paid then
                 self.horizonFinish={owner=AT.char,character=characterKey(),level=w.result.level,
                     gained=w.result.level>chosen.level}
+                local follow=picker.expeditionFollow
+                if follow then follow:RetireQuick(chosen,true) end
                 self.chosen,self.focus,self.reading=nil,nil,nil
             end
         end
@@ -1729,7 +1765,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             -- The accepted quest is no longer a forecast row. If the
             -- area has no other offers, its owned Follow drawer can still
             -- show objectives without forcing an empty Atlas itinerary.
-            if not desired and not held then self.chosen=nil end
+            if not desired and not held then
+                local follow=picker.expeditionFollow
+                if follow and self.chosen.scope=="quick_level" then follow:RetireQuick(self.chosen,false) end
+                self.chosen=nil
+            end
         end
         if desired then
             for i,a in ipairs(zones) do if a.id==desired then return a,i end end
@@ -2649,7 +2689,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
     end
     local function waitingForReoffer()
-        return run and run.phase=="withdrawn" and not run.members and run.originLeg and ownsSession()
+        return run and run.phase=="withdrawn" and not run.members and not run.quickOutcome and run.originLeg and ownsSession()
     end
     local function reoffer(scope)
         if not (run==scope and waitingForReoffer() and owns()
@@ -2926,6 +2966,20 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             rememberSingleStart(run,area,item,source)
         end
     end
+    function follow:RetireQuick(choice,reachedOrPaid)
+        if not (ownsIdentity() and run.quick==choice and run.item.id==choice.questID and id(choice.level)) then return end
+        local Q=C_QuestLog
+        local held=reachedOrPaid and run.phase=="held" and read(Q and Q.IsOnQuest,choice.questID)==true
+            and read(Q and Q.IsQuestDisabledForSession,choice.questID)~=true
+        local awaiting=run.phase=="withdrawn" and run.needDialogReoffer
+        if run.phase=="complete" or held or awaiting then
+            -- End the quick-level forecast, not the evidence of an already
+            -- accepted quest. Auto shows the next plan; the old result is opt-in.
+            -- A ready removal can precede its payout. Until the exact receipt,
+            -- leave that branch invisible; never offer an old Retry action.
+            run.quick,run.quickOutcome,opened,mapNote=nil,{fromLevel=choice.level},nil,nil
+        end
+    end
     local function pendingQuick()
         return run and run.quick and run.phase=="armed" and run.quick==desk.chosen and ownsSession()
     end
@@ -3026,7 +3080,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 if desk:IsShown() then desk.compass:SetWidth(left-133) end
                 local completed=run.phase=="complete"
                 local grouped=run.members~=nil
-                button.caption:SetText(completed and "Quest complete" or grouped and "Continue stop" or "Continue quest")
+                button.caption:SetText(completed and (run.quickOutcome and "Review turn-in" or "Quest complete")
+                    or grouped and "Continue stop" or "Continue quest")
                 if presenting then
                     local sw,sh=drawerLayout(self,width,height,false)
                     self.phase:SetText(waiting)
@@ -3107,7 +3162,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 or (not run or phase=="withdrawn") and not ambiguous and not not armable))
         button.caption:SetText(self.retryOffer and "Retry pickup" or phase=="armed" and "Cancel follow"
             or phase=="held" and (grouped and "Continue stop" or "Continue quest")
-            or phase=="complete" and "Quest complete" or batchHere() and "Follow stop" or "Follow quest")
+            or phase=="complete" and (run.quickOutcome and "Review turn-in" or "Quest complete")
+            or batchHere() and "Follow stop" or "Follow quest")
         if not presenting then return end
         local sw,sh,ww=drawerLayout(self,width,height,grouped)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
@@ -3160,6 +3216,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local here=chart and proof.map==w.result.currentMap
         self.mapNote:SetText(mapNote or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
             or mapPhase and "No verified map for this step." or "")
+        local outcome=run.quickOutcome
+        if outcome then
+            local level=w.result.level
+            -- Do not imply this quest caused the level-up. A separate
+            -- native XP award may have crossed the selected plan's target.
+            local milestone=id(level) and level>outcome.fromLevel and ("Level target reached (level %d). "):format(level) or ""
+            text=text.."\n\n"..milestone.."Leveling is back on Auto."
+        end
         self.phase:SetText(stage);self.title:SetText(title)
         body(self,text,sw,sh)
     end
@@ -3196,7 +3260,23 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.action.bg:SetColorTexture(.24,.17,.086,1)
     pane.action.caption:SetTextColor(unpack(bronze))
+    pane.resume=theme.button(pane,"Resume Auto",114,28,0,0,function(b)
+        local shown,desk=pane.chapter,parent.fieldGuide
+        if not (shown and desk and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
+            and frame.areaMode=="leveling" and pane.census==w.result
+            and pane.owner==AT.char and pane.character==characterKey() and desk.chapterRun==shown.scope) then return end
+        local refreshed=read(w.RefreshJourneyEvidence,w)
+        local fresh=refreshed and desk:ChapterReview()
+        if fresh and fresh.scope==shown.scope and fresh.questID==shown.questID then
+            if parent.expeditionFollow then parent.expeditionFollow:Clear() end
+            desk:Reset()
+        end
+        frame:Update()
+    end)
+    if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
+    pane.resume:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
+        self.chapter=nil;self.resume:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
         place(stripe,self,0,0,3,194)
@@ -3235,6 +3315,19 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
         self:Show()
+    end
+    function pane:PaintChapter(chapter,hasZones)
+        self:Paint(true,true,false,hasZones)
+        self.chapter=chapter
+        self.tag:SetText("FOLLOWING CHAPTER")
+        self.title:SetText(chapter.stage)
+        self.summary:SetText("Recorded next: "..chapter.title.."  /  "..chapter.actor)
+        self.next:SetText(chapter.note)
+        self.action.caption:SetText("Compare zones")
+        self.destination="rank"
+        self.action:SetShown(hasZones)
+        place(self.resume,self,hasZones and 181 or 15,154,114,28)
+        self.resume:Show()
     end
     return pane
 end
@@ -5251,6 +5344,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
                 area=a,step=first and first.item}}
     end
+    function frame:RevalidateDungeonBoardPickup(before)
+        if not (before and before.token and before.stage=="prep" and type(AT.SameLevelingActivityChoice)=="function"
+            and w:RefreshJourneyEvidence()) then return end
+        local fresh=self:RefreshLevelingActivity()
+        for _,activity in ipairs(fresh and fresh.ranked or {}) do
+            if activity.kind=="dungeon" then
+                if AT.SameLevelingActivityChoice(before,activity) then return activity end
+                for _,alt in ipairs(fresh.prepOptions and fresh.prepOptions[activity.id] or {}) do
+                    if AT.SameLevelingActivityChoice(before,alt) then return alt end
+                end
+            end
+        end
+    end
     if desk and AT.CreateLevelGuidePlanBoard then
         planBoard=AT.CreateLevelGuidePlanBoard(areaPicker,theme,{
             allowed=function() return w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling" end,
@@ -5263,6 +5369,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if read(AT.SameLevelingActivityChoice,before,after)==true then return after end
                 end
             end,
+            inspectDungeon=function(before) return frame:RevalidateDungeonBoardPickup(before)~=nil end,
             inspectPayout=function(before)
                 local owner,character=AT.char,characterKey()
                 if not character or not refreshEvidence() or owner~=AT.char or character~=characterKey() then return end
@@ -5286,14 +5393,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if p.kind=="dungeon" then
                     -- Use chooses the exact local preparation step, not an
                     -- instance/wing, not a route, and not a quest accept.
-                    local ok=t and p.stage=="prep" and type(AT.SameLevelingActivityChoice)=="function"
-                        and w:RefreshJourneyEvidence()
-                    local fresh=ok and frame:RefreshLevelingActivity()
-                    local admitted
-                    for _,activity in ipairs(fresh and fresh.ranked or {}) do
-                        if activity.kind=="dungeon" and activity.id==p.id
-                            and AT.SameLevelingActivityChoice(p,activity) then admitted=activity;break end
-                    end
+                    local admitted=frame:RevalidateDungeonBoardPickup(p)
                     if admitted and type(w.ShowJourneyAreaInBrowser)=="function" then
                         local target=admitted.token
                         for _,place in ipairs(w.result.places or {}) do
@@ -5371,13 +5471,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         })
         areaPicker.planBoard=planBoard
     end
-    local function nextDungeonAlternatives(activity)
-        local picked,admitted
-        for _,p in ipairs(activity and activity.ranked or {}) do
-            if p.kind=="dungeon" and p.stage=="prep" and p.steps and p.steps[1]
-                and p.steps[1].kind=="pickup" then picked=p;break end
-        end
-        if not picked then return end
+    local function dungeonBoardCard(picked)
         local source=picked.steps[1]
         local first={}
         for k,v in pairs(source) do first[k]=v end
@@ -5396,16 +5490,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local goal=first.questID and safeTitle(read(AT.GetLevelingFieldGoal,first.questID))
         local actor,place=read(AT.GetLevelingFieldFinish,first.questID)
         actor,place=safeTitle(actor),safeTitle(place)
+        local upper=picked.readiness and picked.readiness.upperAccessCheck
         local steps={first,
-            {kind="enter",title="Verify entry with your party",detail="Entrance and travel path not verified.",routeEvidence="unknown"},
+            {kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
+                detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
+                routeEvidence="unknown"},
             {kind="objectives",title="Review objectives",detail=goal or "Check the quest log after accepting.",routeEvidence="unknown"},
             {kind="turnin",title=actor and place and (actor.." in "..place) or "Check the quest log",
                 detail=actor and place and "Recorded recipient only." or "Verify the recipient after objectives.",routeEvidence="unknown"}}
-        admitted={kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
+        return {kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
             blockers=picked.blockers,token=picked.token}
-        return admitted
+    end
+    local function nextDungeonAlternatives(activity)
+        for _,p in ipairs(activity and activity.ranked or {}) do
+            if p.kind=="dungeon" and p.stage=="prep" and p.steps and p.steps[1]
+                and p.steps[1].kind=="pickup" then
+                local primary=dungeonBoardCard(p)
+                local raw=activity.prepOptions and activity.prepOptions[p.id]
+                if raw then
+                    local options={primary}
+                    for _,alt in ipairs(raw) do options[#options+1]=dungeonBoardCard(alt) end
+                    return primary,options
+                end
+                return primary
+            end
+        end
     end
     function frame:RefreshPlanBoard()
         if not (planBoard and planBoard:IsShown()) then return end
@@ -5416,7 +5527,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local snapshot=w.result or {}
         local known=id(snapshot.currentMap)
         local activity=self.activityDecision
-        local dungeonPlan=nextDungeonAlternatives(activity)
+        local dungeonPlan,dungeonOptions=nextDungeonAlternatives(activity)
         -- A local dungeon pickup is a distinct alternative, not a reason
         -- to erase the answer to the next-level vs longer-zone question.
         local comparison=activity and activity.comparison
@@ -5488,6 +5599,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
             d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
         end
+        d.prepOptions=dungeonOptions
         d.payout=activity and activity.payout
         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
         d.bagPlans=activity and activity.bags
@@ -5517,7 +5629,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local prospectCensus,prospectAreas,prospectRank
     local function updateAreas()
         if emptyPane then
-            emptyPane:Hide()
+            emptyPane:Hide();emptyPane.chapter=nil;emptyPane.resume:Hide()
             if emptyPane.compare then emptyPane.compare:Hide() end
         end
         comparison:Hide()
@@ -5553,11 +5665,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
         end
         local recordedOnly
-        local selected,rank
+        local selected,rank,chapterReview
         if planner then
             -- A chart being browsed is never evidence of where the player is.
             -- Keep verified areas accessible in Top 10 while location loads.
-            if knownLocation and desk then selected,rank=desk:Choice(topZones,areas)
+            if knownLocation and desk then
+                selected,rank=desk:Choice(topZones,areas)
+                chapterReview=desk:ChapterReview()
+                if chapterReview then selected,rank=nil,nil end
             elseif knownLocation then selected=topZones[1] end
         elseif areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
@@ -5617,7 +5732,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
-        elseif not planner or knownLocation then output=recordedOnly or topZones or areas end
+        elseif not chapterReview and (not planner or knownLocation) then output=recordedOnly or topZones or areas end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
             or showLeads and ("Recorded starts: "..selected.name)
@@ -5656,7 +5771,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local bag=live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)
             local payout=live and live.payout
-            if payout and emptyPane.compare then
+            if chapterReview then
+                emptyPane:PaintChapter(chapterReview,#topZones>0)
+            elseif payout and emptyPane.compare then
                 emptyPane.title:SetText("A nearby hand-in can level you up")
                 emptyPane.summary:SetText(("Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
                 emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
