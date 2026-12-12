@@ -5434,8 +5434,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText("Check the next chapter nearby")
             self.summary:SetText(("%s / %s (%s)."):format(check.name,proof.actor,check.recordedPoint))
             local xp=proof.estimatedXP and ("~"..rewardNumber(proof.estimatedXP).." XP if offered.") or "XP unknown."
-            local paid=proof.priorCount>1 and ("all "..proof.priorCount.." required steps") or proof.priorTitle
-            self.next:SetText(("Completed %s. %s %s"):format(paid,
+            local paid=proof.priorCount>1 and ("Completed all "..proof.priorCount.." required steps.")
+                or proof.priorTitle==check.name and "Previous step completed."
+                or ("Completed "..proof.priorTitle..".")
+            self.next:SetText(("%s %s %s"):format(paid,
                 why=="full" and "Log full; pickup unconfirmed." or "Pickup unconfirmed.",xp))
         elseif why=="full" then
             self.title:SetText("Your quest log is full")

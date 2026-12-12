@@ -1880,6 +1880,72 @@ AT.LevelGuideProjectedChapterChecks={
     [93547]={93407,2482,40833,"Tiala Whitemane"},
     [92328]={92011,2482,249235,"Kaylaena Springwhisper"},
     [96931]={96930,2482,257753,"Curious Crow"},
+    -- Efficient Games Forever authored next steps and independent NPC
+    -- offer/take observations across 70790–71139. CC BY 4.0, see Givers.
+    -- For this cohort, also bind faction, both titles, quest-level bounds,
+    -- and archived contact position; never infer additional required edges.
+    [57]={56,1431,264,"Commander Althea Ebonlocke",1,18,26,"The Night Watch","The Night Watch",0.7354,0.47},
+    [58]={57,1431,264,"Commander Althea Ebonlocke",1,18,30,"The Night Watch","The Night Watch",0.7354,0.47},
+    [156]={158,1431,273,"Tavernkeep Smitts",1,20,24,"Gather Rot Blossoms","Zombie Juice",0.7408,0.4484},
+    [158]={157,1431,289,"Abercrombie",1,20,24,"Zombie Juice","Deliver the Thread",0.281,0.3149},
+    [159]={156,1431,273,"Tavernkeep Smitts",1,20,24,"Juice Delivery","Gather Rot Blossoms",0.7408,0.4484},
+    [160]={134,1431,289,"Abercrombie",1,20,30,"Note to the Mayor","Ogre Thieves",0.281,0.3149},
+    [175]={174,1431,276,"Viktori Prism'Antras",1,20,25,"Look to the Stars","Look to the Stars",0.7976,0.4801},
+    [223]={222,1431,663,"Calor",1,23,31,"Worgen in the Woods","Worgen in the Woods",0.7549,0.4784},
+    [227]={225,1431,268,"Sirra Von'Indi",1,28,35,"Morgan Ladimore","The Weathered Grave",0.7256,0.4764},
+    [252]={401,1431,268,"Sirra Von'Indi",1,20,30,"Translation to Ello","Wait for Sirra to Finish",0.7256,0.4764},
+    [266]={265,1431,267,"Clerk Daltry",1,20,25,"Inquire at the Inn","The Shadowy Search Continues",0.7258,0.469},
+    [289]={288,1437,1239,"First Mate Fitzsimmons",1,22,29,"The Cursed Crew","The Third Fleet",0.1087,0.5962},
+    [290]={289,1437,1239,"First Mate Fitzsimmons",1,22,30,"Lifting the Curse","The Cursed Crew",0.1087,0.5962},
+    [499]={496,1424,2216,"Apothecary Lydon",2,19,22,"Elixir of Suffering","Elixir of Suffering",0.6143,0.1929},
+    [502]={501,1424,2216,"Apothecary Lydon",2,21,24,"Elixir of Pain","Elixir of Pain",0.6146,0.1925},
+    [532]={529,1424,2215,"High Executor Darthalia",2,19,26,"Battle of Hillsbrad","Battle of Hillsbrad",0.6232,0.204},
+    [539]={532,1424,2215,"High Executor Darthalia",2,19,28,"Battle of Hillsbrad","Battle of Hillsbrad",0.6234,0.2025},
+    [559]={536,1424,2228,"Lieutenant Farren Orinelle",1,25,32,"Farren's Proof","Down the Coast",0.5143,0.5853},
+    [560]={559,1424,2228,"Lieutenant Farren Orinelle",1,25,32,"Farren's Proof","Farren's Proof",0.5137,0.5853},
+    [186]={185,1434,717,"Ajeck Rouack",0,28,33,"Tiger Mastery","Tiger Mastery",0.3563,0.1066},
+    [187]={186,1434,717,"Ajeck Rouack",0,28,35,"Tiger Mastery","Tiger Mastery",0.3563,0.1066},
+    [188]={187,1434,717,"Ajeck Rouack",0,28,37,"Tiger Mastery","Tiger Mastery",0.3563,0.1066},
+    [191]={190,1434,718,"Sir S. J. Erlgadin",0,28,33,"Panther Mastery","Panther Mastery",0.3557,0.1054},
+    [192]={191,1434,718,"Sir S. J. Erlgadin",0,28,38,"Panther Mastery","Panther Mastery",0.3557,0.1054},
+    [569]={568,1434,2464,"Commander Aggro'gosh",2,33,37,"The Defense of Grom'gol","The Defense of Grom'gol",0.3213,0.2883},
+    [571]={572,1434,2465,"Far Seer Mok'thardin",2,33,41,"Mok'thardin's Enchantment","Mok'thardin's Enchantment",0.3209,0.2919},
+    [572]={570,1434,2465,"Far Seer Mok'thardin",2,33,41,"Mok'thardin's Enchantment","Mok'thardin's Enchantment",0.3213,0.2917},
+    [573]={571,1434,2465,"Far Seer Mok'thardin",2,33,44,"Mok'thardin's Enchantment","Mok'thardin's Enchantment",0.3209,0.2919},
+    [582]={581,1434,2497,"Nimboya",2,30,37,"Headhunting","Hunt for Yenniku",0.3215,0.2768},
+    [600]={605,1434,2498,"Crank Fizzlebub",0,30,41,"Venture Company Mining","Singing Blue Shards",0.2713,0.7728},
+    [608]={604,1434,2487,"Fleet Master Seahorn",0,37,45,"The Bloodsail Buccaneers","The Bloodsail Buccaneers",0.2713,0.7701},
+    [674]={672,1417,2706,"Tor'gan",2,29,34,"Raising Spirits","Raising Spirits",0.7469,0.3647},
+    [675]={674,1417,2792,"Gor'mul",2,29,34,"Raising Spirits","Raising Spirits",0.7277,0.3385},
+    [701]={675,1417,2706,"Tor'gan",2,29,37,"Guile of the Raptor","Raising Spirits",0.7469,0.3647},
+    [699]={698,1435,5592,"Tok'Kar",2,35,42,"Lack of Surplus","Lack of Surplus",0.8123,0.8099},
+    [1422]={699,1435,5592,"Tok'Kar",2,35,45,"Threat From the Sea","Lack of Surplus",0.8123,0.8099},
+    [2623]={2622,1435,7643,"Bengor",2,45,55,"The Swamp Talker","The Missing Orders",0.4499,0.5714},
+    [82]={992,1446,7724,"Senior Surveyor Fizzledowser",0,39,47,"Noxious Lair Investigation","Gadgetzan Water Survey",0.5019,0.275},
+    [110]={10,1446,7724,"Senior Surveyor Fizzledowser",0,39,48,"Insect Part Analysis","The Scrimshank Redemption",0.5023,0.2747},
+    [113]={110,1446,5594,"Alchemist Pestlezugg",0,39,48,"Insect Part Analysis","Insect Part Analysis",0.5094,0.2698},
+    [379]={243,1446,7407,"Chief Engineer Bilgewhizzle",0,38,46,"Slake That Thirst","Into the Field",0.5243,0.2848},
+    [1691]={1690,1446,7407,"Chief Engineer Bilgewhizzle",0,40,44,"More Wastewander Justice","Wastewander Justice",0.5243,0.2848},
+    [2606]={2605,1446,7564,"Marin Noggenfogger",0,44,49,"In Good Taste","The Thirsty Goblin",0.5177,0.2863},
+    [2873]={2872,1446,7881,"Stoley",0,40,45,"Stoley's Shipment","Stoley's Debt",0.6706,0.2398},
+    [95321]={95312,1446,220984,"Fizbuz Mithril",0,36,40,"Tazzik's Dues","Coming to Collect",0.5168,0.2776},
+    [2902]={2863,1444,7875,"Hadoken Swiftstrider",2,39,43,"Woodpaw Investigation","Alpha Strike",0.7495,0.425},
+    [2974]={2973,1444,4544,"Krueg Skullsplitter",2,38,45,"A Grim Discovery","A New Cloak's Sheen",0.7598,0.4279},
+    [3124]={3123,1444,8115,"Witch Doctor Uzer'i",2,40,47,"Hippogryph Muisek","Testing the Vessel",0.7448,0.4338},
+    [4841]={4542,1441,10537,"Cliffwatcher Longhorn",2,23,25,"Pacify the Centaur","Message to Freewind Post",0.4572,0.5075},
+    [5165]={5159,1448,10922,"Greta Mosshoof",0,48,55,"Dousing the Flames of Protection","Cleansed Water Returns to Felwood",0.5109,0.8224},
+    [92011]={92009,2482,249235,"Kaylaena Springwhisper",0,54,58,"Rubble Rummage","Crate Expectations",0.601,0.614},
+    [96322]={96255,2482,263757,"Felflick",0,54,58,"A Revenge Now Bitter","Amalgamated Marrow",0.4932,0.7726},
+    [93787]={93786,2548,256418,"Krom'rosh",2,36,36,"Food for the Taking","A Message in Blood",0.5945,0.4557},
+    [93976]={93788,2548,256657,"Kreza Darkthorn",2,36,36,"The Goblin Trader","Borrowed Blades",0.5987,0.4605},
+    [94615]={94613,2548,258317,"Benjy Wheeler",1,36,38,"Foal Play","My Kingdom for a Horse",0.5493,0.7298},
+    [95424]={95433,2548,255829,"Clugfist",2,36,41,"Might Makes Right","Death to the Executioner",0.6453,0.149},
+    [95913]={95561,2548,263089,"Tessa Dawnbright",1,36,38,"Fit for a Princess","Apple of My Eye",0.6383,0.8233},
+    [95957]={95988,2548,255894,"Innkeeper Zizplink",1,36,38,"Drink Up!","Goes Down Smooth",0.7888,0.5399},
+    [95961]={95913,2548,263089,"Tessa Dawnbright",1,36,38,"Stepped Out","Fit for a Princess",0.6383,0.8233},
+    [95975]={95957,2548,263120,"Gray Dawnbright",1,36,41,"Her World","Drink Up!",0.788,0.5427},
+    [95984]={95983,2548,259352,"Watcher Cornelius",1,36,39,"Song of the Strider","A Feast for Buzzards",0.5945,0.6394},
+    [96108]={96107,2548,258031,"Neza Bloodsnout",2,36,40,"Poison Tips","Feathers for Fletching",0.6045,0.4778},
 }
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
@@ -3154,6 +3220,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and not (recordedGiver.displayOnly or recordedGiver.pickup) then
                         local check=AT.LevelGuideProjectedChapterChecks[q]
                         local authored=check and p.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
+                        if authored and check[5]~=nil then
+                            local previous=data[check[1]]
+                            authored=(check[5]==0 or check[5]==side) and previous and previous[9]==check[9]
+                                and d[1]==check[6] and d[2]==check[7] and d[9]==check[8]
+                                and abs(recordedGiver.x-check[10])+abs(recordedGiver.y-check[11])<=.003
+                        end
                         local signed=not authored and campaign and not campaign[10] and all and #all>0 and #all<=3
                             and p.map==campaign[8] and recordedGiver.npc==campaign[9] and not repID
                         if (authored or signed) and nonrepeatable(q) and safe(Q and Q.IsOnQuest,q)==false
