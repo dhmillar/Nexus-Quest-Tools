@@ -175,6 +175,10 @@ local function normalize(context,p)
         onCurrentChart=first.mapID==context.mapID,
         preparedHere=h.preparedHere==true and first.mapID==context.mapID and p.mapID==context.mapID
             and first.x~=nil and context.onTaxi==false and context.inInstance==false or nil,
+        preparedPoint=type(h.preparedPoint)=="table" and first.mapID==context.mapID and p.mapID==context.mapID
+            and coordinate(h.preparedPoint.x) and coordinate(h.preparedPoint.y)
+            and first.x==h.preparedPoint.x and first.y==h.preparedPoint.y
+            and context.onTaxi==false and context.inInstance==false and h.preparedPoint or nil,
         completionWindow=id(h.completionWindow) and h.completionWindow<=14400 and h.completionWindow or nil,
         workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
@@ -227,17 +231,19 @@ local function pairedOutdoorEvidence(base,p)
         and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
         and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0
 end
+local function comparablePreparedOutdoor(base,p)
+    local a,b=base.horizon,p.horizon
+    return a and b and not b.completionWindow and not b.workTravel and not b.deliveryArea
+        and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
+        and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
+        and base.evidence.reportedXP>0
+end
 local function comparableOutdoor(base,p)
     if not (base and p and base.horizon and p.horizon and p~=base) then return end
     local a,b=base.horizon,p.horizon
-    -- This is a different choice from comparing two sustained plans.
-    -- The known starter in the other area requires a separate delivery.
-    -- One exact ready-material pickup on this chart can instead pay the
-    -- whole current XP gap. Keep the broader area's totals and rank.
-    if b.preparedHere and not b.completionWindow and not b.workTravel and not b.deliveryArea
-        and not a.onCurrentChart and a.deliveryArea and p.evidence.coversNextLevel==true
-        and p.evidence.rewardScope=="after_outdoor_quest" and base.evidence.rewardScope=="after_outdoor_quest"
-        and base.evidence.reportedXP>0 then return "prepared_local_level",true end
+    -- An exact nearby material payout may be the next-level choice.
+    -- Keep the independently ranked longer courier and its full XP.
+    if b.preparedHere and comparablePreparedOutdoor(base,p) then return "prepared_local_level",true end
     if not pairedOutdoorEvidence(base,p) then return end
     local at,bt=a.firstPickupSeconds,b.firstPickupSeconds
     local ay,by=a.firstPickupYards,b.firstPickupYards
@@ -408,6 +414,21 @@ function AT.DecideLevelingActivity(context,candidates)
         if a.steps[1].questID~=b.steps[1].questID then return (a.steps[1].questID or 0)<(b.steps[1].questID or 0) end
         return a.id<b.id
     end)
+    -- Read the normal leading courier before next-action comparisons
+    -- reorder it. Bound this to already-admitted outdoor alternatives.
+    local leading=admitted[1]
+    if leading and leading.horizon and leading.horizon.deliveryArea then
+        for i=2,min(4,#admitted) do
+            local p=admitted[i]
+            local h=p.horizon
+            if h and h.preparedPoint and comparablePreparedOutdoor(leading,p) then
+                local point=h.preparedPoint
+                out.preparedApproaches=out.preparedApproaches or {}
+                out.preparedApproaches[#out.preparedApproaches+1]={q=p.steps[1].questID,
+                    x=point.x,y=point.y,near=h.preparedHere==true}
+            end
+        end
+    end
     out.comparison=chooseNextOutdoor(admitted)
     if not out.comparison then out.walkCandidate=offerFirstPickupWalks(admitted[1],admitted[2]) end
     for _,p in ipairs(admitted) do
@@ -925,25 +946,43 @@ end
 
 -- Same-chart proximity only. It never proves a route, elapsed time,
 -- objective credit, a world transition or permission to accept a quest.
-local function preparedNear(c,a,item,proof,chart,point)
-    if not (proof and c.inInstance==false and c.onTaxi==false and c.raid==false
+local function preparedPoint(c,a,item,proof,chart,point)
+    if proof and c.inInstance==false and c.onTaxi==false and c.raid==false
         and c.mapID==chart and c.rawMapID==chart and a.map==chart and proof.map==chart
-        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
-        and c.faction==get(UnitFactionGroup,"player") and chart==get(C_Map and C_Map.GetBestMapForUnit,"player")
         and not (item.completionWindow or item.crossChartWork or item.delivery)
         and item.xpConfidence=="verified" and id(item.xp) and text(proof.actor) and item.giver==proof.actor
         and type(point)=="table" and point.map==chart and coordinate(point.x) and coordinate(point.y)
-        and point.x==proof.x and point.y==proof.y) then return end
+        and point.x==proof.x and point.y==proof.y then return point end
+end
+local function preparedOrigin(c)
     local map=C_Map
-    if not (type(map.GetMapWorldSize)=="function" and type(map.GetPlayerMapPosition)=="function") then return end
-    local pos=get(map.GetPlayerMapPosition,chart,"player")
+    if not (map and validCharacter(c) and id(c.mapID) and c.mapID==c.rawMapID
+        and c.owner==AT.char and c.guid==get(UnitGUID,"player") and c.level==get(UnitLevel,"player")
+        and c.faction==get(UnitFactionGroup,"player") and c.mapID==get(map.GetBestMapForUnit,"player")
+        and get(IsInInstance)==false and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
+    local pos=get(map.GetPlayerMapPosition,c.mapID,"player")
     if not pos then return end
     local ok,x,y=pcall(function() return pos:GetXY() end)
-    local sized,mw,mh=pcall(map.GetMapWorldSize,chart)
+    local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
     if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
-        and mw>0 and mh>0 then
-        return ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
+        and mw>0 and mh>0 then return x,y,mw,mh end
+end
+local function preparedInRange(point,x,y,mw,mh)
+    return x~=nil and ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
+end
+function AT.LevelingPreparedApproachChanged(c,decision)
+    local watched=decision and decision.preparedApproaches
+    if not (c and watched) then return false end
+    local x,y,mw,mh=preparedOrigin(c)
+    local Q=C_QuestLog
+    for i=1,min(3,#watched) do
+        local p=watched[i]
+        local inside=preparedInRange(p,x,y,mw,mh)
+        if inside~=p.near and (not inside or Q and id(p.q)
+            and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
+            and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
     end
+    return false
 end
 
 local function outdoorActivity(c,a,item,sourceRank)
@@ -972,6 +1011,7 @@ local function outdoorActivity(c,a,item,sourceRank)
     local delivery=observed and item.delivery
     if delivery then blockers[#blockers+1]=(delivery.report and "The XP pays after reporting in "
         or "The XP pays after delivery in ")..delivery.area.."; that trip is not verified." end
+    local verifiedPrepared=action and preparedPoint(c,a,item,material,chart,point) or nil
     local confidence=observed and item.xpConfidence
     -- The short comparison uses the same party-appropriate working set
     -- as the ranker's preferred counts/rewards. Keep deferred offers
@@ -997,7 +1037,8 @@ local function outdoorActivity(c,a,item,sourceRank)
             reported=a.preferredVerified,workload=a.preferredWork,
             completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
             deliveryReport=delivery and delivery.report,
-            preparedHere=action and preparedNear(c,a,item,material,chart,point) or nil,
+            preparedPoint=verifiedPrepared,
+            preparedHere=verifiedPrepared and preparedInRange(verifiedPrepared,preparedOrigin(c)) or nil,
             fullyReported=fullyReported},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
