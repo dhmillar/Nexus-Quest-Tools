@@ -1,5 +1,4 @@
-## Level Guide and Rank Quest
-- Auto can start with verified nearby quests instead of a similar-reward courier that requires another trip to earn XP. Both rewards and the extra hand-in leg remain visible, and the courier remains selectable.
-- Completed item objectives keep their progress but no longer show stale loot-source buttons. Missing items restore their sources without resetting your target macro.
+## Walking routes from the Kalimdor overview
+Pins placed from the Kalimdor overview can now use the same verified lower coastal crossings as direct zone pins in Durotar and Teldrassil. The pin stays where it was placed and the line follows the existing dry ground on the world map and minimap.
 
-Verified offline against 12 character decision cases and 361 obsolete objective rows across 204 quests. This release does not change routing.
+Offline replay recovered 61 previously blank physical paths in both directions. No terrain shortcuts were added, and ambiguous floors still do not receive a signed route.

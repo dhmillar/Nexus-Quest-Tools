@@ -1,406 +1,114 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -615,8 +615,52 @@
-             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
-     end
- end
-+-- This first-action preference is not a new forecast or XP/hour rate:
-+-- if the nominal winner pays *only* after documented out-of-area
-+-- deliveries, keep comparable exact work on the present chart first.
-+-- Unpaired / unknown / estimated XP and any ordinary remote offer veto.
-+local function preferCoherentLocalPayout(candidates,snapshot,slots)
-+    local first=candidates[1]
-+    local a=first and first.area
-+    if not (first and first.tier==2 and a.prospects and not a.offerComparison and not a.here
-+        and a.map~=snapshot.currentMap and id(slots) and id(a.preferredVerified)
-+        and a.preferredUnknown==0 and a.preferredEstimated==0
-+        and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
-+    local reported,count,destination,multiple=0,0
-+    for _,row in ipairs(a.rows) do
-+        if row.actionable and not row.partyDeferred and not knownNoXP(row) then
-+            local source=a.sources[row.id]
-+            local d=row.delivery
-+            if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp)
-+                and source and source.offerMap==a.map and d and id(d.map) and d.map~=a.map and safeTitle(d.area)) then return end
-+            reported,count=reported+row.xp,count+1
-+            if destination and destination~=d.area then multiple=true end
-+            destination=d.area
-+        end
-+    end
-+    if reported~=a.preferredVerified or not id(count) or count~=a.preferredCount-a.preferredZero then return end
-+    for i=2,#candidates do
-+        local localArea=candidates[i]
-+        if localArea.tier~=2 then break end
-+        if localArea.area.here and localArea.area.map==snapshot.currentMap then
-+            -- Competitive = at least 80% of the fully reported remote
-+            -- payout. A clearly larger known reward remains first.
-+            local xp=localArea.area.preferredVerified
-+            if id(xp) and 5*xp>=4*reported then
-+                local proof=read(AT.GetLevelingLocalPayoutEvidence,localArea.area,snapshot,slots)
-+                if proof and proof.reported==xp then
-+                    local pick=table.remove(candidates,i)
-+                    table.insert(candidates,1,pick)
-+                    pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
-+                        count=proof.count,comparedCount=count,destination=not multiple and destination or nil}
-+                end
-+            end
-+            break
-+        end
-+    end
-+end
- -- Estimated rewards are useful, but never shown as verified or as XP/hour.
--function AT.RankJourneyLevelingZones(areas,level,preferNearby)
-+function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
-     if not id(level) or level>=60 then return {} end
-     local candidates={}
-     local levelXP=AT.NQTDB and AT.NQTDB.GuideLevelXP and AT.NQTDB.GuideLevelXP[level]
-@@ -625,7 +669,7 @@
-         or (100+2.8*level*level)
-     local workAnchor=18+level*.44
-     for _,a in ipairs(areas or {}) do
--        a.offerComparison=nil
-+        a.offerComparison,a.payoutComparison=nil,nil
-         local n=a.kind=="zone" and #(a.rows or {}) or 0
-         if n>0 then
-             -- Actual offers and historical leads are different decisions.
-@@ -666,6 +710,7 @@
-         return tostring(a.area.id)<tostring(b.area.id)
-     end)
-     remedyMissingRewards(candidates)
-+    if preferNearby and snapshot then preferCoherentLocalPayout(candidates,snapshot,slots) end
-     local out={}
-     for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
-     return out
-@@ -1051,7 +1096,7 @@
-             end
-         end
-     end
--    return areas,AT.RankJourneyLevelingZones(areas,level,true)
-+    return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots)
- end
- 
- local function recordedAreaFallback(areas,level)
-@@ -1128,9 +1173,10 @@
-     local physical=snapshot.currentPlaceID
-     for _,a in ipairs(areas or ranked or {}) do if a.id==physical then here=a;break end end
-     local compared,otherLocal
--    local exception=winner.offerComparison
--    if exception then
--        for _,a in ipairs(ranked or {}) do if a.id==exception.otherId then compared=a;break end end
-+    local exception,localPayout=winner.offerComparison,winner.payoutComparison
-+    if exception or localPayout then
-+        local other=(exception or localPayout).otherId
-+        for _,a in ipairs(ranked or {}) do if a.id==other then compared=a;break end end
-         otherLocal=compared and compared.id==physical
-     elseif winner.id~=physical and id(snapshot.currentMap) and physical=="zone:"..snapshot.currentMap
-         and safeTitle(snapshot.currentPlaceName) then
-@@ -1151,7 +1197,7 @@
-     end
-     local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
-         compared=bName and section(compared,bName,otherLocal) or nil,historyIncomplete=snapshot.historyLoaded~=true,
--        incompleteComparison=not not exception,level=snapshot.level}
-+        incompleteComparison=not not exception,localPayout=compared and localPayout or nil,level=snapshot.level}
-     -- Scope and counts used by the true common-evidence override may be
-     -- smaller than total current offers (party-deferred/known-zero work).
-     if exception then
-@@ -1178,6 +1224,11 @@
-     if not receipt then return end
-     local a,b=receipt.recommended,receipt.compared
-     if not b then return a.name..": "..receiptScope(a).."." end
-+    local r=receipt.localPayout
-+    if r then
-+        return ("%s: %s XP reported here. %s: %s XP after delivery; onward travel unverified.")
-+            :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
-+    end
-     local tail=b.paid>0 and ("; %d already done"):format(b.paid)
-         or b.active>0 and ("; %d already in log"):format(b.active)
-         or b.scouts>0 and ("; %d scout only"):format(b.scouts) or ""
-@@ -1199,6 +1250,12 @@
-     end
-     line(decision.recommended)
-     if decision.compared then line(decision.compared) end
-+    local r=decision.localPayout
-+    if r then
-+        tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP after %s. This is a first-action preference, not a faster-trip claim.")
-+            :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),
-+                r.destination and ("delivery to "..r.destination) or "delivery to other charts"),.85,.84,.75,true)
-+    end
-     if decision.incompleteComparison then
-         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
-     end
-@@ -3516,7 +3573,10 @@
-         elseif rank==1 and not scope then
-             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
-             self.reason.receipt=r
--            if r and r.compared and not r.incompleteComparison then
-+            if r and r.localPayout then
-+                comparison=fmt(r.localPayout.reported).." XP reported here"
-+                upside=r.compared.name.." / onward delivery"
-+            elseif r and r.compared and not r.incompleteComparison then
-                 local here=r.compared
-                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
-                     comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -675,6 +675,62 @@
-     local info=get(C_Map and C_Map.GetMapInfo,r.map)
-     if info and text(info.name) and (info.mapType==2 or info.mapType==3) then
-         return {actor=r.actor,entity=r.entity,map=r.map,area=info.name}
-+    end
-+end
-+
-+-- Exact chartered work for a competitive first action. A static finish
-+-- or one checked walking leg alone does not make an expedition local.
-+function AT.GetLevelingLocalPayoutEvidence(area,s,slots)
-+    if not (type(area)=="table" and area.kind=="zone" and type(s)=="table"
-+        and area.here and area.map==s.currentMap and s.rawPlayerMap==s.currentMap and id(slots)
-+        and get(UnitOnTaxi,"player")==false and area.preferredUnknown==0
-+        and area.preferredEstimated==0 and id(area.preferredVerified)) then return end
-+    local side=courierSide(s)
-+    local v,build,buildDate,interface
-+    if type(GetBuildInfo)=="function" then
-+        local ok
-+        ok,v,build,buildDate,interface=pcall(GetBuildInfo)
-+        if not ok then return end
-+    end
-+    if not (side and ordinary(v) and v=="1.60.1" and ordinary(build)
-+        and (build=="71139" or build=="71309" or build=="71346")
-+        and (ordinary(interface) and (interface==16000 or interface==16001))) then return end
-+    local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
-+    local sum,count=0,0
-+    for _,row in ipairs(area.rows) do
-+        if row.actionable and not row.partyDeferred and row.xp>0 then
-+            local from=area.sources[row.id]
-+            local q=from and from.quest
-+            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[from.offerPlaceID]
-+            if not (row.action=="pick_up" and row.xpConfidence=="verified" and not row.delivery
-+                and not row.crossChartWork and not row.completionWindow and q and q.journeyOffers
-+                and from.offerMap==area.map and from.offerPlaceID==area.id
-+                and q.journeyOffers[from.offerPlaceID]=="map_offer" and type(point)=="table"
-+                and point.map==area.map and coordinate(point.x) and coordinate(point.y)) then return end
-+            local actor=get(AT.GetLevelGuideOfferActor,q,from.offerPlaceID)
-+            -- get() returns just the first value. Independently match the
-+            -- observed point to the recorded starter, including faction.
-+            local matched=get(AT.MatchLevelGuideMapOfferContact,row.id,area.map,point.x,point.y,side)
-+            if not (text(actor) and matched==actor and AT.GetLevelingSameChartPayout(row.id,area.map,s)) then return end
-+            local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
-+            local goals=def and def[10]
-+            local spots=source and source[row.id]
-+            if not (def and def[4]==0 and type(goals)=="table" and #goals>0 and #goals<=8
-+                and type(spots)=="table" and #spots==#goals) then return end
-+            for i,o in ipairs(goals) do
-+                local record=spots[i]
-+                local kind=o[1]==1 and "monster" or o[1]==2 and "item"
-+                if not (kind and id(o[2]) and id(o[3]) and record and record[1]==kind
-+                    and record[2]==o[2] and record[3]==o[3] and type(record[4])=="table" and #record[4]>0) then return end
-+                for _,p in ipairs(record[4]) do
-+                    if not (p[1]==area.map and coordinate(p[2]) and coordinate(p[3])) then return end
-+                end
-+            end
-+            sum,count=sum+row.xp,count+1
-+        end
-+    end
-+    if count>0 and sum==area.preferredVerified and count==area.preferredCount-area.preferredZero then
-+        return {reported=sum,count=count}
-     end
- end
- 
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1687
-+## Version: 1.5.1688
+-## Version: 1.5.1688
++## Version: 1.5.1689
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -3218,10 +3218,47 @@
-     return matched
- end
- 
-+-- A player can click just before the queued Quest Log redraw. Check the
-+-- same native row, without polling or touching their selected macro.
-+function lifecycle.bindLootClick(owner,item,objective,index)
-+    owner.lootClickIndex,owner.lootClickCaption,owner.lootClickRecord=nil,nil,nil
-+    if id(item) and id(index) and is(objective,"table") then
-+        local caption=dropName(field(objective,"text"))
-+        local record,valid=lifecycle.overflowRecord(objective)
-+        if valid and caption and caption~="" then
-+            owner.lootClickIndex,owner.lootClickCaption,owner.lootClickRecord=index,caption,record
-+        end
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -7118,6 +7118,46 @@
+         positions={{1087,117,4},{1087,118,8},{1087,119,8},{1087,120,4}},
+         admission=teldrassilAdmission,typed=teldrassilTransit,walkCell=coastTransitChecker(teldrassilTransit)},
+ }
++-- For the two already signed coastal walks, a real stock Kalimdor
++-- pin may describe the same endpoint on its continent chart. Require
++-- native hit testing AND both inverses, not a containing rectangle.
++-- This changes pin identity only; no extra floor or terrain is admitted.
++local function coastOverviewMatches(mark)
++    local maps,raw,to=mark.maps,mark.raw,mark.overviewGoal
++    local db,D=AT.NQTDB,mark.atlas
++    local plane=db and (db.RouteWorlds and db.RouteWorlds[1] or db.RouteTiles)
++    if not rawequal(plane,D) or not rawequal(D.tiles,mark.tiles)
++        or D.topologyProof~=dryFeederTopology[1] or not rawequal(db.DryComponents,mark.components)
++        or not rawequal(factionHazards(1),mark.settlements) then return false end
++    if not rawequal(mark.hit,maps.GetMapInfoAtPosition) or not rawequal(mark.city,maps.IsCityMap)
++        or type(mark.hit)~="function" or raw.map~=1414 or to.map~=mark.rule.chart then return false end
++    local function clean(v) return not issecretvalue or not issecretvalue(v) end
++    local function typed(row,id,kind,parent)
++        return clean(row) and type(row)=="table"
++            and finite(rawget(row,"mapID")) and rawget(row,"mapID")==id
++            and finite(rawget(row,"mapType")) and rawget(row,"mapType")==kind
++            and (not parent or finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==parent)
 +    end
++    local kinds=Enum and Enum.UIMapType
++    local root=call(mark.info,1414)
++    local city,localCity=call(mark.city,1414),call(mark.city,to.map)
++    if not typed(root,1414,kinds and kinds.Continent or 2,947)
++        or not (clean(city) and clean(localCity) and city==false and localCity==false)
++        or not typed(call(mark.hit,1414,raw.x,raw.y),to.map,kinds and kinds.Zone or 3) then return false end
++    local W,X,Y=project(raw)
++    local w,x,y=project(to)
++    if W~=1 or w~=1 or (X-x)^2+(Y-y)^2>.10^2 then return false end
++    local v=CreateVector2D(X,Y)
++    local function matches(point,id,pos)
++        if not finite(id) or id~=point.map or not clean(pos) or not pos then return false end
++        local a,b=call(pos.GetXY,pos)
++        return finite(a) and finite(b) and a>=0 and a<=1 and b>=0 and b<=1 and (a~=0 or b~=0)
++            and abs(a-point.x)<=1e-7 and abs(b-point.y)<=1e-7
++    end
++    return matches(to,call(mark.inverse,1,v))
++        and matches(to,call(mark.inverse,1,v,to.map))
++        and matches(raw,call(mark.inverse,1,v,1414))
 +end
-+
-+function lifecycle.lootClickCurrent(owner)
-+    local qid,item,index=owner.questId,owner.dropItem,owner.lootClickIndex
-+    if not id(item) then return true end -- unchanged manual non-item selection
-+    if not lifecycle.wants() or not id(qid) or not id(index) then return end
-+    if type(Q and Q.IsOnQuest)=="function" and call(Q.IsOnQuest,qid)~=true then return end
-+    local ready=call(Q and Q.ReadyForTurnIn,qid)
-+    if ready==true or ready==1 or call(Q and Q.IsFailed,qid)==true
-+        or call(Q and Q.IsQuestDisabledForSession,qid)==true then return end
-+    local list=call(Q and Q.GetQuestObjectives,qid)
-+    local o=is(list,"table") and list[index]
-+    if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
-+    local record,valid=lifecycle.overflowRecord(o)
-+    if not valid or record~=owner.lootClickRecord
-+        or dropName(field(o,"text"))~=owner.lootClickCaption then return end
-+    for _,key in ipairs(lifecycle.overflowItemIDs) do
-+        local v=o[key]
-+        if not ordinary(v) or v~=nil and v~=item then return end
-+    end
-+    for _,key in ipairs(lifecycle.overflowForeignIDs) do
-+        if not ordinary(o[key]) or o[key]~=nil then return end
-+    end
-+    return call(AT.ResolveRankQuestObjectiveItem,qid,o,o.text)==item
-+end
-+
- function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
-     if not lifecycle.wants() or not objectiveMobIsCurrent(owner,row) or owner.questId~=qid
-         or not owner.overflow or owner.overflow[slot]~=name or owner.dropItem~=item
--        or owner.overflowSignature~=signature then return end
-+        or owner.overflowSignature~=signature or not lifecycle.lootClickCurrent(owner) then return end
-     if signature then
-         local objective=lifecycle.overflowObjective(qid,item,signature,record)
-         if objective then return true,objective end
-@@ -3430,7 +3467,8 @@
+ local function coastArcState(mark)
+     local maps=mark.maps
+     if not rawequal(maps,C_Map) or not rawequal(mark.character,AT.char)
+@@ -7149,7 +7189,7 @@
+         and clean(info) and type(info)=="table" and finite(info.mapID) and info.mapID==mark.rule.chart
+         and finite(info.mapType) and info.mapType==zone
+         and finite(info.parentMapID) and info.parentMapID==1414) then return end
+-    return true
++    return not mark.overviewGoal or coastOverviewMatches(mark)
  end
- 
- function lifecycle.openOverflow(owner,row)
--    if not (owner.overflow and MenuUtil and MenuUtil.CreateContextMenu) then return end
-+    if not (owner.overflow and MenuUtil and MenuUtil.CreateContextMenu)
-+        or not lifecycle.lootClickCurrent(owner) then return end
-     local qid,item,signature,record=owner.questId,owner.dropItem,owner.overflowSignature,owner.overflowRecord
-     local names=owner.overflow
-     MenuUtil.CreateContextMenu(owner,function(_,root)
-@@ -3505,6 +3543,7 @@
-         button.allowLootSample=nil;button.lootWitnessObjective=nil
-         button.sparseLootSignature,button.sparseLootRecord=nil,nil
-         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
-+        button.lootClickIndex,button.lootClickCaption,button.lootClickRecord=nil,nil,nil
-         button:Hide()
-     end
- end
-@@ -3542,7 +3581,7 @@
-         end
-     end
-     local inlineMobSize=18
--    local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC,lootObjective)
-+    local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC,lootObjective,sourceIndex)
-         iconsUsed=iconsUsed+1
-         local icon=b.objectiveMobIcons[iconsUsed]
-         if not icon then
-@@ -3558,13 +3597,15 @@
-             icon:SetScript("OnClick",function(self)
-                 if not objectiveMobIsCurrent(self,b) then return end
-                 hideObjectiveMobTip(self)
--                if self.mobName and not self.vendorItem and not self.npcObjective then chooseQuestMob(self.mobName)
-+                if self.mobName and not self.vendorItem and not self.npcObjective then
-+                    if lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
-                 elseif self.overflow then lifecycle.openOverflow(self,b)
-                 end
-             end)
-             b.objectiveMobIcons[iconsUsed]=icon
-         end
-         setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
-+        lifecycle.bindLootClick(icon,sourceItem,lootObjective,sourceIndex)
-         icon.overflowSignature,icon.overflowRecord=nil,nil
-         if overflow then icon.overflowSignature,icon.overflowRecord=lifecycle.overflowSignature(lootObjective) end
-         icon.overflowNPCs=overflow and type(explicitNPC)=="table" and explicitNPC or nil
-@@ -3580,7 +3621,7 @@
-         end
-         icon:Show()
-     end
--    local function addObjectiveMobHit(label,name,indent,y,h,vendor,sourceItem,explicitNPC)
-+    local function addObjectiveMobHit(label,name,indent,y,h,vendor,sourceItem,explicitNPC,lootObjective,sourceIndex)
-         hitsUsed=hitsUsed+1
-         local hit=b.objectiveMobHits[hitsUsed]
-         if not hit then
-@@ -3593,11 +3634,13 @@
-                 if not objectiveMobIsCurrent(self,b) then return end
-                 hideObjectiveMobTip(self)
-                 if key=="RightButton" then openRowMenu(b)
--                elseif self.mobName and not self.vendorItem and not self.npcObjective then chooseQuestMob(self.mobName) end
-+                elseif self.mobName and not self.vendorItem and not self.npcObjective
-+                    and lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
-             end)
-             b.objectiveMobHits[hitsUsed]=hit
-         end
-         setObjectiveMob(hit,row.id,name,nil,vendor,sourceItem,explicitNPC)
-+        lifecycle.bindLootClick(hit,sourceItem,lootObjective,sourceIndex)
-         local cap=label:GetWidth()
-         local pixels=call(label.GetStringWidth,label) or call(label.GetUnboundedStringWidth,label)
-         local hitWidth=is(pixels,"number") and pixels>0 and math.min(cap,pixels+3) or cap
-@@ -3606,7 +3649,7 @@
-         hit:SetSize(vendor and cap+indent or hitWidth,vendor and math.max(h,inlineMobSize) or h)
-         hit:Show()
-     end
--    local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC,lootObjective)
-+    local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC,lootObjective,sourceIndex)
-         local function targetID(name)
-             if type(explicitNPC)=="table" then return explicitNPC[name] end
-             return explicitNPC
-@@ -3626,11 +3669,11 @@
-         local objective,y,h
-         if done then objective,y,h=add(label,indent,.64,.78,.68)
-         else objective,y,h=add(label,indent) end
--        addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,targetID(names[1]))
-+        addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,targetID(names[1]),lootObjective,sourceIndex)
-         for i=1,direct do
--            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective)
--        end
--        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective) end
-+            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective,sourceIndex)
-+        end
-+        if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y,nil,sourceItem,explicitNPC,lootObjective,sourceIndex) end
-         height=math.max(height,y+math.ceil(units/cols)*stride+2)
-     end
-     local function addObjectiveWithNPC(label,name,npc,display,item,done,objectiveIndex,action)
-@@ -3748,11 +3791,17 @@
-                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
-                 end
-                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
--                local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
-                 local names,sourceIDs
--                if not differentObjective then
--                    local sourceKey
--                    names,sourceKey,sourceIDs=call(AT.GetQuestDropMobNames,item,row.id,o)
-+                -- A native completed item row is historical progress, not a
-+                -- target suggestion. Keep its counter, but don't show corpse
-+                -- buttons or an overflow menu for that fulfilled objective.
-+                -- The active sibling's sources and the chosen macro stay unchanged.
-+                if not done and id(item) then
-+                    local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
-+                    if not differentObjective then
-+                        local sourceKey
-+                        names,sourceKey,sourceIDs=call(AT.GetQuestDropMobNames,item,row.id,o)
-+                    end
-                 end
-                 local combatNames,combatIDs
-                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
-@@ -3782,7 +3831,7 @@
-                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
-                         label=label.."  |cff9bd6d4"..detail.."|r"
-                     end
--                    addObjectiveWithMobs(bullet..label,names,done,item,sourceIDs,not done and o or nil)
-+                    addObjectiveWithMobs(bullet..label,names,false,item,sourceIDs,o,objectiveIndex)
-                 elseif done then add(bullet..label,0,.64,.78,.68)
-                 else
-                     local object=call(AT.GetQuestLootObjectName,row.id,item,o)
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -1,4 +1,10 @@
- # Nexus Quest Tools
-+
-+## Level Guide and Rank Quest
-+
-+Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
-+
-+Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
- 
- ## Rank Quest: Nightmare Incursion targets
- 
+ local function coastArcPose(mark,point)
+     if not coastArcState(mark) then return end
+@@ -7232,14 +7272,32 @@
+     if first~=rule.first or last~=rule.last then return end
+     if not (src==first and dst==last or src==last and dst==first) then return end
+     local authority=directProjectionOwner(D,from,to)
+-    if not authority then return end
++    local stock,overview=to,false
++    if not authority then
++        stock=call(AT.GetNativeUserWaypoint)
++        if not stock or issecretvalue and issecretvalue(stock) or type(stock)~="table"
++            or not (finite(stock.map) and stock.map==1414 and finite(stock.x) and finite(stock.y)) then return end
++        overview=true
++    end
+     local maps=C_Map
+-    local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,rule=rule,raw={map=to.map,x=to.x,y=to.y},
++    local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,rule=rule,raw={map=stock.map,x=stock.x,y=stock.y},
+         read=maps.GetUserWaypoint,position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+         inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,body=UnitPosition,
+         has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit}
+-    local p=coastArcPose(mark,from)
++    if overview then
++        mark.overviewGoal={map=to.map,x=to.x,y=to.y}
++        mark.hit,mark.city=maps.GetMapInfoAtPosition,maps.IsCityMap
++        mark.tiles,mark.components,mark.settlements=D.tiles,AT.NQTDB.DryComponents,side
++    end
++    local p,px,py,pz=coastArcPose(mark,from)
+     if not p then return end
++    if overview then
++        -- The live player agrees with the scoped original chart and dry
++        -- start, independently of the destination's continent proof.
++        local pos=projectOut(1,x,y,from.map,true)
++        if not pos or abs(pos.x-from.x)>1e-7 or abs(pos.y-from.y)>1e-7
++            or call(AT.IsRecoveredWaypointOriginGround,p,1,px,py,pz)~=true then return end
++    end
+     local fwd=src==first
+     local stride=D.ny*D.cells
+     local ai,bi=a*stride+b,e*stride+f
+@@ -7260,7 +7318,7 @@
+     return beginPath(D,sx,sy,tx,ty,from,{to},function(path,reason)
+         if not path then return callback(nil,"unreachable") end
+         local pose,px,py,z=coastArcPose(mark)
+-        if not pose or (px-x)^2+(py-y)^2>12^2 or not authority() or not rawequal(side,factionHazards(1))
++        if not pose or (px-x)^2+(py-y)^2>12^2 or authority and not authority() or not rawequal(side,factionHazards(1))
+             or call(AT.IsRecoveredWaypointOriginGround,pose,1,px,py,z)~=true
+             or #path.waypoints>128 or path.yards>420 then
+             return callback(nil,"unreachable")
