@@ -306,6 +306,29 @@ function AT.CreateSettingsShell(name,title,subtitle,strata)
     beam:SetHeight(1);beam:SetColorTexture(.50,.38,.21,.9)
     return panel
 end
+-- The guide is an explicit planning surface, not a Rank Quest or GPS
+-- module. Keep a second entry point available even if that HUD is hidden.
+local function openLevelGuide()
+    if not (AT.db and AT.db.enabled) then
+        AT.Say("Nexus Quest Tools is paused. Enable it in /nqt, then open Level Guide.")
+        return
+    end
+    if type(AT.ToggleLevelGuide)~="function" or type(AT.CreateLevelGuideBatchView)~="function" then
+        AT.Say("Level Guide did not load. Make sure the full Nexus Quest Tools addon is installed, then /reload.")
+        return
+    end
+    -- Both discoverable entry points open, not toggle. Repeating a slash
+    -- command or clicking Settings while the guide is visible leaves it open.
+    if not (NQTLevelGuide and NQTLevelGuide:IsShown()) then
+        local ok=pcall(AT.ToggleLevelGuide)
+        if not ok or not (NQTLevelGuide and NQTLevelGuide:IsShown()) then
+            AT.Say("Level Guide could not open. Try /reload. If it still fails, check for an addon error.")
+            return
+        end
+    end
+    if panel and panel:IsShown() then panel:Hide() end
+end
+
 local function buildPanel()
     panel=AT.CreateSettingsShell("AutoTrackOptionsFrame","Nexus Quest Tools","Settings")
     panel:HookScript("OnShow",refreshPanel)
@@ -667,6 +690,9 @@ local function buildPanel()
     end,false,"View equipped item levels for your party or raid.")
     option(general,"writCompletion","Enable Writ Completion",-110,
         "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
+    setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
+        "Open Leveling, Top 10 Zones or Dungeons. Rank Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
+    shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
@@ -849,7 +875,9 @@ function AT.InitOptions()
     SLASH_AUTOTRACK2 = "/at"
     SlashCmdList.AUTOTRACK = function(arg)
         local command, rest = (arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
-        if command == "target" then
+        if command == "guide" then
+            openLevelGuide()
+        elseif command == "target" then
             if AT.OpenTargetEditor then AT.OpenTargetEditor() end
         elseif command == "ping" then
             placeMouseoverMacro(AT.PickupPingMacro,"AT Ping")
@@ -917,6 +945,7 @@ function AT.InitOptions()
     SLASH_NEXUSQUESTTOOLSETTINGS1 = "/nqt"
     SlashCmdList.NEXUSQUESTTOOLSETTINGS = function(arg)
         local command,rest=(arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+        if command=="guide" then openLevelGuide();return end
         if command=="perf" and AT.PerfCommand then AT.PerfCommand(rest);return end
         if type(arg)=="string" and arg:match("^%s*minimap%s*$") then
             AT.Say(AT.CheckDungeonMinimapRender and AT.CheckDungeonMinimapRender() or "Dungeon minimap check is not loaded.")

@@ -502,13 +502,11 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
     local playerMap=call(C_Map.GetBestMapForUnit,"player")
     if not finite(playerMap) then return end
-    local cityMap=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
-    local orgrimmarPin=kind=="waypoint" and playerMap==1454 and (mapKind(playerMap)==cityMap or outdoor(playerMap))
-        and call(IsIndoors)==false and call(IsInInstance)==false
-    local harborPin=kind=="waypoint" and stormwindHarborCity(playerMap)
-        and call(UnitFactionGroup,"player")=="Alliance"
-        and call(IsIndoors)==false and call(IsInInstance)==false
-    if not outdoor(playerMap) and not orgrimmarPin and not harborPin then
+    local capitalOrigin=kind=="waypoint" and call(AT.IsKnownCrossingCapital,playerMap)==true
+    local side=capitalOrigin and call(UnitFactionGroup,"player")
+    if capitalOrigin and (call(IsIndoors)~=false or call(IsInInstance)~=false
+        or not finite(call(AT.GetFriendlyCrossingCapitalWorld,playerMap,side))) then return end
+    if not outdoor(playerMap) and not capitalOrigin then
         -- Outdoor town micro-maps can briefly report themselves as the
         -- current chart. Read the actual player position on their native
         -- outdoor parent, never reinterpret micro-map fractions.
@@ -571,14 +569,10 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     end
     if not clean(target) or type(target)~="table" or not finite(target.map)
         or not fraction(target.x,target.y) then return end
-    -- A remote outdoor origin can use the same harbor advice. The
-    -- transport resolver must still prove opposite continent and the
-    -- exact arrival dock; this does not relax walking or city routing.
-    local harborArrival=kind=="waypoint" and outdoor(playerMap) and stormwindHarborCity(target.map)
-        and call(UnitFactionGroup,"player")=="Alliance"
-        and call(IsIndoors)==false and call(IsInInstance)==false
-    local zeppelinArrival=zeppelinScope and target.map==1454 and mapKind(target.map)==cityMap
-    if (harborPin and target.map~=1439) or (not outdoor(target.map) and not harborArrival and not zeppelinArrival) then return end
+    local capitalTarget=kind=="waypoint" and call(AT.IsKnownCrossingCapital,target.map)==true
+    if capitalTarget and (call(IsIndoors)~=false or call(IsInInstance)~=false
+        or not finite(call(AT.GetFriendlyCrossingCapitalWorld,target.map,side or call(UnitFactionGroup,"player")))) then return end
+    if not outdoor(target.map) and not capitalTarget then return end
     return origin,target
 end
 
@@ -595,6 +589,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     if kind=="waypoint" and (pinAdviceSuppressed[status]
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true) then return end
     local playerMap=origin.map
+    local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
+        or call(AT.IsKnownCrossingCapital,target.map)==true)
     local now=call(GetTime) or 0
     local current=lastFlight
     local ferryDeparture=kind=="waypoint" and call(AT.GetFeralasFerryDeparture,origin,target)
@@ -606,7 +602,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         race=select(3,call(UnitRace,"player"))
         build=select(2,call(GetBuildInfo))
     end
-    if current and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    -- A capital option needs a current two-source player position and
+    -- positive pin/typed chart. Never reuse across a phase that loses one.
+    if not capital and current and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -623,11 +621,31 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
         originX=origin.x,originY=origin.y}
     local advice
     if kind=="waypoint" then
-        advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
-        if not advice and (status=="unreachable" or status=="offmesh" or status=="provider_missing"
-            or status=="objective_missing" or status=="projection") then
-            local overseas=call(AT.GetOverseasPinCrossings,origin,target)
-            advice=type(overseas)=="table" and overseas[1]
+        if capital then
+            if status=="unreachable" or status=="offmesh" or status=="provider_missing"
+                or status=="objective_missing" or status=="projection" or status=="position" then
+                local overseas=call(AT.GetOverseasPinCrossings,origin,target)
+                if type(overseas)=="table" and overseas[1] then
+                    -- Preserve the old, exactly matched local pier
+                    -- instruction; broad city endpoints only get an option.
+                    advice=call(AT.GetPinnedFerryRouteAdvice,origin,target) or overseas[1]
+                end
+            end
+            if not advice then
+                -- A capital that Blizzard reports as an ordinary Zone
+                -- could already use same-world observed taxi advice.
+                -- Keep that path only while both charts are live Zone
+                -- charts with matching same-world native coordinates.
+                if not outdoor(origin.map) or not outdoor(target.map)
+                    or call(AT.IsKnownSameWorldCapitalTaxi,origin,target,side)~=true then lastFlight=nil;return end
+            end
+        else
+            advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+            if not advice and (status=="unreachable" or status=="offmesh" or status=="provider_missing"
+                or status=="objective_missing" or status=="projection") then
+                local overseas=call(AT.GetOverseasPinCrossings,origin,target)
+                advice=type(overseas)=="table" and overseas[1]
+            end
         end
         if not advice and (status=="unreachable" or status=="offmesh") then
             advice=call(AT.GetFeathermoonFerryOption,origin,target)

@@ -1464,6 +1464,8 @@ function AT.BuildLevelGuide(playerLevel,size)
     local _,_,class=safe(UnitClass,"player")
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+    local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and positive(race) and positive(class)
+        and safe(UnitGUID,"player")
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
     local dungeonFaction={}
     for _,entry in pairs(type(journal)=="table" and journal or {}) do
@@ -2823,7 +2825,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
-        paymentDialog=currentArea and currentArea.paymentDialog}
+        paymentDialog=currentArea and currentArea.paymentDialog,
+        pickupDialogue=pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
+            and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
 
 

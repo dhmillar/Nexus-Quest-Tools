@@ -548,6 +548,50 @@ local function remoteTransport(origin,goal,side)
     end
     return option
 end
+-- Classic/Forever capitals are narrow transit-chart witnesses, not permission
+-- to treat any City, phased copy, interior or hostile chart as outdoor terrain.
+-- Blizzard's Classic capital/faction mapping: news/23090134.
+local crossingCapitals={
+    [1453]={"Alliance",0},[1455]={"Alliance",0},[1457]={"Alliance",1},
+    [1454]={"Horde",1},[1456]={"Horde",1},[1458]={"Horde",0},
+}
+function AT.IsKnownCrossingCapital(map)
+    return positiveID(map) and crossingCapitals[map]~=nil
+end
+function AT.GetFriendlyCrossingCapitalWorld(map,side)
+    local row=positiveID(map) and crossingCapitals[map]
+    if not row or not ordinary(side) or row[1]~=side or not verifiedTransportBuild() or not C_Map then return end
+    local info=safe(C_Map.GetMapInfo,map)
+    local types=Enum and Enum.UIMapType
+    local kind=field(info,"mapType")
+    local zone,city=types and types.Zone or 3,types and types.City or 2
+    if field(info,"mapID")~=map or (kind~=city and kind~=zone) then return end
+    -- Match the native capital ancestry as well as its independently
+    -- checked world coordinates. A UI parent or zoom alone never qualifies.
+    local continent=row[2]==0 and 1415 or 1414
+    local cursor,seen=field(info,"parentMapID"),{[map]=true}
+    for _=1,4 do
+        if not positiveID(cursor) or seen[cursor] then return end
+        local parent=safe(C_Map.GetMapInfo,cursor)
+        if field(parent,"mapID")~=cursor then return end
+        local parentKind=field(parent,"mapType")
+        if cursor==continent then
+            if parentKind==(types and types.Continent or 2) then return row[2] end
+            return
+        end
+        if parentKind~=zone then return end
+        seen[cursor]=true
+        cursor=field(parent,"parentMapID")
+    end
+end
+function AT.IsKnownSameWorldCapitalTaxi(origin,goal,side)
+    if not checkedPoint(origin) or not checkedPoint(goal) or not ordinary(side)
+        or (side~="Alliance" and side~="Horde") then return false end
+    local a,b=fromMap(origin.map,origin),fromMap(goal.map,goal)
+    if (a~=0 and a~=1) or b~=a then return false end
+    return (not AT.IsKnownCrossingCapital(origin.map) or AT.GetFriendlyCrossingCapitalWorld(origin.map,side)==a)
+        and (not AT.IsKnownCrossingCapital(goal.map) or AT.GetFriendlyCrossingCapitalWorld(goal.map,side)==a)
+end
 -- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
 -- claim. Retain original goal and expose both unverified ground legs.
 -- Only existing witnessed ship/zeppelin stops are candidates here.
@@ -562,10 +606,26 @@ function AT.GetOverseasPinCrossings(origin,goal)
     local function chart(map)
         return field(safe(C_Map.GetMapInfo,map),"mapType")==zone
     end
-    if not chart(origin.map) or not chart(goal.map) then return end
-    local function checkedWorld(p)
+    local originCapital,goalCapital=AT.IsKnownCrossingCapital(origin.map),AT.IsKnownCrossingCapital(goal.map)
+    local originCapitalWorld=originCapital and AT.GetFriendlyCrossingCapitalWorld(origin.map,side)
+    local goalCapitalWorld=goalCapital and AT.GetFriendlyCrossingCapitalWorld(goal.map,side)
+    if (originCapital and originCapitalWorld==nil) or (goalCapital and goalCapitalWorld==nil)
+        or (not originCapital and not chart(origin.map)) or (not goalCapital and not chart(goal.map)) then return end
+    if originCapital or goalCapital then
+        -- Capital authority is for the actively selected manual pin only.
+        -- Verify source ownership again here, not a panned chart or old card.
+        local _,source=safe(AT.GetWalkingNavigationID)
+        local current,openOwner,rawChart=safe(AT.GetSelectedUserWaypoint)
+        if source~="waypoint" or not checkedPoint(current) or current.map~=goal.map
+            or current.x~=goal.x or current.y~=goal.y then return end
+        -- Native pins carry the raw chart; an Open Map selection carries its
+        -- registered owner. A nearby-services preview is not a manual pin.
+        if not positiveID(rawChart) and not (ordinary(openOwner) and type(openOwner)=="table") then return end
+    end
+    local function checkedWorld(p,capitalWorld)
         local world,x,y=fromMap(p.map,p)
-        if world~=0 and world~=1 then return end
+        if world~=0 and world~=1 or num(capitalWorld) and capitalWorld~=world
+            or x==0 and y==0 then return end
         local m,v=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),p.map)
         if not ordinary(m) or m~=p.map then return end
         local u,w=coordinates(v)
@@ -576,9 +636,14 @@ function AT.GetOverseasPinCrossings(origin,goal)
     end
     local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
     if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
-    local startWorld,x,y=checkedWorld(origin)
-    local endWorld,tx,ty=checkedWorld(goal)
+    local startWorld,x,y=checkedWorld(origin,originCapitalWorld)
+    local endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld)
     if startWorld==nil or endWorld==nil or startWorld==endWorld then return end
+    if originCapital or goalCapital then
+        local px,py,z,world=safe(UnitPosition,"player")
+        if not (num(px) and num(py) and num(z) and num(world)) or world~=startWorld
+            or (px-x)^2+(py-y)^2>2^2 then return end
+    end
     local choices,seen={},{}
     local function add(from,to,mode,via)
         if from.world~=startWorld or to.world~=endWorld then return end

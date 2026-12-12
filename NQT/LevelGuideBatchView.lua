@@ -1040,7 +1040,80 @@ local function fieldPartner(area,active,byID,slots)
     end
     return raptorFieldPair(area,quest,byID)
 end
-local function expedition(area,snapshot)
+-- Look only at the already-open native quest dialogue, and only for
+-- candidates this character's existing census qualified in this area.
+-- A target/hover, stale POI, recorded giver or closed panel can't move a stop.
+local function openPickupContacts(area,snapshot)
+    local context=snapshot.pickupDialogue
+    if not context or not context.guid or context.owner~=AT.char or context.guid~=characterKey()
+        or context.faction~=read(UnitFactionGroup,"player") or read(UnitLevel,"player")~=snapshot.level
+        or not id(snapshot.rawPlayerMap) or read(C_Map and C_Map.GetBestMapForUnit,"player")~=snapshot.rawPlayerMap
+        or read(IsInInstance)~=false then return end
+    local methods,contacts={},nil
+    local function visible(pane)
+        return pane and read(pane.IsVisible or pane.IsShown,pane)==true
+    end
+    local function panel(method)
+        local ids,unit={},method=="gossip" and "npc" or "questnpc"
+        if method=="gossip" and visible(_G.GossipFrame) then
+            local rows=read(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
+            if type(rows)=="table" then
+                for i=1,math.min(#rows,128) do
+                    local row=rows[i]
+                    if ordinary(row) and type(row)=="table" and id(row.questID)
+                        and ordinary(row.isTrivial) and ordinary(row.isIgnored)
+                        and row.isTrivial~=true and row.isIgnored~=true then ids[row.questID]=true end
+                end
+            end
+        elseif method=="greeting" and visible(_G.QuestFrameGreetingPanel) and type(GetAvailableQuestInfo)=="function" then
+            local count=read(GetNumAvailableQuests)
+            for i=1,id(count) and math.min(count,128) or 0 do
+                local ok,trivial,_,_,_,qid=pcall(GetAvailableQuestInfo,i)
+                if ok and ordinary(trivial) and (trivial==false or trivial==0) and id(qid) then ids[qid]=true end
+            end
+        elseif method=="detail" and visible(_G.QuestFrameDetailPanel) and visible(_G.QuestFrameAcceptButton)
+            and read(UnitExists,unit)==true and read(UnitIsPlayer,unit)==false then
+            local qid=read(GetQuestID)
+            if id(qid) then ids[qid]=true end
+        end
+        if not next(ids) then return false end
+        local actor=safeTitle(read(UnitName,unit))
+        local guid=read(UnitGUID,unit)
+        local npc=type(guid)=="string" and #guid<=128
+            and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+        if actor and (guid==nil or id(npc)) then return {actor=actor,npc=npc,offers=ids} end
+        return false
+    end
+    for _,item in ipairs(area.rows) do
+        local src=item.actionable and item.action=="pick_up" and area.sources[item.id]
+        if src and src.offerMap==snapshot.currentMap and src.offerPlaceID==snapshot.currentPlaceID then
+            local q=src.quest
+            local kind,actor=directLocalOffer(q,src.offerPlaceID)
+            if kind=="npc" and item.giver==actor and q.journeyLiveOfferEntity~=false then
+                local method=q.journeyOffers[src.offerPlaceID]
+                if methods[method]==nil then methods[method]=panel(method) end
+                local contact=methods[method]
+                if contact and contact.actor==actor and contact.offers[item.id]
+                    and (not id(q.journeyLiveOfferEntity) or contact.npc==q.journeyLiveOfferEntity) then
+                    local now=facts(item.id,{q=q,place=area},snapshot,true)
+                    if now.held==false and now.turnedIn==false and now.eligible==true
+                        and read(C_QuestLog and C_QuestLog.IsQuestTrivial,item.id)~=true then
+                        contacts=contacts or {};contacts[item.id]=actor
+                    end
+                end
+            end
+        end
+    end
+    return contacts
+end
+local function samePickupContacts(a,b)
+    if a==b then return true end
+    if not a or not b then return false end
+    for k,v in pairs(a) do if b[k]~=v then return false end end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+end
+local function expedition(area,snapshot,contacts,canPick)
     local points,camps,entries,dimensions,byID={},{},{},{},{}
     local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
     local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
@@ -1062,7 +1135,7 @@ local function expedition(area,snapshot)
         local live=item.actionable and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
         local p=live and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
             or not item.actionable and q.giver
-        local e={item=item,map=map,place=item.offerPlaceName or area.name}
+        local e={item=item,map=map,place=item.offerPlaceName or area.name,directActor=contacts and contacts[item.id]}
         e.contact=pickupContact(area,item,snapshot.currentMap)
         if p and p.map==map and valid(p.x) and valid(p.y) then
             e.x,e.y=p.x,p.y
@@ -1078,6 +1151,7 @@ local function expedition(area,snapshot)
     -- a procession of neighboring starts cannot bridge two towns.
     local function priority(e)
         return (e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
+            +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
             +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
     end
     local function better(a,b)
@@ -1258,7 +1332,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if e then
             if picker.expeditionFollow then picker.expeditionFollow:ReplaceStop(e.item.id) end
             desk.pickupHandoff=nil
-            desk.focus=e.item.id;desk.reading=nil;clearNotice();frame:Update()
+            desk.focus=e~=desk.plan.entries[1] and e.item.id or nil
+            desk.reading=nil;clearNotice();frame:Update()
         end
     end
     local function selectArea(a)
@@ -1274,6 +1349,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.reading=nil
         self.active,self.companion,self.alternate=nil,nil,nil
         self.pickupHandoff,self.contactGroup=nil,nil
+        self.pickupContacts,self.canPickHere=nil,nil
         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
     end
     -- Reorder known starts only after meaningful movement. No new
@@ -1285,7 +1361,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local from=currentRankingPosition(map)
         local p=self.plan.origin
         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
-            self.plan=expedition(self.area,w.result)
+            self.plan=expedition(self.area,w.result,self.pickupContacts,self.canPickHere)
             frame:Update()
         end
     end
@@ -1650,19 +1726,25 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
         box(self,picker,0,0,width,height);self:Show()
         if not self.area or self.area.id~=a.id then self.focus=nil end
-        if self.census~=w.result or self.area~=a then
-            self.plan=expedition(a,w.result);self.census=w.result
+        local cap=questlogSlots(C_QuestLog,w.result)
+        local contacts=openPickupContacts(a,w.result)
+        local canPick=contacts and cap and cap>0 or false
+        if self.census~=w.result or self.area~=a or self.canPickHere~=canPick
+            or not samePickupContacts(self.pickupContacts,contacts) then
+            self.pickupContacts,self.canPickHere=contacts,canPick
+            self.plan=expedition(a,w.result,contacts,canPick);self.census=w.result
         end
         local plan=self.plan
-        local e=plan.entries[1]
-        for _,v in ipairs(plan.entries) do if v.item.id==self.focus then e=v;break end end
-        if e==plan.entries[1] then self.focus=nil end
+        local selected=plan.byID[self.focus]
+        if not selected or selected==plan.entries[1] and not (contacts and contacts[self.focus]) then
+            self.focus=nil
+        end
+        local e=selected or plan.entries[1]
         local item,camp=e.item,e.camp
         self.area,self.item,self.active=a,item,e
         self.mapOwner,self.mapCharacter=AT.char,characterKey()
         self.browseOwner,self.browseCharacter=AT.char,self.mapCharacter
         self.chart=item.actionable and chartFor(a,item) or not item.actionable and a.map
-        local cap=questlogSlots(C_QuestLog,w.result)
         local trackState=canTrack(a,item)
         local short=height<440
         local bodyTop,foot=65,height-78
@@ -1690,8 +1772,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(rim,self,left+8,bodyTop,2,50)
         local at=e.map==w.result.currentMap
         local verb=(item.actionable and "Travel to " or "Scout ")..(e.hub and (e.hub..", ") or "")..e.place
-        local point=e.coords or "Area only"
-        local travel=at and (e.hub or e.place) or verb
+        local point=e.directActor and "Offer open" or e.coords or "Area only"
+        local travel=e.directActor or at and (e.hub or e.place) or verb
         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
         local here=safeTitle(w.result.currentPlaceName)
         local canSwitch=self.localArea and not self.followHere
@@ -1715,21 +1797,21 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             box(chart,self,0,bodyTop+48,left,chartHeight)
             chart:ShowFieldMap(e.map,e.x,e.y)
         end
-        local info=e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
+        local info=e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
         label(self.compass,self,12,foot-25,left-22,18,info.."   /   Not a walking route")
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
             or (item.actionable and "Pick up " or "Check for ")..item.name
-        label(self.flag,self,x,top,r-112,16,(self.focus and "STEP PREVIEW" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
+        label(self.flag,self,x,top,r-112,16,(self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
         box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
         self.prev:SetShown(e.ordinal>1);self.next:SetShown(e.ordinal<#plan.entries)
         label(self.step,self,x+r-82,top+1,58,16,e.ordinal.." / "..#plan.entries)
         local headline=top+22
         label(self.order,self,x,headline,r,47,text)
-        local actor=item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
+        local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,details)
         local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
