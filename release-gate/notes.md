@@ -1,6 +1,8 @@
 ## Level Guide
-- Keep your accepted Follow quest or stop while browsing Top 10 Zones and Dungeons. Returning to Leveling restores the same plan, and previewing another area doesn't silently replace it.
-- Upper Blackrock Spire no longer advises an eligible raid quest group to switch to five players. Readiness distinguishes the earned Seal of Ascension from the forged intermediate and shows only confirmed group details. Lower Blackrock Spire still guides the exact Seal components.
+- Compare seven previously hidden same-contact pickups across six dungeons. Quest XP is conditional on turning in that specific quest. This does not assume entry or quest credit.
+- A followed chapter now shows why it's waiting after a verified hand-in instead of switching to unrelated quests. Quick-level plans still return to Auto after a level-up, with an optional way to continue or review the quest you accepted.
+- Blackrock Depths now guides the Shadowforge Key quest through Fineous, Ironfel, and the Shrine of Thaurissan. Earning the key and carrying it are shown separately.
 
-## Rank Quest
-- Adds live directions to 28 outdoor quests across 34 objectives. Includes Mount Hyjal's summoning landmarks and Well of Eternity depths, the staff-before-combat step, and precise scouting and dialogue tasks. These directions don't create automatic pins or change quest tracking.
+## Routing and Rank Quest
+- Adds verified walking paths for 36 previously unreachable origin/destination pairs. Reverse routes are included only where independently verified.
+- Rank Quest now names the recorded recipient for 26 outdoor quests once they're ready to turn in, when the game doesn't already supply a stronger destination.
