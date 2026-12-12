@@ -8059,6 +8059,60 @@ function AT.IsRecoveredWaypointOriginGround(point,world,x,y,z)
     return blocked~=nil and not intersects(blocked.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,x,y)
 end
 
+-- Re-check an existing short signed segment's reciprocal ordinary ground.
+-- No point, edge or fallback route is produced here.
+function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H)
+    if (world~=0 and world~=1) or geometryEvidenceBuild()~="71139"
+        or not (finite(x) and finite(y) and finite(z) and finite(X) and finite(Y) and finite(H)) then return false end
+    local D=eligible(origin)
+    local side=playerSide()
+    if not (D and D.world==world and D.navigationBuild==71139 and D.cells==67 and D.endpointFlags2
+        and D.topologyProof==dryFeederTopology[world] and (side==1 or side==2)) then return false end
+    local len=(x-X)^2+(y-Y)^2
+    if len<=.10^2 or len>18^2 or abs(z-H)>=8 then return false end
+    local h=factionHazards(world)
+    if not h or intersects(h.rows,x,y,X,Y) then return false end
+    local step=TILE/D.cells
+    local function cell(u,v)return floor(u/step)-D.tx*D.cells,floor(v/step)-D.ty*D.cells end
+    local i,j=cell(x,y)
+    local I,J=cell(X,Y)
+    if i==I and j==J then return false end
+    local group=component(D,i,j)
+    local function surface(a,b)
+        if not group or component(D,a,b)~=group then return end
+        local mask,height,layered,narrow=bits(D,a,b)
+        if mask and not layered and not narrow then return mask,height end
+    end
+    local mask,h0=surface(i,j)
+    if not mask or abs(z-h0)>2 then return false end
+    local vx,vy=X-x,Y-y
+    local sx,sy=vx>=0 and 1 or -1,vy>=0 and 1 or -1
+    local function crossing(p,v,n,off,sign)
+        if v==0 then return math.huge end
+        return ((n+off*D.cells+(sign>0 and 1 or 0))*step-p)/v
+    end
+    for _=1,2 do
+        local tx,ty=crossing(x,vx,i,D.tx,sx),crossing(y,vy,j,D.ty,sy)
+        if math.min(tx,ty)>1+1e-7 then return false end
+        local a,b=i,j
+        if tx<=ty+1e-7 then a=a+sx end
+        if ty<=tx+1e-7 then b=b+sy end
+        local other,h1=surface(a,b)
+        if not other or abs(h1-h0)>=8 or cutSeparated(D,i,j,a,b) then return false end
+        local k
+        for d=1,8 do if i+dx[d]==a and j+dy[d]==b then k=d;break end end
+        if not k then return false end
+        local reverse=k<=4 and (k%2==1 and k+1 or k-1) or 13-k
+        if floor(mask/2^(k-1))%2~=1 or floor(other/2^(reverse-1))%2~=1 then return false end
+        -- A grid-corner tie must not bypass an adjacent blocked or
+        -- layered supporting surface.
+        if k>4 and (not surface(a,j) or not surface(i,b)) then return false end
+        if a==I and b==J then return abs(H-h1)<=2 end
+        i,j,mask,h0=a,b,other,h1
+    end
+    return false
+end
+
 -- A physically corroborated single-layer narrow stand can rejoin only
 -- its already surveyed, directional stock-pin route. This is never a
 -- general allowance for another platform, close-by destination, or floor.

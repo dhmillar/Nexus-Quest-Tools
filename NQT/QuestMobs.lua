@@ -3244,6 +3244,19 @@ end
 -- of the source attribution the addon already resolves from observations.
 -- Efficient Games enUS native quest exports (CC BY 4.0); see README.
 local questItemFieldHints={
+    -- Native quest wording explicitly identifies these exact item sources.
+    -- This is a read-only instruction, not a loot-rate or target assignment.
+    -- Efficient Games, CC BY 4.0; scoped to the witnessed Forever builds.
+    [3661]={"Favored of Elune?","ffffffffffffffff","A",0,{"wildkin feather",382331,10819,"item",1,15,71139,"Look for Vicious, Primitive, or Savage Owlbeasts in the Hinterlands.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [78091]={"Earning Your Salt","55155555b1354c4d","A",0,{"summoner's salt",443904,209778,"item",1,14,71309,"Collect the salt from Blackrock Summoners in Redridge Mountains.",{[71309]=true,[71346]=true},true}},
+    [86777]={"Master Feardred","ffffffffffffffff","",0,{"feardred's amulet",457386,235334,"item",1,1,71139,"Defeat Master Feardred to recover his amulet.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [87346]={"Chieftain Bloodmaw","ffffffffffffffff","",0,{"bloodmaw's basher",457906,236631,"item",1,1,71139,"Defeat Chieftain Bloodmaw in Felpaw Village to recover his mace.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [88809]={"Preserving Eldarath","55155555b1354c4d","A",0,{"eldarath relic",459134,280608,"item",1,12,71139,"For the relics, look for Spitelash Serpent Guards, Sirens, or Myrmidons in Eldarath.",{[71139]=true,[71309]=true,[71346]=true},true},{"lord sarthiss' head",459135,280610,"item",1,1,71139,"Lord Sarthiss is the source of the head; the relics are a separate objective.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [91698]={"Barkskin Breakout","ffffffffffffffff","",0,{"deadwood key",472498,272936,"item",1,1,71139,"Recover the Deadwood Key from a Deadwood Warden before opening the cage.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [95107]={"Deeproar Down","ffffffffffffffff","",0,{"broken staff",469830,268507,"item",1,1,71139,"Recover the Broken Staff from Chieftain Deeproar after defeating him.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [96126]={"An Ogre's Captive","55155555b1354c4d","A",0,{"gronok's key",472370,272190,"item",1,1,71139,"Recover Gronok's Key from Gronok the Butcher to free Dunston.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [98042]={"It's All Fun and Games Until...","ffffffffffffffff","A",0,{"peerless eye",476778,279279,"item",1,1,71139,"Twilight Disciples and Twilight Thugs at the Master's Glaive can supply this eye.",{[71139]=true,[71309]=true,[71346]=true},true}},
+    [98403]={"Twisted Hatred","ffffffffffffffff","A",0,{"mature fel moss",477605,281023,"item",1,1,71139,"Recover the Mature Fel Moss from Xethorr the Wicked. Befouled Webwoods are the other objective.",{[71139]=true,[71346]=true},true}},
     -- Eastern Kingdoms: typed native item counters plus exact successful object opens.
     [64]={"The Forgotten Heirloom","ffffffffffffffff","A",0,{"furlbrow's pocket watch",379995,841,"item",1,1,71139,"Open the wardrobe inside Furlbrow's farmhouse by the pumpkin field west of the wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
     [125]={"The Lost Tools","ffffffffffffffff","A",0,{"oslow's toolbox",380007,1309,"item",1,1,71309,"Dive to the bottom of Lake Everstill and open the Sunken Chest for Oslow's toolbox.",{[71309]=true,[71346]=true}}},
@@ -3396,6 +3409,16 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
         or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
     local ready=value(Q and Q.ReadyForTurnIn,qid)
     if ready==true or ready==1 then return end
+    if rule[10] then
+        -- A native named pickup or corpse source may be added to a held counter
+        -- only; unknown quest/item state must not transform another objective.
+        local complete=value(Q and Q.IsComplete,qid)
+        if title~=p[1] or ready~=false or complete==true or complete==1 then return end
+        for _,key in ipairs({"typeId","typeID"}) do
+            local v=o[key]
+            if not public(v,"nil") and (not public(v,"number") or v~=1) then return end
+        end
+    end
     local faction=value(UnitFactionGroup,"player")
     local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
     if not side or p[3]~="" and p[3]~=side then return end

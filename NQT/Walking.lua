@@ -1407,6 +1407,12 @@ end
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
     if lastPublished and path==lastPublished.path and goodPlace(from) and finite(yards) and yards<=8 then
         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
+        if lastPublished.quest==WAYPOINT_ID and lastPublished.target and lastPublished.target.map~=from.map
+            and not lastPublished.openOwner and lastPublished.nativeRawChart==lastPublished.target.map
+            and finite(lastPublished.floorZ) then
+            local r=lastRouteProgress
+            r.floorX,r.floorY,r.floorZ,r.floorWorld=lastPublished.floorX,lastPublished.floorY,lastPublished.floorZ,lastPublished.floorWorld
+        end
     else
         lastRouteProgress=nil
     end
@@ -1968,6 +1974,120 @@ local function canCarryRouteBoundary(from,now)
     return false
 end
 
+-- A single slow chart refresh can age out the ordinary boundary hold even
+-- when the player physically follows the next already signed walk edge.
+-- Keep the general timeout. Prove the exact stock owner, charts, body and
+-- reciprocal dry crossing independently before reusing a solved tail.
+local function canCarryProvenWaypointSeam(saved,from,cache,now)
+    local r,maps=lastRouteProgress,C_Map
+    if not maps or not r or r.path~=saved.path or r.from.map~=saved.map or r.from.map==from.map
+        or not finite(r.floorZ) or not finite(r.floorWorld) or not finite(now) or not finite(r.at)
+        or now-r.at<=1.2 or now-r.at>2.25 or not finite(r.segment) or r.segment%1~=0 or r.segment<1
+        or saved.quest~=WAYPOINT_ID or saved.road or not saved.nativeOwner or saved.openOwner
+        or #cache.points~=1 or saved.key~=cache.key or not sameWaypointOwner(saved,cache)
+        or saved.nativeRawChart~=from.map or not sameExactSurvey(saved.target,cache.points[1])
+        or saved.path.measuredFloorOrigin or saved.path.surveyedNarrowOrigin or saved.path.freewindApproach
+        or saved.path.gromgolApproach or saved.path.durotarFloorArc or saved.path.teldrassilFloorArc
+        or saved.path.signedAlternative or saved.path.nearbyApproach then return false end
+    local world=r.floorWorld
+    if world~=0 and world~=1 then return false end
+    local character,settings,side=AT.char,AT.db,safe(UnitFactionGroup,"player")
+    local _,build=safe(GetBuildInfo)
+    if not clean(build) or build~="71139" and build~="71309" and build~="71346" then return false end
+    if not clean(side) or side~="Alliance" and side~="Horde" then return false end
+    local root,id=world==0 and 1415 or 1414,from.map
+    local kind=Enum and Enum.UIMapType
+    local function off(fn,...)
+        local v=safe(fn,...)
+        return clean(v) and v==false
+    end
+    local function current()
+        local _,b=safe(GetBuildInfo)
+        return clean(b) and b==build and rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(settings,AT.db)
+            and settings and settings.enabled~=false and settings.showQuestRoute~=false
+            and safe(maps.GetBestMapForUnit,"player")==id and safe(maps.HasUserWaypoint)==true
+            and safe(UnitFactionGroup,"player")==side and verifiedOutdoors()
+            and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
+            and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+    end
+    local function typed(record,key,t,parent)
+        if not clean(record) or type(record)~="table" then return false end
+        local a,b,c=rawget(record,"mapID"),rawget(record,"mapType"),rawget(record,"parentMapID")
+        return finite(a) and a==key and finite(b) and b==t and finite(c) and c==parent
+    end
+    local zone=kind and kind.Zone or 3
+    local function zoneChart(key)
+        return typed(safe(maps.GetMapInfo,key),key,zone,root) and off(maps.IsCityMap,key)
+    end
+    local function xy(pos)
+        if clean(pos) and pos then return safe(function()return pos:GetXY()end) end
+    end
+    local function toWorld(p)
+        if not goodPlace(p) or not CreateVector2D then return end
+        local w,v=safe(maps.GetWorldPosFromMapPos,p.map,safe(CreateVector2D,p.x,p.y))
+        local u,h=xy(v)
+        if finite(w) and w==world and finite(u) and finite(h) then return u,h end
+    end
+    local function inverse(key,x,y)
+        local map,v=safe(maps.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),key)
+        local u,h=xy(v)
+        if finite(map) and map==key and goodPlace({map=key,x=u,y=h}) and (u~=0 or h~=0) then
+            local X,Y=toWorld({map=key,x=u,y=h})
+            if X and (X-x)^2+(Y-y)^2<=.10^2 then return u,h end
+        end
+    end
+    local get,has,best,pose,forward,back,hit=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,
+        maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfoAtPosition
+    local info,city,body=maps.GetMapInfo,maps.IsCityMap,UnitPosition
+    local function samePin()
+        local q,source=safe(AT.GetWalkingNavigationID)
+        local raw=safe(AT.GetNativeUserWaypoint)
+        return finite(q) and q==WAYPOINT_ID and clean(source) and source=="waypoint"
+            and clean(raw) and goodPlace(raw) and sameExactSurvey(raw,saved.target)
+            and safe(AT.IsActiveTownServiceWaypoint,raw)~=true and rawequal(saved.nativeOwner,nativeRoutingOwner)
+    end
+    if not current() or not samePin()
+        or not typed(safe(maps.GetMapInfo,root),root,kind and kind.Continent or 2,947)
+        or not zoneChart(r.from.map) or not zoneChart(id) then return false end
+    local x,y=toWorld(r.from)
+    local X,Y=toWorld(from)
+    local h,w,p,q=currentFloorSample()
+    local u,v=xy(safe(pose,id,"player"))
+    if not (x and X and h and w==world and (p-X)^2+(q-Y)^2<=.10^2 and (r.floorX-x)^2+(r.floorY-y)^2<=.15^2
+        and finite(u) and u==from.x and finite(v) and v==from.y
+        and inverse(r.from.map,x,y) and inverse(id,X,Y)) then return false end
+    local a,b=inverse(root,X,Y)
+    if not a or not typed(safe(hit,root,a,b),id,zone,root) then return false end
+    local points,costs=saved.path.waypoints,saved.path.cumulativeYards
+    local function match(k,px,py)
+        local ax,ay=toWorld(points[k])
+        local bx,by=toWorld(points[k+1])
+        if not (ax and bx) then return end
+        local dx,dy=bx-ax,by-ay
+        local l=dx*dx+dy*dy
+        if l<=0 then return end
+        local t=math.max(0,math.min(1,((px-ax)*dx+(py-ay)*dy)/l))
+        if (px-ax-t*dx)^2+(py-ay-t*dy)^2<=.15^2 then return t end
+    end
+    local found
+    for k=r.segment,math.min(r.segment+1,#points-1) do
+        local t,s=match(k,x,y),match(k,X,Y)
+        if t and s and s>t and (s-t)*(costs[k+1]-costs[k])<=18.01 then found=found or k end
+    end
+    if not found then return false end
+    for k=math.max(1,found-3),math.min(#points-1,found+3) do
+        local t=math.abs(k-found)>1 and match(k,X,Y)
+        if t then return false end
+    end
+    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,r.floorZ,X,Y,h)~=true then return false end
+    local z,W,P,Q=currentFloorSample()
+    return finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20 and current()
+        and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
+        and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
+        and rawequal(back,maps.GetMapPosFromWorldPos) and rawequal(hit,maps.GetMapInfoAtPosition)
+        and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap) and rawequal(body,UnitPosition) and samePin()
+end
+
 -- Extra POIs and backup points can appear or disappear as the map updates.
 -- Keep the verified path if its actual destination is still supplied, so an
 -- async refresh of the surrounding candidates does not replace it with a bearing.
@@ -2305,7 +2425,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     end
     if lastPublished and lastPublished.map~=from.map then
         if not road and state and state.path==lastPublished.path
-            and not state.cancel and canCarryRouteBoundary(from,now) then
+            and not state.cancel and (canCarryRouteBoundary(from,now)
+                or canCarryProvenWaypointSeam(lastPublished,from,cache,now)) then
             -- A verified dry origin and unchanged destination can keep its
             -- already-planned suffix when only the UI map changes.
             state.from,state.width,state.height=from,width,height

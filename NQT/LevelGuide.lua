@@ -1968,6 +1968,55 @@ function AT.IsLevelGuideChapterLocation(raw,canonical)
     return field(child,"mapType")==5 and field(child,"parentMapID")==canonical
         and field(mapInfo(canonical),"mapType")==3
 end
+-- The Auto toggle is a nonbinding outdoor forecast. A roster or
+-- party size alone is not nearby help, still less a ready dungeon run.
+function AT.ReadLevelGuideNearbyParty(snapshot)
+    local stamp=snapshot and snapshot.levelingOfferIdentity
+    if not (stamp and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
+        and stamp.level==AT.GetLiveLevelGuideLevel() and stamp.faction==safe(UnitFactionGroup,"player")
+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+        and positive(snapshot.currentMap) and positive(stamp.rawMapID)
+        and stamp.rawMapID==safe(M and M.GetBestMapForUnit,"player")
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(IsInGroup)==true and safe(IsInRaid)==false) then return end
+    local count=safe(GetNumSubgroupMembers)
+    if not positive(count) or count>4 or count%1~=0 then return end
+    local levels,seen={},{}
+    for i=1,count do
+        local u="party"..i
+        local guid=safe(UnitGUID,u)
+        if validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid~=stamp.guid and not seen[guid]
+            and safe(UnitIsPlayer,u)==true and safe(UnitInPartyIsAI,u)==false
+            and safe(UnitIsConnected,u)==true and safe(UnitIsDeadOrGhost,u)==false
+            and safe(UnitIsAFK,u)==false and safe(UnitOnTaxi,u)==false and safe(UnitCanAssist,"player",u)==true
+            and safe(UnitFactionGroup,u)==stamp.faction and safe(M and M.GetBestMapForUnit,u)==stamp.rawMapID then
+            -- A secret, absent API or failed query must not look like a
+            -- readable nil phase reason. Both native range booleans matter.
+            local ok,phase=pcall(UnitPhaseReason,u)
+            if ok and plain(phase) and phase==nil then
+                local near,checked=safe(UnitInRange,u)
+                local lv=safe(UnitLevel,u)
+                if near==true and checked==true and positive(lv) and lv<=60 and lv%1==0 then
+                    seen[guid]=true;levels[#levels+1]=lv
+                end
+            end
+        end
+    end
+    if #levels==0 then return end
+    table.sort(levels)
+    return {levels=levels,key=table.concat(levels,","),owner=stamp.owner,guid=stamp.guid,
+        faction=stamp.faction,playerLevel=stamp.level,map=snapshot.currentMap,rawMap=stamp.rawMapID}
+end
+function AT.LevelGuidePartyPreference(w)
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    if w.partyOwner==owner and w.partyGUID==guid then return end
+    w.partyOwner,w.partyGUID=owner,guid
+    local choice=owner and owner.levelGuidePartySize
+    if plain(choice) and type(choice)=="string" then choice=tonumber(choice) end
+    local manual=positive(choice) and choice%1==0 and choice<=3
+    w.partyAuto=not manual
+    w.size=manual and choice or 1
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -13410,8 +13459,11 @@ render=function()
     if journey then w.npcMenu:Hide() end
     -- Party pace is shared by Journey and Browse; update the header before
     -- Journey returns to its own renderer.
-    for i,b in ipairs(w.group) do active(b,i==w.size) end
-    w.partyChoice.caption:SetText(w.size==1 and "Solo" or (w.size.." players"))
+    for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
+    active(w.partyAutoButton,w.partyAuto)
+    local nearby=result.levelingNearbyParty
+    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or "Auto: Solo")
+        or w.size==1 and "Solo" or (w.size.." players"))
     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
@@ -13901,7 +13953,9 @@ render=function()
 end
 local function update()
     if not guide or not guide:IsShown() then return end
+    AT.LevelGuidePartyPreference(guide)
     guide.result=AT.BuildLevelGuide(nil,guide.size)
+    if guide.partyAuto then guide.result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(guide.result) end
     render()
 end
 local function queueRefresh(force,navigationOnly)
@@ -14205,8 +14259,8 @@ local function buildWindow()
     if not CreateFrame or not UIParent then return end
     local w=CreateFrame("Frame","NQTLevelGuide",UIParent,"BackdropTemplate")
     guide=w
-    local savedSize=tonumber(AT.char and AT.char.levelGuidePartySize) or 1
-    w.mode,w.size,w.areaOffset,w.questOffset="zones",min(3,max(1,floor(savedSize))),1,1
+    w.mode,w.size,w.areaOffset,w.questOffset,w.partyAuto="zones",1,1,1,true
+    AT.LevelGuidePartyPreference(w)
     w:SetFrameStrata("FULLSCREEN_DIALOG")
     w:SetClampedToScreen(true);w:SetMovable(true);w:SetResizable(true);w:EnableMouse(true)
     w:SetPoint("CENTER",UIParent,"CENTER")
@@ -14447,8 +14501,10 @@ local function buildWindow()
         return false
     end
     function w:RefreshJourneyEvidence()
+        AT.LevelGuidePartyPreference(self)
         local result=safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end
+        if self.partyAuto then result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(result) end
         self.result=result
         -- An explicit click just read the full census. Consume its older
         -- queued redraw; subsequent events still enqueue fresh work.
@@ -14525,12 +14581,12 @@ local function buildWindow()
     w.group={}
     local menu=CreateFrame("Frame",nil,canvas)
     w.partyMenu=menu
-    menu:SetSize(74,70);menu:SetPoint("TOPRIGHT",-81,-37)
+    menu:SetSize(74,92);menu:SetPoint("TOPRIGHT",-81,-37)
     menu:SetFrameLevel(close:GetFrameLevel()+15)
     menu:EnableMouse(true)
     local menuBg=fill(menu,nil,{.10,.10,.093,1});menuBg:SetAllPoints()
     menu:Hide()
-    w.partyChoice=button(canvas,"Solo",74,23,0,0,function()
+    w.partyChoice=button(canvas,"Auto: Solo",74,23,0,0,function()
         menu:SetShown(not menu:IsShown())
         if w.scaleMenu then w.scaleMenu:Hide() end
     end)
@@ -14596,7 +14652,7 @@ local function buildWindow()
     for i,n in ipairs({"Solo","2 players","3 players"}) do
         local size=i
         w.group[i]=button(menu,n,70,21,2,-2-(i-1)*22,function()
-            menu:Hide();w.size=size
+            menu:Hide();w.size,w.partyAuto=size,false
             if AT.char then AT.char.levelGuidePartySize=size end
             if w.mode=="forYou" or not w.selection then
                 w.areaOffset,w.questOffset,w.selection,w.selectedQuest=1,1,nil,nil
@@ -14604,6 +14660,11 @@ local function buildWindow()
             queueRefresh(true)
         end)
     end
+    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-68,function()
+        menu:Hide();w.size,w.partyAuto=1,true
+        if AT.char then AT.char.levelGuidePartySize="auto" end
+        queueRefresh(true)
+    end)
     local browse=CreateFrame("Frame",nil,page)
     browse:SetAllPoints(page)
     if browse.SetClipsChildren then browse:SetClipsChildren(true) end
@@ -15192,7 +15253,20 @@ local function buildWindow()
             if positive(qid) and (qid==92 or qid==93) then queueRefresh() end
             return
         end
-        if event=="UNIT_LEVEL" and (qid~="player" or not w:HasGuideLevelChanged()) then return end
+        if event=="UNIT_IN_RANGE_UPDATE" or event=="UNIT_CONNECTION" or event=="UNIT_PHASE" or event=="UNIT_FLAGS"
+            or event=="UNIT_LEVEL" and (not plain(qid) or qid~="player") then
+            if w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
+                local old=w.result.levelingNearbyParty
+                local ready=AT.ReadLevelGuideNearbyParty(w.result)
+                if (old and old.key)~=(ready and ready.key) then
+                    w.result.levelingNearbyParty=ready
+                    if w.batchView and w.batchView.InvalidateLevelingPartyProspects then w.batchView:InvalidateLevelingPartyProspects() end
+                    queueRefresh(false,true)
+                end
+            end
+            return
+        end
+        if event=="UNIT_LEVEL" and not w:HasGuideLevelChanged() then return end
         if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_ENABLED" then
             if w:IsShown() and w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
                 and not (w.batchView and w.batchView:IsShown()) then
@@ -15488,6 +15562,7 @@ local function buildWindow()
     end)
     layout()
     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+        "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
         "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end

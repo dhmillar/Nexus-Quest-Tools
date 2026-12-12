@@ -927,6 +927,12 @@ function AT.BuildLevelingProspects(snapshot)
     if not id(level) or level>=60 then return {},{} end
     local currentMap,currentPlace=location(snapshot)
     local party=id(snapshot.size) and snapshot.size or 1
+    local nearby=snapshot.levelingNearbyParty
+    if not (type(nearby)=="table" and nearby.owner==AT.char and nearby.guid==characterKey()
+        and nearby.faction==read(UnitFactionGroup,"player") and nearby.playerLevel==level and read(UnitLevel,"player")==level
+        and nearby.map==currentMap and nearby.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+        and read(IsInGroup)==true and read(IsInRaid)==false and read(IsInInstance)==false
+        and read(UnitOnTaxi,"player")==false) then nearby=nil end
     local materialCounts={}
     snapshot.levelingMaterialCounts=materialCounts
     local slots=questlogSlots(C_QuestLog,snapshot)
@@ -1027,7 +1033,14 @@ function AT.BuildLevelingProspects(snapshot)
                                 end
                             end
                             local advice=proof and q.levelingGroupAdvice or nil
-                            local partyDeferred=advice==true or id(advice) and advice>party
+                            local matchedNearby
+                            if nearby and id(advice) and advice>party and advice<=5 and id(q.min)
+                                and p.map==currentMap and offer.map==currentMap and outgoing[q]~=p then
+                                local size=1
+                                for _,lv in ipairs(nearby.levels) do if lv>=q.min then size=size+1 end end
+                                if size>=advice then matchedNearby=size end
+                            end
+                            local partyDeferred=advice==true or id(advice) and advice>party and not matchedNearby
                             local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
                                 action=proof and "pick_up" or "investigate",actionable=proof,
                                 xp=xp,xpConfidence=proof and (id(q.exactXP) or knownZero) and "verified" or xp>0 and "estimate" or "none",
@@ -1036,7 +1049,8 @@ function AT.BuildLevelingProspects(snapshot)
                                 -- Rank-only unitless evidence, never billed as XP
                                 -- or reused to infer pickup/route availability.
                                 catalogPace=pace,
-                                actorEvidence=actorEvidence,groupAdvice=advice,partyDeferred=partyDeferred or nil,
+                                actorEvidence=actorEvidence,groupAdvice=advice,nearbyParty=matchedNearby,
+                                partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,chain=q.chain==true}
@@ -3632,6 +3646,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if unlock then full=full.."\n\n"..unlock end
         if group then
             local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
+                or item.nearbyParty and ("%d nearby (including you); the game suggests %d. Quest credit for others is unverified."):format(item.nearbyParty,item.groupAdvice)
                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
         end
@@ -7934,6 +7949,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:InvalidateLevelingMaterialProspects()
         prospectCensus=nil
     end
+    frame.InvalidateLevelingPartyProspects=frame.InvalidateLevelingMaterialProspects
     local function updateAreas()
         if emptyPane then
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
