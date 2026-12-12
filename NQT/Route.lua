@@ -1788,6 +1788,13 @@ local function wakeNewFocusPose(receipt)
     end
     local ok,pos=pcall(receipt.maps.GetPlayerMapPosition,receipt.map,"player")
     if ok and ordinary(pos) and pos==nil then
+        -- A genuinely new destination may also arrive while the chart
+        -- vector is still missing. Walking must authenticate the body.
+        if receipt.empty and paired then
+            if call(AT.PrimeLateAutomaticFocusPoseTarget,receipt.empty,goal,true)~=true then return false end
+            newFocusPose=nil
+            return true
+        end
         -- The direct chart vector can lag after the real body returns.
         -- Only the existing signed, reciprocal ground proof may wake B.
         if not (receipt.goal and paired and receipt.bodyReader

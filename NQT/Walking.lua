@@ -1739,7 +1739,7 @@ end
 -- alternatives. Their route has no warm native owner; keep one short
 -- receipt for the exact retired native primary, not a fallback position.
 local postCreditStockConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
-local function postCreditContext(token,admitted,emptyPose)
+local function postCreditContext(token,admitted,emptyPose,allowBody)
     local old=token and token.warmNative
     local now=time()
     if not old or old.generation~=warmNativeGeneration or not rawequal(old.owner,AT.char)
@@ -1782,9 +1782,20 @@ local function postCreditContext(token,admitted,emptyPose)
         return read and clean(x) and clean(y) and clean(z) and clean(w)
             and x==nil and y==nil and z==nil and w==nil or nil
     end
-    if not ok or not clean(pos) or not pos then return end
+    if not ok or not clean(pos) then return end
+    local bodyPos
+    if pos==nil and allowBody and rawequal(token.latePoseBody,UnitPosition) then
+        local city=safe(old.maps.IsCityMap,raw)
+        if not clean(city) or city~=false then return end
+        local _,world,x,y=currentFloorSample()
+        if world~=(parent==1415 and 0 or 1) or not finite(x) or not finite(y) or x==0 and y==0 then return end
+        local m,mapped=safe(old.maps.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),raw)
+        if not finite(m) or m~=raw or not clean(mapped) then return end
+        pos,bodyPos=mapped,true
+    end
+    if not pos then return end
     local x,y=safe(function()return pos:GetXY()end)
-    if goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) then return true,x,y end
+    if goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) then return true,x,y,bodyPos end
 end
 
 local function rememberPostCredit(cache,primary)
@@ -1896,25 +1907,32 @@ local function noteSwitchedFallback(c)
     elseif #c.points>0 then t.initial=c.points end
 end
 
-local function switchedDryGround(t,goal,admitted)
-    local scene,x,y=postCreditContext(t,admitted)
+local function switchedDryGround(t,goal,admitted,allowBody)
+    local scene,x,y,bodyPos=postCreditContext(t,admitted,false,allowBody)
     local z,world,bx,by=currentFloorSample()
     if not scene or world~=(t.warmNative.parent==1415 and 0 or 1) then return false end
     local maps=t.warmNative.maps
     local function reciprocal(p)
         local w,pos=safe(maps.GetWorldPosFromMapPos,t.map,safe(CreateVector2D,p.x,p.y))
         local a,b=safe(function()return pos:GetXY()end)
-        if w~=world or not finite(a) or not finite(b) then return end
+        if not finite(w) or w~=world or not finite(a) or not finite(b) then return end
         local m,back=safe(maps.GetMapPosFromWorldPos,w,pos,t.map)
         local u,v=safe(function()return back:GetXY()end)
-        if m~=t.map or not finite(u) or not finite(v) or math.abs(u-p.x)>.000001 or math.abs(v-p.y)>.000001 then return end
+        if not finite(m) or m~=t.map or not finite(u) or not finite(v) or math.abs(u-p.x)>.000001 or math.abs(v-p.y)>.000001 then return end
         return a,b
     end
     local from={map=t.map,x=x,y=y}
     local u,v=reciprocal(from)
-    return u and (u-bx)^2+(v-by)^2<=.5^2 and reciprocal(goal)~=nil
+    local confirmed=u and (u-bx)^2+(v-by)^2<=(bodyPos and .1 or .5)^2 and reciprocal(goal)~=nil
         and safe(AT.IsRecoveredWaypointOriginGround,from,world,bx,by,z)==true
         and safe(AT.IsBundledColdOutdoorPin,goal,world)==true
+    if confirmed and bodyPos then
+        -- Don't mix a newly readable direct vector into this exact
+        -- body projection; normal walking may then revalidate it.
+        local ok,current=pcall(maps.GetPlayerMapPosition,t.map,"player")
+        if not ok or not clean(current) or current~=nil then return false end
+    end
+    return confirmed
 end
 
 local function switchCanonicalObjective(t,goal)
@@ -2011,18 +2029,18 @@ function AT.GetEmptyAutomaticFocusPoseToken(prior,quest,map)
     end
 end
 
-function AT.PrimeLateAutomaticFocusPoseTarget(t,point)
+function AT.PrimeLateAutomaticFocusPoseTarget(t,point,bodyOnly)
     if not t or switchedNativeGap~=t or candidateCache or state or lastPublished or t.initial or t.empty then return false end
     local function still()
         return switchedNativeGap==t and rawequal(t.latePoseBody,UnitPosition)
             and not candidateCache and not state and not lastPublished and switchedQuestUsable(t) and exactDryRetryGoal(switchedStockPoints(t,"paired"),point)
-            and switchedDryGround(t,point) and switchCanonicalObjective(t,point)
+            and switchedDryGround(t,point,false,bodyOnly) and switchCanonicalObjective(t,point)
     end
     if not still() then return false end
     local fresh=currentTargets(t.quest,t.map,true,{point=point,revalidate=still})
     switchedNativeGap=nil
     if not fresh then return false end
-    fresh.firstSwitchPOI={scope=t,point=point,packet="paired",latePose=true}
+    fresh.firstSwitchPOI={scope=t,point=point,packet="paired",latePose=true,bodyOnly=bodyOnly==true or nil}
     return true
 end
 
@@ -2460,7 +2478,7 @@ end
 local function firstSwitchStillCurrent(first,cache)
     return (not first.latePose or rawequal(first.scope.latePoseBody,UnitPosition))
         and exactDryRetryGoal(cache.autoAuthority,first.point) and switchedReadersMatch(first.scope) and switchedQuestUsable(first.scope)
-        and switchedDryGround(first.scope,first.point,true) and switchCanonicalObjective(first.scope,first.point)
+        and switchedDryGround(first.scope,first.point,true,first.bodyOnly) and switchCanonicalObjective(first.scope,first.point)
         and (first.packet~="paired" or exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point))
         and (first.packet~="initial-list-poi" or exactDryRetryGoal(switchedStockPoints(first.scope,"either"),first.point))
 end

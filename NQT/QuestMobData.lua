@@ -11614,7 +11614,7 @@ AT.VerifiedNativeWorldKills={
  [574]={"Special Forces",1434,"ffffffffffffffff",{{380584,"monster",938,10,1434,"",{[938]=71139},"kurzen commando"},{380585,"monster",941,6,1434,"",{[941]=71139},"kurzen headshrinker"}}},
  [586]={"Speaking with Gan'zulah",1434,"ffffffffffffffff",{{380747,"monster",669,8,1434,"",{[669]=71309},"skullsplitter hunter"},{380748,"monster",781,6,1434,"",{[781]=71309},"skullsplitter headhunter"},{380749,"monster",783,4,1434,"",{[783]=71309},"skullsplitter berserker"}}},
  [604]={"The Bloodsail Buccaneers",1434,"ffffffffffffffff",{{381235,"monster",1563,10,1434,"",{[1563]=71139},"bloodsail swashbuckler"}}},
- [677]={"Call to Arms",1417,"ffffffffffffffff",{{380519,"monster",2554,10,1417,"",{[2554]=71309},"witherbark axe thrower"}}},
+ [677]={"Call to Arms",1417,"ffffffffffffffff",{{380519,"monster",2554,10,1417,"",{[2554]=71309},"witherbark axe thrower"},{380521,"monster",2555,8,1417,"",{[2555]=71346},"witherbark witch doctor","Witherbark camps south of Hammerfall."}}},
  [784]={"Vanquish the Betrayers",1411,"ffffffffffffffff",{{380588,"monster",3128,10,1411,"",{[3128]=71139},"kul tiras sailor"},{380589,"monster",3129,8,1411,"",{[3129]=71139},"kul tiras marine"},{380590,"monster",3192,1,1411,"",{[3192]=71139},"lieutenant benedict"}}},
  [826]={"Zalazane",1411,"ffffffffffffffff",{{380782,"monster",3207,8,1411,"",{[3207]=71139},"hexed troll"},{380783,"monster",3206,8,1411,"",{[3206]=71139},"voodoo troll"}}},
  [835]={"Securing the Lines",1411,"ffffffffffffffff",{{380644,"monster",3117,12,1411,"",{[3117]=71139},"dustwind savage"},{380645,"monster",3118,8,1411,"",{[3118]=71139},"dustwind storm witch"}}},
@@ -11688,6 +11688,22 @@ AT.VerifiedNativeWorldKills={
  [98386]={"Alther's Mill",1433,"ffffffffffffffff",{{477499,"monster",505,12,1433,"",{[505]=71346},"greater tarantula"}}},
  [98512]={"Al'Aketh Assassins",2521,"ffffffffffffffff",{{477937,"monster",254626,10,2521,"",{[254626]=71139},"al'aketh assassin"}}},
  [99128]={"Slimy Menace",1429,"55155555b1354c4d",{{479405,"monster",285,7,1429,"",{[285]=71139},"murloc"},{479404,"monster",735,4,1429,"",{[735]=71139},"murloc streamrunner"}}},
+-- Current exact 71346 encounter witnesses; no new route positions or loot odds.
+ [222]={"Worgen in the Woods",1431,"ffffffffffffffff",{{380032,"monster",206,8,1431,"",{[206]=71346},"nightbane vile fang","Caves and the mine to the south in Duskwood."},{380033,"monster",920,8,1431,"",{[920]=71346},"nightbane tainted one","Caves and the mine to the south in Duskwood."}}},
+ [226]={"Wolves at Our Heels",1431,"ffffffffffffffff",{{380158,"monster",213,12,1431,"",{[213]=71346},"starving dire wolf","North and east of Sven's camp, near the river."},{380159,"monster",565,8,1431,"",{[565]=71346},"rabid dire wolf","North and east of Sven's camp, near the river."}}},
+ [255]={"Mercenaries",1432,"ffffffffffffffff",{{380214,"monster",1178,4,1432,"",{[1178]=71346},"mo'grosh ogre","Ogre camp northeast of the lake in Loch Modan."},{380215,"monster",1180,4,1432,"",{[1180]=71346},"mo'grosh brute","Ogre camp northeast of the lake in Loch Modan."},{380216,"monster",1179,4,1432,"",{[1179]=71346},"mo'grosh enforcer","Ogre camp northeast of the lake in Loch Modan."}}},
+ [276]={"Tramping Paws",1437,"ffffffffffffffff",{{381273,"monster",1007,15,1437,"",{[1007]=71346},"mosshide gnoll","South in the Wetlands, near the gate of Dun Algaz."},{381274,"monster",1008,10,1437,"",{[1008]=71346},"mosshide mongrel","South in the Wetlands, near the gate of Dun Algaz."}}},
+ [564]={"Costly Menace",1416,"ffffffffffffffff",{{381288,"monster",2406,8,1416,"",{[2406]=71346},"mountain lion","In the hills of Alterac."}}},
+ [676]={"The Hammer May Fall",1417,"ffffffffffffffff",{{381290,"monster",2562,8,1417,"",{[2562]=71346},"boulderfist ogre","Boulderfist mound northeast of Stromgarde."},{381291,"monster",2564,10,1417,"",{[2564]=71346},"boulderfist enforcer","Boulderfist mound northeast of Stromgarde."}}},
+ [681]={"Northfold Manor",1417,"ffffffffffffffff",{{380534,"monster",2586,10,1417,"",{[2586]=71346},"syndicate highwayman","Northfold Manor in Arathi Highlands."},{380535,"monster",2589,6,1417,"",{[2589]=71346},"syndicate mercenary","Northfold Manor in Arathi Highlands."}}},
+ [764]={"The Venture Co.",1412,"ffffffffffffffff",{{381276,"monster",2978,14,1412,"",{[2978]=71346},"venture co. worker","Venture Co. mine northeast of the ravaged caravan."}}},
+ [788]={"Cutting Teeth",1411,"ffffffffffffffff",{{380882,"monster",3098,10,1411,"",{[3098]=71346},"mottled boar","North of Gornek in the Valley of Trials."}}},
+ [792]={"Vile Familiars",1411,"ffffffffffffffff",{{380790,"monster",3101,12,1411,"",{[3101]=71346},"vile familiar","Northeast cave in the Valley of Trials."}}},
+ [91285]={"Murlocs at the Gates",1420,"0000000000000010",{{462415,"monster",250283,8,1420,"",{[250283]=71346},"vile fin attacker","Look on the bluffs east of the keep or at the lakeside camps to the west."},{462416,"monster",250282,8,1420,"",{[250282]=71346},"vile fin seer","Look on the bluffs east of the keep or at the lakeside camps to the west."}}},
+ [91317]={"The Tarnished",1420,"0000000000000010",{{469598,"monster",259434,8,1420,"",{[259434]=71346},"tarnished drudge","Shadowvale, southwest in Tirisfal Glades."},{469599,"monster",259433,6,1420,"",{[259433]=71346},"tarnished zealot","Shadowvale, southwest in Tirisfal Glades."}}},
+ [92461]={"Harmony in Balance",2521,"ffffffffffffffff",{{464765,"monster",250873,8,2521,"",{[250873]=71346},"juvenile vuldren","Eastern Thendal Grove on Zephras Isle."}}},
+ [92462]={"Infestation Investigation",2521,"ffffffffffffffff",{{464767,"monster",251169,8,2521,"",{[251169]=71346},"pesky cirrusfly","Eastern Thendal Grove on Zephras Isle."}}},
+ [94638]={"Strength and Mercy",2521,"0000000300000000",{{469010,"monster",258443,1,2521,"",{[258443]=71346},"ur'endra","Cave on the border of Shen'dar Highlands and the Gustberry Lowlands."}}},
 }
 
 -- World tooltip/nameplate only: the exact item and creature had quest-

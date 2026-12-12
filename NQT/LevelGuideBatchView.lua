@@ -2134,10 +2134,15 @@ local function localRewardCourse(area,snapshot,contacts,capacity,order)
     end
 end
 
-local function expedition(area,snapshot,contacts,capacity)
+function AT.LevelingCompareOpenOrigin(frame,snapshot)
+    local sample=frame.levelingCompareOpen
+    if sample and sample.snapshot==snapshot then return sample.position end
+end
+local function expedition(area,snapshot,contacts,capacity,sharedOrigin)
     local canPick=id(capacity)
     local points,camps,entries,dimensions,byID={},{},{},{},{}
-    local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
+    local origin=sharedOrigin or id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
+    if sharedOrigin then dimensions[origin.map]={origin.w,origin.h} end
     local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
     local function distance(a,b)
         if not (a and b and a.x and b.x and a.map==b.map) then return end
@@ -3235,7 +3240,30 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
         end
+        local s=w.result
+        local who=characterKey()
+        local stamp=s and s.levelingOfferIdentity
+        local follow=picker.expeditionFollow
+        local origin
+        if stamp and who and stamp.owner==AT.char and stamp.guid==who
+            and desk.mapOwner==AT.char and desk.mapCharacter==who and desk.census==s
+            and stamp.level==s.level and stamp.level==read(UnitLevel,"player")
+            and stamp.faction==read(UnitFactionGroup,"player")
+            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and stamp.rawMapID==s.currentMap
+            and s.currentPlaceID=="zone:"..s.currentMap and desk.area and desk.area.map==s.currentMap
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and not (desk.preview or desk.followHere or desk.focus or desk.focusStamp or desk.reading
+                or desk.roadbook or desk.chosen or desk.chapterRun or desk.pickupHandoff
+                or follow and follow:HasAcceptedIntent()) then
+            origin=currentRankingPosition(s.currentMap)
+        end
+        -- The deliberate Compare click can occur inside the normal walk
+        -- hysteresis. Give Atlas, policy and Board the same one-time
+        -- current position; don't turn their unrelated UI into a poll.
+        frame.levelingCompareOpen=origin and {snapshot=s,position=origin} or nil
         picker.planBoard:Open()
+        frame.levelingCompareOpen=nil
     end)
     desk.StyleAction(desk.compare,false)
     desk.compare:Hide()
@@ -3870,10 +3898,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local cap=questlogSlots(C_QuestLog,w.result)
         local contacts=openPickupContacts(a,w.result)
-        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap
+        local origin=AT.LevelingCompareOpenOrigin(frame,w.result)
+        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
             or not samePickupContacts(self.pickupContacts,contacts) then
             self.pickupContacts,self.pickupSlots=contacts,cap
-            self.plan=expedition(a,w.result,contacts,cap);self.census=w.result
+            self.plan=expedition(a,w.result,contacts,cap,origin);self.census=w.result
         end
         local plan=self.plan
         local selected=plan.byID[self.focus]
@@ -8033,7 +8062,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local zones=self.activityBoardZones
         if areaPicker.planBoard and areaPicker.planBoard:IsShown() and type(zones)=="table" and id(c.mapID) and c.slots and c.slots>0 then
             local memo=cached.outdoors
-            local same=memo and memo.zones==zones
+            local origin=AT.LevelingCompareOpenOrigin(self,w.result)
+            local same=not origin and memo and memo.zones==zones
             local contacts
             if not same or not reuseContacts then
                 contacts={}
@@ -8051,7 +8081,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 memo={zones=zones,contacts=contacts,choices={}}
                 for i=1,math.min(4,#zones) do
                     local area=zones[i]
-                    local order=expedition(area,w.result,contacts[i],c.slots)
+                    local order=expedition(area,w.result,contacts[i],c.slots,origin)
                     local first=order.entries[1]
                     if order.rewardCourse then memo.rewardCourse,memo.rewardMode=order.rewardCourse,order.rewardMode end
                     if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
@@ -8424,10 +8454,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         desk.explore:Hide()
     end
     local planBoard
-    local function fromOutdoor(a,snapshot,capacity,contacts)
+    local function fromOutdoor(a,snapshot,capacity,contacts,origin)
         if not a or not (a.prospects and #a.rows>0) then return end
         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
-        local order=expedition(a,snapshot,contacts,capacity)
+        local order=expedition(a,snapshot,contacts,capacity,origin)
         local first=order.entries[1]
         local canChoose=playerLocation and capacity and capacity>0 and a.preferredCount>0
             and first and first.item.actionable and not first.item.partyDeferred
@@ -8834,12 +8864,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if ordering[1] and ordering[2] then picks=ordering else comparison=nil end
         end
         local capacity=id(snapshot.level) and questlogSlots(C_QuestLog,snapshot)
+        local origin=AT.LevelingCompareOpenOrigin(self,snapshot)
         local function displayOutdoor(options)
             local d={alternatives={}}
             if id(snapshot.level) then
                 for i,a in ipairs(options or {}) do
                     if i>2 then break end
-                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
+                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin)
                     if p then
                         if i==1 and p.disposition=="actionable" then d.winner=p
                         else d.alternatives[#d.alternatives+1]=p end
@@ -8857,7 +8888,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for i=3,#(zones or {}) do
                 local a=zones[i]
                 if a.here and a.map==snapshot.currentMap then
-                    local localPlan=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
+                    local localPlan=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin)
                     if localPlan and localPlan.stopYield and localPlan.stopYield.covers then
                         d.alternatives[1]=localPlan
                     end
