@@ -1,2 +1,2 @@
-- The Level Guide ranks zones with confirmed quest offers ahead of areas with leads only. Reward estimates stay separate from conditional XP, so a speculative payout no longer sends players away from work they can start now.
-- Three verified walks in the Silverpine–Tirisfal overlap now work from the supported alternate chart pins without changing the destination or the actual path.
+- Dungeon boss Auto Macro now checks the encounter's dungeon roster and current boss identity before updating either button. It no longer mistakes trash for a boss just because a boss unit token exists. Targeting remains player-click only, and protected updates wait until combat ends.
+- The Level Guide treats quest-line breadcrumbs as scouting leads, not confirmed pickups. They no longer override a real offer from the map or the correct NPC.

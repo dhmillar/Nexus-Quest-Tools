@@ -1,267 +1,435 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 457f2af..7bfcdee 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -555,20 +555,30 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
-     for _,a in ipairs(areas or {}) do
-         local n=a.kind=="zone" and #(a.rows or {}) or 0
-         if n>0 then
--            local xp=(a.verified or 0)+.75*(a.estimated or 0)
--            local pool=a.prospects and a.confirmed+.55*a.leads or n
--            local work=math.max(0,a.score or 0)
-+            -- Actual offers and historical leads are different decisions.
-+            -- A conditional payout cannot make other confirmed stops look
-+            -- more rewarding. Scout-only areas stay visible after real starts.
-+            local confirmed=a.prospects and a.confirmed>0
-+            local tier=a.prospects and not confirmed and 0 or 1
-+            local xp=(a.verified or 0)+.75*(confirmed and (a.pickupEstimated or 0) or a.estimated or 0)
-+            local pool=confirmed and a.confirmed or a.prospects and .55*a.leads or n
-+            local work=math.max(0,confirmed and (a.pickupWork or 0) or a.score or 0)
-             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
-             local fit=gap and 1/(1+.22*gap) or .5
-             local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
--            if preferNearby and a.here then score=score+.035 end
--            candidates[#candidates+1]={area=a,rank=score}
-+            -- When no offer is confirmed, preserve the preference for a
-+            -- scout in the current zone rather than sending the player
-+            -- farther on similarly uncertain information.
-+            local localStart=preferNearby and (confirmed and a.firstHere==true or not confirmed and a.here==true) or false
-+            if localStart then score=score+(confirmed and .025 or .035) end
-+            candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart}
+diff --git a/NQT/DungeonPosition.lua b/NQT/DungeonPosition.lua
+index b5859af..f426915 100644
+--- a/NQT/DungeonPosition.lua
++++ b/NQT/DungeonPosition.lua
+@@ -1840,7 +1840,7 @@ do
+     local stockBatch=1
+     local fallbackCount=0
+     local visibleBossPlates={}
+-    local krolCycle,krolRecover={},nil
++    local bossCycle,krolRecover={},nil
+     local tokens={"target","mouseover","focus","targettarget","player","pet"}
+     for i=1,5 do tokens[#tokens+1]="boss"..i end
+     for i=1,4 do
+@@ -1869,10 +1869,12 @@ do
+     local function bossIDs(name,id)
+         local j=_G.ForeverDungeonJournal_NS
+         if type(j)~="table" then j={} end
+-        local key=safe(j.CurrentDungeon) or (j.INSTANCE_ID_TO_DUNGEON and j.INSTANCE_ID_TO_DUNGEON[id])
+-            or safe(j.DungeonFromInstanceName,name)
++        -- A Journal can still be displaying the previous dungeon or a
++        -- manually browsed wing. Never import that selection as live evidence.
++        local key=field(j.INSTANCE_ID_TO_DUNGEON,id) or safe(j.DungeonFromInstanceName,name)
++        if not key and #factRoster(id)==0 then key=safe(j.CurrentDungeon) end
+         local data=key and type(j.DB)=="table" and j.DB[key]
+-        local ids,names={},{}
++        local ids,names,byID={},{},{}
+         local locale=safe(GetLocale)
+         local english=not locale or locale=="enUS" or locale=="enGB"
+         local fallback,unique={},{}
+@@ -1885,11 +1887,18 @@ do
+         end
+         for _,entry in ipairs(factRoster(id)) do
+             if mapID(entry[1]) then ids[entry[1]]=true end
+-            if english then addLabel(entry[2])
+-            else
+-                local localized=safe(j.LocalizeBossName,entry[2])
+-                if localized~=entry[2] then addLabel(localized) end
++            local label=entry[2]
++            -- Encounter titles are not /targetexact creature names. The
++            -- Forever creature cache identifies 6906 as Baelog. Keep the
++            -- Seven ID-only unless the client supplies an actual unit name.
++            if id==70 and entry[1]==6906 then label="Baelog"
++            elseif id==230 and entry[1]==9039 then label=nil end
++            if label and not english then
++                local localized=safe(j.LocalizeBossName,label)
++                label=usable(localized,"string") and localized~=label and localized or nil
+             end
++            addLabel(label)
++            if mapID(entry[1]) and label and names[label:lower()] then byID[entry[1]]=label end
+         end
+         if type(data)=="table" and type(data.bosses)=="table" then
+             for _,boss in pairs(data.bosses) do
+@@ -1897,7 +1906,8 @@ do
+                     ids[boss.npcID]=true
+                     if mapID(boss.pairNpcID) then ids[boss.pairNpcID]=true end
+                     if english then
+-                        if not boss.pairNpcID then addLabel(boss.name) end
++                        if not boss.pairNpcID and not (id==70 and boss.npcID==6906)
++                            and not (id==230 and boss.npcID==9039) then addLabel(boss.name) end
+                     else
+                         local localized=safe(j.LocalizeBossName,boss.name)
+                         if localized~=boss.name then addLabel(localized) end
+@@ -1905,7 +1915,7 @@ do
+                 end
+             end
+         end
+-        return ids,names,fallback
++        return ids,names,fallback,byID
+     end
+     local defeatedByName,deathInstance={},nil
+     local krolEncounterNPC={[3449]=258964,[3450]=258966,[3451]=258968,[3452]=258972,[3453]=259281}
+@@ -1949,9 +1959,25 @@ do
+             end
+         end
+         if usable(label,"string") then
+-            local _,names=bossIDs(dungeon,id)
++            local _,names,_,byID=bossIDs(dungeon,id)
+             local key=label:lower()
+-            if names[key] then defeatedByName[key]=true end
++            if names[key] then defeatedByName[key]=true;return end
++            -- The encounter title can differ from its primary creature
++            -- (e.g. The Lost Dwarves / Baelog). Retire both identities.
++            for _,entry in ipairs(factRoster(id)) do
++                if entry[2]:lower()==key then
++                    defeatedByName[key]=true
++                    local actor=byID[entry[1]]
++                    if actor then defeatedByName[actor:lower()]=true end
++                    for _,owner in pairs(reservations) do
++                        if owner.guid and owner.name and entry[1]>0 and
++                            tonumber(owner.guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))==entry[1] then
++                            defeatedByName[owner.name]=true
++                        end
++                    end
++                    break
++                end
++            end
          end
      end
-     table.sort(candidates,function(a,b)
-+        if a.tier~=b.tier then return a.tier>b.tier end
-         if a.rank~=b.rank then return a.rank>b.rank end
-         if a.area.verified~=b.area.verified then return a.area.verified>b.area.verified end
--        if a.area.here~=b.area.here then return a.area.here end
-+        if a.localStart~=b.localStart then return a.localStart==true end
-         if a.area.name~=b.area.name then return a.area.name<b.area.name end
-         return tostring(a.area.id)<tostring(b.area.id)
-     end)
-@@ -582,7 +592,7 @@ end
- function AT.BuildLevelingProspects(snapshot)
-     local level=snapshot and snapshot.level
-     if not id(level) or level>=60 then return {},{} end
--    local _,currentPlace=location(snapshot)
-+    local currentMap,currentPlace=location(snapshot)
-     local places=snapshot.places or {}
-     local byID,areas={},{}
-     for _,p in ipairs(places) do byID[p.id]=p end
-@@ -591,7 +601,8 @@ function AT.BuildLevelingProspects(snapshot)
-             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
-                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
-                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
--                verified=0,estimated=0,score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
-+                verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
-+                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
-             local unique={}
-             for _,q in ipairs(p.quests or {}) do
-                 if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
-@@ -636,11 +647,29 @@ function AT.BuildLevelingProspects(snapshot)
-                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
-                             if proof then
-                                 a.confirmed=a.confirmed+1
-+                                a.pickupWork=a.pickupWork+order
-+                                if xp==0 then a.pickupUnknown=a.pickupUnknown+1 end
-                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
--                                else a.estimated=a.estimated+xp end
-+                                else
-+                                    a.estimated=a.estimated+xp
-+                                    a.pickupEstimated=a.pickupEstimated+xp
-+                                end
-+                                if offer.map==currentMap then
-+                                    -- Only a current-chart action witness, not
-+                                    -- the work area's label, earns the small
-+                                    -- local preference. This is not an ETA.
-+                                    local method=q.journeyOffers[offer.id]
-+                                    local point=type(q.levelingOfferPoints)=="table" and q.levelingOfferPoints[offer.id]
-+                                    if (method=="gossip" or method=="greeting" or method=="detail") and actor
-+                                        or method=="map_offer" and type(point)=="table" and point.map==currentMap
-+                                            and ordinary(point.x) and ordinary(point.y)
-+                                            and type(point.x)=="number" and point.x>0 and point.x<1
-+                                            and type(point.y)=="number" and point.y>0 and point.y<1 then a.firstHere=true end
-+                                end
-                             else
-                                 a.leads=a.leads+1
-                                 a.estimated=a.estimated+xp
-+                                a.leadEstimated=a.leadEstimated+xp
-                             end
-                             if xp==0 then a.unknownXP=a.unknownXP+1 end
-                             a.score=a.score+order*(proof and 1 or .55)
-@@ -716,12 +745,15 @@ end
- local function areaProjection(area,level)
-     local lo,hi=area.lo,area.hi
-     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
--    local xp=area.prospects and (area.verified or 0)+(area.estimated or 0) or area.verified
-+    if area.prospects and area.confirmed==0 then
-+        return band.."  |  No confirmed pickups. Scout rewards depend on offers."
-+    end
-+    local xp=area.prospects and (area.verified or 0)+(area.pickupEstimated or 0) or area.verified
-     if not id(xp) then return band.."  |  No verified quest XP to project" end
-     if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
-     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
-     if gain==nil then return band.."  |  Current XP unavailable" end
--    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and area.estimated>0 and "projected " or "verified ")
-+    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and (area.pickupEstimated or 0)>0 and "projected " or "verified ")
-     -- This is an estimate at today's quest payouts, not a final reward
-     -- promise when the character levels, conditions change, or a row expires.
-     if ending==60 then return from.."est. reaches level 60 (cap)" end
-@@ -1157,17 +1189,21 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
+ 
+@@ -2000,7 +2026,9 @@ do
+         return result
      end
-     local function reward(a)
--        local total=a.verified+a.estimated
--        return total>0 and fmt(total)..(a.estimated>0 and " projected XP" or " verified XP") or "XP not reported"
-+        local total=a.verified+(a.pickupEstimated or 0)
-+        if a.confirmed==0 then
-+            return a.leadEstimated>0 and fmt(a.leadEstimated).." XP if offered" or "XP not reported"
-+        end
-+        return total>0 and fmt(total)..(a.pickupEstimated>0 and " projected XP" or " verified XP") or "XP not reported"
-     end
-     function desk:Progress()
-         local a=self.area
-         if not a or not self:IsShown() then return end
--        local xp=a.verified+a.estimated
-+        if a.confirmed==0 then self.gain:SetText("No confirmed pickups");return end
-+        local xp=a.verified+a.pickupEstimated
-         local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,w.result.level,xp)
-         local projection=gain and xp>0 and (ending==60 and "Est. level 60" or not full and "At least level "..ending
-             or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
--        local missing=a.unknownXP>0 and (a.unknownXP.." unknown") or nil
-+        local missing=a.pickupUnknown>0 and (a.pickupUnknown.." unknown") or nil
-         self.gain:SetText(projection and (projection..(missing and ("  /  "..missing) or "")) or missing or "Quest rewards only")
-     end
-     function desk:Paint(a,zones,rank,notice)
-@@ -1291,14 +1327,18 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local cw=math.floor((width-16)/3)
-         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
-         local alt=zones[rank==1 and 2 or 1]
--        local comparison=a.here and "Already in this zone" or match and ("Fits level "..w.result.level) or "Reward and effort"
--        if alt and a.unknownXP==0 and alt.unknownXP==0 then
--            local diff=(a.verified+a.estimated)-(alt.verified+alt.estimated)
--            if diff>0 then comparison=("+"..fmt(diff)..(a.estimated+alt.estimated>0 and " est. XP" or " XP").." vs "..alt.name)
--            elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed than "..alt.name end
+ 
+-    local function scan(name,id,preview,ids,names,confirmed)
++    local function scan(name,id,preview,ids,names,confirmed,byID)
++        local scoped=#factRoster(id)>0
++        local blocked={}
+         local seen,seenByName,occupied,candidates,units={},{},{},{},{}
+         local byToken={}
+         for _,unit in ipairs(tokens) do units[#units+1]=unit end
+@@ -2015,14 +2043,14 @@ do
+         local plates=safe(C_NamePlate and C_NamePlate.GetNamePlates)
+         if usable(plates,"table") then
+             for _,plate in ipairs(plates) do
+-                local unit=plate.namePlateUnitToken
+-                if id==3039 and not allowedToken(unit) then unit=plate.unitToken end
++                local unit=field(plate,"namePlateUnitToken")
++                if not allowedToken(unit) then unit=field(plate,"unitToken") end
+                 if allowedToken(unit) then units[#units+1]=unit end
+             end
+         end
+         -- Some Forever plates only expose a usable token in the added event.
+         -- Store tokens, never identity or living status; verify both each scan.
+-        if id==3039 then
++        if scoped and next(visibleBossPlates) then
+             local eventTokens={}
+             for unit in pairs(visibleBossPlates) do eventTokens[#eventTokens+1]=unit end
+             table.sort(eventTokens)
+@@ -2030,10 +2058,7 @@ do
+         end
+         local unknowns={}
+         local deadNames,livingNames,rosterName={},{},{}
+-        for _,entry in ipairs(factRoster(id)) do
+-            local key=entry[2]:lower()
+-            if names[key] then rosterName[entry[1]]=key end
 -        end
-+        local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
-+        if a.confirmed==0 then comparison="Scout leads, not ready pickups"
-+        elseif alt and alt.confirmed==0 then comparison="Confirmed work first"
-+        elseif alt and a.pickupUnknown==0 and alt.pickupUnknown==0 then
-+            local diff=(a.verified+a.pickupEstimated)-(alt.verified+alt.pickupEstimated)
-+            if diff>0 then
-+                comparison="+"..fmt(diff)..(a.pickupEstimated+alt.pickupEstimated>0 and " est. XP" or " XP").." from offers"
-+            elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed offers" end
++        for npc,label in pairs(byID) do rosterName[npc]=label:lower() end
+         local directOwner
+         local candidateGUIDs,scanned={},{}
+         for _,unit in ipairs(units) do
+@@ -2057,11 +2082,7 @@ do
+                 if not usable(label,"string") then label=nil end
+                 local proof={mark=mark,dead=dead,readable=readable,knownDead=knownDead,guid=guid}
+                 byToken[unit]=proof
+-                if id==3039 and rosterName[npc] and (not label or label=="") then
+-                    for _,entry in ipairs(factRoster(id)) do
+-                        if entry[1]==npc then label=entry[2];break end
+-                    end
+-                end
++                if not label or label=="" then label=byID[npc] end
+                 local nameKey=label and label:lower() or (unit=="target" and lastTargetLabel or nil)
+                 if unit=="target" then directOwner={guid=guid,name=nameKey,unit=unit} end
+                 if guid and (not seen[guid] or readable or dead==true) then seen[guid]=proof end
+@@ -2078,10 +2099,20 @@ do
+                 local reachable=unit=="target" or unit=="mouseover" or allowedToken(unit) or unit:match("^boss%d$")
+                 local classification=safe(UnitClassification,unit)
+                 local rosterBoss=(npc and ids[npc]) or (not npc and label and names[label:lower()])
++                -- A few catalog rows have no ID or an alternate live ID.
++                -- Require the exact observed name in THIS instance AND the
++                -- matching shipped creature-ID record. Do not guess an ID
++                -- or synthesize a name for a hidden, unverified variant.
++                if not rosterBoss and npc and label and names[nameKey] then
++                    local creatures=AT.QuestMobData and AT.QuestMobData.creatures
++                    local record=creatures and creatures[npc]
++                    rosterBoss=record and record[1]==label
++                end
+                 local boss
+-                if id==3039 then
++                if scoped then
+                     reachable=reachable or unit=="focus" or unit:match("^party%dtarget$") or unit:match("^raid%d+target$")
+-                    boss=rosterBoss
++                    boss=rosterBoss and safe(UnitIsPlayer,unit)~=true
++                        and not (guid and guid:match("^Player%-"))
+                 else
+                     boss=rosterBoss or (usable(classification,"string") and classification=="worldboss") or unit:match("^boss%d$")
+                 end
+@@ -2093,9 +2124,11 @@ do
+                 end
+                 local key=guid or label
+                 local attack=safe(UnitCanAttack,"player",unit)
++                if scoped and label and names[nameKey] and (not boss or
++                    (ordinary(attack) and attack==false)) then blocked[nameKey]=true end
+                 if reachable and boss and key and not confirmed[nameKey or ""]
+                     and not confirmed[rosterName[npc] or ""] and not candidateGUIDs[key]
+-                    and (id~=3039 and (not knownDead or dead~=true) or id==3039 and knownDead and dead==false)
++                    and (not scoped and (not knownDead or dead~=true) or scoped and knownDead and dead==false)
+                     and ordinary(attack) and attack==true then
+                     if label and label~="" then
+                         local distance,checked=safe(UnitDistanceSquared,unit)
+@@ -2164,14 +2197,23 @@ do
+                 if not sameOwner(other,ownerKey) then c.canMark=false;break end
+             end
+         end
++        -- Exact targeting cannot safely distinguish two same-name actors
++        -- in range if the client has exposed a conflicting creature ID.
++        if next(blocked) then
++            local safeCandidates={}
++            for _,c in ipairs(candidates) do
++                if not blocked[c.label:lower()] then safeCandidates[#safeCandidates+1]=c end
++            end
++            candidates=safeCandidates
 +        end
-+        local upside=a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
-         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
--            ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
-+            upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
-         self.companion=nextEntry
-         card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
-             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
-@@ -3241,7 +3281,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         areaHint:SetText(areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-             or planner and (capped and "Level cap reached. Open Dungeons for dungeon quests."
-                 or "No eligible unfinished quest starts found. Waiting for character quest history or a verified offer.")
--            or top and not selected and "Ranked by unfinished pickups, projected XP, effort, and level fit."
-+            or top and not selected and "Confirmed pickups first. Scout XP does not rank as available work."
-             or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
-             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
-             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
-@@ -3335,7 +3375,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
-                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
-                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
--                    if item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
-+                    if item.prospects then
-+                        if item.pickupEstimated>0 then detail[#detail+1]=("%d est. XP from offers"):format(item.pickupEstimated) end
-+                        if item.leadEstimated>0 then detail[#detail+1]=("%d XP if offered"):format(item.leadEstimated) end
-+                    elseif item.estimated>0 then detail[#detail+1]=("%d est. XP"):format(item.estimated) end
-                     if item.unknownXP>0 then detail[#detail+1]=("%d XP unknown"):format(item.unknownXP) end
-                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
-                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
+         local eligible=candidates
+-        if id==3039 and #candidates>1 and lastPress then
++        if scoped and #candidates>1 and lastPress then
+             -- Marker availability must not keep selecting the same boss.
+             -- Finish visiting this set before repeating; retain the usual
+             -- nearest/unmarked preference inside the remaining set.
+             eligible={}
+             for _,c in ipairs(candidates) do
+-                if not krolCycle[c.label:lower()] then eligible[#eligible+1]=c end
++                if not bossCycle[c.label:lower()] then eligible[#eligible+1]=c end
+             end
+             if #eligible==0 then
+                 for _,c in ipairs(candidates) do
+@@ -2196,7 +2238,8 @@ do
+             for _,icon in ipairs(raidOrder) do
+                 local retryOwner=retries[icon]
+                 if retryOwner then
+-                    for _,c in ipairs(eligible) do
++                    -- A cleared mark outranks round-robin history.
++                    for _,c in ipairs(id==3039 and eligible or candidates) do
+                         if sameOwner(retryOwner,{guid=c.guid,name=c.label:lower(),unit=c.unit}) then
+                             c.index=icon;pick=c;break
+                         end
+@@ -2212,7 +2255,7 @@ do
+                 if owner and owner.name and not nativeRetries[owner.name] then nativeRetries[owner.name]=icon end
+             end
+         end
+-        return pick,#unresolved==0 and index or nil,index~=nil and #unresolved>0,deadNames,livingNames,nativeRetries
++        return pick,#unresolved==0 and index or nil,index~=nil and #unresolved>0,deadNames,livingNames,nativeRetries,blocked
+     end
+ 
+     -- Only the bound Smart Target button builds its macro on each physical
+@@ -2229,6 +2272,7 @@ do
+ 
+     -- Guard separately, then use the same native ping a player types.
+     local pingTarget="\n/stopmacro [noexists]\n/ping [@target] Attack"
++    local blindPing="\n/ping [@target,harm,nodead] Attack"
+     local function reacquireTail(label)
+         if not label then return "" end
+         return "\n/targetexact [noexists][dead] "..label.."\n/atmob v"..planFor(label:lower())
+@@ -2249,14 +2293,14 @@ do
+             -- Every known candidate already has a mark. Reacquire the
+             -- last one rather than start over at an out-of-range entry.
+             return "/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"..reacquireTail(recent)
+-                ..clearDead..(AT.db.bossMarkPing and pingTarget or "")
++                ..clearDead..(AT.db.bossMarkPing and blindPing or "")
+         end
+         if #freeNames==0 then return end
+         searchSlots,searchHit={},nil
+         local body="/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"
+-        local ping=AT.db.bossMarkPing and pingTarget or ""
++        local ping=AT.db.bossMarkPing and blindPing or ""
+         local recover=reacquireTail(recent)..clearDead..ping
+-        local mark=free and ("\n/tm [nodead] ~"..free) or ""
++        local mark=free and ("\n/tm [@target,harm,nodead] ~"..free) or ""
+         local tail,count,lastProbe
+         for _,entry in ipairs(freeNames) do
+             local name,slot=entry[1],entry[2]
+@@ -2337,29 +2381,29 @@ do
+         if id~=lastInstance then
+             reservations,lastInstance,stockBatch,lastAttempt,lastPress={},id,1,nil,nil
+             plans,planIDs,lastTargetLabel={},{},nil
+-            krolCycle,krolRecover={},nil
++            bossCycle,krolRecover={},nil
+         end
+         if (kind=="raid" or safe(IsInRaid)==true) and safe(UnitIsGroupLeader,"player")~=true
+             and safe(UnitIsGroupAssistant,"player")~=true then
+             return true,nil,"You need raid marking permission."
+         end
+-        local ids,names,fallback=bossIDs(name,id)
++        local ids,names,fallback,byID=bossIDs(name,id)
+         local confirmed=journalDefeated(id,fallback)
+         enterDeathScope(id)
+-        if id==3039 then
++        if #factRoster(id)>0 then
+             for icon,owner in pairs(reservations) do
+                 if owner.name and (confirmed[owner.name] or defeatedByName[owner.name]) then
+                     reservations[icon]=nil
+                 end
+             end
+         end
+-        local pick,free,unreadable,deadNames,livingNames,retries=scan(name,id,preview,ids,names,confirmed)
++        local pick,free,unreadable,deadNames,livingNames,retries,blocked=scan(name,id,preview,ids,names,confirmed,byID)
+         for key in pairs(deadNames) do if not livingNames[key] then defeatedByName[key]=true end end
+         for key in pairs(livingNames) do defeatedByName[key]=nil end
+         local kept={}
+         for _,label in ipairs(fallback) do
+             local key=label:lower()
+-            if not defeatedByName[key] and not confirmed[key] then kept[#kept+1]=label end
++            if not defeatedByName[key] and not confirmed[key] and not blocked[key] then kept[#kept+1]=label end
+         end
+         fallback,fallbackCount=kept,#kept
+         if id==3039 then
+@@ -2388,6 +2432,22 @@ do
+             return true,action
+         end
+         if stockBatch>fallbackCount then stockBatch=1 end
++        -- A visible boss we just marked must not starve the next one if
++        -- its nameplate is hidden. Probe another unowned exact name; the
++        -- usual short-macro recovery still keeps the last success handy.
++        if pick and not pick.index and lastPress and lastPress.name==pick.label:lower()
++            and free and fallbackCount>1 then
++            local held={}
++            for _,owner in pairs(reservations) do if owner.name then held[owner.name]=true end end
++            if held[lastPress.name] then
++                for offset=0,fallbackCount-1 do
++                    local slot=(stockBatch+offset-1)%fallbackCount+1
++                    if not held[fallback[slot]:lower()] then
++                        stockBatch=slot;pick=nil;break
++                    end
++                end
++            end
++        end
+         local labels={}
+         if pick then
+             local label=pick.label
+@@ -2437,8 +2497,9 @@ do
+             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
+ 
+         end
+-        local ping=AT.db.bossMarkPing and pingTarget or ""
+-        body=body..(index and ("\n/tm [nodead] ~"..index) or "")
++        local ping=AT.db.bossMarkPing and (pick and pingTarget or blindPing) or ""
++        local markCondition=pick and "[nodead]" or "[harm,nodead]"
++        body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
+             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
+         if not pick then
+             if not smart then
+@@ -2480,7 +2541,7 @@ do
+         if id==3039 then
+             if safe(UnitExists,"target")~=true or safe(UnitIsDeadOrGhost,"target")~=false then return end
+             if nativeFallback and safe(SecureCmdOptionParse,krolAlive.." yes")~="yes" then return end
+-        elseif safe(SecureCmdOptionParse,"[@target,exists,nodead] yes")~="yes" then return end
++        elseif safe(SecureCmdOptionParse,"[@target,harm,nodead] yes")~="yes" then return end
+         local observed,readable=get("target",GetRaidTargetIndex)
+         local guid=safe(UnitGUID,"target")
+         local label=safe(UnitName,"target")
+@@ -2497,14 +2558,14 @@ do
+             if canRecordBossSighting(dungeon,id,shown,identity,planned) then recordBossSighting(id,shown) end
+         end) end
+         lastTargetLabel=name
+-        if id==3039 and name and name~=(lastPress and lastPress.name) then
+-            if krolCycle[name] then krolCycle={} end
+-            krolCycle[name]=true
++        if name and name~=(lastPress and lastPress.name) then
++            if bossCycle[name] then bossCycle={} end
++            bossCycle[name]=true
+         end
+         lastPress={name=name or "unknown boss",guid=identity,icon=index,at=GetTime(),
+             observed=validRaidIcon(observed) and observed or nil,readable=readable}
+         if index==0 then
+-            if id==3039 and C_Timer and C_Timer.After and AT.RefreshBossActionBar then
++            if C_Timer and C_Timer.After and AT.RefreshBossActionBar then
+                 C_Timer.After(0,AT.RefreshBossActionBar)
+             end
+             return
+@@ -2532,7 +2593,7 @@ do
+ 
+     function AT.ObserveBossSearch(plan)
+         if not searchHit and plans[plan] and context() and safe(InCombatLockdown)~=true
+-            and safe(SecureCmdOptionParse,"[@target,exists,nodead] yes")=="yes" then
++            and safe(SecureCmdOptionParse,"[@target,harm,nodead] yes")=="yes" then
+             searchHit=plan
+         end
+     end
+@@ -2641,7 +2702,7 @@ do
+                 if id~=lastInstance or (kind~="party" and kind~="raid") then
+                     reservations,lastInstance,stockBatch,lastAttempt,lastPress={},nil,1,nil,nil
+                     plans,planIDs,lastTargetLabel={},{},nil
+-                    krolCycle,krolRecover={},nil
++                    bossCycle,krolRecover={},nil
+                 end
+             end
+             if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
+@@ -2653,9 +2714,9 @@ do
+             if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED"
+                 or event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then
+                 local _,id=context()
+-                if event=="UNIT_TARGET" and (id~=3039 or not usable(arg1,"string")
++                if event=="UNIT_TARGET" and (not usable(arg1,"string")
+                     or not (arg1:match("^party%d$") or arg1:match("^raid%d+$"))) then return end
+-                if id==3039 and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then
++                if id and #factRoster(id)>0 and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then
+                     AT.RefreshBossActionBar()
+                 end
+             end
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index 826b31e..a187182 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1517,17 +1517,23 @@ function AT.BuildLevelGuide(playerLevel,size)
+                 for _,k in ipairs({"startMapID","isHidden","inProgress","isOnQuest","isAccountCompleted"}) do
+                     if not plain(v[k]) or k~="startMapID" and v[k]~=nil and v[k]~=false then valid=false;break end
+                 end
+-                if not valid and positive(q) then blockedStarts[q]=true end
++                if not valid and not questLines and positive(q) then blockedStarts[q]=true end
+             end
+             local proof=positive(q) and strictProof[q]
+-            -- A strict successor can be mapped only by a matching live POI;
+-            -- QuestLine suggestions stay advisory unless an NPC actually offers it.
++            -- QuestLineInfo locates a story cue, not a witnessed starter.
++            -- It has no giver identity and cannot authorize or invalidate
++            -- independent map POIs, visible NPC offers or carried items.
++            -- Keep a readable line as a catalog area hint only; its XY is
++            -- not a quest giver position. Exact prior/eligibility checks
++            -- still decide whether a known starter is worth scouting.
+             local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
+-            if valid and strictOK and (not questLines or positive(actual)) and not opposedMapGiver(q,nativeMap,v) then
+-                pin(q,p,live,questLines and "quest_line" or "map_offer")
++            if questLines then
++                if valid and positive(actual) then pin(q,p,known) end
++            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v) then
++                pin(q,p,live,"map_offer")
+                 local x,y=field(v,"x"),field(v,"y")
+                 local previous=positive(q) and nativeStarts[q]
+-                if not admissionOnly and not questLines and positive(q) and positive(nativeMap)
++                if not admissionOnly and positive(q) and positive(nativeMap)
+                     and p.map==nativeMap and validPoint(x,y) then
+                     -- Store only a name witnessed on this precise, live
+                     -- offer chart. A conflicting or unnamed duplicate
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index c9b8c9e..e64c937 100644
+index e64c937..784430c 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1608
-+## Version: 1.5.1609
+-## Version: 1.5.1609
++## Version: 1.5.1610
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDB.lua b/NQT/NQTDB.lua
-index 1a598e8..565ca04 100644
---- a/NQT/NQTDB.lua
-+++ b/NQT/NQTDB.lua
-@@ -10150,6 +10150,44 @@ do
-  end
- end
- 
-+-- The prescribed gates have one physical floor, although the native
-+-- Silverpine and Tirisfal art overlap here. Bind only these exact world
-+-- endpoints to their independently confirmed chart pairs. Reuse the
-+-- existing reciprocal paths; do not admit Tirisfal to the overlay domain.
-+do
-+ local w=db.MapPinDryLinks and db.MapPinDryLinks[0]
-+ if w and w.build=="71139" and w.charts[1421] and not w.charts[1420] then
-+  local start={
-+   {102,27,815.9203980099503,218.90547263681592,34.065147399902344,15494},
-+   {107,24,855.7213930348258,195.02487562189054,35.81612014770508,15805},
-+   {128,22,1022.8855721393035,179.1044776119403,36.79487228393555,15805},
-+  }
-+  local finish={
-+   start[2],
-+   {131,27,1046.766169154229,218.90547263681592,35.299537658691406,16194},
-+  }
-+  local function bind(a,b,charts)
-+   for _,row in ipairs(w.rows) do
-+    local groups=row[7]
-+    if row[1]==a[1] and row[2]==a[2] and row[3]==b[1] and row[4]==b[2]
-+     and row[6]==nil and groups and groups[1]==a[6] and groups[2]==b[6]
-+     and type(row[5])=="table" and #row[5]>1 then
-+      for _,maps in ipairs(charts) do
-+       local witness={a[3],a[4],b[3],b[4],originFloors={a[5],b[5]},exactChartRoundTrip=true}
-+       local scope={maps,{witness},maps==1420 and "same-chart-witness" or nil}
-+       w.rows[#w.rows+1]={a[1],a[2],b[1],b[2],row[5],nil,groups,
-+        {{a[1],a[2],a[1],a[2]},{b[1],b[2],b[1],b[2]}},"exact-pair",nil,scope}
-+      end
-+      break
-+    end
-+   end
-+  end
-+  bind(start[1],finish[1],{{1421,1420}})
-+  bind(start[1],finish[2],{{1421,1420}})
-+  bind(start[3],finish[2],{{1421,1420},{1420,1421},1420})
-+ end
-+end
-+
- do
- -- Exact 71139 verified flat reciprocal dry player origin connectors, Westfall #155.
- -- Original player observations: Efficient Games (https://efficient.games), CC BY 4.0.
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
-index 574ae86..14bba7b 100644
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -4804,6 +4804,18 @@ local function matchesPinWitness(r,D,from,to,side)
-                 local f=forward and exact(x,y,u,v) and exact(X,Y,U,V)
-                 local b=reverse and exact(x,y,U,V) and exact(X,Y,u,v)
-                 if f or b then
-+                    if pair.exactChartRoundTrip then
-+                        local function observedZone(p,u,v)
-+                            local chart=call(C_Map.GetMapInfo,p.map)
-+                            local kind=(not issecretvalue or not issecretvalue(chart))
-+                                and type(chart)=="table" and rawget(chart,"mapType")
-+                            local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+                            if not finite(kind) or kind~=zone then return false end
-+                            local inverse=projectOut(w,u,v,p.map)
-+                            return inverse~=nil and abs(inverse.x-p.x)<=.000001 and abs(inverse.y-p.y)<=.000001
-+                        end
-+                        if not observedZone(from,x,y) or not observedZone(to,X,Y) then return false end
-+                    end
-                     -- Optional live-floor witnesses bind a surveyed two-leg
-                     -- composition to the exact outdoor origin in either direction.
-                     local floors=pair.originFloors
