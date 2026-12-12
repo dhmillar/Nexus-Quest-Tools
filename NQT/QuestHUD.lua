@@ -4401,9 +4401,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         local objectAction=not row.partyOnly and call(AT.GetRankQuestReadyObjectAction,row.id,map,area,npc,npcOnly)
         if is(objectAction,"string") then add(objectAction,0,.56,.86,.83) end
         if not row.partyOnly and (not is(npc,"string") or npc=="") then
-            local recipient,recordedArea=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
+            local recipient,recordedArea,landmark=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
             if is(recipient,"string") and recipient~="" then
                 local where=not area and is(recordedArea,"string") and (" · "..recordedArea) or ""
+                if not coords and is(landmark,"string") then where=" · "..landmark..where end
                 add("Recorded hand-in: "..recipient..where,0,.93,.74,.38)
             end
         end

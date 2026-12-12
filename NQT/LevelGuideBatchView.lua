@@ -3144,7 +3144,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
     desk.compare=click("Compare plans",function()
         if not picker.planBoard then return end
-        if w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput() then
+        if w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
+            or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput() then
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
         end
@@ -8742,6 +8743,74 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
+    -- A native phase flag can change before the same stock map marker
+    -- changes. Only deliberate Auto visits can recheck these exact IDs.
+    -- The normal census still owns all offer, history and reward decisions.
+    function w:HasFreshLevelingPhaseInput()
+        local s,Q=autoProspectSnapshot(self)
+        if not (s and prospectCensus==s and s.rawPlayerMap==s.currentMap) then return false end
+        local map=s.currentMap
+        local checked,n={},0
+        local function withdraw(a,row)
+            if not (a and row and row.actionable and row.action=="pick_up" and not row.partyDeferred
+                and id(row.id) and n<6 and not checked[row.id]) then return false end
+            local src=a.sources[row.id]
+            local q=src and src.quest
+            local point=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+            if not (q and src.offerMap==map and q.confirmed and not q.held and q.journeyOffers
+                and q.journeyOffers[src.offerPlaceID]=="map_offer" and point and point.map==map
+                and point.stockAnonymous and id(point.catalogEntity) and safeTitle(point.catalogActor)) then return false end
+            checked[row.id],n=true,n+1
+            return read(Q.IsQuestDisabledForSession,row.id)==true
+        end
+        if desk.census==s and withdraw(desk.area,desk.item) then return true end
+        for i=1,math.min(2,#(prospectRank or {})) do
+            local area=prospectRank[i]
+            for j,row in ipairs(area.rows) do
+                if j>12 or n>=6 or not row.actionable then break end
+                if withdraw(area,row) then return true end
+            end
+        end
+        local old=s.disabledLevelingStarts
+        if type(old)~="table" then return false end
+        local reconsider={}
+        for q,proof in pairs(old) do
+            if id(q) and s.completed and s.completed[q]==false and read(Q.IsQuestDisabledForSession,q)==false
+                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+                and read(Q.IsQuestTrivial,q)~=true then reconsider[q]=proof end
+        end
+        if not next(reconsider) then return false end
+        -- Only the fresh live marker at its earlier independently matched
+        -- NPC can wake a withheld row. Read at most one map on this path.
+        local fresh=read(Q.GetQuestsOnMap,map)
+        if type(fresh)~="table" or #fresh==0 or #fresh>128 then return false end
+        local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
+        local witnessed={}
+        for _,v in ipairs(fresh) do
+            if ordinary(v) and type(v)=="table" and id(v.questID) then
+                local q=v.questID
+                local proof=reconsider[q]
+                if proof then
+                    if witnessed[q]~=false and ordinary(v.mapID) and v.mapID==map
+                        and read(AT.LevelGuideMapOfferOwnsChart,v,map,map)==true
+                        and ordinary(v.childDepth) and (v.childDepth==nil or v.childDepth==0)
+                        and ordinary(v.isQuestStart) and v.isQuestStart==true
+                        and ordinary(v.inProgress) and v.inProgress==false
+                        and ordinary(v.isMapIndicatorQuest) and v.isMapIndicatorQuest==false
+                        and ordinary(v.isHidden) and (v.isHidden==nil or v.isHidden==false)
+                        and ordinary(v.isOnQuest) and (v.isOnQuest==nil or v.isOnQuest==false)
+                        and ordinary(v.isAccountCompleted) and (v.isAccountCompleted==nil or v.isAccountCompleted==false)
+                        and ordinary(v.questGiverName) and v.questGiverName==nil
+                        and ordinary(v.x) and ordinary(v.y) and v.x==proof.x and v.y==proof.y then
+                        local actor,entity=read(AT.MatchLevelGuideMapOfferContact,q,map,v.x,v.y,side)
+                        witnessed[q]=actor==proof.actor and entity==proof.entity
+                    else witnessed[q]=false end
+                end
+            end
+        end
+        for _,yes in pairs(witnessed) do if yes then return true end end
+        return false
+    end
     -- Explicit Leveling-tab entry can precede QUEST_* notifications.
     -- A bad/empty chart response does not revoke a confirmed old offer.
     function w:HasFreshLevelingProspectInput()
@@ -8754,6 +8823,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local usable={}
             for _,p in ipairs(list) do
                 if ordinary(p) and type(p)=="table" and id(p.questID)
+                    -- A moved or conflicting marker for a known disabled
+                    -- quest is not a newly available different quest.
+                    and not (s.disabledLevelingStarts and s.disabledLevelingStarts[p.questID])
                     and ordinary(p.isQuestStart) and p.isQuestStart==true
                     and read(AT.LevelGuideMapOfferOwnsChart,p,chart,s.currentMap)==true
                     and (p.mapID==nil or ordinary(p.inProgress) and p.inProgress==false)

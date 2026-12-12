@@ -2363,6 +2363,11 @@ local recordedRankReadyRecipients={
     [5724]={[2]={1456,"Rahauro",71346,"Returning the Lost Satchel","ffffffffffffffff",0,"Thunder Bluff",true}}, -- exact NPC 11833
     [97235]={[1]={1452,"Nelanna Keeneye",71346,"A Ring of Gems","ffffffffffffffff",0,"Winterspring",true},[2]={1452,"Nelanna Keeneye",71346,"A Ring of Gems","ffffffffffffffff",0,"Winterspring",true}}, -- exact NPC 266861
     [97267]={[1]={1452,"Thera Duskwhisper",71346,"Unsullied Owl Statuette","ffffffffffffffff",0,"Winterspring",true},[2]={1452,"Thera Duskwhisper",71346,"Unsullied Owl Statuette","ffffffffffffffff",0,"Winterspring",true}}, -- exact NPC 268606
+    -- Build-specific exact recipient evidence independent of Guide availability.
+    -- #1268: b71139 pane takes, plus b71346 same chart/name and exact objective.
+    [2927]={[1]={1426,"Ozzie Togglevolt",71139,"The Day After","ffffffffffffffff",0,"Dun Morogh",true,{[71139]=true,[71346]=true},"Kharanos"}},
+    -- The b71139 Horde pane instead takes this quest at Owen Thadd. Do not borrow it.
+    [78142]={[1]={1453,"Garion Wendell",71139,"Bewitchments and Glamours","ffffffffffffffff",0,"Stormwind City",true,{[71139]=true}}},
 }
 function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     local rows=pos(qid) and recordedRankReadyRecipients[qid]
@@ -2374,6 +2379,7 @@ function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     local build,version=cohortClientBuild()
     if not public(version,"string") or version~="1.60.1" or
         (build~=71139 and build~=71309 and build~=71346) or build<p[3] then return end
+    if p[9] and not p[9][build] then return end
     local Q=C_QuestLog
     if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
         or value(Q and Q.IsQuestDisabledForSession,qid)==true then return end
@@ -2385,7 +2391,7 @@ function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
         -- Current ready-only receipts remain separate from Guide eligibility.
         -- A missing older catalogue row is allowed only with exact live title,
         -- the current verified client, and no contradictory catalogue data.
-        if title~=p[4] or def and (def[9]~=p[4] or def[5]~=p[5]) then return end
+        if title~=p[4] or p[9] and not def or def and (def[9]~=p[4] or def[5]~=p[5]) then return end
         for _,key in ipairs({"IsFailed","IsQuestDisabledForSession"}) do
             local reader=Q[key]
             if type(reader)=="function" then
@@ -2409,13 +2415,14 @@ function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     -- Only a display label. Never compete with a live destination on a
     -- different chart or turn a recorded city/zone into a waypoint.
     if not public(resolvedChart,"nil") and (not pos(resolvedChart) or resolvedChart~=p[1]) then return end
-    if value(IsInInstance)==true then return end
+    local instance=value(IsInInstance)
+    if instance==true or p[9] and instance~=false then return end
     local info=value(C_Map and C_Map.GetMapInfo,p[1])
     local name=public(info,"table") and info.name
     local area=public(name,"string") and #name<=80 and not name:find("[|%c]") and name~="" and name or p[7]
     if not public(existingArea,"nil") and (not public(existingArea,"string")
         or existingArea~=p[7] and existingArea~=area) then return end
-    return p[2],area
+    return p[2],area,p[10]
 end
 
 -- Exact physical hand-ins, not NPCs to target. Directions adapt native open

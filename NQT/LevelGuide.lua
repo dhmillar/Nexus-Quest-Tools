@@ -3200,6 +3200,21 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local timbermaw=AT.GetLevelGuideTimbermawRequirement(q,d)
                 local centaur=AT.GetLevelGuideCentaurPayoutRule(q,d)
                 local eligible=not blocked(q)
+                if not eligible and not h and isDone==false and not blockedStarts[q] and not hiddenQuestIDs[q]
+                    and p==currentArea and p.kind=="zone" and rawCurrent==currentMap and liveStart and liveStart[p.id]
+                    and factionOkay and raceOkay and classOkay and level==reported and level>=minLevel then
+                    -- The already captured stock start will only be used
+                    -- to decide whether a deliberate Auto visit needs a
+                    -- fresh census. It never grants an offer by itself.
+                    local point=fieldPoints[q] and fieldPoints[q][p.id]
+                    local phase=p.disabledLevelingStarts
+                    if point and point.stockAnonymous and point.map==currentMap and positive(point.catalogEntity)
+                        and validName(point.catalogActor) and (not phase or phase.count<6) then
+                        if not phase then phase={count=0};p.disabledLevelingStarts=phase end
+                        phase.count=phase.count+1
+                        phase[q]={actor=point.catalogActor,entity=point.catalogEntity,x=point.x,y=point.y}
+                    end
+                end
                 -- Static cache rows can include explicitly marked internal
                 -- quests. Only a real held quest or live starting POI wins.
                 local plausible=plausibleQuest(q,d and d[9])
@@ -3850,6 +3865,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
+        disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
         -- The native API may return nothing. A readable empty list and
@@ -15017,6 +15033,7 @@ local function buildWindow()
                     or w.HasJourneyNewHeldEvidence and w:HasJourneyNewHeldEvidence()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
+                    or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()

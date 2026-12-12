@@ -2284,7 +2284,14 @@ local function verifySplitObjective(old,ctx,expected)
         or call(AT.IsRecoveredWaypointOriginGround,{map=ctx.id,x=u,y=v},world,px,py,pz)~=true then return end
     local a,ax,ay=worldPosition(old.map,old.x,old.y)
     local b,bx,by=worldPosition(ctx.id,x,y)
-    if a~=world or b~=world or (ax-bx)^2+(ay-by)^2<=2^2 then return end
+    if a~=world or b~=world then return end
+    local separation=(ax-bx)^2+(ay-by)^2
+    local samePoint=separation<=.10^2
+    -- A fresh stock-scoped chart can name the same exact world point.
+    -- Approximate overlaps are not identity, and a coincident point on an
+    -- unsupported or layered floor is still not a usable endpoint.
+    if separation<=2^2 and not samePoint or samePoint
+        and call(AT.IsBundledColdOutdoorPin,{map=ctx.id,x=x,y=y},world)~=true then return end
     local function roundTrip(m,wx,wy,x,y)
         local id,pos=call(old.inverse,world,call(CreateVector2D,wx,wy),m)
         local u,v
@@ -2317,7 +2324,9 @@ local function verifySplitObjective(old,ctx,expected)
         if p[1]==old.map and p[2]==old.x and p[3]==old.y then was=true end
         if p[1]==ctx.id and p[2]==x and p[3]==y then will=true end
     end
-    if not (was and will) then return end
+    -- A representation change keeps the original independently witnessed
+    -- pending objective, not a newly inferred destination or another slot.
+    if not was or not (will or samePoint) then return end
     local px,py=splitNativePoints(old,ctx)
     if px~=x or py~=y then return end
     return {quest=old.quest,map=ctx.id,x=x,y=y,slot=pending,item=item,kind=kind,count=count}
