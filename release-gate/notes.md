@@ -1,9 +1,9 @@
 ## Level Guide
-- Atlas and the Plan Board use the XP from the exact quest offer you've opened. Confirmed zero-XP rewards stay zero; missing data stays unknown instead of borrowing another quest's reward.
+- Follow tells you when to choose a reward in the open quest panel. After your selection, it confirms that a reward is selected and leaves the turn-in to you.
+- A verified zero-XP offer shows 0 XP in the Atlas and Plan Board. It no longer counts as an unknown reward that can incorrectly push a zone ahead of another.
 
-## Rank Quest
-- Shows live reputation requirements and a verified shortfall on 61 held quests without changing whether they're ready.
-- Added verified exploration and contact directions for 20 quests, including the Jasperlode approach, Wetlands through Dun Algaz, and Sentry Point.
+## Routing
+- Walking lines now recover for exact held objectives when WoW lists multiple legitimate locations and the selected location already has a verified route. Recovered 75 distinct endpoint pairs in testing without changing their surveyed geometry or existing pins.
 
 ## Dungeons
-- Razorfen guidance now distinguishes the scroll, the exterior Ambassador Malcin objective, and the Oathstone, escort and Brazier steps. The exterior objective no longer recommends a dungeon run.
+- Wailing Caverns shows the remaining Fang and Deviate objectives separately, clearer quest hand-ins, and the Glowing Shard's Ratchet clue. It identifies the Falla Sagewind handoff only when the correct live quest dialog is confirmed.
