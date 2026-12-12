@@ -1,3 +1,2 @@
-- Level Guide now opens on a dynamic outdoor leveling plan from unfinished, eligible quest pickups rather than duplicating the tracked quest log.
-- Top 10 Zones shows pickup counts and known/projected XP. Recorded starts are clearly marked until the game confirms them; completed, held, locked, disabled, gray, and dungeon quests do not inflate outdoor recommendations.
-- Choose a quest to open its start map; use Track at a verified local starter when navigation is available. Dungeons remain a separate tab.
+- The Level Guide distinguishes the Alliance and Horde versions of The Mark of Quality, including out-of-zone Feralas previews. Horde-only Feralas quest starters no longer leak into Alliance recommendations.
+- Leveling forecasts no longer use XP estimates calibrated by accepted quests. An unrelated high-value turn-in or a stack of active objectives will not change which new quest it recommends first.
