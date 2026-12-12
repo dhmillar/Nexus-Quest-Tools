@@ -1,2 +1,1 @@
-- Walking routes to map pins resume sooner after a temporary map-coordinate failure, once the exact failed location is readable again. NQT keeps the original destination and still refuses invalid maps or floors.
-- The Level Guide now calls out three verified kill-and-loot quest pairs in Tanaris and Stranglethorn so players can do both quests in one outing. It only shows a pair when the character can pick up both quests and has room for them.
+The Level Guide no longer treats a stale map marker as proof of an available follow-up for four verified quest chains in Tanaris, Feralas, Stranglethorn and Teldrassil. It waits for the prerequisite turn-in or a confirmed offer from the correct NPC. Quests already in progress remain available in the guide.
