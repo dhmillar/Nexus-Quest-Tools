@@ -8833,16 +8833,25 @@ function AT.GetLevelGuideActionText(q)
             local state,action,pending
             if id==900 and #live==3 then
                 local labels={"Main Control Valve","Fuel Control Valve","Regulator Valve"}
+                local nativeIDs,objects={380816,380817,380818},{4072,61936,61935}
                 local seen,remain={},{}
                 local exact=true
                 for _,o in ipairs(live) do
                     local count,need,done,kind=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished"),field(o,"type")
                     local text=field(o,"text")
                     local which
-                    if (kind=="event" or kind=="object" or kind=="log") and (count==0 or count==1) and need==1 and done==(count==1) then
+                    if (kind=="event" or kind=="object" or kind=="log" or kind=="gameObject" or kind=="gameobject")
+                        and (count==0 or count==1) and need==1 and done==(count==1) and plain(o) and type(o)=="table"
+                        and plain(o.objectiveID) and plain(o.objectiveId) and plain(o.objectID) and plain(o.objectId) then
+                        local key,alias=field(o,"objectiveID"),field(o,"objectiveId")
+                        local object,objectAlias=field(o,"objectID"),field(o,"objectId")
                         for i,name in ipairs(labels) do
                             local label="Shut off "..name
-                            if text==label or text==label..": "..count.."/1" then which=i;break end
+                            local named=text==label or text==label..": "..count.."/1"
+                            if (key==nil or key==nativeIDs[i]) and (alias==nil or alias==nativeIDs[i])
+                                and (object==nil or object==objects[i]) and (objectAlias==nil or objectAlias==objects[i])
+                                and (named or not validName(text) and (key==nativeIDs[i] or alias==nativeIDs[i])
+                                     and (object==objects[i] or objectAlias==objects[i])) then which=i;break end
                         end
                     end
                     if not which or seen[which] then exact=false;break end
@@ -8874,6 +8883,48 @@ function AT.GetLevelGuideActionText(q)
                     and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
                     and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
                     and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                    if q.status=="Turn in" and (ready==true or ready==1) then return (action:gsub("^%l",string.upper)) end
+                    if q.status=="In log" and (ready==false or ready==0) then return "When the quest is ready, "..action end
+                end
+            end
+        end
+    end
+    if q.held and (q.id==3921 or q.id==3922 or q.id==3923 or q.id==3924)
+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
+        local id=q.id
+        local locale=safe(GetLocale)
+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and (chart==1413 or (id>=3923 and chart==1454))
+            and plain(live) and type(live)=="table" and #live==1 then
+            local item,need,label,missing,npc,actor,m,side,where
+            if id==3921 then
+                item,need,label,missing=11142,1,"Broken Samophlange","Check that you still have the item from Sputtervalve."
+            elseif id==3922 then
+                item,need,label,missing=11143,15,"Nugget Slug","Search the Venture Co. tool buckets in Sludge Fen."
+            elseif id==3923 then
+                item,need,label,missing=11146,1,"Broken and Battered Samophlange","Check that you still have Wenikee's item."
+            else
+                item,need,label,missing=11149,1,"Samophlange Manual","Look for the manual and any missing pages at Boulder Lode Mine."
+            end
+            if id<=3922 then npc,actor,m,side,where=9316,"Wenikee Boltbucket",1413,0,"just south of Mor’shan Rampart"
+            else npc,actor,m,side,where=9317,"Rilli Greasygob",1454,2,"in Orgrimmar" end
+            local goods=id==3922 and "Nugget Slugs" or label
+            local state=verifiedMixedItem(live,item,need,label,goods)
+            local ready=safe(Q and Q.ReadyForTurnIn,id)
+            local have=field(live[1],"numFulfilled")
+            if state=="pending" and number(have) and have>=0 and q.status=="In log" and (ready==false or ready==0) then
+                return ("%s (%d/%d). %s"):format(goods,have,need,missing)
+            end
+            if state=="done" then
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local r=type(refs)=="table" and #refs==1 and refs[1]
+                if r and r[1]==m and r[4]==1 and r[5]==npc and r[6]==side and r[7]==actor
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==m)
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                    local action=("bring the %s to %s %s."):format(goods,actor,where)
                     if q.status=="Turn in" and (ready==true or ready==1) then return (action:gsub("^%l",string.upper)) end
                     if q.status=="In log" and (ready==false or ready==0) then return "When the quest is ready, "..action end
                 end
