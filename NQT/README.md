@@ -583,3 +583,8 @@ The native Forever 71346 world quest marker and unit tooltip recognize additiona
 
 Source: [Efficient Games' newer December 9–12 Forever 71346 snapshots](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); exact matching quest/item observations scoped to the same creature and native chart.
 
+
+
+### In-flight countdown (WoW Forever)
+
+NQT shows one route timer on supported taxi flights, starting with community-measured Forever times when available and preferring measurements from your own completed journeys. Unmeasured journeys show elapsed time and learn only on a confirmed normal landing. No Classic-era estimates or sharing are used. The timer respects the Frequent Flier perk and keeps directions and known intermediate stops separate. The approved display adapters temporarily mask duplicate timers from InFlight, ForeverFlightTimer, and OnFlight; their trackers and settings remain unchanged. See ForeverTaxiMeasured.lua for the MIT dataset notice.
