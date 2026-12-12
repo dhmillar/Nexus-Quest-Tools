@@ -1,6 +1,8 @@
 ## Level Guide
-- A multi-quest plan now shows each quest's own objectives and the hand-in order instead of showing only one quest's steps. It recalculates after XP is paid and excludes unknown rewards from the verified total.
-- Stockade guidance now covers all six dungeon quests and three related Stormwind steps, including the report to the Warden and the Baros and Shaw hand-ins. It shows unfinished objectives without inventing routes or claiming an unverified follow-up is available.
+- When no verified outdoor work is available, Auto now names the exact dungeon quest and pickup NPC or shows the verified quest-starting item you already carry. It does not replace manual plans, accept a quest, or guess rewards or travel.
+
+## Rank Quest
+- Adds or corrects exact creature targets for 16 Nightmare Incursion combat objectives across nine quests. Matching uses the active objective, including when two counters need the same number of kills. Rescue and other noncombat objectives remain separate.
 
 ## Routing
-- Restores walking lines when a capital's local map position is temporarily missing and independent native map and floor evidence confirms the original position. Offline checks recovered 60 routes across six capitals without changing their paths or pins.
+- Keeps a verified walking calculation when the same raw map pin moves between map views before the route is ready. It reuses the original walk only when the owner, physical destination, faction, and floor still match. No new terrain is used.
