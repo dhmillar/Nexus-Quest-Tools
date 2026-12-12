@@ -528,8 +528,22 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             local label=field(field(known,prior),9)
             if title(label) and #labels<3 then labels[#labels+1]=label end
         end
-        next("prerequisite",#labels>0 and ("Check the prerequisite for "..r.name..": "..table.concat(labels,", ")..".")
-            or ("A prerequisite for "..r.name.." is not confirmed."),r)
+        local state=field(r.quest,"dungeonHardPrior")
+        local label
+        if state and r.questID==4024 and #labels==2 then
+            label=(state=="unpaid_dungeon_prior" and "Complete either" or "Check whether you completed either")
+                .." outdoor A Taste of Flame quest with Cyrus Therepentous first."
+        elseif state and #labels==1 then
+            local previous=labels[1]
+            if previous==r.name then
+                local id=field(field(r.quest,"dungeonPrior"),1)
+                previous="the previous "..previous..(positive(id) and (" (#%d)"):format(id) or "").." quest"
+            end
+            if state=="unpaid_dungeon_prior" then label="Turn in "..previous.." before taking this dungeon quest."
+            else label="Check whether you turned in "..previous.." before taking this dungeon quest." end
+        end
+        next("prerequisite",label or (#labels>0 and ("Check the prerequisite for "..r.name..": "..table.concat(labels,", ")..".")
+            or ("A prerequisite for "..r.name.." is not confirmed.")),r)
     elseif status=="held" and intents then
         local objectiveChart=field(r.quest,"journeyLocalObjectiveMap")
         local substep=safe(AT.GetLevelGuideDungeonSubstep,r.quest)

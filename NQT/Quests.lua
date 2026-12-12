@@ -3018,6 +3018,12 @@ function AT.InitQuests()
         -- ID transition. Read it once after the coalesced focus commit.
         if event=="QUEST_POI_UPDATE" and not autoRoute then return end
         if autoRoute and targetEvents[event] then runtime.routeDirty=true end
+        if autoRoute and event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus
+            and not focusTurnIn and not focusFromOrder and not manualHUDQuest then
+            -- The native quest ID permits only a route proof for the live
+            -- replacement. Leave normal quest reconciliation debounced.
+            call(AT.ObserveQuestWatchRouteUpdate,id)
+        end
         if autoRoute and event=="QUEST_POI_UPDATE" then runtime.routeProjectionDirty=true end
         if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
         else

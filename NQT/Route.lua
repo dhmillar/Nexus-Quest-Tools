@@ -2371,7 +2371,7 @@ function AT.InitQuestRoute()
             and snapshot.selected.liveFinisher==true then return snapshot.selected end
         return nil
     end
-    observer:SetScript("OnEvent",function(_,event)
+    local function onEvent(_,event,questID)
         if event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
@@ -2392,11 +2392,13 @@ function AT.InitQuestRoute()
                 end
                 if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
             else return end
-        elseif event=="WAYPOINT_UPDATE" then
-            -- This is QuestLog's waypoint signal, not a user map pin.
-            -- Without the current different-quest receipt do no route work.
+        elseif event=="WAYPOINT_UPDATE" or event=="QUEST_WATCH_UPDATE" then
+            -- These are QuestLog objective signals, not user map pins.
+            -- The tagged watch signal must identify this replacement;
+            -- both signals still require current native objective proof.
             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
-            if not token then return end
+            if not token or (event=="QUEST_WATCH_UPDATE"
+                and (not finite(questID) or questID~=scopeQuest or questID~=token.quest)) then return end
             questWaypoint=token
         else
             normalEvent=true
@@ -2445,6 +2447,15 @@ function AT.InitQuestRoute()
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
-    end)
+    end
+    observer:SetScript("OnEvent",onEvent)
+    function AT.ObserveQuestWatchRouteUpdate(id)
+        -- Quests already owns this event; do not subscribe twice or run
+        -- the proximity scan just to wake an exact, currently held route.
+        if routePolling and wantRoute() and finite(id) and id==scopeQuest
+            and selectionSource=="nearby" and not scopeTurnIn then
+            onEvent(observer,"QUEST_WATCH_UPDATE",id)
+        end
+    end
     AT.RefreshQuestRoute()
 end

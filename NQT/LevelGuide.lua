@@ -809,6 +809,57 @@ function AT.LevelGuideLeatherChanged(snapshot,spellOnly)
     return state.checked and AT.ReadLevelGuideLeatherSpecialization()~=state.specialty or false
 end
 end
+-- Exact outdoor starters for dungeon quests with individually witnessed
+-- required turn-ins. Do not promote unrelated optional lead-ins. Original
+-- Forever player traces validate these edges; see C78 evidence ledger.
+do
+local dungeonPrerequisites={
+    [166]={14,22,1581,"The Defias Brotherhood",1,1436,234,"Gryan Stoutmantle",{155},"deadmines"},
+    [914]={10,22,718,"Leaders of the Fang",2,1456,5770,"Nara Wildmane",{1490},"wailing caverns"},
+    [1113]={30,33,796,"Hearts of Zeal",2,1458,2055,"Master Apothecary Faranell",{1109},"scarlet monastery"},
+    [1445]={38,50,1417,"The Temple of Atal'Hakkar",2,1435,1443,"Fel'zerul",{1444},"sunken temple"},
+    [2284]={37,41,1517,"Necklace Recovery, Take 2",2,1454,6986,"Dran Droffers",{2283},"uldaman"},
+    [2936]={40,45,1176,"The Spider God",2,1411,3188,"Master Gadrin",{2935},"zul'farrak"},
+    [3527]={40,47,1176,"The Prophecy of Mosh'aru",0,1446,8579,"Yeh'kinya",{3520},"zul'farrak"},
+    [3528]={40,53,1417,"The God Hakkar",0,1446,8579,"Yeh'kinya",{4787},"sunken temple"},
+    [3907]={48,56,1584,"Disharmony of Fire",2,1418,9084,"Thunderheart",{3906},"blackrock depths"},
+    -- Either documented branch at Cyrus, never both. Names are identical,
+    -- IDs are different; no payment or availability inferred by title.
+    [4024]={52,58,1584,"A Taste of Flame",0,1428,9459,"Cyrus Therepentous",{4022,4023},"blackrock depths"},
+    [4063]={52,58,1584,"The Rise of the Machines",0,1418,2921,"Lotwil Veriatus",{4062},"blackrock depths"},
+    [5213]={55,60,2017,"The Active Agent",0,1423,11035,"Betina Bigglezink",{5212},"stratholme"},
+    [5384]={55,60,2057,"Kirtonos the Herald",0,1422,11216,"Eva Sarkhoff",{5515},"scholomance"},
+    [5515]={55,60,2057,"Krastinov's Bag of Horrors",0,1422,11216,"Eva Sarkhoff",{5382},"scholomance"},
+    [6565]={17,26,719,"Allegiance to the Old Gods",2,1440,12736,"Je'neu Sancrea",{6564},"blackfathom deeps"},
+}
+function AT.GetLevelGuideDungeonPrerequisite(q,d,place)
+    local r=dungeonPrerequisites[q]
+    if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==81 and d[9]==r[4]
+        and place.kind=="dungeon" and place.id=="dungeon:"..r[10]) then return end
+    return r
+end
+function AT.GetLevelGuideDungeonPriorState(rule,done,held)
+    local incomplete,unknown=false,false
+    for _,prior in ipairs(rule[9]) do
+        -- An unpaid active stage is not completion, even if the client
+        -- just showed its Ready marker or a conflicting cached paid flag.
+        local live=safe(Q and Q.IsOnQuest,prior)
+        if held[prior] or live==true then incomplete=true
+        else
+            local state=done(prior)
+            if state==true and live==false then return true end
+            if state==false then incomplete=true else unknown=true end
+        end
+    end
+    if not unknown and incomplete then return false end
+end
+function AT.ExactLevelGuideDungeonPrerequisiteOffer(rule,offer,current)
+    return current and current.kind=="zone" and current.map==rule[6]
+        and offer and offer.entity==rule[7] and offer.name==rule[8] and offer.title==rule[4]
+        and (offer.direct==true or safe(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+end
+end
 local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde",
@@ -1712,6 +1763,40 @@ function AT.IsLevelGuideBloodyMissiveRecovery()
         or safe(Q and Q.IsOnQuest,81766)~=false or safe(Q and Q.IsQuestDisabledForSession,81766)==true then return false end
     local count=safe((C_Item and C_Item.GetItemCount) or GetItemCount,219929,false,false,false)
     return number(count) and count==0
+end
+
+-- Blizzard's Dec 10 recovery hotfix is a local field note, not a new
+-- start, map pin, XP source, or guide step. Only a live paid escort can
+-- open it; a held/ready second stage or native offer always takes priority.
+function AT.GetLevelGuideSuntaraRecovery(snapshot)
+    if type(snapshot)~="table" or snapshot.currentMap~=1427
+        or not positive(snapshot.level) or snapshot.level<40
+        or snapshot.suntaraReportedOffer then return false end
+    local version,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    local identity=snapshot.levelingOfferIdentity
+    if version~="1.60.1" or tonumber(build)~=71346 or (locale~="enUS" and locale~="enGB")
+        or not (type(identity)=="table" and type(identity.guid)=="string"
+            and identity.owner==AT.char and identity.guid==safe(UnitGUID,"player")
+            and identity.rawMapID==1427 and identity.faction=="Alliance")
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(UnitLevel,"player")~=snapshot.level
+        or safe(IsInInstance)~=false or safe(UnitOnTaxi,"player")==true
+        or safe(M and M.GetBestMapForUnit,"player")~=1427 or outdoor(1427)~=1427
+        or safe(Q and Q.IsQuestFlaggedCompleted,3367)~=true
+        or safe(Q and Q.IsQuestFlaggedCompleted,3368)~=false
+        or field(snapshot.completed,3368)==true or field(snapshot.pendingAccepted,3368)==true
+        or field(snapshot.listedQuestIDs,3367)==true or field(snapshot.listedQuestIDs,3368)==true
+        or field(snapshot.hiddenQuestIDs,3368)==true then return false end
+    for q=3367,3368 do
+        if safe(Q and Q.IsOnQuest,q)~=false or positive(safe(Q and Q.GetLogIndexForQuestID,q))
+            or safe(Q and Q.IsFailed,q)==true or safe(Q and Q.IsQuestDisabledForSession,q)==true then return false end
+        local ready=safe(Q and Q.ReadyForTurnIn,q)
+        if ready==true or ready==1 then return false end
+    end
+    local count=(C_Item and C_Item.GetItemCount) or GetItemCount
+    local carried=safe(count,10443,false,false,false,false)
+    local includingBank=safe(count,10443,true,false,false,false)
+    return number(carried) and carried==0 and number(includingBank) and includingBank==0
 end
 
 -- This is the native *suggestion*, not an acceptance rule. Read only for
@@ -3429,6 +3514,31 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
                         and AT.IsLevelGuideCampaignOffer(campaign,gossipOffer,currentMap)))
                     and outdoorOfferOkay and not blockedStarts[q]
+                do
+                    local rule=AT.GetLevelGuideDungeonPrerequisite(q,d,p)
+                    if rule and not h and canConsider and isDone~=true and (liveStart or plausible) then
+                        if side<=0 or rule[5]>0 and side~=rule[5] then
+                            canConsider,canOffer,liveOffer=false,false,false
+                        else
+                            local paid=AT.GetLevelGuideDungeonPriorState(rule,checkPrior,held)
+                            -- A separate live in-person offer can settle genuinely
+                            -- unreadable history, never a known unpaid prerequisite.
+                            local verified=paid==nil and liveOffer and gossipOffer and rawCurrent==rule[6]
+                                and pickupOwner==AT.char and type(pickupGUID)=="string"
+                                and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                                and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                                and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                                and AT.ExactLevelGuideDungeonPrerequisiteOffer(rule,gossipOffer,currentArea)
+                            chain=true
+                            documentedPrior=rule[9]
+                            if paid==true or verified then pendingChain=false
+                            else
+                                pendingChain=paid==false and "unpaid_dungeon_prior" or "unknown_dungeon_prior"
+                                strictReady,canOffer,liveOffer=false,false,false
+                            end
+                        end
+                    end
+                end
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
@@ -3737,6 +3847,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                         -- without historical completion; bare or remote POIs cannot.
                         score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or liveOffer and exactAdvisoryOffer) or nil
                         score.dungeonPrior=documentedPrior
+                        if pendingChain=="unpaid_dungeon_prior" or pendingChain=="unknown_dungeon_prior" then
+                            score.dungeonHardPrior=pendingChain
+                            score.dungeonNeedsPrior=true
+                        end
                         if q==92065 and all then
                             -- Name only the evidenced outdoor prerequisite.
                             -- An unverified dialogue must not omit the blocker.
@@ -3954,6 +4068,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
+        suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil
+            or observedStarts[3368]~=nil or dialogQuest==3368) or nil,
         awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
         campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,salveSkills=campingSkills.salve,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
@@ -13919,6 +14035,7 @@ render=function()
     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
         or w.mode=="dungeons" and "Dungeons" or "Zone details"
     w.headerSub:SetText(section.."   /   "..levelText)
+    w.RefreshSuntaraRecovery()
     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
     local manual=w.mode~="forYou"
     local browseChoice=manual and rememberedBrowseQuest(w,result)
@@ -14896,6 +15013,35 @@ local function buildWindow()
     local font,_,flags=safe(title.GetFont,title)
     if font then title:SetFont(font,21,flags) end
     w.headerSub=label(mast,"GameFontHighlightSmall","",palette.dim);w.headerSub:SetPoint("TOPLEFT",55,-27)
+    local recoveryFrame=CreateFrame("Frame",nil,canvas)
+    recoveryFrame:SetSize(140,24);recoveryFrame:SetPoint("TOPRIGHT",-235,-10)
+    fill(recoveryFrame,nil,{.23,.17,.09,1}):SetAllPoints()
+    local recoveryLabel=label(recoveryFrame,"GameFontHighlightSmall","Recover Singed Letter",palette.gold)
+    recoveryLabel:SetPoint("CENTER")
+    recoveryFrame:SetFrameLevel(mast:GetFrameLevel()+1)
+    recoveryFrame:EnableMouse(true);recoveryFrame:Hide()
+    w.suntaraRecovery=recoveryFrame
+    w.RefreshSuntaraRecovery=function()
+        local view=w.batchView
+        recoveryFrame:SetShown(w:IsShown() and view and view:IsShown()
+            and (view.areaMode=="leveling" or view.areaMode=="topZones")
+            and AT.GetLevelGuideSuntaraRecovery(w.result) or false)
+        if not recoveryFrame:IsShown() and GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,recoveryFrame)==true then
+            GameTooltip:Hide()
+        end
+    end
+    recoveryFrame:SetScript("OnEnter",function(self)
+        w.RefreshSuntaraRecovery()
+        if not self:IsShown() or not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+        GameTooltip:SetText("Suntara Stones")
+        GameTooltip:AddLine("Look for the Singed Letter near the end of Dorius's escort in Searing Gorge. You do not need to repeat your completed escort.",1,1,1,true)
+        GameTooltip:AddLine("Deleting the letter abandons the follow-up. Abandoning the follow-up removes the letter.",.9,.77,.56,true)
+        GameTooltip:Show()
+    end)
+    recoveryFrame:SetScript("OnLeave",function(self)
+        if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,self)==true then GameTooltip:Hide() end
+    end)
     local close=CreateFrame("Button",nil,canvas,"UIPanelCloseButton")
     close:SetSize(28,28);close:SetPoint("TOPRIGHT",-10,-8)
     w.closeButton=close
@@ -15839,6 +15985,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.RefreshSuntaraRecovery()
         w.levelingProbe=nil
         w.dalaranBrowseAccess=nil
         local who=safe(UnitGUID,"player")
@@ -15923,7 +16070,12 @@ local function buildWindow()
             end
             return
         end
+        if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
+            w.RefreshSuntaraRecovery()
+            return
+        end
         if event=="BAG_UPDATE_DELAYED" then
+            w.RefreshSuntaraRecovery()
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
@@ -16176,7 +16328,7 @@ local function buildWindow()
     layout()
     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
-        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED"}) do
+        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
         pcall(w.RegisterEvent,w,e)
     end
     return w
