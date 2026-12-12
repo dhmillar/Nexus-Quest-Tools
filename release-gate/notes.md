@@ -1,8 +1,6 @@
-## Quest routes
-- When the live objective of the same quest moves, both maps take the new destination rather than holding on to an older point retained as a backup. An unreachable destination can still use a valid fallback without repeatedly replanning. Manual pins and existing route geometry are unchanged.
-
-## Rank Quest
-- Completed combat objectives keep their completion text but stop offering target portraits or stale macro actions. Verified 459 finished combat counters across 195 quests; still-active objectives retain targeting.
+## Map pins
+- Stock continent-overview pins can recover a verified route through a short-lived map-coordinate gap when WoW still provides the exact matching zone waypoint. The route starts from the current confirmed position and uses the existing terrain. Pins with contradictory, ambiguous, or unsupported coordinates still fail safely.
+- Offline testing recovered 73 distinct physical routes and shortened 15 additional route pairs in this scenario. Manual pin ownership and active quest route switching are unchanged.
 
 ## Level Guide
-- Shows a verified low-XP prerequisite when it is the next useful step to unlock a level-appropriate chapter and there is no better confirmed plan. Locked follow-ups do not count as available quests or XP. Verified six progression cases in four zones.
+- Auto notices when newly earned XP makes a verified nearby turn-in or same-NPC quest group sufficient to level up. The visible recommendation updates without rebuilding the available quest list on every XP change. Manual previews and existing map pins stay put.
