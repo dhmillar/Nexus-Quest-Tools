@@ -648,6 +648,7 @@ function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
         if item==286359 then return "Recover beside Mountaineer Sunhammer" end
         if item==286358 then return "Recover beside Mountaineer Coalbeard" end
     end
+    return AT.GetNativeQuestObjectAction(qid,item,objective)
 end
 function AT.GetQuestObjectiveVendor(qid,item)
     local locale=GetLocale and GetLocale()
@@ -1461,10 +1462,70 @@ local verifiedObjectAlternatives={
 -- qualified current objective item and a single observed named object.
 local function cohortClientBuild()
     if type(GetBuildInfo)~="function" then return end
-    local ok,_,raw=pcall(GetBuildInfo)
+    local ok,version,raw=pcall(GetBuildInfo)
     local build=ok and (public(raw,"string") or public(raw,"number")) and tonumber(raw)
-    if pos(build) and build==math.floor(build) and build<=71346 then return build end
+    if pos(build) and build==math.floor(build) and build<=71346 then return build,version end
 end
+-- A typed counter is not proof that a nearby creature is involved. Only
+-- show this short direction after the exact native object record matches.
+local nativeActionRecords={"objectiveID","objectiveId"}
+local nativeActionSubjects={"worldObjectID","worldObjectId","gameObjectID","gameObjectId","objectID","objectId"}
+local nativeActionNotObjects={"itemID","itemId","npcID","npcId","creatureID","creatureId","monsterID","monsterId",
+    "spellID","spellId","areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}
+local function nativeActionIdentity(o,fields,expected)
+    local found
+    for _,k in ipairs(fields) do
+        local v=o[k]
+        if not public(v,"nil") then
+            if not pos(v) or v~=expected then return false end
+            found=true
+        end
+    end
+    return true,found
+end
+function AT.GetNativeQuestObjectAction(qid,item,o)
+    local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
+    if not set or not english() or not public(item,"nil") or not public(o,"table")
+        or not public(o.type,"string") or (o.type~="gameObject" and o.type~="object")
+        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string")
+        or #o.text>180 then return end
+    local build,version=cohortClientBuild()
+    if not build or not public(version,"string") or version~="1.60.1" then return end
+    for _,key in ipairs(nativeActionNotObjects) do
+        if not public(o[key],"nil") then return end
+    end
+    local before,cnt=o.text:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    if not before then before,cnt=o.text:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
+    before,cnt=tonumber(before),tonumber(cnt)
+    local got,need=o.numFulfilled,o.numRequired
+    if not public(got,"nil") and (not public(got,"number") or got<0 or got%1~=0 or before and before~=got) then return end
+    if not public(need,"nil") and (not pos(need) or cnt and cnt~=need) then return end
+    local label=cleanObjective(o.text)
+    label=label and label:gsub("[%.!]+$","")
+    if not label or label=="" then return end
+    local side=value(UnitFactionGroup,"player")
+    local result
+    for _,r in ipairs(set) do
+        if build>=r[4] and (r[5]=="" or side==r[5]) then
+            local exactCaption=false
+            for _,expected in ipairs(r[6]) do
+                if label==normalize(expected) then exactCaption=true;break end
+            end
+            if exactCaption then
+                local recordOK,record=nativeActionIdentity(o,nativeActionRecords,r[1])
+                local objectOK,object=nativeActionIdentity(o,nativeActionSubjects,r[2])
+                local amount=need or cnt
+                if recordOK and objectOK and (amount==r[3] or not amount and record and object)
+                    and (got or before or 0)<r[3] then
+                    if result then return end
+                    result=r[7]
+                end
+            end
+        end
+    end
+    return result
+end
+
 local function cohortObjectiveMatches(need,item,objective)
     if not need then return false end
     local build=cohortClientBuild()

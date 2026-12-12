@@ -1,0 +1,365 @@
+local _,AT=...
+-- Planning bands and outdoor chart IDs use the shipped guide; map IDs
+-- for instances use DungeonCatalog, not the similarly named UI charts.
+-- Entry cues for the nine Forever instances: Blizzard article 24301455.
+-- No static portal co-ordinates, party-role promises or invented entry gates.
+local definitions={
+    {"ragefire chasm",389,1454},{"deadmines",36,1436},{"wailing caverns",43,1413},
+    {"shadowfang keep",33,1421},{"stockade",34,1453},{"blackfathom deeps",48,1440},
+    {"gnomeregan",90,1426},{"razorfen kraul",47,1413},{"scarlet monastery",189,1420},
+    {"razorfen downs",129,1413},{"uldaman",70,1418},{"zul'farrak",209,1446},
+    {"maraudon",349,1443},{"sunken temple",109,1435},{"blackrock depths",230,1428},
+    {"blackrock spire",229,1428},{"dire maul",429,1444},{"stratholme",329,1423},
+    {"scholomance",289,1422},
+    {"hall of thanes",3065,1426,"Below Ironforge.", "Alliance",1455},
+    {"ruins of lordaeron",2999,1420,"Ruins above the Undercity.", "Horde",1458},
+    {"excavation site: wetlands",2998,1437,"Between Thelgen Rock and Dun Algaz."},
+    {"city of dalaran",2959,1416,"Enter through the sewers after checking attunement."},
+    {"drowned city",2970,1434,"Look underwater west of Grom'gol."},
+    {"krol'dok stronghold",3039,2548,"Stronghold in the Riverglades."},
+    {"alcaz prison",2994,1445,"On Alcaz Island."},
+    {"blackmaw hold",2974,1447,"Beyond the gate in Azshara."},
+    {"shaper's terrace",3001,1449,"Northern hills of Un'Goro Crater; bring power crystals."},
+}
+local catalog={}
+for _,r in ipairs(definitions) do catalog["dungeon:"..r[1]]=r end
+local function plain(v) return not issecretvalue or not issecretvalue(v) end
+local function field(v,k) if plain(v) and type(v)=="table" and plain(v[k]) then return v[k] end end
+local function usable(v,t) return plain(v) and type(v)==t end
+local function positive(v) return usable(v,"number") and v>0 and v<1e9 and v%1==0 end
+local function number(v) return usable(v,"number") and v>=0 and v<1e9 end
+local function title(v) return usable(v,"string") and #v>0 and #v<=160 and not v:find("[%c|]") end
+local function xy(x,y) return number(x) and number(y) and x<=1 and y<=1 and (x~=0 or y~=0) end
+local function public(v) if plain(v) then return v end end
+local function safe(fn,...)
+    if type(fn)~="function" then return end
+    local ok,a,b,c,d,e,f,g,h=pcall(fn,...)
+    if ok then
+        return public(a),public(b),public(c),public(d),public(e),public(f),public(g),public(h)
+    end
+end
+local function chart(id,dungeon)
+    if not positive(id) then return end
+    local info=safe(C_Map and C_Map.GetMapInfo,id)
+    if field(info,"mapType")==(dungeon and 4 or 3) and title(field(info,"name")) then return info.name end
+end
+local function nativeEntrance(map,journalID)
+    local api=C_EncounterJournal
+    local list=safe(api and api.GetDungeonEntrancesForMap,map)
+    local best
+    if not usable(list,"table") then return end
+    for _,r in ipairs(list) do
+        if field(r,"journalInstanceID")==journalID and positive(field(r,"areaPoiID")) then
+            local v=field(r,"position")
+            -- vector mixins may be tables or userdata, not secret values.
+            local x,y=safe(function() return v:GetXY() end)
+            if not xy(x,y) then return nil,true end
+            if best and (best.poiID~=r.areaPoiID or best.x~=x or best.y~=y) then return nil,true end
+            best={poiID=r.areaPoiID,x=x,y=y}
+        end
+    end
+    return best
+end
+
+local function entrance(spec,faction)
+    local entry={evidenceKind="unverified",detail=spec[4],territory=spec[5]}
+    entry.territoryWarning=spec[5]~=nil and faction~=nil and faction~=spec[5] or nil
+    local api=C_EncounterJournal
+    local journal=safe(api and api.GetInstanceForGameMap,spec[2])
+    local point,ambiguous
+    for _,map in ipairs({spec[3],spec[6]}) do
+        local name=chart(map)
+        if name then
+            if not entry.mapID then entry.mapID,entry.name,entry.evidenceKind=map,name,"entrance_area" end
+            local p,unclear
+            if positive(journal) then p,unclear=nativeEntrance(map,journal) end
+            ambiguous=ambiguous or unclear
+            if p then
+                -- A second coordinate on the city/zone may be the same
+                -- portal projected differently; don't guess the conversion.
+                if point then return entry end
+                p.mapID,p.name,p.journalInstanceID=map,name,journal;point=p
+            end
+        end
+    end
+    if point and not ambiguous then
+        entry.mapID,entry.name,entry.evidenceKind=point.mapID,point.name,"native_entrance_point"
+        entry.x,entry.y,entry.poiID,entry.journalInstanceID=point.x,point.y,point.poiID,point.journalInstanceID
+    end
+    return entry
+end
+
+local function group()
+    local count=safe(GetNumGroupMembers)
+    if safe(IsInRaid)==true then return "raid" end
+    if not number(count) then return "unknown" end
+    if count==5 and safe(IsInRaid)==false then return "formed" end
+    if count==0 or count==1 then return "solo" end
+    if count<5 then return "partial" end
+    return "unknown"
+end
+local function matchingPlace(place)
+    if field(place,"kind")~="dungeon" then return end
+    local id=field(place,"id")
+    if not title(id) then return end
+    return catalog[id]
+end
+local function sameQuest(q,place)
+    local name=field(place,"name")
+    if not title(name) then return false end
+    local identities=safe(AT.ForeverDungeonsForQuest,q.id)
+    if usable(identities,"table") then
+        for _,d in ipairs(identities) do if d==name then return true end end
+        return false
+    end
+    -- Exact rendered dungeon membership is still admissible for quest
+    -- offers unknown to the shipped table only if the client gave it a
+    -- dungeon tag, and the title was not explicitly classified outdoors.
+    if safe(AT.IsForeverOutdoorQuest,q.id)==true then return false end
+    local tag=safe(C_QuestLog and C_QuestLog.GetQuestTagInfo,q.id)
+    return field(tag,"tagID")==81
+end
+
+local function assess(q,result,place,pending)
+    local Q=C_QuestLog
+    local id=field(q,"id")
+    if not positive(id) or not sameQuest(q,place) or field(field(result,"hiddenQuestIDs"),id)==true
+        or field(field(result,"retiredPending"),id)==true then return "unavailable" end
+    if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable")
+        or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "unavailable" end
+    local liveHeld=safe(Q and Q.IsOnQuest,id)
+    local held=field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
+        or field(field(result,"pendingAccepted"),id)==true)
+    local done=field(field(result,"completed"),id)==true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
+        or safe(_G.IsQuestFlaggedCompleted,id)==true or field(field(AT.char,"levelGuideTurnIns"),id)==true
+    if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
+    if field(q,"locked") or field(q,"dungeonNeedsPrior") then return "locked" end
+    if held and field(q,"confirmed")==true then
+        if field(q,"status")=="Turn in" and not field(q,"journeyLiveIncomplete") then
+            return pending[id] and "reward_deferred" or "ready"
+        end
+        local split=field(q,"journeySplitDungeonProgress")
+        if field(split,place.id)==false or safe(AT.GetLevelGuideDungeonRewardGate,q,place)=="done_here" then return "leg_done" end
+        return "held"
+    end
+    if field(q,"confirmed")~=true or field(q,"status")~="Pick up" then
+        return field(q,"status")=="Recorded start" and "scout" or "unavailable"
+    end
+    if liveHeld==true or field(q,"held")==true then return "pending" end
+    if field(q,"waitingForSpace") or field(result,"pickupCapacity")=="full" or field(result,"pickupCapacity")=="unknown" then
+        return "pending"
+    end
+    if field(q,"lowXP") or field(q,"fits")~=true then return "out_of_band" end
+    local proof=safe(AT.GetDungeonBrowsePickupProof,q,place,result)
+    local kind=field(proof,"kind")
+    if (kind=="area" or kind=="point") and positive(field(proof,"map")) then
+        -- an actual offer, not a banked/historical source or a lead XY.
+        return "pickup",proof
+    end
+    if positive(field(q,"journeyCarriedStartItem")) and field(field(q,"giver"),"carried")==true then return "pickup",nil end
+    -- Same visit, same actor. A visible in-person offer stays valid for
+    -- the action label even if its exact chart point cannot be proven.
+    local actor=field(q,"journeyLiveOfferActor")
+    local method=field(field(q,"journeyOffers"),field(result,"currentPlaceID"))
+    if title(actor) and (method=="gossip" or method=="greeting" or method=="detail") then
+        return "pickup",{kind="in_person",actor=actor}
+    end
+    return "scout"
+end
+
+function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
+    local spec=matchingPlace(place)
+    if not spec or not usable(result,"table") then return end
+    opts=usable(opts,"table") and opts or {}
+    local faction=safe(UnitFactionGroup,"player")
+    local entry=entrance(spec,faction)
+    local groupStatus=group()
+    local inside,kind=safe(IsInInstance)
+    local _,_,_,_,_,_,_,instanceID=safe(GetInstanceInfo)
+    local isHere=inside==true and kind=="party" and instanceID==spec[2]
+    local floorID
+    if isHere then
+        local map=safe(C_Map and C_Map.GetBestMapForUnit,"player")
+        -- Live instance ID proves arrival; only same-dungeon usable runtime
+        -- charts prove floor. Never treat an art fallback as player's floor.
+        if chart(map,true) and field(result,"currentPlaceID")==place.id and
+            (field(result,"rawPlayerMap")==map or field(result,"currentMap")==map) then floorID=map end
+    end
+    local prep=spec[2]==2959 and not isHere and safe(AT.GetLevelGuideDungeonPrep,result,place) or nil
+    if field(prep,"stage")=="inside" then prep={action="Check attunement; the actual instance is not verified."} end
+    local accessStatus=isHere and "inside" or spec[2]==2959 and "requires_attunement_check" or "not_verified"
+    local plan={id=place.id,kind="dungeon",title=place.name,entry=entry,partyRequired=true,
+        available=false,arrival={instanceID=spec[2],inside=isHere,floorID=floorID},
+        groupStatus=groupStatus,accessStatus=accessStatus,readyPickupCount=0,pending=0,locked=0,
+        inLogCount=0,readyToTurnIn=0,scouts=0,completed=0,legDone=0,unavailable=0,rows={},
+        belowBand=number(result.level) and positive(place.lo) and result.level<place.lo or false,
+        aboveBand=number(result.level) and positive(place.hi) and result.level>place.hi or false,
+        rewardKnowledge={verifiedXP=0,estimatedXP=0,unknown=0,deferred=0,readyVerifiedXP=0},
+        next=nil}
+    local intents=opts.intent==true
+    local seen={}
+    local paymentWaits=safe(AT.GetLevelGuidePaymentWaits,place,function(id)
+        for _,q in ipairs(field(place,"quests") or {}) do
+            if q.id==id and q.confirmed and q.held and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then return true end
+        end
+    end) or {}
+    local firstPick,firstReady,firstHeld,firstLocked,selected
+    local function add(q,lockedTable)
+        if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
+        seen[q.id]=true
+        local state,proof=assess(q,result,place,paymentWaits)
+        if lockedTable and state=="scout" then state="locked" end
+        local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q}
+        plan.rows[#plan.rows+1]=r
+        if q.id==selectedQuestID then selected=r end
+        local reward=plan.rewardKnowledge
+        if state=="pickup" then
+            plan.readyPickupCount=plan.readyPickupCount+1
+            if not firstPick or field(proof,"map")==result.currentMap and field(firstPick.proof,"map")~=result.currentMap then firstPick=r end
+            -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
+            -- Explicit multi-dungeon requirements stay deferred.
+            local ids=safe(AT.ForeverDungeonsForQuest,q.id)
+            if number(result.level) and result.level<60 then
+                if usable(ids,"table") and #ids>1 then reward.deferred=reward.deferred+1
+                elseif number(q.exactXP) then reward.verifiedXP=reward.verifiedXP+q.exactXP
+                elseif number(q.estimatedXP) then reward.estimatedXP=reward.estimatedXP+q.estimatedXP
+                else reward.unknown=reward.unknown+1 end
+            end
+        elseif state=="ready" then
+            plan.readyToTurnIn=plan.readyToTurnIn+1
+            if not firstReady then firstReady=r end
+            if number(result.level) and result.level<60 and not q.lowXP and number(q.exactXP) then reward.readyVerifiedXP=reward.readyVerifiedXP+q.exactXP end
+        elseif state=="held" then plan.inLogCount=plan.inLogCount+1;if not firstHeld then firstHeld=r end
+        elseif state=="reward_deferred" then plan.inLogCount=plan.inLogCount+1;reward.deferred=reward.deferred+1
+        elseif state=="pending" then plan.pending=plan.pending+1
+        elseif state=="locked" then plan.locked=plan.locked+1;if not firstLocked then firstLocked=r end
+        elseif state=="scout" then plan.scouts=plan.scouts+1
+        elseif state=="completed" then plan.completed=plan.completed+1
+        elseif state=="leg_done" then plan.legDone=plan.legDone+1
+        elseif state=="unavailable" then plan.unavailable=plan.unavailable+1 end
+    end
+    for _,q in ipairs(field(place,"quests") or {}) do add(q) end
+    for _,q in ipairs(field(place,"lockedChains") or {}) do add(q,true) end
+    plan.available=plan.readyPickupCount>0 and not plan.belowBand and not plan.aboveBand
+
+    local function next(kind,label,row,map,actor,x,y,evidence)
+        plan.next={kind=kind,label=label,questID=row and row.questID,mapID=map,
+            actor=actor,x=x,y=y,evidenceKind=evidence or (map and "chart_only" or "unverified"),
+            canRoute=false}
+    end
+    local r=selected or (intents and firstReady or nil) or firstPick or (intents and (firstHeld or firstLocked) or nil)
+    local status=r and r.state
+    if status=="ready" and intents then
+        local m,actor,x,y=safe(AT.GetLevelGuideReadyHandoff,r.quest,entry.mapID or result.currentMap,result,true,true)
+        if not positive(m) then
+            m=field(r.quest,"journeyTurnInMap")
+            actor=field(r.quest,"journeyDialogActor") or field(r.quest,"journeyTurnInActor")
+            if not (chart(m) and title(actor)) then m,actor=nil,nil end
+        end
+        next("turn_in",title(actor) and ("Turn in "..r.name.." to "..actor..".") or
+            ("Turn in "..r.name..". Check the recipient in your quest log."),r,m,actor,x,y,xy(x,y) and "verified_recipient_point")
+    elseif status=="pickup" and (plan.available or intents) then
+        local p=r.proof
+        local actor=field(p,"actor")
+        local action=field(p,"kind")=="in_person" and "Accept "
+            or field(p,"kind")=="point" and "Pick up " or "Check the offer for "
+        if not p and r.quest.journeyCarriedStartItem then action="Use the item in your bags to start " end
+        next("pick_up",action..r.name..(title(actor) and (" from "..actor) or "")..".",r,
+            field(p,"map"),actor,field(p,"x"),field(p,"y"),field(p,"kind")=="point" and "verified_pickup_point")
+    elseif status=="pending" then
+        next("capacity","Check your quest-log space before picking up "..r.name..".",r)
+    elseif prep and intents and not selected and (not status or status=="locked" or status=="scout") then
+        next("access_check",prep.action or "Check attunement before traveling.",nil,prep.map,prep.actor)
+    elseif status=="locked" then
+        local labels={}
+        local known=AT.ForeverLevelGuideQuests
+        for _,prior in ipairs(field(r.quest,"dungeonPrior") or {}) do
+            local label=field(field(known,prior),9)
+            if title(label) and #labels<3 then labels[#labels+1]=label end
+        end
+        next("prerequisite",#labels>0 and ("Check the prerequisite for "..r.name..": "..table.concat(labels,", ")..".")
+            or ("A prerequisite for "..r.name.." is not confirmed."),r)
+    elseif status=="held" and intents then
+        local objectiveChart=field(r.quest,"journeyLocalObjectiveMap")
+        local substep=safe(AT.GetLevelGuideDungeonSubstep,r.quest)
+        local submap,subtitle=field(substep,"map"),field(substep,"text")
+        if chart(submap) and title(subtitle) then
+            next("objectives",subtitle,r,submap)
+        elseif field(substep,"resolveBeforeEntry")==true then
+            next("check_remaining",title(subtitle) and subtitle or "Check your next quest objective before entering.",r)
+        elseif chart(objectiveChart) then
+            next("objectives","Continue "..r.name.." in "..chart(objectiveChart)..".",r,objectiveChart)
+        elseif isHere then
+            next("objectives","Continue "..r.name.." inside "..plan.title..".",r,floorID)
+        elseif prep then
+            next("access_check",prep.action or "Check attunement before traveling.",r,prep.map,prep.actor)
+        elseif inside~=false then
+            next("instance_check","Confirm your current instance before traveling.",r)
+        elseif groupStatus~="formed" then
+            next("group",groupStatus=="raid" and "Use a five-player party, not a raid, for dungeon quest credit."
+                or "Check your party before heading to the entrance.",r)
+        else
+            next("entrance",entry.territoryWarning and "The entrance is in opposing-faction territory. Check a safe approach."
+                or entry.detail or ("Look for the entrance to "..plan.title.."; confirm access before traveling."),
+                r,entry.mapID,nil,entry.x,entry.y,entry.evidenceKind)
+        end
+    elseif status=="leg_done" then
+        local other,chartID=safe(AT.GetLevelGuideNextDungeonStep,r.quest,result)
+        next("check_remaining",other and "This dungeon leg is done. Check the remaining dungeon objective."
+            or "This dungeon leg is done. Check the remaining quest objectives.",r,chartID)
+    elseif status=="reward_deferred" then
+        next("check_remaining","The reward is waiting on another quest step.",r)
+    elseif prep and intents then next("access_check",prep.action or "Check attunement before traveling.",nil,prep.map,prep.actor)
+    elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
+    elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
+    else next("scout","No new verified dungeon pickup right now.") end
+    return plan
+end
+
+-- Cross-lane view for the Plan Board. Dungeon intent is explicit. Do not
+-- use a held-only plan, old character snapshot, or projected local XY as a
+-- new leveling recommendation. Rooms, portals and routes stay separate.
+function AT.CollectLevelingDungeonActivities(snapshot,context)
+    local list={}
+    local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
+    if field(context,"dungeons")~=true or not usable(snapshot,"table")
+        or not owner or owner~=AT.char or not title(guid) or guid~=safe(UnitGUID,"player")
+        or not positive(map) or snapshot.currentMap~=map
+        or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
+        or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
+    for _,place in ipairs(field(snapshot,"places") or {}) do
+        if matchingPlace(place) and #(field(place,"quests") or {})>0 then
+            local plan=AT.GetLevelGuideDungeonPlan(snapshot,place)
+            local step=plan and plan.next
+            if plan and plan.available and step.kind=="pick_up" then
+                local p,quest
+                for _,row in ipairs(plan.rows) do if row.questID==step.questID then p,quest=row.proof,row.quest;break end end
+                local localMethod=p and (p.method=="gossip" or p.method=="greeting" or p.method=="detail" or p.method=="map_offer")
+                local checked=step.evidenceKind=="verified_pickup_point" and step.mapID==map and title(step.actor)
+                    and localMethod and p.owner==owner and p.guid==guid
+                    and number(context.slots) and context.slots>=1 and safe(IsInInstance)==false
+                -- The board presents this one named pickup, not every
+                -- quest in the dungeon. Do not sum deferred/split rewards.
+                local memberships=safe(AT.ForeverDungeonsForQuest,step.questID)
+                local mixed=usable(memberships,"table") and #memberships>1
+                local exact=not mixed and field(quest,"exactXP")
+                local estimate=not mixed and field(quest,"estimatedXP")
+                list[#list+1]={kind="dungeon",stage="prep",id=place.id..":"..step.questID,title=place.name,mapID=step.mapID,
+                    disposition=checked and "actionable" or "preview",
+                    evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                        reportedXP=number(exact) and exact or 0,estimatedXP=not number(exact) and number(estimate) and estimate or 0,
+                        unknownRewards=not (number(exact) or number(estimate)) and 1 or 0,
+                        deferredRewards=mixed and 1 or 0,scouts=plan.scouts},
+                    steps={{kind="pickup",actionable=checked or false,title=step.label,questID=step.questID,mapID=step.mapID,
+                        x=step.x,y=step.y,actor=step.actor,routeEvidence=step.mapID and "scene" or "unknown"}},
+                    blockers={"Dungeon access and route not verified."},
+                    readiness={party=plan.groupStatus=="formed" and "formed" or plan.groupStatus=="unknown" and "unknown" or "not_formed",
+                        entry="unknown",travel=checked and "here" or "unknown"},provenance="Dungeon Browse confirmed pickup",
+                    token=checked and {owner=owner,guid=guid,placeID=place.id,questID=step.questID,mapID=map,actor=step.actor,
+                        entity=p.entity,x=step.x,y=step.y,level=context.level,faction=context.faction,method=p.method} or nil}
+            end
+        end
+    end
+    table.sort(list,function(a,b) return a.id<b.id end)
+    return list
+end

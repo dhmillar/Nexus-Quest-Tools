@@ -1424,6 +1424,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if btn:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
                 and frame.areaMode=="leveling" and desk.census==w.result
                 and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
+                and not (picker.planBoard and picker.planBoard:IsShown())
                 and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then fn() end
         end)
     end
@@ -1442,7 +1443,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
         end
     end
-    function desk:Reset()
+    function desk:Reset(keepChoice)
+        if not keepChoice then self.chosen=nil end
         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
         self.reading=nil
@@ -1514,6 +1516,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- Here follows a moving character. An explicit Top 10 comparison
         -- stays a preview until dismissed or its offers are exhausted.
         local desired=self.followHere and self.localArea and self.localArea.id or self.preview
+        if self.chosen and (self.chosen.owner~=AT.char or self.chosen.character~=characterKey()) then self.chosen=nil end
+        if not desired and self.chosen then
+            for _,a in ipairs(areas) do
+                if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then desired=a.id;break end
+            end
+            if not desired then self.chosen=nil end
+        end
         if desired then
             for i,a in ipairs(zones) do if a.id==desired then return a,i end end
             for _,a in ipairs(areas) do if a.id==desired then return a,0 end end
@@ -1583,6 +1592,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1])end)
     desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1])end)
     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
+    desk.compare=click("Compare plans",function()
+        if picker.planBoard then picker.planBoard:Open() end
+    end)
+    desk.StyleAction(desk.compare,false)
+    desk.compare:Hide()
     local function panel(color,action)
         local b=click("",action)
         b.bg:SetColorTexture(.081,.070,.052,1)
@@ -1930,7 +1944,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(rose,self,6,5,48,48)
         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
-        local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL" or "RECOMMENDED"
+        local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL"
+            or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
         label(self.zone,self,59,25,split-75,30,a.name)
         local starts,chains=0,0
@@ -1941,8 +1956,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         label(self.mix,self,split,6,rightKey-split-12,17,("%d available"):format(a.confirmed))
         label(self.offerMix,self,split,24,rightKey-split-12,14,("%d starts / %d follow-ups"):format(starts,chains))
-        label(self.risk,self,split,40,rightKey-split-12,14,
-            a.leads>0 and ("%d unconfirmed %s"):format(a.leads,a.leads==1 and "scout" or "scouts") or "No scout leads")
+        local boardSpace=picker.planBoard and 105 or 0
+        label(self.risk,self,split,40,rightKey-split-12-boardSpace,14,
+            a.leads>0 and ("%d %s"):format(a.leads,a.leads==1 and "scout lead" or "scout leads") or "No scout leads")
+        self.compare:SetShown(not not picker.planBoard)
+        if picker.planBoard then box(self.compare,self,rightKey-112,35,96,19) end
         label(self.reward,self,rightKey,6,width-rightKey-8,17,reward(a))
         box(self.estimate,self,rightKey,25,width-rightKey-8,14)
         box(self.gain,self,rightKey,41,width-rightKey-8,13);self:Progress()
@@ -2075,7 +2093,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.map:SetShown(id(self.chart))
         self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
         self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
-        self.read:Show();self.first:SetShown(not not (self.focus or self.preview or self.followHere))
+        self.read:Show();self.first:SetShown(not not (self.focus or self.preview or self.followHere or self.chosen))
         local offset=0
         for _,b in ipairs({self.read,self.browse,self.map,self.first}) do
             if b:IsShown() then
@@ -3378,12 +3396,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
     end
     function frame:ShowLeveling()
+        if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
-        if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset() end
+        if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
     end
     function frame:ShowJourney()
+        if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
@@ -3391,6 +3411,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
         if not refreshEvidence() then return false end
+        if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
@@ -4014,8 +4035,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaNotice=not opened and "Start changed. Review this step before opening the map." or nil
         frame:Update()
     end
+    -- Policy/result handoff for the Plan Board. The chart and existing
+    -- preview controls remain in charge of what is on screen.
+    function frame:RefreshLevelingActivity()
+        if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
+            or type(AT.BuildLevelingActivityDecision)~="function" then
+            self.activityDecision,self.activityCache=nil,nil
+            return
+        end
+        local c=AT.ReadLevelingActivityContext(w.result)
+        local cached=self.activityCache
+        if not cached or cached.snapshot~=w.result or not c.guid or cached.owner~=c.owner or cached.guid~=c.guid
+            or cached.mapID~=c.mapID or cached.level~=c.level or cached.rawMapID~=c.rawMapID
+            or cached.faction~=c.faction or cached.slots~=c.slots or cached.partyCount~=c.partyCount or cached.raid~=c.raid
+            or cached.inInstance~=c.inInstance then
+            c.snapshot=w.result
+            c.dungeon=id(c.level) and c.level<60 and id(c.mapID) and c.guid and type(AT.CollectLevelingDungeonActivities)=="function"
+                and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
+            self.activityCache,cached=c,c
+        end
+        self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon)
+        return self.activityDecision
+    end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
+        if self.areaMode=="leveling" and self.activityDecision then
+            self:RefreshLevelingActivity()
+            if self.RefreshPlanBoard then self:RefreshPlanBoard() end
+        end
         if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
             areaProgress:Hide();areaPicker.fieldGuide:Progress();return
         end
@@ -4341,11 +4388,216 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         desk.explore:ClearAllPoints();desk.explore:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-111,-12)
         desk.explore:Hide()
     end
+    local planBoard
+    local function fromOutdoor(a,snapshot,capacity,contacts)
+        if not a or not (a.prospects and #a.rows>0) then return end
+        local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
+        local order=expedition(a,snapshot,contacts,capacity and capacity>0)
+        local first=order.entries[1]
+        local canChoose=playerLocation and capacity and capacity>0 and a.preferredCount>0
+            and first and first.item.actionable and not first.item.partyDeferred
+        local blocks={}
+        if not playerLocation then blocks[1]="Waiting for your character's location."
+        elseif a.confirmed==0 then blocks[1]="Scouting only. No offer is confirmed."
+        elseif a.preferredCount==0 then blocks[1]="Check recommended group size before starting."
+        elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
+        elseif not capacity then blocks[1]="Quest log capacity is not reported." end
+        local take={}
+        if first then
+            local function pickup(e,names,actor)
+                local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
+                if names then
+                    detail=names[1].."; "..names[2]..(#names>2 and ("; +%d more"):format(#names-2) or "")
+                end
+                return {kind=e.item.actionable and "pickup" or "scout",
+                    title=names and ("%d quests with %s"):format(#names,actor) or e.item.name,
+                    detail=detail,actor=actor or e.item.giver,questID=e.item.id,mapID=e.map,x=e.x,y=e.y,
+                    routeEvidence=e.x and e.item.actionable and "scene" or "unknown",
+                    actionable=e.item.actionable and not e.item.partyDeferred or false}
+            end
+            local excluded={[first.item.id]=true}
+            local buddies=capacity and contactCompanions(order,first,capacity)
+            local names
+            if buddies then
+                names={first.item.name}
+                for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
+            end
+            take[1]=pickup(first,names,buddies and first.contact.actor)
+            if first.item.actionable then
+                local q=first.item.id
+                local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
+                local actor,areaName=read(AT.GetLevelingFieldFinish,q)
+                actor,areaName=safeTitle(actor),safeTitle(areaName)
+                take[2]={kind="objectives",title=first.item.name,detail=goal or "Read the objective after accepting.",
+                    questID=q,routeEvidence="unknown",actionable=false}
+                take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
+                    detail=actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
+                    questID=q,routeEvidence="unknown",actionable=false}
+            end
+            for _,e in ipairs(order.entries) do
+                if #take>=4 then break end
+                if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
+            end
+        end
+        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,
+            disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
+            evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
+                unknownRewards=a.pickupUnknown,scouts=a.leads},
+            token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
+                area=a,step=first and first.item}}
+    end
+    if desk and AT.CreateLevelGuidePlanBoard then
+        planBoard=AT.CreateLevelGuidePlanBoard(areaPicker,theme,{
+            allowed=function() return w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling" end,
+            refresh=function() frame:Update() end,
+            close=function() if planBoard then planBoard.notice,planBoard.owner,planBoard.character=nil,nil,nil end end,
+            dungeons=function()
+                local b=w.tabs and w.tabs.dungeons
+                local fn=b and b:GetScript("OnClick")
+                if fn and b:IsShown() then fn(b,"LeftButton") end
+            end,
+            use=function(p)
+                local t=p.token
+                if p.kind=="dungeon" then
+                    -- Use chooses the exact local preparation step, not an
+                    -- instance/wing, not a route, and not a quest accept.
+                    local ok=t and p.stage=="prep" and type(AT.SameLevelingActivityChoice)=="function"
+                        and w:RefreshJourneyEvidence()
+                    local fresh=ok and frame:RefreshLevelingActivity()
+                    local admitted
+                    for _,activity in ipairs(fresh and fresh.ranked or {}) do
+                        if activity.kind=="dungeon" and activity.id==p.id
+                            and AT.SameLevelingActivityChoice(p,activity) then admitted=activity;break end
+                    end
+                    if admitted and type(w.ShowJourneyAreaInBrowser)=="function" then
+                        local target=admitted.token
+                        for _,place in ipairs(w.result.places or {}) do
+                            if place.kind=="dungeon" and place.id==target.placeID then
+                                for _,q in ipairs(place.quests or {}) do
+                                    if q.id==target.questID and q.confirmed and not q.held and q.status=="Pick up" then
+                                        planBoard:Close()
+                                        w.ShowJourneyAreaInBrowser(place,q)
+                                        return
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    planBoard.notice="Dungeon pickup changed. Review the refreshed plan."
+                    frame:Update()
+                    return
+                end
+                if not (t and t.owner==AT.char and t.character and t.character==characterKey()
+                    and t.snapshot==w.result and t.step and t.step.actionable) then return end
+                local fresh=freshRankedArea(t.area)
+                local cap=questlogSlots(C_QuestLog,w.result)
+                local contacts=fresh and openPickupContacts(fresh,w.result)
+                local first=fresh and expedition(fresh,w.result,contacts,cap and cap>0).entries[1]
+                local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts)
+                local firstLeg=updated and updated.steps[1]
+                if not (fresh and first and firstLeg and updated.disposition=="actionable" and
+                    firstLeg.title==p.steps[1].title and firstLeg.detail==p.steps[1].detail and
+                    first.item.actionable and not first.item.partyDeferred and
+                    t.faction and read(UnitFactionGroup,"player")==t.faction and
+                    t.owner==AT.char and t.character==characterKey() and first.item.id==t.step.id and
+                    sameStart(t.area,t.step,fresh,first.item)) then
+                    planBoard.notice="The next pickup changed. Review the refreshed plan."
+                    frame:Update()
+                    return
+                end
+                if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Clear() end
+                desk:Reset()
+                desk.chosen={id=fresh.id,owner=AT.char,character=characterKey()}
+                planBoard:Close();frame:Update()
+            end,
+        })
+        areaPicker.planBoard=planBoard
+    end
+    local function nextDungeonAlternatives(activity)
+        local picked,admitted
+        for _,p in ipairs(activity and activity.ranked or {}) do
+            if p.kind=="dungeon" and p.stage=="prep" and p.steps and p.steps[1]
+                and p.steps[1].kind=="pickup" then picked=p;break end
+        end
+        if not picked then return end
+        local source=picked.steps[1]
+        local first={}
+        for k,v in pairs(source) do first[k]=v end
+        if safeTitle(first.actor) and type(first.x)=="number" and type(first.y)=="number" then
+            first.detail=("%s / %.1f, %.1f"):format(first.actor,first.x*100,first.y*100)
+        end
+        -- The provider attests only an outdoor dungeon-quest pickup.
+        -- The next steps are expressly conditional, not a verified path.
+        local goal=first.questID and safeTitle(read(AT.GetLevelingFieldGoal,first.questID))
+        local actor,place=read(AT.GetLevelingFieldFinish,first.questID)
+        actor,place=safeTitle(actor),safeTitle(place)
+        local steps={first,
+            {kind="enter",title="Verify entry with your party",detail="Entrance and travel path not verified.",routeEvidence="unknown"},
+            {kind="objectives",title="Review objectives",detail=goal or "Check the quest log after accepting.",routeEvidence="unknown"},
+            {kind="turnin",title=actor and place and (actor.." in "..place) or "Check the quest log",
+                detail=actor and place and "Recorded recipient only." or "Verify the recipient after objectives.",routeEvidence="unknown"}}
+        admitted={kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
+            mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
+            readiness=picked.readiness,provenance=picked.provenance,steps=steps,
+            blockers=picked.blockers,token=picked.token}
+        return admitted
+    end
+    function frame:RefreshPlanBoard()
+        if not (planBoard and planBoard:IsShown()) then return end
+        local zones=self.activityBoardZones
+        local who=characterKey()
+        if planBoard.owner and (planBoard.owner~=AT.char or planBoard.character~=who) then planBoard:Close();return end
+        planBoard.owner,planBoard.character=AT.char,who
+        local snapshot=w.result or {}
+        local known=id(snapshot.currentMap)
+        local d={alternatives={}}
+        if id(snapshot.level) then
+            local capacity=questlogSlots(C_QuestLog,snapshot)
+            for i,a in ipairs(zones or {}) do
+                if i>2 then break end
+                local contacts=openPickupContacts(a,snapshot)
+                local p=fromOutdoor(a,snapshot,capacity,contacts)
+                if p then
+                    if i==1 and p.disposition=="actionable" then d.winner=p
+                    else d.alternatives[#d.alternatives+1]=p end
+                end
+            end
+        end
+        local activity=self.activityDecision
+        local dungeonPlan=nextDungeonAlternatives(activity)
+        if dungeonPlan then
+            if activity.winner and activity.winner.kind=="dungeon" and activity.winner.id==dungeonPlan.id then
+                if d.winner then table.insert(d.alternatives,1,d.winner) end
+                d.winner=dungeonPlan
+            else
+                table.insert(d.alternatives,1,dungeonPlan)
+            end
+            d.reason=safeTitle(activity.reason)
+        end
+        local r=zones and zones[1] and zones[1].offerComparison
+        if not dungeonPlan and r and d.winner and id(r.confirmed) and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
+            d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
+        end
+        planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
+            height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
+            notice=planBoard.notice,mode=known and "normal" or "unknownLocation"})
+    end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
     areaPicker.recovery=emptyPane
+    if emptyPane and planBoard then
+        emptyPane.compare=theme.button(emptyPane,"Inspect plans",128,28,0,0,function(b)
+            if b:IsShown() and emptyPane:IsShown() and frame.areaMode=="leveling" and w:IsShown()
+                and frame:IsShown() and areaPicker:IsShown() then planBoard:Open() end
+        end)
+        emptyPane.compare:ClearAllPoints();emptyPane.compare:SetPoint("TOPLEFT",emptyPane,"TOPLEFT",15,-154)
+        emptyPane.compare:Hide()
+    end
     local prospectCensus,prospectAreas,prospectRank
     local function updateAreas()
-        if emptyPane then emptyPane:Hide() end
+        if emptyPane then
+            emptyPane:Hide()
+            if emptyPane.compare then emptyPane.compare:Hide() end
+        end
         comparison:Hide()
         for _,row in ipairs(list) do
             row.compareRule:Hide()
@@ -4399,6 +4651,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPicker.planHereOwner=canPlan and characterKey() or nil
         planHere:SetShown(areaPicker.planHereOwner~=nil)
         focusedArea=selected
+        frame.activityBestArea=planner and topZones and topZones[1] or nil
+        frame.activityBoardZones=planner and topZones or nil
+        if planner then frame:RefreshLevelingActivity()
+        else frame.activityDecision,frame.activityCache=nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -4409,9 +4665,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
             desk:Paint(selected,topZones,rank,areaNotice)
             if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
+            frame:RefreshPlanBoard()
             return
         end
-        if desk then desk:Hide();desk:Reset() end
+        if desk then desk:Hide();desk:Reset(top or planner and not knownLocation) end
+        if planner then frame:RefreshPlanBoard()
+        elseif planBoard and planBoard:IsShown() then planBoard:Close() end
         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
         areaTitle:Show();areaHint:Show()
         local output={}
@@ -4471,6 +4730,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Keep the wider Top 10 back control and pane outside one another.
             if top then areaBack:Hide() end
             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
+            local dungeonPlan=planner and knownLocation and not capped and nextDungeonAlternatives(frame.activityDecision)
+            if dungeonPlan and emptyPane.compare then
+                -- This is not an outdoor quest start. A dungeon quest
+                -- plan can be assessed without claiming an instance route.
+                emptyPane.title:SetText("Dungeon preparation available")
+                emptyPane.summary:SetText("No confirmed outdoor start is shown. Review the next pickup for "..dungeonPlan.title..".")
+                emptyPane.next:SetText("Requirements, entrance and the route still need to be checked.")
+                emptyPane.compare:Show()
+            end
         end
         local comparing=top and not selected and not recordedOnly and #output>0
         comparison:SetShown(comparing)

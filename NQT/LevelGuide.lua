@@ -3756,6 +3756,20 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor)
     end
     return nil,nil,kind.." location not verified"
 end
+-- Reuse the already checked quest phase labels. In particular a
+-- mixed dungeon quest may require outdoor work rather than entering.
+function AT.GetLevelGuideDungeonSubstep(q)
+    if not (q and q.held and q.status=="In log" and not q.journeyFailed and not q.journeyUnavailable) then return end
+    if mixedDungeonQuests[q.id] then
+        local m,caption=mixedDungeonObjective(q)
+        return {map=m,text=caption,resolveBeforeEntry=true}
+    end
+    local scoped,m,caption,progress=verifiedDungeonLeg(q)
+    if scoped then return {map=m,text=caption,resolveBeforeEntry=not m,done=progress=="done"} end
+    if q.journeyWingMap==false then
+        return {text="Check the quest's dungeon wing before entering.",resolveBeforeEntry=true}
+    end
+end
 function AT.GetLevelGuideJourneyTrackState(q,status)
     if status=="objectives" or status=="turn_in" then
         local state=heldTrackState(q,true) or "unavailable"
@@ -12398,9 +12412,20 @@ render=function()
     end
     if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
     local entryPrep=w.mode=="dungeons" and AT.GetLevelGuideDungeonPrep(result,chosen)
-    if entryPrep then
+    local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
+        selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil})
+    if dungeonPlan then
+        local shown=dungeonPlan
+        local counts=("%d pickup  |  %d active  |  %d ready  |  %d locked"):format(shown.readyPickupCount,
+            shown.inLogCount,shown.readyToTurnIn,shown.locked)
+        local state=entryPrep and entryPrep.fact or shown.arrival.inside and "Inside this dungeon"
+            or (shown.belowBand or shown.aboveBand) and "Outside level band"
+        fact=state and (state.."  |  "..counts) or counts
+        w.dungeonPlan=shown
+    elseif entryPrep then
         fact=entryPrep.fact.."  |  "..(fact:match("^.-  |  (.*)$") or fact)
-    end
+        w.dungeonPlan=nil
+    else w.dungeonPlan=nil end
     local hiddenHeld=false
     if chosen and w.hideHeld and total==0 then
         for _,q in ipairs(chosen.quests) do
@@ -12446,10 +12471,11 @@ render=function()
     else w.heldBrowse=nil end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
-        w.heroAction:SetText(not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
+        w.heroAction:SetText(dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label
+            or not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
-            or entryPrep and entryPrep.action or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+            or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."

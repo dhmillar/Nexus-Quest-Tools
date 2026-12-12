@@ -1,0 +1,195 @@
+-- Original NQT decision workspace. The board draws already-proven plans,
+-- never runs navigation, accepts quests or mutates players' waypoints.
+local _, AT=...
+local white,mint,gold,muted,blue={.96,.92,.82,1},{.48,.88,.78,1},{1,.78,.40,1},{.73,.71,.65,1},{.70,.83,.96,1}
+local field,panel,rule={.064,.055,.045,1},{.108,.087,.061,1},{.29,.23,.15,1}
+local function text(v)
+    return type(v)=="string" and v~="" and #v<=240 and not v:find("[|%z\1-\31\127]") and v or nil
+end
+local function int(v)
+    return type(v)=="number" and v>=0 and v%1==0 and v<=2147483647 and v or 0
+end
+local function numbers(n)
+    return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
+end
+local verbs={pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
+local route={verified="Travel connection verified",scene="Map location known, route not checked",unknown="Travel path not verified"}
+local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN"}
+local function box(o,target,x,y,w,h)
+    o:ClearAllPoints();o:SetPoint("TOPLEFT",target,"TOPLEFT",x,-y);o:SetSize(math.max(1,w),math.max(1,h))
+end
+local function ink(theme,o,size,col,wrap)
+    local l=theme.label(o,"GameFontHighlight","",col)
+    local f,_,flags=l:GetFont()
+    if f then l:SetFont(f,size,flags) end
+    l:SetWordWrap(wrap==true)
+    if l.SetJustifyV then l:SetJustifyV("TOP") end
+    return l
+end
+local function fieldText(o,target,x,y,w,h,s)
+    box(o,target,x,y,w,h);o:SetText(s or "")
+end
+local function fill(theme,o,col)
+    return theme.fill(o,"BORDER",col)
+end
+local function samePlan(a,b)
+    return a and b and a.id==b.id and a.kind==b.kind and a.stage==b.stage
+end
+local function labels(e,dungeon)
+    local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
+    return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
+        or (a==1 and "1 available quest" or a.." available quests"),
+        ("Reported %s  /  Est. %s XP"):format(r>0 and numbers(r) or "—",s>0 and numbers(s) or "—"),
+        (dungeon and "Payout after quest completion"
+            or (u.." unknown "..(u==1 and "reward" or "rewards"))..(l>0 and ("  /  %d scouts"):format(l) or ""))
+end
+local function sortedDecision(d)
+    local out={}
+    local function add(p)
+        if type(p)=="table" and kinds[p.kind] and text(p.title) and type(p.steps)=="table" and #p.steps>0 then
+            for _,a in ipairs(out) do if samePlan(a,p) then return end end
+            out[#out+1]=p
+        end
+    end
+    add(d.winner)
+    for _,p in ipairs(d.alternatives or {}) do if #out<2 then add(p) end end
+    return out
+end
+
+function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
+    local sheet=CreateFrame("Frame",nil,parent)
+    sheet:SetFrameLevel(parent:GetFrameLevel()+38)
+    sheet:SetAllPoints(parent);sheet:EnableMouse(true);sheet:Hide()
+    if sheet.SetClipsChildren then sheet:SetClipsChildren(true) end
+    fill(theme,sheet,field):SetAllPoints()
+    sheet.line=fill(theme,sheet,rule);sheet.tag=ink(theme,sheet,11,mint)
+    sheet.title=ink(theme,sheet,21,white)
+    sheet.caption=ink(theme,sheet,12,muted,true)
+    sheet.foot=ink(theme,sheet,11,muted,true)
+    local function button(parent,label,width,fn)
+        return theme.button(parent,label,width,24,0,0,function(b)
+            if sheet:IsShown() and b:IsShown() and handlers.allowed() then fn() end
+        end)
+    end
+    sheet.close=button(sheet,"Back",82,function()
+        if sheet.preview then sheet.preview=nil;handlers.refresh() else sheet:Close() end
+    end)
+    sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
+    local function card()
+        local c=CreateFrame("Frame",nil,sheet)
+        fill(theme,c,panel):SetAllPoints()
+        c.accent=fill(theme,c,rule)
+        c.tag=ink(theme,c,11,mint)
+        c.title=ink(theme,c,18,gold);c.available=ink(theme,c,13,mint)
+        c.xp=ink(theme,c,12,blue);c.risk=ink(theme,c,11,muted)
+        c.notice=ink(theme,c,11,muted,true)
+        c.steps={}
+        for i=1,4 do
+            local s={no=ink(theme,c,14,mint),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
+            c.steps[i]=s
+        end
+        c.preview=button(c,"Preview",82,function()
+            if c.plan then sheet.preview=c.plan;handlers.refresh() end
+        end)
+        c.use=button(c,"Use this plan",112,function()
+            if not c.plan or c.plan.disposition~="actionable" then return end
+            handlers.use(c.plan)
+        end)
+        return c
+    end
+    sheet.cards={card(),card()}
+    function sheet:Close()
+        self.preview=nil;self:Hide()
+        if handlers.close then handlers.close() end
+    end
+    function sheet:Open()
+        if handlers.allowed() then self.preview=nil;self:Show();handlers.refresh() end
+    end
+    function sheet:Paint(decision,context)
+        if not self:IsShown() then return end
+        local w,h=context.width,context.height
+        local choices=sortedDecision(decision)
+        local preview
+        if self.preview then
+            for _,p in ipairs(choices) do if samePlan(p,self.preview) then preview=p;break end end
+            self.preview=preview
+        end
+        local empty=#choices==0
+        local heading=preview and "Review before you go" or "Choose your next plan"
+        fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
+        fieldText(self.title,self,14,25,w-120,27,heading)
+        box(self.close,self,w-94,11,82,24)
+        local hint=text(context.notice) or text(decision.reason)
+            or "Compare the next steps before committing. Preview does not change your current guide or pin."
+        fieldText(self.caption,self,14,53,w-28,32,hint)
+        box(self.line,self,14,79,w-28,1)
+        local top,bottom=88,h-42
+        local cardHeight=math.max(1,bottom-top)
+        local cardW=math.floor((w-38)/2)
+        local mode=context.mode
+        local first,second=preview or choices[1],not preview and choices[2] or nil
+        for i,c in ipairs(self.cards) do
+            local p=i==1 and first or i==2 and second
+            c.plan=p or nil
+            c:SetShown(not not p or i==1 or not preview)
+            if c:IsShown() then
+                local width=preview and w-28 or cardW
+                box(c,self,i==1 and 14 or 24+cardW,top,width,cardHeight)
+                box(c.accent,c,9,4,33,2)
+                local fieldW=width-24
+                local dungeon=p and p.kind=="dungeon"
+                local tag=p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
+                    ..(dungeon and p.stage=="prep" and "DUNGEON PREP" or kinds[p.kind])
+                fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
+                local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
+                    or "No second confirmed plan"
+                fieldText(c.title,c,12,26,fieldW,24,title)
+                local avail,xp,risk=labels(p and p.evidence or {},dungeon)
+                if dungeon and p.evidence then
+                    if int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
+                    elseif p.evidence.coversNextLevel then risk="This payout would cover the next level" end
+                end
+                fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
+                fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
+                fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
+                local note=p and type(p.blockers)=="table" and text(p.blockers[1])
+                    or p and p.steps[1] and route[p.steps[1].routeEvidence]
+                    or (i==1 and "Wait for the game to report your current location and quest offers." or
+                        "Browse Dungeons for party requirements, pickups and entrance information.")
+                if dungeon then
+                    local ready=p.readiness or {}
+                    local party=ready.party=="formed" and "Party formed, readiness unverified"
+                        or ready.party=="not_formed" and "Party needed" or "Party status unknown"
+                    note=party..". Entry and travel not verified."
+                end
+                if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
+                local actionY=cardHeight-35
+                local stepSize=preview and 41 or 34
+                local limit=math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
+                for j,row in ipairs(c.steps) do
+                    local step=p and j<=limit and p.steps[j]
+                    local y=106+(j-1)*stepSize
+                    fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(j))
+                    local stepTitle=step and (text(step.title) or "Quest details")
+                    local name=step and (dungeon and j==1 and stepTitle or
+                        ((verbs[step.kind] or "Review")..": "..stepTitle))
+                    fieldText(row.title,c,38,y,fieldW-26,17,name)
+                    local detail=step and (text(step.detail) or text(step.actor) or route[step.routeEvidence])
+                    fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,detail)
+                    row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
+                end
+                local noteY=p and actionY-25 or 55
+                fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
+                box(c.preview,c,12,actionY,82,24)
+                box(c.use,c,width-124,actionY,112,24)
+                c.preview:SetShown(not not p and not preview)
+                c.use.caption:SetText(dungeon and "Use prep plan" or "Use this plan")
+                c.use:SetShown(not not p and p.disposition=="actionable" and mode~="unknownLocation")
+            end
+        end
+        box(self.dungeons,self,w-102,h-33,88,24)
+        fieldText(self.foot,self,14,h-31,w-126,24,
+            "Use a plan to open its next step. Track is separate and never runs from Preview.")
+    end
+    return sheet
+end

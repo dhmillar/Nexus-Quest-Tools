@@ -11830,3 +11830,130 @@ AT.ExactOutdoorQuestMobs={
   {472650,"monster",264306,1,2482,"",{[264306]=71139},nil,nil},
  },
 }
+
+-- Exact native Forever game-object counters, not NPC loot or travel geometry.
+-- Efficient Games, CC BY 4.0, 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- Only our short directions are phrased here. Source quest templates
+-- identify the counter, required count and object; no coordinates or rates.
+-- Row: native record, object template, count, minimum matching build,
+--      permitted faction (empty = both), exact live captions, action.
+AT.ExactNativeQuestObjectActions={
+ [498]={ -- The Rescue
+  {381177,1721,1,71139,"Horde",{"Rescue Drull"},"At Durnholde Keep, unlock the ball and chain holding Drull."},
+  {381178,1722,1,71139,"Horde",{"Rescue Tog'thar"},"At Durnholde Keep, unlock the ball and chain holding Tog'thar."},
+ },
+ [532]={ -- Battle of Hillsbrad
+  {380563,1761,1,71139,"Horde",{"Hillsbrad Proclamation destroyed"},"Destroy the proclamation in the town of Hillsbrad. Collect the Town Registry separately."},
+ },
+ [553]={ -- Helcular's Revenge
+  {380545,1768,1,71139,"Horde",{"Flame of Azel charged"},"Charge the Rod of Helcular at the Flame of Azel inside Foothill Caverns."},
+  {380546,1769,1,71139,"Horde",{"Flame of Veraz charged"},"Charge the Rod of Helcular at the Flame of Veraz inside Foothill Caverns."},
+  {380547,1770,1,71139,"Horde",{"Flame of Uzel charged"},"Take the Rod of Helcular to the Flame of Uzel in the higher cave north of Foothill Caverns."},
+ },
+ [633]={ -- The Thandol Span
+  {380407,2704,1,71139,"Alliance",{"Cache of Explosives Destroyed"},"Destroy the explosive cache on the Arathi Highlands side of the Thandol Span."},
+ },
+ [786]={ -- Thwarting Kolkar Aggression
+  {380847,3189,1,71139,"Horde",{"Attack Plan: Valley of Trials destroyed"},"Destroy the Valley of Trials plan in Kolkar Crag. Check the tents for the other two plans."},
+  {380848,3190,1,71139,"Horde",{"Attack Plan: Sen'jin Village destroyed"},"Destroy the Sen'jin Village plan in Kolkar Crag. Check the tents for the other two plans."},
+  {380849,3192,1,71139,"Horde",{"Attack Plan: Orgrimmar destroyed"},"Destroy the Orgrimmar plan in Kolkar Crag. Check the tents for the other two plans."},
+ },
+ [849]={ -- Revenge of Gann
+  {380666,3644,1,71139,"Horde",{"Bael Modan Flying Machine destroyed"},"Use the supplied Explosive Stick on the flying machine at Bael Modan."},
+ },
+ [877]={ -- The Stagnant Oasis
+  {380853,3737,1,71139,"Horde",{"Test the Dried Seeds"},"Place the Dried Seeds at the Bubbling Fissure in the Stagnant Oasis."},
+ },
+ [905]={ -- The Angry Scytheclaws
+  {380716,6907,1,71139,"Horde",{"Visit Blue Raptor Nest"},"Loot a feather from a Sunscale raptor, then place it at the blue nest southwest of the Stagnant Oasis."},
+  {380717,6908,1,71139,"Horde",{"Visit Yellow Raptor Nest"},"Loot a feather from a Sunscale raptor, then place it at the yellow nest southwest of the Stagnant Oasis."},
+  {380718,6906,1,71139,"Horde",{"Visit Red Raptor Nest"},"Loot a feather from a Sunscale raptor, then place it at the red nest southwest of the Stagnant Oasis."},
+ },
+ [953]={ -- The Fall of Ameth'Aran
+  {381131,17188,1,71139,"Alliance",{"Read the Lay of Ameth'Aran"},"Read the Lay tablet in the ruins of Ameth'Aran. The Fall tablet is a separate objective."},
+  {381132,17189,1,71139,"Alliance",{"Read the Fall of Ameth'Aran"},"Read the Fall tablet in the ruins of Ameth'Aran. The Lay tablet is a separate objective."},
+ },
+ [957]={ -- Bashal'Aran
+  {380821,16393,1,71139,"Alliance",{"Destroy the seal at the ancient flame"},"Take the Ancient Moonstone Seal to the blue flame in Ameth'Aran, south of Bashal'Aran."},
+ },
+ [1022]={ -- The Howling Vale
+  {380902,19027,1,71139,"Alliance",{"View the Tome of Mel'Thandris"},"Read the Tome of Mel'Thandris at the ruined shrine in the Howling Vale, northern Ashenvale."},
+ },
+ [1043]={ -- The Scythe of Elune
+  {381080,19030,1,71139,"Alliance",{"Find evidence of the Scythe of Elune"},"Search the worgen-infested mine south of Darkshire for evidence of the Scythe."},
+ },
+ [1140]={ -- The Tower of Althalaxx
+  {381142,19901,1,71139,"Alliance",{"Free the Highborne soul in Night Run"},"Free the spirit held in a soulgem at Night Run in northeastern Ashenvale."},
+  {381143,20352,1,71139,"Alliance",{"Free the Highborne soul in Satyrnaar"},"Free the spirit held in a different soulgem at Satyrnaar in northeastern Ashenvale."},
+ },
+ [1884]={ -- Ju-Ju Heaps
+  {381915,102986,4,71139,"Horde",{"Ju-Ju Heaps Destroyed"},"Destroy the ju-ju heaps around Zalazane's huts on the main Echo Isle."},
+ },
+ [2988]={ -- Witherbark Cages
+  {382247,144066,1,71139,"Alliance",{"Check First Cage"},"Check the first of the cages in the two Witherbark villages in the Hinterlands."},
+  {382248,144067,1,71139,"Alliance",{"Check Second Cage"},"Check the second of the cages in the two Witherbark villages in the Hinterlands."},
+  {382249,144068,1,71139,"Alliance",{"Check Third Cage"},"Check the third of the cages in the two Witherbark villages in the Hinterlands."},
+ },
+ [2994]={ -- Saving Sharpbeak
+  {382233,144070,1,71139,"Alliance",{"Open Sharpbeak's Cage"},"Loot Sharpbeak's cage key from Vile Priestess Hexx atop Jintha'Alor, then open Sharpbeak's cage."},
+ },
+ [3463]={ -- Set Them Ablaze!
+  {382262,149025,1,71139,"",{"Western Tower Ablaze"},"Go inside the west sentry tower and use the Torch of Retribution."},
+  {382263,149030,1,71139,"",{"Southern Tower Ablaze"},"Go inside the south sentry tower and use the Torch of Retribution."},
+  {382264,149031,1,71139,"",{"Eastern Tower Ablaze"},"Go inside the east sentry tower and use the Torch of Retribution."},
+  {382265,149032,1,71139,"",{"Northern Tower Ablaze"},"Go inside the north sentry tower and use the Torch of Retribution."},
+ },
+ [3825]={ -- Ogre Head On A Stick = Party
+  {381999,160840,1,71139,"Alliance",{"Gor'tesh Head Planted"},"Plant Gor'tesh's head in the soft dirt at the top of Dreadmaul Rock."},
+ },
+ [5165]={ -- Dousing the Flames of Protection
+  {383128,176158,1,71139,"",{"Extinguish the Brazier of Pain"},"Use Purified Moon Well Water on the Brazier of Pain inside Shadow Hold, Jaedenar."},
+  {383129,176159,1,71139,"",{"Extinguish the Brazier of Malice"},"Use Purified Moon Well Water on the Brazier of Malice inside Shadow Hold, Jaedenar."},
+  {383130,176160,1,71139,"",{"Extinguish the Brazier of Suffering"},"Use Purified Moon Well Water on the Brazier of Suffering inside Shadow Hold, Jaedenar."},
+  {383131,176161,1,71139,"",{"Extinguish the Brazier of Hatred"},"Use Purified Moon Well Water on the Brazier of Hatred inside Shadow Hold, Jaedenar."},
+ },
+ [6381]={ -- New Life
+  {383476,177929,10,71139,"Horde",{"Gaea seed planted"},"Plant Enchanted Gaea Seeds in the dirt mounds of the Charred Vale. Keep the remaining seeds for Tammra."},
+ },
+ [6395]={ -- Marla's Last Wish
+  {383005,178090,1,71139,"Horde",{"Samuel's Remains Buried"},"Recover Samuel Fipps' remains at the ruined camp northeast of Deathknell. Bury them at Marla's grave."},
+ },
+ [93127]={ -- Summit Sentries
+  {472769,651979,1,71139,"",{"Northern Sentinel Stone empowered"},"Approach the drained sentinel stone on the northern ridge above the Blackthorne cultists."},
+  {472770,651987,1,71139,"",{"Western Sentinel Stone empowered"},"Approach the drained sentinel stone on the western high ground near the Blackthorne cultists."},
+  {472771,651986,1,71139,"",{"Southern Sentinel Stone empowered"},"Approach the drained sentinel stone on the southern slope near the Blackthorne cultists."},
+ },
+ [93547]={ -- A Thorny Solution
+  {466733,613773,1,71139,"",{"Thorn seed planted near inn"},"Plant a thorn seed by the inn beside the loyalist druid camp's road."},
+  {475072,659199,1,71139,"",{"Thorn seed planted near storage tower"},"Plant a thorn seed by the storage tower at the loyalist druid camp."},
+  {475073,659200,1,71139,"",{"Thorn seed planted near group of trees"},"Plant a thorn seed beside the cluster of trees near the loyalist camp road."},
+ },
+ [93828]={ -- Herbs of the Hollow
+  {467540,617129,10,71139,"",{"Dried Hanging Herbs","Dried Hanging Herb"},"Collect the dried herbs hanging around Barkskin Burrow. This is a pickup, not a monster drop."},
+ },
+ [94829]={ -- What We Lost
+  {469212,621813,5,71139,"Alliance",{"Mementos buried"},"Take the recovered Farmers' Mementos to the graves west of Elbrim's Farm and place them there."},
+ },
+ [95165]={ -- See Ya, Scallywags!
+  {470100,629425,1,71139,"",{"First Ship Charge planted"},"Go aboard the first Eastsea ship and plant a charge in the hull near its cannons."},
+  {470101,629426,1,71139,"",{"Second Ship Charge planted"},"Go aboard the second Eastsea ship and plant a charge in the hull near its cannons."},
+  {470102,629427,1,71139,"",{"Third Ship Charge planted"},"Go aboard the third Eastsea ship and plant a charge in the hull near its cannons."},
+ },
+ [96296]={ -- Fetid Corruption
+  {472745,651430,6,71139,"",{"Corrupted Knots removed","Corrupted Growth","Corrupted Knots","Corrupted Knot"},"Remove the corrupted knots from the infected trees near the pulsing nodule."},
+ },
+ [96959]={ -- Blademaster's Bonfires
+  {474601,656668,1,71139,"",{"South Bonfire lit"},"Light the southern bonfire in Dae'gun. The southeastern bonfire counts separately."},
+  {474648,656669,1,71139,"",{"Southeast Bonfire lit"},"Light the southeastern bonfire in Dae'gun. The southern bonfire counts separately."},
+ },
+ [97663]={ -- Supplies and Studies
+  {476288,668003,1,71139,"Horde",{"Small rock rubbing"},"Recover Mus'hale's Stolen Supplies from Dustbowl ogres. Use them at the small etched stone."},
+  {476289,668004,1,71139,"Horde",{"Large rock rubbing"},"Recover Mus'hale's Stolen Supplies from Dustbowl ogres. Use them at the large etched stone."},
+ },
+ [98221]={ -- From the Ashes
+  {477055,671481,1,71139,"Alliance",{"Attack Plan: Menethil Harbor destroyed"},"Destroy the Menethil Harbor attack plan at the Angerfang Encampment."},
+  {477056,671486,1,71139,"Alliance",{"Attack Plan: Thelsamar destroyed"},"Destroy the Thelsamar attack plan at the Angerfang Encampment."},
+  {477057,671483,1,71139,"Alliance",{"Attack Plan: Southshore destroyed"},"Destroy the Southshore attack plan at the Angerfang Encampment."},
+  {477058,671487,1,71139,"Alliance",{"Attack Plan: Ironforge destroyed"},"Destroy the Ironforge attack plan at the Angerfang Encampment."},
+ },
+}
