@@ -1,7 +1,7 @@
 ## Routing
-- When automatic tracking switches to a different quest while the player position is temporarily unavailable, retry when WoW reports the next path and the player position is readable again. Manual pins and Guide selections are untouched.
-- Reduce repeated checks in verified manual walking calculations without changing the routes or the solver's time limit.
+- Replace an automatic quest's temporary fallback route when the game reports the new verified objective. Keep the fallback when there is still no verified replacement.
+- Recover 15 verified Hinterlands-to-Arathi open-world pin routes near three known endpoints without changing the crossing or the pin.
 ## Level Guide
-- Distinguish an unreadable local quest list from a confirmed empty list. A brief data gap no longer sends players away from recently verified unfinished local work. Other verified zones remain available to compare.
+- Refresh Top 10 automatically when a verified local follow-up quest appears shortly after a turn-in. There is no new background polling.
 ## Rank Quest
-- Identify the correct dungeon wing or collection method for 23 objectives across eight quests.
+- Show 36 updated creature-loot observations for 23 quests from the December 12 capture on the supported client build. Counts are observations, not estimated drop rates.

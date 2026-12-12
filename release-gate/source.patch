@@ -1,543 +1,866 @@
+--- a/NQT/ForeverQuestFacts.lua
++++ b/NQT/ForeverQuestFacts.lua
+@@ -14728,3 +14728,112 @@
+         [6889]={[0]={{251291,2,4,2521,"Hippogryph Youth",71309,1},{251261,1,1,2521,"Hippogryph Matriarch",71139,1},{251284,5,7,2521,"Hippogryph Protector",71139,0},{251291,1,4,2521,"Hippogryph Youth",71139,1},{251661,3,14,2521,"Galestrider",71139,0}},[1]={{251284,2,4,2521,"Hippogryph Protector",71346,0},{251661,4,24,2521,"Galestrider",71346,0},{251284,1,2,2521,"Hippogryph Protector",71139,0},{259394,1,1,2521,"Snapbeak the Quick",71139,0}},record=465053,count=3,side=0,title="Restocking the Larders",mask="ffffffffffffffff"},
+     },
+ }
++
++-- Same-build expanded quest-conditioned creature captures (Dec 9–12, 2026).
++-- Efficient Games, CC BY 4.0, revision d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
++-- quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639; loot blob 91626b44d90f6c697ee402e9cdcc478421ad2042.
++-- Native objective ID / item / required amount. Rows are NPC, item slots,
++-- opened windows, observed UI map, canonical English name, contributors,
++-- capture end day. Same actor/mode/build snapshot replaces, never adds.
++-- These are read-only receipts, not rates, target options or route evidence.
++do
++local expanded={
++    [126]={
++        [3614]={record=379990,count=1,title="Howling in the Hills",mask="ffffffffffffffff",side=0,[1]={{518,1,1,1433,"Yowler",1,12}}},
++    },
++    [347]={
++        [2798]={record=380279,count=5,title="Rethban Ore",mask="ffffffffffffffff",side=0,[1]={{580,2,4,1433,"Redridge Drudger",1,12}}},
++    },
++    [671]={
++        [4495]={record=380623,count=10,title="Foul Magics",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{2586,1,2,1417,"Syndicate Highwayman",1,12},{2587,5,8,1417,"Syndicate Pathstalker",1,12},{2589,4,12,1417,"Syndicate Mercenary",1,12}}},
++    },
++    [672]={
++        [4512]={record=381087,count=10,title="Raising Spirits",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{2559,9,19,1417,"Highland Strider",1,12},{2560,1,1,1417,"Highland Thrasher",1,12}}},
++    },
++    [789]={
++        [4862]={record=380649,count=10,title="Sting of the Scorpid",mask="ffffffffffffffff",side=0,[0]={{3124,9,13,1411,"Scorpid Worker",1,12},{3281,1,1,1411,"Sarkoth",1,12}}},
++    },
++    [790]={
++        [4905]={record=380806,count=1,title="Sarkoth",mask="ffffffffffffffff",side=0,[0]={{3281,1,1,1411,"Sarkoth",1,12}}},
++    },
++    [791]={
++        [4870]={record=381150,count=8,title="Carry Your Weight",mask="ffffffffffffffff",side=0,[0]={{3128,5,10,1411,"Kul Tiras Sailor",1,12},{3129,3,8,1411,"Kul Tiras Marine",1,12}}},
++    },
++    [794]={
++        [4859]={record=381383,count=1,title="Burning Blade Medallion",mask="ffffffffffffffff",side=0,[0]={{3183,1,1,1411,"Yarrog Baneshadow",1,12}}},
++    },
++    [817]={
++        [4892]={record=381213,count=4,title="Practical Prey",mask="ffffffffffffffff",side=0,[0]={{3121,4,6,1411,"Durotar Tiger",1,12}}},
++    },
++    [818]={
++        [4887]={record=380770,count=4,title="A Solvent Spirit",mask="ffffffffffffffff",side=0,[0]={{3103,4,8,1411,"Makrura Clacker",1,12}}},
++        [4888]={record=380771,count=8,title="A Solvent Spirit",mask="ffffffffffffffff",side=0,[0]={{3106,8,10,1411,"Pygmy Surf Crawler",1,12}}},
++    },
++    [1485]={
++        [6487]={record=381426,count=6,title="Vile Familiars",mask="ffffffffffffffff",side=0,[0]={{3101,6,6,1411,"Vile Familiar",1,12}}},
++    },
++    [5726]={
++        [14544]={record=383869,count=1,title="Hidden Enemies",mask="ffffffffffffffff",side=0,[0]={{3198,2,17,1411,"Burning Blade Apprentice",1,12}},[1]={{3197,1,6,1411,"Burning Blade Fanatic",1,12}}},
++    },
++    [86757]={
++        [279507]={record=476917,count=4,title="Slowing the Orc Advance",mask="55155555b1354c4d",side=1,[0]={{11680,4,4,1440,"Horde Scout",1,12}}},
++        [279505]={record=476916,count=6,title="Slowing the Orc Advance",mask="55155555b1354c4d",side=1,[0]={{11682,5,5,1440,"Horde Grunt",1,12}},[1]={{11682,1,1,1440,"Horde Grunt",1,12}}},
++    },
++    [92684]={
++        [253597]={record=465409,count=7,title="Ornery Ornery Galestriders",mask="ffffffffffffffff",side=0,[0]={{251707,7,17,2521,"Ornery Galestrider",1,12}}},
++    },
++    [92685]={
++        [253596]={record=465408,count=7,title="The Hills Have Eyes",mask="ffffffffffffffff",side=0,[0]={{252820,7,13,2521,"Bandit Highwayman",1,12}}},
++    },
++    [93317]={
++        [257941]={record=466417,count=6,title="Crab Season",mask="ffffffffffffffff",side=0,[0]={{254588,6,13,2521,"Windsong Crawler",1,12}},[1]={{254588,6,21,2521,"Windsong Crawler",1,12}}},
++    },
++    [93736]={
++        [262357]={record=467317,count=10,title="Unwelcome Spirits",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{251676,10,16,2521,"Wind Hollow",1,12}}},
++    },
++    [93740]={
++        [255658]={record=467270,count=10,title="Blood for Blood",mask="aa2aaaaa4e0ab3b2",side=2,[1]={{253511,2,3,2521,"Al'Aketh Pillager",1,12},{270201,8,29,2521,"Al'Aketh Brawler",1,12}}},
++    },
++    [94486]={
++        [265140]={record=468817,count=20,title="Feathers for Binding",mask="ffffffffffffffff",side=0,[0]={{256092,7,7,2521,"Shadowgale Shriekling",1,12}}},
++    },
++    [94487]={
++        [265141]={record=468818,count=10,title="Unwanted and Unworthy",mask="ffffffffffffffff",side=0,[0]={{252664,10,11,2521,"Al'Aketh Stormchaser",1,12},{252665,1,1,2521,"Al'Aketh Footsoldier",1,12}}},
++    },
++    [97223]={
++        [277128]={record=475459,count=1,title="Bloodtalon Matriarch",mask="ffffffffffffffff",side=0,[0]={{268530,1,1,1411,"Bloodtalon Matriarch",1,12}}},
++    },
++    [97539]={
++        [278225]={record=476080,count=12,title="Silky Sutures",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{2563,5,9,1417,"Plains Creeper",1,12},{2565,7,11,1417,"Giant Plains Creeper",1,12}}},
++    },
++    [99156]={
++        [286326]={record=479477,count=1,title="Rear Guard Patrol",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{276020,1,1,1420,"Riptear",1,12}}},
++    },
++}
++for quest,items in pairs(expanded) do
++    local byQuest=AT.RankQuestRecentCreatureEvidence[quest]
++    if not byQuest then byQuest={};AT.RankQuestRecentCreatureEvidence[quest]=byQuest end
++    for item,record in pairs(items) do
++        local old=byQuest[item]
++        if not old then byQuest[item]=record
++        elseif old.record==record.record and old.count==record.count and old.title==record.title and old.mask==record.mask then
++            for mode=0,1 do
++                if record[mode] then
++                    local current=old[mode] or {}
++                    old[mode]=current
++                    for _,sample in ipairs(record[mode]) do
++                        local which
++                        for n,prior in ipairs(current) do if prior[1]==sample[1] then which=n;break end end
++                        if which then
++                            -- Both records are cumulative same-build snapshots.
++                            -- Preserve current proof if new input ever shrinks.
++                            local prior=current[which]
++                            if sample[2]>=prior[2] and sample[3]>=prior[3] then current[which]=sample end
++                        else current[#current+1]=sample end
++                    end
++                end
++            end
++        end
++    end
++end
++end
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -3852,6 +3852,10 @@
-         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
-         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
-+        -- The native API may return nothing. A readable empty list and
-+        -- missing local POI evidence are different comparison inputs.
-+        localStarterUnreadable=currentArea and currentArea.kind=="zone" and rawCurrent==currentMap
-+            and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
-         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
-         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+@@ -14527,6 +14527,103 @@
+     -- A refreshed different actor is a new choice, not permission to route.
+     render()
+ end
++-- The turn-in event is synchronous, but a fresh successor POI need not
++-- already be part of that census. Only a signed, previously gated local
++-- start can ask the visible comparison for a few extra chart reads.
++function AT.WatchLevelingPaidUnlock(w,paid)
++    local s,probe,view=w.result,w.levelingProbe,w.batchView
++    local stamp=s and s.levelingOfferIdentity
++    local scope=view and view.GetLevelingUnlockScope and view:GetLevelingUnlockScope()
++    if not (scope and probe and stamp and probe.map==s.currentMap and probe.raw==s.rawPlayerMap
++        and s.rawPlayerMap==s.currentMap and s.currentPlaceID=="zone:"..s.currentMap
++        and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player") and stamp.faction==safe(UnitFactionGroup,"player")
++        and stamp.level==s.level and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
++        and s.currentMap==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
++        and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
++        and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
++    local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
++    local ids,n={},0
++    for _,p in ipairs(s.places) do
++        if p.id==s.currentPlaceID and p.kind=="zone" then
++            for _,q in ipairs(p.lockedChains or {}) do
++                local rule=AT.GetLevelGuideCampaignRule(q.id,field(data,q.id))
++                local strict=field(db and db.RecordedStartPrerequisites,q.id) or rule and rule[7]
++                local linked=strict or field(db and db.GuideChainPredecessors,q.id)
++                local needs,others=false,true
++                for _,prior in ipairs(type(linked)=="table" and linked or {}) do
++                    if prior==paid then needs=true
++                    elseif strict and s.completed[prior]~=true then others=false end
++                end
++                local g=q.giver
++                if needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
++                    and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
++                    and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
++                    ids[q.id],n={x=g.x,y=g.y,name=g.name},n+1
++                    if n==4 then break end
++                end
++            end
++            break
++        end
++    end
++    if n>0 then probe.unlock={paid=paid,scope=scope,left=3,ids=ids,stamp=stamp} end
++end
++function AT.PeekLevelingPaidUnlock(w,s,probe)
++    local u=probe.unlock
++    if not u then return end
++    local stamp,view=s.levelingOfferIdentity,w.batchView
++    if not (stamp and stamp.owner==u.stamp.owner and stamp.owner==AT.char
++        and stamp.guid==u.stamp.guid and stamp.guid==safe(UnitGUID,"player")
++        and stamp.faction==u.stamp.faction and stamp.faction==safe(UnitFactionGroup,"player")
++        and stamp.level==u.stamp.level and stamp.level==AT.GetLiveLevelGuideLevel()
++        and stamp.rawMapID==u.stamp.rawMapID and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++        and view and view:GetLevelingUnlockScope()==u.scope and s.completed[u.paid]==true) then
++        probe.unlock=nil;return
++    end
++    -- If the ordinary event census has already learned these exact
++    -- starts or a later phase, it needs no extra chart read.
++    for _,p in ipairs(s.places) do
++        if p.id==s.currentPlaceID and p.kind=="zone" then
++            for _,q in ipairs(p.quests) do
++                if u.ids[q.id] and (q.held or q.confirmed and q.status=="Pick up" and q.journeyOffers
++                    and q.journeyOffers[p.id]) then u.ids[q.id]=nil end
++            end
++            break
++        end
++    end
++    for id in pairs(u.ids) do
++        if s.completed[id]==true or s.listedQuestIDs[id] or s.pendingAccepted[id] then u.ids[id]=nil end
++    end
++    if not next(u.ids) or u.left<=0 then probe.unlock=nil;return end
++    u.left=u.left-1
++    if u.left==0 then probe.unlock=nil end
++    local rows=safe(Q and Q.GetQuestsOnMap,s.currentMap)
++    if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
++    local candidates={}
++    for _,v in ipairs(rows) do
++        local id=field(v,"questID")
++        local expected=positive(id) and u.ids[id]
++        if expected and field(v,"isQuestStart")==true and field(v,"mapID")==s.currentMap
++            and AT.LevelGuideMapOfferOwnsChart(v,s.currentMap,s.currentMap) then
++            local x,y=field(v,"x"),field(v,"y")
++            local actor=field(v,"questGiverName")
++            local matched=validPoint(x,y) and abs(x-expected.x)+abs(y-expected.y)<=.006
++                and plain(v.questGiverName) and (v.questGiverName==nil or validName(actor) and key(actor)==key(expected.name))
++                and field(v,"inProgress")==false
++            for _,flag in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
++                if not plain(v[flag]) or v[flag]~=nil and v[flag]~=false then matched=false end
++            end
++            candidates[id]=matched and candidates[id]~=false or false
++        end
++    end
++    for id,match in pairs(candidates) do
++        if match and safe(Q and Q.IsOnQuest,id)==false and completionFlag(id)==false
++            and safe(Q and Q.IsQuestDisabledForSession,id)==false
++            and safe(Q and Q.IsRepeatableQuest,id)==false then
++            probe.unlock=nil
++            return true
++        end
++    end
++end
+ -- A zone notification can precede the actual map change. The visible
+ -- guide checks only the player's chart, never the user's world map.
+ -- For a few seconds after arrival, compare just local starter witnesses
+@@ -14560,6 +14657,8 @@
+             local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
+             changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
+         end
++    elseif not changed and probe.unlock then
++        changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
+     end
+     if changed then
+         if self:RefreshJourneyEvidence() then render() end
+@@ -15946,7 +16045,9 @@
+                 if positive(selected) and selected~=tracking.prior then stopGiver(false) end
+             end
+         end
+-        if event=="QUEST_TURNED_IN" and positive(qid) then AT.InvalidateZoneQuestProgress(qid)
++        if event=="QUEST_TURNED_IN" and positive(qid) then
++            AT.WatchLevelingPaidUnlock(w,qid)
++            AT.InvalidateZoneQuestProgress(qid)
+         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end
+         -- A pin or native tracker change affects ownership and route
+         -- controls, not eligibility, objective progress or the catalog.
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -2899,6 +2899,10 @@
-         -- when the character has no space to accept anything.
-         local best=zones[1]
-         if id(w.result.level) and w.result.level<60 and questlogSlots(C_QuestLog,w.result)==0 then return nil,nil,"full" end
-+        if frame.localOffersPending and best and not best.here and not self.localPickup
-+            and not (self.localArea and self.localArea.preferredCount>(self.localArea.preferredZero or 0)) then
-+            return nil,nil,"local_unreadable"
-+        end
-         if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
-         if not best then
-             for _,a in ipairs(areas) do if (a.reputationStarts or 0)>0 then return nil,nil,"scout" end end
-@@ -5932,6 +5936,10 @@
-                 or "No new leveling pickup is verified. This quest is already in your log.")
-             place(self.localWork,self,hasZones and 181 or 15,154,143,28)
-             self.localWork:Show()
-+        elseif why=="local_unreadable" then
-+            self.title:SetText("Local quest offers unavailable")
-+            self.summary:SetText("The game hasn't reported a readable local list. Previous offers or XP aren't being counted.")
-+            self.next:SetText("Other verified zones are still available in Top 10. The Guide will reconsider when local offers are readable.")
-         elseif check then
-             local proof=check.projected
-             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
-@@ -8497,6 +8505,49 @@
-             and not step.mapID and step.routeEvidence=="none" then return p end
+@@ -6933,7 +6933,18 @@
+     function frame:IsTopZonesShown()
+         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
      end
-     local prospectCensus,prospectAreas,prospectRank
-+    local localOfferWitness
-+    function frame:ReconcileLocalOfferRead(s,ranked)
-+        local stamp=s and s.levelingOfferIdentity
-+        if not (stamp and type(AT.char)=="table" and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-+            and stamp.level==s.level and s.level<60 and stamp.faction==read(UnitFactionGroup,"player")
-+            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and stamp.rawMapID==s.currentMap
-+            and s.currentPlaceID=="zone:"..s.currentMap and read(IsInInstance)==false
-+            and read(UnitOnTaxi,"player")==false) then localOfferWitness=nil;return end
-+        local prior=localOfferWitness
-+        if s.localStarterUnreadable then
-+            if not (prior and prior.owner==stamp.owner and prior.guid==stamp.guid and prior.faction==stamp.faction
-+                and prior.level==stamp.level and prior.map==s.currentMap) then localOfferWitness=nil;return end
-+            -- This proves uncertainty only, never a current pickup. Use
-+            -- the new census, excluding paid, held, and hidden ids.
-+            local active=s.listedQuestIDs or {}
-+            local hidden=s.hiddenQuestIDs or {}
-+            local done=s.completed or {}
-+            for _,q in ipairs(prior.ids) do
-+                if done[q]==false and not active[q] and not hidden[q]
-+                    and read(C_QuestLog and C_QuestLog.IsOnQuest,q)==false
-+                    and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q)==false then return true end
-+            end
-+            localOfferWitness=nil
-+            return
-+        end
-+        localOfferWitness=nil
-+        local a=ranked and ranked[1]
-+        if not (a and a.here and a.map==s.currentMap) then return end
-+        local ids={}
-+        for _,r in ipairs(a.rows) do
-+            local src=a.sources[r.id]
-+            local p=src and src.quest
-+            local method=p and p.journeyOffers and p.journeyOffers[src.offerPlaceID]
-+            if r.actionable and r.action=="pick_up" and not r.partyDeferred
-+                and not (r.xpConfidence=="verified" and r.xp==0)
-+                and src and src.offerMap==s.currentMap and method=="map_offer" then
-+                ids[#ids+1]=r.id
-+                if #ids>=8 then break end
-+            end
-+        end
-+        if #ids>0 then localOfferWitness={owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,
-+            level=stamp.level,map=s.currentMap,ids=ids} end
++    function frame:GetLevelingUnlockScope()
++        local areaPicker=self.areaPicker
++        if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and AT.db and AT.db.enabled~=false)
++            or areaChoice or nextAreaPreviewRecord or areaPicker.leadMode
++            or areaPicker.planBoard and areaPicker.planBoard:IsShown() then return end
++        if self.areaMode=="topZones" then return self.levelingUnlockScope end
++        local desk=areaPicker.fieldGuide
++        if self.areaMode=="leveling" and desk and not (desk.preview or desk.chosen or desk.chapterRun or desk.roadbook
++            or desk.followHere or desk.focusStamp) then return self.levelingUnlockScope end
 +    end
-     local function autoProspectSnapshot(self)
-         local s,Q=self.result,C_QuestLog
-         local stamp=s and s.levelingOfferIdentity
-@@ -8633,6 +8684,7 @@
-             if prospectCensus~=w.result or not prospectAreas then
-                 prospectCensus=w.result
-                 prospectAreas,prospectRank=AT.BuildLevelingProspects(w.result)
-+                frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
-             end
-             areas,topZones=prospectAreas,prospectRank
-         else
-@@ -8763,6 +8815,8 @@
-             or capped and "Level cap reached. Open Dungeons for dungeon quests."
-             or not knownLocation and (planner and "Your current location is unavailable. Preview known areas in Top 10 Zones."
-                 or "Your current location is unavailable. Area charts are previews only.")
-+            or top and not selected and frame.localOffersPending
-+                and "Local offers are unreadable. Other confirmed zones are shown; no previous local XP is counted."
-             or not selected and #output==0 and (not w.result.historyLoaded
-                 and "No eligible quest starts verified. Full quest history is unavailable."
-                 or "No eligible quest starts are confirmed for this character right now."))
+     function frame:ShowLeveling()
++        self.levelingUnlockScope={}
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
+         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
+@@ -6952,6 +6963,7 @@
+         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
+         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
+         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
++        frame.levelingUnlockScope={}
+         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
+         frame:Update()
+         return true
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1715
-+## Version: 1.5.1716
+-## Version: 1.5.1716
++## Version: 1.5.1717
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/NQTDBWalking.lua
 +++ b/NQT/NQTDBWalking.lua
-@@ -6398,14 +6398,22 @@
-         local id,p=call(apiMap.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),chart)
-         if not clean(id) or id~=chart or not clean(p) or not p then return end
-         local u,v=call(p.GetXY,p)
--        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 or not(CreateVector2D and C_Map) then return end
-+        local secret=issecretvalue
-+        -- For plain numbers these closed bounds also reject NaN and
-+        -- infinity. Do not read restricted values even for this check.
-+        if secret and (secret(u) or secret(v)) or type(u)~="number" or type(v)~="number"
-+            or not (u>=0 and u<=1 and v>=0 and v<=1) or not(CreateVector2D and C_Map) then return end
-         -- The admitted chart and captured finite UV are already checked.
-         -- Keep the independent native forward observation from rebuilt UV;
-         -- do not build a route-point table for an endpoint-only witness.
-         local w,back=call(C_Map.GetWorldPosFromMapPos,chart,CreateVector2D(u,v))
-         if not clean(w) or w~=world or not back or not clean(back) then return end
-         local x,y=call(back.GetXY,back)
--        if finite(x) and finite(y) and (x-a)^2+(y-b)^2<=.10^2 then
-+        secret=issecretvalue
-+        -- The signed raw XY are already finite. With a fixed finite
-+        -- radius no non-finite round trip can satisfy this predicate.
-+        if (not secret or not (secret(x) or secret(y))) and type(x)=="number" and type(y)=="number"
-+            and (x-a)^2+(y-b)^2<=.10^2 then
-             if witnessOnly then return true end
-             return {map=id,x=u,y=v}
+@@ -5386,7 +5386,8 @@
+                             prefix=function()return verify() and occupiedFloor() end
+                         end
+                     end
+-                    return true,prefix
++                    if pair.terminalTail and not f then return false end
++                    return true,prefix,pair.terminalTail
+                 end
+             end
          end
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -3582,6 +3582,88 @@
-     return "Nightmare Incursion · "..p[7]
+@@ -5715,6 +5716,105 @@
+     end
  end
  
-+-- Native dungeon collection roles from Efficient Games (CC BY 4.0) Forever
-+-- quest templates at revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
-+-- Soran'ruk uses the very same actors already verified by the existing
-+-- Rank Quest source controls. Other encounter/wing wording follows the
-+-- exact native objective text. No new encounter IDs or route locations.
-+lifecycle.dungeonCollectionRoles={
-+    [1740]={title="The Orb of Soran'ruk",mask="ffffffffffffffff",rubbing=false,count=2,rows={
-+        ["Soran'ruk Fragment"]={381678,6914,3,"Source · Blackfathom Deeps · Twilight Acolytes."},
-+        ["Large Soran'ruk Fragment"]={381679,6915,1,"Source · Shadowfang Keep · Shadowfang Darksouls."},
-+    }},
-+    [95748]={title="The Gurubashi Legends of Old",mask="aa2aaaaa4e0ab3b2",rubbing=true,count=1,rows={
-+        ["The Third Troll Legend"]={471188,2007,1,"Rubbing · Use hide and charcoal on Fall of Gurubashi in the coastal ruins north of Vile Reef."},
-+    }},
-+    [95775]={title="The Drowned City",mask="aa2aaaaa4e0ab3b2",rubbing=true,count=4,rows={
-+        ["The First Tablet of I'lalai"]={471250,270308,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+        ["The Second Tablet of I'lalai"]={471251,270309,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+        ["The Third Tablet of I'lalai"]={471252,270310,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+        ["The Fourth Tablet of I'lalai"]={471253,270311,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+    }},
-+    [95787]={title="Take Two With Water",mask="55155555b1354c4d",rubbing=true,count=4,rows={
-+        ["The First Tablet of I'lalai"]={471355,270308,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+        ["The Second Tablet of I'lalai"]={471356,270309,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+        ["The Third Tablet of I'lalai"]={471357,270310,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+        ["The Fourth Tablet of I'lalai"]={471358,270311,1,"Rubbings · Use hide and charcoal on the remaining tablets in the Drowned City."},
-+    }},
-+    [96075]={title="In Demand - Blackrock Legal Records",mask="ffffffffffffffff",rubbing=false,count=3,rows={
-+        ["Nefarion's Remit"]={472093,272017,1,"Source · Upper Blackrock Spire · General Drakkisath."},
-+        ["Overseer's License"]={472094,272018,1,"Source · Lower Blackrock Spire · Overlord Wyrmthalak."},
-+        ["Bronzebeard Wedding Contract"]={472095,272019,1,"Source · Blackrock Depths · Emperor Thaurissan."},
-+    }},
-+    [96076]={title="In Demand - Ancient Elven Curiosities",mask="ffffffffffffffff",rubbing=false,count=3,rows={
-+        ["Felvine Seed"]={472097,272020,1,"Source · Dire Maul East · Alzzin the Wildshaper."},
-+        ["Ancient Memento"]={472099,272021,1,"Source · Dire Maul West · Prince Tortheldrin."},
-+        ["Earthstone Diamond Pinky Ring"]={472098,272022,1,"Source · Dire Maul North · King Gordok."},
-+    }},
-+    [96087]={title="In Demand - Plague Records",mask="ffffffffffffffff",rubbing=false,count=3,rows={
-+        ["Headmaster's Records"]={472147,272023,1,"Source · Scholomance · Darkmaster Gandling."},
-+        ["Grain Shipment Records"]={472148,272024,1,"Source · Stratholme · Baron Rivendare."},
-+        ["Dathrohan's Correspondence"]={472149,272025,1,"Wing · Scarlet Bastion, Stratholme."},
-+    }},
-+    [96088]={title="In Demand - Titan Relics",mask="ffffffffffffffff",rubbing=false,count=3,rows={
-+        ["Ysera's Tear"]={472150,272026,1,"Source · Sunken Temple · Shade of Eranikus."},
-+        ["Mark of Xavius"]={472151,272027,1,"Source · Blackmaw Hold · Varrox Bleakhoof."},
-+        ["Freya's Sigil"]={472152,272028,1,"Source · Shaper's Terrace · Nanaya."},
-+    }},
-+}
-+function lifecycle.dungeonCollectionRole(row,o,item,list)
-+    local p=lifecycle.dungeonCollectionRoles[row.id]
-+    if not p or row.partyOnly or #list~=p.count then return end
-+    local label=dropName(field(o,"text"))
-+    local match=label and p.rows[label]
-+    if not match or item and item~=match[2] then return end
-+    local l=call(GetLocale)
-+    if not is(l,"string") or l~="enUS" and l~="enGB" then return end
-+    local v,b=call(GetBuildInfo)
-+    local build=(is(b,"string") or id(b)) and tonumber(b)
-+    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
-+    local title=call(Q and Q.GetTitleForQuestID,row.id)
-+    if not is(title,"string") or title~=p.title or row.title~=p.title then return end
-+    if p.mask~="ffffffffffffffff" then
-+        local faction=call(UnitFactionGroup,"player")
-+        local _,_,race=call(UnitRace,"player")
-+        local side=is(faction,"string") and (faction=="Alliance" and 1 or faction=="Horde" and 2)
-+        if not side or not id(race) or call(AT.QuestCatalogRaceAllows,p.mask,race,side)~=true then return end
++-- The existing long crossing is solved to its original signed terminus.
++-- Only an explicit reciprocal ordinary tail may continue it to this pin.
++local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
++    if D.world~=0 or from.map~=1425 or to.map~=1417 or not h or goalGroup~=10661
++        or type(tail)~="string" or #tail==0 or #tail>8 or (side~=1 and side~=2) then return end
++    local map,character,settings=C_Map,AT.char,AT.db
++    local mask,z,layer,narrow=bits(D,sx,sy)
++    local W,X,Y=project(from)
++    if not mask or layer or narrow or not finite(z) or W~=D.world then return end
++    local function clean(v) return not issecretvalue or not issecretvalue(v) end
++    local function off(f,...)
++        local v=call(f,...)
++        return clean(v) and v==false
 +    end
-+    local signature,identity,need=lifecycle.vendorObjectiveProof(row.id,o,match[2],label)
-+    if not signature or identity and identity~=match[1] or need~=match[3] then return end
-+    for _,k in ipairs({"typeId","typeID"}) do
-+        local bit=o[k]
-+        if not ordinary(bit) or bit~=nil and bit~=1 then return end
++    local active,module,raw=call(AT.GetSelectedUserWaypoint)
++    local function same(p)
++        return type(p)=="table" and (not issecretvalue or not issecretvalue(p))
++            and finite(p.map) and finite(p.x) and finite(p.y)
++            and p.map==to.map and p.x==to.x and p.y==to.y
 +    end
-+    local seen=0
-+    for _,other in ipairs(list) do
-+        if dropName(field(other,"text"))==label then
-+            seen=seen+1
-+            if seen>1 then return end
++    if not same(active) or not clean(raw) or (not finite(raw) and (not clean(module) or type(module)~="table")) then return end
++    local function chart(id)
++        local info=call(map.GetMapInfo,id)
++        if type(info)~="table" or issecretvalue and issecretvalue(info) then return false end
++        local m,k,p=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
++        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++        return finite(m) and m==id and finite(k) and k==zone and finite(p) and p==1415
++    end
++    local function current()
++        if not rawequal(C_Map,map) or not rawequal(AT.char,character) or not rawequal(AT.db,settings)
++            or not settings or settings.enabled==false or settings.showQuestRoute==false
++            or playerSide()~=side or geometryEvidenceBuild()~="71139"
++            or not off(IsIndoors) or not off(IsInInstance)
++            or not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
++            or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player")
++            or type(IsFalling)=="function" and not off(IsFalling)
++            or type(UnitIsDeadOrGhost)=="function" and not off(UnitIsDeadOrGhost,"player")
++            or type(InCombatLockdown)=="function" and not off(InCombatLockdown) then return false end
++        local q,source=call(AT.GetWalkingNavigationID)
++        local best=call(map.GetBestMapForUnit,"player")
++        if not finite(q) or q~=-1 or not clean(source) or source~="waypoint" or not finite(best) or best~=from.map
++            or not chart(from.map) or not chart(to.map) then return false end
++        local x,y,H,w=call(UnitPosition,"player")
++        local v=call(map.GetPlayerMapPosition,from.map,"player")
++        if not(finite(x) and finite(y) and finite(H) and finite(w) and w==W
++             and abs(H-z)<=.8 and (x-X)^2+(y-Y)^2<.02^2 and v and clean(v)) then return false end
++        local p,r=call(v.GetXY,v)
++        if not(finite(p) and finite(r) and abs(p-from.x)<=.000001 and abs(r-from.y)<=.000001) then return false end
++        local pin,owner,original=call(AT.GetSelectedUserWaypoint)
++        if not same(pin) or not clean(original) then return false end
++        if finite(raw) then
++            return finite(original) and raw==to.map and original==raw
++                and same(call(AT.GetNativeUserWaypoint))
 +        end
++        return original==nil and clean(owner) and rawequal(owner,module)
 +    end
-+    if seen~=1 or not lifecycle.currentVendorQuest(row.id) then return end
-+    return match[4],p.rubbing
++    if not current() then return end
++    local i,j=-119-D.tx*D.cells,-392-D.ty*D.cells
++    local a,b=i,j
++    if component(D,i,j)~=goalGroup then return end
++    local path,dist={},0
++    for k=1,#tail do
++        local d=tail:byte(k)-48
++        if not dx[d] then return end
++        local x,y=i+dx[d],j+dy[d]
++        local u,_,ul,un=bits(D,i,j)
++        local v,_,vl,vn=bits(D,x,y)
++        local r=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
++        if not(u and v and not ul and not un and not vl and not vn
++            and floor(u/2^(d-1))%2==1 and floor(v/2^(r-1))%2==1)
++            or component(D,x,y)~=goalGroup or cutSeparated(D,i,j,x,y) then return end
++        local px,py=cellCenter(D,i,j)
++        local X,Y=cellCenter(D,x,y)
++        if intersects(h.rows,px,py,X,Y) then return end
++        dist=dist+sqrt((px-X)^2+(py-Y)^2)
++        path[k]={X,Y,dist}
++        i,j=x,y
++    end
++    local w,gx,gy=project(to)
++    local X,Y=cellCenter(D,tx,ty)
++    if i~=tx or j~=ty or w~=D.world or (gx-X)^2+(gy-Y)^2>.002^2
++        or component(D,tx,ty)~=goalGroup then return end
++    local px,py=cellCenter(D,a,b)
++    return a,b,function(points,costs)
++        if not current() then return false end
++        local W,x,y=project(points[#points])
++        if W~=D.world or (x-px)^2+(y-py)^2>.002^2 then return false end
++        local d=costs[#costs]
++        for _,r in ipairs(path) do
++            local p=projectOut(D.world,r[1],r[2],to.map)
++            local world,U,V=project(p)
++            if world~=D.world or p.map~=to.map or (U-r[1])^2+(V-r[2])^2>.10^2 then return false end
++            points[#points+1]=p
++            costs[#costs+1]=d+r[3]
++        end
++        return current()
++    end
 +end
 +
- function lifecycle.overflowSignature(objective)
-     if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
-     local label=dropName(field(objective,"text"))
-@@ -4325,7 +4407,7 @@
+ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
+     if not coastObjective then
+         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
+@@ -5882,7 +5982,7 @@
+         local mask,_,layer,narrow=bits(D,x,y)
+         return mask and not layer and not narrow and component(D,x,y)==g
      end
-     if is(list,"table") then
-         local shownFieldHint,shownCreditHints
--        local vendorQuestActive
-+        local vendorQuestActive,shownRubbing
-         for objectiveIndex,o in ipairs(list) do
-             local label=field(o,"text")
-             if is(label,"nil") or is(label,"string") and label=="" then
-@@ -4337,6 +4419,10 @@
-                 local kill,killNpc
-                 if not done then kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label) end
-                 local item=objectiveDropItem(row.id,o,label)
-+                local dungeonRole,rubbing
-+                if not ready and not done and not row.partyOnly then
-+                    dungeonRole,rubbing=lifecycle.dungeonCollectionRole(row,o,item,list)
-+                end
-                 local findNpc,findId,findDisplay,objectiveAction
-                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
-                     findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
-@@ -4433,7 +4519,7 @@
-                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
-                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
-                     -- A sourced collection can have both a clickable creature and a real world object.
--                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item,o)
-+                    local object=not done and not rubbing and call(AT.GetQuestLootObjectName,row.id,item,o)
-                     if is(object,"string") and object~="" then
-                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
-                         label=label.."  |cff9bd6d4"..detail.."|r"
-@@ -4441,13 +4527,17 @@
-                     addObjectiveWithMobs(bullet..label,names,false,item,sourceIDs,o,objectiveIndex,authored)
-                 elseif done then add(bullet..label,0,.64,.78,.68)
-                 else
--                    local object=call(AT.GetQuestLootObjectName,row.id,item,o)
-+                    local object=not rubbing and call(AT.GetQuestLootObjectName,row.id,item,o)
-                     if is(object,"string") and object~="" then
-                         -- The in-game item often shares its object's name.
-                         local detail=label:find(object,1,true) and "Loot object" or "Loot: "..object
-                         label=label.."  |cff9bd6d4"..detail.."|r"
-                     end
-                     add(bullet..label,0)
-+                end
-+                if dungeonRole and (not rubbing or not shownRubbing) then
-+                    add(dungeonRole,0,.56,.86,.83)
-+                    if rubbing then shownRubbing=true end
-                 end
-                 if not done and not ready and not row.partyOnly then
-                     local bankNote=lifecycle.bankTurnInHint(row,o,item)
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -12,6 +12,7 @@
- local distanceSource, selectionSource, drawFailure
- local lastWalkAt,lastWalkMap
- local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
-+local newFocusPose
+-    local function edge(src,dst,A,B,X,Y,raw,reverse,prefix)
++    local function edge(src,dst,A,B,X,Y,raw,reverse,prefix,terminalTail)
+         local x,y=cellCenter(D,A,B)
+         local u,v=cellCenter(D,X,Y)
+         local path={{x,y,0}}
+@@ -5903,7 +6003,7 @@
+         end
+         if not vertex(u,v) then return end
+         graph[src]=graph[src] or {}
+-        graph[src][#graph[src]+1]={dst,A,B,X,Y,path,prefix}
++        graph[src][#graph[src]+1]={dst,A,B,X,Y,path,prefix,terminalTail}
+     end
+     local function inScope(box,x,y)
+         return type(box)=="table" and finite(box[1]) and finite(box[2]) and finite(box[3]) and finite(box[4])
+@@ -5939,9 +6039,9 @@
+                 and (px-wx)^2+(py-wy)^2<.05^2 and abs(pz-origin[6])<=.8
+             if extension then extension=e[3] end
+         end
+-        local matchesPinScope,prefix=r[11]==nil,nil
++        local matchesPinScope,prefix,terminalTail=r[11]==nil,nil,nil
+         if r==scopedDomainRow and scopedPrefix then matchesPinScope,prefix=true,scopedPrefix
+-        elseif r[11] and (not scopedDomainRow or r==scopedDomainRow) then matchesPinScope,prefix=matchesPinWitness(r,D,from,to,side) end
++        elseif r[11] and (not scopedDomainRow or r==scopedDomainRow) then matchesPinScope,prefix,terminalTail=matchesPinWitness(r,D,from,to,side) end
+         local region=r[8]
+         local function applies(box,a,b,group)
+             return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy) or extension==group)
+@@ -5952,8 +6052,8 @@
+             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
+             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
+             and not cutSeparated(D,x,y,X,Y) then
+-            edge(g[1],g[2],x,y,X,Y,r[5],false,prefix)
+-            edge(g[2],g[1],X,Y,x,y,r[5],true)
++            edge(g[1],g[2],x,y,X,Y,r[5],false,prefix,terminalTail)
++            if not terminalTail then edge(g[2],g[1],X,Y,x,y,r[5],true) end
+         end
+     end
+     local chain,used={},{}
+@@ -5975,6 +6075,13 @@
+         chain[1]=graph[startGroup] and graph[startGroup][1]
+         if not chain[1] then return existing() end
+     elseif not reach(startGroup) then return existing() end
++    local finalX,finalY,finish=tx,ty,nil
++    local tail=chain[1] and chain[1][8]
++    if tail then
++        if #chain~=1 then return existing() end
++        finalX,finalY,finish=fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
++        if not finish then return existing() end
++    end
+     local cancelled,sub,section=false,nil,1
+     local points,cumulative={},{}
+     local distance=0
+@@ -5990,7 +6097,7 @@
+     local function nextSection()
+         if cancelled then return end
+         local r=chain[section]
+-        local x,y=r and r[2] or tx,r and r[3] or ty
++        local x,y=r and r[2] or finalX,r and r[3] or finalY
+         if cutSeparated(D,sx,sy,x,y) then fail("hostile_settlement");return end
+         sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why,_,projectionReady)
+             if cancelled then return end
+@@ -6008,7 +6115,9 @@
+                 distance=offset+path.yards
+                 if not r then
+                     local prefix=chain[1] and chain[1][7]
+-                    if prefix and not prefix(points,cumulative) then fail("offmesh");return end
++                    if prefix and not prefix(points,cumulative) or finish and not finish(points,cumulative) then
++                        fail("offmesh");return
++                    end
+                     callback({waypoints=points,cumulativeYards=cumulative,yards=cumulative[#cumulative],
+                         navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
+                     return
+@@ -9052,3 +9161,61 @@
+ end
  
- local function ordinary(value)
-     return not issecretvalue or not issecretvalue(value)
-@@ -407,7 +408,10 @@
-     local ok,v=pcall(maps.GetPlayerMapPosition,map,"player")
-     if not ok or not ordinary(v) then return end
-     if v then local x,y=call(v.GetXY,v);return x,y end
--    if v==nil and source=="nearby" and not scopeTurnIn then return coldNearbyQuestOrigin(maps,map,quest) end
-+    if v==nil and source=="nearby" and not scopeTurnIn then
-+        local x,y,goal=coldNearbyQuestOrigin(maps,map,quest)
-+        return x,y,goal,true
+ 
++
++-- Preserve the exact existing long crossing and region constraints.
++-- Additional pin targets only on independently replayed reciprocal Arathi
++-- terminal cells. Both charts must round-trip and the actual body must
++-- match the signed outdoor floor; keep the same asynchronous solver.
++do
++    local db=AT.NQTDB
++    local domain=db and db.MapPinDryLinks and db.MapPinDryLinks[0]
++    if domain and domain.build=="71139" then
++        local layout={
++            [136]={-6,-301,-3,-303,14435,5},
++            [137]={12,-237,16,-244,14630,27},
++            [138]={32,-311,30,-314,14838,9},
++        }
++        local extra={
++ {136,1,{
++  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3068.656716417911,originFloors={152,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-001
++  {-43.7810945273632,-2392.03980099502,-943.2835820895523,-3076.616915422886,originFloors={152,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-002
++  {-43.7810945273632,-2392.03980099502,-911.4427860696518,-3100.497512437811,originFloors={152,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-003
++  {-43.7810945273632,-2392.03980099502,-935.3233830845771,-3092.537313432836,originFloors={152,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-004
++ }},
++ {136,2,{
++  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3108.457711442786,originFloors={152,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-005
++ }},
++ {137,1,{
++  {99.5024875621891,-1882.58706467662,-927.363184079602,-3068.656716417911,originFloors={192,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-006
++  {99.5024875621891,-1882.58706467662,-943.2835820895523,-3076.616915422886,originFloors={192,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-007
++  {99.5024875621891,-1882.58706467662,-911.4427860696518,-3100.497512437811,originFloors={192,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-008
++  {99.5024875621891,-1882.58706467662,-935.3233830845771,-3092.537313432836,originFloors={192,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-009
++ }},
++ {137,2,{
++  {99.5024875621891,-1882.58706467662,-927.363184079602,-3108.457711442786,originFloors={192,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-010
++ }},
++ {138,1,{
++  {258.706467661692,-2471.64179104478,-927.363184079602,-3068.656716417911,originFloors={170,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-011
++  {258.706467661692,-2471.64179104478,-943.2835820895523,-3076.616915422886,originFloors={170,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-012
++  {258.706467661692,-2471.64179104478,-911.4427860696518,-3100.497512437811,originFloors={170,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-013
++  {258.706467661692,-2471.64179104478,-935.3233830845771,-3092.537313432836,originFloors={170,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-014
++ }},
++ {138,2,{
++  {258.706467661692,-2471.64179104478,-927.363184079602,-3108.457711442786,originFloors={170,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-015
++ }},
++        }
++        for _,entry in ipairs(extra) do
++            local source,expected=domain.rows[entry[1]],layout[entry[1]]
++            local scope=source and source[11]
++            if scope and scope[1][1]==1425 and scope[1][2]==1417 and #scope[2]==1
++                and source[1]==expected[1] and source[2]==expected[2]
++                and source[3]==expected[3] and source[4]==expected[4]
++                and source[7][1]==expected[5] and source[7][2]==10661
++                and #source[5]==expected[6] and source[6]==nil
++                and source[9]=="exact-pair" and source[10]==nil then
++                domain.rows[#domain.rows+1]={source[1],source[2],source[3],source[4],
++                    source[5],entry[2],source[7],source[8],source[9],nil,{scope[1],entry[3]}}
++            end
++        end
++    end
++end
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3905,6 +3905,14 @@
+         local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+         if containers and containers[qid] and containers[qid][item] then return end
+     end
++    if recentKind=="creature" then
++        if not lifecycle.currentVendorQuest(qid) then return end
++        for _,key in ipairs({"typeId","typeID","questId","questID"}) do
++            local v=o[key]
++            local want=(key=="typeId" or key=="typeID") and 1 or qid
++            if not ordinary(v) or v~=nil and v~=want then return end
++        end
++    end
+     local mode=group and 1 or 0
+     local rows=entry[mode]
+     if recentKind=="material" then
+@@ -3936,9 +3944,11 @@
+     if not archived then return end
+     -- Do not compete with a newer exact, same-creature/mode receipt, even
+     -- when the latter is shown in the separate recent-evidence line.
+-    local current,_,liveBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,o,"creature")
++    local current=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,o,"creature")
+     for _,r in ipairs(current or {}) do
+-        if r[1]==npc and r[5]<=liveBuild then return end
++        -- Current receipt admission already requires the exact live build.
++        -- Its fifth field is the actor's name, not the archived row's build.
++        if r[1]==npc then return end
+     end
+     for _,r in ipairs(archived) do
+         if r[1]==npc and r[5]<newBuild then
+@@ -4003,7 +4013,7 @@
+         a:SetScript("OnEnter",function(self)
+             if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
+             local kind=self.recentKind
+-            if kind=="material" then lifecycle.closeOpenedReceipt(self) end
++            if kind=="material" or kind=="creature" then lifecycle.closeOpenedReceipt(self) end
+             local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
+             if not live then return end
+             local bucket
+@@ -4041,13 +4051,18 @@
+                 tip:AddLine("Ordinary materials from recorded loot. Not a drop chance, route, or exclusive source.",.68,.74,.80,true)
+             elseif kind=="creature" then
+                 tip:SetText("Recent creature observations")
+-                tip:AddLine(("Forever b%d · %s · Dec 9–11, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
++                local endDay=rows[1] and rows[1][7] or 11
++                local mixed
++                for _,r in ipairs(rows) do if (r[7] or 11)~=endDay then mixed=true;break end end
++                local period=not mixed and (" · Dec 9–%d, 2026"):format(endDay) or ""
++                tip:AddLine(("Forever b%d · %s%s"):format(build,mode==1 and "party" or "solo",period),.69,.82,.88,true)
+                 for _,r in ipairs(rows) do
+                     local where=mapName(r[4])
+                     if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
+                     tip:AddLine(("%s (NPC %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
+-                    tip:AddLine(("%d item slot%s / %d opened loot window%s"):format(
+-                        r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
++                    local capture=mixed and (" · Dec 9–%d, 2026"):format(r[7] or 11) or ""
++                    tip:AddLine(("%d item slot%s / %d opened loot window%s%s"):format(
++                        r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s",capture),.69,.82,.88,true)
+                 end
+                 tip:AddLine("Recorded loot only. Not a drop chance or a new target.",.68,.74,.80,true)
+             else
+@@ -6441,7 +6456,7 @@
+         end
+         if event=="PLAYER_ENTERING_WORLD" then lifecycle.bankOpen=nil end
+         local material=lifecycle.openedReceiptOwner
+-        if material and material.recentKind=="material" and (event=="GROUP_ROSTER_UPDATE"
++        if material and (material.recentKind=="material" or material.recentKind=="creature") and (event=="GROUP_ROSTER_UPDATE"
+             or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
+             lifecycle.closeOpenedReceipt(material)
+         end
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -491,6 +491,8 @@
+ 
+ Open the +N menu on a quest objective and hover over a creature to see evidence for that exact source when available. The hover preserves the observation's original Forever build, solo or party mode, and opened-loot denominator. It does not invent odds or transfer a sample from a different creature. Selecting the target remains a manual click.
+ 
++Hover **Recent creature observations** for current-build evidence on matching unfinished item objectives. Each exact NPC and solo/party receipt reports item slots and quest-conditioned opened loot windows, not a per-kill probability. The expanded December 9–12, 2026 captures adapt [Efficient Games](https://efficient.games) [Forever 1.60.1.71346 data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Earlier December 9–11 same-build receipts keep their original capture period. These receipts add no target choices or route coordinates.
++
+ ### In-world quest-loot sources
+ 
+ An orange badge and unit tooltip can also identify observed creature loot for the exact item a held outdoor quest still needs. The source is matched to the live objective, hostile creature, chart, supported Forever build, faction and solo/group observation. Finishing that item counter removes its hint. This does not imply a guaranteed drop, drop percentage, exclusive source, known spawn point, automatic target, or complete route. Quest-chest, pickpocket, gathering, summoning and other scripted stages are not ordinary corpse loot here. Sources: [Efficient Games](https://efficient.games) [Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -5,7 +5,8 @@
+ local lastRouteProgress, lastSignedRefusal
+ local providerBackoff=setmetatable({},{__mode="k"})
+ local autoProjectionBackoff
+-local coldAutoNativeWake
++local coldAutoNativeWake, retiredObjectiveGap
++local clear
+ local warmNativeGeneration=0
+ local NO_CANCEL = function() end
+ 
+@@ -1719,35 +1720,142 @@
+ -- A PATH_UPDATED with the same stock quest can name a new native goal while
+ -- the old one is still painted or solving. Scope the event to that exact
+ -- automatic job and let the existing authority/solver verify the replacement.
++-- Credit can briefly leave only the independently verified recorded
++-- alternatives. Their route has no warm native owner; keep one short
++-- receipt for the exact retired native primary, not a fallback position.
++local postCreditStockConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
++local function postCreditContext(token)
++    local old=token and token.warmNative
++    local now=time()
++    if not old or old.generation~=warmNativeGeneration or not rawequal(old.owner,AT.char)
++        or not rawequal(old.settings,AT.db) or not rawequal(old.maps,C_Map)
++        or not rawequal(old.stock,C_SuperTrack) or not rawequal(old.log,C_QuestLog)
++        or not finite(now) or now<token.at or now-token.at>.8
++        or not ownAutoQuest(token.quest,"nearby") or not verifiedOutdoors() or travelSuspension() then return end
++    local _,build=safe(GetBuildInfo)
++    local raw=safe(old.maps.GetBestMapForUnit,"player")
++    local info=safe(old.maps.GetMapInfo,token.map)
++    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++    if not clean(build) or build~=old.build or not finite(raw) or raw~=token.map
++        or not clean(info) or type(info)~="table" then return end
++    local chart,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
++    local side=safe(UnitFactionGroup,"player")
++    if not finite(chart) or chart~=raw or not finite(kind) or kind~=zone
++        or not finite(parent) or parent~=old.parent or not clean(side) or side~=old.side then return end
++    local function off(fn,...)
++        local v=safe(fn,...);return clean(v) and v==false
++    end
++    if not (off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
++        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return end
++    local track,id=safe(old.stock.IsSuperTrackingQuest),safe(old.stock.GetSuperTrackedQuestID)
++    local held,ready=safe(old.log.IsOnQuest,token.quest),safe(AT.IsQuestReadyForTurnIn,token.quest)
++    if not clean(track) or track~=true or not finite(id) or id~=token.quest or not clean(held) or held~=true
++        or not clean(ready) or ready~=false then return end
++    local types=Enum and Enum.SuperTrackingType
++    if types and types.Quest~=nil then
++        local kind=safe(old.stock.GetHighestPrioritySuperTrackingType)
++        if not clean(kind) or kind~=types.Quest then return end
++    end
++    for _,name in ipairs(postCreditStockConflicts) do
++        local read=rawget(old.stock,name)
++        if not clean(read) or type(read)=="function" and not off(read) then return end
++    end
++    local ok,pos=pcall(old.maps.GetPlayerMapPosition,raw,"player")
++    if not ok or not clean(pos) or not pos then return end
++    local x,y=safe(function()return pos:GetXY()end)
++    return goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) or nil
++end
++
++local function rememberPostCredit(cache,primary)
++    if not cache or cache.turnIn or cache.stale or cache.autoAuthority or cache.liveUnit or #cache.points==0
++        or not primary or primary.map~=cache.map then return end
++    local maps,stock,log=C_Map,C_SuperTrack,C_QuestLog
++    if not maps or not stock or not log then return end
++    local _,build=safe(GetBuildInfo)
++    local side=safe(UnitFactionGroup,"player")
++    local info=safe(maps.GetMapInfo,cache.map)
++    local parent=clean(info) and type(info)=="table" and rawget(info,"parentMapID")
++    if not clean(build) or build~="71139" and build~="71309" and build~="71346"
++        or not clean(side) or side~="Alliance" and side~="Horde"
++        or not finite(parent) or parent~=1414 and parent~=1415 then return end
++    local token={postCredit=true,quest=cache.quest,map=cache.map,autoAuthority=primary,at=time(),
++        warmNative={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,maps=maps,
++            stock=stock,log=log,build=build,parent=parent,side=side}}
++    if not postCreditContext(token) then return end
++    -- A failed/hidden reader or mixed native markers are not the explicit
++    -- destination gap. The normal quest observer handles those states.
++    local localOK,x,y=pcall(log.GetNextWaypointForMap,cache.quest,cache.map)
++    local globalOK,m,u,v=pcall(log.GetNextWaypoint,cache.quest)
++    local points=safe(log.GetQuestsOnMap,cache.map)
++    if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)
++        and x==nil and y==nil and m==nil and u==nil and v==nil
++        and clean(points) and type(points)=="table" and #points<=256) then return end
++    for _,p in ipairs(points) do
++        if not clean(p) or type(p)~="table" then return end
++        local id,starter=rawget(p,"questID"),rawget(p,"isQuestStart")
++        if not finite(id) or not clean(starter) or id==cache.quest and starter~=true then return end
++    end
++    if candidateCache==cache then retiredObjectiveGap=token end
++end
++
++local function postCreditJob(job,token)
++    return not job or job.quest==token.quest and (job.map or job.from and job.from.map)==token.map
++        and not job.turnIn and not job.road and (not job.source or job.source=="nearby")
++        and not exactDryRetryGoal(job.autoAuthority,token.autoAuthority)
++end
++
+ function AT.GetWarmAutomaticNativeQuestRouteToken()
+     local c=candidateCache
+     local job=state or lastPublished
+     if c and c.warmNative and job and not job.turnIn and not job.road and job.quest==c.quest
+         and exactDryRetryGoal(job.autoAuthority,c.autoAuthority) then return c end
++    local token=retiredObjectiveGap
++    if token and c and job and not token.attempted and not c.turnIn and not c.stale
++        and c.quest==token.quest and c.map==token.map and postCreditJob(job,token) then
++        local now=time()
++        if finite(now) and now>=token.at and now-token.at<=.8 then return token end
++        retiredObjectiveGap=nil
 +    end
  end
  
- local function sameColdQuestPath(path,selected,goal)
-@@ -433,6 +437,7 @@
-     -- A wide outdoor quest area can overlap a cave below it. Native area
-     -- membership does not prove arrival on an interior or floor chart.
-     if call(IsIndoors)==true then return nil,"interior" end
-+    local rawChart=playerMap
-     local chart,whyChart=walkingPlayerChart(maps,playerMap)
-     if not chart then return nil,whyChart end
-     playerMap=chart
-@@ -445,15 +450,18 @@
-         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
-         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-     end
--    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal
-+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
-         if originReason then return nil,originReason end
-     else
--        px,py,coldGoal=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
-+        px,py,coldGoal,gap=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
-         if coldGoal then recovered,coldGround=true,true end
-     end
--    if not frac(px,py) or px==0 and py==0 then return end
-+    if not frac(px,py) or px==0 and py==0 then
-+        if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
-+        return
+ function AT.WakeWarmAutomaticNativeQuestRoute(expected)
+     local scope=expected and expected.warmNative
++    local resumed=expected and expected.postCredit
+     if not scope or scope.generation~=warmNativeGeneration or scope.owner~=AT.char or scope.settings~=AT.db
+-        or scope.maps~=C_Map or scope.stock~=C_SuperTrack or scope.log~=C_QuestLog then return false end
++        or scope.maps~=C_Map or scope.stock~=C_SuperTrack or scope.log~=C_QuestLog then
++        if resumed and retiredObjectiveGap==expected then retiredObjectiveGap=nil end
++        return false
 +    end
-     local w,h=routeMapSize(playerMap)
-     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
-     local rotating = rotateEnabled()
-@@ -1646,6 +1654,83 @@
+     local current=candidateCache
+     local job=state or lastPublished
+     local q,stock,id=scope.log,scope.stock,expected.quest
+     local now=time()
+-    if not current or not current.autoAuthority or current.quest~=id or current.map~=expected.map
++    if not current or (not resumed and not current.autoAuthority) or current.quest~=id or current.map~=expected.map
+         or not finite(now) or now<expected.at or now-expected.at>2 or not q then return false end
++    if resumed then
++        if retiredObjectiveGap~=expected or expected.attempted then return false end
++        if not ownAutoQuest(id,"nearby") then retiredObjectiveGap=nil;return false end
++    end
+     local tracking,selected=safe(stock and stock.IsSuperTrackingQuest),safe(stock and stock.GetSuperTrackedQuestID)
+-    if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then return false end
++    if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then
++        if resumed then retiredObjectiveGap=nil end
++        return false
++    end
+     local exposed,mx,my=pcall(q.GetNextWaypointForMap,id,expected.map)
+     if not exposed or not clean(mx) or not clean(my) then return false end
+     local globalOnly=mx==nil and my==nil
+     local m,x,y
++    local function readGlobal()
++        if resumed then return pcall(q.GetNextWaypoint,id) end
++        return true,safe(q.GetNextWaypoint,id)
++    end
+     if globalOnly then
+         -- The chart reader may return nothing while stock already names
+         -- the next waypoint on that same chart. Don't treat an error,
+         -- partial, hidden, sentinel or cross-chart sample as that gap.
+-        m,x,y=safe(q.GetNextWaypoint,id)
+-        if not finite(m) or m~=expected.map then return false end
++        local ok
++        ok,m,x,y=readGlobal()
++        if not ok or not finite(m) or m~=expected.map then return false end
+         mx,my=x,y
+     end
+     local old=expected.autoAuthority
+@@ -1759,11 +1867,40 @@
+     local held,ready=safe(q.IsOnQuest,id),safe(AT.IsQuestReadyForTurnIn,id)
+     if not clean(held) or held~=true or not clean(ready) or ready~=false then return false end
+     local point={map=expected.map,x=mx,y=my}
+-    if not globalOnly then m,x,y=safe(q.GetNextWaypoint,id) end
++    if not globalOnly then
++        local ok
++        ok,m,x,y=readGlobal()
++        if not ok then return false end
++    end
+     if not (clean(m) and clean(x) and clean(y)) or (m~=nil or x~=nil or y~=nil)
+         and not exactDryRetryGoal(point,{map=m,x=x,y=y}) then return false end
+     if safe(UnitFactionGroup,"player")~=scope.side or (scope.side~="Alliance" and scope.side~="Horde") then return false end
+     if candidateCache~=current or not ownAutoQuest(id,"nearby") then return false end
++    if resumed then
++        if not postCreditContext(expected) or not postCreditJob(state,expected)
++            or not postCreditJob(lastPublished,expected) then retiredObjectiveGap=nil;return false end
++        -- Credit must still be current. Never return to the retired leg,
++        -- or make an unrelated stock projection into route authority.
++        local credit=safe(AT.IsCompletedNativeQuestObjectivePoint,id,old.map,old.x,old.y)
++        if not clean(credit) or credit~=true then retiredObjectiveGap=nil;return false end
++        if current.autoAuthority and not exactDryRetryGoal(current.autoAuthority,point) then return false end
++        -- At most one full current-source inspection for this handoff.
++        -- The ordinary POI observer remains responsible for ambiguous data.
++        expected.attempted=true
++        local function revalidate()
++            return retiredObjectiveGap==expected and postCreditContext(expected)
++                and postCreditJob(state,expected) and postCreditJob(lastPublished,expected)
++        end
++        if not currentTargets(id,expected.map,true,{cache=current,point=point,revalidate=revalidate}) then return false end
++        retiredObjectiveGap=nil
++        if lastPublished and exactDryRetryGoal(lastPublished.target,point)
++            and (not state or state.path==lastPublished.path) then return false end
++        -- The verified fallback can still be part of the solver's candidate
++        -- list. Once B is proved, do not reuse its older solved/pending job.
++        clear()
++        lastPublished,lastRouteProgress=nil,nil
++        return true
++    end
+     -- An old callback may already have read the replacement, rejected its
+     -- own goal, and left precisely this duplicate observation in the cache.
+     if current~=expected then
+@@ -1809,7 +1946,7 @@
      return true
  end
  
-+-- The stock path event may be the first wake after a focus-ID switch
-+-- that happened without player XY. Unlike the ordinary cold-target
-+-- cache, this receipt catches the case that never sampled targets.
-+local function readFocusPoseTarget(receipt)
-+    local maps,log,stock=receipt.maps,receipt.log,receipt.stock
-+    if not rawequal(C_Map,maps) or not rawequal(C_QuestLog,log) or not rawequal(C_SuperTrack,stock)
-+        or not rawequal(AT.char,receipt.char) or not rawequal(AT.db,receipt.settings)
-+        or AT.db.autoFocus~=true or AT.db.enabled==false or AT.db.showQuestRoute==false then return end
-+    local q,source=call(AT.GetWalkingNavigationID)
-+    if not finite(q) or q~=receipt.quest or not ordinary(source) or source~="nearby" then return end
-+    local id,tracked=call(stock.GetSuperTrackedQuestID),call(stock.IsSuperTrackingQuest)
-+    local held,ready=call(log.IsOnQuest,q),call(AT.IsQuestReadyForTurnIn,q)
-+    if not finite(id) or id~=q or not ordinary(tracked) or tracked~=true
-+        or not ordinary(held) or held~=true or not ordinary(ready) or ready~=false then return end
-+    local side,rawMap=routeFaction(),call(maps.GetBestMapForUnit,"player")
-+    local _,build=call(GetBuildInfo)
-+    local info=call(maps.GetMapInfo,receipt.map)
-+    if not (side and side==receipt.side and ordinary(build) and build==receipt.build
-+        and finite(rawMap) and rawMap==receipt.map and ordinary(info) and type(info)=="table") then return end
-+    local mapID,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    if not (finite(mapID) and mapID==rawMap and finite(kind) and kind==zone and finite(parent)
-+        and (parent==1414 or parent==1415)) then return end
-+    local function off(fn,...)
-+        local a=call(fn,...);return ordinary(a) and a==false
-+    end
-+    if not (off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
-+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
-+        and off(InCombatLockdown)) then return end
-+    local types=Enum and Enum.SuperTrackingType
-+    if types and types.Quest~=nil then
-+        local v=call(stock.GetHighestPrioritySuperTrackingType)
-+        if not ordinary(v) or v~=types.Quest then return end
-+    end
-+    for _,name in ipairs(coldTrackingConflicts) do
-+        local getter=rawget(stock,name)
-+        if not ordinary(getter) or type(getter)=="function" and not off(getter) then return end
-+    end
-+    local ok,x,y=pcall(log.GetNextWaypointForMap,q,rawMap)
-+    local global,m,u,v=pcall(log.GetNextWaypoint,q)
-+    if not ok or not global or not pointOK(rawMap,x,y) or not ordinary(m) or not ordinary(u) or not ordinary(v)
-+        or (m~=nil or u~=nil or v~=nil) and (not pointOK(m,u,v) or m~=rawMap or x~=u or y~=v) then return end
-+    return {map=rawMap,x=x,y=y}
-+end
-+
-+local function rememberNewFocusPose(old,quest,map,originalAt)
-+    local maps,log,stock=C_Map,C_QuestLog,C_SuperTrack
-+    local side,now=routeFaction(),call(GetTime)
-+    local _,build=call(GetBuildInfo)
-+    if not (AT.char and ordinary(maps) and type(maps)=="table" and ordinary(log) and type(log)=="table"
-+        and ordinary(stock) and type(stock)=="table" and side and finite(now) and ordinary(build)
-+        and (build=="71139" or build=="71309" or build=="71346")) then return end
-+    if originalAt and (now<originalAt or now-originalAt>.8) then return end
-+    local receipt={prior=old,quest=quest,map=map,char=AT.char,settings=AT.db,maps=maps,
-+        stock=stock,log=log,side=side,build=build,at=originalAt or now}
-+    receipt.goal=readFocusPoseTarget(receipt)
-+    if receipt.goal then newFocusPose=receipt end
-+end
-+
-+local function wakeNewFocusPose(receipt)
-+    if newFocusPose~=receipt then return false end
-+    local now=call(GetTime)
-+    if not finite(now) or now<receipt.at or now-receipt.at>.8 or scopeQuest~=receipt.quest
-+        or receipt.prior==scopeQuest or selectionSource~="nearby" or routeStatus~="position" then
-+        newFocusPose=nil;return false
-+    end
-+    local goal=readFocusPoseTarget(receipt)
-+    if not goal or goal.x~=receipt.goal.x or goal.y~=receipt.goal.y then newFocusPose=nil;return false end
-+    local ok,pos=pcall(receipt.maps.GetPlayerMapPosition,receipt.map,"player")
-+    if ok and ordinary(pos) and pos==nil then return false end -- still waiting, no target scan
-+    newFocusPose=nil
-+    if not ok or not ordinary(pos) or not pos then return false end
-+    local x,y=call(function()return pos:GetXY()end)
-+    if not pointOK(receipt.map,x,y) then return false end
-+    return call(AT.PrimeNewAutomaticFocusTarget,receipt.quest,receipt.map,goal)==true
-+end
-+
- local function draw()
-     travelDetail,mapRoute=nil,nil
-     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
-@@ -1653,17 +1738,19 @@
-         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
-         lastWalkAt,lastWalkMap=nil,nil
-         painted,taskArrivalAt,currentPath=nil,nil,nil
--        routeStatus,statusQuest = "disabled",nil
-+        routeStatus,statusQuest,newFocusPose="disabled",nil,nil
-         hide(); return
-     end
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-     local quest,origin=call(source)
-+    local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
-     selectionSource=origin
-     if not finite(quest) then quest=nil end
-     local waypoint=origin=="waypoint"
-     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
-     local guide=origin=="guide"
-     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-+        newFocusPose=nil
-         -- One quest ID can transition from its Guide pickup to a different
-         -- held objective. Never reuse the previous role's route or yards.
-         metadata=nil
-@@ -1675,8 +1762,22 @@
-     end
-     statusQuest=quest
-     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
--    local ok,d,reason=pcall(data,quest)
-+    local ok,d,reason,gapMap=pcall(data,quest)
-     if not ok or not d then
-+        if ok and gapMap and origin=="nearby" and not turnIn and finite(old) and old>0 and old~=quest
-+            and (oldSource=="nearby" or oldSource=="nearby-turn-in") then
-+            if oldPaint and oldPaint.snapshot.quest==old and oldPaint.map==gapMap then
-+                rememberNewFocusPose(old,quest,gapMap)
-+            elseif oldPose and oldPose.quest==old and oldPose.map==gapMap and rawequal(oldPose.char,AT.char)
-+                and rawequal(oldPose.settings,AT.db) and rawequal(oldPose.maps,C_Map)
-+                and rawequal(oldPose.log,C_QuestLog) and rawequal(oldPose.stock,C_SuperTrack) then
-+                -- Independently validate only the replacement. Repeated
-+                -- switches cannot prolong the first cold pose's deadline.
-+                rememberNewFocusPose(old,quest,gapMap,oldPose.at)
-+            end
-+        elseif newFocusPose and (not ok or gapMap~=newFocusPose.map) then
-+            newFocusPose=nil
-+        end
-         routeStatus=reason or "position"
-         taskArrivalAt=nil
-         local blocked=routeStatus=="interior" or routeStatus=="not_walking"
-@@ -1697,7 +1798,7 @@
-         painted=nil
-         hide(); return
-     end
--    positionLost=nil
-+    positionLost,newFocusPose=nil,nil
-     if d.caveStagingAt then
-         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
-         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-@@ -1884,7 +1985,7 @@
-     arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost=nil,nil,nil,nil,nil,nil
-     painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt=nil,nil,nil,nil,nil
-     lastWalkAt,lastWalkMap,metadata,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil,nil
--    statusQuest,selectionSource,distanceSource,drawFailure=nil,nil,nil,nil
-+    statusQuest,selectionSource,distanceSource,drawFailure,newFocusPose=nil,nil,nil,nil,nil
-     routeStatus="disabled"
-     lastRefreshAt=nil
-     hide()
-@@ -2181,13 +2282,15 @@
-     if observer or not CreateFrame then return end
-     ensureRouteArt()
-     observer=CreateFrame("Frame")
--    local nativeChanged,nativePathUpdated,warmPath,normalEvent
-+    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake
-     observer:SetScript("OnEvent",function(_,event)
-         if event=="SUPER_TRACKING_PATH_UPDATED" then
-             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
-             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
--            if not (cold or warm) then return end
--            if cold then nativePathUpdated=true else warmPath=warm end
-+            if cold then nativePathUpdated=true
-+            elseif warm then warmPath=warm
-+            elseif newFocusPose then positionWake=newFocusPose
-+            else return end
-         else
-             normalEvent=true
-             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
-@@ -2208,15 +2311,15 @@
-         eventPending=true
-         local function update()
-             eventPending=nil
--            local normal,changed,path,previous=normalEvent,nativeChanged,nativePathUpdated,warmPath
--            normalEvent,nativeChanged,nativePathUpdated,warmPath=nil,nil,nil,nil
-+            local normal,changed,path,previous,pose=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake
-+            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake=nil,nil,nil,nil,nil
-             if wantRoute() then
-                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
-                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
-                 -- Never hold the old path across a just-proven goal change,
-                 -- including when player coordinates briefly aren't readable.
-                 if advanced then painted=nil end
--                if normal or wake or advanced then AT.RefreshQuestRoute() end
-+                if normal or wake or advanced or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
-             elseif normal and enabled() then refreshControl() end
-         end
-         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -1781,6 +1781,22 @@
-     return currentTargets(id,expected.map,true,{cache=current,point=point})~=nil
+-local function clear()
++clear=function()
+     local old = state
+     state = nil
+     if old and old.cancel then pcall(old.cancel) end
+@@ -1818,7 +1955,7 @@
+ function AT.CancelQuestWalking()
+     clear()
+     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
+-    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake=nil,nil,nil
++    lastSignedRefusal,autoProjectionBackoff,coldAutoNativeWake,retiredObjectiveGap=nil,nil,nil,nil
+     warmNativeGeneration=warmNativeGeneration+1
  end
  
-+-- A new automatic focus had no readable player pose before its first
-+-- target sample. Prime only the exact ordinary target its renderer can
-+-- now request, so that render does not need a duplicate target census.
-+function AT.PrimeNewAutomaticFocusTarget(quest,map,point)
-+    if candidateCache or state or lastPublished or not ownAutoQuest(quest,"nearby")
-+        or travelSuspension() or not verifiedOutdoors() then return false end
-+    local c=currentTargets(quest,map,true,{point=point})
-+    if not c then return false end
-+    if not ownAutoQuest(quest,"nearby") then
-+        if candidateCache==c then candidateCache=nil end
-+        if lastGoodTargets==c then lastGoodTargets=nil end
-+        return false
-+    end
-+    return true
-+end
-+
- function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
-     if not ownAutoQuest(quest,source) then return end
-     -- Expire only the target observation. Same fingerprint means reuse
+@@ -2408,7 +2545,8 @@
+         end
+     end
+     if warm and (candidateCache~=warm.cache or #list~=1 or list[1]~=authority
+-        or not exactDryRetryGoal(authority,warm.point)) then return end
++        or not exactDryRetryGoal(authority,warm.point) or warm.revalidate and not warm.revalidate()
++        or candidateCache~=warm.cache) then return end
+     local now=time()
+     if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
+         and now-lastGoodTargets.at < 2 then
+@@ -2858,9 +2996,16 @@
+     -- and never reuse it while the fresh remaining-objective query runs.
+     local published=saved and saved.quest==quest and saved.map==from.map and (saved.turnIn and saved.primary or saved.target)
+     local queued=state and state.quest==quest and state.from.map==from.map and (state.turnIn and state.primaryTargets and state.primaryTargets[1] or state.best)
+-    if quest~=WAYPOINT_ID and (superseded(quest,cache.turnIn,published) or (queued~=published and superseded(quest,cache.turnIn,queued))) then
++    local retiredPublished=quest~=WAYPOINT_ID and superseded(quest,cache.turnIn,published)
++    local retiredQueued=quest~=WAYPOINT_ID and not retiredPublished and queued~=published and superseded(quest,cache.turnIn,queued)
++    if retiredPublished or retiredQueued then
++        local owner,goal
++        if retiredPublished then owner,goal=saved,published else owner,goal=state,queued end
++        local primary=not cache.turnIn and owner and not owner.road
++            and exactDryRetryGoal(owner.autoAuthority,goal) and owner.autoAuthority or nil
+         AT.CancelQuestWalking()
+         cache=currentTargets(quest,from.map,true)
++        if primary then rememberPostCredit(cache,primary) end
+         saved=nil
+     end
+     if saved and saved.path.signedAlternative then
