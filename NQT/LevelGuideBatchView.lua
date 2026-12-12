@@ -4037,7 +4037,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     -- Policy/result handoff for the Plan Board. The chart and existing
     -- preview controls remain in charge of what is on screen.
-    function frame:RefreshLevelingActivity()
+    function frame:RefreshLevelingActivity(reuseContacts)
         if self.areaMode~="leveling" or not self:IsShown() or not areaPicker:IsShown() or not w:IsShown()
             or type(AT.BuildLevelingActivityDecision)~="function" then
             self.activityDecision,self.activityCache=nil,nil
@@ -4054,13 +4054,36 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
             self.activityCache,cached=c,c
         end
+        local zones=self.activityBoardZones
+        if areaPicker.planBoard and areaPicker.planBoard:IsShown() and type(zones)=="table" and id(c.mapID) and c.slots and c.slots>0 then
+            local memo=cached.outdoors
+            local same=memo and memo.zones==zones
+            local contacts
+            if not same or not reuseContacts then
+                contacts={}
+                for i=1,math.min(4,#zones) do contacts[i]=openPickupContacts(zones[i],w.result) end
+                if same then for i=1,math.min(4,#zones) do
+                    if not samePickupContacts(memo.contacts[i],contacts[i]) then same=false;break end
+                end end
+            end
+            if not same then
+                memo={zones=zones,contacts=contacts,choices={}}
+                for i=1,math.min(4,#zones) do
+                    local area=zones[i]
+                    local first=expedition(area,w.result,contacts[i],true).entries[1]
+                    if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
+                end
+                cached.outdoors=memo
+            end
+            c.outdoorOptions=memo.choices
+        else cached.outdoors=nil end
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon)
         return self.activityDecision
     end
     function frame:UpdateAreaProgress()
         if not areaPicker:IsShown() then return end
         if self.areaMode=="leveling" and self.activityDecision then
-            self:RefreshLevelingActivity()
+            self:RefreshLevelingActivity(true)
             if self.RefreshPlanBoard then self:RefreshPlanBoard() end
         end
         if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
@@ -4557,32 +4580,59 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         planBoard.owner,planBoard.character=AT.char,who
         local snapshot=w.result or {}
         local known=id(snapshot.currentMap)
-        local d={alternatives={}}
-        if id(snapshot.level) then
-            local capacity=questlogSlots(C_QuestLog,snapshot)
-            for i,a in ipairs(zones or {}) do
-                if i>2 then break end
-                local contacts=openPickupContacts(a,snapshot)
-                local p=fromOutdoor(a,snapshot,capacity,contacts)
-                if p then
-                    if i==1 and p.disposition=="actionable" then d.winner=p
-                    else d.alternatives[#d.alternatives+1]=p end
-                end
-            end
-        end
         local activity=self.activityDecision
         local dungeonPlan=nextDungeonAlternatives(activity)
+        -- Don't replace a genuine dungeon alternative with the second
+        -- outdoor card. Those workflows still have the C1 side-by-side.
+        local comparison=not (dungeonPlan and dungeonPlan.disposition=="actionable")
+            and activity and activity.comparison
+        local picks=zones
+        if comparison then
+            local ordering={}
+            for i=1,math.min(4,#(zones or {})) do
+                local area=zones[i]
+                if area.id==comparison.recommendedID then ordering[1]=area
+                elseif area.id==comparison.referenceID then ordering[2]=area end
+            end
+            if ordering[1] and ordering[2] then picks=ordering else comparison=nil end
+        end
+        local capacity=id(snapshot.level) and questlogSlots(C_QuestLog,snapshot)
+        local function displayOutdoor(options)
+            local d={alternatives={}}
+            if id(snapshot.level) then
+                for i,a in ipairs(options or {}) do
+                    if i>2 then break end
+                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
+                    if p then
+                        if i==1 and p.disposition=="actionable" then d.winner=p
+                        else d.alternatives[#d.alternatives+1]=p end
+                    end
+                end
+            end
+            return d
+        end
+        local d=displayOutdoor(picks)
+        if comparison then
+            local a=d.winner and d.winner.steps[1]
+            local b=activity.winner and activity.winner.steps[1]
+            -- Fresh display proof may differ from the comparison snapshot.
+            -- Never reuse a confidence tag or reason for a different pickup.
+            if a and b and a.questID==b.questID and a.actor==b.actor and a.mapID==b.mapID
+                and a.x==b.x and a.y==b.y then
+                d.reason=safeTitle(activity.reason)
+            else d,comparison=displayOutdoor(zones),nil end
+        end
         if dungeonPlan then
             if activity.winner and activity.winner.kind=="dungeon" and activity.winner.id==dungeonPlan.id then
                 if d.winner then table.insert(d.alternatives,1,d.winner) end
                 d.winner=dungeonPlan
-            else
-                table.insert(d.alternatives,1,dungeonPlan)
-            end
-            d.reason=safeTitle(activity.reason)
+            elseif comparison then d.alternatives[#d.alternatives+1]=dungeonPlan
+            else table.insert(d.alternatives,1,dungeonPlan) end
+            if not comparison and not activity.comparison then d.reason=safeTitle(activity.reason) end
         end
         local r=zones and zones[1] and zones[1].offerComparison
-        if not dungeonPlan and r and d.winner and id(r.confirmed) and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
+        if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
+            and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
             d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
         end
         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),

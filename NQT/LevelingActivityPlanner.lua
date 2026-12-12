@@ -7,6 +7,10 @@ local function n(v)
     return ordinary(v) and type(v)=="number" and v==v and v>=0 and v<=2147483647 and v%1==0
 end
 local function id(v) return n(v) and v>0 end
+local function finite(v,limit)
+    return ordinary(v) and type(v)=="number" and v==v and v>=0 and v<=limit
+end
+local function coordinate(v) return finite(v,1) and v>0 and v<1 end
 local function text(v)
     return ordinary(v) and type(v)=="string" and #v>0 and #v<=2048 and not v:find("[|%z\1-\31\127]") and v or nil
 end
@@ -39,6 +43,23 @@ local function reward(c,e)
         if r.reportedXP>=r.xpToLevel then r.coversNextLevel=true end
     end
     return r
+end
+-- Cost is for the exact first pickup only. A transport hint, range,
+-- remembered waypoint, or one verified walking leg is not a door-to-door cost.
+local function firstPickupCost(c,p,first)
+    local t=type(c.pickupTravel)=="table" and c.pickupTravel[p.id]
+    local o=type(c.origin)=="table" and c.origin
+    if type(t)~="table" or not o or first.routeEvidence~="scene" or first.kind~="pickup" or not first.actionable
+        or not first.x or not first.actor or not first.questID or c.inInstance~=false or c.onTaxi~=false
+        or t.scope~="complete_first_pickup" or t.completed~=true or t.waitsIncluded~=true
+        or not (t.mode=="walking" or t.mode=="multimodal")
+        or not (t.owner==c.owner and t.guid==c.guid and t.faction==c.faction and t.level==c.level)
+        or not (id(o.mapID) and o.mapID==c.rawMapID and t.fromMap==o.mapID and coordinate(o.x) and coordinate(o.y)
+            and t.fromX==o.x and t.fromY==o.y)
+        or not (t.mapID==first.mapID and t.x==first.x and t.y==first.y and t.actor==first.actor and t.questID==first.questID) then return end
+    if not (finite(t.seconds,7200) and finite(t.at,2147483647) and finite(c.now,2147483647)
+        and c.now>=t.at and c.now-t.at<=5) then return end
+    return t.seconds
 end
 local function normalize(context,p)
     if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon") or not stages[p.stage]
@@ -89,9 +110,18 @@ local function normalize(context,p)
     -- Future steps remain previews. Buying in to a plan is not a
     -- substitute for state-specific acceptance, entry or turn-in proof.
     for i=2,#steps do steps[i].actionable=false end
+    local h=type(p.horizon)=="table" and p.horizon
+    local horizon=action and p.kind=="outdoor" and h and {
+        confirmed=id(h.confirmed) and h.confirmed or 0,
+        reported=id(h.reported) and h.reported or 0,
+        fullyReported=h.fullyReported==true,
+        workload=finite(h.workload,1000000000) and h.workload or 0,
+        onCurrentChart=first.mapID==context.mapID,
+        firstPickupSeconds=firstPickupCost(context,p,first),
+    } or nil
     return {kind=p.kind,stage=p.stage,id=p.id,title=p.title,mapID=id(p.mapID) and p.mapID or first.mapID,
         disposition=action and "actionable" or p.disposition=="blocked" and "blocked" or "preview",
-        evidence=e,steps=steps,blockers=blockers,readiness=ready,
+        evidence=e,steps=steps,blockers=blockers,readiness=ready,horizon=horizon,
         provenance=type(p.provenance)=="table" and p.provenance or text(p.provenance) or {},token=p.token,
         sourceRank=type(p.sourceRank)=="number" and n(p.sourceRank) and p.sourceRank or 999}
 end
@@ -101,6 +131,48 @@ local function priority(p)
         return p.kind=="outdoor" and 4 or 3
     end
     return p.disposition=="preview" and 2 or 1
+end
+-- Short-horizon advice is deliberately separate from the original
+-- sustained zone rank. Require comparable native offer cohorts with no
+-- unknown, estimated, or group-deferred rewards muddling the comparison.
+local function comparableOutdoor(base,p)
+    if not (base and p and base.horizon and p.horizon and p~=base) then return end
+    local a,b=base.horizon,p.horizon
+    if not (a.fullyReported and b.fullyReported and a.workload>0 and b.workload>=a.workload*.60
+        and a.confirmed>=1 and b.confirmed>=math.ceil(a.confirmed*.75)
+        and a.reported>=base.evidence.reportedXP and b.reported>=p.evidence.reportedXP
+        and b.reported>=a.reported*.80 and base.evidence.reportedXP>0 and p.evidence.reportedXP>0
+        and base.evidence.rewardScope=="after_outdoor_quest" and p.evidence.rewardScope=="after_outdoor_quest"
+        and base.evidence.estimatedXP==0 and p.evidence.estimatedXP==0
+        and base.evidence.unknownRewards==0 and p.evidence.unknownRewards==0) then return end
+    local at,bt=a.firstPickupSeconds,b.firstPickupSeconds
+    local paired=at~=nil and bt~=nil
+    if p.evidence.coversNextLevel and not base.evidence.coversNextLevel
+        and (paired and bt<=at+15 or not paired and a.onCurrentChart==b.onCurrentChart) then
+        return "first_reported_payout",at,bt
+    end
+    if paired and p.evidence.coversNextLevel==base.evidence.coversNextLevel
+        and p.evidence.reportedXP>=base.evidence.reportedXP
+        and bt<=at*.75 and at-bt>=30 then
+        return "first_pickup_travel",at,bt
+    end
+end
+
+local function chooseNextOutdoor(admitted)
+    local base=admitted[1]
+    if not (base and base.horizon) then return end
+    for i=2,min(4,#admitted) do
+        local nextPlan=admitted[i]
+        local basis,a,b=comparableOutdoor(base,nextPlan)
+        if basis then
+            table.remove(admitted,i)
+            table.insert(admitted,1,nextPlan)
+            return {basis=basis,referenceID=base.id,referenceTitle=base.title,recommendedID=nextPlan.id,
+                firstPayoutXP=nextPlan.evidence.reportedXP,xpToLevel=nextPlan.evidence.xpToLevel,
+                referenceFirstPickupSeconds=(a~=nil and b~=nil) and a or nil,
+                firstPickupSeconds=(a~=nil and b~=nil) and b or nil}
+        end
+    end
 end
 -- Input is observation, not a capability. Decisions are stateless: the
 -- same inputs return the same reason and ordering without a saved plan.
@@ -129,11 +201,20 @@ function AT.DecideLevelingActivity(context,candidates)
         if a.steps[1].questID~=b.steps[1].questID then return (a.steps[1].questID or 0)<(b.steps[1].questID or 0) end
         return a.id<b.id
     end)
+    out.comparison=chooseNextOutdoor(admitted)
     for i=1,min(8,#admitted) do out.ranked[i]=admitted[i] end
     local first=admitted[1]
     if first and first.disposition=="actionable" then out.winner=first end
     if not out.winner then
         out.reasonCode,out.reason="no_action","No next action has enough current evidence. You can inspect verified leads."
+    elseif out.comparison then
+        local c=out.comparison
+        out.reasonCode=c.basis
+        if c.basis=="first_reported_payout" then
+            out.reason=("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
+        else
+            out.reason=("Verified first pickup is closer in travel time. %s is the longer plan."):format(c.referenceTitle)
+        end
     elseif first.stage=="prep" then
         out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
     elseif first.stage=="run" then
@@ -169,7 +250,7 @@ function AT.ReadLevelingActivityContext(snapshot)
         xp=get(UnitXP,"player"),xpMax=get(UnitXPMax,"player"),partyCount=n(party) and party or nil,
         raid=get(IsInRaid),inInstance=get(IsInInstance),dungeons=true}
 end
-local function outdoorActivity(c,a,item)
+local function outdoorActivity(c,a,item,sourceRank)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
     if item then
         local shown
@@ -196,7 +277,9 @@ local function outdoorActivity(c,a,item)
         unknownRewards=confidence~="verified" and confidence~="estimate" and 1 or 0,scouts=a.leads or 0,
         rewardScope="after_outdoor_quest"}
     return {kind="outdoor",stage="expedition",id=a.id,title=a.name,mapID=a.map,
-        disposition=action and "actionable" or "preview",evidence=e,sourceRank=1,
+        disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,
+        horizon={confirmed=a.preferredCount,reported=a.preferredVerified,workload=a.preferredWork,
+            fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
@@ -215,8 +298,19 @@ function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,du
     local c=context or AT.ReadLevelingActivityContext(snapshot)
     if not validCharacter(c) then return AT.DecideLevelingActivity(c,{}) end
     local candidates={}
-    local p=outdoorActivity(c,outdoor,activeStep)
-    if p then candidates[1]=p end
+    local p
+    if type(c.outdoorOptions)=="table" then
+        for i=1,min(4,#c.outdoorOptions) do
+            local entry=c.outdoorOptions[i]
+            if type(entry)=="table" then
+                p=outdoorActivity(c,entry.area,entry.step,i)
+                if p then candidates[#candidates+1]=p end
+            end
+        end
+    else
+        p=outdoorActivity(c,outdoor,activeStep)
+        if p then candidates[1]=p end
+    end
     if dungeonCandidates==nil and type(AT.CollectLevelingDungeonActivities)=="function" then
         dungeonCandidates=AT.CollectLevelingDungeonActivities(snapshot,c)
     end

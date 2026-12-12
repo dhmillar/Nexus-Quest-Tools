@@ -1892,13 +1892,24 @@ local function showObjectiveMobTip(owner)
     if id(npc) and not owner.sharedDropPortrait then
         if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc,true) end
     end
-    if sample then labelWidth=math.max(labelWidth,193) end
+    local source
+    if not sample and owner.lootWitnessObjective and id(npc) and not owner.sharedDropPortrait then
+        local build,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,owner.lootWitnessObjective,npc)
+        local region=id(map) and mapName(map)
+        if id(build) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
+            and not region:find("[|%c]") then
+            source=("Source recorded in %s\nForever build %d · %s observation\nNot a verified drop rate."):format(
+                region,build,kind==1 and "party" or "solo")
+        end
+    end
+    local loot=sample and openedLootText(sample,mode,false) or source
+    if loot then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
-    tip.loot:SetText(sample and openedLootText(sample,mode,false) or "")
-    tip.loot:SetShown(sample~=nil)
+    tip.loot:SetText(loot or "")
+    tip.loot:SetShown(loot~=nil)
     local labelHeight=call(tip.mob.GetStringHeight,tip.mob)
     local instructionHeight=call(tip.instruction.GetStringHeight,tip.instruction)
-    local lootHeight=sample and call(tip.loot.GetStringHeight,tip.loot)
+    local lootHeight=loot and call(tip.loot.GetStringHeight,tip.loot)
     tip:SetSize(77+labelWidth,math.max(66,32+(is(labelHeight,"number") and labelHeight or 14)
         +(is(instructionHeight,"number") and instructionHeight or 12)+(is(lootHeight,"number") and lootHeight+5 or 0)))
     if not liveMobPortrait(owner,tip.portrait) then bundledMobPortrait(owner,tip.portrait) end
@@ -1929,14 +1940,17 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
     local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective,nil,true)
     local allowLoot=lootObjective~=nil and not rejected
+    local witness=lootObjective and id(npc) and not shared
+        and call(AT.GetRankQuestSourceWitness,qid,sourceItem,lootObjective,npc) and lootObjective or nil
     if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
-        or button.allowLootSample~=allowLoot
+        or button.allowLootSample~=allowLoot or button.lootWitnessObjective~=witness
         or button.objectiveAction~=(vendor and vendor.action) or button.vendorItem~=(vendor and vendor.item) or button.npcObjective~=(vendor and vendor.objective) or button.npcID~=npc or button.dropItem~=sourceItem then
         hideObjectiveMobTip(button)
     end
     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
     button.sharedDropPortrait=shared
     button.allowLootSample=allowLoot
+    button.lootWitnessObjective=witness
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
 end
 local function resetObjectiveMobButtons(buttons,first)
@@ -1945,7 +1959,7 @@ local function resetObjectiveMobButtons(buttons,first)
         hideObjectiveMobTip(button)
         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
         button.sharedDropPortrait=nil
-        button.allowLootSample=nil
+        button.allowLootSample=nil;button.lootWitnessObjective=nil
         button:Hide()
     end
 end

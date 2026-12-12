@@ -1788,6 +1788,62 @@ function AT.GetExactOutdoorQuestMobLabels(rows,b)
     if #names>0 then return names,ids end
 end
 
+-- A positive item/source witness is not a chance estimate. The proof must
+-- belong to the exact live objective and the current solo/party scope.
+local witnessIdentity={"objectiveID","objectiveId","itemID","itemId","objectID","objectId"}
+local function currentRankSourceWitness(qid,item,o)
+    local q=pos(qid) and AT.ForeverRankQuestSourceWitnesses and AT.ForeverRankQuestSourceWitnesses[qid]
+    local e=q and pos(item) and q[item]
+    if not e or not public(o,"table") or not public(o.type,"string") or o.type~="item"
+        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string") then return end
+    if type(GetBuildInfo)~="function" then return end
+    local ok,v,raw=pcall(GetBuildInfo)
+    local build=ok and (public(raw,"number") or public(raw,"string")) and tonumber(raw)
+    if not public(v,"string") or v~="1.60.1" or not pos(build)
+        or build<71139 or build>71346 then return end
+    local party=value(IsInGroup)
+    if not public(party,"boolean") then return end
+    if e[3]~="" and value(UnitFactionGroup,"player")~=e[3] then return end
+    local evidence=false
+    for i,k in ipairs(witnessIdentity) do
+        local v=o[k]
+        if not public(v,"nil") then
+            if not pos(v) or v~=(i<=2 and e[1] or item) then return end
+            evidence=true
+        end
+    end
+    for _,k in ipairs({"npcID","npcId","creatureID","creatureId","monsterID","monsterId",
+        "gameObjectID","gameObjectId","areaTriggerID","areaTriggerId"}) do
+        if not public(o[k],"nil") then return end
+    end
+    local text=o.text
+    if #text>180 then return end
+    local tDone,tNeed=text:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    if not tDone then tDone,tNeed=text:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
+    tDone,tNeed=tonumber(tDone),tonumber(tNeed)
+    local have,need=o.numFulfilled,o.numRequired
+    if not public(have,"nil") and (not public(have,"number") or have<0 or have%1~=0
+        or tDone and tDone~=have) then return end
+    if not public(need,"nil") and (not pos(need) or tNeed and tNeed~=need) then return end
+    if (need or tNeed)~=e[2] or (have or tDone or 0)>=e[2] then return end
+    if not evidence and value(AT.ResolveRankQuestObjectiveItem,qid,o,text)~=item then return end
+    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+    local db=AT.NQTDB
+    local objects=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
+    local start=db and db.ItemStarterWitnesses and db.ItemStarterWitnesses[qid]
+    local starter=AT.LevelGuideItemStarts and AT.LevelGuideItemStarts[qid]
+    if origin and origin[qid]==2 or objects and objects[item]
+        or start and start[1]==item or starter and starter[1]==item then return end
+    return e[4],party and 1 or 0,build
+end
+function AT.GetRankQuestSourceWitness(qid,item,objective,npc)
+    if not english() or not pos(npc) then return end
+    local rows,mode,b=currentRankSourceWitness(qid,item,objective)
+    for _,r in ipairs(rows or {}) do
+        if r[1]==npc and r[2]<=b and r[3]==mode then return r[2],r[3],r[4] end
+    end
+end
+
 function AT.GetQuestDropMobNames(item,qid,objective)
     if not english() or not pos(item) then return end
     local exactOutdoor,blocked,build
@@ -1824,10 +1880,19 @@ function AT.GetQuestDropMobNames(item,qid,objective)
     local additional=exact and cohortObjectiveMatches(exact,item,objective) and verified[item]
     -- An outdoor list is evidence-build-specific; it can never be reused
     -- by the ordinary/legacy path or by an older qualified client.
+    local witnesses,wmode,wbuild=currentRankSourceWitness(qid,item,objective)
+    local missing
+    for _,r in ipairs(witnesses or {}) do
+        if r[5] and r[2]<=wbuild and r[3]==wmode then
+            missing=missing or {};missing[#missing+1]=r[1]
+        end
+    end
     local key=exactOutdoor and qid..":"..item..":outdoor:"..build
         or additional and qid..":"..item..":observed"
         or (direct or classic or supplement or published) and qid..":"..item or item
-    if itemNames[key]~=nil then return itemNames[key] or nil,key,exactOutdoor and itemSources[key] end
+    -- Never pollute existing names or another build/mode with a new source.
+    if missing then key=qid..":"..item..":witness:"..wbuild..":"..wmode..":"..key end
+    if itemNames[key]~=nil then return itemNames[key] or nil,key,(exactOutdoor or missing) and itemSources[key] end
     local rows=pack and pack.items and pack.items[item]
     local names,seen,shared={}, {}, {}
     itemSources[key],itemSharedDisplays[key]=seen,shared
@@ -1860,6 +1925,7 @@ function AT.GetQuestDropMobNames(item,qid,objective)
     for _,r in ipairs(exactOutdoor or {}) do
         for npc,first in pairs(r[7]) do if build>=first then add(npc) end end
     end
+    for _,npc in ipairs(missing or {}) do add(npc) end
     table.sort(names)
     -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
     if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then
@@ -1871,7 +1937,7 @@ function AT.GetQuestDropMobNames(item,qid,objective)
         end
     end
     itemNames[key]=#names>0 and names or false
-    return itemNames[key] or nil,key,exactOutdoor and itemSources[key]
+    return itemNames[key] or nil,key,(exactOutdoor or missing) and itemSources[key]
 end
 function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end
