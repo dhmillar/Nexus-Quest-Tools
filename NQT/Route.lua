@@ -304,6 +304,121 @@ local function walkingPlayerChart(maps,playerMap)
     return playerMap
 end
 
+-- A clean missing direct Zone position is not a reason to drop a
+-- positively current native quest. Use only an exact native body round
+-- trip on signed ordinary ground; this does not grant arrival authority.
+local coldTrackingConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
+local function coldNearbyQuestOrigin(maps,map,quest)
+    local db,character,log,stock=AT.db,AT.char,C_QuestLog,C_SuperTrack
+    if not db or db.autoFocus~=true or db.enabled==false or db.showQuestRoute==false or not character
+        or not ordinary(log) or type(log)~="table" or not ordinary(stock) or type(stock)~="table"
+        or not CreateVector2D or not UnitPosition then return end
+    local forward,inverse,best,info,city,position,body=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
+        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,UnitPosition
+    local channel,global=log.GetNextWaypointForMap,log.GetNextWaypoint
+    local _,build=call(GetBuildInfo)
+    if not ordinary(build) or build~="71139" and build~="71309" and build~="71346" then return end
+    local function stillOwner()
+        local nav,source=call(AT.GetWalkingNavigationID)
+        local stockQuest,tracking=call(stock.GetSuperTrackedQuestID),call(stock.IsSuperTrackingQuest)
+        local held,ready=call(log.IsOnQuest,quest),call(AT.IsQuestReadyForTurnIn,quest)
+        return rawequal(AT.char,character) and rawequal(AT.db,db) and db.autoFocus==true
+            and db.enabled~=false and db.showQuestRoute~=false
+            and finite(nav) and nav==quest and ordinary(source) and source=="nearby"
+            and finite(stockQuest) and stockQuest==quest and ordinary(tracking) and tracking==true
+            and ordinary(held) and held==true and ordinary(ready) and ready==false
+    end
+    local function off(fn,...)
+        local v=call(fn,...)
+        return ordinary(v) and v==false
+    end
+    local function onGround()
+        return off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+            and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+    end
+    if not stillOwner() or not onGround() then return end
+    local function noOtherTracker()
+        local types=Enum and Enum.SuperTrackingType
+        if types and types.Quest~=nil then
+            local highest=call(stock.GetHighestPrioritySuperTrackingType)
+            if not ordinary(highest) or highest~=types.Quest then return false end
+        end
+        for _,name in ipairs(coldTrackingConflicts) do
+            local read=rawget(stock,name)
+            if not ordinary(read) or type(read)=="function" and not off(read) then return false end
+        end
+        return true
+    end
+    if not noOtherTracker() then return end
+    local function goal()
+        local x,y=call(channel,quest,map)
+        if not frac(x,y) or x==0 and y==0 then return end
+        local m,u,v=call(global,quest)
+        if not ordinary(m) or not ordinary(u) or not ordinary(v) then return end
+        if (m~=nil or u~=nil or v~=nil) and (not finite(m) or m~=map or not frac(u,v) or x~=u or y~=v) then return end
+        return x,y
+    end
+    local gx,gy=goal()
+    if not gx then return end
+    local faction=call(UnitFactionGroup,"player")
+    if not ordinary(faction) or faction~="Alliance" and faction~="Horde" then return end
+    local ok,wx,wy,z,world=pcall(body,"player")
+    if not ok or not finite(wx) or not finite(wy) or not finite(z) or not finite(world)
+        or wx==0 and wy==0 or world~=0 and world~=1 then return end
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local function knownChart()
+        local native,meta=call(best,"player"),call(info,map)
+        if not finite(native) or native~=map or not ordinary(meta) or type(meta)~="table" or not off(city,map) then return false end
+        local id,kind,parent=rawget(meta,"mapID"),rawget(meta,"mapType"),rawget(meta,"parentMapID")
+        return finite(id) and id==map and finite(kind) and kind==zone and finite(parent)
+            and parent==(world==0 and 1415 or 1414)
+    end
+    if not knownChart() then return end
+    local mapped,v=call(inverse,world,call(CreateVector2D,wx,wy),map)
+    if not finite(mapped) or mapped~=map or not ordinary(v) or not v then return end
+    local x,y=call(v.GetXY,v)
+    if not frac(x,y) or x==0 and y==0 then return end
+    local w,raw=call(forward,map,call(CreateVector2D,x,y))
+    local a,b
+    if ordinary(raw) and raw then a,b=call(raw.GetXY,raw) end
+    if not finite(w) or w~=world or not finite(a) or not finite(b) or (a-wx)^2+(b-wy)^2>.10^2
+        or call(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,wx,wy,z)~=true then return end
+    if not rawequal(C_Map,maps) or not rawequal(AT.char,character) or not rawequal(AT.db,db)
+        or not rawequal(C_QuestLog,log) or not rawequal(C_SuperTrack,stock) or not rawequal(UnitPosition,body)
+        or not rawequal(maps.GetWorldPosFromMapPos,forward) or not rawequal(maps.GetMapPosFromWorldPos,inverse)
+        or not rawequal(maps.GetBestMapForUnit,best) or not rawequal(maps.GetMapInfo,info) or not rawequal(maps.IsCityMap,city)
+        or not rawequal(maps.GetPlayerMapPosition,position) or not rawequal(log.GetNextWaypointForMap,channel)
+        or not rawequal(log.GetNextWaypoint,global) or not knownChart() then return end
+    local side=call(UnitFactionGroup,"player")
+    local _,currentBuild=call(GetBuildInfo)
+    local ox,oy=goal()
+    local clear,p=pcall(position,map,"player")
+    local read,P,Q,Z,W=pcall(body,"player")
+    if not ordinary(side) or side~=faction or not ordinary(currentBuild) or currentBuild~=build
+        or gx~=ox or gy~=oy or not clear or not ordinary(p) or p~=nil or not read
+        or not finite(P) or not finite(Q) or not finite(Z) or not finite(W) or W~=world
+        or (P-wx)^2+(Q-wy)^2>.10^2 or math.abs(Z-z)>.50
+        or not stillOwner() or not onGround() or not noOtherTracker() then return end
+    return x,y,{map=map,x=gx,y=gy}
+end
+
+local function nearbyQuestPosition(maps,map,quest,source)
+    local ok,v=pcall(maps.GetPlayerMapPosition,map,"player")
+    if not ok or not ordinary(v) then return end
+    if v then local x,y=call(v.GetXY,v);return x,y end
+    if v==nil and source=="nearby" and not scopeTurnIn then return coldNearbyQuestOrigin(maps,map,quest) end
+end
+
+local function sameColdQuestPath(path,selected,goal)
+    return ordinary(path) and type(path)=="table" and not path.roadAware and not path.caveStaging
+        and not path.nearbyApproach and not path.observedApproach and not path.verifiedTurnInApproach
+        and not path.gromgolApproach and not path.freewindApproach and not path.signedAlternative
+        and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin and not path.questSurveyPhase
+        and ordinary(selected) and type(selected)=="table" and finite(selected.map) and selected.map==goal.map
+        and frac(selected.x,selected.y) and selected.x==goal.x and selected.y==goal.y
+end
+
 local function data(quest)
     local suspended=call(AT.GetWalkingTravelSuspension)
     if suspended then return nil,suspended end
@@ -330,13 +445,13 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow
+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
-        local player=call(maps.GetPlayerMapPosition,playerMap,"player")
-        if ordinary(player) and player then px,py=call(player.GetXY,player) end
+        px,py,coldGoal=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+        if coldGoal then recovered,coldGround=true,true end
     end
     if not frac(px,py) or px==0 and py==0 then return end
     local w,h=routeMapSize(playerMap)
@@ -349,7 +464,7 @@ local function data(quest)
         if not finite(heading) then minimapProjection,heading=false,0 end
     end
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
-        surveyedNarrowOrigin=surveyedNarrow==true or nil}
+        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal}
     local path, selected, why
     if staging and playerMap==1446 then
         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
@@ -360,6 +475,7 @@ local function data(quest)
         staging,original=nil,nil
     end
     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
+    if coldGoal and path and not sameColdQuestPath(path,selected,coldGoal) then path,selected,why=nil,nil,"position" end
     if staging and path then
         local endpoint=path.waypoints and path.waypoints[#path.waypoints]
         if not endpoint or endpoint.map~=1446 or not frac(endpoint.x,endpoint.y) or path.roadAware
@@ -1797,13 +1913,16 @@ local function fastMinimap()
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-    local x,y,originReason,recovered,coldGround,bodyX,bodyY
+    local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
         x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
         if originReason then return false end
     else
-        local pos=call(maps.GetPlayerMapPosition,map,"player")
-        if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
+        x,y,coldGoal=nearbyQuestPosition(maps,map,nav,source)
+        if coldGoal then
+            if not sameColdQuestPath(cached.path,p.snapshot.selected,coldGoal) then return false end
+            recovered,coldGround=true,true
+        end
     end
     if not frac(x,y) or (x==0 and y==0) then
         if p.coldGround or p.bodyX then return false end

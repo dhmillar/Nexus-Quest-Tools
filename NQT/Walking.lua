@@ -1289,7 +1289,32 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
         end
         return nil,nil,"position_conflict"
     end
-    return x,y,nil,true,blank
+    return x,y,nil,true,blank,nil,nil,nil,nil,stockOverview
+end
+
+-- Reuse the fully guarded stock-overview origin for the source endpoint
+-- of this surveyed Silverpine -> Tirisfal chart alias only. The raw
+-- Blizzard destination remains the live, positively observed pin.
+function AT.GetManualStockGatewayOriginWitness(from,to)
+    if not goodPlace(from) or not goodPlace(to) or from.map~=1421 or to.map~=1420 then return end
+    local owner,maps,character,settings=nativeRoutingOwner,C_Map,AT.char,AT.db
+    if not owner or not maps or not settings then return end
+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
+    local side=safe(UnitFactionGroup,"player")
+    local goalX,goalY=to.x,to.y
+    local x,y=from.x,from.y
+    local function witness()
+        local currentSide=safe(UnitFactionGroup,"player")
+        if not rawequal(owner,nativeRoutingOwner) or not rawequal(maps,C_Map) or not rawequal(character,AT.char)
+            or not rawequal(settings,AT.db) or not rawequal(get,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
+            or not clean(side) or not clean(currentSide) or side~=currentSide then return false end
+        local pin=rawNativeWaypoint()
+        if not goodPlace(pin) or pin.map~=1420 or pin.x~=goalX or pin.y~=goalY then return false end
+        local u,v,_,ground,_,_,_,_,_,overview=AT.GetWaypointPlayerCoordinates(1421,true,nil,true)
+        return overview==true and ground==true and finite(u) and finite(v)
+            and math.abs(u-x)<=1e-7 and math.abs(v-y)<=1e-7
+    end
+    if witness() then return witness end
 end
 
 local function waypointDistance(pin)
@@ -2134,6 +2159,7 @@ end
 -- runner-up from the same automatic scan gets a bounded solve. Keep the
 -- old native selection until a genuine ordinary path and fresh proof exist.
 tryAutomaticAlternate=function(job,why)
+    if job.from.autoColdGoal then return end -- recovery cannot switch quest ownership
     if (why~="unreachable" and why~="offmesh") or job.autoAlternateTried or job.road
         or job.turnIn or job.source~="nearby" or not job.autoAuthority
         or not AT.GetAutomaticQuestRouteAlternative or not AT.CommitAutomaticQuestRouteAlternative
@@ -2756,6 +2782,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         saved=nil
     end
     local cache = currentTargets(quest, from.map)
+    if from.autoColdGoal and (cache.stale or cache.turnIn or not exactDryRetryGoal(cache.autoAuthority,from.autoColdGoal)) then
+        return nil,nil,"position"
+    end
     if cache.autoAuthority and (saved or state) then
         local retirePublished=replacedAutoAuthority(quest,cache.autoAuthority,saved,saved and saved.target)
         local retirePending=replacedAutoAuthority(quest,cache.autoAuthority,state,state and state.best)

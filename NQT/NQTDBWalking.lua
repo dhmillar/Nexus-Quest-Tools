@@ -5331,27 +5331,60 @@ local function matchesPinWitness(r,D,from,to,side)
                     f=prefix~=nil
                 end
                 if f or b then
+                    local stockSource
                     if pair.exactChartRoundTrip then
-                        local function observedZone(p,u,v)
+                        local g=r[7]
+                        local certified=D.world==0 and from.map==1421 and to.map==1420 and f
+                            and type(g)=="table" and r[6]==nil
+                            and (g[1]==15494 and r[1]==102 and r[2]==27
+                                  and (g[2]==15805 and r[3]==107 and r[4]==24 or g[2]==16194 and r[3]==131 and r[4]==27)
+                                 or g[1]==15805 and r[1]==128 and r[2]==22 and g[2]==16194 and r[3]==131 and r[4]==27)
+                        local function observedZone(p,u,v,classifyBlank)
                             local chart=call(C_Map.GetMapInfo,p.map)
                             local kind=(not issecretvalue or not issecretvalue(chart))
                                 and type(chart)=="table" and rawget(chart,"mapType")
                             local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
                             if not finite(kind) or kind~=zone then return false end
-                            local inverse=projectOut(w,u,v,p.map)
-                            return inverse~=nil and abs(inverse.x-p.x)<=.000001 and abs(inverse.y-p.y)<=.000001
+                            local inverse,_,blank,zero=projectOut(w,u,v,p.map,classifyBlank,classifyBlank)
+                            return inverse~=nil and abs(inverse.x-p.x)<=.000001 and abs(inverse.y-p.y)<=.000001,
+                                blank==true or zero==true
                         end
-                        if not observedZone(from,x,y) or not observedZone(to,X,Y) then return false end
+                        local origin,blank=observedZone(from,x,y,certified)
+                        if not origin then
+                            -- A positive contradictory inverse must still
+                            -- fail. Only the existing precise stock-overview
+                            -- proof can replace a cleanly missing source here.
+                            local function signedGoal()
+                                local info=call(C_Map.GetMapInfo,to.map)
+                                if type(info)~="table" or issecretvalue and issecretvalue(info) then return false end
+                                local id,parent=rawget(info,"mapID"),rawget(info,"parentMapID")
+                                return finite(id) and id==1420 and finite(parent) and parent==1415
+                                    and call(C_Map.IsCityMap,to.map)==false and observedZone(to,X,Y)
+                            end
+                            if prefix or not certified or not blank or not signedGoal() then return false end
+                            stockSource=call(AT.GetManualStockGatewayOriginWitness,from,to)
+                            if not stockSource then return false end
+                            prefix=function()
+                                return playerSide()==side and stockSource() and signedGoal()
+                            end
+                        elseif not observedZone(to,X,Y) then return false end
                     end
                     -- Optional live-floor witnesses bind a surveyed two-leg
                     -- composition to the exact outdoor origin in either direction.
                     local floors=pair.originFloors
-                    if floors~=nil and not prefix then
+                    if floors~=nil and (not prefix or stockSource) then
                         local z=type(floors)=="table" and floors[f and 1 or 2]
-                        local px,py,pz,pw=call(UnitPosition,"player")
-                        if not finite(z) or not finite(px) or not finite(py) or not finite(pz)
-                            or not finite(pw) or pw~=w or not exact(px,py,x,y) or abs(pz-z)>.8
-                            or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
+                        local function occupiedFloor()
+                            local px,py,pz,pw=call(UnitPosition,"player")
+                            return finite(z) and finite(px) and finite(py) and finite(pz)
+                                and finite(pw) and pw==w and exact(px,py,x,y) and abs(pz-z)<=.8
+                                and call(IsIndoors)==false and call(IsInInstance)==false
+                        end
+                        if not occupiedFloor() then return false end
+                        if stockSource then
+                            local verify=prefix
+                            prefix=function()return verify() and occupiedFloor() end
+                        end
                     end
                     return true,prefix
                 end
