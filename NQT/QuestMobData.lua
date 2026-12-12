@@ -11561,3 +11561,272 @@ AT.QuestMobData.creatures[262684]=AT.QuestMobData.creatures[262684] or {"Seeping
 -- This adds the portrait only; does not replace loot sources or probabilities.
 AT.QuestMobData.creatures[11470]=AT.QuestMobData.creatures[11470] or {"Eldreth Sorcerer",0,0,"",11205}
 AT.QuestMobData.creatures[9098]=AT.QuestMobData.creatures[9098] or {"Scarshield Spellbinder",0,0,"",9618}
+
+-- Qualified Forever outdoor combat contexts, separate from route/loot odds.
+-- Efficient Games native quest records (CC BY 4.0), pinned commit
+-- 4168be383450c5ffe20ee12fbcd751c2c7ba6c65. Local exact source IDs below
+-- are carried from the packaged corpse/native actor evidence and documented
+-- positioned source witnesses (not generic Classic/Retail matches).
+-- Row: native record, type, exact NPC/required item, count, chart, faction,
+--       first verified actor build by ID, optional exact caption, preparation.
+AT.ExactOutdoorQuestMobs={
+ [1690]={ -- Wastewander Justice
+  {381803,"monster",5618,10,1446,"",{[5618]=71139},nil,nil},
+  {381804,"monster",5616,10,1446,"",{[5616]=71139},nil,nil},
+ },
+ [1691]={ -- More Wastewander Justice
+  {381764,"monster",5615,8,1446,"",{[5615]=71139},nil,nil},
+  {381765,"monster",5623,6,1446,"",{[5623]=71139},nil,nil},
+  {381766,"monster",5617,10,1446,"",{[5617]=71139},nil,nil},
+ },
+ [2581]={ -- Snickerfang Jowls
+  {380474,"item",8391,3,1419,"",{[5984]=71139,[5985]=71139},nil,nil},
+  {380475,"item",8392,2,1419,"",{[5992]=71139,[5993]=71139},nil,nil},
+  {380476,"item",8393,1,1419,"",{[5988]=71139},nil,nil},
+ },
+ [2582]={ -- Rage of Ages
+  {380601,"item",8391,3,1419,"",{[5984]=71139,[5985]=71139},nil,nil},
+  {380602,"item",8392,2,1419,"",{[5992]=71139,[5993]=71139},nil,nil},
+  {380603,"item",8393,1,1419,"",{[5988]=71139},nil,nil},
+ },
+ [2583]={ -- A Boar's Vitality
+  {380801,"item",8392,3,1419,"",{[5992]=71139,[5993]=71139},nil,nil},
+  {380802,"item",8393,2,1419,"",{[5988]=71139},nil,nil},
+  {380803,"item",8394,1,1419,"",{[5990]=71139,[5991]=71139},nil,nil},
+ },
+ [2584]={ -- Spirit of the Boar
+  {380730,"item",8392,3,1419,"",{[5992]=71139,[5993]=71139},nil,nil},
+  {380731,"item",8393,2,1419,"",{[5988]=71139},nil,nil},
+  {380732,"item",8394,1,1419,"",{[5990]=71139,[5991]=71139},nil,nil},
+ },
+ [2585]={ -- The Decisive Striker
+  {381016,"item",8393,3,1419,"",{[5988]=71139},nil,nil},
+  {381017,"item",8396,2,1419,"",{[5982]=71139},nil,nil},
+  {381018,"item",8392,1,1419,"",{[5992]=71139,[5993]=71139},nil,nil},
+ },
+ [2586]={ -- Salt of the Scorpok
+  {380228,"item",8393,3,1419,"",{[5988]=71139},nil,nil},
+  {380229,"item",8396,2,1419,"",{[5982]=71139},nil,nil},
+  {380230,"item",8392,1,1419,"",{[5992]=71139,[5993]=71139},nil,nil},
+ },
+ [2601]={ -- The Basilisk's Bite
+  {380349,"item",8394,10,1419,"",{[5990]=71139,[5991]=71139},nil,nil},
+  {380350,"item",8396,2,1419,"",{[5982]=71139},nil,nil},
+ },
+ [2602]={ -- Infallible Mind
+  {380148,"item",8394,10,1419,"",{[5990]=71139,[5991]=71139},nil,nil},
+  {380149,"item",8396,2,1419,"",{[5982]=71139},nil,nil},
+ },
+ [2603]={ -- Vulture's Vigor
+  {380555,"item",8396,10,1419,"",{[5982]=71139},nil,nil},
+  {380556,"item",8391,2,1419,"",{[5984]=71139,[5985]=71139},nil,nil},
+ },
+ [2604]={ -- Spiritual Domination
+  {380965,"item",8396,10,1419,"",{[5982]=71139},nil,nil},
+  {380966,"item",8391,2,1419,"",{[5984]=71139,[5985]=71139},nil,nil},
+ },
+ [2681]={ -- The Stones That Bind Us
+  {382016,"monster",7668,9,1419,"",{[7668]=71139},"Servants of Razelikh Freed","Stay near the servant’s stone."},
+  {382017,"monster",7669,3,1419,"",{[7669]=71139},"Servants of Grol Freed","Stay near the servant’s stone."},
+  {382018,"monster",7670,3,1419,"",{[7670]=71139},"Servants of Allistarj Freed","Stay near the servant’s stone."},
+  {382019,"monster",7671,3,1419,"",{[7671]=71139},"Servants of Sevine Freed","Stay near the servant’s stone."},
+ },
+ [2822]={ -- The Mark of Quality
+  {382119,"item",8973,10,1444,"Horde",{[5292]=71139,[5293]=71139,[5295]=71139,[7848]=71139},nil,nil},
+ },
+ [2863]={ -- Alpha Strike
+  {382209,"monster",5258,5,1444,"Horde",{[5258]=71139},nil,nil},
+ },
+ [2877]={ -- Skulk Rock Clean-up
+  {382043,"monster",2655,10,1425,"Alliance",{[2655]=71139},nil,nil},
+  {382044,"monster",2656,10,1425,"Alliance",{[2656]=71139},nil,nil},
+ },
+ [2970]={ -- Doling Justice
+  {382135,"monster",7726,12,1444,"Alliance",{[7726]=71139},nil,nil},
+  {382136,"monster",7725,10,1444,"Alliance",{[7725]=71139},nil,nil},
+  {382137,"monster",7727,6,1444,"Alliance",{[7727]=71139},nil,nil},
+ },
+ [2975]={ -- The Ogres of Feralas
+  {382051,"monster",5229,10,1444,"Horde",{[5229]=71139},nil,nil},
+  {382052,"monster",5237,10,1444,"Horde",{[5237]=71139},nil,nil},
+  {382053,"monster",5232,5,1444,"Horde",{[5232]=71139},nil,nil},
+ },
+ [2980]={ -- The Ogres of Feralas
+  {382322,"monster",5236,10,1444,"Horde",{[5236]=71139},nil,nil},
+  {382323,"monster",5240,10,1444,"Horde",{[5240]=71139},nil,nil},
+  {382324,"monster",5234,5,1444,"Horde",{[5234]=71139},nil,nil},
+ },
+ [2982]={ -- The High Wilderness
+  {382242,"monster",5240,8,1444,"Alliance",{[5240]=71139},nil,nil},
+  {382243,"monster",5236,8,1444,"Alliance",{[5236]=71139},nil,nil},
+  {382244,"monster",5232,8,1444,"Alliance",{[5232]=71139},nil,nil},
+ },
+ [3063]={ -- Vengeance on the Northspring
+  {381715,"monster",5362,4,1444,"Horde",{[5362]=71139},nil,nil},
+  {381716,"monster",5363,4,1444,"Horde",{[5363]=71139},nil,nil},
+  {381717,"monster",5364,4,1444,"Horde",{[5364]=71139},nil,nil},
+  {381718,"monster",5366,4,1444,"Horde",{[5366]=71139},nil,nil},
+ },
+ [3128]={ -- Natural Materials
+  {382282,"item",9591,20,1444,"Horde",{[5300]=71139,[5304]=71139,[5305]=71139},nil,nil},
+  {382282,"item",9591,20,1425,"Horde",{[2927]=71139,[2928]=71139},nil,nil},
+ },
+ [3362]={ -- Thistleshrub Valley
+  {382383,"monster",5490,8,1446,"",{[5490]=71139},nil,nil},
+  {382384,"monster",5485,8,1446,"",{[5485]=71139},nil,nil},
+ },
+ [4084]={ -- Silver Heart
+  {380772,"item",11172,11,1448,"",{[8958]=71309,[8959]=71309,[8960]=71309},nil,nil},
+  {380773,"item",11173,1,1448,"",{[7138]=71309,[7139]=71309},nil,nil},
+ },
+ [4120]={ -- The Strength of Corruption
+  {381344,"monster",8957,12,1448,"Horde",{[8957]=71139},nil,nil},
+  {381345,"monster",8961,12,1448,"Horde",{[8961]=71139},nil,nil},
+ },
+ [4421]={ -- The Corruption of the Jadefire
+  {382080,"monster",7109,11,1448,"Alliance",{[7109]=71139},nil,nil},
+  {382081,"monster",7110,9,1448,"Alliance",{[7110]=71139},nil,nil},
+  {382082,"monster",7106,9,1448,"Alliance",{[7106]=71139},nil,nil},
+  {382083,"monster",9454,1,1448,"Alliance",{[9454]=71139},nil,nil},
+ },
+ [4906]={ -- Further Corruption
+  {383351,"monster",7111,8,1448,"Alliance",{[7111]=71139},nil,nil},
+  {383352,"monster",7108,8,1448,"Alliance",{[7108]=71139},nil,nil},
+  {383353,"monster",7107,8,1448,"Alliance",{[7107]=71139},nil,nil},
+  {383354,"monster",10648,1,1448,"Alliance",{[10648]=71139},nil,nil},
+ },
+ [5155]={ -- Forces of Jaedenar
+  {382595,"monster",7125,4,1448,"",{[7125]=71139},nil,nil},
+  {382596,"monster",7113,4,1448,"",{[7113]=71139},"Jaedenar Guardsman",nil},
+  {382597,"monster",7115,6,1448,"",{[7115]=71139},nil,nil},
+  {382598,"monster",7112,6,1448,"",{[7112]=71139},nil,nil},
+ },
+ [5156]={ -- Verifying the Corruption
+  {382612,"monster",9878,2,1448,"",{[9878]=71139},nil,nil},
+  {382613,"monster",9879,2,1448,"",{[9879]=71139},nil,nil},
+ },
+ [5204]={ -- Retribution of the Light
+  {382902,"monster",9518,1,1448,"",{[9518]=71139},nil,nil},
+ },
+ [5242]={ -- A Final Blow
+  {383207,"monster",9861,1,1448,"",{[9861]=71139},nil,nil},
+  {383208,"monster",9860,1,1448,"",{[9860]=71139},nil,nil},
+ },
+ [5863]={ -- The Dunemaul Compound
+  {383579,"monster",5474,10,1446,"",{[5474]=71139},nil,nil},
+  {383580,"monster",5472,10,1446,"",{[5472]=71139},nil,nil},
+  {383581,"monster",12046,1,1446,"",{[12046]=71139},nil,nil},
+ },
+ [7602]={ -- Flawless Fel Essence
+  {383558,"item",18623,1,1419,"",{[6011]=71139},nil,nil},
+ },
+ [7815]={ -- Snapjaws, Mon!
+  {383840,"monster",2505,15,1425,"Horde",{[2505]=71139},nil,nil},
+ },
+ [7828]={ -- Stalking the Stalkers
+  {384060,"monster",2926,15,1425,"Horde",{[2926]=71139},nil,nil},
+  {384061,"monster",2925,15,1425,"Horde",{[2925]=71139},nil,nil},
+ },
+ [7829]={ -- Hunt the Savages
+  {384309,"monster",2929,20,1425,"Horde",{[2929]=71139},nil,nil},
+ },
+ [7841]={ -- Message to the Wildhammer
+  {384234,"monster",2692,15,1425,"Horde",{[2692]=71139},nil,nil},
+  {384235,"monster",2691,15,1425,"Horde",{[2691]=71139},nil,nil},
+  {384236,"monster",2694,15,1425,"Horde",{[2694]=71139},nil,nil},
+  {384237,"monster",2693,15,1425,"Horde",{[2693]=71139},nil,nil},
+ },
+ [7844]={ -- Cannibalistic Cousins
+  {383891,"monster",4466,30,1425,"Horde",{[4466]=71139},nil,nil},
+  {383892,"monster",4467,15,1425,"Horde",{[4467]=71139},nil,nil},
+ },
+ [7861]={ -- WANTED: Vile Priestess Hexx and Her Minions
+  {384272,"monster",7995,1,1425,"Horde",{[7995]=71139},nil,nil},
+  {384273,"monster",2648,20,1425,"Horde",{[2648]=71139},nil,nil},
+ },
+ [7862]={ -- Job Opening: Guard Captain of Revantusk Village
+  {384012,"monster",2643,20,1425,"Horde",{[2643]=71139},nil,nil},
+  {384013,"monster",2645,20,1425,"Horde",{[2645]=71139},nil,nil},
+  {384014,"monster",2646,20,1425,"Horde",{[2646]=71139},nil,nil},
+  {384015,"monster",2647,20,1425,"Horde",{[2647]=71139},nil,nil},
+ },
+ [8366]={ -- Southsea Shakedown
+  {383490,"monster",7855,10,1446,"",{[7855]=71139},nil,nil},
+  {383491,"monster",7856,10,1446,"",{[7856]=71139},nil,nil},
+  {383492,"monster",7857,10,1446,"",{[7857]=71139},nil,nil},
+  {383493,"monster",7858,10,1446,"",{[7858]=71139},nil,nil},
+ },
+ [8423]={ -- Warrior Kinship
+  {382669,"monster",5993,7,1419,"",{[5993]=71139},nil,nil},
+ },
+ [8424]={ -- War on the Shadowsworn
+  {382875,"monster",6006,20,1419,"",{[6006]=71139},nil,nil},
+  {382876,"monster",6004,10,1419,"",{[6004]=71139},nil,nil},
+  {382877,"monster",6005,20,1419,"",{[6005]=71139},nil,nil},
+ },
+ [8460]={ -- Timbermaw Ally
+  {384028,"monster",7153,6,1448,"",{[7153]=71139},nil,nil},
+  {384029,"monster",7155,6,1448,"",{[7155]=71139},nil,nil},
+  {384030,"monster",7154,6,1448,"",{[7154]=71139},nil,nil},
+ },
+ [81919]={ -- Brought to Heel
+  {448994,"item",220213,1,1419,"",{[221740]=71139},nil,"Use the fel chain to subdue Calefactus."},
+ },
+ [86758]={ -- Twisting the Knife
+  {476965,"item",279591,1,1432,"Alliance",{[270693]=71139},nil,nil},
+ },
+ [92449]={ -- Blight No More
+  {472778,"monster",249247,3,2482,"Alliance",{[249247]=71139},nil,nil},
+  {472459,"monster",249228,12,2482,"Alliance",{[249228]=71139},nil,nil},
+ },
+ [92833]={ -- Ve'han's Fall
+  {470343,"monster",260674,1,2482,"",{[260674]=71139},nil,"Use the Staff of the Mountain first."},
+ },
+ [93422]={ -- Blackthorne Blackout
+  {472776,"monster",264508,1,2482,"",{[264508]=71139},nil,nil},
+  {472777,"item",273772,1,2482,"",{[264508]=71139},nil,nil},
+ },
+ [93584]={ -- Cult Closure
+  {470403,"monster",249551,10,2482,"",{[249551]=71139},"Wild-branded Cultist",nil},
+  {472977,"monster",264570,10,2482,"",{[264570]=71139},nil,nil},
+ },
+ [93759]={ -- The Bounty of Nature
+  {467337,"item",251641,2,2482,"",{[248041]=71346},nil,nil},
+ },
+ [93826]={ -- Deal Dread to Deadwood
+  {467536,"monster",252116,8,2482,"",{[252116]=71139},nil,nil},
+  {469614,"monster",252096,8,2482,"",{[252096]=71139},nil,nil},
+ },
+ [93832]={ -- Shatter the Stonewatchers
+  {467554,"monster",249237,6,2482,"",{[249237]=71139},nil,nil},
+ },
+ [93952]={ -- Balance Through Strength
+  {469631,"monster",252063,9,2482,"",{[252063]=71139},nil,nil},
+ },
+ [95026]={ -- Blight No More
+  {472793,"monster",249247,3,2482,"Horde",{[249247]=71139},nil,nil},
+  {472465,"monster",249228,12,2482,"Horde",{[249228]=71139},nil,nil},
+ },
+ [95107]={ -- Deeproar Down
+  {470104,"monster",259875,1,2482,"",{[259875]=71139},nil,nil},
+ },
+ [95108]={ -- Mystic Mix
+  {469831,"monster",259876,2,2482,"",{[259876]=71139},nil,nil},
+ },
+ [95318]={ -- Taste of Ash
+  {470268,"monster",260422,12,2482,"",{[260422]=71139},nil,nil},
+ },
+ [95379]={ -- A Revenge So Sweet
+  {470467,"monster",260440,1,2482,"",{[260440]=71139},nil,nil},
+ },
+ [95793]={ -- Stemming the Demon Tide
+  {471579,"monster",249229,12,2482,"",{[249229]=71139},nil,nil},
+ },
+ [96003]={ -- Drawing Down the Malevolent
+  {471800,"monster",263427,1,2482,"",{[263427]=71139},"Bethra'zel slain","Use the Eye of Endless Influence before the killing blow."},
+  {471805,"monster",263426,1,2482,"",{[263426]=71139},"Mazzogore slain","Use the Eye of Endless Influence before the killing blow."},
+ },
+ [96255]={ -- Amalgamated Marrow
+  {472650,"monster",264306,1,2482,"",{[264306]=71139},nil,nil},
+ },
+}

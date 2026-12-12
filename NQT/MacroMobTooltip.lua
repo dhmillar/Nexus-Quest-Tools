@@ -118,68 +118,73 @@ if not install() and type(CreateFrame) == "function" then
     end)
 end
 
--- World quest context uses the same verified corpse IDs as Rank Quest.
--- Each supported zone admits only its explicitly verified quest/item sources.
+-- Outdoor objective context, exact native quest/objective/creature IDs only.
+-- Safe sidecar marker: never recolor or hook Blizzard's protected nameplate,
+-- install a click, select a unit, activate a macro or alter the objective.
 do
-    local active, frame, hooked
-    local byNPC, plates, units = {}, setmetatable({}, {__mode="k"}), {}
-    local watched = { [2581]=2581, [2582]=2581, [2583]=2583, [2584]=2583, [2585]=2585, [2586]=2585, [2601]=2601, [2602]=2601, [2603]=2603, [2604]=2603 }
-    local function exactSinew(o)
-        if not readable(o.objectiveID) or not readable(o.objectiveId)
-            or (o.objectiveID~=nil and o.objectiveID~=382282)
-            or (o.objectiveId~=nil and o.objectiveId~=382282) then return false end
-        local have,need=o.numFulfilled,o.numRequired
-        return need==20 and type(have)=="number" and have>=0 and have<20 and have%1==0
-    end
+    local active,frame,hooked,indexedMap
+    local byNPC,plates,units={},setmetatable({}, {__mode="k"}),{}
+    local queued,zoneGeneration,settling=false,0,false
     local function npc(unit)
         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
         local guid=plain(read(UnitGUID,unit))
-        return guid and (tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-            or tonumber(guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")))
+        return guid and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
     end
-    local function needed(o)
-        if not readable(o) or type(o)~="table" then return false end
-        if not readable(o.finished) or o.finished==true then return false end
-        local have, need=o.numFulfilled,o.numRequired
-        if not readable(have) or not readable(need) then return false end
-        return not (type(have)=="number" and type(need)=="number" and need>0 and have>=need)
+    local function playerMap()
+        return C_Map and read(C_Map.GetBestMapForUnit,"player")
+    end
+    local function caption(o,r,have)
+        local text=plain(o.text)
+        if not text then return end
+        if not text:match("%d+%s*/%s*%d+") and type(have)=="number" then
+            text=text..": "..have.."/"..r[4]
+        end
+        if r[9] then text=text.."  ·  "..r[9] end
+        return text
     end
     local function index()
         byNPC={}
-        if not active or not C_Map or not C_QuestLog then return end
-        local map=read(C_Map.GetBestMapForUnit,"player")
-        local blasted=map==1419
-        local hinterlands=map==1425 and read(UnitFactionGroup,"player")=="Horde"
-        if not blasted and not hinterlands then return end
-        local n=read(C_QuestLog.GetNumQuestLogEntries)
+        local map=playerMap()
+        indexedMap=map
+        if not active or not C_QuestLog or not read(AT.IsExactOutdoorQuestMobMap,map) then return end
+        local Q=C_QuestLog
+        local n=read(Q.GetNumQuestLogEntries)
         if type(n)~="number" or n<1 or n>500 then return end
-        local exact=AT.ObservedQuestCorpseSources
+        local catalog=AT.ExactOutdoorQuestMobs
         for i=1,n do
-            local q=read(C_QuestLog.GetInfo,i)
-            local qid=type(q)=="table" and readable(q.questID) and q.questID
-            local sinew=hinterlands and qid==3128
-                and read(C_QuestLog.IsOnQuest,qid)==true
-                and read(C_QuestLog.IsFailed,qid)~=true
-                and read(C_QuestLog.IsQuestDisabledForSession,qid)~=true
-            local sourceID=blasted and watched[qid] or sinew and 3128
-            local ready=sourceID and read(C_QuestLog.ReadyForTurnIn,qid)
-            if sourceID and readable(q.isHeader) and q.isHeader~=true
-                and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
-                and read(C_QuestLog.IsComplete,qid)~=true and ready~=true
-                and (not sinew or ready~=1) then
-                local sources=exact and exact[sourceID]
-                local list=sources and read(C_QuestLog.GetQuestObjectives,q.questID)
-                if type(list)=="table" then
-                    for j,o in ipairs(list) do
-                        local label=needed(o) and plain(o.text)
-                        if label and readable(o.type) and o.type=="item" then
-                            local item=read(AT.ResolveRankQuestObjectiveItem,qid,o,label)
-                            local mobs=not sinew and sources[item]
-                                or sinew and item==9591 and exactSinew(o) and sources[item]
-                            for _,id in ipairs(mobs or {}) do
-                                local rows=byNPC[id]
-                                if not rows then rows={};byNPC[id]=rows end
-                                rows[#rows+1]={label=label,title=plain(q.title)}
+            local q=read(Q.GetInfo,i)
+            local id=type(q)=="table" and readable(q.questID) and q.questID
+            if type(id)=="number" and catalog and catalog[id] and readable(q.isHeader)
+                and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
+                and (not Q.IsOnQuest or read(Q.IsOnQuest,id)==true)
+                and read(Q.IsFailed,id)~=true and read(Q.IsQuestDisabledForSession,id)~=true then
+                local ready=read(Q.ReadyForTurnIn,id)
+                local complete=read(Q.IsComplete,id)
+                if ready~=true and ready~=1 and complete~=true and complete~=1 then
+                    local list=read(Q.GetQuestObjectives,id)
+                    if type(list)=="table" then
+                        for j=1,math.min(#list,32) do
+                            local o=list[j]
+                            if readable(o) and type(o)=="table" and plain(o.text) then
+                                -- Keep all returns here; read() is intentionally a
+                                -- two-value protected reader for native APIs.
+                                local rows,_,build,have=AT.GetExactOutdoorQuestMobRows(id,o,o.text,map)
+                                for _,r in ipairs(rows or {}) do
+                                    local objective=caption(o,r,have)
+                                    local title=plain(q.title)
+                                    local line=objective and (title and (title..": "..objective) or objective)
+                                    if line then
+                                        for actor,first in pairs(r[7]) do
+                                            if build>=first then
+                                                local data=byNPC[actor]
+                                                if not data then data={};byNPC[actor]=data end
+                                                local seen=false
+                                                for _,prior in ipairs(data) do if prior==line then seen=true;break end end
+                                                if not seen then data[#data+1]=line end
+                                            end
+                                        end
+                                    end
+                                end
                             end
                         end
                     end
@@ -187,18 +192,18 @@ do
             end
         end
     end
-    local function paint(plate,unit)
+    local function paint(plate,unit,validMap)
         if not plate or not readable(plate) then return end
         local mark=plates[plate]
-        local id=active and next(byNPC) and npc(unit)
+        local id=active and validMap and next(byNPC) and npc(unit)
         local shouldShow=id and byNPC[id]~=nil
         if shouldShow and not mark then
             local ok,badge=pcall(function()
-                local text=plate:CreateFontString(nil,"OVERLAY","GameFontNormal")
-                text:SetPoint("LEFT",plate,"RIGHT",3,0)
-                text:SetTextColor(1,.49,.10)
-                text:SetText("!")
-                return text
+                local hint=plate:CreateFontString(nil,"OVERLAY","GameFontNormal")
+                hint:SetPoint("LEFT",plate,"RIGHT",3,0)
+                hint:SetTextColor(1,.49,.10)
+                hint:SetText("!")
+                return hint
             end)
             if ok then mark=badge;plates[plate]=mark end
         end
@@ -207,51 +212,91 @@ do
         end
     end
     local function refreshPlates()
+        units={}
         local all=C_NamePlate and read(C_NamePlate.GetNamePlates)
-        if type(all)~="table" then
-            for p in pairs(plates) do paint(p,nil) end
-            return
-        end
-        for _,p in ipairs(all) do
-            if readable(p) and p then
-                local u=plain(p.namePlateUnitToken) or plain(p.unitToken)
-                if not u and readable(p.UnitFrame) and p.UnitFrame then u=plain(p.UnitFrame.unit) end
-                if u and active then units[u]=p end
-                paint(p,u)
+        local seen={}
+        if type(all)=="table" then
+            for _,p in ipairs(all) do
+                if readable(p) and p then
+                    local unit=plain(p.namePlateUnitToken) or plain(p.unitToken)
+                    if not unit and readable(p.UnitFrame) and p.UnitFrame then unit=plain(p.UnitFrame.unit) end
+                    if unit and active then units[unit]=p end
+                    seen[p]=true
+                    paint(p,unit,true)
+                end
             end
         end
+        -- A recycled/removed plate must not retain its previous task marker.
+        for p in pairs(plates) do
+            if not seen[p] then paint(p,nil,false) end
+        end
+    end
+    local function rebuild()
+        index();refreshPlates()
     end
     local function tooltip(t)
-        if not active or not next(byNPC) then return end
+        if not active or not next(byNPC) or indexedMap~=playerMap() then return end
         local _,unit=read(t.GetUnit,t)
         local id=npc(plain(unit))
         local rows=id and byNPC[id]
-        if not rows then return end
-        local seen={}
-        for _,row in ipairs(rows) do
-            local line=row.title and (row.title..": "..row.label) or row.label
-            if not seen[line] then t:AddLine(line,1,.59,.22,true);seen[line]=true end
+        if not rows or type(t.AddLine)~="function" then return end
+        local count=whole(read(t.NumLines,t)) or 0
+        for _,line in ipairs(rows) do
+            if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,1,.59,.22,true) end
         end
+    end
+    local function schedule()
+        if queued or settling then return end
+        if C_Timer and type(C_Timer.After)=="function" then
+            queued=true
+            C_Timer.After(0,function()
+                queued=false
+                if active and not settling then rebuild() end
+            end)
+        else rebuild() end
+    end
+    local function zoneChanged()
+        zoneGeneration=zoneGeneration+1
+        local generation=zoneGeneration
+        local before=indexedMap
+        settling=true
+        -- Invalidate the old chart immediately, even when the client still
+        -- returns it during the zone event. Re-read at bounded arrival points.
+        byNPC={}
+        refreshPlates()
+        if C_Timer and type(C_Timer.After)=="function" then
+            for _,delay in ipairs({.15,.65}) do
+                C_Timer.After(delay,function()
+                    if active and generation==zoneGeneration and (delay>=.65 or playerMap()~=before and playerMap()~=nil) then
+                        settling=false;rebuild()
+                    end
+                end)
+            end
+        else settling=false;rebuild() end
     end
     local function events(_,event,unit)
         if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
             if not plain(unit) then return end
-            if event=="NAME_PLATE_UNIT_REMOVED" then paint(units[unit],nil);units[unit]=nil
+            if event=="NAME_PLATE_UNIT_REMOVED" then paint(units[unit],nil,false);units[unit]=nil
             else
                 local p=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
-                if p then units[unit]=p;paint(p,unit) end
+                if p then
+                    units[unit]=p;paint(p,unit,indexedMap~=nil and indexedMap==playerMap())
+                end
             end
+        elseif event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
+            zoneChanged()
         elseif event~="UNIT_QUEST_LOG_CHANGED" or unit=="player" then
-            index();refreshPlates()
+            schedule()
         end
     end
     function AT.RefreshWorldQuestMobs()
         local wanted=AT.db and AT.db.enabled==true and AT.db.questHUDEnabled==true
         if not wanted then
             if active then
-                active=false
+                active=false;zoneGeneration=zoneGeneration+1;settling=false
                 frame:UnregisterAllEvents()
-                byNPC,units={},{}
+                byNPC,units,indexedMap={}, {}, nil
                 for _,m in pairs(plates) do read(m.Hide,m) end
             end
             return
@@ -271,14 +316,11 @@ do
                 hooked=pcall(GameTooltip.HookScript,GameTooltip,"OnTooltipSetUnit",tooltip)
             end
         end
-        if not active then
-            active=true
-            for _,event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED"}) do
-                pcall(frame.RegisterEvent,frame,event)
-            end
+        active=true
+        for _,event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
+                "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED"}) do
+            pcall(frame.RegisterEvent,frame,event)
         end
-        index();refreshPlates()
+        rebuild()
     end
 end
-
-

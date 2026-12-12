@@ -4794,7 +4794,7 @@ local function reverseWitness(D,from,to,sx,sy,tx,ty,build)
     return false
 end
 
-local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass)
+local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass,profiled)
     local stopped,job=false,nil
     job=beginPath(D,tx,ty,sx,sy,to,{from},function(path,why,winner,projectionReady)
         if stopped then return end
@@ -4823,7 +4823,7 @@ local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass)
             C_Timer.After(0,copy)
         end
         copy()
-    end,nil,onWork)
+    end,nil,onWork,nil,nil,nil,nil,profiled,profiled)
     return function() stopped=true;if job then job() end end
 end
 
@@ -5242,6 +5242,41 @@ local function solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guardSource,
     return function() stopped=true;if sub then sub() end end
 end
 
+-- For ordinary Tirisfal pins toward the certified Wetlands region, use the
+-- more efficient opposite search order before spending any visit budget.
+-- This does not add edges, try a second search, or flatten any selected floor.
+local function eastOrdinaryOrder(D,from,to,sx,sy,tx,ty,witness,build)
+    if witness or D.world~=0 or from.map~=1420 or to.map~=1437
+        or D.navigationBuild~=tonumber(build) or not D.topologyProof or not D.endpointFlags2
+        or D.cells~=67 or call(IsIndoors)~=false or call(IsInInstance)~=false then return end
+    local all=AT.NQTDB and AT.NQTDB.DryLandmarks
+    local atlas=all and all[0];if not atlas then return end
+    local side=playerSide()
+    local P=side==1 and atlas.extraAlliance or side==2 and atlas.extraHorde
+    local a,b=P and P.seeds and P.seeds[1],P and P.seeds and P.seeds[3]
+    if not (a and b) or (tx-a[1])^2+(ty-a[2])^2>83^2 or (sx-b[1])^2+(sy-b[2])^2>83^2 then return end
+    if component(D,sx,sy)~=atlas.component or component(D,tx,ty)~=atlas.component then return end
+    local start,_,layer,narrow=bits(D,sx,sy)
+    local goal,_,endLayer,endNarrow=bits(D,tx,ty)
+    if not (start and goal) or layer or narrow or endLayer or endNarrow
+        or localContours(D,sx,sy,tx,ty) or localContours(D,tx,ty,sx,sy) then return end
+    local h=factionHazards(D.world)
+    if not ordinaryProfile(D,atlas,P,sx,sy,h) then return end
+    if P.blocked then
+        local function off(x,y)
+            for i=1,#(P.blocked[x] or {}),2 do
+                local row=P.blocked[x]
+                if y<row[i] then break end
+                if y<=row[i+1] then return true end
+            end
+        end
+        if off(sx,sy) or off(tx,ty) then return end
+    end
+    if not approachSafe(D,h,from,sx,sy) or not approachSafe(D,h,to,tx,ty)
+        or cutSeparated(D,sx,sy,tx,ty) then return end
+    return true
+end
+
 local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     if not coastObjective then
         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
@@ -5304,9 +5339,11 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     end
     local corridor=not coastObjective and D and D.world==1 and from and to
         and (from.map==1445 and to.map==1411 or from.map==1411 and to.map==1445)
-    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor) then return api.WalkPath(owner,from,to,callback,onWork,true) end
+    local eastOrder=not (coastObjective or same or shortcut or allowReverse or allowRelay) and D and D.world==0
+        and from and to and from.map==1420 and to.map==1437
+    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor or eastOrder) then return api.WalkPath(owner,from,to,callback,onWork,true) end
     local saved=verified[from]
-    local _,sx,sy=startCell(from)
+    local _,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
     -- Preserve the unchanged caller handoff if this is not one of the
     -- exact connected pin groups. Do not synthesize a new live snapshot.
@@ -5327,6 +5364,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         end
     end
     if not (sx and tx) then return existing() end
+    if eastOrder and eastOrdinaryOrder(D,from,to,sx,sy,tx,ty,witness,build) then
+        return solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,true,true)
+    end
     if corridor then
         local plan,forward,side,guards=ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
         if plan then return solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guards,callback,onWork) end

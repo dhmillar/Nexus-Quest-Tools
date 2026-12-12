@@ -1232,6 +1232,10 @@ function AT.GetQuestCombatSources(qid,objective,label)
     line=line and line:gsub("[%.!]+$","")
     local r=combatSources[qid] or combatBranches[qid] and combatBranches[qid][line]
     if not r or line~=r[3] then return end
+    if AT.GetExactOutdoorQuestMobRows then
+        local exact,owned=AT.GetExactOutdoorQuestMobRows(qid,objective,label)
+        if owned and not exact then return end
+    end
     -- This exact observed counter uses its native object field as the
     -- creature identity. Older branches retain their original checks.
     if qid==1125 then
@@ -1317,6 +1321,14 @@ function AT.GetQuestKillMobName(qid,objective,label)
     if not public(kind,"string") or (kind~="monster" and kind~="kill") then return end
     local line=cleanObjective(label)
     if not line or line=="" then return end
+    if AT.GetExactOutdoorQuestMobRows then
+        local rows,owned,build=AT.GetExactOutdoorQuestMobRows(qid,objective,label)
+        if rows or owned then
+            local names,ids=AT.GetExactOutdoorQuestMobLabels(rows,build)
+            local name=names and names[1]
+            return name,name and ids[name]
+        end
+    end
     if qid==92693 and line==aameliaFollowCaption then return end
     local incursion=incursionTargets[qid]
     if incursion then return incursionKill(incursion,objective,line) end
@@ -1566,8 +1578,171 @@ function AT.GetForeverDropSampleSourceName(npc)
     local row=mob(npc)
     if row then return row[1] end
 end
+-- This lane only admits exact native objective identities. Explicit fields
+-- never fall back to a near match, even when the visible text looks right.
+local worldObjectiveFields={"objectiveID","objectiveId","objectID","objectId",
+    "itemID","itemId","npcID","creatureID","monsterID"}
+local function worldObjectiveLine(label)
+    if not public(label,"string") or #label>180 then return end
+    -- Strip only UI formatting; don't scan general objective prose for an NPC.
+    label=label:gsub("|Hitem:%d+[^|]*|h%[([^]]+)%]|h","%1")
+    if label:find("[|%c]") then
+        label=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+        if label:find("[|%c]") then return end
+    end
+    local have,need=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    if not have then have,need=label:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
+    return cleanObjective(label),tonumber(have),tonumber(need)
+end
+local outdoorMapIndex
+function AT.IsExactOutdoorQuestMobMap(map)
+    if not pos(map) then return false end
+    if not outdoorMapIndex and AT.ExactOutdoorQuestMobs then
+        outdoorMapIndex={}
+        for _,q in pairs(AT.ExactOutdoorQuestMobs) do
+            for _,r in ipairs(q) do outdoorMapIndex[r[5]]=true end
+        end
+    end
+    return outdoorMapIndex and outdoorMapIndex[map]==true
+end
+-- Unsupported clients do not gain world marks or rewrite the existing Rank
+-- Quest targeting path. Map is required for world markers, optional for macro
+-- previews. Never derive an NPC from a reward, an object or an item name alone.
+function AT.GetExactOutdoorQuestMobRows(qid,o,label,map)
+    local q=pos(qid) and AT.ExactOutdoorQuestMobs and AT.ExactOutdoorQuestMobs[qid]
+    local b=q and cohortClientBuild()
+    if not b or b<71139 or not public(o,"table") or not public(o.type,"string") then return end
+    local k=o.type
+    if k=="kill" then k="monster" end
+    if k~="monster" and k~="item" then return end
+    local line,txtHave,txtNeed=worldObjectiveLine(label)
+    if not line or line=="" then return end
+    local have,need=o.numFulfilled,o.numRequired
+    local okCounts=public(have,"nil") or public(have,"number") and have>=0 and have%1==0
+    okCounts=okCounts and (public(need,"nil") or pos(need))
+        and (txtHave==nil or have==nil or txtHave==have)
+        and (txtNeed==nil or need==nil or txtNeed==need)
+    local side=value(UnitFactionGroup,"player")
+    local en=english()
+    local fields={}
+    for i,key in ipairs(worldObjectiveFields) do fields[i]=o[key] end
+    local itemFromText
+    -- First look for a native item link. When unlinked, use witnessed item data.
+    if k=="item" then
+        for raw in label:gmatch("|Hitem:(%d+)") do
+            local num=tonumber(raw)
+            if itemFromText and itemFromText~=num then itemFromText=false;break end
+            itemFromText=num
+        end
+        if itemFromText==nil then itemFromText=value(AT.ResolveRankQuestObjectiveItem,qid,o,label) end
+    end
+    local out,owned
+    line=line:gsub("[%.!]+$","")
+    local subject=k=="monster" and (killSubject(line) or line) or line
+    for _,r in ipairs(q) do
+        -- A contradictory native counter must not fall through to approximate
+        -- macro name matching. Other counters of mixed quests stay native.
+        local sameKind=r[2]==k
+        local exactItem=r[2]=="item"
+        local name
+        if sameKind then
+            if exactItem then
+                local names=AT.ForeverQuestItemNames
+                name=names and names[r[3]]
+            else
+                local actor=mob(r[3]);name=actor and actor[1]
+            end
+        end
+        local captionMatch=sameKind and ((name and matches(name,subject))
+            or r[8] and (matches(r[8],line) or matches(r[8],subject))) and true or false
+        local identity=false
+        for i=1,#worldObjectiveFields do
+            local v=fields[i]
+            if pos(v) then
+                if (i<=2 and v==r[1]) or (sameKind and i>=3
+                    and (i<=4 or exactItem and i<=6 or not exactItem and i>=7)
+                    and v==r[3]) then identity=true end
+            end
+        end
+        if exactItem and sameKind and itemFromText==r[3] then captionMatch=true end
+        local witnessedBuild=false
+        if captionMatch or identity then
+            for _,first in pairs(r[7]) do
+                if b>=first then witnessedBuild=true;break end
+            end
+        end
+        -- An older client without any qualified outdoor witness should still
+        -- get its existing legacy sources. Only a verified lane owns rejection.
+        if witnessedBuild then
+            owned=true
+            local ok=sameKind and (captionMatch or not en and identity) and okCounts and (public(o.finished,"nil") or public(o.finished,"boolean") and not o.finished)
+                and (need or txtNeed)==r[4] and (have or txtHave)~=nil and (have or txtHave)<r[4]
+                and (r[6]=="" or side==r[6]) and (map==nil or map==r[5])
+            if ok then
+                for i=1,#worldObjectiveFields do
+                    local v=fields[i]
+                    if not public(v,"nil") then
+                        local target=i<=2 and r[1]
+                            or (i<=4 or exactItem and i<=6 or not exactItem and i>=7) and r[3]
+                        local matchesSource=exactItem and i>=7 and pos(v) and r[7][v]~=nil
+                        if not (pos(v) and v==target or matchesSource) then ok=false;break end
+                    end
+                end
+                if exactItem and itemFromText~=nil and itemFromText~=r[3] then ok=false end
+                -- Explicit native identity cannot contradict a different known
+                -- objective label (even if both are in the same quest).
+                if ok then
+                    for _,other in ipairs(q) do
+                        if other[1]~=r[1] and other[2]==k then
+                            local actor=not exactItem and mob(other[3])
+                            local ref=exactItem and AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[other[3]]
+                                or (actor and actor[1])
+                            if ref and matches(ref,subject) or other[8] and (matches(other[8],line) or matches(other[8],subject)) then
+                                ok=false;break
+                            end
+                        end
+                    end
+                end
+            end
+            if ok and not exactItem and AT.IsScriptedQuestObjective(qid,o,label) then ok=false end
+            if ok then out=out or {};out[#out+1]=r end
+        end
+    end
+    return out,owned,b,have or txtHave
+end
+function AT.GetExactOutdoorQuestMobLabels(rows,b)
+    if not rows or not pos(b) then return end
+    local names,ids,seen={}, {}, {}
+    for _,r in ipairs(rows) do
+        for id,first in pairs(r[7]) do
+            local e=b>=first and mob(id)
+            local name=e and e[1]
+            if name then
+                if not seen[name] then names[#names+1]=name;ids[name]=id;seen[name]=true
+                elseif ids[name]~=id then ids[name]=false end
+            end
+        end
+    end
+    table.sort(names)
+    if #names>0 then return names,ids end
+end
+
 function AT.GetQuestDropMobNames(item,qid,objective)
     if not english() or not pos(item) then return end
+    local exactOutdoor,blocked,build
+    if public(objective,"table") and public(objective.text,"string") and AT.GetExactOutdoorQuestMobRows then
+        exactOutdoor,blocked,build=AT.GetExactOutdoorQuestMobRows(qid,objective,objective.text)
+        if blocked then
+            local matching
+            for _,r in ipairs(exactOutdoor or {}) do
+                if r[2]=="item" and r[3]==item then
+                    matching=matching or {};matching[#matching+1]=r
+                end
+            end
+            if not matching then return end
+            exactOutdoor=matching
+        end
+    end
     local pack=AT.ObservedQuestDrops
     local data=AT.QuestMobData
     if itemNamesPack~=pack or itemNamesData~=data or not itemNames then
@@ -1586,9 +1761,12 @@ function AT.GetQuestDropMobNames(item,qid,objective)
     local ids=AT.NQTDB and AT.NQTDB.ExactBatchCorpseObjectives
     local exact=verified and ids and ids[qid] and ids[qid][item]
     local additional=exact and cohortObjectiveMatches(exact,item,objective) and verified[item]
-    local key=additional and qid..":"..item..":observed"
+    -- An outdoor list is evidence-build-specific; it can never be reused
+    -- by the ordinary/legacy path or by an older qualified client.
+    local key=exactOutdoor and qid..":"..item..":outdoor:"..build
+        or additional and qid..":"..item..":observed"
         or (direct or classic or supplement or published) and qid..":"..item or item
-    if itemNames[key]~=nil then return itemNames[key] or nil,key end
+    if itemNames[key]~=nil then return itemNames[key] or nil,key,exactOutdoor and itemSources[key] end
     local rows=pack and pack.items and pack.items[item]
     local names,seen,shared={}, {}, {}
     itemSources[key],itemSharedDisplays[key]=seen,shared
@@ -1618,6 +1796,9 @@ function AT.GetQuestDropMobNames(item,qid,objective)
     if #names==0 then for _,npc in ipairs(classic or {}) do add(npc) end end
     for _,npc in ipairs(supplement or {}) do add(npc) end
     for _,npc in ipairs(additional or {}) do add(npc) end
+    for _,r in ipairs(exactOutdoor or {}) do
+        for npc,first in pairs(r[7]) do if build>=first then add(npc) end end
+    end
     table.sort(names)
     -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
     if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then
@@ -1629,7 +1810,7 @@ function AT.GetQuestDropMobNames(item,qid,objective)
         end
     end
     itemNames[key]=#names>0 and names or false
-    return itemNames[key] or nil,key
+    return itemNames[key] or nil,key,exactOutdoor and itemSources[key]
 end
 function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end

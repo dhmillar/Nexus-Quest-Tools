@@ -2144,7 +2144,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
                 local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
-                local names=not differentObjective and call(AT.GetQuestDropMobNames,item,row.id,o)
+                local names,sourceIDs
+                if not differentObjective then
+                    local sourceKey
+                    names,sourceKey,sourceIDs=call(AT.GetQuestDropMobNames,item,row.id,o)
+                end
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
@@ -2173,7 +2177,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
-                    addObjectiveWithMobs(bullet..label,names,done,item,nil,not done and o or nil)
+                    addObjectiveWithMobs(bullet..label,names,done,item,sourceIDs,not done and o or nil)
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
                     local object=call(AT.GetQuestLootObjectName,row.id,item,o)
