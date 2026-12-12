@@ -1,283 +1,425 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -627,6 +627,26 @@
+     [9051]={1024,"Toxic Test",1},[9052]={1024,"Bloodpetal Poison"},
+     [9053]={1024,"A Better Ingredient",81},[9063]={1024,"Torwa Pathfinder"},
+ }
++-- Early Forever training classes from exact 1.60.1 client-cache quest
++-- requirements. The exported guide rows omit these masks. Do not infer
++-- a restriction from a shared title (e.g. #92466 is class-neutral), a
++-- matching contact, an item, a prerequisite, or the quest's prose.
++local earlyTrainingClass={
++    [63]={64,20,23,"Call of Water"},[96]={64,20,23,"Call of Water"},[220]={64,20,23,"Call of Water"},
++    [1504]={256,10,11,"The Binding"},
++    [1516]={64,4,4,"Call of Earth"},[1517]={64,4,4,"Call of Earth"},[1518]={64,4,4,"Call of Earth"},
++    [1524]={64,10,11,"Call of Fire"},[1525]={64,10,12,"Call of Fire"},[1526]={64,10,13,"Call of Fire"},
++    [1529]={64,20,20,"Call of Water"},[1530]={64,20,22,"Call of Water"},
++    [1534]={64,20,23,"Call of Water"},[1535]={64,20,22,"Call of Water"},[1536]={64,20,22,"Call of Water"},
++    [2983]={64,10,10,"Call of Fire"},
++    [6061]={4,10,10,"Taming the Beast"},[6062]={4,10,10,"Taming the Beast"},[6063]={4,10,10,"Taming the Beast"},
++    [6081]={4,10,10,"Training the Beast"},[6082]={4,10,10,"Taming the Beast"},[6083]={4,10,10,"Taming the Beast"},
++    [6087]={4,10,10,"Taming the Beast"},[6088]={4,10,10,"Taming the Beast"},
++    [6101]={4,10,10,"Taming the Beast"},[6102]={4,10,10,"Taming the Beast"},[6103]={4,10,10,"Training the Beast"},
++    [94013]={4,10,10,"Taming the Beast"},
++    [94427]={2,12,12,"A Lesson in Divinity"},[94434]={2,12,12,"A Lesson in Divinity"},[94435]={2,12,12,"A Lesson in Divinity"},
++    [94792]={4,10,10,"Taming the Beast"},[94978]={4,10,10,"Taming the Beast"},[94979]={4,10,10,"Taming the Beast"},
++}
+ local guideClassTokens={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
+     SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
+ local function validGuideClass(v)
+@@ -644,6 +664,9 @@
+     if authored then return authored end
+     local supplied=field(d,8)
+     if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
++    local early=earlyTrainingClass[q]
++    if early and d and d[1]==early[2] and d[2]==early[3] and d[3]==0 and d[4]==0 and d[9]==early[4]
++        then return early[1] end
+     local reference=templeClass[q]
+     if reference and d and d[1]==50 and d[2]==52 and d[3]==0 and d[4]==(reference[3] or 0)
+         and d[9]==reference[2] then return reference[1] end
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -712,13 +712,32 @@
-     [4504]={1446,1449,2,7876,11834,12}, -- Super Sticky
-     [97538]={1456,1442,2,3024,278201,30}, -- Pigments for Paints
- }
-+-- A separate exact cohort: every required kill, not just one objective
-+-- sampled across a border, has a documented work chart. Zone attribution
-+-- is planning only; the offered NPC, progress, turn-in and pin stay intact.
-+local remoteMultiKillWork={
-+    [505]={1424,1416,2276,"Syndicate Assassins",36,2240,12,2241,8},
-+    [545]={1424,1416,2410,"Dalaran Patrols",36,2358,6,2359,8},
-+    [564]={1424,1416,2382,"Costly Menace",267,2406,8,2407,10},
-+    [676]={1424,1417,2770,"The Hammer May Fall",267,2562,8,2564,10},
-+    [6548]={1413,1442,11857,"Avenge My Village",406,11910,8,11911,6},
-+}
- local function workDestination(q,p,places,localArea,snapshot)
--    local r=remoteWorldWork[q.id]
-+    local multi=remoteMultiKillWork[q.id]
-+    local r=multi or remoteWorldWork[q.id]
-     if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
-         and not q.held and q.fits and not q.lowXP and not q.locked and not q.journeyUnavailable
-         and not q.journeyCarriedStartItem and not q.levelingReputationDelay) then return end
-     local dest=places["zone:"..r[2]]
-     if not (dest and dest.kind=="zone" and dest.map==r[2] and dest.id~=p.id) then return end
-+    if multi then
-+        local version,build=read(GetBuildInfo)
-+        local info=read(C_Map and C_Map.GetMapInfo,r[2])
-+        if version~="1.60.1" or not ordinary(build) or (tonumber(build)~=71139 and tonumber(build)~=71309
-+            and tonumber(build)~=71346) or type(info)~="table" or not ordinary(info.mapType)
-+            or info.mapType~=3 then return end
-+    end
-+    local npc=multi and r[3] or r[4]
-     local turn=snapshot.completed and snapshot.completed[q.id]
-     local stamp=snapshot.levelingOfferIdentity
-     local faction=read(UnitFactionGroup,"player")
-@@ -732,32 +751,41 @@
-     local giver,xy=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id],q.levelingOfferPoints and q.levelingOfferPoints[p.id]
-     if type(giver)~="table" or #giver~=1 then return end
-     giver=giver[1]
--    if giver[1]~=r[1] or giver[5]~=r[4] or not (giver[4]==0 or giver[4]==side)
-+    if giver[1]~=r[1] or giver[5]~=npc or not (giver[4]==0 or giver[4]==side)
-         or giver[7]~=nil or not safeTitle(giver[6]) then return end
-     local name,_,entity=read(AT.GetLevelGuideOfferActor,q,offer.id)
-     local method=q.journeyOffers[offer.id]
-     if method=="map_offer" then
-         if not (type(xy)=="table" and xy.map==r[1] and ordinary(xy.x) and ordinary(xy.y)
-             and type(xy.x)=="number" and type(xy.y)=="number") or name and name~=giver[6] then return end
--        local matched,npc=read(AT.MatchLevelGuideMapOfferContact,q.id,r[1],xy.x,xy.y,side)
--        if matched~=giver[6] or npc~=r[4] or entity and entity~=r[4] then return end
-+        local matched,matchedEntity=read(AT.MatchLevelGuideMapOfferContact,q.id,r[1],xy.x,xy.y,side)
-+        if matched~=giver[6] or matchedEntity~=npc or entity and entity~=npc then return end
-     elseif method=="gossip" or method=="greeting" or method=="detail" then
-         if not (localArea==p and q.journeyLiveOfferActor==giver[6]
--            and q.journeyLiveOfferEntity==r[4] and xy~=false) then return end
-+            and q.journeyLiveOfferEntity==npc and xy~=false) then return end
-     else return end
-     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-     local tuple=type(def)=="table" and def[10]
--    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==1
--        and tuple[1][1]==r[3] and tuple[1][2]==r[5] and tuple[1][3]==r[6]) then return end
-+    local n=multi and 2 or 1
-+    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==n
-+        and (not multi or def[9]==r[4] and def[3]==r[5])) then return end
-     local record=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
--    local objective=record and record[1]
--    local kind=r[3]==1 and "monster" or "item"
--    if not (objective and objective[1]==kind and objective[2]==r[5] and objective[3]==r[6]
--        and type(objective[4])=="table" and #objective[4]>=2) then return end
--    for index in pairs(record) do if index~=1 then return end end
--    for _,spot in ipairs(objective[4]) do
--        if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
--            or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
-+    if type(record)~="table" then return end
-+    for index in pairs(record) do
-+        if index~=1 and (not multi or index~=2) then return end
-+    end
-+    for i=1,n do
-+        local kind,id,count
-+        if multi then kind,id,count=1,r[4+2*i],r[5+2*i]
-+        else kind,id,count=r[3],r[5],r[6] end
-+        local t,objective=tuple[i],record[i]
-+        if not (t and t[1]==kind and t[2]==id and t[3]==count
-+            and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==id
-+            and objective[3]==count and type(objective[4])=="table" and #objective[4]>=2) then return end
-+        for _,spot in ipairs(objective[4]) do
-+            if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
-+                or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
-+        end
+@@ -3280,6 +3280,14 @@
+         return fee and fee.short and fee.short>0
+             and (phase=="turn_in" or phase=="at_hand_in" or phase=="objectives_settled")
      end
-     return dest
- end
-@@ -812,7 +840,7 @@
-     for _,p in ipairs(places) do
-         if p.kind=="zone" then
-             for _,q in ipairs(p.quests or {}) do
--                if remoteWorldWork[q.id] then
-+                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] then
-                     local dest=workDestination(q,p,byID,playerPlace,snapshot)
-                     if dest then
-                         outgoing[q]=dest
++    local function retireReading()
++        follow.readingScope,follow.readingMember,follow.readingStage,follow.readingPhase,follow.readingChart=nil,nil,nil,nil,nil
++        follow.scrollMax,follow.readMeasure=0,nil
++        if follow.scrollUp then
++            follow.scrollUp:Hide();follow.scrollDown:Hide();follow.scrollRail:Hide();follow.scrollThumb:Hide()
++            follow.scrollHint:Hide()
++        end
++    end
+     local previewPress={}
+     local function cancelPassivePreviewInput()
+         -- A queued release may outlive the visible drawer. Keep a
+@@ -3289,6 +3297,7 @@
+     end
+     local function clear()
+         cancelPassivePreviewInput()
++        retireReading()
+         run,opened,mapNote,reviewing,acceptedPreview=nil,nil,nil,nil,nil
+         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
+         if watchControls then watchControls(false) end
+@@ -3383,6 +3392,7 @@
+     end
+     sheet:SetScript("OnHide",function()
+         cancelPassivePreviewInput()
++        retireReading()
+         watchBag(false);watchFee(nil);watchFocus(false)
+         follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
+         if follow.focus then follow.focus:Hide() end
+@@ -3430,11 +3440,49 @@
+     follow.body:SetPoint("TOPLEFT",content,"TOPLEFT")
+     follow.body:SetWordWrap(true)
+     if follow.body.SetJustifyV then follow.body:SetJustifyV("TOP") end
++    follow.scrollHint=theme.label(sheet,"GameFontHighlightSmall","",accent)
++    follow.scrollHint:SetJustifyH("RIGHT")
++    follow.scrollRail=theme.fill(sheet,"BORDER",{.20,.30,.28,1})
++    follow.scrollThumb=theme.fill(sheet,"ARTWORK",{.48,.85,.72,1})
++    function follow:PaintReadingMeter(offset)
++        local range=self.scrollMax or 0
++        if range<=0 or not self.readRailH then return end
++        local frac=math.max(0,math.min(1,offset/range))
++        local rail=self.readRailH
++        local thumb=math.min(rail,math.max(13,rail*rail/(rail+range)))
++        position(self.scrollThumb,sheet,self.readRailX,self.readRailY+(rail-thumb)*frac,5,thumb)
++        self.scrollHint:SetText(frac==0 and "Scroll for more" or frac>=.999 and "End of details"
++            or ("Reading %d%%"):format(math.floor(frac*100+.5)))
++        self.scrollUp:SetShown(frac>0)
++        self.scrollDown:SetShown(frac<1)
++    end
++    function follow:SetReadingOffset(value)
++        if not ordinary(value) or type(value)~="number" or value~=value then return end
++        local offset=math.min(self.scrollMax or 0,math.max(0,value))
++        if self.scroll:GetVerticalScroll()~=offset then self.scroll:SetVerticalScroll(offset) end
++        self:PaintReadingMeter(offset)
++    end
++    follow.scroll:SetScript("OnVerticalScroll",function(_,value)
++        if ordinary(value) and type(value)=="number" and value==value then follow:PaintReadingMeter(value) end
++    end)
++    local function readPage(delta,b)
++        if b:IsShown() and sheet:IsShown() and opened==run and owns() then
++            follow:SetReadingOffset(follow.scroll:GetVerticalScroll()+delta*math.max(38,follow.scroll:GetHeight()-22))
++        end
++    end
++    follow.scrollUp=theme.button(sheet,"^",22,20,0,0,function(b) readPage(-1,b) end)
++    follow.scrollDown=theme.button(sheet,"v",22,20,0,0,function(b) readPage(1,b) end)
++    if desk.StyleAction then
++        desk.StyleAction(follow.scrollUp,false);desk.StyleAction(follow.scrollDown,false)
++    end
+     if theme.wheel then
+         theme.wheel(follow.scroll,function(self,delta)
+-            self:SetVerticalScroll(math.max(0,math.min(follow.scrollMax or 0,self:GetVerticalScroll()-delta*40)))
++            if sheet:IsShown() and opened==run and owns() then
++                follow:SetReadingOffset(self:GetVerticalScroll()-delta*40)
++            end
+         end)
+     end
++    retireReading()
+     local function trackedRecord(qid,previouslyObserved)
+         local snap=w.result
+         if not snap or type(snap.listedQuestIDs)~="table" or snap.listedQuestIDs[qid]~=true
+@@ -4336,15 +4384,57 @@
+         local y=grouped and (inspecting and 132 or 104) or 82
+         local sw,sh=ww-32,hh-y-61
+         position(self.scroll,sheet,16,y,sw,sh)
+-        return sw,sh,ww
+-    end
+-    local function body(self,text,sw,sh)
+-        self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
+-        local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
+-        self.body:SetHeight(contentHeight);content:SetSize(sw,contentHeight)
++        return sw,sh,ww,y
++    end
++    local function body(self,text,sw,sh,y,member,stage,phase)
++        local chart=w.result and w.result.currentMap
++        local same=self.readingScope==run and self.readingMember==member and self.readingStage==stage
++            and self.readingPhase==phase and self.readingChart==chart
++        local offset=same and self.scroll:GetVerticalScroll() or 0
++        self.readingScope,self.readingMember,self.readingStage,self.readingPhase,self.readingChart=run,member,stage,phase,chart
++        local function measure(width)
++            self.body:SetWidth(width);self.body:SetHeight(0)
++            if self.body:GetText()~=text then self.body:SetText(text) end
++            local h=read(self.body.GetStringHeight,self.body)
++            if type(h)=="number" and h>0 and h<16000 then return math.ceil(h)+3,true end
++            return sh,false
++        end
++        local prior=self.readMeasure
++        local width,contentHeight
++        if prior and prior.text==text and prior.sw==sw and prior.sh==sh then
++            width,contentHeight=prior.width,prior.height
++        else
++            local reliable
++            width=sw;contentHeight,reliable=measure(width)
++            -- Short cards keep the full width. Only an overflowing card
++            -- reserves a separate click rail and remeasures wrapped lines.
++            if contentHeight>sh and sh>=52 then
++                width=sw-29;contentHeight,reliable=measure(width)
++                if not reliable then self.body:SetWidth(sw);width=sw end
++            end
++            contentHeight=math.max(sh,contentHeight)
++            self.body:SetHeight(contentHeight);content:SetSize(width,contentHeight)
++            -- A first paint or temporarily unavailable font layout should
++            -- not prevent later, valid native measurements.
++            self.readMeasure=reliable and {text=text,sw=sw,sh=sh,width=width,height=contentHeight} or nil
++        end
++        self.scroll:SetWidth(width)
+         self.scrollMax=math.max(0,contentHeight-sh)
+-        if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
+-        self.lastText=text
++        local overflow=width<sw and self.scrollMax>0
++        self.scrollRail:SetShown(overflow);self.scrollThumb:SetShown(overflow);self.scrollHint:SetShown(overflow)
++        if overflow then
++            local x=16+sw-22
++            position(self.scrollUp,sheet,x,y,22,20)
++            position(self.scrollDown,sheet,x,y+sh-20,22,20)
++            self.readRailX,self.readRailY,self.readRailH=x+9,y+23,sh-46
++            position(self.scrollRail,sheet,self.readRailX-1,self.readRailY,7,self.readRailH)
++            self.phase:SetWidth(sw-109)
++            position(self.scrollHint,sheet,sw-82,14,98,16)
++        else
++            self.readRailH=nil
++            self.scrollUp:Hide();self.scrollDown:Hide()
++        end
++        self:SetReadingOffset(offset)
+     end
+     function follow:Moved()
+         -- Reuse the Atlas movement tick. Closed drawers and stops with
+@@ -4384,7 +4474,7 @@
+                 button.caption:SetText(completed and (run.quickOutcome and "Review turn-in" or "Quest complete")
+                     or grouped and "Continue stop" or "Continue quest")
+                 if presenting then
+-                    local sw,sh=drawerLayout(self,width,height,false)
++                    local sw,sh,_,y=drawerLayout(self,width,height,false)
+                     self.phase:SetText(waiting)
+                     self.title:SetText(grouped and run.contact.actor or run.item.name)
+                     self.stop.caption:SetText(completed and "Dismiss" or "Stop following")
+@@ -4392,7 +4482,7 @@
+                     local copy=completed and "Turn-in confirmed. The guide will update when the game confirms "
+                         or grouped and "This stop is still followed. Its next step will appear when the game confirms "
+                         or "Your quest is still followed. Its next step will appear when the game confirms "
+-                    body(self,copy..context..".",sw,sh)
++                    body(self,copy..context..".",sw,sh,y,nil,waiting,nil)
+                 end
+             elseif pendingQuick() or pauseRun(true) or waitingForReoffer() or run and run.members and ownsSession() then
+                 if pendingQuick() then run.quickReady=nil end
+@@ -4438,6 +4528,7 @@
+         sheet:SetShown(not not presenting)
+         if not presenting then
+             cancelPassivePreviewInput()
++            retireReading()
+             hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
+             self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
+             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
+@@ -4477,7 +4568,7 @@
+             if run.memberReview and not inspected then run.memberReview,mapNote=nil,nil end
+         end
+         local navigating=siblings and (#siblings>1 or inspected~=nil)
+-        local sw,sh,ww=drawerLayout(self,width,height,grouped,navigating)
++        local sw,sh,ww,y=drawerLayout(self,width,height,grouped,navigating)
+         if navigating then
+             local next=nextSibling(siblings,step and step.member)
+             self.siblingChoice=next and {from=step and step.member,to=next} or nil
+@@ -4580,7 +4671,7 @@
+             text=text.."\n\n"..milestone.."Leveling is back on Auto."
+         end
+         self.phase:SetText(stage);self.title:SetText(title)
+-        body(self,text,sw,sh)
++        body(self,text,sw,sh,y,member or run,stage,mapPhase)
+     end
+     button:Hide();sheet:Hide()
+     return follow
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1672
-+## Version: 1.5.1673
+-## Version: 1.5.1673
++## Version: 1.5.1674
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -514,7 +514,7 @@
- 
- -- A single straight edge can cross two quadrant boundaries. Clip each
- -- portion with its own mask, joining only continuous visible intervals.
--local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
-+local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
-     if not mask then return clip(ax,ay,bx,by,xLimit,yLimit) end
-     local dx,dy=bx-ax,by-ay
-     local xCut=dx~=0 and -ax/dx or 1
-@@ -524,6 +524,7 @@
-     if xCut>yCut then xCut,yCut=yCut,xCut end
-     local low=0
-     local firstX,firstY,lastX,lastY
-+    local returnX,returnY,endX,endY
-     local inverted=mask:sub(1,1)=="!"
-     for i=1,3 do
-         local high=i==1 and xCut or i==2 and yCut or 1
-@@ -539,16 +540,74 @@
-             if rounded then x1,y1,x2,y2=clip(lx,ly,hx,hy,math.min(xLimit,yLimit))
-             else x1,y1,x2,y2=clip(lx,ly,hx,hy,xLimit,yLimit) end
-             if x1 then
--                if lastX and (math.abs(x1-lastX)>1e-6 or math.abs(y1-lastY)>1e-6) then break end
--                if not firstX then firstX,firstY=x1,y1 end
--                lastX,lastY=x2,y2
--                if math.abs(x2-hx)>1e-6 or math.abs(y2-hy)>1e-6 then break end
--            elseif firstX then break end
-+                if returnX then
-+                    if math.abs(x1-endX)>1e-6 or math.abs(y1-endY)>1e-6 then break end
-+                    endX,endY=x2,y2
-+                elseif lastX and (math.abs(x1-lastX)>1e-6 or math.abs(y1-lastY)>1e-6) then
-+                    if not seekReturn then break end
-+                    returnX,returnY,endX,endY=x1,y1,x2,y2
-+                else
-+                    if not firstX then firstX,firstY=x1,y1 end
-+                    lastX,lastY=x2,y2
-+                end
-+                if not seekReturn and (math.abs(x2-hx)>1e-6 or math.abs(y2-hy)>1e-6) then break end
-+            elseif (not seekReturn and firstX) or returnX then break end
-             low=high
-         end
-         if high==1 then break end
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1391,13 +1391,14 @@
+         local _,item=call(AT.GetRankQuestHeldLandmark,qid)
+         landmarkSuppression=item
      end
--    return firstX,firstY,lastX,lastY
-+    return firstX,firstY,lastX,lastY,returnX,returnY,endX,endY
++    local retiredTool=call(AT.GetRankQuestRetiredToolTile,qid)
+     local seaLion=qid==30 or qid==272
+     local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
+     local assemblyLast=qid==6504 and 16656 or seaLion and 15883
+     local function addVerifiedUses(pack)
+         for _,record in ipairs(pack and pack[qid] or {}) do
+             local item,expectedSpell=unpack(record)
+-            if item~=landmarkSuppression and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
++            if item~=landmarkSuppression and item~=retiredTool and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
+                 if id(count) then
+                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+@@ -1432,7 +1433,7 @@
+         for item in pairs(held) do ids[#ids+1]=item end
+         table.sort(ids)
+         for _,item in ipairs(ids) do
+-            if item~=landmarkSuppression and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
++            if item~=landmarkSuppression and item~=retiredTool and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
+                 if id(count) then add(held[item],nil,count) end
+             end
+--- a/NQT/QuestItems.lua
++++ b/NQT/QuestItems.lua
+@@ -84,6 +84,12 @@
+         return
+     end
+     if GameTooltip.SetHyperlink then pcall(GameTooltip.SetHyperlink,GameTooltip,binding.link) end
++    if not suspended and binding.row and binding.tile and not binding.row.partyOnly and binding.row.qid==binding.qid
++        and binding.tile.link==binding.link and call(binding.tile.IsVisible,binding.tile)==true then
++        local item=readable(binding.token,"string") and tonumber(binding.token:match("^item:(%d+)$"))
++        local hint=item and call(AT.GetRankQuestToolTileHint,binding.qid,item)
++        if readable(hint,"string") and hint~="" then GameTooltip:AddLine(hint,.67,.86,.91,true) end
++    end
+     GameTooltip:AddLine("Click to use",.54,.95,.73)
+     GameTooltip:Show()
+ end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -2521,9 +2521,10 @@
+ }
+ local questToolItemFields={"itemID","itemId","objectID","objectId"}
+ local questToolNPCFields={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","objectID","objectId"}
+-local function questToolPending(o,r,build)
++local function questToolPending(o,r,build,complete)
++    complete=complete==true
+     if not r[6][build] or not public(o,"table") or not public(o.type,"string")
+-        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string") or #o.text>190 then return false end
++        or not public(o.finished,"boolean") or o.finished~=complete or not public(o.text,"string") or #o.text>190 then return false end
+     local k,typ=o.type,o.objectiveType
+     local idType=r[4]
+     if not (public(typ,"nil") or public(typ,"number") and typ==idType) then return false end
+@@ -2552,12 +2553,12 @@
+     if not line or line:gsub("[%.!]+$","")~=r[3] then return false end
+     local n,got=o.numRequired,o.numFulfilled
+     local count,total=raw:match("(%d+)%s*/%s*(%d+)")
+-    if not public(n,"number") or not public(got,"number") or n~=r[5] or got%1~=0 or got<0 or got>=n
++    if not public(n,"number") or not public(got,"number") or n~=r[5] or got%1~=0 or got<0 or (complete and got~=n or not complete and got>=n)
+         or count and (tonumber(count)~=got or tonumber(total)~=n) then return false end
+     for rawID in raw:gmatch("|Hitem:(%d+)") do if idType~=1 or tonumber(rawID)~=r[2] then return false end end
+     return true
+ end
+-function AT.GetRankQuestMissingToolHint(qid,list)
++local function rankQuestToolProfile(qid,list)
+     local p=pos(qid) and exactQuestToolPrep[qid]
+     if not p or not english() or not public(list,"table") or #list<1 or #list>25 then return end
+     local build,v=cohortClientBuild()
+@@ -2577,6 +2578,11 @@
+         if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+             or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+     end
++    return p,build
++end
++function AT.GetRankQuestMissingToolHint(qid,list)
++    local p,build=rankQuestToolProfile(qid,list)
++    if not p then return end
+     local missing
+     for _,r in ipairs(p[8]) do
+         local n=0
+@@ -2593,6 +2599,85 @@
+     local name=value(C_Item and C_Item.GetItemNameByID,p[5])
+     if not public(name,"string") or name=="" or #name>120 or name:find("[|\n\r]") then name=p[6] end
+     return "Quest tool not in bags: "..name.."."
 +end
 +
-+-- Clip the four-pixel outer stroke independently. The existing primary
-+-- centerline is already inset one pixel; changing it would shift the
-+-- familiar rim exit and the rest of the exact route. The outer stroke
-+-- needs a further 1.05px for both sides of its width to stay in the mask.
-+local function placeMinimapStroke(line,x1,y1,x2,y2,scale,X,Y,R,pad,mask)
-+    local a,b,c,d
-+    if not Y or mask then
-+        if x1*x1+y1*y1<=R*R and x2*x2+y2*y2<=R*R then
-+            return place(line,x1*scale,y1*scale,x2*scale,y2*scale)
-+        end
-+        if mask then
-+            -- A quadrilateral inside one square corner is safe. Near a
-+            -- rounded seam use only the eroded disk for the extra glow.
-+            if math.abs(x1)<=X and math.abs(x2)<=X and math.abs(y1)<=Y and math.abs(y2)<=Y then
-+                if x1*x2>0 and y1*y2>0 and math.min(math.abs(x1),math.abs(y1),math.abs(x2),math.abs(y2))>=pad then
-+                    local v=y1>=0 and "T" or "B"
-+                    local h=x1>=0 and "R" or "L"
-+                    local rounded=(mask:find(v..h,1,true)~=nil or #mask==1 and (mask==v or mask==h))~=(mask:sub(1,1)=="!")
-+                    if not rounded then return place(line,x1*scale,y1*scale,x2*scale,y2*scale) end
-+                end
++-- Exact manually used, stage-bound tools from the same reviewed native ledger.
++-- Captions describe the use context but do not guess cast range or permissions.
++local exactQuestToolTiles={
++    [553]={1538,false,"Charge the rod at a pyre not yet charged for your quest: Azel and Veraz are in the Foothill Caverns; Uzel is in the cave farther north."},
++    [592]={3607,true,"Use the Soul Gem on Yenniku at the Ruins of Aboraz along the Crystal Shore to capture his soul."},
++    [924]={5099,true,"Bring the Flawed Power Stone to the Altar of Fire on Dreadmist Peak before it expires."},
++    [974]={16378,true,"Take temperature readings at the hot spots on Fire Plume Ridge until you find the hottest one."},
++    [1861]={8919,true,"Fill the flask at the foot of Mirror Lake's waterfall, southwest of Stormwind."},
++    [3123]={11886,true,"Defeat a Wildkin in the Hinterlands, then use the vessel on its remains to capture its muisek."},
++    [3124]={11887,true,"Use the vessel on fallen Frayfeather Hippogryphs in the High Wilderness."},
++    [3126]={11885,true,"Defeat Wandering Forest Walkers, then use the vessel on their remains."},
++    [3127]={11889,true,"Use the vessel on fallen Land Walkers or Cliff Giants."},
++    [3883]={13630,true,"Scrape the hive wall beside the hanging larvae in a Gorishi hatchery in southern Un'Goro."},
++    [4024]={13982,true,"After defeating Bael'Gar in Blackrock Depths, use the molt on his remains to collect his inner flame."},
++    [4201]={14929,true,"Fill the empty vial at Golakka Springs in Un'Goro. The other potion ingredients are separate steps."},
++    [4505]={15649,true,"Fill the container at the Jadefire moonwell in the Ruins of Constellas, south of Bloodvenom Post."},
++    [4726]={16007,true,"Use the device on a living broodling in the Burning Steppes before defeating it for the essence."},
++    [4729]={15998,true,"Use the cage on a Bloodaxe Worg Pup in Blackrock Spire."},
++    [4735]={15958,true,"Freeze a dragon egg in the Rookery before using the Collectronic Module to collect it."},
++    [5098]={17016,false,"Stand in the doorway of a still-unmarked Andorhal watchtower before using the Beacon Torch."},
++    [5157]={17161,true,"Fill the Empty Canteen at the moonwell in the middle of Jaedenar, not the Ruins of Constellas."},
++    [6122]={19564,true,"Take a water sample at the cave entrance beside Cliffspring Falls in Darkshore."},
++    [6395]={20364,true,"Bury Samuel's remains at Marla's grave in the first row of the Deathknell graveyard."},
++    [7003]={23359,true,"Shrink a living Feralas giant before defeating it for Miniaturization Residue."},
++    [7029]={21884,true,"Fill this coated vial at the orange crystal pool in Maraudon; the filled vial is the separate tool for the vines."},
++    [76160]={412428,true,"Carry eight Windfury Cones to make Pine Salve with the Mortar and Pestle."},
++    [91770]={1246026,true,"Apply the poultice to Fraxinus where his bark is split and leaking sap."},
++    [92753]={1258822,true,"Plant the explosives beside the hidden forge in the Deadmines, then meet Alba Fairmoon at the exit."},
++    [93747]={1287099,true,"Plant the seeds beside a ruined war machine whose reclamation counter is still unfinished."},
++    [95165]={1282576,true,"Plant each remaining charge in a ship's hull near its cannons. Leave the ships after all three are placed."},
++    [96241]={1291549,true,"Use the extractor on Gnawed Corpses in Gloomrise, not on living creatures nearby."},
++    [96435]={1292052,true,"Follow the road west from Felflick and throw the bones onto the bone pile by the slime pools."},
++    [99134]={1319421,true,"Use the disciplinary rod on Deathguards to advance the motivation counter."},
++}
++local function exactToolTilePhase(qid)
++    local rule=pos(qid) and exactQuestToolTiles[qid]
++    if not rule then return end
++    local list=value(C_QuestLog and C_QuestLog.GetQuestObjectives,qid)
++    local p,build=rankQuestToolProfile(qid,list)
++    if not p then return end
++    local pending=false
++    for _,r in ipairs(p[8]) do
++        local seen
++        for _,o in ipairs(list) do
++            local open=questToolPending(o,r,build,false)
++            local done=not open and questToolPending(o,r,build,true)
++            if not public(o,"table") then return end
++            local identified=pos(o.objectiveID) and o.objectiveID==r[1]
++                or pos(o.objectiveId) and o.objectiveId==r[1]
++            local named=public(o.text,"string") and cleanObjective(o.text)==r[3]
++            if (identified or named) and not open and not done then return end
++            if open or done then
++                if seen then return end
++                seen=true
++                if open then pending=true end
 +            end
 +        end
-+        a,b,c,d=clip(x1,y1,x2,y2,R)
-+    else
-+        if math.abs(x1)<=X and math.abs(x2)<=X and math.abs(y1)<=Y and math.abs(y2)<=Y then
-+            return place(line,x1*scale,y1*scale,x2*scale,y2*scale)
-+        end
-+        a,b,c,d=clip(x1,y1,x2,y2,X,Y)
++        if not seen then return end
 +    end
-+    line:SetStartPoint("CENTER",frame,x1*scale,y1*scale)
-+    line:SetEndPoint("CENTER",frame,x2*scale,y2*scale)
-+    local glow=line.autoTrackGlow
-+    if not a then glow:Hide();return end
-+    glow:SetStartPoint("CENTER",frame,a*scale,b*scale)
-+    glow:SetEndPoint("CENTER",frame,c*scale,d*scale)
++    return rule,p[5],pending
++end
++function AT.GetRankQuestRetiredToolTile(qid)
++    local rule,item,pending=exactToolTilePhase(qid)
++    if rule and rule[2] and not pending then return item end
 +end
 +
-+-- The new muted segment may enter a square corner exactly at the axis,
-+-- beyond the neighboring rounded part. Keep its own thin stroke on the
-+-- visible side. This only advances along its same signed edge.
-+local function insetRimEntry(x,y,X,Y,scale,roundLimit)
-+    local pad=.85/scale
-+    if x*x+y*y<=(roundLimit-pad)^2 then return x,y end
-+    local ix,iy=math.abs(x)<=1e-6,math.abs(y)<=1e-6
-+    local dx,dy=X-x,Y-y
-+    if not ix and not iy then return x,y end
-+    if ix and math.abs(dx)<=pad or iy and math.abs(dy)<=pad then return end
-+    local t=math.max(ix and pad/math.abs(dx) or 0,iy and pad/math.abs(dy) or 0)
-+    if t<1 then return x+dx*t,y+dy*t end
++function AT.GetRankQuestToolTileHint(qid,item)
++    if not AT.db or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed or not pos(item) then return end
++    local rule,actual,pending=exactToolTilePhase(qid)
++    if not rule or actual~=item or not pending then return end
++    local count=value(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
++    if not pos(count) then return end
++    local spell=C_Item and C_Item.GetItemSpell or GetItemSpell
++    if type(spell)~="function" then return end
++    local ok,_,cast=pcall(spell,item)
++    if not ok or not pos(cast) or cast~=rule[1] then return end
++    return rule[3]
  end
  
- local function insideObjectiveArea(d, x, y, distance)
-@@ -683,17 +742,23 @@
- -- When the same admitted outdoor walk briefly leaves the minimap and
- -- curls back in, show its first returning interval too. It is a separate,
- -- muted preview along exact existing edges, not a new line over the gap.
--local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY)
-+local function admitsMinimapReturn(d,exitEdge)
-     local path,chart=d.path,d.origin.map
-     if not scopeWaypoint or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
--        or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return used end
-+        or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return end
-     local points,cost=path.waypoints,path.cumulativeYards
-     if not ordinary(cost) or type(cost)~="table" or #cost~=#points or cost[1]~=0
-         or not finite(path.yards) or cost[#points]~=path.yards or points[exitEdge].map~=chart
--        or points[exitEdge+1].map~=chart then return used end
-+        or points[exitEdge+1].map~=chart then return end
-+    return true
-+end
+ -- Read-only authored scouting/contact instructions from exact native quests.
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -451,6 +451,8 @@
+ 
+ The orange objective badge and unit tooltip cover additional exact active outdoor kill targets. The native typed quest and objective, originally named kill target, independently observed creature ID and quest chart have to agree; the unit must actually be attackable. These are progress markers for units already visible, not new map positions, targeting macros or drop rates. Sources: [Efficient Games](https://efficient.games) [Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
++The Rank Quest quest-item button hover shows the exact use context when a recorded tool is carried and the corresponding snapshotted objective is still active. For verified finished uses, supplementary buttons are removed without overriding Blizzard’s active quest-item slot. Instructions and their exact item/quest records adapt the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No automatic quest item use or target selection.
 +
-+local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned)
-+    if not admitsMinimapReturn(d,exitEdge) then return used end
-+    local path,chart=d.path,d.origin.map
-+    local points,cost=path.waypoints,path.cumulativeYards
-     local left=96-math.sqrt((ax-exitX)^2+(ay-exitY)^2)
--    if left<=0 or not yLimit and roundRimCannotReturn(d,exitEdge,stop,xLimit) then return used end
--    local returned
-+    if not returned and (left<=0 or not yLimit and roundRimCannotReturn(d,exitEdge,stop,xLimit)) then return used end
-     local roundSquared=not yLimit and xLimit*xLimit
-     for j=exitEdge+1,stop do
-         -- Extra work never requests a cross-chart native projection or
-@@ -745,6 +810,9 @@
-     local ax,ay=offset(d,candidate)
-     local stop=math.min(count-1,candidate+minimapScanBudget-1)
-     local hasGap
-+    local margin=1.05/scale
-+    local gx,gy=xLimit-margin,yLimit and yLimit-margin
-+    local gr,pad=gy and math.min(gx,gy) or gx,2.05/scale
-     -- Dense paths can have many short, verified edges before the rim.
-     -- Walk the actual polyline until it exits rather than ending after 30 edges.
-     for i=candidate,stop do
-@@ -771,14 +839,26 @@
-                     end
-                 end
-             end
--            local x1,y1,x2,y2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
-+            local seekReturn=mask and not hasGap and scopeWaypoint
-+            local x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
-             if x1 then
-                 used=used+1
--                place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
--                -- Keep the verified exit at the rim. A short, locally
--                -- supported return can be visible beyond it, never the gap.
-+                placeMinimapStroke(lineFor(used),x1,y1,x2,y2,scale,gx,gy,gr,pad,mask)
-+                -- Two visible portions can belong to one ordinary signed
-+                -- edge on an oblong mixed mask. Keep a single muted return,
-+                -- never color the intervening offscreen pixels.
-                 if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then
--                    if not hasGap then
-+                    if u1 then u1,v1=insetRimEntry(u1,v1,u2,v2,scale,math.min(xLimit,yLimit)) end
-+                    if u1 and admitsMinimapReturn(d,i) and (u1-x2)^2+(v1-y2)^2<=96^2 then
-+                        used=used+1
-+                        local line=lineFor(used)
-+                        place(line,u1*scale,v1*scale,u2*scale,v2*scale)
-+                        line:SetColorTexture(.25,.65,1,.67)
-+                        line.autoTrackGlow:Hide()
-+                        if math.abs(u2-bx)<=1e-6 and math.abs(v2-by)<=1e-6 then
-+                            used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true)
-+                        end
-+                    elseif not hasGap then
-                         used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2)
-                     end
-                     break
+ ### Rank Quest additional loot sources
+ 
+ An exact corpse observation with too few opened loots appears as a recorded source on the existing creature hover, not as an estimated drop rate. For a few objectives whose older observations cannot be represented by a unique target portrait, hover **More recorded loot sources** to see the named source and its original build/mode/counts separately. Neither display changes the target list or your route. Data adapts the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
