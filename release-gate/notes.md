@@ -1,9 +1,7 @@
-## Quest and flight-board routing
-- For verified multi-objective quests, NQT now routes to the remaining objective instead of keeping a map marker for completed work. It only changes a marker when the current quest and unfinished objective can be verified.
-- If the local flight map stops returning the current flight master, pinned guidance can recover from the continent view when that view independently confirms the same master and the available flight. This does not select or board a flight.
-
 ## Level Guide
-- Returning to Leveling now checks for quest acceptances, turn-ins, and newly available local quests before showing the next pickup, without adding a background scan.
+- Offers a two-quest course for verified same-giver quests even when there is only one free quest-log slot. Turn in the first quest, then follow the second only if the giver and offer still check out. Does not accept, turn in, or track quests on your behalf.
+- Shows the local course as an option without forcing the zone recommendation to change.
 
 ## Rank Quest
-- Adds verified acquisition directions for nine objectives across seven quests. These are collection methods and source-location notes, not drop rates or a promise about current vendor stock.
+- Adds exact interaction and location hints for 46 objectives across 26 quests, including battlefield and holiday objectives.
+- Removes non-interactive credit-marker targets for 28 objectives, while preserving verified NPC targets and existing quest items.
