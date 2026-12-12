@@ -1,3 +1,3 @@
-- Finishing a quest stop now offers **Next Contact** when an originally planned giver is still verified. You can preview it without changing tracking or losing your existing pin.
-- Added 23 specific field instructions across 10 quest-start zones, including item use, order of operations, and an objective that takes you from Mount Hyjal to Redridge.
-- Flight directions can now use a landing that becomes reachable while the same flight map stays open, including boards initially lacking any reachable destination. They stop when the game cannot verify the current node. No automatic flight selection or extra polling.
+- Follow Quest pauses during a flight or a brief location gap instead of dropping the followed quest. Verified objectives and hand-ins return once the game confirms where you are.
+- Added verified preparation and in-dungeon instructions for 24 quest profiles across six dungeons, including what to bring and which completed steps not to repeat. A quest requirement is not assumed to block dungeon access.
+- The Desolace forecast checks live clan standing for the four exact Totem Tote variants. Known below-Neutral and unreadable data are shown separately and don't inflate available quest XP.
