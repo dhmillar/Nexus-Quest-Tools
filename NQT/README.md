@@ -403,6 +403,8 @@ NQTDB is an internal NQT catalog, not a second addon or a Questie dependency. Th
 
 ### Recorded contacts near confirmed pickup markers
 
+Level Guide gives additional exact approach details before accepting selected quests, when their actions would otherwise be buried in the quest description. These instructions distinguish the giver’s location from the work itself, explain genuine setup steps, and do not claim navigation to unproven terrain or chance encounters. Text adapts the matching native English templates from [Efficient Games’ pinned Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Existing eligibility and observed quest markers still control what the guide recommends.
+
 An otherwise anonymous native outdoor quest marker can show **Look for [NPC] (recorded giver)** in the Level Guide and Steps. NQT matches the exact quest and actor from the pinned [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) to the same native chart and marker vicinity. It is a contact hint, not a new verified offer, waypoint, or excuse to skip a prerequisite. Native names still come first.
 
 ### Recorded outdoor hand-ins

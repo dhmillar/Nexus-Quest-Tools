@@ -776,6 +776,23 @@ function AT.BuildLevelingProspects(snapshot)
     if not id(level) or level>=60 then return {},{} end
     local currentMap,currentPlace=location(snapshot)
     local party=id(snapshot.size) and snapshot.size or 1
+    local materialCounts={}
+    snapshot.levelingMaterialCounts=materialCounts
+    local slots=questlogSlots(C_QuestLog,snapshot)
+    local origin,checkedOrigin,sizeX,sizeY
+    local function appliesNearby(target)
+        if not (slots and slots>0 and target and target.map==currentMap and target.x and target.y) then return false end
+        if not checkedOrigin then origin=currentRankingPosition(currentMap);checkedOrigin=true end
+        if not origin then return false end
+        if sizeX==nil then
+            local x,y=read(C_Map and C_Map.GetMapWorldSize,currentMap)
+            sizeX=ordinary(x) and type(x)=="number" and x>0 and x<1000000 and x or false
+            sizeY=ordinary(y) and type(y)=="number" and y>0 and y<1000000 and y or false
+        end
+        if not (sizeX and sizeY) then return false end
+        -- Nearby preference only: geometric range never implies a route or ETA.
+        return ((target.x-origin.x)*sizeX)^2+((target.y-origin.y)*sizeY)^2<=350^2
+    end
     local places=snapshot.places or {}
     local unlocks=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
@@ -872,6 +889,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
                                 crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,chain=q.chain==true}
                             row.delivery=proof and read(AT.GetLevelingCrossChartDelivery,q,offer,snapshot) or nil
+                            row.materialsReady=proof and read(AT.GetLevelingMaterialPrep,q,offer,snapshot,materialCounts) or nil
                             a.rows[#a.rows+1]=row
                             if row.chain then a.followups=a.followups+1 else a.starts=a.starts+1 end
                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
@@ -948,9 +966,29 @@ function AT.BuildLevelingProspects(snapshot)
                 end
             end
             if #a.rows>0 then
+                if slots and slots>0 and currentMap==p.map then
+                    local bestOther=0
+                    for _,row in ipairs(a.rows) do
+                        if row.actionable and not row.partyDeferred and not row.materialsReady
+                            and not row.delivery and not row.crossChartWork and not row.completionWindow
+                            and row.xpConfidence=="verified" and a.sources[row.id].offerMap==currentMap then
+                            bestOther=math.max(bestOther,row.xp)
+                        end
+                    end
+                    if bestOther>0 then
+                        for _,row in ipairs(a.rows) do
+                            if row.materialsReady and not row.partyDeferred and not row.completionWindow
+                                and row.xpConfidence=="verified" and row.xp>0 and row.xp>=bestOther*.80
+                                and appliesNearby(row.materialsReady) then row.materialsFirst=true end
+                        end
+                    end
+                end
                 table.sort(a.rows,function(x,y)
                     if x.actionable~=y.actionable then return x.actionable end
                     if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
+                    if x.actionable and y.actionable and (x.materialsFirst==true)~=(y.materialsFirst==true) then
+                        return x.materialsFirst==true
+                    end
                     if x.actionable and y.actionable and (x.laterDelivery==true)~=(y.laterDelivery==true) then
                         return y.laterDelivery==true
                     end
@@ -1414,7 +1452,7 @@ local function expedition(area,snapshot,contacts,canPick)
     -- actual points on the SAME chart. Complete linkage bounds every pair:
     -- a procession of neighboring starts cannot bridge two towns.
     local function priority(e)
-        return (e.item.laterDelivery and -1.20 or 0)
+        return (e.item.materialsFirst and 1.30 or 0)+(e.item.laterDelivery and -1.20 or 0)
             +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
             +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
@@ -2725,7 +2763,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             goalBottom=by-5
         end
         box(self.questHint,self,x,headline,r,buttons-headline-3)
-        local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
+        local materials=item.materialsReady
+        local instruction=materials and ("In your bags: "..materials.list..". After accepting, check credit before gathering more.")
+            or goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
         local full=shared and (instruction.."\n\n"..shared) or instruction
         if item.crossChartWork then
@@ -2743,7 +2783,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
         local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
         local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
-        local finish=handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
+        local finish=materials and ("Return to "..materials.actor.." once the quest confirms the materials. The reward is not ready yet.")
+            or handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
             or finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
             or "No recorded turn-in to show. Check the quest log once the objectives are done."
         local whyXP
@@ -6224,22 +6265,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 actor,areaName=safeTitle(actor),safeTitle(areaName)
                 local delivery=first.item.delivery
                 local payoff=first.item.localPayoutFirst
+                local material=first.item.materialsReady
                 if delivery then actor,areaName=delivery.actor,delivery.area
+                elseif material then actor,areaName=material.actor,a.name
                 elseif payoff then actor,areaName=payoff.actor,payoff.area end
                 local work=first.item.crossChartWork
                 local objectiveText=goal or "Read the objective after accepting."
                 if first.item.completionWindow then objectiveText=AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow).." "..objectiveText end
                 take[2]={kind=delivery and "travel" or "objectives",
-                    title=delivery and ("Deliver the supplied item in "..areaName) or work and ("Objectives in "..work) or first.item.name,
-                    detail=delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
+                    title=delivery and ("Deliver the supplied item in "..areaName) or material and "Materials already in your bags"
+                        or work and ("Objectives in "..work) or first.item.name,
+                    detail=material and ("You already carry "..material.list..". Check credit after accepting.")
+                        or delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
                         and AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow) or ""))
                         or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
                     questID=q,mapID=delivery and delivery.map or work and a.map or nil,routeEvidence="unknown",actionable=false}
                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
                     detail=delivery and "XP after delivery, not at pickup."
+                        or material and "Once the quest confirms the materials, return to the same NPC. The reward is not ready yet."
                         or payoff and "A local hand-in comes before the optional out-of-area deliveries."
                         or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
-                    questID=q,mapID=delivery and delivery.map or payoff and payoff.map or nil,routeEvidence="unknown",actionable=false}
+                    questID=q,mapID=delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
+                    routeEvidence="unknown",actionable=false}
             end
             for _,e in ipairs(order.entries) do
                 if #take>=4 then break end
@@ -6583,6 +6630,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         emptyPane.compare:Hide()
     end
     local prospectCensus,prospectAreas,prospectRank
+    function frame:InvalidateLevelingMaterialProspects()
+        prospectCensus=nil
+    end
     local function updateAreas()
         if emptyPane then
             emptyPane:Hide();emptyPane.chapter=nil;emptyPane.resume:Hide()

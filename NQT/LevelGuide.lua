@@ -9510,7 +9510,8 @@ function AT.GetLevelingFieldGoal(qid)
     local text=exactColdGoals[qid]
     -- Authored decisions remain strongest. Supplement only the previously
     -- generic summary, only for the exact audited native quest template.
-    local stage=not text and field(AT.ForeverNativeFieldDirections,qid)
+    local approach=not text and field(AT.ForeverExactApproachDirections,qid)
+    local stage=not text and (field(AT.ForeverNativeFieldDirections,qid) or approach)
     if stage then
         local version,reportedBuild=safe(GetBuildInfo)
         local n=plain(reportedBuild) and (type(reportedBuild)=="string" or type(reportedBuild)=="number") and tonumber(reportedBuild)
@@ -9519,8 +9520,13 @@ function AT.GetLevelingFieldGoal(qid)
         local _,_,race=safe(UnitRace,"player")
         local _,_,class=safe(UnitClass,"player")
         local def=field(AT.ForeverLevelGuideQuests,qid)
-        if plain(version) and version=="1.60.1" and (n==71139 or n==71346 or n==71309 and stage[5])
+        local exactApproach=stage==approach
+        local supported=exactApproach and stage[8][n]
+            or not exactApproach and (n==71139 or n==71346 or n==71309 and stage[5])
+        local currentTitle=exactApproach and safe(Q and Q.GetTitleForQuestID,qid)
+        if plain(version) and version=="1.60.1" and supported
             and side and positive(race) and positive(class) and race==floor(race) and class==floor(class)
+            and (not exactApproach or ((stage[9]==0 or stage[9]==side) and (not currentTitle or currentTitle==stage[1])))
             and def and def[9]==stage[1] and def[3]==stage[2] and def[5]==stage[3] and def[8]==stage[4]
             and AT.QuestCatalogRaceAllows(def[5],race,side) and maskHas(recordedClassMask[qid] or def[8],class)
             and type(def[10])=="table" and #def[10]==#stage[6] then
@@ -13250,7 +13256,8 @@ render=function()
         or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed"
         or dungeonPlan.deadminesQuest and dungeonPlan.deadminesQuest.stage=="starter_unconfirmed"
         or dungeonPlan.razorfenChain and dungeonPlan.razorfenChain.stage=="starter_unconfirmed"
-        or dungeonPlan.wailingQuest and dungeonPlan.wailingQuest.stage=="starter_unconfirmed")
+        or dungeonPlan.wailingQuest and dungeonPlan.wailingQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.alcazQuest and dungeonPlan.alcazQuest.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
@@ -14956,6 +14963,11 @@ local function buildWindow()
                 end
                 if changed or result.woolTier~=nil and result.woolTier~=woolPaymentTier()
                     or result.silkTier~=nil and result.silkTier~=woolPaymentTier(4306) then queueRefresh()
+                elseif w.batchView and w.batchView:IsShown()
+                    and (w.batchView.areaMode=="leveling" or w.batchView.areaMode=="topZones")
+                    and safe(AT.CheckLevelingMaterialChange,result)==true then
+                    safe(w.batchView.InvalidateLevelingMaterialProspects,w.batchView)
+                    queueRefresh(false,true) -- exact carried-material evidence on the visible forecast only
                 elseif (w.batchView and w.batchView:IsShown()
                     and (w.batchView.nextQuest==2770 or w.selectedQuest==2770)
                     or w.mode=="dungeons" and (w.renderedPlaceID=="dungeon:zul'farrak" or w.selectedQuest==2770)

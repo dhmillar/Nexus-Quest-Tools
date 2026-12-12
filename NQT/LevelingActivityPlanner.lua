@@ -594,6 +594,88 @@ function AT.GetLevelingSameChartPayout(q,chart,s)
     end
 end
 
+-- Exact, independently observed ordinary-item hand-ins. Each row declares
+-- quest fingerprint, current pickup and matching return, and the *whole*
+-- listed requirement. A bag count cannot prove availability or readiness.
+local materials={
+    [127]={16,21,44,0,"Selling Fish",1,1433,.227,.4736,381,"Dockmaster Baren",{{1467,10,"Spotted Sunfish"}}},
+    [555]={28,31,267,0,"Soothing Turtle Bisque",1,1424,.5176,.5874,2430,"Chef Jessen",{{3712,10,"Turtle Meat"},{3713,1,"Soothing Spices"}}},
+    [7321]={28,31,0,0,"Soothing Turtle Bisque",2,1424,.6234,.1911,2393,"Christoph Jeffcoat",{{3712,10,"Turtle Meat"},{3713,1,"Soothing Spices"}}},
+    [703]={33,40,3,0,"Barbecued Buzzard Wings",0,1418,.4237,.5317,2817,"Rigglefuzz",{{3404,4,"Buzzard Wings"}}},
+    [705]={30,37,3,1,"Pearl Diving",0,1418,.4235,.5317,2817,"Rigglefuzz",{{4611,9,"Blue Pearls"}}},
+    [862]={15,23,0,0,"Dig Rat Stew",2,1413,.5529,.3182,3443,"Grub",{{5051,8,"Dig Rats"}}},
+    [95162]={38,41,16591,0,"Paletusk Harvesting",2,2548,.7072,.2822,256728,"Na'zok",{{769,10,"Chunks of Boar Meat"}}},
+    [6610]={35,45,0,0,"Clamlette Surprise",0,1446,.5259,.281,8125,"Dirge Quikcleave",
+        {{12207,12,"Giant Eggs"},{7974,10,"Zesty Clam Meat"},{8932,20,"Alterac Swiss"}}},
+}
+local function carriedCount(item)
+    -- Blizzard's four optional flags are bank, uses, reagent bank, account bank.
+    -- Never confuse an item from anywhere in storage with a carried stack.
+    local count=get(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+    return n(count) and count or false
+end
+function AT.CheckLevelingMaterialChange(s)
+    if not (type(s)=="table" and type(s.levelingMaterialCounts)=="table" and courierSide(s)) then return false end
+    for item,prior in pairs(s.levelingMaterialCounts) do
+        if carriedCount(item)~=prior then return true end
+    end
+    return false
+end
+function AT.GetLevelingMaterialPrep(q,offer,s,counts)
+    local idq=type(q)=="table" and q.id
+    local r=id(idq) and materials[idq]
+    if not (r and offer and offer.kind=="zone" and offer.map==r[7] and s.currentMap==r[7]
+        and q.confirmed and q.status=="Pick up" and not q.held and not q.locked and not q.lowXP
+        and not q.journeyUnavailable and not q.journeyCarriedStartItem
+        and type(s.completed)=="table" and s.completed[idq]==false) then return end
+    local side=courierSide(s)
+    local locale=get(GetLocale)
+    local ok,version,build=pcall(GetBuildInfo)
+    if not (ok and ordinary(version) and ordinary(build) and version=="1.60.1"
+        and (build=="71139" or build=="71309" or build=="71346")) then return end
+    if not side or (r[6]~=0 and side~=r[6]) or (locale~="enUS" and locale~="enGB") then return end
+    local method=q.journeyOffers and q.journeyOffers[offer.id]
+    local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+    if method=="map_offer" then
+        local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
+            or q.journeyNativeOfferActors and q.journeyNativeOfferActors[offer.id] or q.journeyLocalMapOfferActor
+        if not (actor==r[11] and point and point.map==r[7] and coordinate(point.x) and coordinate(point.y)
+            and math.abs(point.x-r[8])+math.abs(point.y-r[9])<=.0035) then return end
+    elseif method=="gossip" or method=="greeting" or method=="detail" then
+        if not (q.journeyLiveOfferEntity==r[10] and q.journeyLiveOfferActor==r[11]) then return end
+    else return end
+    local data=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[idq]
+    local goals=data and data[10]
+    if not (data and data[1]==r[1] and data[2]==r[2] and data[3]==r[3] and data[4]==r[4] and data[9]==r[5]
+        and type(goals)=="table" and #goals==#r[12]) then return end
+    for i,need in ipairs(r[12]) do
+        local g=goals[i]
+        if not (type(g)=="table" and g[1]==2 and g[2]==need[1] and g[3]==need[2]) then return end
+    end
+    local finish=futureRecipient(idq,side,false)
+    if not (finish and finish.map==r[7] and finish.entity==r[10] and finish.actor==r[11]) then return end
+    local witnesses=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[idq]
+    local sameSpot
+    for _,w in ipairs(type(witnesses)=="table" and witnesses or {}) do
+        if w[6]==0 or w[6]==side then
+            if w[1]~=r[7] or not coordinate(w[2]) or not coordinate(w[3])
+                or math.abs(w[2]-r[8])+math.abs(w[3]-r[9])>.0035 then return end
+            sameSpot=true
+        end
+    end
+    if not sameSpot then return end
+    local all=true
+    for _,need in ipairs(r[12]) do
+        local i=need[1]
+        if counts[i]==nil then counts[i]=carriedCount(i) end
+        if not n(counts[i]) or counts[i]<need[2] then all=false end
+    end
+    if not all then return end
+    local labels={}
+    for i,need in ipairs(r[12]) do labels[i]=("%d %s"):format(need[2],need[3]) end
+    return {actor=r[11],map=r[7],list=table.concat(labels,", "),x=point and point.x,y=point and point.y}
+end
+
 local function outdoorActivity(c,a,item,sourceRank)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
     if item then
@@ -616,6 +698,7 @@ local function outdoorActivity(c,a,item,sourceRank)
     elseif not spot then blockers[1]="The offer is confirmed. A travel path has not been verified." end
     local workZone=observed and item.crossChartWork~=nil and item.crossChartWork==a.name and chart~=a.map and item.crossChartWork or nil
     if workZone then blockers[#blockers+1]="After pickup, objectives are in "..workZone..". Travel for that leg is unverified." end
+    local material=observed and item.materialsReady
     local delivery=observed and item.delivery
     if delivery then blockers[#blockers+1]="The XP pays after delivery in "..delivery.area.."; that trip is not verified." end
     local confidence=observed and item.xpConfidence
@@ -637,11 +720,16 @@ local function outdoorActivity(c,a,item,sourceRank)
             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
             {kind=delivery and "travel" or "objectives",title=delivery and ("Deliver the supplied item in "..delivery.area)
+                or material and "Materials already in your bags"
                 or workZone and ("Do the objectives in "..workZone) or "Complete the objectives",
-                detail=delivery and "After pickup. No route or travel time verified." or goal,
+                detail=delivery and "After pickup. No route or travel time verified."
+                    or material and ("You already carry "..material.list..". Check credit after accepting.") or goal,
                 mapID=delivery and delivery.map or workZone and a.map or nil,routeEvidence="unknown"},
-            {kind="turnin",title=delivery and ("Turn in to "..delivery.actor) or "Turn it in for the quest reward",
-                actor=delivery and delivery.actor,questID=item.id,mapID=delivery and delivery.map,routeEvidence="unknown"}},
+            {kind="turnin",title=delivery and ("Turn in to "..delivery.actor)
+                    or material and ("Return to "..material.actor) or "Turn it in for the quest reward",
+                detail=material and "Once the quest confirms the materials, hand it in. Not ready yet." or nil,
+                actor=delivery and delivery.actor or material and material.actor,questID=item.id,
+                mapID=delivery and delivery.map or material and material.map,routeEvidence="unknown"}},
         blockers=blockers,token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=chart,
             placeID=a.id,questID=item.id,actor=item.giver,method=observed}}
 end

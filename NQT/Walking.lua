@@ -554,7 +554,7 @@ function AT.GetSelectedUserWaypoint(zeppelinArrival)
                 end
             end
             local resolved,gapTarget=routingPin(pin,"native")
-            return resolved,nil,pin.map,gapTarget
+            return resolved,nil,pin.map,gapTarget,pin
         end
         local projection,needsOutdoorResolution,rawChart,harborCity=projectedNativeWaypoint(chart,zeppelinArrival)
         if projection then
@@ -1563,7 +1563,16 @@ currentTargets = function(quest, map, force)
     if quest==WAYPOINT_ID then
         -- Read on every waypoint job validation so replacement/clear never
         -- publishes geometry for the previous pin or reuses quest POIs.
-        local p,openOwner,rawChart,gapTarget=AT.GetSelectedUserWaypoint()
+        local p,openOwner,rawChart,gapTarget,rawPin=AT.GetSelectedUserWaypoint()
+        local projection=rawPin and lastRoutingPin
+        -- Only a readable stock pin and its own verified zone transform
+        -- bind a warm path. Neither a hidden waypoint nor an addon holder
+        -- supplies the same immutable placement evidence.
+        if not (projection and projection.source=="native" and projection.nativeOwner==nativeRoutingOwner
+            and projection.map==rawPin.map and projection.x==rawPin.x and projection.y==rawPin.y
+            and p and p.map==projection.child.map and p.x==projection.child.x and p.y==projection.child.y) then
+            rawPin,projection=nil,nil
+        end
         local metadataGap
         if p and IsInInstance then
             local ok,inInstance=pcall(IsInInstance)
@@ -1596,7 +1605,7 @@ currentTargets = function(quest, map, force)
         if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
             nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil,
-            metadataGap=metadataGap}
+            metadataGap=metadataGap,rawPin=p and rawPin or nil,nativeProjection=p and projection or nil}
     end
     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
     if staging then
@@ -1717,6 +1726,69 @@ local function includesTarget(cache,target)
     return inList(cache.points) or inList(cache.backups)
 end
 
+-- The route already exists; normalize only the unchanged stock pin's
+-- active zone representation. No new chart can create a path, change a
+-- floor, inherit a moved pin, or authorize clearing the raw placement.
+local function canCarryNativeGoalChart(s,from,cache)
+    local old,goal=s.target,cache.points[1]
+    local raw,original=cache.rawPin,s.rawPin
+    local prior,current=s.nativeProjection,cache.nativeProjection
+    if not (s.quest==WAYPOINT_ID and s.road==false and s.map==from.map
+        and s.path.roadAware==false and not s.path.measuredFloorOrigin
+        and prior and current and raw and original and s.nativeOwner
+        and old and goal and old.map~=goal.map and #cache.points==1
+        and s.nativeRawChart==cache.nativeRawChart and sameWaypointOwner(s,cache)
+        and raw.map==original.map and raw.x==original.x and raw.y==original.y
+        and (raw.map==947 or raw.map==1414 or raw.map==1415)
+        and prior.world==current.world and (current.world==0 or current.world==1) and verifiedOutdoors()) then return false end
+    local maps=C_Map
+    if not maps or not (rawequal(prior.maps,maps) and rawequal(current.maps,maps)
+        and rawequal(prior.inverse,current.inverse) and rawequal(prior.forward,current.forward)
+        and rawequal(prior.info,current.info) and rawequal(prior.hit,current.hit)
+        and rawequal(prior.get,current.get)) then return false end
+    local function worldPoint(p)
+        local vec=safe(CreateVector2D,p.x,p.y)
+        if not clean(vec) or not vec then return end
+        local w,v=safe(maps.GetWorldPosFromMapPos,p.map,vec)
+        if not finite(w) or not clean(v) or not v then return end
+        local x,y=safe(function()return v:GetXY()end)
+        if finite(x) and finite(y) then return w,x,y,v end
+    end
+    local w,x,y,vec=worldPoint(raw)
+    if w~=current.world then return false end
+    local function samePoint(point)
+        local other,u,v=worldPoint(point)
+        return other==w and (x-u)^2+(y-v)^2<=.10^2
+    end
+    local function chart(point)
+        local info=safe(maps.GetMapInfo,point.map)
+        if not clean(info) or type(info)~="table" then return end
+        local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        if not (finite(id) and id==point.map and finite(kind) and kind==zone
+            and finite(parent) and (parent==1414 and w==1 or parent==1415 and w==0)
+            and (raw.map==parent or raw.map==947)) then return end
+        local scope,p=safe(maps.GetMapPosFromWorldPos,w,vec,point.map)
+        if not finite(scope) or scope~=point.map or not clean(p) or not p then return end
+        local a,b=safe(function()return p:GetXY()end)
+        if not (finite(a) and finite(b) and math.abs(a-point.x)<1e-7 and math.abs(b-point.y)<1e-7
+            and samePoint(point)) then return end
+        return parent
+    end
+    local parent=chart(old)
+    if not parent or chart(goal)~=parent then return false end
+    local last=s.path.waypoints[#s.path.waypoints]
+    if not goodPlace(last) or not samePoint(last) then return false end
+    local z,playerWorld,X,Y=currentFloorSample()
+    if not finite(z) or playerWorld~=w then return false end
+    local Z,A,B=worldPoint(from)
+    if not (Z==w and (X-A)^2+(Y-B)^2<=.10^2
+        and safe(AT.IsRecoveredWaypointOriginGround,from,w,X,Y,z)==true
+        and safe(AT.IsBundledColdOutdoorPin,goal,w)==true
+        and safe(AT.IsBundledColdOutdoorPin,old,w)==true) then return false end
+    return true
+end
+
 local function surveyPhaseExpired(path)
     return path and path.questSurveyPhase and safe(AT.IsQuestSurveyPhaseCurrent,path)~=true
 end
@@ -1799,6 +1871,15 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if saved and AT.IsMeasuredFloorOriginCurrent and not AT.IsMeasuredFloorOriginCurrent(saved.path,from) then
         AT.CancelQuestWalking()
         saved=nil
+    end
+    if quest==WAYPOINT_ID and saved and state and state.path==saved.path and not state.cancel
+        and saved.key~=cache.key and canCarryNativeGoalChart(saved,from,cache) then
+        local target=cache.points[1]
+        saved.key,saved.target=cache.key,target
+        saved.rawPin,saved.nativeProjection=cache.rawPin,cache.nativeProjection
+        state.key,state.best,state.targets,state.primaryTargets=cache.key,target,cache.points,cache.points
+        state.rawPin,state.nativeProjection=cache.rawPin,cache.nativeProjection
+        return saved.path,target,"routed"
     end
     -- Keep the solved path while its destination is unchanged. The
     -- renderer checks cross-track distance before continuing or replanning.
@@ -1902,7 +1983,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         state = {quest=quest, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
-            nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart}
+            nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
+            rawPin=cache.rawPin,nativeProjection=cache.nativeProjection}
         local prior=providerBackoff[api]
         if prior and now<prior.untilTime and not road and quest==WAYPOINT_ID and #cache.points==1 then
             local ready=readyDryRetry(prior,from,cache.points[1],cache)
@@ -1939,7 +2021,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
-            nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart}
+            nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
+            rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road}
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end

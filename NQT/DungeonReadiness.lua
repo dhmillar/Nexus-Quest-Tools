@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441}
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077}
 local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -409,6 +409,17 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==2994 and intents and selected then
+        local alcaz=safe(AT.GetAlcazQuestEvidence,result,place,r.quest,status,plan.arrival)
+        if alcaz then
+            plan.alcazQuest=alcaz
+            plan.preparation={note=alcaz.note}
+            if alcaz.stage=="handoff" and plan.next.kind=="turn_in" and plan.next.actor==alcaz.next.actor
+                and plan.next.mapID==alcaz.handoffMap then
+                plan.next.label=alcaz.next.label
+            else plan.next=alcaz.next end
+        end
+    end
     if inspectScene and spec[2]==349 and intents and selected then
         local maraudon=safe(AT.GetMaraudonQuestEvidence,result,place,r.quest,status,plan.arrival)
         if maraudon then
