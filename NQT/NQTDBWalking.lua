@@ -1284,7 +1284,27 @@ local function directProjectionOwner(D,from,to)
             and (X-x)^2+(Y-y)^2<=18^2 and (wx-x)^2+(wy-y)^2<=.10^2
             and call(AT.IsRecoveredWaypointOriginGround,live,w,x,y,z)==true and still()
     end
-    if verify() then return verify end
+    if not verify() then return end
+    if from.map==to.map then return verify end
+    -- A continent can carry already searched coordinates, not choose a
+    -- destination or grant a floor. Both endpoint positions must have a
+    -- fresh, correctly typed, independent native parent inverse.
+    local function parentAnchor(point)
+        local w,x,y=project(point)
+        if w~=D.world then return false end
+        local id,v=call(inv,w,CreateVector2D(x,y),root)
+        if not finite(id) or id~=root or not clean(v) or not v then return false end
+        local u,b=call(v.GetXY,v)
+        if not (finite(u) and finite(b) and u>=0 and u<=1 and b>=0 and b<=1
+            and (u~=0 or b~=0)) then return false end
+        local W,X,Y=project({map=root,x=u,y=b})
+        return W==w and (X-x)^2+(Y-y)^2<=.10^2
+    end
+    local function verifyParent()
+        return typed(root,types and types.Continent or 2,947)
+            and parentAnchor(from) and parentAnchor(to) and still()
+    end
+    return verify,verifyParent,root
 end
 
 local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
@@ -1308,6 +1328,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local projectionWorld=D.world
         local coldCaches=coldWaypoint and {} or nil
         local directCache,decision,originalProjectionOwner
+        local parentProof,parentChart,parentDecision,usedParent
         local directAllowed=directPin and not coldWaypoint
         local function projectKnown(x,y,hint)
             if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint,directAllowed) end
@@ -1361,18 +1382,28 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                     end
                 end
                 if allBlank and missing==true then
-                    if decision==nil then decision=directProjectionOwner(D,from,to) or false end
+                    if decision==nil then
+                        decision,parentProof,parentChart=directProjectionOwner(D,from,to)
+                        decision=decision or false
+                    end
                     if decision then
                         directCache=directCache or {}
                         local vector=CreateVector2D(x,y)
-                        local function on(map)
+                        local function on(map,continent)
                             if not directCache[map] then directCache[map]={} end
-                            return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,map,directCache[map],false)
+                            return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,map,directCache[map],continent)
                         end
                         local first=lastHint==to.map and to.map or from.map
                         local second=first==from.map and to.map or from.map
-                        local result=on(first)
-                        if not result and second~=first then result=on(second) end
+                        local result=on(first,false)
+                        if not result and second~=first then result=on(second,false) end
+                        if not result and parentProof then
+                            if parentDecision==nil then parentDecision=parentProof()==true end
+                            if parentDecision then
+                                result=on(parentChart,true)
+                                if result then usedParent=true end
+                            end
+                        end
                         if result then originalProjectionOwner=decision;return result,result.map end
                     end
                 end
@@ -1381,10 +1412,12 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         end
         local function projectBatch()
             if stopped then return end
-            if originalProjectionOwner and not originalProjectionOwner() then
+            if originalProjectionOwner and not originalProjectionOwner()
+                or usedParent and not parentProof() then
                 callback(nil,"projection",winner);return
             end
             decision=originalProjectionOwner
+            parentDecision=usedParent and true or nil
             if onWork then onWork() end
             -- Small batches keep long multi-tile paths from blocking a frame.
             for _=1,48 do
@@ -1412,10 +1445,11 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         end
                         points,cumulativeYards,yards=prefix,distances,yards+offset
                     end
-                    if originalProjectionOwner and not originalProjectionOwner() then
+                    if originalProjectionOwner and not originalProjectionOwner()
+                        or usedParent and not parentProof() then
                         callback(nil,"projection",winner);return
                     end
-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
                 end
                 local k=keys[i]
@@ -1446,8 +1480,10 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         -- instead of re-running A* while it is unavailable.
                         local recordedHint=lastHint
                         local function projectionReady()
-                            if originalProjectionOwner and not originalProjectionOwner() then return false end
+                            if originalProjectionOwner and not originalProjectionOwner()
+                                or usedParent and not parentProof() then return false end
                             decision=originalProjectionOwner
+                            parentDecision=usedParent and true or nil
                             return projectVertex(x,y,recordedHint)~=nil
                         end
                         callback(nil,"projection",winner,projectionReady)

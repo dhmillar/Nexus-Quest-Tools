@@ -3233,7 +3233,7 @@ end
 
 -- This is source evidence only. It deliberately does not alter the candidate
 -- list, mob identity mapping, click handler, or what World Routes may target.
-function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o)
+function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,objectSample)
     local byItem=bucket and id(qid) and bucket[qid]
     local entry=byItem and id(item) and byItem[item]
     if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
@@ -3266,9 +3266,21 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o)
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     local _,_,race=call(UnitRace,"player")
     if not side or not id(race) or call(AT.QuestCatalogRaceAllows,entry.mask,race,side)~=true then return end
-    local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-    if containers and containers[qid] and containers[qid][item] or origin and origin[qid]==2 then return end
+    if origin and origin[qid]==2 then return end
+    if objectSample then
+        -- These receipts are current-build object entries, not historical
+        -- NPC rates. Exact object sources may be the only way to collect.
+        if b~=71346 or entry.side~=0 and entry.side~=side then return end
+        local typ=o.objectiveType
+        if not ordinary(typ) or typ~=nil and typ~=1 then return end
+        local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        local title=call(Q.GetTitleForQuestID,qid)
+        if not native or native[9]~=entry.title or not is(title,"string") or title~=entry.title then return end
+    else
+        local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+        if containers and containers[qid] and containers[qid][item] then return end
+    end
     local mode=group and 1 or 0
     local rows=entry[mode]
     if rows then return rows,mode,b end
@@ -3294,6 +3306,11 @@ function lifecycle.hiddenEvidenceCount(qid,item,o)
     return count
 end
 
+function lifecycle.objectOpenedCount(qid,item,o)
+    local rows=lifecycle.verifiedOpenedEvidence(AT.RankQuestObjectOpenedEvidence,qid,item,o,true)
+    return rows and #rows or 0
+end
+
 function lifecycle.closeOpenedReceipt(anchor)
     local tip=GameTooltip
     if tip and type(tip.IsOwned)=="function" and tip:IsOwned(anchor) then tip:Hide() end
@@ -3313,12 +3330,12 @@ function lifecycle.hideOpenedReceipts(b,first)
     for i=first or 1,#rows do
         local a=rows[i]
         lifecycle.closeOpenedReceipt(a)
-        a.qid,a.item,a.signature,a.record=nil,nil,nil,nil
+        a.qid,a.item,a.signature,a.record,a.objectSample=nil,nil,nil,nil,nil
         a:Hide()
     end
 end
 
-function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h)
+function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,objectSample)
     local sig,record=lifecycle.overflowSignature(o)
     if not sig then return end
     b.lootEvidenceLinks=b.lootEvidenceLinks or {}
@@ -3331,20 +3348,34 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h)
             if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
             local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
             if not live then return end
-            local rows,mode,build=lifecycle.verifiedOpenedEvidence(AT.RankQuestHiddenOpenedEvidence,self.qid,self.item,live)
-            if not rows or lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
+            local bucket=self.objectSample and AT.RankQuestObjectOpenedEvidence or AT.RankQuestHiddenOpenedEvidence
+            local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,self.objectSample)
+            if not rows or not self.objectSample and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
             stopQuestHover()
             local tip=GameTooltip
             tip:SetOwner(self,"ANCHOR_RIGHT")
-            tip:SetText("Additional recorded loot sources")
-            for _,r in ipairs(rows) do
-                local name=r[5]<=build and call(AT.GetForeverDropSampleSourceName,r[1])
-                if name then
-                    tip:AddLine(name.." (NPC "..r[1]..")",.88,.82,.66,true)
-                    tip:AddLine(openedLootText(r,mode,false),.69,.82,.88,true)
+            if self.objectSample then
+                tip:SetText("Recorded object sources")
+                tip:AddLine(("Forever b%d · %s · Dec 9–11, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
+                for _,r in ipairs(rows) do
+                    local where=mapName(r[4])
+                    if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
+                    tip:AddLine(("%s (object %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
+                    tip:AddLine(("%d item slot%s / %d opened object%s"):format(
+                        r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
                 end
+                tip:AddLine("Recorded pickups only. Not a drop chance or a route.",.68,.74,.80,true)
+            else
+                tip:SetText("Additional recorded loot sources")
+                for _,r in ipairs(rows) do
+                    local name=r[5]<=build and call(AT.GetForeverDropSampleSourceName,r[1])
+                    if name then
+                        tip:AddLine(name.." (NPC "..r[1]..")",.88,.82,.66,true)
+                        tip:AddLine(openedLootText(r,mode,false),.69,.82,.88,true)
+                    end
+                end
+                tip:AddLine("Historical observations only. This list does not change your target.",.68,.74,.80,true)
             end
-            tip:AddLine("Historical observations only. This list does not change your target.",.68,.74,.80,true)
             lifecycle.openedReceiptOwner=self
             tip:Show()
         end)
@@ -3352,7 +3383,7 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h)
         a:SetScript("OnHide",lifecycle.closeOpenedReceipt)
         b.lootEvidenceLinks[index]=a
     else lifecycle.closeOpenedReceipt(a) end
-    a.qid,a.item,a.signature,a.record=qid,item,sig,record
+    a.qid,a.item,a.signature,a.record,a.objectSample=qid,item,sig,record,objectSample and true or nil
     a:ClearAllPoints();a:SetPoint("TOPLEFT",b,"TOPLEFT",12,-y)
     local tw=call(label.GetUnboundedStringWidth,label)
     a:SetSize(is(tw,"number") and math.max(24,math.min(label:GetWidth(),tw+3)) or label:GetWidth(),h)
@@ -3745,6 +3776,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
                     add(bullet..label,0)
+                end
+                if not done and not row.partyOnly and id(item) then
+                    local count=lifecycle.objectOpenedCount(row.id,item,o)
+                    if count>0 then
+                        local f,y,h=add(("Recorded object sources (%d)"):format(count),0,.58,.83,.87)
+                        lootLinks=lootLinks+1
+                        lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,true)
+                    end
                 end
                 if not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
                     local count=lifecycle.hiddenEvidenceCount(row.id,item,o)

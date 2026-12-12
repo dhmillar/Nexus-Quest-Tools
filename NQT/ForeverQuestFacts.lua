@@ -14421,3 +14421,91 @@ AT.ForeverRankQuestSourceWitnesses={
  [98283]={[280331]={477866,1,"Alliance",{{271334,71346,0,1437,false}}}},
  [98427]={[281048]={477626,1,"Horde",{{272173,71139,0,1412,true}}}},
 }
+
+-- Positive quest-flagged object loot, not corpse evidence, odds or GPS.
+-- Efficient Games, CC BY 4.0. Pinned Forever 71346 observations Dec 9–11, 2026.
+-- Exact native item/objective records, no pooling across object IDs or spell/mode.
+AT.RankQuestObjectOpenedEvidence={
+ [134]={
+  [1349]={record=380144,count=1,title="Ogre Thieves",mask="ffffffffffffffff",side=1,[0]={{119,1,1,1431,"Abercrombie's Crate"}}},
+ },
+ [365]={
+  [2846]={record=380354,count=10,title="Fields of Grief",mask="ffffffffffffffff",side=2,[0]={{375,10,10,1420,"Tirisfal Pumpkin"}}},
+ },
+ [509]={
+  [3502]={record=380571,count=6,title="Elixir of Agony",mask="ffffffffffffffff",side=2,[0]={{1723,6,6,1424,"Mudsnout Blossom"}}},
+ },
+ [1110]={
+  [5798]={record=381053,count=30,title="Rocket Car Parts",mask="ffffffffffffffff",side=0,[0]={{19869,1,1,1441,"Rocket Car Rubble"}}},
+ },
+ [3902]={
+  [11127]={record=383276,count=6,title="Scavenging Deathknell",mask="ffffffffffffffff",side=2,[0]={{164662,6,6,1420,"Equipment Boxes"}}},
+ },
+ [5481]={
+  [12737]={record=381582,count=3,title="Gordo's Task",mask="ffffffffffffffff",side=2,[0]={{175566,3,3,1420,"Gloom Weed"}}},
+ },
+ [86784]={
+  [279991]={record=477031,count=6,title="Sticks and Bones",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{671154,6,6,1420,"Dry Branch"}}},
+ },
+ [91316]={
+  [246213]={record=462542,count=12,title="Making Repairs",mask="0000000000000010",side=2,[0]={{554626,12,12,1420,"Lumber Pile"}}},
+ },
+ [91754]={
+  [247889]={record=463376,count=6,title="Rub Some Dirt In It",mask="ffffffffffffffff",side=0,[0]={{562377,3,3,2482,"Untainted Soil"}}},
+ },
+ [92551]={
+  [252760]={record=465048,count=10,title="Stolen Supplies",mask="ffffffffffffffff",side=0,[1]={{576179,8,8,2521,"Supply Cache"}}},
+ },
+ [92682]={
+  [253591]={record=465405,count=10,title="Make Yourself Useful",mask="ffffffffffffffff",side=0,[1]={{578937,10,10,2521,"Ripe Stormapple"}}},
+ },
+ [92683]={
+  [253595]={record=465407,count=5,title="Flutterfly Dust",mask="ffffffffffffffff",side=0,[1]={{578959,5,5,2521,"Flutterfly Dust"}}},
+ },
+ [93552]={
+  [258772]={record=466739,count=15,title="Harvesting Windstones",mask="ffffffffffffffff",side=0,[0]={{613286,7,7,2521,"Raw Windstone"}}},
+ },
+ [93737]={
+  [260880]={record=467283,count=1,title="The Broken Construct",mask="aa2aaaaa4e0ab3b2",side=2,[1]={{616467,1,5,2521,"Construct Parts"}}},
+ },
+ [93927]={
+  [263415]={record=467962,count=1,title="A Last Request",mask="ffffffffffffffff",side=0,[1]={{617675,1,1,2521,"Raani Windgazer"}}},
+  [263418]={record=467963,count=1,title="A Last Request",mask="ffffffffffffffff",side=0,[1]={{617674,1,1,2521,"Arvensus Shadowsong"}}},
+ },
+ [93951]={
+  [263493]={record=467984,count=8,title="A Little Beauty",mask="ffffffffffffffff",side=0,[1]={{617839,8,8,2521,"Hippogryph Down"}}},
+ },
+ [95314]={
+  [268801]={record=470252,count=8,title="That Shadowvale Green Elixir",mask="ffffffffffffffff",side=2,[0]={{630885,4,4,1420,"Bottle"}}},
+ },
+ [95319]={
+  [268990]={record=473186,count=1,title="Crystalline Collection",mask="ffffffffffffffff",side=0,[0]={{652442,1,1,2482,"Pristine Crystallized Fel-Slime"}}},
+  [274412]={record=472384,count=8,title="Crystalline Collection",mask="ffffffffffffffff",side=0,[0]={{637622,8,8,2482,"Crystallized Fel-Slime"}}},
+ },
+ [95568]={
+  [260176]={record=470949,count=10,title="Seeds for a New Season",mask="ffffffffffffffff",side=0,[0]={{642129,4,4,2482,"Untainted Flower"},{642131,6,6,2482,"Untainted Flower"}}},
+ },
+ [95569]={
+  [269920]={record=470950,count=12,title="Hope for Hatchlings",mask="ffffffffffffffff",side=0,[0]={{644820,11,11,2482,"Hyjal Owl Egg"}}},
+ },
+ [96139]={
+  [281046]={record=472414,count=1,title="The Valor Family",mask="55155555b1354c4d",side=1,[1]={{673515,1,1,1431,"Memory of Valor"}}},
+ },
+ [97242]={
+  [277278]={record=475531,count=2,title="Yelmak's Medley",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{661093,2,2,1454,"Cattail"}}},
+  [277279]={record=475546,count=4,title="Yelmak's Medley",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{661092,4,4,1454,"Speargrass"}}},
+ },
+ [98197]={
+  [279821]={record=476984,count=6,title="Spoils of War",mask="55155555b1354c4d",side=1,[1]={{670771,4,4,1437,"Khaz Modan Timber"},{670773,2,2,1437,"Khaz Modan Timber"}}},
+  [279822]={record=476985,count=30,title="Spoils of War",mask="55155555b1354c4d",side=1,[1]={{670774,7,7,1437,"Khaz Modan Iron"}}},
+ },
+ [98246]={
+  [280132]={record=477114,count=12,title="Trying Times",mask="55155555b1354c4d",side=1,[0]={{671892,2,2,1437,"Razormaw Eggs"},{671931,6,6,1437,"Razormaw Egg"}}},
+ },
+ [98387]={
+  [280839]={record=477503,count=10,title="Blackrock Blockade",mask="ffffffffffffffff",side=1,[1]={{673385,10,10,1433,"Blackrock Supplies"}}},
+ },
+ [99153]={
+  [286269]={record=479471,count=1,title="The One That Got Away",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{694895,1,1,1420,"Glowing Crystal Fragment"}}},
+ },
+}
