@@ -4549,8 +4549,48 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
 end
 
 
+-- The bundled #906 marker and the separately surveyed Thork stand are
+-- different points in the same layered cell. Keep the quest marker and
+-- reuse only the already-certified walk to the observed interaction stand.
+local function thorkCanonicalApproach(from,to,checkOnly,pinTarget)
+    if pinTarget or not from or not to or from.map~=1413 or to.map~=1413
+        or not finite(to.x) or not finite(to.y) or abs(to.x-.5154)>1e-7 or abs(to.y-.3089)>1e-7
+        or call(IsIndoors)~=false or call(IsInInstance)~=false or playerSide()~=2
+        or geometryEvidenceBuild()~="71139" then return end
+    local id,source=call(AT.GetWalkingNavigationID)
+    if not finite(id) or id~=906 or issecretvalue and issecretvalue(source)
+        or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,906)~=true then return end
+    local Q=C_QuestLog
+    if not Q or call(Q.IsOnQuest,906)~=true or call(Q.IsQuestDisabledForSession,906)==true then return end
+    local ready=call(Q.ReadyForTurnIn,906)
+    if ready~=true and ready~=1 then return end
+    local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[906]
+    local r=type(refs)=="table" and #refs==1 and refs[1]
+    if not (r and r[1]==1413 and r[2]==.5154 and r[3]==.3089 and r[4]==1 and r[5]==3429 and r[6]==2) then return end
+    local rows=call(Q.GetQuestObjectives,906)
+    local o=type(rows)=="table" and (not issecretvalue or not issecretvalue(rows)) and #rows==1 and rows[1]
+    if type(o)~="table" or issecretvalue and issecretvalue(o) or not finite(o.itemID) or o.itemID~=5072
+        or not finite(o.numRequired) or o.numRequired~=1 or not finite(o.numFulfilled) or o.numFulfilled~=1
+        or issecretvalue and (issecretvalue(o.finished) or issecretvalue(o.objectiveID) or issecretvalue(o.type) or issecretvalue(o.itemId))
+        or o.finished~=true or o.type~="item" then return end
+    if o.objectiveID~=nil and (not finite(o.objectiveID) or o.objectiveID~=381103) then return end
+    if o.itemId~=nil and (not finite(o.itemId) or o.itemId~=5072) then return end
+    local stand=projectOut(1,-471.5,-2600.3,1413)
+    if not stand or stand.map~=1413 then return end
+    local path=surveyedLeg(from,stand,checkOnly,false)
+    if checkOnly or not path then return path end
+    local world,x,y=project(from)
+    local _,_,z=call(UnitPosition,"player")
+    if not (finite(world) and finite(x) and finite(y) and finite(z)) then return end
+    -- Reuse the signed-floor cache invalidation used by the map and minimap.
+    path.signedAlternative={side=2,map=1413,world=world,worldX=x,worldY=y,z=z}
+    path.nearbyApproach=true
+    path.verifiedTurnInApproach=true
+    return path
+end
+
 function api.WalkPath(_,from,to,callback,onWork,pinTarget)
-    local leg=surveyedLeg(from,to,false,pinTarget);if leg then callback(leg);return function()end end
+    local leg=surveyedLeg(from,to,false,pinTarget) or thorkCanonicalApproach(from,to,false,pinTarget);if leg then callback(leg);return function()end end
     local D,sx,sy,witness=startCell(from)
     local tx,ty=transform(D,to,false)
     if not(sx and tx) then return nil,"offmesh" end
@@ -5451,7 +5491,7 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
-    if D and goal and surveyedLeg(origin,goal,true,pinTarget) then return api end
+    if D and goal and (surveyedLeg(origin,goal,true,pinTarget) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
     if D and snapshot then
         local _,_,witness=q1Origin(D,origin,true,true)
         if witness and witness[8]=="measured-floor" then return api end

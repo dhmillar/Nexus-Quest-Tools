@@ -4871,6 +4871,10 @@ local stalvanColdPhases={
     [75]=true,[78]=true,[79]=true,[80]=true,[97]=true,[98]=true,
 }
 local exactColdGoals={
+    [916]="Loot 10 Webwood Venom Sacs from Webwood Spiders north of Aldrassil. Bring them to Gilshalan Windwalker.",
+    [917]="Loot the Webwood Eggs object for one Webwood Egg, then bring it to Gilshalan Windwalker in Aldrassil.",
+    [918]="Loot 8 Timberling Seeds from timberlings around Lake Al'Ameth. Bring the seeds to Denalan.",
+    [919]="Gather 12 Timberling Sprouts from the ground around Lake Al'Ameth, then bring them to Denalan.",
     [96812]="Return to Orphan Matron Aria in Dalaran and report that Sergeant Danneth intends to take in Randal.",
     [96797]="Look for Sergeant Danneth at Nethergarde Keep in the Blasted Lands.",
     [96798]="Look for Sergeant Danneth inside Serpent's Coil, southeast of Nethergarde Keep.",
