@@ -1340,7 +1340,10 @@ local function verifiedUnlockContact(q)
     if type(g.x)~="number" or type(g.y)~="number" or not (g.x>0 and g.x<1 and g.y>0 and g.y<1) then return end
     local chart=read(C_Map and C_Map.GetMapInfo,g.map)
     local title=type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
-    if title then return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100) end
+    if title then
+        return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100),
+            {map=g.map,npc=g.npc,actor=g.name,x=g.x,y=g.y,area=title,faction=faction}
+    end
 end
 
 local function unlockInstruction(area,item)
@@ -1372,6 +1375,74 @@ local function unlockInstruction(area,item)
     return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
         ..". It is not a confirmed pickup yet."
 end
+-- Chapter continuation can use the independent stock POI + exact
+-- same-quest catalog NPC match. It does not create a shared pickup stop.
+local function chapterContact(area,item,map)
+    local named=pickupContact(area,item,map)
+    if named then return named end
+    local source=item and item.actionable and item.action=="pick_up" and not item.partyDeferred and area.sources[item.id]
+    local q,place=source and source.quest,source and source.offerPlaceID
+    if not (id(map) and source and source.offerMap==map and hasOffer(q,place)
+        and read(IsInInstance)==false and read(C_QuestLog and C_QuestLog.IsOnQuest,item.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true) then return end
+    local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
+    local name,evidence,npc=read(AT.GetLevelGuideOfferActor,q,place)
+    local chart=read(C_Map and C_Map.GetMapInfo,map)
+    local faction=read(UnitFactionGroup,"player")
+    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
+        and (faction=="Alliance" or faction=="Horde") and evidence=="catalog_match"
+        and id(npc) and safeTitle(name) and name==item.giver and type(point)=="table" and point.map==map
+        and ordinary(point.x) and ordinary(point.y) and type(point.x)=="number" and type(point.y)=="number"
+        and point.x>0 and point.x<1 and point.y>0 and point.y<1) then return end
+    return {map=map,npc=npc,actor=name,x=point.x,y=point.y,faction=faction}
+end
+
+-- A chapter is two audited hard edges at most. These records describe
+-- conditions and a named future contact, never a live offer or an XP sum.
+function AT.GetLevelingChapterHorizon(area,first,snapshot)
+    if not (first and first.item.actionable and first.item.action=="pick_up" and not first.item.partyDeferred
+        and area.nextUnlocks and type(snapshot.levelingOfferIdentity)=="table") then return end
+    local owner,who,faction=AT.char,characterKey(),read(UnitFactionGroup,"player")
+    local stamp=snapshot.levelingOfferIdentity
+    if not (who and stamp.owner==owner and stamp.guid==who and stamp.level==snapshot.level
+        and read(UnitLevel,"player")==stamp.level and stamp.faction==faction) then return end
+    local chain,seen,previous={},{[first.item.id]=true},first.item.id
+    for i=1,2 do
+        local step=area.nextUnlocks[previous]
+        local q,p=step and step.quest,step and step.place
+        if not (q and id(q.id) and not seen[q.id] and q.locked and not q.confirmed
+            and q.status=="Locked follow-up" and p and (p.kind=="zone" or p.kind=="dungeon")
+            and q.eligible==true and q.fits and not q.lowXP) then break end
+        local _,contact=verifiedUnlockContact(q)
+        local title=safeTitle(q.name)
+        if not (contact and title and contact.faction==faction) then break end
+        if title==first.item.name and id(q.level) then title=title..(" (follow-up, quest level %d)"):format(q.level) end
+        local dungeon=p.kind=="dungeon" and safeTitle(p.name)
+        if p.kind=="dungeon" and not (dungeon and read(AT.ForeverDungeonForQuest,q.id)==dungeon) then break end
+        chain[i]={questID=q.id,requires=previous,title=title,contact=contact,
+            areaID=p.id,dungeon=dungeon,conditional=true}
+        seen[q.id],previous=true,q.id
+    end
+    if #chain==0 then return end
+    -- Continuation is optional and wholly scoped to the present outdoor
+    -- chart. Cross-zone and dungeon branches can be read, never auto-aged
+    -- into a different chart or armed as entry instructions.
+    local contact=chapterContact(area,first.item,snapshot.currentMap)
+    local canFollow=contact and first.map==snapshot.currentMap and read(IsInInstance)==false
+        and chain[1].dungeon==false and chain[1].contact.map==snapshot.currentMap and chain[1].areaID==area.id
+    return chain,not not canFollow
+end
+
+function AT.SameLevelingChapterHorizon(a,b)
+    if type(a)~="table" or type(b)~="table" or #a~=#b then return false end
+    for i,x in ipairs(a) do
+        local y=b[i]
+        if y.questID~=x.questID or y.requires~=x.requires or y.title~=x.title
+            or y.areaID~=x.areaID or y.dungeon~=x.dungeon or not sameContact(x.contact,y.contact) then return false end
+    end
+    return true
+end
+
 local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,chartFor,clearNotice)
     local desk=CreateFrame("Frame",nil,picker)
     picker.fieldGuide=desk
@@ -1449,12 +1520,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     local function selectArea(a)
         if a then
             if picker.expeditionFollow then picker.expeditionFollow:Clear() end
-            desk.followHere,desk.pickupHandoff,desk.roadbook=nil,nil,nil
+            desk.followHere,desk.pickupHandoff,desk.roadbook,desk.chapterRun=nil,nil,nil,nil
+            if desk.chosen and desk.chosen.scope=="chapter" then desk.chosen=nil end
             desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
         end
     end
     function desk:Reset(keepChoice)
-        if not keepChoice then self.chosen,self.horizonFinish=nil,nil end
+        if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
         self.reading=nil
@@ -1497,6 +1569,83 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.pickupHandoff={source=self.census,area=self.area.id,accepted=qid,contact=e.contact,
             owner=AT.char,character=self.mapCharacter,members=self.contactGroup}
     end
+    function desk:ArmChapter(area,first,chapter)
+        local contact=chapterContact(area,first.item,w.result.currentMap)
+        if not contact then return end
+        self.chapterRun={owner=AT.char,guid=characterKey(),faction=contact.faction,map=contact.map,source=area.id,
+            edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false}
+    end
+    function desk:ObserveChapter(qid,accepted,liveMap,event)
+        local r=self.chapterRun
+        if not r or not w:IsShown() or not frame:IsShown() then return end
+        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self.chapterRun=nil;return end
+        if r.quest~=qid or r.waiting then return end
+        if accepted and read(liveMap)==r.map then
+            r.accepted=true
+        elseif event=="QUEST_TURNED_IN" and r.accepted then
+            r.waiting=true
+        end
+    end
+    function desk:ChapterChoice(areas)
+        local r=self.chapterRun
+        if not r then return end
+        local map=w.result.currentMap
+        if self.followHere or self.preview or self.roadbook then return end
+        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player")
+            or (id(map) and map~=r.map) then
+            self.chapterRun=nil
+            if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
+            return
+        end
+        if map~=r.map or read(IsInInstance)~=false then return end
+        local paid=w.result.completed and w.result.completed[r.quest]==true
+            or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
+        if r.waiting and paid then
+            local nextStep=r.edges[r.index+1]
+            if not nextStep or nextStep.dungeon or nextStep.contact.map~=r.map or nextStep.areaID~=r.source then
+                self.chapterRun=nil
+                if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
+                return
+            end
+            local cap=questlogSlots(C_QuestLog,w.result)
+            if not (cap and cap>0) then return end
+            for _,a in ipairs(areas) do
+                if a.id==r.source then
+                    for _,row in ipairs(a.rows) do
+                        if row.id==nextStep.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred then
+                            local now=chapterContact(a,row,map)
+                            local expected=nextStep.contact
+                            if now and now.map==expected.map and now.npc==expected.npc and now.actor==expected.actor
+                                and now.faction==expected.faction
+                                and math.abs(now.x-expected.x)+math.abs(now.y-expected.y)<=.0015 then
+                                r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
+                                self.focus,self.reading=row.id,nil
+                                self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
+                                    level=w.result.level,questID=row.id}
+                                return a
+                            end
+                        end
+                    end
+                    break
+                end
+            end
+            return
+        end
+        if not r.accepted and not r.waiting then
+            for _,a in ipairs(areas) do
+                if a.id==r.source then
+                    for _,row in ipairs(a.rows) do
+                        if row.id==r.quest and row.actionable and row.action=="pick_up" and not row.partyDeferred
+                            and sameContact(chapterContact(a,row,map),r.contact) then
+                            self.focus=row.id
+                            return a
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
     function desk:Choice(zones,areas)
         if not w.result then self:Reset();return end
         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
@@ -1534,6 +1683,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- Here follows a moving character. An explicit Top 10 comparison
         -- stays a preview until dismissed or its offers are exhausted.
         local desired=self.followHere and self.localArea and self.localArea.id or self.preview
+        local branch=self:ChapterChoice(areas)
+        if not desired and branch then desired=branch.id end
         local nextStop=self.roadbook
         if nextStop and nextStop.owner==AT.char and nextStop.character==characterKey()
             and w.result.currentMap==nextStop.chart and (not desired or desired==nextStop.area) then
@@ -1562,7 +1713,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 self.chosen,self.focus,self.reading=nil,nil,nil
             end
         end
-        if not desired and self.chosen then
+        if not desired and self.chosen and self.chosen.scope~="chapter" then
             local held=self.chosen.scope=="quick_level" and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true
             for _,a in ipairs(areas) do
                 if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then
@@ -1969,7 +2120,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
         local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
         box(self,picker,0,0,width,height);self:Show()
-        if not self.area or self.area.id~=a.id then self.focus=nil end
+        if not self.area or self.area.id~=a.id then
+            local ch=self.chapterRun
+            if not (ch and ch.source==a.id and ch.quest==self.focus and not ch.accepted and not ch.waiting) then
+                self.focus=nil
+            end
+        end
         local cap=questlogSlots(C_QuestLog,w.result)
         local contacts=openPickupContacts(a,w.result)
         local canPick=contacts and cap and cap>0 or false
@@ -2261,11 +2417,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local f=read(UnitFactionGroup,"player")
         if f=="Alliance" or f=="Horde" then return f end
     end
-    local watchControls
+    local watchControls,watchBag
     local function clear()
         run,opened,mapNote=nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
+        if watchBag then watchBag(false) end
     end
     local function ownsSession()
         return run and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
@@ -2314,9 +2471,23 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             else read(sheet.UnregisterEvent,sheet,event) end
         end
     end
+    local watchingBag
+    watchBag=function(enabled)
+        if watchingBag==enabled then return end
+        watchingBag=enabled
+        local f=enabled and sheet.RegisterEvent or sheet.UnregisterEvent
+        read(f,sheet,"BAG_UPDATE_DELAYED")
+    end
+    sheet:SetScript("OnHide",function() watchBag(false) end)
     sheet:SetScript("OnEvent",function(_,event)
-        if watching and ownsSession() and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED")
-            and follow.Render then follow:Render() end
+        if not (follow.Render and ownsSession()) then return end
+        if watchingBag and event=="BAG_UPDATE_DELAYED" and sheet:IsShown() then
+            -- A visible landmark hint can depend on an owned item. Repaint
+            -- this exact scoped drawer, not the catalog or a guide census.
+            follow:Render()
+        elseif watching and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED") then
+            follow:Render()
+        end
     end)
     sheet:SetFrameLevel(picker:GetFrameLevel()+36)
     sheet:EnableMouse(true)
@@ -2405,6 +2576,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             lines[#lines+1]=actor and ("Return to "..actor.." to turn it in.") or "Check the in-game quest log for the hand-in recipient."
             return "Ready to turn in",table.concat(lines,"\n\n"),"turn_in",q
         end
+        -- Consume one text result from the existing exact native phase
+        -- or landmark resolver. Their optional item/spell outputs are for
+        -- Rank Quest and are never carried into this passive Guide drawer.
+        if q.status=="In log" and ready~=true and ready~=1 and type(rows)=="table" then
+            local action=safeTitle(read(AT.GetRankQuestHeldItemStep,qid,rows))
+            local landmark=not action and safeTitle(read(AT.GetRankQuestHeldLandmark,qid,rows))
+            if action or landmark then
+                local progress=#lines>0 and ("\n\nCurrent progress\n"..table.concat(lines,"\n")) or ""
+                return "Next action",(action or landmark)..progress,"objectives",q,true,not not landmark
+            end
+        end
         return "In progress",#lines>0 and table.concat(lines,"\n\n")
             or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
     end
@@ -2473,9 +2655,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local here=w.result.currentMap
         local slots=questlogSlots(C_QuestLog,w.result)
         local best,bestScore,picked,paid,skipped=nil,0,0,0,0
-        local function keep(m,score,stage,body,phase,q,proof,terrain)
+        local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
             if score>bestScore then
-                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain},score
+                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint},score
             end
         end
         for _,m in ipairs(scope.members) do
@@ -2484,19 +2666,19 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             elseif m.phase=="held" then
                 picked=picked+1
                 if not pendingOnly then
-                    local stage,body,phase,q=status(m)
+                    local stage,body,phase,q,liveAction,bagHint=status(m)
                     local proof,terrain=mapProof(q,phase)
                     local recipient=proof and phase=="turn_in" and safeTitle(proof.actor)
                     if recipient then
                         body="Hand in this quest to "..recipient.."."
-                    elseif phase=="objectives" then
+                    elseif phase=="objectives" and not liveAction then
                         local brief=safeTitle(read(AT.GetLevelingFieldGoal,m.item.id))
                         if brief then body=brief.."\n\n"..body end
                     end
                     local localProof=proof and proof.map==here
                     local score=phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
-                    keep(m,score,stage,body,phase,q,proof,terrain)
+                    keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
                 end
             else
                 local Q=C_QuestLog
@@ -2777,6 +2959,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer=nil
         if not showable() then
+            watchBag(false)
             if pauseSingle() then
                 run.travelPaused=true
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
@@ -2843,6 +3026,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
         if not presenting then
+            watchBag(false)
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
             self.map:Hide();self.next:Hide()
             if grouped then visit(run,true) end
@@ -2875,7 +3059,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if not presenting then return end
         local sw,sh,ww=drawerLayout(self,width,height,grouped)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local stage,text,mapPhase,q,proof,member,title,terrain
+        local stage,text,mapPhase,q,proof,member,title,terrain,bagHint
         local ended=phase=="complete"
         if grouped then
             local step,picked,paid,skipped=visit(run)
@@ -2886,7 +3070,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:SetText(totals)
             self.stopProgress:Show()
             if step then
-                member,stage,text,mapPhase,q,proof,terrain=step.member,step.stage,step.body,step.phase,step.q,step.proof,step.terrain
+                member,stage,text,mapPhase,q,proof,terrain,bagHint=step.member,step.stage,step.body,step.phase,step.q,
+                    step.proof,step.terrain,step.bagHint
                 title=member.item.name
             elseif paid==all then
                 stage,title,text,ended="Stop complete",run.contact.actor,
@@ -2898,7 +3083,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         else
             self.stopProgress:Hide()
             member,title=run,run.item.name
-            stage,text,mapPhase,q=status(member)
+            local liveAction
+            stage,text,mapPhase,q,liveAction,bagHint=status(member)
             if phase=="held" then proof,terrain=mapProof(q,mapPhase) end
         end
         if terrain then
@@ -2906,6 +3092,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             stage,text=terrain.title,terrain.text
             if not proof then mapNote=nil end
         elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
+        watchBag(not terrain and bagHint==true)
         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
         self.nextLeg=ended and nextLeg(run) or nil
         self.next:SetShown(not not self.nextLeg)
@@ -3289,7 +3476,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local expedition=self.areaPicker and self.areaPicker.expeditionFollow
         if expedition then expedition:Observe(qid,accepted,liveMap,event) end
         local desk=self.areaPicker and self.areaPicker.fieldGuide
-        if accepted and desk then desk:NoteContactAcceptance(qid,liveMap) end
+        if desk then
+            if accepted then desk:NoteContactAcceptance(qid,liveMap) end
+            desk:ObserveChapter(qid,accepted,liveMap,event)
+        end
         local pending=openedOffer and openedOffer.id==qid and openedOffer
         if pending then openedOffer=nil end
         if closedBagOffer and closedBagOffer.id==qid then
@@ -5000,7 +5190,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
             end
         end
-        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,
+        local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
+        return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
                 unknownRewards=a.pickupUnknown,scouts=a.leads},
@@ -5036,7 +5227,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local fn=b and b:GetScript("OnClick")
                 if fn and b:IsShown() then fn(b,"LeftButton") end
             end,
-            use=function(p)
+            use=function(p,wantChapter)
                 if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
                 local t=p.token
                 if p.kind=="dungeon" then
@@ -5088,6 +5279,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 local scope=p.horizon and p.horizon.kind
                 local pay
+                if wantChapter then
+                    if scope=="quick_level" or not updated.canFollow or not p.canFollow or not AT.SameLevelingChapterHorizon(p.chapter,updated.chapter) then
+                        planBoard.notice="The chapter conditions changed. Review this plan again."
+                        frame:Update()
+                        return
+                    end
+                    scope="chapter"
+                end
                 if scope=="quick_level" then
                     -- Read XP and the current comparative proof again. A
                     -- short-plan click cannot silently turn into a sustained
@@ -5110,6 +5309,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 desk:Reset()
                 desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
                     scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
+                if scope=="chapter" then desk:ArmChapter(fresh,first,updated.chapter) end
                 if scope=="quick_level" and areaPicker.expeditionFollow then
                     areaPicker.expeditionFollow:ArmQuick(desk.chosen,fresh,first.item)
                 end
@@ -5337,7 +5537,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             frame:RefreshPlanBoard()
             return
         end
-        if desk then desk:Hide();desk:Reset(top or planner and not knownLocation) end
+        if desk then desk:Hide();desk:Reset(top or planner and (not knownLocation or desk.chapterRun~=nil)) end
         if planner then frame:RefreshPlanBoard()
         elseif planBoard and planBoard:IsShown() then planBoard:Close() end
         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
@@ -5426,6 +5626,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.next:SetText("Requirements, entrance and the route still need to be checked.")
                 emptyPane.compare.caption:SetText("Inspect plans")
                 emptyPane.compare:Show()
+            elseif planner and knownLocation and desk and desk.chapterRun then
+                local ch=desk.chapterRun
+                emptyPane.title:SetText(ch.waiting and "Waiting for the next chapter offer" or "Chapter selected")
+                emptyPane.summary:SetText(ch.waiting and "The current step was handed in. The guide will update after the next giver confirms a matching offer."
+                    or "Follow the selected step in your quest log. New quest suggestions are separate.")
+                emptyPane.next:SetText("The guide won't pick up a quest, move you or change your map pin.")
             end
         end
         local comparing=top and not selected and not recordedOnly and #output>0

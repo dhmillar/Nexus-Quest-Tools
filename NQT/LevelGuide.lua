@@ -123,6 +123,18 @@ local function outdoor(map)
         map=parent
     end
 end
+-- Match the Guide census's six stock capital charts. Their legacy map
+-- type 2 is also used by continents, so neither arbitrary type-2 charts
+-- nor unverified interiors can authorize a planning location or pickup.
+-- This helper is deliberately not used by objective/route projection.
+function AT.GetLevelGuidePlayerZoneChart(raw)
+    local map,name=outdoor(raw)
+    if map then return map,name end
+    if not positive(raw) or raw<1453 or raw>1458 or raw%1~=0 or safe(IsInInstance)~=false then return end
+    local info=mapInfo(raw)
+    name=field(info,"name")
+    if field(info,"mapType")==2 and validName(name) then return raw,name end
+end
 -- Forever's playable Skyborne race IDs use bits 32 and 33, not 94/95.
 -- Use hex digits so the upper race bits never pass through a rounded Lua number.
 function AT.QuestCatalogRaceAllows(mask,race,side)
@@ -13257,7 +13269,7 @@ function AT.FollowLevelingLocation(self)
     end
     probe.transient=nil
     if not changed and positive(raw) then
-        local zone,name=outdoor(raw)
+        local zone,name=AT.GetLevelGuidePlayerZoneChart(raw)
         changed=zone and (zone~=snap.currentMap or validName(name) and name~=snap.currentPlaceName)
             or not zone and field(mapInfo(raw),"mapType")==4 and snap.currentPlaceID
                 and snap.currentPlaceID:match("^zone:")
@@ -13558,7 +13570,7 @@ local function buildWindow()
         local result=self.result
         if type(result)~="table" then return true end
         local raw=safe(M and M.GetBestMapForUnit,"player")
-        local normalized=outdoor(raw)
+        local normalized=AT.GetLevelGuidePlayerZoneChart(raw)
         if not normalized and type(result.currentPlaceID)=="string" and result.currentPlaceID:match("^dungeon:") and positive(raw) then
             normalized=raw
         end
@@ -14425,7 +14437,7 @@ local function buildWindow()
             characterAcceptances()[acceptedID]=true
             if batchView then
                 safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true,function()
-                    if safe(IsInInstance)~=true then return outdoor(safe(M and M.GetBestMapForUnit,"player")) end
+                    if safe(IsInInstance)~=true then return AT.GetLevelGuidePlayerZoneChart(safe(M and M.GetBestMapForUnit,"player")) end
                 end)
             end
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then

@@ -5316,6 +5316,46 @@ local function eastOrdinaryOrder(D,from,to,sx,sy,tx,ty,witness,build)
     return true
 end
 
+-- A signed inter-component walk has its own chart projection step,
+-- outside beginPath's ordinary vertex revalidation. Return only one
+-- small readiness proof, not the captured A* path, chain or callbacks.
+local function gatewayProjectionWitness(world,x,y,hints,build)
+    local owner=C_Map
+    local types=Enum and Enum.UIMapType
+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+    local function chart(map)
+        local info=call(owner and owner.GetMapInfo,map)
+        if type(info)~="table" or issecretvalue and issecretvalue(info) then return end
+        local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+        if not (finite(id) and id==map and finite(kind) and finite(parent) and parent>0 and parent~=id) then return end
+        local ownContinent=world==0 and 1415 or world==1 and 1414
+        if kind==zone or kind==continent and map==ownContinent then return kind,parent end
+    end
+    local owners={}
+    for _,m in ipairs(hints) do
+        local kind,parent=chart(m)
+        if kind then owners[#owners+1]={m,kind,parent} end
+    end
+    if #owners==0 then return end
+    return function()
+        if not rawequal(C_Map,owner) or geometryEvidenceBuild()~=build then return false end
+        for _,row in ipairs(owners) do
+            local map=row[1]
+            local kind,parent=chart(map)
+            if kind==row[2] and parent==row[3] then
+                local ready=projectOut(world,x,y,map)
+                if ready then
+                    local w,rx,ry=project(ready)
+                    -- A loosely plausible inverse is not evidence that
+                    -- this specific gate vertex is now available again.
+                    if w==world and (rx-x)^2+(ry-y)^2<=.1^2 then return true end
+                end
+            end
+        end
+        return false
+    end
+end
+
 local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     if not coastObjective then
         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
@@ -5624,12 +5664,19 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
                             nextSection()
                             return
                         end
-                        local out
+                        local out,loading
                         for _,m in ipairs(hint) do
-                            out=projectOut(D.world,v[1],v[2],m)
+                            local missing
+                            out,missing=projectOut(D.world,v[1],v[2],m)
                             if out then break end
+                            loading=loading or missing
                         end
-                        if not out then fail("projection");return end
+                        if not out then
+                            local probe=not coastObjective and loading
+                                and gatewayProjectionWitness(D.world,v[1],v[2],hint,build) or nil
+                            fail("projection",probe)
+                            return
+                        end
                         append(out,distance+v[3]);j=j+1
                     end
                     C_Timer.After(0,projectGate)

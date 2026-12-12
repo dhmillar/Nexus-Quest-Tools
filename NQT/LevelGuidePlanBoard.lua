@@ -37,6 +37,16 @@ local function samePlan(a,b)
 end
 local function samePreview(a,b)
     if not samePlan(a,b) or a.disposition~=b.disposition then return false end
+    if a.kind=="outdoor" then
+        local xx,yy=a.chapter or {},b.chapter or {}
+        if #xx~=#yy then return false end
+        for i,x in ipairs(xx) do
+            local y=yy[i]
+            local c,d=x.contact,y.contact
+            if x.questID~=y.questID or x.requires~=y.requires or x.areaID~=y.areaID or x.dungeon~=y.dungeon
+                or c.npc~=d.npc or c.actor~=d.actor or c.map~=d.map or c.x~=d.x or c.y~=d.y or c.faction~=d.faction then return false end
+        end
+    end
     if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
     if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
     local p,q=a.token,b.token
@@ -98,13 +108,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end)
     end
     sheet.close=button(sheet,"Back",82,function()
-        if sheet.preview then sheet.preview=nil;handlers.refresh()
+        if sheet.preview then sheet.preview,sheet.chapterOnly=nil,nil;handlers.refresh()
         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
         else sheet:Close() end
     end)
     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
     sheet.bags=button(sheet,"Bag quests",113,function()
-        sheet.preview=nil
+        sheet.preview,sheet.chapterOnly=nil,nil
         sheet.bagOnly,sheet.bagOffset=not sheet.bagOnly or nil,1
         if sheet.bagOnly and handlers.refreshBag then handlers.refreshBag() end
         handlers.refresh()
@@ -134,6 +144,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     sheet.compareAlternative:Hide()
     local function card()
         local c=CreateFrame("Frame",nil,sheet)
+        c.chapterToggle=button(c,"Chapter details",127,function()
+            if sheet.preview and sheet.preview.chapter and #sheet.preview.chapter>0 then
+                sheet.chapterOnly=not sheet.chapterOnly or nil
+                handlers.refresh()
+            end
+        end)
+        c.chapterToggle:Hide()
         fill(theme,c,panel):SetAllPoints()
         c.accent=fill(theme,c,rule)
         c.tag=ink(theme,c,11,mint)
@@ -147,6 +164,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         c.preview=button(c,"Preview",82,function()
             if not c.plan then return end
+            sheet.chapterOnly=nil
             if c.plan.kind=="payout" then
                 sheet.preview=handlers.inspectPayout and handlers.inspectPayout(c.plan)
                 if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
@@ -158,13 +176,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end)
         c.use=button(c,"Use this plan",112,function()
             if not c.plan or c.plan.kind=="bag" or c.plan.kind=="payout" or c.plan.disposition~="actionable" then return end
-            handlers.use(c.plan)
+            handlers.use(c.plan,sheet.chapterOnly==true)
         end)
         return c
     end
     sheet.cards={card(),card()}
     function sheet:Close()
-        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout=nil,nil,nil,nil,nil;self:Hide()
+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly=nil,nil,nil,nil,nil,nil;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
@@ -193,8 +211,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             end
             self.preview=preview
         end
+        if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
         local empty=#choices==0
-        local heading=preview and (preview.kind=="bag" and "Review a bag quest"
+        local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
                 or preview.kind=="payout" and "Review the nearby hand-in" or "Review before you go")
             or self.bagOnly and "Quest starters in your bags" or "Choose your next plan"
         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
@@ -245,6 +264,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local dungeon=p and p.kind=="dungeon"
                 local bag=p and p.kind=="bag"
                 local payout=p and p.kind=="payout"
+                local chapter=p and p.chapter
+                local chapterVisible=chapter and preview and self.chapterOnly
                 local h=p and p.horizon
                 local short=h and h.kind=="quick_level"
                 local steady=h and h.kind=="sustained"
@@ -272,9 +293,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
                     risk="Payout only after completing the quest"
                 end
+                if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
                 fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
+                c.xp:SetShown(not chapterVisible);c.risk:SetShown(not chapterVisible)
                 local note=p and type(p.blockers)=="table" and text(p.blockers[1])
                     or p and p.steps[1] and route[p.steps[1].routeEvidence]
                     or (i==1 and "Wait for the game to report your current location and quest offers." or
@@ -288,13 +311,21 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
                 if short then note="Returns to Auto after the quest closes or you level." end
                 if steady then note="Stays selected until you switch or run out of eligible starts." end
+                if chapterVisible then note="Later chapters are not available now. Verify each new offer after the previous hand-in." end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
-                local stepSize=preview and 47 or 50
-                local limit=math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
+                local stepSize=chapterVisible and 42 or preview and 47 or 50
+                local limit=chapterVisible and #chapter
+                    or math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
                 for j,row in ipairs(c.steps) do
                     local step=p and j<=limit and p.steps[j]
-                    local y=106+(j-1)*stepSize
+                    if chapterVisible then
+                        local edge=j<=limit and chapter[j]
+                        step=edge and {kind="inspect",title=edge.title,
+                            detail=("After the prior hand-in, check %s in %s%s."):format(edge.contact.actor,edge.contact.area,
+                                edge.dungeon and ("; dungeon: "..edge.dungeon) or "")} or nil
+                    end
+                    local y=(chapterVisible and 77 or 106)+(j-1)*stepSize
                     fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(j))
                     local stepTitle=step and (text(step.title) or "Quest details")
                     local name=step and (dungeon and j==1 and stepTitle or
@@ -307,13 +338,18 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
                 end
                 local noteY=p and actionY-25 or 55
+                c.notice:SetShown(not chapterVisible or noteY>=77+#chapter*stepSize)
                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
                 box(c.preview,c,12,actionY,82,24)
+                c.chapterToggle:SetShown(not not (p and preview and chapter))
+                c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
+                box(c.chapterToggle,c,12,actionY,127,24)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
-                c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
+                c.use.caption:SetText(chapterVisible and "Follow chapter" or dungeon and "Use prep plan" or short and "Use next level"
                     or steady and "Use zone plan" or "Use this plan")
-                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation")
+                c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
+                    and (not chapterVisible or not short and p.canFollow==true))
             end
         end
         box(self.dungeons,self,w-102,h-33,88,24)
