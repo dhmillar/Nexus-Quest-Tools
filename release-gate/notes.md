@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1742 · WoW Forever
+## Nexus Quest Tools 1.5.1743 · WoW Forever
 
-- **Map pins:** Restored 111 previously blank walking routes across Ashenvale, Duskwood, Azshara, Redridge, Arathi and Tirisfal. Existing valid paths and your original pins remain unchanged.
-- **Dungeon Guide:** Corrected 30 quests across 17 dungeons that could show as ready before all kill objectives were finished. Twenty-three now also show a verified next objective; the other seven ask you to review the active quest instead of guessing where to go.
-- **Rank Quest:** Added 22 verified named pickup sources for 18 objectives across 12 quests, including books, weapons and tools. Fixed two cases of evidence appearing on the wrong objective. No estimated drop rates were added.
+- **Auto Focus:** In two verified Hillsbrad/Silverpine flight-path arrival cases, an already-selected quest now draws its existing route on both maps as soon as the game confirms landing, rather than waiting for the next route refresh. Manual quest selections and map pins keep priority. If no quest is selected at landing, the normal refresh still applies.
+- **Map pins:** Restored 165 previously blank walking routes in Teldrassil, Wetlands, Winterspring, Loch Modan, Badlands, and Durotar. The original pins stay in place.
+- **Rank Quest:** Added verified collection landmarks for 59 objectives across 53 quests. For example, the tooltip distinguishes Morganth’s item pickup in the Tower of Ilgalar from the hand-in at the Tower of Azora. No drop-rate estimates added.
 
-These changes passed offline tests using modeled Forever builds; they are not a claim of full route coverage.
+These changes were tested on modeled Forever builds and do not imply complete route coverage.
