@@ -1,4 +1,5 @@
-## Level Guide, walking, and Rank Quest
-- Auto Party can recommend confirmed outdoor group quests when the game can verify enough nearby companions at the required level. Explicit Solo and manual party sizes are unchanged; this is not dungeon-readiness certification.
-- Retains the current verified manual-pin route across certain brief chart handoffs when the next walking segment is independently confirmed. Offline tests restored continuity for 13 distinct origin-and-pin pairs. No new paths or transport assumptions.
-- Rank Quest supplies nine missing item-source directions and completes two source lists across ten quests. No new drop-rate figures or target changes.
+## Level Guide: put a reward where you actually earn it
+- The Guide now accounts for the onward hand-in on 48 courier and report quests across 21 starting zones. It can recommend comparable verified local work first instead of treating the remote payout as immediate.
+- The other quests stay selectable with their full reported rewards and exact named recipients. A genuinely stronger remote plan can still win, and the Guide does not invent a travel route or estimate.
+
+Verified with 48 distinct offline Atlas and Compare replays, both factions. No routing changes.
