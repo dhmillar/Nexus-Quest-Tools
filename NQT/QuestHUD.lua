@@ -4729,6 +4729,12 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 local direction=not row.partyOnly and (call(AT.GetRankQuestExplorationHint,row.id,o,list)
                     or call(AT.GetRankQuestExactObjectWork,row.id,o))
                 if is(direction,"string") then add(direction,0,.56,.86,.83) end
+                if not row.partyOnly and not ready then
+                    local name,have,need=call(AT.GetRankQuestHeldObjectName,row.id,o,list)
+                    if is(name,"string") then
+                        add(("Object: %s (%d/%d)"):format(name,have,need),0,.62,.85,.82)
+                    end
+                end
             elseif is(label,"string") then
                 local done=field(o,"finished")==true
                 local kill,killNpc
@@ -4864,6 +4870,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     if is(note,"string") then add(note,16,.56,.86,.83) end
                 end
                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
+                if not done and not ready and not row.partyOnly and not item
+                    and (field(o,"type")=="gameObject" or field(o,"type")=="object") then
+                    local name=call(AT.GetRankQuestHeldObjectName,row.id,o,list)
+                    if is(name,"string") and not label:lower():find(name:lower(),1,true) then
+                        add("Object: "..name,0,.62,.85,.82)
+                    end
+                end
                 if not done and not ready and not row.partyOnly and not item
                     and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then
                     local where=call(AT.GetRankQuestVerifiedHuntLandmark,row.id,o)

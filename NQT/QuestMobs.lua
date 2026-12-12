@@ -1749,6 +1749,119 @@ function AT.GetRankQuestExactObjectWork(qid,o)
     return match and match[5]
 end
 
+-- Actual English object labels from the current Forever client, not
+-- target names or coordinates. Efficient Games (CC BY 4.0) pinned
+-- d74e924305bd6b602a99ee6973e0d3b0c6b6ea89. Quest 6870e125d9e7f0b19f3a300e18d5bc9f1edea639;
+-- object details f2475bfc6558e81be3cfeba45141fd8eaa6c8710.
+local exactRankObjectNames={
+    [1043]={"The Scythe of Elune","ffffffffffffffff","A",
+        {381080,19030,1,"find evidence of the scythe of elune","Mound of Dirt"},
+    },
+    [3463]={"Set Them Ablaze!","ffffffffffffffff","",
+        {382262,149025,1,"western tower ablaze","Sentry Brazier"},
+        {382263,149030,1,"southern tower ablaze","Sentry Brazier"},
+        {382264,149031,1,"eastern tower ablaze","Sentry Brazier"},
+        {382265,149032,1,"northern tower ablaze","Sentry Brazier"},
+    },
+    [6381]={"New Life","ffffffffffffffff","H",
+        {383476,177929,10,"gaea seed planted","Gaea Dirt Mound"},
+    },
+    [93547]={"A Thorny Solution","ffffffffffffffff","",
+        {466733,613773,1,"thorn seed planted near inn","Ashen Soil"},
+        {475072,659199,1,"thorn seed planted near storage tower","Ashen Soil"},
+        {475073,659200,1,"thorn seed planted near group of trees","Ashen Soil"},
+    },
+    [96296]={"Fetid Corruption","ffffffffffffffff","",
+        {472745,651430,6,"","Corrupted Growth"},
+    },
+    [97663]={"Supplies and Studies","ffffffffffffffff","H",
+        {476288,668003,1,"small rock rubbing","Etched Stone"},
+        {476289,668004,1,"large rock rubbing","Etched Stone"},
+    },
+}
+function AT.GetRankQuestHeldObjectName(qid,o,list)
+    local p=pos(qid) and exactRankObjectNames[qid]
+    if not p or not public(list,"table") or #list>32
+        or not public(o,"table") or not public(o.type,"string")
+        or (o.type~="gameObject" and o.type~="object")
+        or not public(o.finished,"boolean") or o.finished or not english() then return end
+    local b,v=cohortClientBuild()
+    if not public(v,"string") or v~="1.60.1" or b~=71346 then return end
+    local have,need=o.numFulfilled,o.numRequired
+    if not public(have,"number") or have<0 or have%1~=0 or not pos(need) or have>=need then return end
+    local label=o.text
+    if not public(label,"nil") and (not public(label,"string") or #label>180) then return end
+    local s=public(label,"string") and cleanObjective(label) or ""
+    if not s then return end
+    s=s:gsub("[%.!]+$","")
+    if public(label,"string") then
+        local a,n=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+        if not a then a,n=label:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
+        if a and (tonumber(a)~=have or tonumber(n)~=need) then return end
+    end
+    for _,k in ipairs(nativeActionNotObjects) do
+        if not public(o[k],"nil") then return end
+    end
+    for _,k in ipairs({"objectiveType","typeId","typeID","questID","questId"}) do
+        local raw=o[k]
+        local want=(k=="questID" or k=="questId") and qid or 2
+        if not public(raw,"nil") and (not public(raw,"number") or raw~=want) then return end
+    end
+    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local val=o[k]
+        if not public(val,"nil") and (not public(val,"boolean") or val==(k~="isAvailable")) then return end
+    end
+    local found
+    for i=4,#p do
+        local rule=p[i]
+        if rule[3]==need and rule[4]==s then
+            local r,record=nativeActionIdentity(o,nativeActionRecords,rule[1])
+            local a,object=nativeActionIdentity(o,nativeActionSubjects,rule[2])
+            if r and a and (s~="" or record and object) then
+                if found then return end
+                found=rule
+            end
+        end
+    end
+    if not found then return end
+    local instance=0
+    for _,sibling in ipairs(list) do
+        if not public(sibling,"table") then return end
+        if sibling==o then
+            instance=instance+1
+        else
+            for _,k in ipairs(nativeActionRecords) do
+                if public(sibling[k],"number") and sibling[k]==found[1] then return end
+            end
+            if s~="" and public(sibling.type,"string")
+                and (sibling.type=="gameObject" or sibling.type=="object") then
+                local other=cleanObjective(sibling.text)
+                if other and other:gsub("[%.!]+$","")==s then return end
+            end
+        end
+    end
+    if instance~=1 then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local catalog=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not catalog or catalog[9]~=p[1] or catalog[5]~=p[2] then return end
+    for _,k in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
+        local fn=Q[k]
+        if type(fn)=="function" then
+            local ok,state=pcall(fn,qid)
+            if not ok or not public(state,"nil") and not (public(state,"boolean") and not state
+                or public(state,"number") and state==0) then return end
+        elseif fn~=nil then return end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
+    if not side or p[3]~="" and side~=p[3] or type(UnitRace)~="function" then return end
+    local ok,_,_,race=pcall(UnitRace,"player")
+    if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+        or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
+    return found[5],have,need
+end
+
 function AT.GetRankQuestObjectItemState(qid,o)
     -- This augments Rank Quest only. Keep the stock item action and original
     -- acquisition directions when carried count is absent or unreadable.

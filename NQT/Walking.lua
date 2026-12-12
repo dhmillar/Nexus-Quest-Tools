@@ -2292,7 +2292,15 @@ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
 end
 
+-- A solve-time stock overview proof cannot survive even a same-point
+-- USER_WAYPOINT_UPDATED. Keep the token separate from arrival and paint.
+local nativePinPlacementRevision=0
+function AT.GetSignedOverviewPinEpoch()
+    return nativeRoutingOwner,nativePinPlacementRevision
+end
+
 function AT.RevokeStationaryNativePinHold()
+    nativePinPlacementRevision=nativePinPlacementRevision+1
     if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end
 end
 

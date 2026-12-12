@@ -10368,19 +10368,108 @@ local function exactDryPinFeeder(rows,from,to)
             and finite(b.map) and finite(b.x) and finite(b.y)
             and a.map==b.map and a.x==b.x and a.y==b.y
     end
+    -- A real stock continent pin can own the identical signed outdoor
+    -- target. Independent current hit, two scoped inverses and the default
+    -- inverse must agree; do not grant a new chart/floor or arrival proof.
+    local continent=world==0 and 1415 or 1414
+    local overview,overviewStarted,overviewStillOwns
+    local function overviewProof(raw)
+        if from.map==to.map or witness.reverseScope or witness.follow
+            or witness.reentry or witness.requiresReentry then return end
+        local epoch,db=AT.GetSignedOverviewPinEpoch,AT.db
+        local ownerToken,revision=call(epoch)
+        if not ownerToken or not finite(revision) or not clean(db) or type(db)~="table" then return end
+        local get,has,info,best,hit,city,inverse,forward,vector,body,pose,selected,native=
+            apiMap.GetUserWaypoint,apiMap.HasUserWaypoint,apiMap.GetMapInfo,apiMap.GetBestMapForUnit,
+            apiMap.GetMapInfoAtPosition,apiMap.IsCityMap,apiMap.GetMapPosFromWorldPos,
+            apiMap.GetWorldPosFromMapPos,CreateVector2D,UnitPosition,apiMap.GetPlayerMapPosition,
+            AT.GetSelectedUserWaypoint,AT.GetNativeUserWaypoint
+        local origin,goal={map=from.map,x=from.x,y=from.y},{map=to.map,x=to.x,y=to.y}
+        local source={map=raw.map,x=raw.x,y=raw.y}
+        local signed=AT.NQTDB
+        local tiles,components=D.tiles,signed.DryComponents
+        local service=AT.IsActiveTownServiceWaypoint
+        local types=Enum and Enum.UIMapType
+        local zone,root=types and types.Zone or 3,types and types.Continent or 2
+        local function typed(row,id,kind,parent)
+            if not clean(row) or type(row)~="table" then return false end
+            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(a) and a==id and finite(b) and b==kind
+                and (not parent or finite(c) and c==parent)
+        end
+        local function live()
+            local token,n=call(epoch)
+            return rawequal(token,ownerToken) and finite(n) and n==revision and rawequal(AT.GetSignedOverviewPinEpoch,epoch)
+                and rawequal(C_Map,apiMap) and rawequal(AT.char,owner) and rawequal(AT.db,db)
+                and db.enabled~=false and db.showQuestRoute~=false
+                and rawequal(apiMap.GetUserWaypoint,get) and rawequal(apiMap.HasUserWaypoint,has)
+                and rawequal(apiMap.GetMapInfo,info) and rawequal(apiMap.GetBestMapForUnit,best)
+                and rawequal(apiMap.GetMapInfoAtPosition,hit) and rawequal(apiMap.IsCityMap,city)
+                and rawequal(apiMap.GetMapPosFromWorldPos,inverse) and rawequal(apiMap.GetWorldPosFromMapPos,forward)
+                and rawequal(CreateVector2D,vector) and rawequal(UnitPosition,body)
+                and rawequal(apiMap.GetPlayerMapPosition,pose) and rawequal(AT.GetSelectedUserWaypoint,selected)
+                and rawequal(AT.GetNativeUserWaypoint,native) and rawequal(D.tiles,tiles)
+                and rawequal(AT.NQTDB,signed) and rawequal(signed.DryComponents,components)
+                and rawequal(AT.IsActiveTownServiceWaypoint,service) and D.topologyProof==dryFeederTopology[world]
+                and not witness.reverseScope and not witness.follow and not witness.reentry and not witness.requiresReentry
+                and same(from,origin) and same(to,goal)
+        end
+        local function matches(point,id,v)
+            if not finite(id) or id~=point.map or not clean(v) or not v then return false end
+            local a,b=call(v.GetXY,v)
+            return finite(a) and finite(b) and (a~=0 or b~=0)
+                and a>=0 and a<=1 and b>=0 and b<=1 and abs(a-point.x)<=1e-7 and abs(b-point.y)<=1e-7
+        end
+        local function present()
+            local yes=call(has)
+            return clean(yes) and yes==true
+        end
+        local function owns()
+            local activeService=call(service,source)
+            local id,kind=call(AT.GetWalkingNavigationID)
+            return clean(activeService) and activeService~=true and finite(id) and id==-1
+                and clean(kind) and kind=="waypoint" and same(source,call(native))
+                and present() and live()
+        end
+        return function(actual)
+            if not same(actual,source) or not live() or not outside(InCombatLockdown)
+                or not outside(city,continent) or not outside(city,goal.map) or not outside(city,origin.map)
+                or not present() or not typed(call(info,continent),continent,root,947)
+                or not typed(call(info,goal.map),goal.map,zone,continent)
+                or not typed(call(info,origin.map),origin.map,zone,continent)
+                or not typed(call(hit,continent,source.x,source.y),goal.map,zone) then return false end
+            local w,a,b=project(source)
+            local W,u,v=project(goal)
+            if w~=world or W~=world or not exact(a,b,u,v) then return false end
+            local V=call(vector,a,b)
+            if not clean(V) or not V or not matches(goal,call(inverse,world,V))
+                or not matches(goal,call(inverse,world,V,goal.map))
+                or not matches(source,call(inverse,world,V,continent)) then return false end
+            return owns()
+        end,owns
+    end
     local function pin(confirmSource)
         if confirmSource then
             local id,source=call(AT.GetWalkingNavigationID)
             if not finite(id) or id~=-1 or not clean(source) or source~="waypoint" then return end
         end
-        local active,open,raw=call(AT.GetSelectedUserWaypoint)
-        if not same(active,to) then return end
+        local ok,active,open,raw,gap,rawPoint=pcall(AT.GetSelectedUserWaypoint)
+        if not ok or not same(active,to) then return end
         if finite(raw) then
-            if raw~=to.map or call(apiMap.HasUserWaypoint)~=true then return end
+            if call(apiMap.HasUserWaypoint)~=true then return end
             local native=call(AT.GetNativeUserWaypoint)
-            if not same(native,to) then return end
+            if raw==to.map then
+                if not same(native,to) or overview then return end
+            elseif raw==continent and clean(open) and open==nil and clean(gap) and gap==nil
+                and same(native,rawPoint) and native.map==continent then
+                if not overview then
+                    overviewStarted=call(debugprofilestop)
+                    overview,overviewStillOwns=overviewProof(native)
+                end
+                if not overview or not overview(native) then return end
+            else return end
             return true,nil,native
-        elseif clean(open) and type(open)=="table" then return true,open end
+        elseif not overview and clean(open) and type(open)=="table" then return true,open end
     end
     if not unblocked() then return end
     local owned,open,native=pin(true)
@@ -10546,7 +10635,7 @@ local function exactDryPinFeeder(rows,from,to)
     -- The prelude is bounded by 12 dry steps and 32 signed witnesses.
     -- Like the existing solver, time the native projection work itself.
     -- No extra callbacks and no partial path on a failure.
-    local begin=call(debugprofilestop)
+    local begin=overviewStarted or call(debugprofilestop)
     local function inBudget()
         if not finite(begin) then return true end
         local now=call(debugprofilestop)
@@ -10584,6 +10673,16 @@ local function exactDryPinFeeder(rows,from,to)
         or not checkedDryContinuationCell(D,more[1],more[2],more[5],follow.heights[3])
         or not matchesDryContinuationHash(rows,firstRev,meta[8])
         or not matchesDryContinuationHash(secondRows,secondRev,more[8])) then return end
+    if overview then
+        -- The foreground projection callbacks can invalidate even an
+        -- identical re-pin. Recheck the original surveyed row, proof and
+        -- live footing after those callbacks and before returning geometry.
+        if not unblocked() or not liveGround(h) or not outside(InCombatLockdown)
+            or not AT.NQTDB or AT.NQTDB.MapPinDryLinks~=all or not all or all[world]~=domain
+            or domain.rows[witness.row]~=bridge or bridge[5]~=rows
+            or not matchesDryContinuationHash(rows,false,meta[8])
+            or not inBudget() or not overviewStillOwns() then return end
+    end
     return {waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
 end
