@@ -426,3 +426,7 @@ To diagnose a visible stutter, use `/nqt perf start`, play the same route or mov
 ### Rank Quest field action credits
 
 Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.
+
+### Rank Quest item search directions
+
+Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

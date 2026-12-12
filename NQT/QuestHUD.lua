@@ -3391,7 +3391,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     else acquisition=fieldHint end
                 end
                 local creditHint=not row.partyOnly and not done and not acquisition and not fieldHint
-                    and call(AT.GetRankQuestCreditActionHint,row.id,o)
+                    and (call(AT.GetRankQuestCreditActionHint,row.id,o)
+                        or call(AT.GetRankQuestItemFieldHint,row.id,item,o))
                 if is(creditHint,"string") and not (shownCreditHints and shownCreditHints[creditHint]) then
                     shownCreditHints=shownCreditHints or {}
                     shownCreditHints[creditHint]=true

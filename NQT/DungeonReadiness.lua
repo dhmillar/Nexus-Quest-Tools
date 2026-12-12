@@ -302,6 +302,16 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             return plan
         end
     end
+    if inspectScene and intents and selected and spec[2]==209 and r.questID==80411 then
+        local solo=safe(AT.GetKazdorSoloEvidence,result,place,r.quest,status)
+        if solo then
+            plan.kazdorSolo=solo
+            plan.partyRequired=false -- this quest only, not ordinary Zul'Farrak
+            plan.preparation={note=solo.note}
+            plan.next=solo.next
+            return plan
+        end
+    end
     local landmark
     if selected and opts.passive~=true and spec[2]==3001 and r.questID==95925 then
         landmark=safe(AT.GetShaperLandmarkEvidence,result,place,r.quest,status,plan.arrival)

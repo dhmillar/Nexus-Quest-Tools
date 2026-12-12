@@ -601,6 +601,54 @@ end
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
+-- Blizzard's Classic level-50 temple class lanes (news/23302789,
+-- news/24182548), joined to exact Forever IDs, titles, levels and scope.
+-- The raw Forever export's zero class field is missing evidence here,
+-- not permission to treat these spells/quests as universally available.
+-- This supplements only identity: no faction unlock, schedule or
+-- prerequisite may be inferred from the old article's class lane.
+do
+local templeClass={
+    [8417]={1,"A Troubled Spirit"},[8423]={1,"Warrior Kinship"},[8424]={1,"War on the Shadowsworn"},
+    [8425]={1,"Voodoo Feathers",81},
+    [8414]={2,"Dispelling Evil"},[8416]={2,"Inert Scourgestones"},
+    [8418]={2,"Forging the Mightstone",81},
+    [8151]={4,"The Hunter's Charm"},[8153]={4,"Courser Antlers"},[8231]={4,"Wavethrashing"},
+    [8232]={4,"The Green Drake",81},
+    [8233]={8,"A Simple Request"},[8234]={8,"Sealed Azure Bag"},[8235]={8,"Encoded Fragments"},
+    [8236]={8,"The Azure Key",81},
+    [8254]={16,"Cenarion Aid"},[8255]={16,"Of Coursers We Know"},[8256]={16,"The Ichor of Undeath"},
+    [8257]={16,"Blood of Morphaz",81},
+    [8410]={64,"Elemental Mastery"},[8412]={64,"Spirit Totem"},[8413]={64,"Da Voodoo",81},
+    [8250]={128,"Magecraft"},[8251]={128,"Magic Dust"},[8252]={128,"The Siren's Coral"},
+    [8253]={128,"Destroy Morphaz",81},
+    [8419]={256,"An Imp's Request"},[8420]={256,"Hot and Itchy"},[8421]={256,"The Wrong Stuff"},
+    [8422]={256,"Trolls of a Feather",81},
+    [9051]={1024,"Toxic Test",1},[9052]={1024,"Bloodpetal Poison"},
+    [9053]={1024,"A Better Ingredient",81},[9063]={1024,"Torwa Pathfinder"},
+}
+local guideClassTokens={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
+    SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
+local function validGuideClass(v)
+    return positive(v) and v==floor(v) and v<=53
+end
+function AT.ReadLevelGuideClassIdentity()
+    local _,token,value=safe(UnitClass,"player")
+    if validGuideClass(value) then return value end
+    local base,baseID=safe(UnitClassBase,"player")
+    if validGuideClass(baseID) then return baseID end
+    return guideClassTokens[token] or guideClassTokens[base]
+end
+function AT.GetLevelingGuideClassMask(q,d)
+    local authored=recordedClassMask[q]
+    if authored then return authored end
+    local supplied=field(d,8)
+    if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
+    local reference=templeClass[q]
+    if reference and d and d[1]==50 and d[2]==52 and d[3]==0 and d[4]==(reference[3] or 0)
+        and d[9]==reference[2] then return reference[1] end
+end
+end
 local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde",
@@ -1612,12 +1660,12 @@ function AT.BuildLevelGuide(playerLevel,size)
         return positive(qLevel) and qLevel<level-greenRange
     end
     local race=AT.ReadLevelGuideRaceIdentity()
-    local _,_,class=safe(UnitClass,"player")
+    local class=AT.ReadLevelGuideClassIdentity()
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
     local centaurReactions={}
-    local awaitingRace
+    local awaitingRace,awaitingClass
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
     local dungeonFaction={}
     for _,entry in pairs(type(journal)=="table" and journal or {}) do
@@ -2520,7 +2568,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
                 end
                 local isDone=done(q)
-                local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race) and maskHas(recordedClassMask[q] or d[8],class)
+                local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race)
+                local classMask=AT.GetLevelingGuideClassMask(q,d)
+                local classOkay=not classMask or class and maskHas(classMask,class)
                 -- Exact catalog restrictions remain positive exclusions.
                 -- The absence of a restriction is not proof of an offer.
                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
@@ -2536,7 +2586,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- quests. Only a real held quest or live starting POI wins.
                 local plausible=plausibleQuest(q,d and d[9])
                 local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
-                if p.kind=="dungeon" and (h or liveStart or plausible) then
+                if p.kind=="dungeon" and (h or classOkay and (liveStart or plausible)) then
                     local function record(dungeonPlace)
                         local census=dungeonCensus[dungeonPlace]
                         if not census then census={total=0,held=0};dungeonCensus[dungeonPlace]=census end
@@ -2550,6 +2600,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                 end
                 local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
+                if canConsider and not h and classMask and not class and isDone~=true and (liveStart or plausible) then
+                    awaitingClass=level==reported or awaitingClass
+                end
+                canConsider=canConsider and classOkay
                 if canConsider and not h and not race and p.kind=="zone" and d then
                     local mask=d[5]
                     -- Broad faction masks are already checked above. A
@@ -3034,7 +3088,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
-        awaitingRace=awaitingRace or nil,
+        awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
@@ -9139,6 +9193,45 @@ function AT.GetLevelingFieldGoal(qid)
     if type(text)=="string" and text~="" and not text:find("[|$%c]") then return text end
 end
 
+-- Two audited outdoor quests can use recorded copy while the current
+-- native objective text is cold. This is not a live progress claim.
+function AT.GetLevelGuideHeldRecordedBrief(q)
+    local id=field(q,"id")
+    local map=id==275 and 1437 or id==3883 and 1449
+    if not map or not q.confirmed or not q.held or q.status~="In log" or q.journeyUnavailable or q.journeyFailed
+        or characterAcceptances()[id]==false or not exactVisibleProgressHold(id)
+        or safe(IsInInstance)~=false or safe(Q and Q.IsQuestDisabledForSession,id)==true
+        or safe(Q and Q.IsFailed,id)==true or completionFlag(id)==true
+        or safe(Q and Q.GetQuestUiMapID,id,false)~=map or outdoor(map)~=map then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local locale=safe(GetLocale)
+    local version,build=safe(GetBuildInfo)
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if (id==275 and faction~="Alliance") or (faction~="Alliance" and faction~="Horde")
+        or (locale~="enUS" and locale~="enGB") or version~="1.60.1"
+        or (build~="71139" and build~="71309" and build~="71346")
+        or (ready~=false and ready~=0) then return end
+    local source=Q and Q.GetQuestObjectives
+    if type(source)~="function" then return end
+    local ok,list=pcall(source,id)
+    if not ok or not plain(list) or list~=nil and type(list)~="table" then return end
+    if list and next(list) then
+        local o=list[1]
+        if #list~=1 or next(list,1)~=nil or type(o)~="table" or not plain(o)
+            or field(o,"finished")~=false or not plain(o.text) or validName(o.text) and o.text:find("%S") then return end
+        local kind=field(o,"type")
+        if not plain(o.type) or kind~=nil and kind~="unknown"
+            and not (id==275 and (kind=="monster" or kind=="kill") or id==3883 and kind=="item") then return end
+        for _,k in ipairs({"npcID","creatureID","monsterID","itemID","itemId","objectiveID","objectiveId",
+            "objectID","objectId","gameObjectID","gameObjectId","spellID","areaTriggerID","numRequired","numFulfilled"}) do
+            -- Any populated identity or counter is native progress to
+            -- inspect, not a reason to substitute a static field brief.
+            if not plain(o[k]) or o[k]~=nil then return end
+        end
+    end
+    return exactColdGoals[id]
+end
+
 -- Planning-only text. A named, recorded future recipient is neither a
 -- currently available offer nor a currently ready turn-in. Never send this
 -- result to a marker, route, tracking or ranking function.
@@ -13299,6 +13392,7 @@ function AT.FollowLevelingLocation(self)
         -- An eligible profile can hydrate after the arrival event. Reuse
         -- the five initial probes; stationary complete profiles do no work.
         changed=snap.awaitingRace and AT.ReadLevelGuideRaceIdentity()~=nil
+            or snap.awaitingClass and AT.ReadLevelGuideClassIdentity()~=nil
         if not changed then
             local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
             changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
@@ -14383,6 +14477,10 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckPaladinChargerBagChange,result,charger.questID)==true then
                     queueRefresh(false,true) -- visible mount quest, exact carried items only
+                end
+                if w.mode=="dungeons" and w.selectedQuest==80411 and w.dungeonPlan and w.dungeonPlan.kazdorSolo
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckKazdorSoloBagChange,result)==true then
+                    queueRefresh(false,true) -- redraw only; one exact carried item
                 end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"

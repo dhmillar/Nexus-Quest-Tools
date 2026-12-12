@@ -2140,19 +2140,21 @@ local fieldGenericSubject={"objectID","objectId"}
 local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
 local fieldAreaSubject={"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}
 local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
-local fieldNonSubjects={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
-local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldNonSubjects}
+local fieldItemSubject={"itemID","itemId"}
+local fieldNonSubjects={"gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
+local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldItemSubject,fieldNonSubjects}
 local function nativeFieldMatch(o,rule,caption)
     if caption~=rule[1] or not public(o.type,"string") then return false end
     local kind,want=o.type,rule[4]
     local area=want=="areaTriggerEnter"
-    local counter=want=="monster"
+    local counter=want=="monster" or want=="item"
     if kind~=want and not (want=="talkTo" and kind=="talk")
         and not (area and (kind=="event" or kind=="areatrigger" or kind=="areaTrigger")) then return false end
     local typ=o.objectiveType
     if not public(typ,"nil") and not (public(typ,"number") and typ==rule[5]) then return false end
     if not nativeActionIdentity(o,fieldRecordFields,rule[2]) or not nativeActionIdentity(o,fieldGenericSubject,rule[3]) then return false end
-    local fields=area and fieldAreaSubject or ((want=="talkTo" or counter) and fieldNPCSubject or fieldCriteriaSubject)
+    local fields=area and fieldAreaSubject or want=="item" and fieldItemSubject
+        or ((want=="talkTo" or counter) and fieldNPCSubject or fieldCriteriaSubject)
     if not nativeActionIdentity(o,fields,rule[3]) then return false end
     for _,family in ipairs(fieldTypedSubjects) do
         if family~=fields then
@@ -2296,6 +2298,100 @@ function AT.GetRankQuestCreditActionHint(qid,o)
     local faction=value(UnitFactionGroup,"player")
     local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
     if not side or p[3]~="" and p[3]~=side then return end
+    if p[2]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
+    end
+    return rule[8]
+end
+
+-- Search/access directions for exact Forever item objectives, independently
+-- of the source attribution the addon already resolves from observations.
+-- Efficient Games enUS native quest exports (CC BY 4.0); see README.
+local questItemFieldHints={
+    [70]={"The Legend of Stalvan","ffffffffffffffff","A",0,{"an undelivered letter",379983,910,"item",1,1,71139,"Look in the upstairs chest at the Lion's Pride Inn in Goldshire for Stalvan's letter to Stormwind's Canal District."}},
+    [77]={"A Sticky Situation","ffffffffffffffff","A",0,{"hinterlands honey ripple",380096,8684,"item",1,10,71139,"Search the crates around the abandoned Horde base at Skulk Rock in the Hinterlands. Watch for oozes."}},
+    [134]={"Ogre Thieves","ffffffffffffffff","A",0,{"abercrombie's crate",380144,1349,"item",1,1,71139,"Look around the ogre mound in southern Duskwood for Abercrombie's abandoned crate."}},
+    [483]={"The Relics of Wakening","ffffffffffffffff","A",0,{"raven claw talisman",380557,3405,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."},{"black feather quill",380558,3406,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."},{"sapphire of sky",380559,3407,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."},{"rune of nesting",380560,3408,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."}},
+    [517]={"Elixir of Agony","ffffffffffffffff","H",0,{"keg of shindigger stout",380438,3517,"item",1,1,71139,"Recover the keg of Shindigger Stout from the dwarven barracks at Dun Garok."}},
+    [580]={"Whiskey Slim's Lost Grog","ffffffffffffffff","",0,{"pupellyverbos port",380447,3900,"item",1,12,71139,"Search the water off the Overlook Cliffs in the Hinterlands. The port bottles washed overboard there."}},
+    [825]={"From The Wreckage....","ffffffffffffffff","H",0,{"gnomish tools",380544,4863,"item",1,3,71139,"Swim through the wreckage of Proudmoore's fleet east of Tiragarde Keep in Durotar for the Gnomish Tools."}},
+    [982]={"Deep Ocean, Vast Sea","ffffffffffffffff","A",0,{"silver dawning's lockbox",381026,12191,"item",1,1,71139,"Find the Silver Dawning's lockbox aboard the sunken Silver Dawning, off Darkshore north of Auberdine."},{"mist veil's lockbox",381027,12192,"item",1,1,71139,"Find the Mist Veil's lockbox aboard the sunken Mist Veil, off Darkshore north of Auberdine."}},
+    [1026]={"Raene's Cleansing","ffffffffffffffff","A",0,{"iron shaft",381094,5464,"item",1,1,71139,"Get the wooden key from a corrupted treant near Felwood. Look for the chest in a glade west of the road near the border."}},
+    [1038]={"Velinde's Effects","ffffffffffffffff","A",0,{"velinde's journal",381003,5520,"item",1,1,71139,"Open Velinde's chest with the key in the Sentinels' bunkhouse for her journal. Keep the key for the return."}},
+    [1079]={"Covert Ops - Alpha","ffffffffffffffff","A",0,{"venture co. engineering plans",381211,5718,"item",1,1,71139,"Search inside the Venture Co. lumber mill in Windshear Crag, south of Cragpool Lake, for the engineering plans."}},
+    [1089]={"The Den","ffffffffffffffff","H",0,{"sleepers' key",380726,5689,"item",1,1,71139,"Get the Gatekeeper's Key from the small lantern at the Talon Den entrance. Open the caches to assemble the keys for the hoard."},{"claw key",380727,5690,"item",1,1,71139,"Get the Gatekeeper's Key from the small lantern at the Talon Den entrance. Open the caches to assemble the keys for the hoard."},{"barrow key",380728,5691,"item",1,1,71139,"Get the Gatekeeper's Key from the small lantern at the Talon Den entrance. Open the caches to assemble the keys for the hoard."}},
+    [1421]={"The Lost Caravan","ffffffffffffffff","",0,{"wizards' reagents",381722,6170,"item",1,1,71139,"Look for the wagon and its Caravan Chest in Fallow Sanctuary, in the Swamp of Sorrows. The reagents are inside."}},
+    [1503]={"Forged Steel","ffffffffffffffff","H",1,{"forged steel bars",381346,6534,"item",1,1,71139,"Look for the stolen iron box in the Razormane camps northwest of Thun'grim in the Barrens."}},
+    [1920]={"Investigate the Blue Recluse","ffffffffffffffff","A",8,{"filled containment coffer",381960,7292,"item",1,3,71139,"In the Blue Recluse in Stormwind's Mage Quarter, use the Cantation to reveal the creatures. Subdue then capture them in the coffers."},{"chest of containment coffers",381961,7247,"item",1,1,71139,"Pick up the Cantation of Manifestation and the Chest of Containment Coffers from behind Jennea Cannon."},{"cantation of manifestation",381962,7308,"item",1,1,71139,"Pick up the Cantation of Manifestation and the Chest of Containment Coffers from behind Jennea Cannon."}},
+    [2282]={"Alther's Mill","ffffffffffffffff","A",4,{"token of thievery",381847,7871,"item",1,1,71346,"Pick Lucius's Lockbox at Alther's Mill in Redridge for the Token of Thievery."}},
+    [2359]={"Klaven's Tower","ffffffffffffffff","A",4,{"klaven mortwake's journal",381889,7908,"item",1,1,71139,"Use the Defias Tower Key to get inside, then look for the journal in the Duskwood Chest."},{"defias tower key",381890,7923,"item",1,1,71139,"Steal the key from the spiked zombie outside. Read Kearnen's Journal before entering the tower."}},
+    [2478]={"Mission: Possible But Not Probable","ffffffffffffffff","H",4,{"silixiz's tower key",381943,8072,"item",1,1,71139,"Steal the tower key from Foreman Silixiz before you clear the tower; keep the key."},{"cache of zanzil's altered mixture",381944,8073,"item",1,1,71139,"After defeating Gallywix, pick his lockbox to retrieve the altered mixture."}},
+    [2641]={"Sprinkle's Secret Ingredient","ffffffffffffffff","",0,{"violet tragan",381954,8526,"item",1,1,71139,"Dive beneath the surface of the small lake in the Hinterlands to find the Violet Tragan."}},
+    [2845]={"Wandering Shay","ffffffffffffffff","",0,{"shay's bell",381979,9189,"item",1,1,71139,"Take Shay's Bell from her chest before escorting her. Ring it if she wanders away from the path."}},
+    [3741]={"Hilary's Necklace","ffffffffffffffff","A",0,{"hilary's necklace",380364,10958,"item",1,1,71139,"Search underwater by the fishing spot in the lake at Lakeshire for Hilary's necklace."}},
+    [3845]={"It's a Secret to Everybody","ffffffffffffffff","",0,{"large compass",380579,11104,"item",1,1,71139,"Open the pack pulled from the water for the three loose items. Look for their owner at Marshal's Refuge."},{"curled map parchment",380580,11105,"item",1,1,71139,"Open the pack pulled from the water for the three loose items. Look for their owner at Marshal's Refuge."},{"lion-headed key",380581,11106,"item",1,1,71139,"Open the pack pulled from the water for the three loose items. Look for their owner at Marshal's Refuge."}},
+    [3881]={"Expedition Salvation","ffffffffffffffff","",0,{"research equipment",382970,11112,"item",1,1,71139,"Check both abandoned expedition camps, in the southwest and northeast of Un'Goro Crater, for the missing supplies."},{"crate of foodstuffs",382969,11113,"item",1,1,71139,"Check both abandoned expedition camps, in the southwest and northeast of Un'Goro Crater, for the missing supplies."}},
+    [4787]={"The Ancient Egg","ffffffffffffffff","",0,{"ancient egg",383439,12402,"item",1,1,71139,"Go to the cave behind the amphitheater at the top of Jintha'Alor in the Hinterlands. The Ancient Egg is inside."}},
+    [5064]={"Grimtotem Spying","ffffffffffffffff","H",0,{"secret note #1",382410,12765,"item",1,1,71139,"Search the three separate chests guarded by the Grimtotem in Darkcloud Pinnacle."},{"secret note #2",382411,12766,"item",1,1,71139,"Search the three separate chests guarded by the Grimtotem in Darkcloud Pinnacle."},{"secret note #3",382412,12768,"item",1,1,71139,"Search the three separate chests guarded by the Grimtotem in Darkcloud Pinnacle."}},
+    [5231]={"Target: Dalson's Tears","ffffffffffffffff","H",0,{"dalson's tears cauldron key",382686,13195,"item",1,1,71139,"Defeat the Cauldron Lord in the field at Dalson's Tears, north of Andorhal. Its key opens the cauldron; carry the matching empty bottle."}},
+    [5235]={"Target: Gahrron's Withering","ffffffffffffffff","H",0,{"gahrron's withering cauldron key",382490,13196,"item",1,1,71139,"Defeat the Cauldron Lord at Gahrron's Withering, east of the Bulwark by the Eastern Plaguelands border. Carry that farm's empty sample bottle."}},
+    [6024]={"Hameya's Plea","ffffffffffffffff","",0,{"hameya's key",381674,15767,"item",1,1,71139,"Recover Hameya's Key, then use it at the Mound of Dirt by the wagon behind the Undercroft."}},
+    [6462]={"Troll Charm","ffffffffffffffff","H",0,{"troll charm",383609,16602,"item",1,8,71139,"Look in chests inside Thistlefur Hold, the cave at the end of Thistlefur Village north of Astranaar."}},
+    [6571]={"Warsong Supplies","ffffffffffffffff","H",0,{"warsong saw blades",382573,16742,"item",1,1,71139,"Ask Pixel at Splintertree Post for the Warsong Saw Blades."},{"logging rope",382576,16743,"item",1,1,71139,"Recover the Logging Rope from the Thistlefur and Foulweald furbolgs."},{"warsong oil",382575,16744,"item",1,1,71139,"Look for the Warsong Oil at the satyr rituals in Night Run, Satyrnaar or Xavian."},{"warsong axe shipment",382574,16745,"item",1,1,71139,"Pick up the axe shipment from Wharfmaster Lozgil in Booty Bay."}},
+    [7722]={"What the Flux?","ffffffffffffffff","",0,{"secret plans: fiery flux",383951,18922,"item",1,1,71139,"Search deep in the Slag Pit of the Cauldron, near Overseer Maltorius, for the stolen plans."}},
+    [91777]={"Rare Books","ffffffffffffffff","A",0,{"geomancy for curious young wizards",463429,248003,"item",1,1,71139,"Search the Jasperlode Mine for the two missing books. Paxton's quest warns to bring help for the kobolds."},{"arcane explainer: magical stuff in simple words",463430,248004,"item",1,1,71139,"Search the Jasperlode Mine for the two missing books. Paxton's quest warns to bring help for the kobolds."}},
+    [92551]={"Stolen Supplies","ffffffffffffffff","",0,{"stolen shen'dar supplies",465048,252760,"item",1,10,71139,"Look for the stolen supply caches in Falaath Village in the Shen'dar Highlands."}},
+    [94896]={"Aid For The Refugees","ffffffffffffffff","",0,{"abandoned belongings",469316,266433,"item",1,8,71139,"Search the abandoned ruins of Ban'aethal deep in Shadowgale Forest for the refugees' belongings."}},
+    [95569]={"Hope for Hatchlings","ffffffffffffffff","",0,{"hyjal owl egg",470950,269920,"item",1,12,71139,"Check the abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs."}},
+    [95943]={"Foreman's Plight","55155555b1354c4d","A",0,{"foreman's crate",471697,271620,"item",1,1,71139,"Look for the Foreman's Crate at the grove northwest of Bertrand in Farholde Keep."}},
+    [96971]={"To Outfox a Demon","ffffffffffffffff","",0,{"abandoned supplies",474622,275958,"item",1,8,71139,"Use the supplied tuft of fur to distract the demons guarding the abandoned supplies."}},
+    [97237]={"Shelf Picked","ffffffffffffffff","",0,{"trollbane conquests",475497,277194,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."},{"the forsaken ally",475498,277195,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."},{"field accounts of horde razings",475499,277196,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."},{"cycles of morality",475496,277197,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."}},
+    [97279]={"Wayward Weapons","ffffffffffffffff","H",0,{"abandoned training weapon",475713,277653,"item",1,6,71139,"Pick up the discarded training weapons from the ground around the boar area. They are not a boar kill objective."}},
+    [98069]={"Stolen Freewind Supplies","aa2aaaaa4e0ab3b2","H",0,{"stolen freewind supplies",476828,279383,"item",1,8,71139,"Look for the stolen supplies around the harpies west of Freewind Post, at the foot of the cliff and in the cave above."}},
+    [98208]={"Bloom of the Heavens","ffffffffffffffff","",0,{"nord'el",477003,279915,"item",1,1,71139,"Search the Flying Osprey wreckage south of Menethil Harbor. The Nord'el was part of its cargo."}},
+    [98321]={"Flintfire's Shipment","ffffffffffffffff","A",0,{"flintfire's shipment",477369,280413,"item",1,8,71139,"Recover the abandoned shipments in the Grizzled Den, west of the quest giver. The miners dropped them when they fled."}},
+    [1141]={"The Family and the Fishing Pole","ffffffffffffffff","A",0,{"darkshore grouper",380903,12238,"item",1,6,71139,"Fish for Darkshore Grouper off the coast of Darkshore; bring your catch to Gubber Blump in Auberdine."}},
+    [6607]={"Nat Pagle, Angler Extreme","ffffffffffffffff","",0,{"feralas ahi",382544,16967,"item",1,1,71139,"Fish for Feralas Ahi in the Verdantis River in Feralas."},{"sar'theris striker",382546,16968,"item",1,1,71139,"Fish for Sar'theris Striker along Sar'theris Strand in Desolace."},{"savage coast blue sailfin",382547,16969,"item",1,1,71139,"Fish for Savage Coast Blue Sailfin along the Savage Coast of Stranglethorn Vale."},{"misty reed mahi mahi",382545,16970,"item",1,1,71139,"Fish for Misty Reed Mahi Mahi at Misty Reed Strand in the Swamp of Sorrows."}},
+    [96781]={"What's the Big Idea?","ffffffffffffffff","",4,{"barton's scouting report",474187,275482,"item",1,1,71139,"Find Barton among the Syndicate at Strahnbrad and pickpocket his report. Do not kill him."}},
+}
+function AT.GetRankQuestItemFieldHint(qid,item,o)
+    local p=pos(qid) and questItemFieldHints[qid]
+    if not p or not (public(item,"nil") or pos(item)) or not public(o,"table")
+        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string")
+        or #o.text>190 or not english() then return end
+    local caption=cleanObjective(o.text)
+    if not caption then return end
+    caption=caption:gsub("[%.!]+$","")
+    local rule
+    for i=5,#p do
+        local row=p[i]
+        if (item==nil or item==row[3]) and nativeFieldMatch(o,row,caption) then
+            if rule then return end
+            rule=row
+        end
+    end
+    if not rule then return end
+    local build,version=cohortClientBuild()
+    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[1] or title~=nil and title~=p[1]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if ready==true or ready==1 then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
+    if not side or p[3]~="" and p[3]~=side then return end
+    if p[4]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[4] then return end
+    end
     if p[2]~="ffffffffffffffff" then
         if type(UnitRace)~="function" then return end
         local ok,_,_,race=pcall(UnitRace,"player")

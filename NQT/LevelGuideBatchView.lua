@@ -2607,6 +2607,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 local o=rows[i]
                 if ordinary(o) and type(o)=="table" then
                     local text=safeTitle(o.text)
+                    if text and not text:find("%S") then text=nil end
                     local have,need,done=o.numFulfilled,o.numRequired,o.finished
                     local exact=ordinary(have) and type(have)=="number" and have>=0 and have%1==0
                         and id(need) and have<=need
@@ -2651,6 +2652,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if action or landmark then
                 local progress=#lines>0 and ("\n\nCurrent progress\n"..table.concat(lines,"\n")) or ""
                 return "Next action",(action or landmark)..progress,"objectives",q,true,not not landmark
+            end
+        end
+        if #lines==0 and q.status=="In log" and ready~=true and ready~=1 then
+            local brief=safeTitle(read(AT.GetLevelGuideHeldRecordedBrief,q))
+            if brief then
+                return "Recorded objective",brief.."\n\nCurrent progress is unavailable.",nil,q,true
             end
         end
         return "In progress",#lines>0 and table.concat(lines,"\n\n")
