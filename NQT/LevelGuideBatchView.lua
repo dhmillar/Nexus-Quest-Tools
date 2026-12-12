@@ -1003,8 +1003,9 @@ function AT.BuildLevelingProspects(snapshot)
         and nearby.map==currentMap and nearby.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
         and read(IsInGroup)==true and read(IsInRaid)==false and read(IsInInstance)==false
         and read(UnitOnTaxi,"player")==false) then nearby=nil end
-    local materialCounts={}
+    local materialCounts,feeChecks={},{}
     snapshot.levelingMaterialCounts=materialCounts
+    snapshot.levelingForecastFees=nil
     local slots=questlogSlots(C_QuestLog,snapshot)
     local origin,checkedOrigin,sizeX,sizeY
     local function appliesNearby(target)
@@ -1046,7 +1047,7 @@ function AT.BuildLevelingProspects(snapshot)
             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
-                reputationStarts=0,
+                reputationStarts=0,feeStarts=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
@@ -1073,7 +1074,19 @@ function AT.BuildLevelingProspects(snapshot)
                         and state.held==false
                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
                     local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
-                    if new and q.levelingCentaurPayout then
+                    local fee=new and offer and not q.levelingCentaurPayout
+                        and read(AT.GetLevelingForecastFee,snapshot,q,offer,feeChecks)
+                    if fee then
+                        local name=safeTitle(q.name) or ("Quest #"..q.id)
+                        local note=AT.LevelingForecastFeeText(fee)
+                        local reward=fee.reportedXP and (" / %d XP after requirements"):format(fee.reportedXP) or ""
+                        unique[q.id],unique[tostring(q.variantKey or q.id)]=true,true
+                        a.feeStarts=a.feeStarts+1
+                        a.rows[#a.rows+1]={id=q.id,name=name,action="fee_pickup",actionable=false,
+                            xp=0,order=0,giver=fee.actor,
+                            fee=fee,recordedDetail="Offer confirmed / "..note..reward}
+                        a.sources[q.id]={quest=q,offerMap=offer.map,offerPlaceID=offer.id}
+                    elseif new and q.levelingCentaurPayout then
                         -- Keep real starts inspectable without counting a
                         -- deferred payout as zero XP, unknown XP, or a route.
                         if offer then
@@ -1290,6 +1303,7 @@ function AT.BuildLevelingProspects(snapshot)
             end
         end
     end
+    snapshot.levelingForecastFees=feeChecks.affordability
     return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots)
 end
 
@@ -1387,7 +1401,7 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
         return {name=name,confirmed=announced,group=a and announced-a.preferredCount or 0,
             reported=a and a.verified or 0,estimated=a and a.pickupEstimated or 0,
             unknown=a and a.pickupUnknown or 0,zero=a and a.pickupZero or 0,scouts=a and a.leads or 0,
-            reputation=a and a.reputationStarts or 0,
+            reputation=a and a.reputationStarts or 0,fees=a and a.feeStarts or 0,
             paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
     end
     local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
@@ -1411,6 +1425,7 @@ local function receiptScope(s)
     local parts={("%d confirmed"):format(s.confirmed)}
     if s.group>0 then parts[#parts+1]=("%d with group advice"):format(s.group) end
     if s.reputation>0 then parts[#parts+1]=("%d offered with reputation needed for XP"):format(s.reputation) end
+    if (s.fees or 0)>0 then parts[#parts+1]=("%d offered with coins needed for XP"):format(s.fees) end
     if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
     if s.paid>0 then parts[#parts+1]=("%d already done"):format(s.paid) end
     if s.active>0 then parts[#parts+1]=("%d already in your log"):format(s.active) end
@@ -1432,7 +1447,8 @@ function AT.FormatLevelingDecisionLine(receipt)
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),
                 r.report and "off-chart hand-in" or "delivery")
     end
-    local tail=b.paid>0 and ("; %d already done"):format(b.paid)
+    local tail=(b.fees or 0)>0 and ("; %d need coins to finish"):format(b.fees)
+        or b.paid>0 and ("; %d already done"):format(b.paid)
         or b.active>0 and ("; %d already in log"):format(b.active)
         or b.scouts>0 and ("; %d scout only"):format(b.scouts) or ""
     if receipt.incompleteComparison then
@@ -1485,8 +1501,9 @@ local function prospectProgress(area,level)
 end
 local function prospectPreview(area,level)
     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
-    local parts={("%d available"):format(count+(area.reputationStarts or 0))}
+    local parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
     if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
+    if (area.feeStarts or 0)>0 then parts[#parts+1]=("%d require coins before payout"):format(area.feeStarts) end
     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
@@ -1499,6 +1516,7 @@ local function areaProjection(area,level)
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
     if area.prospects and area.confirmed==0 then
         return band..((area.reputationStarts or 0)>0 and "  |  Confirmed starts; reputation needed for XP"
+            or (area.feeStarts or 0)>0 and "  |  Confirmed starts; coins needed before payout"
             or "  |  No confirmed pickups. Scout rewards depend on offers.")
     end
     local xp=area.prospects and (area.verified or 0)+(area.pickupEstimated or 0) or area.verified
@@ -2177,7 +2195,7 @@ local function expedition(area,snapshot,contacts,capacity,sharedOrigin)
         local map=src.offerMap or area.map
         local live=item.actionable and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="map_offer"
         local p=live and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
-            or not item.actionable and q.giver
+            or not item.actionable and not item.fee and q.giver
         local e={item=item,map=map,place=item.offerPlaceName or area.name,directActor=contacts and contacts[item.id]}
         e.contact=pickupContact(area,item,snapshot.currentMap)
         e.previewContact=e.contact or stockPreviewContact(area,item,snapshot)
@@ -3066,6 +3084,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if not desired and self.chosen and self.chosen.scope~="chapter" then
             local held=self.chosen.scope=="quick_level" and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true
             for _,a in ipairs(areas) do
+                if a.id==self.chosen.id and (a.feeStarts or 0)>0 then
+                    for _,item in ipairs(a.rows) do
+                        if item.fee and item.id==self.chosen.questID then desired=a.id;break end
+                    end
+                    if desired then break end
+                end
                 if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then
                     if self.chosen.scope~="quick_level" or held then desired=a.id;break end
                     for _,row in ipairs(a.rows) do
@@ -3928,9 +3952,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local booked=self.chosen
         local exact=not selected and not self.preview and not self.followHere and booked
-            and (booked.scope=="quick_level" or booked.rewardFirst)
+            and (booked.scope=="quick_level" or booked.rewardFirst or (a.feeStarts or 0)>0)
             and booked.id==a.id and plan.byID[booked.questID]
-        if exact and exact.item.actionable and exact.item.action=="pick_up" and not exact.item.partyDeferred then selected=exact end
+        if exact and (exact.item.fee or exact.item.actionable and exact.item.action=="pick_up"
+            and not exact.item.partyDeferred and (booked.scope=="quick_level" or booked.rewardFirst)) then selected=exact end
         if self.roadbook then
             local leg=plan.byID[self.roadbook.id]
             if self.roadbook.area==a.id and leg and sameContact(self.roadbook.contact,leg.contact) then
@@ -3955,7 +3980,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.area,self.item,self.active=a,item,e
         self.mapOwner,self.mapCharacter=AT.char,characterKey()
         self.browseOwner,self.browseCharacter=AT.char,self.mapCharacter
-        self.chart=item.actionable and chartFor(a,item) or not item.actionable and a.map
+        self.chart=item.actionable and chartFor(a,item) or not item.actionable and not item.fee and a.map
         local trackState=canTrack(a,item)
         local short=height<440
         local bodyTop,foot=65,height-78
@@ -3969,7 +3994,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-        local mode=a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
+        local mode=item.fee and "FEE PREVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
             or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
@@ -3980,7 +4005,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 if step.chain then chains=chains+1 else starts=starts+1 end
             end
         end
-        label(self.mix,self,split,6,rightKey-split-12,17,("%d available"):format(a.confirmed))
+        label(self.mix,self,split,6,rightKey-split-12,17,("%d available"):format(a.confirmed+(a.feeStarts or 0)))
         label(self.offerMix,self,split,24,rightKey-split-12,14,("%d starts / %d follow-ups"):format(starts,chains))
         local boardSpace=picker.planBoard and 105 or 0
         label(self.risk,self,split,40,rightKey-split-12-boardSpace,14,
@@ -3997,7 +4022,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
         box(rim,self,left+8,bodyTop,2,50)
         local at=e.map==w.result.currentMap
-        local verb=(item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
+        local verb=(item.fee and "Confirmed offer in " or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
         local point=e.directActor and "Offer open" or e.coords or "Area only"
         local travel=e.directActor or at and (e.hub or e.place) or verb
         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
@@ -4059,16 +4084,16 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if alternate then chart:ShowFieldMap(variant.map,nil,nil)
             else chart:ShowFieldMap(e.map,e.x,e.y) end
         end
-        local info=e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
+        local info=item.fee and "Offer confirmed; payout deferred" or e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
         label(self.compass,self,12,foot-25,left-22,18,
             alternate and "Area only   /   No verified route" or info.."   /   Not a walking route")
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
-            or (item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
+            or (item.fee and "Review " or item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
         label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
-            or item.partyDeferred and "GROUP OFFER"
+            or item.fee and "COINS NEEDED" or item.partyDeferred and "GROUP OFFER"
             or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
         box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
@@ -4092,7 +4117,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or self.followHere or self.focus or self.roadbook) and plan.singleReward
         local group=groupNotice(item.groupAdvice)
         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
-        label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")
+        label(self.detail,self,x,headline+82,r,17,((item.actionable or item.fee) and "Offer confirmed" or "Offer unconfirmed")
             ..(group and ("  /  "..group) or sole and ("  /  "..fmt(sole.payout).." XP after hand-in") or xp))
         local line=headline+(short and 99 or 109)
         box(rule,self,x,line,r,1)
@@ -4100,14 +4125,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
-        local goal=item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
+        local goal=item.fee and AT.LevelingForecastFeeText(item.fee) or item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
         local unlock=unlockInstruction(a,item)
         local continuation=AT.GetLevelingCampaignContinuations(a,item,w.result)
         for _,option in ipairs(continuation or {}) do
             local line=AT.FormatLevelingCampaignContinuation(option)
             unlock=unlock and (unlock.."\n\n"..line) or line
         end
-        local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
+        local goalLabel=goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared,killOnly,groupHere,totalHere,previewContact
@@ -4167,7 +4192,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
             or "No recorded turn-in to show. Check the quest log once the objectives are done."
         local whyXP
-        if item.xpConfidence=="verified" then
+        if item.fee then
+            whyXP=item.fee.reportedXP and (fmt(item.fee.reportedXP).." XP after requirements. Not counted in this plan while coins are short.")
+                or "XP not reported. Coins are needed before payout."
+        elseif item.xpConfidence=="verified" then
             whyXP=item.delivery and (fmt(item.xp).." XP reported; pays after hand-in in "..item.delivery.area..", not at pickup.")
                 or fmt(item.xp).." XP reported by the game for this quest at your current level. Counted in the zone reward."
         elseif item.xpConfidence=="estimate" then
@@ -4176,7 +4204,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         else
             whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
         end
-        local inline=goalBottom-goalY>=42
+        local inline=item.fee and AT.LevelingForecastFeeText(item.fee) or goalBottom-goalY>=42
             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
                 or shared and ("Do both quests in one trip. See Steps for the shared target"..(killOnly and "." or " and loot."))
@@ -4247,7 +4275,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 local here=r.compared
                 if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
                     comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
-                    local detail=here.paid>0 and ("%d already done"):format(here.paid)
+                    local detail=(here.fees or 0)>0 and ("%d need coins before payout"):format(here.fees)
+                        or here.paid>0 and ("%d already done"):format(here.paid)
                         or here.active>0 and ("%d already in log"):format(here.active)
                         or here.scouts>0 and ("%d scout only"):format(here.scouts)
                         or "no starts confirmed"
@@ -6363,8 +6392,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local here=safeTitle(w.result.currentPlaceName)
         self.work=currentWork()
         local check
-        local rep
+        local rep,fee
         for _,a in ipairs(areas or {}) do
+            if (a.feeStarts or 0)>0 and a.here then
+                for _,row in ipairs(a.rows) do if row.fee and (not fee or row.id<fee.id) then fee=row end end
+            end
             if (a.reputationStarts or 0)>0 then
                 for _,entry in ipairs(a.blocked) do
                     if entry.localOffer and entry.requirement and (not rep or entry.id<rep.id) then rep=entry end
@@ -6414,6 +6446,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.summary:SetText("No new quest can be picked up yet. Finish or turn in a quest to free a slot.")
             self.next:SetText(hasZones and "Compare areas without changing your current plan or pin."
                 or "The guide will check again when you have room.")
+        elseif fee then
+            self.title:SetText("A quest offer here needs coins before payout")
+            self.summary:SetText(fee.name.." is offered. You can accept it if there is room.")
+            self.next:SetText(AT.LevelingForecastFeeText(fee.fee)
+                ..(fee.fee.reportedXP and (" %d XP after requirements."):format(fee.fee.reportedXP) or ""))
         elseif rep then
             self.title:SetText("A quest offer here needs reputation for XP")
             self.summary:SetText(rep.name.." is offered. It can be accepted now if there's space.")
@@ -8129,6 +8166,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return self.activityDecision
     end
     function frame:RefreshPayoutAffordability()
+        if self.RefreshProspectAffordability and self:RefreshProspectAffordability() then return end
         if self.RefreshDungeonHandinAffordability and self:RefreshDungeonHandinAffordability() then return end
         local c,s=self.activityContextForBoard,w.result
         if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and self.areaMode=="leveling"
@@ -8490,6 +8528,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and first and first.item.actionable and not first.item.partyDeferred
         local blocks={}
         if not playerLocation then blocks[1]="Waiting for your character's location."
+        elseif first and first.item.fee then blocks[1]="Offer confirmed. "..AT.LevelingForecastFeeText(first.item.fee)
         elseif a.confirmed==0 then blocks[1]="Scouting only. No offer is confirmed."
         elseif a.preferredCount==0 then blocks[1]="Check recommended group size before starting."
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
@@ -8503,7 +8542,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
                 if e.item.objectStarter then detail="Interact with "..e.item.objectStarter.." / "..detail end
-                if names then
+                if e.item.fee then
+                    detail=e.item.recordedDetail
+                elseif names then
                     detail=names[1].."; "..names[2]..(#names>2 and ("; +%d more"):format(#names-2) or "")
                 elseif e.item.completionWindow then
                     detail=detail.."   /   "..AT.GetLevelGuideQuestTimerCaption(e.item.completionWindow)
@@ -8591,7 +8632,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
-            evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
+            evidence={available=a.confirmed+(a.feeStarts or 0),reportedXP=a.verified,estimatedXP=a.pickupEstimated,
                 reportedZeroRewards=a.pickupZero,unknownRewards=a.pickupUnknown,scouts=a.leads},
             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
                 area=a,step=first and first.item}}
@@ -9342,6 +9383,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         prospectCensus=nil
     end
     frame.InvalidateLevelingPartyProspects=frame.InvalidateLevelingMaterialProspects
+    function frame:RefreshProspectAffordability()
+        if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and w.result==prospectCensus
+            and (self.areaMode=="leveling" or self.areaMode=="topZones")
+            and read(AT.LevelingForecastFeesChanged,w.result)==true) then return end
+        prospectCensus=nil
+        self:Update()
+        return true
+    end
     local function updateAreas()
         if emptyPane then
             emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
@@ -9644,15 +9693,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if comparing then
                     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
-                    local unpayable=item.reputationStarts or 0
+                    local unpayable,fees=item.reputationStarts or 0,item.feeStarts or 0
                     if not ordinal then
                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
-                            or unpayable>0 and "Rep. needed for XP" or count==0 and "Scout only" or "Zero XP")
+                            or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
+                            or count==0 and "Scout only" or "Zero XP")
                             ..(caption~="" and "  /  "..caption or "")
-                    elseif unpayable>0 then
-                        caption=("%s | %d need rep."):format(caption,unpayable)
+                    elseif unpayable>0 or fees>0 then
+                        caption=(caption..(unpayable>0 and (" | %d need rep."):format(unpayable) or "")
+                            ..(fees>0 and (" | %d need coins"):format(fees) or ""))
                     end
-                    if count==0 and unpayable==0 and (item.projectedCount or 0)>0 then
+                    if count==0 and unpayable==0 and fees==0 and (item.projectedCount or 0)>0 then
                         caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
                     elseif scouts>0 then
                         caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
@@ -9660,7 +9711,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.detail:SetText(caption)
                     -- Dashes denote absent evidence, not a zero-XP quest. The
                     -- unknown count applies only to the same confirmed offers.
-                    local values={[2]=tostring(count+unpayable),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
+                    local values={[2]=tostring(count+unpayable+fees),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
                         [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown)}
                     for j=2,#headings do
                         local c=row.comparison[j]

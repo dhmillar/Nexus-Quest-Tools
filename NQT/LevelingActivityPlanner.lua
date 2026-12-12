@@ -1043,7 +1043,8 @@ local function outdoorActivity(c,a,item,sourceRank)
     local point=observed and src.quest.levelingOfferPoints and src.quest.levelingOfferPoints[src.offerPlaceID]
     local blockers={}
     local spot=chart==c.mapID
-    if not observed then blockers[1]="This is a recorded location to check, not a current offer."
+    if item.fee then blockers[1]="Offer confirmed. "..AT.LevelingForecastFeeText(item.fee)
+    elseif not observed then blockers[1]="This is a recorded location to check, not a current offer."
     elseif item.partyDeferred then blockers[1]="Check the suggested party size before committing to these objectives."
     elseif not spot then blockers[1]="The offer is confirmed. A travel path has not been verified." end
     local workZone=observed and item.crossChartWork~=nil and item.crossChartWork==a.name and chart~=a.map and item.crossChartWork or nil
@@ -1084,8 +1085,8 @@ local function outdoorActivity(c,a,item,sourceRank)
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
-            title=(observed and "Pick up " or "Check for ")..item.name,
-            detail=observed and item.objectStarter and ("Interact with "..item.objectStarter)
+            title=(item.fee and "Review " or observed and "Pick up " or "Check for ")..item.name,
+            detail=item.fee and item.recordedDetail or observed and item.objectStarter and ("Interact with "..item.objectStarter)
                 or item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
@@ -1370,6 +1371,101 @@ end
 local function carriedPayoutCopper()
     local coins=get(GetMoney)
     if finite(coins,9007199254740991) and coins%1==0 then return coins end
+end
+-- Exact quest-required money objectives in the Forever client records.
+-- This is not the quest's money reward, any shop price, or the price of
+-- reaching a contact. Never infer it from a description or another stage.
+local forecastFees={
+    [5514]={150000,55,57,28,2,"Mold Rhymes With...",1420,.833,.692,"Apothecary Dithers",11057},
+    [5538]={150000,55,57,28,1,"Mold Rhymes With...",1422,.427,.838,"Alchemist Arbington",11056,true},
+    [94669]={10000,36,41,16591,2,"Pay to Play",2548,.6562,.2137,"Jezap Jinglesprocket",257062},
+    [95296]={1000,36,40,16591,0,"Shipping and Handling",2548,.7707,.5297,"Friz Frazzlespark",255897},
+}
+local function forecastMoney(cost,balance)
+    if balance==nil then return "unknown" end
+    if balance>=cost then return "covered" end
+    return "short"
+end
+function AT.GetLevelingForecastFee(s,q,offer,checks)
+    local r=forecastFees[q.id]
+    if not (r and q.confirmed and q.status=="Pick up" and not q.held and not q.locked
+        and not q.journeyUnavailable and not q.journeyFailed and not q.journeyCarriedStartItem
+        and offer.kind=="zone" and offer.id=="zone:"..r[7] and offer.map==r[7]
+        and s.completed and s.completed[q.id]==false and q.name==r[6]) then return end
+    local side=courierSide(s)
+    if not (side and (r[5]==0 or side==r[5]) and s.level>=r[2] and s.level<60
+        and id(s.currentMap) and s.currentPlaceID=="zone:"..s.currentMap
+        and s.rawPlayerMap==s.currentMap and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
+    local locale=get(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    if type(GetBuildInfo)~="function" then return end
+    local version,raw,_,interface=GetBuildInfo()
+    local b=ordinary(raw) and tonumber(raw)
+    if not (ordinary(version) and version=="1.60.1" and ordinary(interface) and (interface==16000 or interface==16001)
+        and (b==71139 or b==71346 or b==71309 and not r[12])) then return end
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    if not (d and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[4]==0 and d[9]==r[6]) then return end
+    local Q=C_QuestLog
+    if not (get(Q and Q.IsOnQuest,q.id)==false and get(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+        and get(Q and Q.IsRepeatableQuest,q.id)==false and get(Q and Q.IsQuestDisabledForSession,q.id)==false) then return end
+    local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+    local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
+    local chart=get(C_Map and C_Map.GetMapInfo,r[7])
+    if not (q.journeyOffers and q.journeyOffers[offer.id]=="map_offer"
+        and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
+        and point and point.map==r[7] and coordinate(point.x) and coordinate(point.y)
+        and math.abs(point.x-r[8])+math.abs(point.y-r[9])<=.002) then return end
+    if actor and actor~=r[10] or point.catalogEntity and point.catalogEntity~=r[11] then return end
+    if not actor then
+        -- The stock POI carries the exact quest and marker, not a giver name.
+        -- For the two old mold starts only, use the independently documented
+        -- faction-specific NPC and position. A newer conflicting record vetoes.
+        if not (point.stockAnonymous and (q.id==5514 or q.id==5538)) then return end
+        local function agrees(rows)
+            for _,t in ipairs(rows and rows[q.id] or {}) do
+                if (t[4]==0 or t[4]==side) and (t[1]~=r[7] or t[5]~=r[11] or t[6]~=r[10] or t[7]==1) then
+                    return false
+                end
+            end
+            return true
+        end
+        if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers)
+            and agrees(AT.NQTDB and AT.NQTDB.ClassicStarts)) then return end
+    end
+    -- A positive, exact by-ID observation is required. Unavailable, zero
+    -- or contradictory required-money reads do not change ordinary admission.
+    if get(Q and Q.GetRequiredMoney,q.id)~=r[1] then return end
+    if not checks.affordability then
+        checks.balance=carriedPayoutCopper()
+        checks.affordability={}
+    end
+    local status=forecastMoney(r[1],checks.balance)
+    checks.affordability[r[1]]=status
+    if status=="short" then
+        return {amount=r[1],actor=r[10],reportedXP=id(q.exactXP) and q.exactXP or nil}
+    end
+end
+function AT.LevelingForecastFeesChanged(s)
+    local prior=s.levelingForecastFees
+    if not (type(prior)=="table" and next(prior) and courierSide(s)
+        and s.rawPlayerMap==s.currentMap and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return false end
+    local balance=carriedPayoutCopper()
+    for cost,was in pairs(prior) do
+        if forecastMoney(cost,balance)~=was then return true end
+    end
+    return false
+end
+function AT.LevelingForecastFeeText(f)
+    if not f then return end
+    local function coins(n)
+        local g,si,c=math.floor(n/10000),math.floor(n/100)%100,n%100
+        local t={}
+        if g>0 then t[#t+1]=g.."g" end
+        if si>0 then t[#t+1]=si.."s" end
+        if c>0 or #t==0 then t[#t+1]=c.."c" end
+        return table.concat(t," ")
+    end
+    return ("Needs %s before payout. Not enough carried coin."):format(coins(f.amount))
 end
 function AT.LevelingPayoutAffordabilityChanged(c)
     local previous=type(c)=="table" and c.payoutFees

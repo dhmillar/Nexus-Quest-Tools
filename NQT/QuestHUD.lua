@@ -4011,6 +4011,23 @@ function lifecycle.objectReceiptPhase(qid,entry,rows)
     return found
 end
 
+-- The latest ordinary-material witnesses also require the active stock row,
+-- not a stale hand-in, a masked/locked counter, or a foreign quest alias.
+function lifecycle.currentMaterialReceipt(qid,o,entry)
+    for _,key in ipairs({"typeId","typeID","questId","questID"}) do
+        local v=o[key]
+        local want=(key=="typeId" or key=="typeID") and 1 or qid
+        if not ordinary(v) or v~=nil and v~=want then return false end
+    end
+    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local v=o[key]
+        if not ordinary(v) or v~=nil and (not is(v,"boolean") or v==(key~="isAvailable")) then return false end
+    end
+    local cap=dropName(field(o,"text"))
+    if not cap or not entry.caption or cap:lower()~=entry.caption:lower() then return false end
+    return lifecycle.currentVendorQuest(qid)==true
+end
+
 function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
     local byItem=bucket and id(qid) and bucket[qid]
     local entry=byItem and id(item) and byItem[item]
@@ -4090,8 +4107,12 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
         -- Keep each positive source in its original observed build and mode.
         -- The ledger is newest-first; show one per actor, never pool windows.
         local result,seen={},{}
+        local latestOK
         for _,r in ipairs(rows or {}) do
-            if r[6]<=b and not seen[r[1]] then
+            if r[8] and r[6]==b and latestOK==nil then
+                latestOK=lifecycle.currentMaterialReceipt(qid,o,entry)
+            end
+            if r[6]<=b and not seen[r[1]] and (not r[8] or r[6]==b and latestOK) then
                 seen[r[1]]=true
                 result[#result+1]=r
             end
@@ -4277,8 +4298,10 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
                     local where=mapName(r[4])
                     if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
                     tip:AddLine(("%s (NPC %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
-                    tip:AddLine(("Forever b%d%s · %s · %d item slot%s / %d opened loot window%s"):format(
-                        r[6],r[6]~=build and " (older)" or "",group,r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
+                    local period=r[8] and (" · Dec 9–%d, 2026"):format(r[8]) or ""
+                    tip:AddLine(("Forever b%d%s · %s · %d item slot%s / %d opened loot window%s%s"):format(
+                        r[6],r[6]~=build and " (older)" or "",group,r[2],r[2]==1 and "" or "s",
+                        r[3],r[3]==1 and "" or "s",period),.69,.82,.88,true)
                 end
                 tip:AddLine("Ordinary materials from recorded loot. Not a drop chance, route, or exclusive source.",.68,.74,.80,true)
             elseif kind=="creature" then

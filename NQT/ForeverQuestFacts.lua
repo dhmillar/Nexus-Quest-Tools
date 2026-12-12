@@ -14771,6 +14771,200 @@ AT.RankQuestOrdinaryMaterialEvidence={
     },
 }
 
+-- Ordinary material witnesses, exact Forever 71346, Dec 9–12, 2026.
+-- Efficient Games CC BY 4.0, pinned d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
+-- b71346 quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639; loot blob 91626b44d90f6c697ee402e9cdcc478421ad2042.
+-- A shared cloth row is one physical sample; each live quest still binds independently.
+-- Row: NPC, observed slots, opened windows, chart, English name, build, source context, end day.
+do
+local samples={
+ {{422,2,2,1433,"Murloc Flesheater",71346,0,12},{1024,6,10,1437,"Bluegill Murloc",71346,1,12}},
+ {{217,2,3,1431,"Venom Web Spider",71346,1,12},{539,1,7,1431,"Pygmy Venom Web Spider",71346,1,12},{569,1,2,1431,"Green Recluse",71346,1,12}},
+ {{217,1,1,1431,"Venom Web Spider",71346,0,12},{539,2,7,1431,"Pygmy Venom Web Spider",71346,1,12},{569,2,2,1431,"Green Recluse",71346,1,12}},
+ {{422,2,2,1433,"Murloc Flesheater",71346,0,12},{1024,5,10,1437,"Bluegill Murloc",71346,1,12},{1026,1,1,1437,"Bluegill Forager",71346,0,12}},
+ {{1191,4,5,1432,"Mangy Mountain Boar",71346,0,12}},
+ {{217,1,1,1431,"Venom Web Spider",71346,0,12},{539,3,7,1431,"Pygmy Venom Web Spider",71346,1,12},{569,1,2,1431,"Green Recluse",71346,1,12}},
+ {{251661,13,24,2521,"Galestrider",71346,0,12}},
+ {{266849,1,1,1411,"Ridgeshade Lurker",71346,0,12},{266850,4,6,1411,"Ridgeshade Creeper",71346,1,12}},
+ {{260422,12,33,2482,"Ashen Acolyte",71346,1,12}},
+ {{3263,5,25,1413,"Bristleback Geomancer",71346,1,12},{2586,2,2,1417,"Syndicate Highwayman",71346,1,12}},
+ {{604,1,1,1431,"Plague Spreader",71346,0,12},{615,7,16,1433,"Blackrock Tracker",71346,0,12},{1007,5,13,1437,"Mosshide Gnoll",71346,1,12}},
+ {{2589,2,12,1417,"Syndicate Mercenary",71346,1,12}},
+ {{604,4,22,1431,"Plague Spreader",71346,1,12},{615,2,16,1433,"Blackrock Tracker",71346,0,12},{1034,1,2,1437,"Dragonmaw Raider",71346,0,12}},
+ {{2587,1,8,1417,"Syndicate Pathstalker",71346,1,12}},
+}
+local additions={
+ [38]={
+  [730]={record=380059,count=3,side=1,title="Westfall Stew",mask="ffffffffffffffff",caption="Murloc Eye",[1]=samples[1]},
+ },
+ [92]={
+  [1081]={record=380898,count=5,side=1,title="Redridge Goulash",mask="ffffffffffffffff",caption="Crisp Spider Meat",[1]=samples[2]},
+ },
+ [93]={
+  [2251]={record=380143,count=6,side=1,title="Dusky Crab Cakes",mask="ffffffffffffffff",caption="Gooey Spider Leg",[1]=samples[3]},
+ },
+ [150]={
+  [1468]={record=380125,count=8,side=1,title="Murloc Poachers",mask="ffffffffffffffff",caption="Murloc Fin",[1]=samples[4]},
+ },
+ [317]={
+  [769]={record=380195,count=4,side=1,title="Stocking Jetsteam",mask="ffffffffffffffff",caption="Chunk of Boar Meat",[1]=samples[5]},
+ },
+ [418]={
+  [3174]={record=380293,count=3,side=1,title="Thelsamar Blood Sausages",mask="ffffffffffffffff",caption="Spider Ichor",[1]=samples[6]},
+ },
+ [2178]={
+  [5469]={record=382002,count=5,side=1,title="Easy Strider Living",mask="ffffffffffffffff",caption="Strider Meat",[1]=samples[7]},
+ },
+ [4161]={
+  [5465]={record=382372,count=7,side=1,title="Recipe of the Kaldorei",mask="ffffffffffffffff",caption="Small Spider Leg",[0]=samples[8]},
+ },
+ [6031]={
+  [14047]={record=383749,count=30,side=0,title="Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7791]={
+  [2592]={record=384071,count=60,side=1,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7792]={
+  [2592]={record=383879,count=60,side=1,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7793]={
+  [4306]={record=381168,count=60,side=1,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7794]={
+  [4338]={record=384137,count=60,side=1,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7795]={
+  [14047]={record=381659,count=60,side=1,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7798]={
+  [4306]={record=382946,count=60,side=1,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7799]={
+  [4338]={record=383109,count=60,side=1,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7800]={
+  [14047]={record=384203,count=60,side=1,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7802]={
+  [2592]={record=383806,count=60,side=1,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7803]={
+  [4306]={record=383510,count=60,side=1,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7804]={
+  [4338]={record=380879,count=60,side=1,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7805]={
+  [14047]={record=380807,count=60,side=1,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7807]={
+  [2592]={record=384039,count=60,side=1,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7808]={
+  [4306]={record=384241,count=60,side=1,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7809]={
+  [4338]={record=383916,count=60,side=1,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7811]={
+  [14047]={record=384676,count=60,side=1,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7813]={
+  [2592]={record=383981,count=60,side=2,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7814]={
+  [4306]={record=383867,count=60,side=2,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7817]={
+  [4338]={record=384325,count=60,side=2,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7820]={
+  [2592]={record=384262,count=60,side=2,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7821]={
+  [4306]={record=384226,count=60,side=2,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7822]={
+  [4338]={record=383956,count=60,side=2,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7823]={
+  [14047]={record=384147,count=60,side=2,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7824]={
+  [14047]={record=384181,count=60,side=2,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [7826]={
+  [2592]={record=384422,count=60,side=2,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7827]={
+  [4306]={record=384098,count=60,side=2,title="A Donation of Silk",mask="ffffffffffffffff",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [7831]={
+  [4338]={record=384281,count=60,side=2,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7833]={
+  [2592]={record=384081,count=60,side=2,title="A Donation of Wool",mask="ffffffffffffffff",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [7835]={
+  [4338]={record=384082,count=60,side=2,title="A Donation of Mageweave",mask="ffffffffffffffff",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [7836]={
+  [14047]={record=383915,count=60,side=2,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [91920]={
+  [730]={record=463689,count=3,side=2,title="Wild Eyes",mask="ffffffffffffffff",caption="Murloc Eye",[1]=samples[1]},
+ },
+ [92110]={
+  [730]={record=464216,count=3,side=1,title="My First Real Potion",mask="55155555b1354c4d",caption="Murloc Eye",[1]=samples[1]},
+ },
+ [99191]={
+  [2592]={record=479591,count=60,side=1,title="A Donation of Wool",mask="55155555b1354c4d",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [99192]={
+  [4306]={record=479592,count=60,side=1,title="A Donation of Silk",mask="55155555b1354c4d",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [99194]={
+  [14047]={record=479597,count=60,side=1,title="A Donation of Runecloth",mask="ffffffffffffffff",caption="Runecloth",[0]=samples[9]},
+ },
+ [99196]={
+  [2592]={record=479599,count=60,side=2,title="A Donation of Wool",mask="aa2aaaaa4e0ab3b2",caption="Wool Cloth",[0]=samples[10],[1]=samples[11]},
+ },
+ [99197]={
+  [4306]={record=479600,count=60,side=2,title="A Donation of Silk",mask="aa2aaaaa4e0ab3b2",caption="Silk Cloth",[0]=samples[12],[1]=samples[13]},
+ },
+ [99198]={
+  [4338]={record=479601,count=60,side=2,title="A Donation of Mageweave",mask="aa2aaaaa4e0ab3b2",caption="Mageweave Cloth",[0]=samples[14]},
+ },
+ [99199]={
+  [14047]={record=479602,count=60,side=2,title="A Donation of Runecloth",mask="aa2aaaaa4e0ab3b2",caption="Runecloth",[0]=samples[9]},
+ },
+}
+for qid,items in pairs(additions) do
+    local bucket=AT.RankQuestOrdinaryMaterialEvidence[qid]
+    if not bucket then bucket={};AT.RankQuestOrdinaryMaterialEvidence[qid]=bucket end
+    for item,extra in pairs(items) do
+        local current=bucket[item]
+        if not current then bucket[item]=extra
+        elseif current.record==extra.record and current.count==extra.count and current.title==extra.title
+            and current.side==extra.side and current.mask==extra.mask then
+            current.caption=extra.caption
+            for mode=0,1 do
+                if extra[mode] then
+                    local rows=current[mode] or {}
+                    current[mode]=rows
+                    local hasCurrent={}
+                    for _,r in ipairs(rows) do if r[6]>=71346 then hasCurrent[r[1]]=true end end
+                    local at=1
+                    for _,r in ipairs(extra[mode]) do
+                        if not hasCurrent[r[1]] then table.insert(rows,at,r);at=at+1 end
+                    end
+                end
+            end
+        end
+    end
+end
+end
+
 -- Same-build expanded quest-conditioned creature captures (Dec 9–12, 2026).
 -- Efficient Games, CC BY 4.0, revision d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
 -- quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639; loot blob 91626b44d90f6c697ee402e9cdcc478421ad2042.
