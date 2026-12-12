@@ -1,2 +1,2 @@
-- Five tested long-distance walks from the Barrens, Desolace, and Mulgore to Durotar now finish calculating without adding unverified terrain.
-- City of Dalaran shows the faction-specific opening quests and your next preparation step before you travel. It does not mark the dungeon accessible just because the opening quests are complete.
+- Both dungeon boss Auto Macro buttons now skip bosses the client explicitly refuses to mark, instead of reserving their icon. Each press can assign the next free icon to a different eligible boss, preserve existing icons, and ping when supported and enabled.
+- The Level Guide uses Blizzard's suggested group size to prioritize manageable next steps for your current party. Suggested size is not a minimum, and group quests remain visible with their rewards.
