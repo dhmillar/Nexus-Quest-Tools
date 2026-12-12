@@ -808,7 +808,14 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
     end
     local playerMap=origin.map
     if kind=="waypoint" and status=="zeppelin_staging" then
-        if call(AT.IsAtGromgolWalkStage,origin,target)==true then
+        local at,station=call(AT.IsAtGromgolWalkStage,origin,target)
+        if at==true then
+            if station=="Undercity" or station=="Grom'gol" then
+                -- These are Blizzard's destination-specific masters and
+                -- the same NPCs in our Forever transit directory (12137/3150).
+                local master=station=="Undercity" and "Squibby Overspeck" or "Hin Denburg"
+                return "Verified walking ends here. Ask "..master.." about the zeppelin to "..station..". The boarding path is not verified.",false,"zeppelin_option"
+            end
             return "Walk toward Grom'gol zeppelin tower for Orgrimmar. The verified walking line ends before the tower.",false,"zeppelin_option"
         end
         return
@@ -1004,7 +1011,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
 
     if walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach) then
-        local map=snapshot.path.gromgolApproach and 1434 or 1441
+        local mark=snapshot.path.gromgolApproach
+        local map=mark and (mark.source or 1434) or 1441
         local validate=snapshot.path.gromgolApproach and AT.IsGromgolWalkStageCurrent or AT.IsFreewindWalkStageCurrent
         local pos=call(C_Map.GetPlayerMapPosition,map,"player")
         local x,y=travelXY(pos)

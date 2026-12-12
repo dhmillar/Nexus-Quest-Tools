@@ -559,6 +559,9 @@ skycutterTrips={
 -- Undercity tower sits outside that chart and must not use this alias.
 local orgrimmarFromGromgol={map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"}
 local gromgolToOrgrimmar={map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"}
+-- Path 301 is a different pair of platforms on the same continent.
+local gromgolToUndercity={map=1434,world=0,wx=-12406.9,wy=211.8,x=.315,y=.291,name="Grom'gol zeppelin tower"}
+local undercityToGromgol={map=1420,world=0,wx=2062.6,wy=235.3,x=.619,y=.589,name="Undercity zeppelin tower"}
 -- Path 293. Do not conflate its Auberdine pier with another ferry.
 local ruttheranDock={map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"}
 local auberdineRuttheran={map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"}
@@ -584,8 +587,7 @@ local knownShipPairs={
     {orgrimmarFromGromgol,gromgolToOrgrimmar,"Horde","zeppelin"},
     {{map=1411,world=1,wx=1318.1,wy=-4658,x=.510,y=.139,name="Orgrimmar zeppelin tower"},
      {map=1420,world=0,wx=2062.4,wy=293,x=.606,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
-    {{map=1434,world=0,wx=-12406.9,wy=211.8,x=.315,y=.291,name="Grom'gol zeppelin tower"},
-     {map=1420,world=0,wx=2062.6,wy=235.3,x=.619,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
+    {gromgolToUndercity,undercityToGromgol,"Horde","zeppelin"},
 }
 -- TaxiPathNode 303: both 71139 Feralas stops share one chart.
 -- Ship-stop anchors are for guidance only, never as walking vertices.
@@ -612,6 +614,52 @@ projectShipStop=function(dock)
     local world,wx,wy=fromMap(chart,actual)
     if world~=dock.world or (wx-dock.wx)^2+(wy-dock.wy)^2>2^2 then return end
     return actual
+end
+
+-- Only an exact stock destination at the opposite path-301 stop can
+-- sponsor the already certified first walk. The two adjacent Orgrimmar
+-- platforms are not equivalent. Neither transport anchor is a walk goal.
+function AT.GetGromgolUndercityStageWitness(origin,goal)
+    local maps,character,db=C_Map,AT.char,AT.db
+    if not maps or not transitEnabled() or not verifiedTransportBuild()
+        or not checkedPoint(origin) or not checkedPoint(goal) then return end
+    local from,to=gromgolToUndercity,undercityToGromgol
+    if origin.map==to.map then from,to=to,from end
+    if origin.map~=from.map or goal.map~=to.map then return end
+    local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
+        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local function current()
+        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
+            or not transitEnabled() or not verifiedTransportBuild() or safe(UnitFactionGroup,"player")~="Horde"
+            or not rawequal(read,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
+            or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(info,maps.GetMapInfo)
+            or not rawequal(city,maps.IsCityMap) or not rawequal(position,maps.GetPlayerMapPosition)
+            or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+            or safe(best,"player")~=from.map or safe(has)~=true then return end
+        local nav,kind=safe(AT.GetWalkingNavigationID)
+        local raw=safe(AT.GetNativeUserWaypoint)
+        if num(nav) and nav==-1 and ordinary(kind) and kind=="waypoint"
+            and checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
+            and safe(AT.IsActiveTownServiceWaypoint,raw)~=true then return raw end
+    end
+    if not current() then return end
+    local kinds=Enum and Enum.UIMapType
+    local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+    local root=safe(info,1415)
+    if field(root,"mapID")~=1415 or field(root,"mapType")~=continent or field(root,"parentMapID")~=947 then return end
+    for _,p in ipairs({from,to}) do
+        local row=safe(info,p.map)
+        if field(row,"mapID")~=p.map or field(row,"mapType")~=zone or field(row,"parentMapID")~=1415
+            or safe(city,p.map)~=false then return end
+        local stop=projectShipStop(p)
+        if not stop then return end
+        local w,x,y=fromMap(p.map,stop)
+        if w~=0 or (x-p.wx)^2+(y-p.wy)^2>.10^2 then return end
+    end
+    local w,x,y=fromMap(goal.map,goal)
+    if w~=0 or (x-to.wx)^2+(y-to.wy)^2>.10^2 then return end
+    return current()
 end
 
 -- Exact native outbound path-285 witness for the separate Grom'gol

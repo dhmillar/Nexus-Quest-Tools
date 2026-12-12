@@ -6675,7 +6675,340 @@ local gromgolSignedStage={
 -- Only typed outdoor charts of the northern ordinary mainland component.
 -- These are final pin chart candidates, not alternate transport stops.
 local gromgolGoalMaps={[1411]=true,[1440]=true,[1447]=true,[1448]=true,[1452]=true}
+-- Path 301 has two independent, ordinary dry approaches to nearby
+-- ground. Static rows are reciprocal in the signed world-0 atlas and
+-- exclude the other adjacent platform. Neither berth is a walked endpoint.
+local gromgolUndercityStages={
+[1434]={goal=1420,i=-1558,j=26,walk={
+    [2000913]="555333337",
+    [2000914]="55533337",
+    [2000925]="664",
+    [2005010]="55333337",
+    [2005011]="5533337",
+    [2005012]="553337",
+    [2005013]="55337",
+    [2005014]="15337",
+    [2005020]="64",
+    [2005021]="644",
+    [2009105]="353333337",
+    [2009106]="53333337",
+    [2009107]="5333337",
+    [2009108]="533337",
+    [2009109]="53337",
+    [2009110]="5337",
+    [2009115]="4",
+    [2009116]="44",
+    [2013203]="3333337",
+    [2013204]="333337",
+    [2013205]="33337",
+    [2013206]="3337",
+    [2013207]="337",
+    [2013208]="37",
+    [2013209]="7",
+    [2013210]="2",
+    [2013211]="8",
+    [2017299]="7333337",
+    [2017300]="733337",
+    [2017301]="73337",
+    [2017302]="7337",
+    [2017303]="737",
+    [2017304]="77",
+    [2017305]="72",
+    [2017306]="22",
+    [2017307]="82",
+    [2021395]="7733337",
+    [2021396]="773337",
+    [2021397]="77337",
+    [2021398]="7737",
+    [2021399]="777",
+    [2021400]="772",
+    [2021401]="722",
+    [2021402]="222",
+    [2021403]="822",
+    [2025491]="7773337",
+    [2025492]="777337",
+    [2025493]="77737",
+    [2025494]="7777",
+    [2025495]="7772",
+    [2025496]="7722",
+    [2025497]="7222",
+    [2029588]="777737",
+    [2029589]="77777",
+    [2029590]="77772",
+    [2029591]="77722",
+    [2029592]="77222",
+    [2033684]="777777",
+    [2033685]="777772",
+    [2009114]="",
+}},
+[1420]={goal=1434,i=259,j=28,walk={
+    [9406490]="55111111111",
+    [9406491]="51111111111",
+    [9406492]="11111111111",
+    [9406493]="61111111111",
+    [9406494]="66111111111",
+    [9410584]="5555111111",
+    [9410585]="1555111111",
+    [9410587]="5111111111",
+    [9410588]="1111111111",
+    [9410589]="6111111111",
+    [9410590]="6611111111",
+    [9414677]="555555511",
+    [9414678]="551555511",
+    [9414679]="511555511",
+    [9414680]="111555511",
+    [9414681]="555111111",
+    [9414683]="511111111",
+    [9414684]="111111111",
+    [9414685]="611111111",
+    [9414686]="661111111",
+    [9414687]="666111111",
+    [9418773]="55555551",
+    [9418774]="55555511",
+    [9418775]="51555511",
+    [9418776]="11555511",
+    [9418777]="355111111",
+    [9418778]="55111111",
+    [9418779]="51111111",
+    [9418780]="11111111",
+    [9418781]="61111111",
+    [9418782]="66111111",
+    [9418783]="66611111",
+    [9422868]="55555553",
+    [9422869]="5555555",
+    [9422870]="5555551",
+    [9422871]="5555511",
+    [9422872]="1555511",
+    [9422873]="6555511",
+    [9422875]="5111111",
+    [9422876]="1111111",
+    [9422877]="6111111",
+    [9422878]="6611111",
+    [9422879]="6661111",
+    [9426964]="55535553",
+    [9426965]="5555553",
+    [9426966]="555555",
+    [9426967]="555551",
+    [9426968]="555511",
+    [9426972]="111111",
+    [9426973]="611111",
+    [9426974]="661111",
+    [9426975]="666111",
+    [9431059]="555553333",
+    [9431060]="55335553",
+    [9431061]="5535553",
+    [9431062]="555553",
+    [9431063]="55555",
+    [9431064]="55551",
+    [9431065]="55511",
+    [9431068]="11111",
+    [9431069]="61111",
+    [9431070]="66111",
+    [9431071]="66611",
+    [9431072]="664611",
+    [9435156]="55553333",
+    [9435157]="5335553",
+    [9435158]="535553",
+    [9435159]="55553",
+    [9435160]="5555",
+    [9435161]="5551",
+    [9435162]="5511",
+    [9435163]="5111",
+    [9435164]="1111",
+    [9435165]="6111",
+    [9435166]="6611",
+    [9435167]="64611",
+    [9435168]="644611",
+    [9439252]="55353333",
+    [9439253]="5553333",
+    [9439254]="335553",
+    [9439255]="35553",
+    [9439256]="5553",
+    [9439257]="555",
+    [9439258]="551",
+    [9439259]="511",
+    [9439260]="111",
+    [9439261]="611",
+    [9439262]="4611",
+    [9439263]="44611",
+    [9439264]="444611",
+    [9443347]="553333333",
+    [9443349]="5353333",
+    [9443350]="553333",
+    [9443351]="55333",
+    [9443352]="5533",
+    [9443353]="553",
+    [9443354]="55",
+    [9443355]="51",
+    [9443356]="11",
+    [9447444]="53333333",
+    [9447445]="3353333",
+    [9447446]="353333",
+    [9447447]="53333",
+    [9447448]="5333",
+    [9447449]="533",
+    [9447450]="53",
+    [9447451]="5",
+    [9447452]="1",
+    [9451538]="3333333333",
+    [9451539]="333333333",
+    [9451540]="33333333",
+    [9451541]="3333333",
+    [9451542]="333333",
+    [9451543]="33333",
+    [9451544]="3333",
+    [9451545]="333",
+    [9451546]="33",
+    [9451547]="3",
+    [9455633]="73333333333",
+    [9455634]="7333333333",
+    [9455635]="733333333",
+    [9455636]="73333333",
+    [9455637]="7333333",
+    [9455638]="733333",
+    [9455639]="73333",
+    [9455640]="7333",
+    [9455641]="733",
+    [9455642]="73",
+    [9455643]="7",
+    [9455644]="2",
+    [9455645]="42",
+    [9455646]="442",
+    [9459729]="77333333333",
+    [9459730]="7733333333",
+    [9459731]="773333333",
+    [9459732]="77333333",
+    [9459733]="7733333",
+    [9459734]="773333",
+    [9459735]="77333",
+    [9459736]="7733",
+    [9459737]="773",
+    [9459738]="77",
+    [9459739]="72",
+    [9459740]="22",
+    [9459741]="242",
+    [9459742]="842",
+    [9459743]="8442",
+    [9459744]="48442",
+    [9463826]="7773333333",
+    [9463827]="777333333",
+    [9463828]="77733333",
+    [9463829]="7773333",
+    [9463830]="777333",
+    [9463831]="77733",
+    [9463832]="7773",
+    [9463833]="777",
+    [9463834]="772",
+    [9463835]="722",
+    [9463836]="222",
+    [9463839]="8842",
+    [9463840]="88442",
+    [9467922]="7777333333",
+    [9467923]="777733333",
+    [9467924]="77773333",
+    [9467925]="3377773",
+    [9467926]="377773",
+    [9467927]="77773",
+    [9467928]="7777",
+    [9467929]="7772",
+    [9467930]="7722",
+    [9467931]="7222",
+    [9467932]="2222",
+    [9467935]="28842",
+    [9467936]="88842",
+    [9472019]="777773333",
+    [9472020]="73377773",
+    [9472021]="3377777",
+    [9472022]="377777",
+    [9472023]="77777",
+    [9472024]="77772",
+    [9472025]="77722",
+    [9472026]="77222",
+    [9472027]="72222",
+    [9472028]="22222",
+    [9472029]="82222",
+    [9472030]="482222",
+    [9472031]="228842",
+    [9472032]="828842",
+    [9476115]="773377773",
+    [9476116]="73377777",
+    [9476117]="23377777",
+    [9476118]="777777",
+    [9476119]="777772",
+    [9476120]="777722",
+    [9476121]="777222",
+    [9476122]="772222",
+    [9476123]="722222",
+    [9476124]="222222",
+    [9476125]="822222",
+    [9476126]="882222",
+    [9476127]="8482222",
+    [9480212]="723377777",
+    [9480213]="32777777",
+    [9480214]="2777777",
+    [9480215]="2777772",
+    [9480216]="7777222",
+    [9480217]="7772222",
+    [9480218]="7722222",
+    [9480219]="7222222",
+    [9480220]="2222222",
+    [9480221]="8222222",
+    [9480222]="8822222",
+    [9480223]="8882222",
+    [9451548]="",
+}},
+}
+local function gromgolUndercityScope(rule,from,goal)
+    local maps,character,db=C_Map,AT.char,AT.db
+    local body=UnitPosition
+    if not maps or not db or db.enabled==false or db.showQuestRoute==false or db.showQuestFlightAdvice==false
+        or playerSide()~=2 or geometryEvidenceBuild()~="71139" then return end
+    local function no(fn,...)
+        local v=call(fn,...)
+        return (not issecretvalue or not issecretvalue(v)) and v==false
+    end
+    local function onFoot()
+        return no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
+            and no(UnitOnTaxi,"player") and no(InCombatLockdown) and no(IsFalling)
+            and no(UnitInVehicle,"player") and no(UnitIsDeadOrGhost,"player")
+    end
+    if not onFoot() then return end
+    local w,x,y=project(from)
+    if w~=0 then return end
+    local X,Y=floor(x/TILE*67),floor(y/TILE*67)
+    local order=rule.walk[(X+2048)*4096+Y+2048]
+    if order==nil or #order>12 then return end
+    local D=data(from)
+    if not D or D.world~=0 or D.navigationBuild~=71139 or D.cells~=67
+        or D.topologyProof~=dryFeederTopology[0] or not D.endpointFlags2 then return end
+    local roads=factionHazards(0)
+    if not roads then return end
+    local tx,ty=rule.i-D.tx*67,rule.j-D.ty*67
+    local sx,sy=transform(D,from,true,true)
+    if not sx or sx~=X-D.tx*67 or sy~=Y-D.ty*67 or not approachSafe(D,roads,from,sx,sy) then return end
+    local mask,_,layer,narrow=bits(D,tx,ty)
+    if not mask or layer or narrow then return end
+    local native=call(maps.GetPlayerMapPosition,from.map,"player")
+    if not native or issecretvalue and issecretvalue(native) then return end
+    local a,b=call(native.GetXY,native)
+    local U,V,z,world=call(body,"player")
+    if not (finite(a) and finite(b) and abs(a-from.x)<=1e-7 and abs(b-from.y)<=1e-7
+        and finite(U) and finite(V) and finite(z) and finite(world) and world==0
+        and (U-x)^2+(V-y)^2<=.10^2 and call(AT.IsRecoveredWaypointOriginGround,from,0,U,V,z)==true) then return end
+    local p=projectOut(0,x,y,from.map,true)
+    if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
+    local raw=call(AT.GetGromgolUndercityStageWitness,from,goal)
+    if not raw or issecretvalue and issecretvalue(raw) or not rawequal(maps,C_Map)
+        or not rawequal(character,AT.char) or not rawequal(db,AT.db) or not rawequal(body,UnitPosition)
+        or not onFoot() or call(AT.IsBundledWaypointEndpointLayered,goal)~=true then return end
+    local U2,V2,z2,w2=call(body,"player")
+    if not (finite(U2) and finite(V2) and finite(z2) and finite(w2) and w2==0
+        and (U2-U)^2+(V2-V)^2<=.10^2 and abs(z2-z)<=.25) then return end
+    return D,X,Y,order,raw,x,y,rule
+end
 local function gromgolScope(from,goal)
+    local rule=from and gromgolUndercityStages[from.map]
+    if rule and goal and goal.map==rule.goal then return gromgolUndercityScope(rule,from,goal) end
     if not (from and goal and from.map==1434 and gromgolGoalMaps[goal.map] and AT.db
         and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
         and C_Map and playerSide()==2) then return end
@@ -6736,12 +7069,12 @@ end
 
 local function gromgolStagePath(from,goal)
     local maps,character=C_Map,AT.char
-    local D,A,B,order,raw=gromgolScope(from,goal)
+    local D,A,B,order,raw,_,_,rule=gromgolScope(from,goal)
     if not D or #order==0 then return end
     local h=factionHazards(0)
     if not h then return end
     local function exactPoint(x,y)
-        local p=projectOut(0,x,y,1434)
+        local p=projectOut(0,x,y,from.map)
         if not p then return end
         local w,X,Y=project(p)
         if w==0 and (x-X)^2+(y-Y)^2<=.10^2 then return p end
@@ -6766,25 +7099,27 @@ local function gromgolStagePath(from,goal)
         p[#p+1],c[#c+1]=next,dist
         i,j,x,y=I,J,X,Y
     end
-    if i+D.tx*D.cells~=-1566 or j+D.ty*D.cells~=24 or dist>95
+    if i+D.tx*D.cells~=(rule and rule.i or -1566) or j+D.ty*D.cells~=(rule and rule.j or 24) or dist>95
         or not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
     local d,a,b,again=gromgolScope(from,goal)
     if d~=D or a~=A or b~=B or again~=order then return end
     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
-        gromgolApproach={goal=raw,maps=maps,character=character}}
+        gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
+            atlas=rule and D or nil,tiles=rule and D.tiles or nil}}
 end
 
 function AT.IsGromgolWalkStageCurrent(path,from)
     local mark=path.gromgolApproach
-    return mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)
-        and gromgolScope(from,mark.goal)~=nil
+    if not (mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)) then return false end
+    local atlas=gromgolScope(from,mark.goal)
+    return atlas~=nil and (not mark.atlas or rawequal(atlas,mark.atlas) and rawequal(atlas.tiles,mark.tiles))
 end
 
 function AT.IsAtGromgolWalkStage(from,goal)
-    local d,_,_,_,_,x,y=gromgolScope(from,goal)
+    local d,_,_,_,_,x,y,rule=gromgolScope(from,goal)
     if not d then return false end
-    local A,B=(-1566+.5)*TILE/67,(24+.5)*TILE/67
-    return (x-A)^2+(y-B)^2<=6^2
+    local A,B=((rule and rule.i or -1566)+.5)*TILE/67,((rule and rule.j or 24)+.5)*TILE/67
+    return (x-A)^2+(y-B)^2<=6^2,rule and (rule.goal==1420 and "Undercity" or "Grom'gol")
 end
 
 -- SPF 1.51.1 GPL-3.0-or-later derived terrain: World 1 tile 1185,
@@ -7376,7 +7711,8 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         job=job or normal
         return function() stopped=true;if job then job() end end
     end
-    if from and to and from.map==1434 and gromgolGoalMaps[to.map] then
+    local port=from and gromgolUndercityStages[from.map]
+    if from and to and ((from.map==1434 and gromgolGoalMaps[to.map]) or port and port.goal==to.map) then
         local function resolved(path,why,...)
             if not path and why=="offmesh" then
                 local partial=gromgolStagePath(from,to)

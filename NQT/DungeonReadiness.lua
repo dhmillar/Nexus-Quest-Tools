@@ -120,6 +120,51 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
+-- One exact log identity. Native visible indexed rows can precede the
+-- enumerated census; a mismatched index must not impersonate this quest.
+function AT.GetDungeonGuideNativeLogEvidence(id,inspectIndex)
+    if not positive(id) then return end
+    local Q=C_QuestLog
+    local held=safe(Q and Q.IsOnQuest,id)
+    if inspectIndex then
+        local i=safe(Q and Q.GetLogIndexForQuestID,id)
+        local row=positive(i) and i<=512 and safe(Q and Q.GetInfo,i)
+        if field(row,"questID")==id and plain(row.isHeader) and row.isHeader~=true and plain(row.isHidden) then
+            if row.isHidden==true then return "hidden" end
+            held=true
+            local ready=safe(Q and Q.ReadyForTurnIn,id)
+            local marker=field(row,"isComplete")
+            return held,ready==true or ready==1 or marker==true or marker==1,row
+        end
+    end
+    if held==true then
+        local ready=safe(Q and Q.ReadyForTurnIn,id)
+        if ready==true or ready==1 then return true,true end
+        if ready==false or ready==0 then return true,false end
+        return true
+    end
+    return held
+end
+function AT.GetUniqueDungeonQuestRows(place,includeLocked)
+    local rows,seen,locks,rank={},{},{},{}
+    local function append(source,locked)
+        for _,q in ipairs(source or {}) do
+            local id=field(q,"id")
+            if positive(id) then
+                local strength=field(q,"held")==true and (field(q,"status")=="Turn in" and 5 or 4)
+                    or not locked and (field(q,"confirmed")==true and 3 or 2) or 1
+                if not seen[id] or strength>rank[id] then
+                    local slot=seen[id] or (#rows+1)
+                    rows[slot],seen[id],rank[id],locks[id]=q,slot,strength,locked
+                end
+            end
+        end
+    end
+    append(field(place,"quests"),false)
+    if includeLocked then append(field(place,"lockedChains"),true) end
+    return rows,locks
+end
+
 local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
 local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
     local Q=C_QuestLog
@@ -128,21 +173,22 @@ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
         or field(field(result,"retiredPending"),id)==true then return "unavailable" end
     if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable")
         or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "unavailable" end
-    local liveHeld=safe(Q and Q.IsOnQuest,id)
-    local held=field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
+    local liveHeld,liveReady=AT.GetDungeonGuideNativeLogEvidence(id,field(q,"held")~=true)
+    if liveHeld=="hidden" then return "unavailable" end
+    local held=liveHeld==true or field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
         or field(field(result,"pendingAccepted"),id)==true)
     local done=field(field(result,"completed"),id)==true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
         or safe(_G.IsQuestFlaggedCompleted,id)==true or field(field(AT.char,"levelGuideTurnIns"),id)==true
     if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
-    if field(q,"locked") or field(q,"dungeonNeedsPrior") then return "locked" end
-    if held and field(q,"confirmed")==true then
-        if field(q,"status")=="Turn in" and not field(q,"journeyLiveIncomplete") then
+    if held and (field(q,"confirmed")==true or liveHeld==true) then
+        if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete") then
             return pending[id] and "reward_deferred" or "ready"
         end
         local split=field(q,"journeySplitDungeonProgress")
         if field(split,place.id)==false or safe(AT.GetLevelGuideDungeonRewardGate,q,place)=="done_here" then return "leg_done" end
         return "held"
     end
+    if field(q,"locked") or field(q,"dungeonNeedsPrior") then return "locked" end
     if field(q,"confirmed")~=true or field(q,"status")~="Pick up" then
         return field(q,"status")=="Recorded start" and "scout" or "unavailable"
     end
@@ -281,8 +327,8 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         elseif state=="leg_done" then plan.legDone=plan.legDone+1
         elseif state=="unavailable" then plan.unavailable=plan.unavailable+1 end
     end
-    for _,q in ipairs(field(place,"quests") or {}) do add(q) end
-    for _,q in ipairs(field(place,"lockedChains") or {}) do add(q,true) end
+    local unique,locks=AT.GetUniqueDungeonQuestRows(place,true)
+    for _,q in ipairs(unique) do add(q,locks[q.id]) end
     plan.available=plan.readyPickupCount>0 and not plan.belowBand and not plan.aboveBand
 
     local function next(kind,label,row,map,actor,x,y,evidence)

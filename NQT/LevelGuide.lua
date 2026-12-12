@@ -2451,7 +2451,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
     if silkPair then zones[silkPair.map].silkPair,zones[silkPair.map].silkTier=silkPair,silkTier end
     local pending,retired={},{}
-    local pendingLogSlots=0
+    local pendingLogSlots,chargedHeld=0,{}
     local function livePartialObjective(q)
         if not currentArea or currentArea.kind~="zone" or not positive(currentMap)
             or safe(Q and Q.IsFailed,q)==true then return end
@@ -2477,6 +2477,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             and safe(Q and Q.IsQuestDisabledForSession,q)~=true
         if nativeHeld and not listedQuestIDs[q] then
             pendingLogSlots=pendingLogSlots+1
+            chargedHeld[q]=true
             pending[q]=true
             if phase~="native_ready" then accepted[q]="native_held" end
         end
@@ -2569,6 +2570,26 @@ function AT.BuildLevelGuide(playerLevel,size)
     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
         local d,h=data[q],held[q]
+        if d and not h and not retired[q] and not hiddenQuestIDs[q] and level==reported
+            and pickupOwner==AT.char and validName(pickupGUID)
+            and (dungeonAreas[d[3]] or safe(AT.ForeverDungeonForQuest,q)) then
+            local owns,finished,native=safe(AT.GetDungeonGuideNativeLogEvidence,q,true)
+            if owns=="hidden" then
+                hiddenQuestIDs[q],blockedStarts[q]=true,true
+            elseif owns==true and not blocked(q) then
+                -- A native positive is enough to show this exact dungeon
+                -- quest as held, not enough to invent its route or contact.
+                h={title=field(native,"title"),level=knownLevel(field(native,"level"))}
+                held[q]=h
+                if finished==true then ready[q]=true end
+                if native and not listedQuestIDs[q] then
+                    listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
+                    if chargedHeld[q] then pendingLogSlots=pendingLogSlots-1;chargedHeld[q]=nil end
+                elseif not listedQuestIDs[q] and not chargedHeld[q] then
+                    pendingLogSlots,chargedHeld[q]=pendingLogSlots+1,true
+                end
+            end
+        end
         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
             local native=AT.NQTDB and AT.NQTDB.NativeQuestDetails
             d=native and native[q]
@@ -5979,6 +6000,11 @@ local function nextDungeonStep(q,snapshot)
     end
 end
 AT.GetLevelGuideNextDungeonStep=nextDungeonStep
+function AT.GetDungeonBrowseStatusText(q,wait)
+    if q.journeyFailed then return "Quest failed" end
+    if q.held then return q.status=="Turn in" and not wait and "Ready to turn in" or "In progress" end
+    return q.status
+end
 local function drawGuideObjectives(w,q,location,place)
     local panel,content=w.objectives,w.objectivesContent
     local rows=AT.GetLevelGuideObjectiveRows(q.id)
@@ -5992,7 +6018,10 @@ local function drawGuideObjectives(w,q,location,place)
         for _,r in ipairs(rewards) do rows[#rows+1]=r end
     end
     local info=location or startDescription(q.giver)
-    panel.start:SetText(info~="" and info or "Quest start not recorded")
+    if w.mode=="dungeons" and q.held then
+        local phase=AT.GetDungeonBrowseStatusText(q,w.dungeonRewardWaits and w.dungeonRewardWaits[q.id])
+        panel.start:SetText(phase..(info~="" and "\n"..info or ""))
+    else panel.start:SetText(info~="" and info or "Quest start not recorded") end
     local startH=max(13,min(43,safe(panel.start.GetStringHeight,panel.start) or 13))
     panel.scroll:ClearAllPoints()
     panel.scroll:SetPoint("TOPLEFT",9,-31-startH);panel.scroll:SetPoint("BOTTOMRIGHT",-9,6)
@@ -12964,7 +12993,8 @@ end
 function AT.GetDungeonGuideQuestList(p,hideHeld)
     local rows={}
     if not p or p.kind~="dungeon" then return rows end
-    for _,q in ipairs(p.quests or {}) do
+    local unique=AT.GetUniqueDungeonQuestRows and AT.GetUniqueDungeonQuestRows(p) or p.quests or {}
+    for _,q in ipairs(unique) do
         -- Keep an exact held failed quest readable for retry, not actionable.
         local failedHeld=q.held and q.confirmed and q.journeyFailed and positive(q.id)
             and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
@@ -13209,8 +13239,16 @@ render=function()
     local w=guide
     if not w or not w:IsShown() or not w.result then return end
     w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion()
-    local result=w.result
     local journey=w.batchView and w.batchView:IsShown()
+    if not journey then
+        if w.mode=="dungeons" then
+            w.hideHeld=w.dungeonHideHeld
+            if w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(w.selection or w.renderedPlaceID)
+                and w.RefreshJourneyEvidence then w:RefreshJourneyEvidence() end
+        else w.hideHeld=w.zoneHideHeld end
+        if w.inQuestLog then w.inQuestLog:SetChecked(w.hideHeld) end
+    end
+    local result=w.result
     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
     -- Separate tab ownership, not an overlay: Browse rows and map controls
     -- must neither draw outside Journey nor receive input behind it.
@@ -13340,6 +13378,7 @@ render=function()
         if q.held and q.confirmed and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then readyPayments[q.id]=true end
     end
     local browsePaymentWaits=AT.GetLevelGuidePaymentWaits(chosen,function(q)return readyPayments[q] end)
+    w.dungeonRewardWaits=w.mode=="dungeons" and browsePaymentWaits or nil
     local wanted=w.selectedQuest
     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
     for i,q in ipairs(list) do
@@ -13371,7 +13410,7 @@ render=function()
                 -- travel for this dungeon's positively finished leg.
                 if q.held and q.status=="In log" and safe(AT.GetLevelGuideDungeonRewardGate,q,chosen)=="done_here" then
                     legsDone=legsDone+1
-                elseif q.fits and not q.lowXP then recommended=true end
+                elseif not q.held and q.status=="Pick up" and q.fits and not q.lowXP then recommended=true end
             end
         end
         confirmed=confirmed-legsDone
@@ -13691,12 +13730,17 @@ render=function()
             local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
             row.waypoint.caption:SetText(heldTrack and (heldTrack=="active" and "Active" or "Track") or selected and "Stop" or "Track")
             active(row.waypoint,selected)
-            fitLine(row.name,w.questWidth-(canTrack and 88 or 32))
-            fitLine(row.detail,w.questWidth-(canTrack and 88 or 32))
+            local width=w.questWidth-(canTrack and 88 or 32)
+            local showHeld=w.mode=="dungeons" and q.held==true
+            fitLine(row.name,max(45,width-(showHeld and 117 or 0)))
+            fitLine(row.detail,width)
             local status=picked and starterSlotUnverified and "Recorded start" or q.status
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
-            row.status:SetText(status)
-            row.status:Hide()
+            row.status:SetText(showHeld and AT.GetDungeonBrowseStatusText(q,browsePaymentWaits[q.id]) or status)
+            row.status:SetShown(showHeld)
+            if showHeld then
+                row.status:ClearAllPoints();row.status:SetPoint("TOPRIGHT",canTrack and -68 or -8,-4)
+            end
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
             row.status:SetTextColor(unpack(status=="Turn in" and palette.gold or status=="Pick up" and palette.teal or palette.dim))
         end
@@ -14039,7 +14083,11 @@ local function buildWindow()
             edgeSize=1,insets={left=1,right=1,top=1,bottom=1}})
         canvas:SetBackdropColor(.036,.031,.024,.99);canvas:SetBackdropBorderColor(.60,.47,.28,1)
     end
-    w.hideHeld=pref.levelGuideHideHeld~=false
+    w.zoneHideHeld=pref.levelGuideHideHeld~=false
+    -- The Dungeon guide is also a checklist for the run you are in.
+    -- Don't inherit the other Browse tab's default "hide accepted" state.
+    w.dungeonHideHeld=pref.levelGuideDungeonHideHeld==true
+    w.hideHeld=w.zoneHideHeld
     local preferredScale=tonumber(pref.levelGuideScale)
     w.scalePercent=positive(preferredScale) and max(70,min(160,floor(preferredScale+.5))) or 100
     w.npcOptions=type(pref.levelGuideNPCIcons)=="table" and pref.levelGuideNPCIcons or {}
@@ -14109,7 +14157,13 @@ local function buildWindow()
     if check.SetHitRectInsets then check:SetHitRectInsets(0,-110,0,0) end
     check:SetScript("OnClick",function(self)
         w.hideHeld=self:GetChecked() and true or false
-        pref.levelGuideHideHeld=w.hideHeld
+        if w.mode=="dungeons" then
+            w.dungeonHideHeld=w.hideHeld
+            pref.levelGuideDungeonHideHeld=w.hideHeld
+        else
+            w.zoneHideHeld=w.hideHeld
+            pref.levelGuideHideHeld=w.hideHeld
+        end
         w.questOffset=1;render()
     end)
     check:SetScript("OnEnter",function(self)
@@ -14165,6 +14219,7 @@ local function buildWindow()
             -- tab click can precede the queued level-up redraw.
             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
                 or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
+                or w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(rememberedBrowseArea(mode))
                 or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))
                 and not w:RefreshJourneyEvidence() then return end
             if mode=="zones" and w.HasSelectedZoneReadyChanged
@@ -14219,6 +14274,24 @@ local function buildWindow()
     end
     function w:HasQueuedGuideCensus()
         return refreshQueued and refreshQueued.full or false
+    end
+    function w:HasDungeonBrowseLogChanged(area)
+        if not area or not self.result or not AT.GetDungeonGuideNativeLogEvidence then return false end
+        for _,place in ipairs(self.result.places or {}) do
+            if place.id==area and place.kind=="dungeon" then
+                local rows=AT.GetUniqueDungeonQuestRows(place,true)
+                for _,q in ipairs(rows) do
+                    local owns,done=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,not q.held)
+                    if owns==true and not q.held or owns=="hidden" and not q.held
+                        or owns==true and done==true and q.held and q.status=="In log" and not q.journeyFailed
+                        or not (self.result.completed and self.result.completed[q.id]==true)
+                        and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==true
+                        and not safe(AT.IsLevelGuideActiveRepeat,q.id) then return true end
+                end
+                break
+            end
+        end
+        return false
     end
     function w:RefreshJourneyEvidence()
         local result=safe(AT.BuildLevelGuide,nil,self.size)
@@ -14716,7 +14789,22 @@ local function buildWindow()
         row:EnableMouse(true);row:RegisterForClicks("LeftButtonUp")
         row:SetScript("OnClick",function(self)
             if not self.record then return end
-            menu:Hide();selectGuideQuest(w,self.record);render()
+            menu:Hide()
+            if w.mode=="dungeons" and w:HasDungeonBrowseLogChanged(w.renderedPlaceID or w.selection) then
+                local id,placeID=self.record.id,w.renderedPlaceID or w.selection
+                if w:RefreshJourneyEvidence() then
+                    for _,p in ipairs(w.result.places or {}) do
+                        if p.kind=="dungeon" and p.id==placeID then
+                            for _,q in ipairs(AT.GetDungeonGuideQuestList(p,false)) do
+                                if q.id==id then selectGuideQuest(w,q);render();return end
+                            end
+                            break
+                        end
+                    end
+                end
+                render();return
+            end
+            selectGuideQuest(w,self.record);render()
         end)
         row:SetScript("OnEnter",function(self)
             local q=self.record
