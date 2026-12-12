@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1746 · WoW Forever
+## Nexus Quest Tools 1.5.1747 · WoW Forever
 
-- **Flight countdown:** Added a single built-in, route-specific countdown during taxi travel, with no separate option to enable. The timer starts with 71 recorded Forever flight times and learns from your normal completed trips. An unmeasured route shows elapsed time on its first ride instead of guessing a countdown. Early landings, interrupted rides and reloads do not train it.
-- **Timing accuracy:** Directions, known intermediate stops and Frequent Flier are accounted for. Your own matching flight history takes priority over the included community measurements.
-- **Duplicate timers:** NQT temporarily masks the supported display frames from InFlight, ForeverFlightTimer, and OnFlight while showing its countdown. It restores those displays afterward without disabling the addons or changing their settings. Unrecognized addon frames are left alone.
+- **Nameplates:** An opt-in Enemy Threat % setting shows your threat on the left of enemy creatures’ nameplates. 100% is the aggro threshold. The number disappears when you hold aggro or the game doesn’t expose threat data. The setting is off by default and doesn’t affect friendly nameplates or enemy players.
+- **Auto Focus:** In six verified cross-zone quest switches, both maps redraw as soon as WoW reports the next quest marker rather than waiting for a queued refresh. This uses five existing verified paths and preserves manual tracking and pins.
+- **Level Guide:** Eleven quests with alternate prerequisites now count toward a plan only after a valid branch is turned in and the follow-up offer is confirmed. Corrected 18 offline ranking decisions, including 11 that changed the recommended zone.
 
-Offline routing and native-API replay verified; live flight execution was not tested.
+Verified in offline replays of Forever client behavior. No in-game performance or full route coverage claim.
