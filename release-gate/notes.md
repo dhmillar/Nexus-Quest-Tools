@@ -1,1 +1,1 @@
-- Keeps Jorn Skyseer's exact turn-in marker for Ishamuhale, Lakota'mani, Owatanka and Washte Pawne while using their existing verified walking approach. No changes to the walking path or distance.
+- Tribes at War, Betrayal from Within and Altered Beings now show only unfinished counters and exact Camp Taurajo or Crossroads hand-ins. No changes to routes.
