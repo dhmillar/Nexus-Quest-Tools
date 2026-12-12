@@ -1880,6 +1880,18 @@ AT.LevelGuideProjectedChapterChecks={
     [93547]={93407,2482,40833,"Tiala Whitemane"},
     [92328]={92011,2482,249235,"Kaylaena Springwhisper"},
     [96931]={96930,2482,257753,"Curious Crow"},
+    -- Explicitly authenticated local story checkpoints even when the
+    -- historical QuestInfo AreaTable category points elsewhere [12].
+    -- No data from these chart exceptions authorizes a route or offer.
+    [321]={270,1437,1217,"Glorin Steelbrow",1,20,29,"Lightforge Iron","The Doomed Fleet",.1062,.6049,10},
+    [658]={659,1417,2712,"Quae",1,30,36,"Hints of a New Plague?","Hints of a New Plague?",.601,.5381,267},
+    [1108]={1106,1418,4618,"Martek the Exiled",0,28,39,"Indurium","Martek the Exiled",.4216,.5289,400},
+    [1181]={1180,1434,4631,"Wharfmaster Lozgil",0,29,37,"Goblin Sponsorship","Goblin Sponsorship",.2638,.7357,400},
+    [1182]={1181,1434,2496,"Baron Revilgaz",0,29,37,"Goblin Sponsorship","Goblin Sponsorship",.2718,.7692,400},
+    [2621]={2784,1435,7572,"Fallen Hero of the Horde",2,45,50,"The Disgraced One","Fall From Grace",.3425,.6599,4},
+    -- Foreground recorded chat/author chain: Osi takes 93831 and offers
+    -- 91697 on the same witness chart. Advisory only; no new hard gate.
+    [91697]={93831,2482,256646,"Osi Mistpaw",0,54,57,"Meet the Elders","Sweetpaw Jam",.2109,.8008},
     -- Efficient Games Forever authored next steps and independent NPC
     -- offer/take observations across 70790–71139. CC BY 4.0, see Givers.
     -- For this cohort, also bind faction, both titles, quest-level bounds,
@@ -1947,6 +1959,15 @@ AT.LevelGuideProjectedChapterChecks={
     [95984]={95983,2548,259352,"Watcher Cornelius",1,36,39,"Song of the Strider","A Feast for Buzzards",0.5945,0.6394},
     [96108]={96107,2548,258031,"Neza Bloodsnout",2,36,40,"Poison Tips","Feathers for Fletching",0.6045,0.4778},
 }
+-- Native child-map identity may witness which zone the player is in.
+-- Its local XY and navigation spaces are never transferred to the parent.
+function AT.IsLevelGuideChapterLocation(raw,canonical)
+    if not positive(raw) or not positive(canonical) then return false end
+    if raw==canonical then return true end
+    local child=mapInfo(raw)
+    return field(child,"mapType")==5 and field(child,"parentMapID")==canonical
+        and field(mapInfo(canonical),"mapType")==3
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -3214,12 +3235,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                         score.levelingGroupAdvice=groupAdvice[q] or nil
                     end
                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
+                    local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]
+                    local anchor=p
+                    if check and check[12] and d[3]==check[12] and currentArea and currentArea.map==check[2]
+                        and (check[5]==0 or check[5]==side) then anchor=currentArea end
                     if projectedOwner and recordedGiver and isDone==false and not xpTooLow and positive(score.potential)
-                        and currentArea==p and p.kind=="zone" and rawCurrent==p.map and d[4]==0
-                        and recordedGiver.map==p.map and positive(recordedGiver.npc) and validName(recordedGiver.name)
+                        and currentArea==anchor and anchor.kind=="zone" and p.kind=="zone" and d[4]==0
+                        and AT.IsLevelGuideChapterLocation(rawCurrent,anchor.map)
+                        and recordedGiver.map==anchor.map and positive(recordedGiver.npc) and validName(recordedGiver.name)
                         and not (recordedGiver.displayOnly or recordedGiver.pickup) then
-                        local check=AT.LevelGuideProjectedChapterChecks[q]
-                        local authored=check and p.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
+                        local authored=check and anchor.map==check[2] and recordedGiver.npc==check[3] and recordedGiver.name==check[4]
                         if authored and check[5]~=nil then
                             local previous=data[check[1]]
                             authored=(check[5]==0 or check[5]==side) and previous and previous[9]==check[9]
@@ -3246,7 +3271,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                             end
                             if paidCount==(authored and 1 or #all) and validName(data[prior][9]) then
                                 score.levelingProjected={prior=prior,priorTitle=data[prior][9],priorCount=paidCount,
-                                    actor=recordedGiver.name,map=p.map,owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
+                                    actor=recordedGiver.name,map=anchor.map,rawMap=rawCurrent,
+                                    owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
+                                -- Only this proven passive recorded row may
+                                -- leave its legacy category; a real held or
+                                -- available quest never takes this branch.
+                                p=anchor
                             end
                         end
                     end

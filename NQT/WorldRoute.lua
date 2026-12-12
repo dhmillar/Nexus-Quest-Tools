@@ -1010,6 +1010,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
 
+    if walk and snapshot.path.surveyedNarrowOrigin
+        and call(AT.IsPublishedWaypointFloorCurrent,snapshot.path,snapshot.path.surveyedNarrowOrigin.map)~=true then
+        AT.HideWorldQuestRoute("surveyed pin origin changed")
+        return
+    end
+
     if walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach) then
         local mark=snapshot.path.gromgolApproach
         local map=mark and (mark.source or 1434) or 1441

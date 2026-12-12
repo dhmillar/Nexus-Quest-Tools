@@ -3771,7 +3771,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
-                local direction=not row.partyOnly and call(AT.GetRankQuestExplorationHint,row.id,o,list)
+                local direction=not row.partyOnly and (call(AT.GetRankQuestExplorationHint,row.id,o,list)
+                    or call(AT.GetRankQuestExactObjectWork,row.id,o))
                 if is(direction,"string") then add(direction,0,.56,.86,.83) end
             elseif is(label,"string") then
                 local kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label)
@@ -3785,7 +3786,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not findNpc then vendor,npc,display=call(AT.GetQuestObjectiveVendor,row.id,item) end
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
-                local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
+                local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
+                local acquisition=not done and (objectWork or call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o))
                 local fieldHint=not row.partyOnly and not done and not acquisition
                     and (call(AT.GetRankQuestNativeFieldHint,row.id,o)
                         or call(AT.GetRankQuestExplorationHint,row.id,o,list))
@@ -3821,7 +3823,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
-                if vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
+                if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
+                elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,done)
                 elseif captureNames then
                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end

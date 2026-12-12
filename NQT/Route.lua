@@ -298,9 +298,9 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital
+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
+        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
         local player=call(maps.GetPlayerMapPosition,playerMap,"player")
@@ -316,7 +316,8 @@ local function data(quest)
         heading = call(GetPlayerFacing)
         if not finite(heading) then minimapProjection,heading=false,0 end
     end
-    local origin = {map=playerMap, x=px, y=py, coldCapitalSource=coldCapital==true or nil}
+    local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
+        surveyedNarrowOrigin=surveyedNarrow==true or nil}
     local path, selected, why
     if staging and playerMap==1446 then
         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h

@@ -1560,6 +1560,103 @@ local function nativeActionIdentity(o,fields,expected)
     end
     return true,found
 end
+
+-- Verified world-object actions for exact held native objective records.
+-- Efficient Games Forever native cache (CC BY 4.0); see source/license notices.
+-- Raw ID/amount and instructions separately qualify. No positions or actions.
+local rankExactObjectWork={
+    [498]={"The Rescue","ffffffffffffffff","",
+        {381177,1721,1,"rescue drull","At Durnholde Keep, unlock the ball and chain holding Drull with the Dull Iron Key or Lockpicking 100.",{[71139]=true,[71309]=true,[71346]=true}},
+        {381178,1722,1,"rescue tog'thar","At Durnholde Keep, unlock the ball and chain holding Tog'thar with the Burnished Gold Key or Lockpicking 100.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [532]={"Battle of Hillsbrad","ffffffffffffffff","H",
+        {380563,1761,1,"hillsbrad proclamation destroyed","Destroy the proclamation in the Hillsbrad Fields town hall. The Town Registry is a separate objective.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [786]={"Thwarting Kolkar Aggression","ffffffffffffffff","H",
+        {380847,3189,1,"attack plan: valley of trials destroyed","Destroy the Valley of Trials plan inside Kolkar Crag, not at the Valley of Trials. Check the tents for the other two plans.",{[71139]=true,[71309]=true,[71346]=true}},
+        {380848,3190,1,"attack plan: sen'jin village destroyed","Destroy the Sen'jin Village plan inside Kolkar Crag, not in Sen'jin Village. Check the tents for the other two plans.",{[71139]=true,[71309]=true,[71346]=true}},
+        {380849,3192,1,"attack plan: orgrimmar destroyed","Destroy the Orgrimmar plan inside Kolkar Crag, not in the city. Check the tents for the other two plans.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [1172]={"The Brood of Onyxia","ffffffffffffffff","H",
+        {381035,20359,5,"egg of onyxia destroyed","Break the eggs in Wyrmbog, southern Dustwallow Marsh. This is an outdoor objective, not an Onyxia raid.",{[71139]=true,[71309]=true}},
+    },
+    [3701]={"The Smoldering Ruins of Thaurissan","ffffffffffffffff","A",
+        {382856,153556,12,"information recovered","Inspect Thaurissan Relics scattered through the ruins in Burning Steppes, not at the Ironforge hand-in.",{[71139]=true,[71309]=true}},
+    },
+    [6395]={"Marla's Last Wish","ffffffffffffffff","H",
+        {383005,178090,1,"samuel's remains buried","Recover Samuel Fipps' remains at the ruined camp northeast of Deathknell. Bury them at Marla's grave in the first row of the Deathknell graveyard.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [93828]={"Herbs of the Hollow","ffffffffffffffff","",
+        {467540,617129,10,"","Collect the herbs hanging throughout Barkskin Burrow. Look among the roots inside the den.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+    [94843]={"From Seed to Sprout","55155555b1354c4d","A",
+        {469232,621767,5,"sapling planted","Use Halligan Turner's tree-sprouting kit at planting spots near the lumber camp work sites.",{[71309]=true}},
+    },
+    [96296]={"Fetid Corruption","ffffffffffffffff","",
+        {472745,651430,6,"","Remove the Corrupted Knots from infected trees near the pulsing nodule in Mount Hyjal.",{[71139]=true,[71309]=true,[71346]=true}},
+    },
+}
+
+function AT.GetRankQuestExactObjectWork(qid,o)
+    local p=pos(qid) and rankExactObjectWork[qid]
+    if not p or not english() or not public(o,"table") or not public(o.type,"string")
+        or (o.type~="gameObject" and o.type~="object")
+        or not public(o.finished,"boolean") or o.finished then return end
+    local b,v=cohortClientBuild()
+    if not public(v,"string") or v~="1.60.1" or not b then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[3]~="" and side:sub(1,1)~=p[3] then return end
+    if p[2]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[2],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    local Q=C_QuestLog
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    local complete=value(Q and Q.IsComplete,qid)
+    if value(Q and Q.IsOnQuest,qid)~=true or ready~=false
+        or complete==true or complete==1 or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true
+        or value(Q and Q.GetTitleForQuestID,qid)~=p[1] then return end
+    for _,key in ipairs({"objectiveType","typeId","typeID"}) do
+        local field=o[key]
+        if not public(field,"nil") and (not public(field,"number") or field~=2) then return end
+    end
+    for _,key in ipairs(nativeActionNotObjects) do
+        if not public(o[key],"nil") then return end
+    end
+    -- Lower-case and strip only stock progress/color form. A truly
+    -- unlabeled native objective needs an exact objective/object identity.
+    local label=o.text
+    if not public(label,"nil") and (not public(label,"string") or #label>180) then return end
+    local caption=public(label,"string") and cleanObjective(label) or ""
+    if caption~="" then caption=caption:gsub("[%.!]+$","") end
+    local have,need=o.numFulfilled,o.numRequired
+    if not public(have,"number") or have<0 or have%1~=0 or not pos(need) or have>=need then return end
+    if public(label,"string") then
+        local done,total=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+        local tail,tailTotal=label:match("(%d+)%s*/%s*(%d+)%)?%s*$")
+        if done and (tonumber(done)~=have or tonumber(total)~=need)
+            or tail and (tonumber(tail)~=have or tonumber(tailTotal)~=need) then return end
+    end
+    local match
+    for k=4,#p do
+        local r=p[k]
+        if r[3]==need and r[6][b] and r[4]==caption then
+            local a,record=nativeActionIdentity(o,nativeActionRecords,r[1])
+            local c,object=nativeActionIdentity(o,nativeActionSubjects,r[2])
+            if a and c and (caption~="" or record or object) then
+                if match then return end
+                match=r
+            end
+        end
+    end
+    return match and match[5]
+end
+
+
 -- Native quest checks adapted from Efficient Games 71139/71309/71346 (CC BY 4.0).
 -- Exact criterion, prereq caption, eligibility mask and authored trainer/camp name.
 -- Place labels are directions from the published native quest text; riding places

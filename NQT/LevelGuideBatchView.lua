@@ -1047,7 +1047,9 @@ function AT.BuildLevelingProspects(snapshot)
                                 and projected.faction==identity.faction and projected.faction==read(UnitFactionGroup,"player")
                                 and projected.level==level and projected.level==read(UnitLevel,"player")
                                 and projected.map==p.map and projected.map==currentMap
-                                and projected.map==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                                and projected.rawMap==snapshot.rawPlayerMap
+                                and projected.rawMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                                and read(AT.IsLevelGuideChapterLocation,projected.rawMap,projected.map)==true
                                 and read(IsInInstance)==false then
                                 -- Do not retain the character table or make this
                                 -- a live action. No reported XP until an actual offer.
@@ -5412,7 +5414,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.work=currentWork()
         local check
         for _,a in ipairs(areas or {}) do
-            if a.here and a.map==w.result.rawPlayerMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
+            if a.here and a.map==w.result.currentMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
                 local r=a.rows[1]
                 if r and r.projected and not r.actionable then check=r end
                 break

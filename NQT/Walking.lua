@@ -971,7 +971,7 @@ end
 -- Shared by map-pin progress and near-pin arrival. A healthy map sample
 -- remains the default. UnitPosition is not a vote to choose between two
 -- plausible but contradictory positions; that state cannot advance a route.
-function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVisual)
+function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVisual,narrowTarget)
     local maps=C_Map
     if not maps or not finite(map) then return end
     local function vectorXY(v)
@@ -979,7 +979,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
     end
     local pos,stockOK=rawSample,true
     local knownCity=map>=1453 and map<=1458
-    if (map==2521 or knownCity) and allowRecovery then
+    if (map==2521 or knownCity or minimapVisual==true) and allowRecovery then
         if not clean(pos) then return end
         if not pos then
             stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
@@ -987,6 +987,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
         end
     else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
     local x,y=vectorXY(pos)
+    local posx,posy=x,y
     local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
@@ -1076,6 +1077,14 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
         -- both the map and fast minimap must discard stale proof/pixels.
         return x,y,nil,true,true,nil,nil,blank
     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
+        -- Renderer-only narrow stand proof. Do not give it to travel
+        -- advice, arrival or callers without an explicitly blank stock
+        -- read. Always invalidate cached paint when this proof expires.
+        local cleanBlank=stockOK and clean(pos) and (pos==nil or posx==0 and posy==0)
+        if minimapVisual==true and cleanBlank
+            and safe(AT.IsRecoveredSurveyedPinOrigin,origin,world,wx,wy,z,narrowTarget)==true then
+            return x,y,nil,true,true,nil,nil,nil,true
+        end
         return nil,nil,"position_conflict"
     end
     return x,y,nil,true,blank
@@ -1358,6 +1367,7 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
     end
     local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
     if api then return api,nav,road end
+    if from.surveyedNarrowOrigin then return nil,nil,nil,lastFailure end
     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
     return api,nav,road,lastFailure
 end
@@ -1421,8 +1431,33 @@ end
 
 -- A held paint can outlive map coordinates briefly, but not positive
 -- evidence that its current pin path belongs to a different floor.
+local leavesSurveyedNarrowOrigin
+local function sameExactSurvey(a,b)
+    return a and b and a.map==b.map and a.x==b.x and a.y==b.y
+end
 function AT.IsPublishedWaypointFloorCurrent(path,map)
     local saved=lastPublished
+    if path and path.surveyedNarrowOrigin then
+        if not saved or saved.path~=path or saved.quest~=WAYPOINT_ID then return false end
+        local original=path.surveyedNarrowOrigin
+        local target,owner,chart=AT.GetSelectedUserWaypoint()
+        if not sameExactSurvey(path.surveyedNarrowTarget,target)
+            or AT.DoesPublishedWaypointMatch(path,owner,chart)~=true then
+            AT.ReplanQuestWalking(path)
+            return false
+        end
+        local x,y,_,_,_,_,_,_,scoped=AT.GetWaypointPlayerCoordinates(original.map,true,nil,true,path.surveyedNarrowTarget)
+        if scoped~=true or x~=original.x or y~=original.y then
+            -- A fast draw should give the full renderer a chance to
+            -- verify clean departure onto ordinary ground without
+            -- first erasing the unchanged signed path.
+            if finite(x) and finite(y) and leavesSurveyedNarrowOrigin(saved,{map=original.map,x=x,y=y}) then
+                return false
+            end
+            AT.ReplanQuestWalking(path)
+            return false
+        end
+    end
     if saved and saved.path==path and saved.quest==WAYPOINT_ID
         and ((path.durotarFloorArc or path.teldrassilFloorArc)
             and (not AT.IsCertifiedCoastArcCurrent or not AT.IsCertifiedCoastArcCurrent(path))
@@ -2011,7 +2046,7 @@ canCarryNativeGoalChart = function(s,from,cache,finished,pending)
             or not settings or settings.enabled==false
             or settings.showQuestRoute==false or s.turnIn or s.dryRetry
             or path and (path.roadAware or path.measuredFloorOrigin
-            or path.freewindApproach or path.gromgolApproach or path.signedAlternative
+            or path.freewindApproach or path.gromgolApproach or path.signedAlternative or path.surveyedNarrowOrigin
             or path.verifiedTurnInApproach or path.nearbyApproach or path.observedApproach
             or path.durotarFloorArc or path.teldrassilFloorArc)
             or safe(maps.GetBestMapForUnit,"player")~=from.map then return false end
@@ -2054,6 +2089,46 @@ local function surveyPhaseExpired(path)
     return path and path.questSurveyPhase and safe(AT.IsQuestSurveyPhaseCurrent,path)~=true
 end
 
+-- Leave the special origin contract only at an independently observed
+-- ordinary dry point on the already signed line. Readable stock XY alone
+-- is not proof of the floor, nor authorization to snap to another line.
+leavesSurveyedNarrowOrigin=function(saved,from)
+    local mark=saved.path.surveyedNarrowOrigin
+    if not mark or from.surveyedNarrowOrigin or from.map~=mark.map then return false end
+    local maps=C_Map
+    local z,w,x,y=currentFloorSample()
+    if not maps or (w~=0 and w~=1) or safe(maps.GetBestMapForUnit,"player")~=from.map
+        or not verifiedOutdoors() or not CreateVector2D then return false end
+    local function off(fn,...)
+        local value=safe(fn,...)
+        return clean(value) and value==false
+    end
+    if not (off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
+        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
+    local function point(p)
+        local world,pos=safe(maps.GetWorldPosFromMapPos,p.map,safe(CreateVector2D,p.x,p.y))
+        local X,Y
+        if clean(pos) and pos then X,Y=safe(pos.GetXY,pos) end
+        if world==w and finite(X) and finite(Y) then return X,Y end
+    end
+    local X,Y=point(from)
+    if not X or (x-X)^2+(y-Y)^2>.10^2 or safe(AT.IsRecoveredWaypointOriginGround,from,w,x,y,z)~=true then return false end
+    local A,B
+    for _,p in ipairs(saved.path.waypoints) do
+        local U,V=point(p)
+        if U and A then
+            local dx,dy=U-A,V-B
+            local n=dx*dx+dy*dy
+            if n>0 then
+                local s=math.max(0,math.min(1,((x-A)*dx+(y-B)*dy)/n))
+                if (x-A-s*dx)^2+(y-B-s*dy)^2<=.15^2 and rawequal(maps,C_Map) then return true end
+            end
+        end
+        A,B=U,V
+    end
+    return false
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -2094,6 +2169,24 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if quest==WAYPOINT_ID and #cache.points>0 and saved and saved.quest==WAYPOINT_ID
         and not sameWaypointOwner(saved,cache) then
         lastPublished,lastRouteProgress,saved=nil,nil,nil
+    end
+    if quest==WAYPOINT_ID and saved and saved.path.surveyedNarrowOrigin
+        and #cache.points==1 and saved.key==cache.key and sameWaypointOwner(saved,cache)
+        and sameExactSurvey(saved.path.surveyedNarrowTarget,cache.points[1])
+        and saved.faction==walkingFaction(saved.api) and leavesSurveyedNarrowOrigin(saved,from) then
+        saved.path.surveyedNarrowOrigin,saved.path.surveyedNarrowTarget=nil,nil
+        if state and state.path==saved.path then state.from=from end
+    end
+    if from.surveyedNarrowOrigin or saved and saved.path.surveyedNarrowOrigin
+        or state and state.from.surveyedNarrowOrigin then
+        local function same(p,target,owner)
+            return p and from.surveyedNarrowOrigin and p.surveyedNarrowOrigin and sameExactSurvey(from,p)
+                and #cache.points==1 and sameExactSurvey(target,cache.points[1]) and sameWaypointOwner(owner,cache)
+        end
+        if saved and not same(saved.path.surveyedNarrowOrigin,saved.path.surveyedNarrowTarget,saved) then
+            lastPublished,lastRouteProgress,saved=nil,nil,nil
+        end
+        if state and not same(state.from,state.best,state) then clear() end
     end
     -- Native objective credit can land inside the sampling interval even
     -- with a healthy player position. Drop only a proven completed target,

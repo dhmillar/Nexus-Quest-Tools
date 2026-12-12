@@ -4763,7 +4763,7 @@ local function atlasBucket(side,fromMap,toMap,I,J)
   end
  end
 end
-local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative)
+local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative,narrowRecovery)
     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
     local r,store
     if from and to and packed then r,store=AT.GetPackedNativeSurveyHeader(from.map,playerSide())
@@ -4846,22 +4846,27 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
                 itemSurvey=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
             end
         end
-        if (not typedNative or itemSurvey and type(leg[3])=="table" and #leg[3]<=128) and (not leg.activeItem or itemSurvey)
+        if (not narrowRecovery or leg.pinOnly and not leg.questOnly and not leg.activeItem
+                and not leg.grog and not leg.fungal and not leg.soil and not leg.returnQuest
+                and not leg.reverseObjectiveQuest and not leg.reverseObjectiveOnly
+                and type(leg[3])=="table" and #leg[3]<=96)
+            and (not typedNative or itemSurvey and type(leg[3])=="table" and #leg[3]<=128) and (not leg.activeItem or itemSurvey)
             and (not leg.fungal or fungal) and (not leg.grog or grog) and (not leg.soil or soil)
             and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
             and (not objectiveAlternative or not (leg.returnQuest or readyPin)) then
         local a,b=leg[1],leg[2]
         if not(a and b and leg[4]) then return end
-        local member=leg[4][i*16384+j]
+        local member=not narrowRecovery and leg[4][i*16384+j]
         local rev,first,expectedZ,midX,midY,tail
         for n=1,2 do
             local reverse=n==2;local src,dst=reverse and b or a, reverse and a or b
             local sourceMap,targetMap
             if leg.maps then sourceMap=leg.maps[reverse and 2 or 1];targetMap=leg.maps[reverse and 1 or 2] end
             local charts=(sourceMap and from.map==sourceMap and to.map==targetMap) or (not sourceMap and from.map==to.map)
-            local exact=I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=.2^2
+            local exactRadius=narrowRecovery and .03 or .2
+            local exact=I==dst[1] and J==dst[2] and (X-dst[4])^2+(Y-dst[5])^2<=exactRadius^2
             local chain
-            if not exact and pinTarget and leg.pinPads then
+            if not exact and pinTarget and leg.pinPads and not narrowRecovery then
                 local pad=leg.pinPads[reverse and 1 or 2]
                 local cx,cy=32*TILE-(J+.5)*cell,32*TILE-(I+.5)*cell
                 local k,root=I*16384+J,dst[1]*16384+dst[2]
@@ -4900,7 +4905,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
             end
             if charts and (not leg.reverseObjectiveOnly or authorizedReturnReverse)
                 and (not leg.forwardOnly or not reverse or authorizedReturnReverse) and (exact or chain) then
-                if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=.2^2 then
+                if i==src[1] and j==src[2] and (x-src[4])^2+(y-src[5])^2<=exactRadius^2 then
                     rev,first,expectedZ=reverse,reverse and #leg[3] or 1,src[3]
                 elseif member then
                     local cx,cy=32*TILE-(j+.5)*cell,32*TILE-(i+.5)*cell
@@ -4924,7 +4929,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,type
         end
         if rev~=nil then
             local px,py,z,world=call(UnitPosition,"player")
-            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=2) then return end
+            if not(finite(px) and finite(py) and finite(z) and finite(world) and world==w and (px-x)^2+(py-y)^2<.02^2 and abs(z-expectedZ)<=(narrowRecovery and .8 or 2)) then return end
             local D=data(from);local h=factionHazards(w)
             if not D or D.navigationBuild~=tonumber(build) or not h then return end
             if checkOnly then return true end
@@ -7695,6 +7700,15 @@ local function certifiedCoastCrossing(rule,from,to,callback,onWork)
 end
 
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    if from and from.surveyedNarrowOrigin then
+        local W,X,Y=project(from)
+        local _,_,z=call(UnitPosition,"player")
+        if call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
+        local exact=surveyedLeg(from,to,false,true,nil,nil,true)
+        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
+        exact.surveyedNarrowOrigin,exact.surveyedNarrowTarget=from,to
+        callback(exact);return function()end
+    end
     local rule=from and to and from.map==to.map and coastArcRules[from.map]
     if rule then
         local stopped,job=false,nil
@@ -8045,6 +8059,94 @@ function AT.IsRecoveredWaypointOriginGround(point,world,x,y,z)
     return blocked~=nil and not intersects(blocked.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,x,y)
 end
 
+-- A physically corroborated single-layer narrow stand can rejoin only
+-- its already surveyed, directional stock-pin route. This is never a
+-- general allowance for another platform, close-by destination, or floor.
+function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
+    local maps,character,settings=C_Map,AT.char,AT.db
+    local side=playerSide()
+    if (world~=0 and world~=1) or not maps or not settings or settings.enabled==false
+        or settings.showQuestRoute==false or (side~=1 and side~=2) or geometryEvidenceBuild()~="71139"
+        or not (finite(x) and finite(y) and finite(z)) then return end
+    local read,has,best,info,city,pose,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
+        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local body=UnitPosition
+    local kind=Enum and Enum.UIMapType
+    local root=world==0 and 1415 or 1414
+    local function off(fn,...)
+        local v=call(fn,...)
+        return (not issecretvalue or not issecretvalue(v)) and v==false
+    end
+    local function status()
+        return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,settings)
+            and settings.enabled~=false and settings.showQuestRoute~=false
+            and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(info,maps.GetMapInfo)
+            and rawequal(city,maps.IsCityMap) and rawequal(pose,maps.GetPlayerMapPosition)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(body,UnitPosition) and side==playerSide() and geometryEvidenceBuild()=="71139"
+            and call(best,"player")==origin.map and call(has)==true
+            and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+            and off(UnitOnTaxi,"player") and off(IsFalling) and off(UnitInVehicle,"player")
+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+    end
+    if not status() then return end
+    local function typed(id,t,parent)
+        local r=call(info,id)
+        return type(r)=="table" and (not issecretvalue or not issecretvalue(r))
+            and finite(rawget(r,"mapID")) and rawget(r,"mapID")==id
+            and finite(rawget(r,"mapType")) and rawget(r,"mapType")==t
+            and finite(rawget(r,"parentMapID")) and rawget(r,"parentMapID")==parent
+    end
+    local function currentPin()
+        local nav,source=call(AT.GetWalkingNavigationID)
+        if not finite(nav) or nav~=-1 or issecretvalue and issecretvalue(source) or source~="waypoint" then return end
+        local raw=call(AT.GetNativeUserWaypoint)
+        if type(raw)~="table" or issecretvalue and issecretvalue(raw)
+            or not (finite(raw.map) and finite(raw.x) and finite(raw.y))
+            or call(AT.IsActiveTownServiceWaypoint,raw)==true then return end
+        local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
+        if owner~=nil or not finite(chart) or chart~=raw.map or type(selected)~="table"
+            or issecretvalue and issecretvalue(selected)
+            or not (finite(selected.map) and finite(selected.x) and finite(selected.y))
+            or selected.map~=raw.map or selected.x~=raw.x or selected.y~=raw.y then return end
+        return raw
+    end
+    local function exactBody()
+        local X,Y,Z,W=call(body,"player")
+        return finite(W) and W==world and finite(X) and finite(Y) and finite(Z)
+            and (X-x)^2+(Y-y)^2<=.02^2 and abs(Z-z)<=.20
+    end
+    local function stockBlank()
+        local ok,v=pcall(pose,origin.map,"player")
+        if not ok or issecretvalue and issecretvalue(v) then return end
+        if v==nil then return true end
+        local a,b=call(v.GetXY,v)
+        return finite(a) and finite(b) and a==0 and b==0
+    end
+    local D=eligible(origin)
+    if not D or D.world~=world or D.navigationBuild~=71139 or D.cells~=67
+        or not D.endpointFlags2 or D.topologyProof~=dryFeederTopology[world] then return end
+    local w,X,Y=project(origin)
+    if w~=world or (X-x)^2+(Y-y)^2>.02^2 then return end
+    local i,j=floor(x/TILE*67)-D.tx*67,floor(y/TILE*67)-D.ty*67
+    local mask,h,layer,narrow=bits(D,i,j)
+    if not mask or layer or not narrow or abs(z-h)>5 then return end
+    local goal=currentPin()
+    local zone=kind and kind.Zone or 3
+    if not goal or target and (target.map~=goal.map or target.x~=goal.x or target.y~=goal.y)
+        or not typed(root,kind and kind.Continent or 2,947)
+        or not typed(origin.map,zone,root) or not typed(goal.map,zone,root)
+        or not off(city,origin.map) or not off(city,goal.map) or not stockBlank() or not exactBody() then return end
+    local q,p=transform(D,goal,false)
+    local guards=factionHazards(world)
+    if not q or not guards or not approachSafe(D,guards,goal,q,p)
+        or not surveyedLeg(origin,goal,true,true,nil,nil,true) then return end
+    local current=currentPin()
+    return current and current.map==goal.map and current.x==goal.x and current.y==goal.y and status() and exactBody()
+end
+
 -- Dry origin evidence for Zephras transfer advice only, never a new
 -- routing capability or a substitute faction-hazard map for world 2991.
 -- Race, native progression, live map identity and motion are separately
@@ -8063,6 +8165,10 @@ end
 
 function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
     local D=eligible(origin)
+    if origin and origin.surveyedNarrowOrigin then
+        if D and goal and pinTarget and surveyedLeg(origin,goal,true,true,nil,nil,true) then return api end
+        return
+    end
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
     if D and transform(D,origin,not snapshot,true) then return api end
