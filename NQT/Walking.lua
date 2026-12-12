@@ -1928,12 +1928,12 @@ local function switchedQuestUsable(t)
     return safe(log.IsFailed,t.quest)==false and safe(log.IsQuestDisabledForSession,t.quest)==false
 end
 
-wakeSwitchedPOI=function(t,allowPaired)
+wakeSwitchedPOI=function(t,allowPaired,waypointOnly)
     local c=candidateCache
     if t~=switchedNativeGap or not c or t.empty~=c or not c.coldNative or c.stale or c.turnIn
         or #c.points~=0 or state or lastPublished or not postCreditContext(t) then return false end
     if not switchedQuestUsable(t) then return false end
-    local goal,packet=switchedStockPoints(t,allowPaired and "either" or "poi")
+    local goal,packet=switchedStockPoints(t,waypointOnly and "paired" or allowPaired and "either" or "poi")
     if not goal then return false,packet end
     if not switchedDryGround(t,goal) or not switchCanonicalObjective(t,goal)
         or switchedNativeGap~=t or candidateCache~=c then return false end
@@ -1948,17 +1948,19 @@ wakeSwitchedPOI=function(t,allowPaired)
     return fresh~=nil
 end
 
-local function wakeSwitchedNative(t)
+local function wakeSwitchedNative(t,waypointOnly)
     local c=candidateCache
     if t~=switchedNativeGap or not t.initial or not c or c.quest~=t.quest or c.map~=t.map
         or c.turnIn or c.stale or c.liveUnit or not postCreditContext(t) then return false end
     -- An already available authored list can also precede Blizzard's first
     -- typed objective. Absent waypoint readers cannot authorize this
     -- replacement without that exact current, non-projected POI.
-    local goal,packet=switchedStockPoints(t,"initial-list")
+    local readMode=waypointOnly and "paired" or "initial-list"
+    local goal,packet=switchedStockPoints(t,readMode)
     if not goal then return false end
     local poiOnly=packet=="poi"
-    if poiOnly and not switchedQuestUsable(t) then return false end
+    local certificate=waypointOnly and "paired" or poiOnly and "initial-list-poi"
+    if certificate and not switchedQuestUsable(t) then return false end
     if c.autoAuthority and not exactDryRetryGoal(c.autoAuthority,goal) then return false end
     local wasObserved
     for _,p in ipairs(t.initial) do
@@ -1972,15 +1974,15 @@ local function wakeSwitchedNative(t)
     end
     local function still()
         if switchedNativeGap~=t or not postCreditContext(t) then return false end
-        return (not poiOnly or switchedQuestUsable(t))
-            and exactDryRetryGoal(switchedStockPoints(t,poiOnly and "poi" or true),goal)
+        return (not certificate or switchedQuestUsable(t))
+            and exactDryRetryGoal(switchedStockPoints(t,waypointOnly and "paired" or poiOnly and "poi" or true),goal)
     end
     local fresh=currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still})
     if not fresh then
         switchedNativeGap=nil
         return false
     end
-    if poiOnly then fresh.firstSwitchPOI={scope=t,point=goal,packet="initial-list-poi"} end
+    if certificate then fresh.firstSwitchPOI={scope=t,point=goal,packet=certificate} end
     -- The authored fallback may also be a backup in the native shortlist.
     -- Do not reuse that older in-flight or completed job for the new goal.
     switchedNativeGap=nil
@@ -1989,17 +1991,19 @@ local function wakeSwitchedNative(t)
     return true
 end
 
-function AT.GetWarmAutomaticNativeQuestRouteToken()
+function AT.GetWarmAutomaticNativeQuestRouteToken(waypointOnly)
     local c=candidateCache
-    local job=state or lastPublished
-    if c and c.warmNative and job and not job.turnIn and not job.road and job.quest==c.quest
-        and exactDryRetryGoal(job.autoAuthority,c.autoAuthority) then return c end
-    local token=retiredObjectiveGap
-    if token and c and job and not token.attempted and not c.turnIn and not c.stale
-        and c.quest==token.quest and c.map==token.map and postCreditJob(job,token) then
-        local now=time()
-        if finite(now) and now>=token.at and now-token.at<=.8 then return token end
-        retiredObjectiveGap=nil
+    if not waypointOnly then
+        local job=state or lastPublished
+        if c and c.warmNative and job and not job.turnIn and not job.road and job.quest==c.quest
+            and exactDryRetryGoal(job.autoAuthority,c.autoAuthority) then return c end
+        local token=retiredObjectiveGap
+        if token and c and job and not token.attempted and not c.turnIn and not c.stale
+            and c.quest==token.quest and c.map==token.map and postCreditJob(job,token) then
+            local now=time()
+            if finite(now) and now>=token.at and now-token.at<=.8 then return token end
+            retiredObjectiveGap=nil
+        end
     end
     local switch=switchedNativeGap
     if switch and c and c.quest==switch.quest and c.map==switch.map and not c.turnIn and not c.stale
@@ -2010,7 +2014,15 @@ function AT.GetWarmAutomaticNativeQuestRouteToken()
     end
 end
 
-function AT.WakeWarmAutomaticNativeQuestRoute(expected)
+function AT.WakeWarmAutomaticNativeQuestRoute(expected,waypointOnly)
+    if waypointOnly then
+        -- The QuestLog notification carries no owner or point. Its only
+        -- accepted authority is the exact live different-ID receipt and
+        -- agreement of both waypoint readers with the typed B objective.
+        if not expected or expected~=switchedNativeGap or not expected.newFocus then return false end
+        if expected.empty then return wakeSwitchedPOI(expected,false,true) end
+        return wakeSwitchedNative(expected,true)
+    end
     if expected and expected.newFocus then
         if expected.empty then
             -- An empty PATH event may have already used the one ordinary

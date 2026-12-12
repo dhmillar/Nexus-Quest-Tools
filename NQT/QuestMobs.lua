@@ -3760,6 +3760,154 @@ end
 
 end
 
+-- Manual ritual instructions from the exact native Forever quest/criterion.
+-- The effect of a placed item, a tame or a summon remains native credit.
+do
+local classRites={
+    [28]={"Trial of the Lake",0,"0000000200000020",11,2,"lake",1,{},{"Search the depths of Lake Elune’ara for a Shrine Bauble. If you’ve already used it at the Shrine of Remulos, speak with Tajarri there.","Use the bauble at the Shrine of Remulos in northwestern Moonglade before it decays, then speak with Tajarri."}},
+    [29]={"Trial of the Lake",0,"0000000100000008",11,1,"lake",1,{},{"Search the depths of Lake Elune’ara for a Shrine Bauble. If you’ve already used it at the Shrine of Remulos, speak with Tajarri there.","Use the bauble at the Shrine of Remulos in northwestern Moonglade before it decays, then speak with Tajarri."}},
+    [63]={"Call of Water",0,"aa2aaaaa4e0ab3b2",7,2,"brazier",1,{{381514,7812,"item",1,"corrupt manifestation's bracers"},{381515,7811,"item",1,"remaining drops of purest water"}},{"Defeat the Corrupt Manifestation at the shrine on the Silverpine coast, west of the Sepulcher.","Offer the elemental’s bracers with the remaining drops of pure water at the Brazier of Everfount."}},
+    [1471]={"The Binding",0,"ffffffffffffffff",9,2,"summon",1,{{381366,5676,"monster",1,"summoned voidwalker"},{381367,6284,"item",1,"runes of summoning"}},{"Use the Runes of Summoning at the circle below Carendin in the Undercity’s Magic Quarter to summon the voidwalker. Subdue it there."}},
+    [1474]={"The Binding",0,"ffffffffffffffff",9,2,"summon",1,{{381900,5677,"monster",1,"summoned succubus"},{381901,6286,"item",1,"pure hearts"}},{"Use the Pure Hearts at the circle below Carendin in the Undercity’s Magic Quarter to summon and subdue the succubus."}},
+    [1513]={"The Binding",0,"ffffffffffffffff",9,2,"summon",1,{{381465,5677,"monster",1,"summoned succubus"},{381466,6626,"item",1,"dogran's pendant"}},{"Use Dogran’s Pendant at the summoning circle inside Neeru’s tent in Orgrimmar. Subdue the succubus summoned at the circle."}},
+    [1517]={"Call of Earth",0,"ffffffffffffffff",7,2,"empty",1,{},{"Follow the Hidden Path southwest to Spirit Rock. Drink the Earth Sapta there, not before you reach the shrine."}},
+    [1520]={"Call of Earth",0,"ffffffffffffffff",7,2,"empty",1,{},{"Find Kodo Rock at the shaman shrine east of Camp Narache. Drink the Earth Sapta at the shrine."}},
+    [1525]={"Call of Fire",0,"aa2aaaaa4e0ab3b2",7,2,"materials",1,{{381744,5026,"item",1,"fire tar"},{381745,6652,"item",1,"reagent pouch"}},{"Fire Tar: check Razormane spellcasters in the eastern Barrens.","Reagent Pouch: search the Burning Blade cave above the ravines northeast of Razor Hill."}},
+    [1526]={"Call of Fire",0,"aa2aaaaa4e0ab3b2",7,2,"brazier",2,{{381493,6653,"item",1,"torch of the dormant flame"},{381494,6655,"item",1,"glowing ember"}},{"Use the Fire Sapta at the shrine in Durotar, then climb to the summit to face the fire manifestation.","Place the Glowing Ember on the brazier atop the Shrine of Eternal Flame in Durotar to light the torch."}},
+    [1534]={"Call of Water",0,"aa2aaaaa4e0ab3b2",7,2,"single",1,{{383238,7770,"item",1,"filled blue waterskin"}},{"Fill the blue waterskin at the fountain in the middle of the Ruins of Stardust lake in Ashenvale. Return to Brine."}},
+    [1535]={"Call of Water",0,"aa2aaaaa4e0ab3b2",7,2,"single",1,{{381534,7769,"item",1,"filled brown waterskin"}},{"Fill the brown waterskin at the pond below Brine’s hut in the southern Barrens, then return to her."}},
+    [1536]={"Call of Water",0,"aa2aaaaa4e0ab3b2",7,2,"single",1,{{381802,7771,"item",1,"filled red waterskin"}},{"Fill the red waterskin at the town-center well in Tarren Mill, not in the nearby river. Return to Brine."}},
+    [1739]={"The Binding",0,"ffffffffffffffff",9,1,"summon",1,{{381595,5677,"monster",1,"summoned succubus"},{381596,6913,"item",1,"heartswood core"}},{"Take the Heartswood Core down to the summoning circle in the crypt under the Slaughtered Lamb. Use it there to call and subdue the succubus."}},
+    [1795]={"The Binding",0,"ffffffffffffffff",9,0,"summon",1,{{381775,6268,"monster",1,"summoned felhunter"},{381776,6999,"item",1,"tome of the cabal"}},{"Wait for Strahad and his acolytes to finish the greater summoning circle in Ratchet. Read the Tome of the Cabal at that circle to summon the felhunter."}},
+    [65597]={"The Binding",0,"ffffffffffffffff",9,2,"summon",1,{{423135,185335,"monster",1,"summoned incubus"},{423136,190181,"item",1,"lovers' hearts"}},{"Place the Lovers’ Hearts at the center of the summoning circle below Carendin in the Undercity, then subdue the incubus."}},
+    [65603]={"The Binding",0,"ffffffffffffffff",9,1,"summon",1,{{423142,185335,"monster",1,"summoned incubus"},{423143,190186,"item",1,"wooden figurine"}},{"Place the Wooden Figurine in the middle of the summoning circle in the crypt under the Slaughtered Lamb. Subdue the incubus it summons."}},
+    [94374]={"Call of Earth",0,"ffffffffffffffff",7,1,"empty",1,{},{"Take the hidden mountain path north to Spirit Stone, then drink the Earth Sapta at the stone."}},
+    [94449]={"Call of Fire",0,"55155555b1354c4d",7,1,"empty",1,{},{"Find Bruegs Kindleborn in the cave above South Gate Outpost, in the far eastern mountains of Dun Morogh."}},
+    [94466]={"Call of Fire",0,"ffffffffffffffff",7,1,"materials",1,{{468737,5026,"item",1,"fire tar"},{468738,6652,"item",1,"reagent pouch"}},{"Fire Tar: check Tunnel Rat Geomancers in the northern kobold caves of Loch Modan.","Reagent Pouch: look for Stonesplinter Seers in Loch Modan’s southern hills."}},
+    [94467]={"Call of Fire",0,"55155555b1354c4d",7,1,"brazier",2,{{468741,6653,"item",1,"torch of the dormant flame"},{468742,6655,"item",1,"glowing ember"}},{"Use the Fire Sapta at the shrine in Loch Modan, then climb to the peak to face the fire manifestation.","Place the Glowing Ember on the brazier atop the Shrine of Eternal Flame in Loch Modan to light the torch."}},
+    [94494]={"Call of Water",0,"55155555b1354c4d",7,1,"empty",1,{},{"Find Norric Lochthane at his burrow hut on the northwest shore of the loch, south of Stonewrought Dam."}},
+    [94495]={"Call of Water",0,"55155555b1354c4d",7,1,"empty",1,{},{"Find Hervdana Saegrund in the cave beneath the southern falls in the Wetlands."}},
+    [94499]={"Call of Water",0,"55155555b1354c4d",7,1,"single",1,{{468829,265748,"item",1,"full red waterskin"}},{"Fill the red waterskin at the base of Stonewatch Falls in Redridge, near the Nightcrawler Murlocs. Return to Hervdana."}},
+    [94500]={"Call of Water",0,"55155555b1354c4d",7,1,"single",1,{{468831,265773,"item",1,"full blue waterskin"}},{"Fill the blue waterskin with lake water around Astranaar. This is not the Ruins of Stardust fountain trial. Return to Hervdana."}},
+    [94502]={"Call of Water",0,"55155555b1354c4d",7,1,"brazier",1,{{468836,7812,"item",1,"corrupt manifestation's bracers"},{468837,7811,"item",1,"remaining drops of purest water"}},{"Drink the Water Sapta at Stendel’s Pond outside Moonbrook, then face the corrupted water spirit.","Offer the corruption’s bracers and the remaining drops of pure water at the shrine by Stendel’s Pond."}},
+    [94789]={"Call of Air",0,"55155555b1354c4d",7,1,"empty",1,{},{"Look for Veyric Thundervein in the northern hills of Arathi Highlands."}},
+    [96243]={"Call of Earth",0,"55155555b1354c4d",7,1,"empty",1,{},{"Find Teo Hammerstorm in Anvilmar, in Coldridge Valley."}},
+    [97245]={"Call of Fire",0,"0000000200000000",7,2,"single",1,{{475544,277269,"item",1,"kuramaa's mask"}},{"Knock on the twisted stump on the hill near the Shen’dar Highlands anchor pylon to call Kuramaa. The quest calls for fire to bring down the spirit."}},
+    [98517]={"Call of Fire",0,"0000000200000000",7,2,"empty",1,{},{"Return to Zephras Isle and speak with Sessaria Skystride or Aarnor Galestrike to continue the fire rites."}},
+}
+local function matchRiteCounter(o,r)
+    local kind=r[3]
+    if not public(o,"table") or not public(o.type,"string")
+        or (o.type~=kind and not (kind=="monster" and o.type=="kill"))
+        or not public(o.text,"string") or #o.text>190
+        or not public(o.finished,"boolean") or not public(o.numRequired,"number") or o.numRequired~=r[4]
+        or not public(o.numFulfilled,"number") or o.numFulfilled%1~=0
+        or o.numFulfilled<0 or o.numFulfilled>r[4] or o.finished~=(o.numFulfilled==r[4]) then return end
+    local family=kind=="item" and fieldItemSubject or fieldNPCSubject
+    if not nativeActionIdentity(o,fieldRecordFields,r[1])
+        or not nativeActionIdentity(o,fieldGenericSubject,r[2]) or not nativeActionIdentity(o,family,r[2]) then return end
+    for _,other in ipairs(fieldTypedSubjects) do
+        if other~=family then for _,key in ipairs(other) do if not public(o[key],"nil") then return end end end
+    end
+    for _,key in ipairs({"objectiveType","typeID","typeId"}) do
+        if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=(kind=="item" and 1 or 0)) then return end
+    end
+    local raw=o.text
+    for item in raw:gmatch("|Hitem:(%d+)") do if kind~="item" or tonumber(item)~=r[2] then return end end
+    raw=raw:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
+    local label=cleanObjective(raw)
+    if kind=="monster" then label=label and (killSubject(label) or label) end
+    if label~=r[5] then return end
+    local got,need=raw:match("(%d+)%s*/%s*(%d+)")
+    if got and (tonumber(got)~=o.numFulfilled or tonumber(need)~=r[4]) then return end
+    return o.finished
+end
+local function admitRiteRows(qid,p,list,catalog)
+    local shape=p[8]
+    if #shape~=#catalog or #shape~=#list then return end
+    local shown={}
+    local n=0
+    for k,o in pairs(list) do
+        if not pos(k) or k>#shape or not public(o,"table") or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+        local at,done
+        for i,r in ipairs(shape) do
+            local match=matchRiteCounter(o,r)
+            if match~=nil then
+                if at or shown[i]~=nil then return end
+                at,done=i,match
+            end
+        end
+        if not at then return end
+        local r=shape[at]
+        local exact
+        for _,c in ipairs(catalog) do
+            local match=c[1]==(r[3]=="item" and 2 or 1) and c[2]==r[2]
+            -- The packaged guide marks these particular summons as script
+            -- credit (3:0). The pinned native quest still has the exact
+            -- creature-shaped criterion checked above, never an inferred actor.
+            local scripted=p[6]=="summon" and r[3]=="monster" and c[1]==3 and c[2]==0
+            if c[3]==r[4] and (match or scripted) then exact=true;break end
+        end
+        if not exact then return end
+        shown[at]=done
+        n=n+1
+    end
+    if n==#shape then return shown end
+end
+function AT.GetRankQuestNativeClassRite(qid,list)
+    local p=pos(qid) and classRites[qid]
+    if not p or not english() or not public(list,"table") then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not d or d[9]~=p[1] or d[3]~=p[2] or d[5]~=p[3] or not public(d[10],"table") then return end
+    local done=admitRiteRows(qid,p,list,d[10])
+    if not done then return end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(Q.ReadyForTurnIn,qid)
+    if ready~=false and ready~=0 then return end
+    local function open(v)
+        return public(v,"nil") or public(v,"boolean") and not v or public(v,"number") and v==0
+    end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not open(state) then return end
+        elseif reader~=nil then return end
+    end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] or not open(info.isComplete) then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[5]~=0 and p[5]~=side or type(UnitClass)~="function" or type(UnitRace)~="function" then return end
+    local ok,_,_,class=pcall(UnitClass,"player")
+    if not ok or not pos(class) or class~=p[4] then return end
+    local yes,_,_,race=pcall(UnitRace,"player")
+    if not yes or not pos(race) or (race>64 and race~=95 and race~=96)
+        or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    local mode,first,second=p[6],p[9][1],p[9][2]
+    if mode=="empty" then return first end
+    if mode=="lake" then
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local carried=value(count,15877,false,false,false,false)
+        return pos(carried) and second or first
+    end
+    if mode=="brazier" then return done[p[7]] and second or first end
+    if mode=="materials" then
+        if not done[1] and not done[2] then return first,second end
+        if not done[1] then return first end
+        if not done[2] then return second end
+        return
+    end
+    if not done[1] then return first end
+end
+
+end
+
 -- Read-only authored scouting/contact instructions from exact native quests.
 -- A reported exploration requirement is not a waypoint or known walk.
 -- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.

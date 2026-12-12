@@ -1973,7 +1973,7 @@ function AT.LevelGuideCampingSkillChanged(snapshot)
     if not owner or owner.owner~=AT.char or owner.guid~=safe(UnitGUID,"player")
         or owner.faction~=safe(UnitFactionGroup,"player") then return false end
     for id,qualified in pairs(skills) do
-        if AT.ReadLevelGuideCampingSkill(id)~=qualified then return true end
+        if type(id)=="number" and AT.ReadLevelGuideCampingSkill(id)~=qualified then return true end
     end
     return false
 end
@@ -1992,6 +1992,59 @@ function AT.IsExactLevelGuideCampingOffer(q,g,map,side)
     end
     return match(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
         or match(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
+end
+end
+
+-- Felwood's profession salve exchanges have distinct first/repeat quest
+-- IDs and require 200 of the same profession in both phases. Forever
+-- 1.60.1.71346 QuestInfo: #4104–4107, #4109–4112, #5883–5886, #5888–5891.
+-- The ordinary Hunting exchanges and Cleansing Felwood are not profession gates.
+do
+local salveStarts={
+    [4104]={1,0,1}, [4105]={1,0,2}, [4106]={1,0,3}, [4107]={1,0,4},
+    [4109]={2,0,1}, [4110]={2,0,2}, [4111]={2,0,3}, [4112]={2,0,4},
+    [5883]={1,4,1}, [5884]={1,4,2}, [5885]={1,4,3}, [5886]={1,4,4},
+    [5888]={2,4,1}, [5889]={2,4,2}, [5890]={2,4,3}, [5891]={2,4,4},
+}
+local salveLines={
+    {186,"Salve via Mining",11513,4},
+    {182,"Salve via Gathering",11514,4},
+    {393,"Salve via Skinning",11512,5},
+    {333,"Salve via Disenchanting",11174,1},
+}
+local salveActors={{9528,"Arathandris Silversky"},{9529,"Maybess Riverbreeze"}}
+function AT.GetLevelGuideSalveSkill(id,d)
+    local r=salveStarts[id]
+    if not r then return end
+    local line=salveLines[r[3]]
+    local objective=d and type(d[10])=="table" and d[10][1]
+    if not (line and d and d[1]==48 and d[2]==55 and d[3]==361 and d[4]==0
+        and d[6]==r[2] and d[7]==1 and d[9]==line[2] and objective and #d[10]==1
+        and objective[1]==2 and objective[2]==line[3] and objective[3]==line[4]) then return end
+    return line[1],r[1]
+end
+function AT.ReadLevelGuideSalveSkill(skill)
+    local row=safe(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,skill)
+    local rank=field(row,"rank")
+    if field(row,"skillID")~=skill or field(row,"isHeader")~=false
+        or not number(rank) or rank~=floor(rank) or rank<0 or rank>1000 then return false end
+    -- Temporary boosts and modifiers are separate from the actual rank.
+    return rank>=200 and 200 or 0
+end
+function AT.IsExactLevelGuideSalveOffer(d,g,side)
+    local actor=salveActors[side]
+    return actor and g and g.direct==true and g.title==d[9]
+        and g.entity==actor[1] and g.name==actor[2]
+end
+function AT.LevelGuideSalveSkillsChanged(snapshot)
+    local skills=snapshot and snapshot.salveSkills
+    local owner=snapshot and snapshot.levelingOfferIdentity
+    if not skills or not owner or owner.owner~=AT.char or owner.guid~=safe(UnitGUID,"player")
+        or owner.faction~=safe(UnitFactionGroup,"player") or snapshot.level~=AT.GetLiveLevelGuideLevel() then return false end
+    for id,tier in pairs(skills) do
+        if AT.ReadLevelGuideSalveSkill(id)~=tier then return true end
+    end
+    return false
 end
 end
 
@@ -3237,6 +3290,30 @@ function AT.BuildLevelGuide(playerLevel,size)
                     awaitingClass=level==reported or awaitingClass
                 end
                 canConsider=canConsider and classOkay
+                do
+                    local salveSkill,salveSide=AT.GetLevelGuideSalveSkill(q,d)
+                    if salveSkill and canConsider and not h and isDone~=true and (liveStart or plausible) then
+                        if side~=salveSide or p.kind~="zone" or p.map~=1448 then
+                            canConsider=false
+                        else
+                            campingSkills.salve=campingSkills.salve or {}
+                            local salveSkills=campingSkills.salve
+                            if salveSkills[salveSkill]==nil then
+                                salveSkills[salveSkill]=level==reported and AT.ReadLevelGuideSalveSkill(salveSkill) or false
+                            end
+                            local tier=salveSkills[salveSkill]
+                            -- A stale POI cannot overrule a low or unreadable rank.
+                            -- An exact open Accept/greeting can establish the
+                            -- offer when the character's skill read is unavailable.
+                            canConsider=tier==200 or tier==false and currentArea==p and rawCurrent==p.map
+                                and pickupOwner==AT.char and type(pickupGUID)=="string"
+                                and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                                and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                                and rawCurrent==safe(M and M.GetBestMapForUnit,"player") and safe(IsInInstance)==false
+                                and safe(UnitOnTaxi,"player")==false and AT.IsExactLevelGuideSalveOffer(d,gossipOffer,side)
+                        end
+                    end
+                end
                 if canConsider and not h and isDone~=true and side>0 and p.kind=="zone"
                     and (liveStart or plausible) then
                     local skill=AT.GetLevelGuideCampingSkill(q,d)
@@ -3878,7 +3955,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
         awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
-        campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,
+        campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,salveSkills=campingSkills.salve,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
@@ -15821,7 +15898,8 @@ local function buildWindow()
         if event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
             if AT.db and AT.db.enabled~=false and w:IsShown()
                 and (AT.LevelGuideLeatherChanged(w.result,event=="SPELLS_CHANGED")
-                    or event=="SKILL_LINES_CHANGED" and AT.LevelGuideCampingSkillChanged(w.result)) then queueRefresh() end
+                    or event=="SKILL_LINES_CHANGED" and (AT.LevelGuideCampingSkillChanged(w.result)
+                        or AT.LevelGuideSalveSkillsChanged(w.result))) then queueRefresh() end
             return
         end
         if event=="PLAYER_XP_UPDATE" then

@@ -2265,7 +2265,7 @@ local function queuePoll()
     end)
 end
 
-local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
+local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
 local function updateObserver()
     if not observer then return end
     local active=wantRoute() and frame~=nil or false
@@ -2363,7 +2363,7 @@ function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
     observer=CreateFrame("Frame")
-    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket
+    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -2392,6 +2392,12 @@ function AT.InitQuestRoute()
                 end
                 if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
             else return end
+        elseif event=="WAYPOINT_UPDATE" then
+            -- This is QuestLog's waypoint signal, not a user map pin.
+            -- Without the current different-quest receipt do no route work.
+            local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
+            if not token then return end
+            questWaypoint=token
         else
             normalEvent=true
             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
@@ -2413,10 +2419,15 @@ function AT.InitQuestRoute()
         local function update()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket=nil,nil,nil,nil,nil,nil,nil,nil,nil
+            local pendingWaypoint=questWaypoint
+            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
+                if not wake and not advanced and pendingWaypoint
+                    and call(AT.WakeWarmAutomaticNativeQuestRoute,pendingWaypoint,true)==true then
+                    advanced,previous=true,pendingWaypoint
+                end
                 -- Never hold the old path across a just-proven goal change,
                 -- including when player coordinates briefly aren't readable.
                 local moved=ready and call(AT.WakeMovingReadyNativeRoute,ready)==true
