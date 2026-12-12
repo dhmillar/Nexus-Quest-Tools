@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1740
+## Nexus Quest Tools 1.5.1741 · WoW Forever
 
-- Auto Focus preserves a verified next hand-in route when you move during a brief map-position dropout. The tested routes still clear if the evidence expires.
-- Restored 198 previously blank map-pin paths in Badlands, Burning Steppes, Dun Morogh, Loch Modan and Azshara.
-- Level Guide and Compare now name the exact object to interact with for 29 available quests across 13 maps, without altering XP or eligibility.
-- Rank Quest adds guidance for 13 item objectives across 10 quests and restores 12 verified solo/party manual target choices.
+- **Auto Focus:** Five verified quest switches now draw the full replacement route in both maps as you step outdoors, without waiting for the next scheduled route refresh. Tested for unfinished objectives and ready turn-ins. Clicking a quest manually still takes priority, including when it is the same quest.
+- **Map pins:** Restored 150 previously blank walking routes in the Barrens, Un’Goro, Stonetalon, Shen’dralar and Tanaris. Your pins and existing Silithus crossing stay where they are.
+- **Level Guide:** For 11 verified hand-ins across seven dungeons, the guide can surface a ready hand-in on your current floor before unrelated unfinished work. It does not turn in a quest, pay a fee or change your waypoint for you.
+- **Rank Quest:** Added verified hand-in landmarks for 86 quests across 16 zones. The notes only appear for the matching quest, recipient and map.
 
-Verified offline against the exact package. Complete routing coverage and live-client speed are not claimed.
+Verification used modeled Forever client builds. This does not imply complete route coverage or a live in-game performance benchmark.
