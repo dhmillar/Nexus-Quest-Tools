@@ -1,2 +1,4 @@
-- The Level Guide distinguishes the Alliance and Horde versions of The Mark of Quality, including out-of-zone Feralas previews. Horde-only Feralas quest starters no longer leak into Alliance recommendations.
-- Leveling forecasts no longer use XP estimates calibrated by accepted quests. An unrelated high-value turn-in or a stack of active objectives will not change which new quest it recommends first.
+- Rebuilt Level Guide as a map-led expedition with numbered quest stops, a clear first action, nearby pickups you can combine, and objective guidance before accepting.
+- Reorders local stops as you move and updates the next step as quests are accepted or completed. Top 10 previews open the same itinerary; Dungeons remains separate.
+- Clearly distinguishes live offers and recorded leads. Preview and tracking preserve existing manual pins; no guessed walking lines or travel times.
+- Tightened faction checks for several faction-specific donor and trainer quests with stale anonymous markers.
