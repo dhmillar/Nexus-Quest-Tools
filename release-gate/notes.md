@@ -1,9 +1,9 @@
-## Routing
-- Keeps an already-verified route visible when WoW switches between supported overlapping map charts while the pin itself stays put. Verified across 117 distinct paths in offline replays; this does not add terrain or make unsupported pins routable.
-
 ## Level Guide
-- Shows exact approach directions before accepting 32 quests, so the next card tells you where to look instead of just listing the quest.
-- Recognizes eight supply quests when the required items are already in your bags, with an exact confirmed pickup and turn-in at the same NPC.
+- If the correct follow-up quest is already open at its verified giver, the Guide shows it instead of waiting for a map pin. You still accept it yourself.
+- When the stock hand-in panel says something is missing, the Guide explains the carried item or fee shortage where the game provides the evidence. It no longer tells you to travel to the NPC you're already speaking with.
 
-## Dungeon and outdoor quest guidance
-- Alcaz Prison distinguishes Mason’s key from the rescue, shows only unfinished faction objectives, and verifies the note’s exact starter before guiding you to Westfall.
+## Nearby Services
+- Adds verified locations and specialties for 21 previously missing trainers across the tested Forever builds. Search All groups repeat sightings of the same NPC without hiding distinct trainers or real specialties. The correct fishing label is preserved for Grimnur.
+
+## Shadowfang Keep
+- Distinguishes the Book of Ur pickup from Arugal's head, shows their separate recipients, and gives the Deathstalkers' in-keep contact objective without inventing an escort or route.
