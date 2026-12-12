@@ -2463,6 +2463,20 @@ local readyObjectActions={
     [941]={1438,"Planting the Heart","Teldrassil",71139,"A","ffffffffffffffff",0,{"Denalan's Planter"},"Plant the Tainted Heart in Denalan's Planter.",{{5217,1}}},
     [1028]={1440,"Raene's Cleansing","Ashenvale",71346,"A","ffffffffffffffff",0,{"Hidden Shrine"},"Find the shrine in the mountains southeast of Shael'dryn's glade and place Dartol's Rod inside to re-enchant it.",{{5547,1}}},
     [6024]={1423,"Hameya's Plea","Eastern Plaguelands",71139,"","ffffffffffffffff",0,{"Mound of Dirt"},"Use Hameya's Key on the mound beside the wagon behind the Undercroft.",{{15767,1}}},
+    -- Exact native-ready NPC-pane object take evidence, Efficient Games CC BY 4.0.
+    -- Pinned d74e924305bd6b602a99ee6973e0d3b0c6b6ea89. Names, tool requirements and scope only, no new map points.
+    [72]={1453,"The Legend of Stalvan","Stormwind City",71346,"A","ffffffffffffffff",0,{"Sealed Crate"},"Inspect the Sealed Crate in Stormwind for the clue in the packed Flintridge possessions.",{},exactBuilds={[71346]=true}}, -- observed object 1561
+    [285]={1437,"Search More Hovels","Wetlands",71309,"A","ffffffffffffffff",0,{"Half-buried Barrel"},"Search the Half-buried Barrel in the next group of murloc hovels to the north for the statuette trail.",{},exactBuilds={[71309]=true}}, -- observed object 259
+    [926]={1413,"Flawed Power Stone","The Barrens",71139,"H","ffffffffffffffff",0,{"Flawed Power Stones"},"Collect the quest stone from the pile of Flawed Power Stones in the Barrens.",{},exactBuilds={[71139]=true}}, -- observed object 5620
+    [2741]={1446,"The Super Egg-O-Matic","Tanaris",71139,"","ffffffffffffffff",0,{"Egg-O-Matic"},"Use the Egg-O-Matic in Tanaris with a Hippogryph Egg in your bags.",{{8564,1}},exactBuilds={[71139]=true,[71346]=true}}, -- observed object 142071
+    [4561]={1458,"Testing for Impurities - Un'Goro Crater","Undercity",71309,"","ffffffffffffffff",0,{"Testing Equipment"},"Take the Un'Goro Slime Sample to the Testing Equipment in the Undercity, not to the Felwood sampling site.",{{12235,1}},exactBuilds={[71309]=true}}, -- observed object 175265
+    [4661]={1458,"Testing for Corruption - Felwood","Undercity",71139,"","ffffffffffffffff",0,{"Testing Equipment"},"Take the Felwood Slime Sample to the Testing Equipment in the Undercity.",{{12230,1}},exactBuilds={[71139]=true}}, -- observed object 174848
+    [5021]={1422,"Better Late Than Never","Western Plaguelands",71139,"","ffffffffffffffff",0,{"Janice's Parcel"},"Look for Janice's Parcel near where her horse was kept, rather than upstairs with the apparition.",{},exactBuilds={[71139]=true}}, -- observed object 175894
+    [5058]={1422,"Mrs. Dalson's Diary","Western Plaguelands",71139,"","ffffffffffffffff",0,{"Mrs. Dalson's Diary"},"Read Mrs. Dalson's Diary in the Western Plaguelands. The outhouse and cabinet are separate interactions.",{},exactBuilds={[71139]=true}}, -- observed object 175926
+    [5059]={1422,"Locked Away","Western Plaguelands",71139,"","ffffffffffffffff",0,{"Outhouse"},"Use the Dalson Outhouse Key on the Outhouse. Save the cabinet key for its separate step.",{{12738,1}},exactBuilds={[71139]=true}}, -- observed object 175925
+    [5060]={1422,"Locked Away","Western Plaguelands",71139,"","ffffffffffffffff",0,{"Locked Cabinet"},"Use the Dalson Cabinet Key on the Locked Cabinet. The outhouse takes a different key.",{{12739,1}},exactBuilds={[71139]=true}}, -- observed object 175924
+    [5229]={1422,"Target: Felstone Field","Western Plaguelands",71139,"H","ffffffffffffffff",0,{"Scourge Cauldron"},"Use the Felstone Field Cauldron Key at the Felstone Field cauldron northwest of Andorhal, with the Empty Felstone Field Bottle ready.",{{13194,1},{13186,1}},exactBuilds={[71139]=true,[71346]=true}}, -- observed object 176361
+    [5233]={1422,"Target: Writhing Haunt","Western Plaguelands",71139,"H","ffffffffffffffff",0,{"Scourge Cauldron"},"Use the Writhing Haunt Cauldron Key on the cauldron east of Andorhal, with the Empty Writhing Haunt Bottle ready.",{{13197,1},{13188,1}},exactBuilds={[71139]=true}}, -- observed object 176393
 }
 local function readyObjectMap(chart,wanted)
     if public(chart,"nil") then return true end
@@ -2489,6 +2503,19 @@ function AT.GetRankQuestReadyObjectAction(qid,chart,area,name,npcOnly)
         or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
     local ready=value(Q and Q.ReadyForTurnIn,qid)
     if ready~=true and ready~=1 then return end
+    if p.exactBuilds then
+        -- New object-role facts are pinned to independently supported builds.
+        -- The ready state must be readable and confirmed for the same native quest.
+        if p.exactBuilds[build]~=true or title~=p[2] or def[5]~=p[6] or value(IsInInstance)~=false then return end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+            local reader=Q[key]
+            if type(reader)=="function" then
+                local ok,state=pcall(reader,qid)
+                if not ok or not (public(state,"nil") or public(state,"boolean") and not state
+                    or public(state,"number") and state==0) then return end
+            end
+        end
+    end
     local faction=value(UnitFactionGroup,"player")
     local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
     if not side or p[5]~="" and p[5]~=side then return end

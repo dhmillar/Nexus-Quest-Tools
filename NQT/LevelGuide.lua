@@ -16048,6 +16048,7 @@ local function buildWindow()
             end
         end
         if event=="QUEST_TURNED_IN" and positive(qid) then
+            if batchView then safe(batchView.NoteReviewedHandIn,batchView,qid,second) end
             AT.WatchLevelingPaidUnlock(w,qid)
             AT.InvalidateZoneQuestProgress(qid)
         elseif event=="QUEST_QUERY_COMPLETE" then zoneBulkLoaded=nil;zoneCompletionMisses={} end

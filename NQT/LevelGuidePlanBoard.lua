@@ -105,6 +105,32 @@ local function sortedDecision(d)
     return out
 end
 
+-- Keep only an explicitly reviewed native payout, not the active quest
+-- log. The current eligible payout is independent from the actual receipt.
+local function inPayoutScene(review,scope)
+    local t=review and review.token
+    return t and scope and scope.owner==t.owner and scope.guid==t.guid and scope.faction==t.faction
+        and scope.rawMapID==t.rawMapID and scope.mapID==t.mapID and scope.inInstance==false and scope.onTaxi==false
+        and (scope.level==t.level or scope.level==t.level+1)
+end
+local function withinPayoutReview(review,p)
+    local t,u=review and review.token,p and p.kind=="payout" and p.token
+    if not (t and u and t.owner==u.owner and t.guid==u.guid and t.faction==u.faction
+        and t.mapID==u.mapID and t.rawMapID==u.rawMapID and t.actor==u.actor and t.entity==u.entity
+        and t.x==u.x and t.y==u.y and #p.steps>0 and #p.steps<=3) then return false end
+    for _,s in ipairs(p.steps) do
+        if s.kind~="turnin" or not review.members[s.questID] or review.paid[s.questID]
+            or s.actor~=t.actor or s.mapID~=t.mapID or s.x~=t.x or s.y~=t.y then return false end
+    end
+    return true
+end
+local function payoutReceiptText(receipt)
+    local q=brief(receipt.title,46)
+    if receipt.xp==nil then return q.." turned in. XP not available." end
+    if receipt.xp==0 then return q.." turned in. No XP earned." end
+    return numbers(receipt.xp).." XP earned · "..q
+end
+
 function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     local sheet=CreateFrame("Frame",nil,parent)
     sheet:SetFrameLevel(parent:GetFrameLevel()+38)
@@ -120,7 +146,34 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             if sheet:IsShown() and b:IsShown() and handlers.allowed() then fn() end
         end)
     end
+    local function rememberReview(p)
+        local t=p and p.token
+        if not (p and p.kind=="payout" and t and type(t.owner)=="table" and text(t.guid)
+            and text(t.actor) and text(t.faction) and int(t.level)>0 and int(t.mapID)>0
+            and t.mapID==t.rawMapID and t.method=="native_ready_point" and #p.steps>=1 and #p.steps<=3) then
+            sheet.payoutReview=nil
+            return
+        end
+        if withinPayoutReview(sheet.payoutReview,p) then return end
+        local r={token=t,members={},paid={}}
+        for _,s in ipairs(p.steps) do
+            if s.kind~="turnin" or not text(s.title) or int(s.questID)<1 or r.members[s.questID]
+                or s.actor~=t.actor or s.mapID~=t.mapID or s.x~=t.x or s.y~=t.y then return end
+            r.members[s.questID]=s.title
+        end
+        sheet.payoutReview=r
+    end
+    function sheet:RecordReviewedHandIn(quest,xp)
+        local r=self.payoutReview
+        if not r or not r.members[quest] or r.paid[quest] then return end
+        r.paid[quest]=true
+        r.receipt={title=r.members[quest],xp=xp}
+        -- Removal or a level tick can repaint first. Only the exact award
+        -- clears the generic stale preview; unrelated previews stay intact.
+        self.preview,self.reviewChange,self.notice,self.chapterOnly,self.stepAnchor=nil,nil,nil,nil,nil
+    end
     sheet.close=button(sheet,"Back",82,function()
+        sheet.payoutReview=nil
         if sheet.reviewChange then sheet:Close()
         elseif sheet.preview then sheet.preview,sheet.chapterOnly,sheet.stepAnchor=nil,nil,nil;handlers.refresh()
         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
@@ -128,6 +181,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end)
     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
     sheet.bags=button(sheet,"Bag quests",113,function()
+        sheet.payoutReview=nil
         sheet.preview,sheet.chapterOnly,sheet.stepAnchor=nil,nil,nil
         sheet.bagOnly,sheet.bagOffset=not sheet.bagOnly or nil,1
         if sheet.bagOnly and handlers.refreshBag then handlers.refreshBag() end
@@ -144,6 +198,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local before=sheet.payout
         if before then
             sheet.preview=handlers.inspectPayout and handlers.inspectPayout(before)
+            if sheet.preview then rememberReview(sheet.preview) end
             sheet.stepAnchor=nil
             if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
             handlers.refresh()
@@ -216,11 +271,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             sheet.chapterOnly,sheet.stepAnchor=nil,nil
             if c.plan.kind=="payout" then
                 sheet.preview=handlers.inspectPayout and handlers.inspectPayout(c.plan)
-                if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
+                if sheet.preview then rememberReview(sheet.preview)
+                else sheet.notice="That hand-in changed. Review the refreshed plans." end
             elseif c.plan.kind=="bag" then
+                sheet.payoutReview=nil
                 sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
                 if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
-            else sheet.preview=c.plan end
+            else sheet.payoutReview=nil;sheet.preview=c.plan end
             handlers.refresh()
         end)
         c.use=button(c,"Use this plan",112,function()
@@ -243,7 +300,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     sheet.recovery=recovery
     sheet.reviewPlans=button(recovery,"Review updated plans",163,function()
         if not sheet.reviewChange then return end
-        sheet.reviewChange,sheet.notice=nil,nil
+        sheet.reviewChange,sheet.notice,sheet.payoutReview=nil,nil,nil
         handlers.refresh()
     end)
     sheet.reviewPlans:Hide();recovery:Hide()
@@ -275,6 +332,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         recovery:Show();self.reviewPlans:Show()
     end
     function sheet:Close()
+        self.payoutReview=nil
         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
         self.stepAnchor=nil
         for _,c in ipairs(self.cards) do hideStepPager(c) end
@@ -284,6 +342,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end
     function sheet:Open()
         if handlers.allowed() then
+            self.payoutReview=nil
             self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil
             self.stepAnchor=nil;self:Show()
             if handlers.refreshBag then handlers.refreshBag() end
@@ -293,6 +352,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     function sheet:Paint(decision,context)
         if not self:IsShown() then return end
         local w,h=context.width,context.height
+        local review,scope=self.payoutReview,context.activity
+        if review and scope and scope.guid and not inPayoutScene(review,scope) then
+            self.payoutReview,review=nil,nil
+        end
+        local receipt=review and inPayoutScene(review,scope) and review.receipt
         if self.reviewChange then paintRecovery(self,w,h);return end
         recovery:Hide();self.reviewPlans:Hide();self.dungeons:Show()
         self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
@@ -305,6 +369,16 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         local preview
         self.payout=decision.payout
+        if receipt then
+            if self.payout and not withinPayoutReview(review,self.payout) then self.payout=nil end
+            -- A just-paid quest may briefly remain in a native marker or
+            -- list. Never put it back on the Board, or swap in a different
+            -- held route as the remainder of what the player reviewed.
+            for i=#choices,1,-1 do
+                local p=choices[i]
+                if p.kind=="payout" and not withinPayoutReview(review,p) then table.remove(choices,i) end
+            end
+        end
         local prepOptions=decision.prepOptions
         local prepContacts=decision.prepDifferentContacts
         if self.preview then
@@ -328,7 +402,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local empty=#choices==0
         local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
                 or preview.kind=="payout" and "Review the nearby hand-in" or "Review before you go")
-            or self.bagOnly and "Quest starters in your bags" or "Choose your next plan"
+            or self.bagOnly and "Quest starters in your bags" or receipt and "Hand-in recorded" or "Choose your next plan"
         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
         fieldText(self.title,self,14,25,w-120,27,heading)
         box(self.close,self,w-94,11,82,24)
@@ -345,11 +419,14 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             local multi=self.payout.evidence.available>1
             self.handIn.caption:SetText(multi and "Review hand-ins" or "Review hand-in")
             box(self.handIn,self,w-142,51,128,23)
-            if not context.notice then
+            if receipt then
+                self.handIn.caption:SetText("Next hand-in")
+            elseif not context.notice then
                 hint=multi and ("Level up nearby: %d hand-ins with %s."):format(self.payout.evidence.available,self.payout.steps[1].actor)
                     or ("Level up nearby: hand in %s to %s."):format(self.payout.title,self.payout.steps[1].actor)
             end
         end
+        if receipt and not preview then hint=payoutReceiptText(receipt) end
         fieldText(self.caption,self,14,53,w-(showPayout and 162 or 28),32,hint)
         box(self.line,self,14,79,w-28,1)
         local top,bottom=88,h-42

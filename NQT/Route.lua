@@ -12,7 +12,7 @@ local meter, metadata, travelDetail, measure, mapRoute
 local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
-local newFocusPose
+local newFocusPose,handedOffPose
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -309,7 +309,7 @@ end
 -- positively current native quest. Use only an exact native body round
 -- trip on signed ordinary ground; this does not grant arrival authority.
 local coldTrackingConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
-local function coldNearbyQuestOrigin(maps,map,quest)
+local function coldNearbyQuestOrigin(maps,map,quest,stale)
     local db,character,log,stock=AT.db,AT.char,C_QuestLog,C_SuperTrack
     if not db or db.autoFocus~=true or db.enabled==false or db.showQuestRoute==false or not character
         or not ordinary(log) or type(log)~="table" or not ordinary(stock) or type(stock)~="table"
@@ -356,12 +356,12 @@ local function coldNearbyQuestOrigin(maps,map,quest)
         local x,y=call(channel,quest,map)
         if not frac(x,y) or x==0 and y==0 then return end
         local m,u,v=call(global,quest)
-        if not ordinary(m) or not ordinary(u) or not ordinary(v) then return end
+        if not ordinary(m) or not ordinary(u) or not ordinary(v) or stale and not finite(m) then return end
         if (m~=nil or u~=nil or v~=nil) and (not finite(m) or m~=map or not frac(u,v) or x~=u or y~=v) then return end
         return x,y
     end
     local gx,gy=goal()
-    if not gx then return end
+    if not gx or stale and (gx~=stale.targetX or gy~=stale.targetY) then return end
     local faction=call(UnitFactionGroup,"player")
     if not ordinary(faction) or faction~="Alliance" and faction~="Horde" then return end
     local ok,wx,wy,z,world=pcall(body,"player")
@@ -383,8 +383,12 @@ local function coldNearbyQuestOrigin(maps,map,quest)
     local w,raw=call(forward,map,call(CreateVector2D,x,y))
     local a,b
     if ordinary(raw) and raw then a,b=call(raw.GetXY,raw) end
-    if not finite(w) or w~=world or not finite(a) or not finite(b) or (a-wx)^2+(b-wy)^2>.10^2
-        or call(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,wx,wy,z)~=true then return end
+    if not finite(w) or w~=world or not finite(a) or not finite(b) or (a-wx)^2+(b-wy)^2>.10^2 then return end
+    local ground=AT.IsRecoveredWaypointOriginGround
+    local seen=stale and stale.ground
+    local same=seen and seen.fn==ground and seen.build==build and seen.side==faction
+        and seen.wx==wx and seen.wy==wy and seen.z==z and seen.x==x and seen.y==y and seen.world==world
+    if not same and call(ground,{map=map,x=x,y=y},world,wx,wy,z)~=true then return end
     if not rawequal(C_Map,maps) or not rawequal(AT.char,character) or not rawequal(AT.db,db)
         or not rawequal(C_QuestLog,log) or not rawequal(C_SuperTrack,stock) or not rawequal(UnitPosition,body)
         or not rawequal(maps.GetWorldPosFromMapPos,forward) or not rawequal(maps.GetMapPosFromWorldPos,inverse)
@@ -395,20 +399,64 @@ local function coldNearbyQuestOrigin(maps,map,quest)
     local _,currentBuild=call(GetBuildInfo)
     local ox,oy=goal()
     local clear,p=pcall(position,map,"player")
+    local validPose=clear and ordinary(p) and p==nil and not stale
+    if stale and clear and ordinary(p) and p then
+        local u,v=call(p.GetXY,p)
+        validPose=frac(u,v) and u==stale.x and v==stale.y
+    end
     local read,P,Q,Z,W=pcall(body,"player")
     if not ordinary(side) or side~=faction or not ordinary(currentBuild) or currentBuild~=build
-        or gx~=ox or gy~=oy or not clear or not ordinary(p) or p~=nil or not read
+        or gx~=ox or gy~=oy or not validPose or not read
         or not finite(P) or not finite(Q) or not finite(Z) or not finite(W) or W~=world
         or (P-wx)^2+(Q-wy)^2>.10^2 or math.abs(Z-z)>.50
         or not stillOwner() or not onGround() or not noOtherTracker() then return end
+    if stale and not same then
+        -- Exact signed floor is static while body, chart, side and build
+        -- agree. Recheck role & projections, not the terrain on every paint.
+        stale.ground={fn=ground,build=build,side=faction,wx=wx,wy=wy,z=z,x=x,y=y,world=world}
+    end
     return x,y,{map=map,x=gx,y=gy}
 end
 
+local function handoffPoseScope(t,maps,map,quest,source)
+    if not (t and source=="nearby" and not scopeTurnIn and t.quest==quest and t.map==map and t.maps==maps
+        and t.settings==AT.db and t.owner==AT.char and t.log==C_QuestLog and t.stock==C_SuperTrack) then return false end
+    local side=call(UnitFactionGroup,"player")
+    return ordinary(side) and t.side==side
+end
+
 local function nearbyQuestPosition(maps,map,quest,source)
+    local t=handedOffPose
+    if t and not handoffPoseScope(t,maps,map,quest,source) then handedOffPose,t=nil,nil end
     local ok,v=pcall(maps.GetPlayerMapPosition,map,"player")
-    if not ok or not ordinary(v) then return end
-    if v then local x,y=call(v.GetXY,v);return x,y end
-    if v==nil and source=="nearby" and not scopeTurnIn then
+    if not ok or not ordinary(v) then
+        if t then return nil,nil,nil,nil,"position_conflict" end
+        return
+    end
+    if v then
+        local x,y=call(v.GetXY,v)
+        if not t then return x,y end
+        if not frac(x,y) then return nil,nil,nil,nil,"position_conflict" end
+        local read,wx,wy,z,w=pcall(UnitPosition,"player")
+        local world,p=call(maps.GetWorldPosFromMapPos,map,call(CreateVector2D,x,y))
+        local a,b=call(function()return p:GetXY()end)
+        if not (read and finite(wx) and finite(wy) and finite(z) and finite(w) and w==t.world
+            and finite(world) and world==t.world and finite(a) and finite(b)) then return nil,nil,nil,nil,"position_conflict" end
+        local distance=(wx-a)^2+(wy-b)^2
+        if distance<=4^2 then handedOffPose=nil;return x,y end
+        local now=call(GetTime)
+        if x==t.x and y==t.y and distance<=24^2 and finite(now) and now>=t.at and now-t.at<=.65 then
+            local px,py,goal=coldNearbyQuestOrigin(maps,map,quest,t)
+            if goal then return px,py,goal end
+        end
+        -- Both readers are non-nil, but the position is incompatible.
+        -- Never keep the pre-handoff line or treat its origin as arrival.
+        return nil,nil,nil,nil,"position_conflict"
+    end
+    -- A genuinely blank stock position remains the older, separately
+    -- authenticated nil-origin case; do not feed it the stale-vector proof.
+    if t then handedOffPose=nil end
+    if source=="nearby" and not scopeTurnIn then
         local x,y,goal=coldNearbyQuestOrigin(maps,map,quest)
         return x,y,goal,true
     end
@@ -455,7 +503,8 @@ local function data(quest)
         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
-        px,py,coldGoal,gap=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+        px,py,coldGoal,gap,originReason=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+        if originReason then return nil,originReason end
         if coldGoal then recovered,coldGround=true,true end
     end
     if not frac(px,py) or px==0 and py==0 then
@@ -1731,6 +1780,36 @@ local function wakeNewFocusPose(receipt)
     return call(AT.PrimeNewAutomaticFocusTarget,receipt.quest,receipt.map,goal)==true
 end
 
+-- A warm, verified, same-ID quest destination changed while the old
+-- ordinary route is still published. Only that paint may identify the stale
+-- direct vector; don't generalize this to arbitrary incompatible positions.
+local function noteHandedOffPose(previous)
+    handedOffPose=nil
+    if not (previous and not previous.postCredit and previous.autoAuthority and previous.warmNative) then return end
+    local old,got,from=previous.autoAuthority,painted and painted.snapshot,painted and painted.minimapData
+    local claim=previous.warmNative
+    local now=call(GetTime)
+    if not (from and from.origin and got and got.quest==previous.quest and old.map==previous.map and from.origin.map==previous.map
+        and not painted.coldGround and not painted.bodyX and frac(from.origin.x,from.origin.y)
+        and from.origin.x~=0 and from.origin.y~=0 and finite(now) and now>=painted.at and now-painted.at<=.4
+        and sameColdQuestPath(got.path,got.selected,old)
+        and claim.owner==AT.char and claim.settings==AT.db and claim.maps==C_Map
+        and claim.log==C_QuestLog and claim.stock==C_SuperTrack and claim.side==routeFaction()) then return end
+    local x,y=call(claim.log.GetNextWaypointForMap,previous.quest,previous.map)
+    local map,u,v=call(claim.log.GetNextWaypoint,previous.quest)
+    if not frac(x,y) or x==0 and y==0 or x==old.x and y==old.y
+        or not finite(map) or map~=previous.map or not frac(u,v) or x~=u or y~=v then return end
+    local info=call(claim.maps.GetMapInfo,map)
+    if not ordinary(info) or type(info)~="table" then return end
+    local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not (finite(id) and id==map and finite(kind) and kind==zone and finite(parent)
+        and (parent==1414 or parent==1415)) then return end
+    handedOffPose={quest=previous.quest,map=map,x=from.origin.x,y=from.origin.y,owner=claim.owner,settings=claim.settings,
+        maps=claim.maps,log=claim.log,stock=claim.stock,side=claim.side,world=parent==1415 and 0 or 1,
+        targetX=x,targetY=y,at=now}
+end
+
 local function draw()
     travelDetail,mapRoute=nil,nil
     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
@@ -1750,7 +1829,7 @@ local function draw()
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-        newFocusPose=nil
+        newFocusPose,handedOffPose=nil,nil
         -- One quest ID can transition from its Guide pickup to a different
         -- held objective. Never reuse the previous role's route or yards.
         metadata=nil
@@ -1786,7 +1865,7 @@ local function draw()
         if routeStatus=="position_conflict" then arrival=nil end
         if blocked then
             if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-            arrival,positionLost=nil,nil
+            arrival,positionLost,handedOffPose=nil,nil,nil
             lastWalkAt,lastWalkMap=nil,nil
         else
             -- Quest and map are unchanged. Hide until we know where we are;
@@ -1977,7 +2056,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
-    autoPaintPending=nil
+    autoPaintPending,handedOffPose=nil,nil
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
@@ -2050,7 +2129,9 @@ local function fastMinimap()
         x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
         if originReason then return false end
     else
-        x,y,coldGoal=nearbyQuestPosition(maps,map,nav,source)
+        local ignored
+        x,y,coldGoal,ignored,originReason=nearbyQuestPosition(maps,map,nav,source)
+        if originReason then return false end
         if coldGoal then
             if not sameColdQuestPath(cached.path,p.snapshot.selected,coldGoal) then return false end
             recovered,coldGround=true,true
@@ -2331,6 +2412,7 @@ function AT.InitQuestRoute()
                     call(AT.CancelQuestWalking)
                     metadata=nil
                 end
+                if advanced then noteHandedOffPose(previous) end
                 if advanced or moved then painted=nil end
                 if normal or wake or advanced or moved or first or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
             elseif normal and enabled() then refreshControl() end

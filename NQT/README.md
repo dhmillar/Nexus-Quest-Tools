@@ -463,6 +463,8 @@ For an unfinished objective, the NPC shortcut is only active while the live ques
 
 ### Rank Quest physical hand-ins
 
+Exact ready-stage descriptions distinguish physical hand-ins that look alike: the same-titled Dalson keys open different objects, the two slime samples belong to different quests, and the cauldron key and bottle must match the named farm. The Stalvan step with packed Flintridge possessions names the Sealed Crate in Stormwind. The respective object-take records come from [pinned Efficient Games Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), on the verified builds only. No added pins or automatic object use.
+
 Ready personal quests may show how to finish at a chest, grave, console, cauldron or another physical object. Instructions adapt [Efficient Games](https://efficient.games) original native quest text and object-role observations ([pinned WoW Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and established endpoint references above. No new coordinates or character actions are supplied by these directions.
 
 ### Rank Quest field action credits

@@ -8368,6 +8368,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         })
         areaPicker.planBoard=planBoard
     end
+    function frame:NoteReviewedHandIn(quest,xp)
+        local review=planBoard and planBoard.payoutReview
+        if not (id(quest) and review and review.members[quest] and not review.paid[quest]
+            and planBoard:IsShown() and w:IsShown() and self:IsShown() and areaPicker:IsShown()
+            and self.areaMode=="leveling" and AT.db and AT.db.enabled~=false) then return end
+        local token=review.token
+        local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        if not (token.owner==AT.char and token.guid==characterKey() and token.faction==read(UnitFactionGroup,"player")
+            and token.rawMapID==map and token.mapID==map and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false) then return end
+        local level=read(UnitLevel,"player")
+        if not (id(level) and (level==token.level or level==token.level+1)) then return end
+        -- QUEST_TURNED_IN carries actual XP; prior advertised amounts and
+        -- PLAYER_XP_UPDATE are never substituted for a missing event field.
+        local actual=ordinary(xp) and type(xp)=="number" and xp>=0 and xp%1==0 and xp<=2147483647 and xp or nil
+        planBoard:RecordReviewedHandIn(quest,actual)
+    end
     local function dungeonBoardCard(picked)
         local source=picked.steps[1]
         local first={}
@@ -8546,7 +8563,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
             notice=planBoard.notice or self.walkNoteSnapshot==w.result and self.walkNote,
-            mode=known and "normal" or "unknownLocation"})
+            activity=self.activityContextForBoard,mode=known and "normal" or "unknownLocation"})
     end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
     areaPicker.recovery=emptyPane
