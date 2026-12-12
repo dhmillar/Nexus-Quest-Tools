@@ -1,573 +1,402 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index d0893dd..c0a5f62 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1438,6 +1438,28 @@ function AT.GetLiveLevelGuideLevel()
-     local lv=safe(UnitLevel,"player")
-     if positive(lv) and lv<=60 and lv%1==0 then return lv end
- end
-+function AT.ReadLevelGuideRaceIdentity()
-+    local _,_,race=safe(UnitRace,"player")
-+    if positive(race) and race%1==0 and (race<=64 or race==95 or race==96) then return race end
-+end
-+-- A signed current offer can bridge an unread race, but cannot
-+-- contradict an exact static mask entirely belonging to the other faction.
-+function AT.LevelGuideRaceMaskConflicts(mask,side)
-+    local opposite=side==1 and "aa2aaaaa4e0ab3b2" or side==2 and "55155555b1354c4d"
-+    if not opposite or #mask~=16 then return false end
-+    local saw=false
-+    for i=1,16 do
-+        local all,other=tonumber(mask:sub(i,i),16),tonumber(opposite:sub(i,i),16)
-+        if not all then return false end
-+        for bit=0,3 do
-+            if floor(all/2^bit)%2==1 then
-+                if floor(other/2^bit)%2~=1 then return false end
-+                saw=true
-+            end
-+        end
-+    end
-+    return saw
-+end
- function AT.BuildLevelGuide(playerLevel,size)
-     local function knownLevel(v)
-         if positive(v) and v==floor(v) then return v end
-@@ -1460,12 +1482,12 @@ function AT.BuildLevelGuide(playerLevel,size)
-         if clientKnown and level==reported and native==false then return false end
-         return positive(qLevel) and qLevel<level-greenRange
-     end
--    local _,_,race=safe(UnitRace,"player")
-+    local race=AT.ReadLevelGuideRaceIdentity()
-     local _,_,class=safe(UnitClass,"player")
-     local faction=safe(UnitFactionGroup,"player")
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
--    local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and positive(race) and positive(class)
--        and safe(UnitGUID,"player")
-+    local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-+    local awaitingRace
-     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
-     local dungeonFaction={}
-     for _,entry in pairs(type(journal)=="table" and journal or {}) do
-@@ -1741,6 +1763,7 @@ function AT.BuildLevelGuide(playerLevel,size)
-         local direct=opening and opening.owner==AT.char and opening.guid==safe(UnitGUID,"player")
-             and opening.chart==rawCurrent and opening.actor==npcName
-         if area and validName(npcName) then
-+            local exactContact=not race and positive(entity) and safe(gossip.IsVisible,gossip)==true
-             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
-             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
-                 local id=field(entry,"questID")
-@@ -1750,7 +1773,8 @@ function AT.BuildLevelGuide(playerLevel,size)
-                 end
-                 if readable and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
-                     pin(id,area,live,"gossip")
--                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,entity=entity,direct=direct==true}
-+                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,entity=entity,
-+                        direct=direct==true,raceContact=exactContact or nil}
-                 end
-             end
-         end
-@@ -1774,7 +1798,10 @@ function AT.BuildLevelGuide(playerLevel,size)
-                         pin(id,area,live,"greeting")
-                         -- The client offer names the giver but does not verify a map point.
-                         gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName,entity=entity}
--                        if gossipOffers[id].name==npcName then gossipOffers[id].direct=true end
-+                        if gossipOffers[id].name==npcName then
-+                            gossipOffers[id].direct=true
-+                            if not race and positive(entity) and entity==gossipOffers[id].entity then gossipOffers[id].raceContact=true end
-+                        end
-                     end
-                 end
-             end
-@@ -1796,7 +1823,8 @@ function AT.BuildLevelGuide(playerLevel,size)
-         if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id]
-             and (area.kind=="zone" or positive(entity)) then
-             pin(id,area,live,"detail")
--            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=entity,detail=true,direct=true}
-+            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=entity,detail=true,direct=true,
-+                raceContact=not race and positive(entity) or nil}
-         end
-     end
-     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
-@@ -2370,6 +2398,24 @@ function AT.BuildLevelGuide(playerLevel,size)
-                     end
-                 end
-                 local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
-+                if canConsider and not h and not race and p.kind=="zone" and d then
-+                    local mask=d[5]
-+                    -- Broad faction masks are already checked above. A
-+                    -- race-specific start cannot borrow a missing race ID
-+                    -- from a catalog giver, a background chart or a POI.
-+                    local specific=type(mask)=="string" and mask~="ffffffffffffffff"
-+                        and mask~="55155555b1354c4d" and mask~="aa2aaaaa4e0ab3b2" and mask:find("[^0]")
-+                    if specific and (liveStart or plausible) then
-+                        awaitingRace=level==reported or awaitingRace
-+                        local exactLocal=gossipOffer and gossipOffer.raceContact and currentArea and currentArea.kind=="zone"
-+                            and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
-+                            and pickupOwner==AT.char and pickupGUID==safe(UnitGUID,"player")
-+                            and faction==safe(UnitFactionGroup,"player") and currentMap==p.map and safe(IsInInstance)==false
-+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
-+                            and not AT.LevelGuideRaceMaskConflicts(mask,side)
-+                        canConsider=not not exactLocal
-+                    end
-+                end
-                 -- Restrict extra history reads to exact candidate outdoor
-                 -- starts at this character's range, and their precursors.
-                 local projection=retainedCold and p.kind=="zone" and not h and canConsider and plausible
-@@ -2826,7 +2872,8 @@ function AT.BuildLevelGuide(playerLevel,size)
-         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
-         paymentDialog=currentArea and currentArea.paymentDialog,
--        pickupDialogue=pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
-+        awaitingRace=awaitingRace or nil,
-+        pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
-             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
- end
- 
-@@ -12819,8 +12866,13 @@ function AT.FollowLevelingLocation(self)
-     end
-     if not changed and probe.left>0 and positive(snap.currentMap) then
-         probe.left=probe.left-1
--        local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
--        changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
-+        -- An eligible profile can hydrate after the arrival event. Reuse
-+        -- the five initial probes; stationary complete profiles do no work.
-+        changed=snap.awaitingRace and AT.ReadLevelGuideRaceIdentity()~=nil
-+        if not changed then
-+            local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
-+            changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
-+        end
-     end
-     if changed then
-         if self:RefreshJourneyEvidence() then render() end
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 8001b71..e882114 100644
+index e882114..8ea0c17 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1523,9 +1523,58 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-     details.finishText=ink(content,14,white,true)
-     details.xpHead=ink(content,12,mint)
-     details.xpText=ink(content,14,white,true)
-+    details.jumps={}
-+    details.sections={}
-+    details.track=paint(details,{.28,.22,.15,1})
-+    details.thumb=paint(details,{.92,.70,.35,1})
-+    function details:Meter(offset)
-+        local limit=self.scrollMax or 0
-+        if limit<=3 or not self.barH then return end
-+        local fraction=math.max(0,math.min(1,offset/limit))
-+        local thumb=math.min(self.barH,math.max(16,self.barH*self.barH/(self.barH+limit)))
-+        box(self.thumb,self,self.barX+1,self.barY+(self.barH-thumb)*fraction,4,thumb)
-+        local current=1
-+        -- A short final chapter may not be long enough to reach the top.
-+        if fraction>=.999 then current=#self.sections
-+        else
-+            for i,entry in ipairs(self.sections) do if (entry.offset or 0)<=offset+1 then current=i end end
-+        end
-+        for i,b in ipairs(self.jumps) do
-+            if b:IsShown() then
-+                b.bg:SetColorTexture(i==current and .24 or .093,i==current and .17 or .081,i==current and .086 or .060,1)
-+            end
-+        end
-+        self.foot:SetText(("Reading  %d%%   /   Use a section or scroll"):format(math.floor(fraction*100+.5)))
-+    end
-+    function details:SetOffset(value)
-+        local offset=math.min(self.scrollMax or 0,math.max(0,value))
-+        self.scroll:SetVerticalScroll(offset)
-+        self:Meter(offset)
-+    end
-+    details.scroll:SetScript("OnVerticalScroll",function(_,value)
-+        if ordinary(value) and type(value)=="number" then details:Meter(value) end
-+    end)
-+    local function stepClick(caption,fn)
-+        local b=theme.button(details,caption,72,21,0,0,function(btn)
-+            if not (btn:IsShown() and details:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown()
-+                and desk:IsShown() and desk.census==w.result and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()) then return end
-+            fn(btn)
-+        end)
-+        face(b.caption,12)
-+        return b
-+    end
-+    for i=1,4 do
-+        local j=i
-+        details.jumps[i]=stepClick("",function()
-+            local r=details.sections[j]
-+            if r then details:SetOffset(r.offset) end
-+        end)
-+    end
-+    details.up=stepClick("^",function()details:SetOffset(details.scroll:GetVerticalScroll()-40)end)
-+    details.down=stepClick("v",function()details:SetOffset(details.scroll:GetVerticalScroll()+40)end)
-+    details.up.caption:SetTextColor(unpack(gold));details.down.caption:SetTextColor(unpack(gold))
-     if theme.wheel then theme.wheel(details.scroll,function(self,delta)
--        local at=self:GetVerticalScroll()
--        self:SetVerticalScroll(math.min(details.scrollMax or 0,math.max(0,at-delta*40)))
-+        details:SetOffset(self:GetVerticalScroll()-delta*40)
-     end) end
-     details.foot=ink(details,12,muted,true)
-     desk.details=details
-@@ -1659,18 +1708,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-     end
-     function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact,finish,whyXP)
-         details:SetShown(self.reading==item.id)
--        if not details:IsShown() then self.reading=nil;return end
-+        if not details:IsShown() then self.reading=nil;details.rendered=nil;return end
-         box(details,self,boxX,boxY,boxW,boxH)
-         label(details.head,details,13,11,boxW-92,17,item.actionable and "FIELD INSTRUCTIONS" or "IF OFFERED")
-         box(details.close,details,boxW-71,8,60,24)
-         label(details.title,details,12,38,boxW-24,52,item.name)
--        local sw,sh=boxW-24,boxH-130
--        box(details.scroll,details,12,96,sw,sh)
-+        -- Measure at the narrowest final text width. The rail never sits
-+        -- over text. Keep the compact canvas height when space permits.
-+        local sw,sh=boxW-47,boxH-130
-+        local sections={{label="Objectives",offset=0}}
-+        details.sections=sections
-         details.body:SetWidth(sw);details.body:SetHeight(0);details.body:SetText(goal)
-         local wanted=read(details.body.GetStringHeight,details.body) or (#goal/30+1)*18
-         local h=math.max(20,math.ceil(wanted)+3)
-         details.body:SetHeight(h)
--        local function block(head,body,title,text)
-+        local function block(head,body,title,text,caption)
-+            sections[#sections+1]={label=caption,offset=h+12}
-             label(head,content,0,h+12,sw,17,title)
-             label(body,content,0,h+32,sw,1,text)
-             body:SetHeight(0)
-@@ -1682,17 +1735,37 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local acquisition=item.actionable==true and item.action=="pick_up" and read(AT.GetLevelGuideFieldAcquisition,item.id)
-         local hasAcquisition=type(acquisition)=="string" and acquisition~=""
-         details.acquireHead:SetShown(hasAcquisition);details.acquireText:SetShown(hasAcquisition)
--        if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition)
-+        if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition,"Sources")
-         else details.acquireText:SetText("") end
--        block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish)
--        block(details.xpHead,details.xpText,"QUEST XP",whyXP)
-+        block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish,"Hand-in")
-+        block(details.xpHead,details.xpText,"QUEST XP",whyXP,"XP")
-+        local overflow=h+4>sh+3
-+        local viewY=overflow and 120 or 96
-+        if overflow then sh=sh-24 end
-+        box(details.scroll,details,12,viewY,sw,sh)
-         h=math.max(sh,h+4)
-         content:SetSize(sw,h)
-         details.scrollMax=math.max(0,h-sh)
--        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0)
--        elseif details.scroll:GetVerticalScroll()>details.scrollMax then details.scroll:SetVerticalScroll(details.scrollMax) end
--        details.rendered,details.viewportHeight=item.id,sh
--        label(details.foot,details,12,boxH-26,boxW-24,23,details.scrollMax>3 and "Scroll for more" or contact)
-+        details.track:SetShown(overflow);details.thumb:SetShown(overflow)
-+        details.up:SetShown(overflow);details.down:SetShown(overflow)
-+        details.barX,details.barY,details.barH=boxW-22,viewY+23,sh-46
-+        if overflow then
-+            box(details.up,details,boxW-30,viewY,22,20)
-+            box(details.down,details,boxW-30,viewY+sh-20,22,20)
-+            box(details.track,details,details.barX,details.barY,6,details.barH)
-+        end
-+        local tabW=math.floor((boxW-24-(#sections-1)*4)/#sections)
-+        for i,b in ipairs(details.jumps) do
-+            b:SetShown(overflow and sections[i]~=nil)
-+            if b:IsShown() then
-+                box(b,details,12+(i-1)*(tabW+4),92,tabW,22)
-+                b.caption:SetText(sections[i].label)
-+            end
-+        end
-+        local reset=details.rendered~=item.id or details.renderedName~=item.name
-+        details.rendered,details.renderedName=item.id,item.name
-+        label(details.foot,details,12,boxH-26,boxW-24,23,contact)
-+        details:SetOffset(reset and 0 or details.scroll:GetVerticalScroll())
-         -- Do not leave hidden buttons, badge or focus changing clicks
-         -- underneath the details sheet hit-testable.
-         self.note:Hide()
-@@ -2187,6 +2260,78 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
-     return follow
+@@ -548,7 +548,65 @@ local function groupNotice(advice)
+     if id(advice) and advice>1 then return ("%d players suggested"):format(advice) end
+     if advice==true then return "Group quest; size unknown" end
  end
- 
-+-- The recovery card is deliberately presentation only: navigation goes
-+-- through the same safe section controls, and no chart is guessed.
-+local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
-+    local pane=CreateFrame("Frame",nil,parent)
-+    pane:Hide()
-+    local bronze,ink,muted={.88,.70,.40,1},{.97,.91,.80,1},{.76,.69,.57,1}
-+    theme.fill(pane,"BACKGROUND",{.092,.076,.057,1}):SetAllPoints()
-+    local stripe=theme.fill(pane,"BORDER",{.58,.42,.24,1})
-+    local function text(sz,tint)
-+        local t=theme.label(pane,"GameFontHighlight","",tint)
-+        local font,_,flags=read(t.GetFont,t)
-+        if font then t:SetFont(font,sz,flags) end
-+        t:SetWordWrap(true)
-+        if t.SetJustifyV then t:SetJustifyV("TOP") end
-+        return t
-+    end
-+    pane.tag,pane.title,pane.summary,pane.next=text(11,bronze),text(24,ink),text(15,ink),text(12,muted)
-+    local function place(o,anchor,x,y,width,height)
-+        o:ClearAllPoints();o:SetPoint("TOPLEFT",anchor,"TOPLEFT",x,-y);o:SetSize(width,height)
-+    end
-+    pane.action=theme.button(pane,"",155,28,0,0,function()
-+        if not (w:IsShown() and frame:IsShown() and parent:IsShown() and pane:IsShown()
-+            and pane.action:IsShown() and pane.census==w.result and pane.mode==frame.areaMode
-+            and pane.owner==AT.char and pane.character==characterKey()) then return end
-+        local b=pane.destination=="rank" and w.rankTab or pane.destination=="dungeons" and w.tabs and w.tabs.dungeons
-+        if b and b:IsShown() then read(b:GetScript("OnClick"),b,"LeftButton") end
-+    end)
-+    pane.action.bg:SetColorTexture(.24,.17,.086,1)
-+    pane.action.caption:SetTextColor(unpack(bronze))
-+    function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-+        local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
-+        place(self,parent,14,14,width,194)
-+        place(stripe,self,0,0,3,194)
-+        local title,summary,nextText,destination
-+        if not knownLevel then
-+            title="Waiting for character level"
-+            summary="Recommendations resume when the game reports your level."
-+            nextText="The guide won't guess a starting zone or XP reward."
-+        elseif capped then
-+            title="Level cap reached"
-+            summary="Leveling recommendations end here. The dungeon quest guide is still available."
-+            nextText="Dungeon sections can show unfinished quests and entry requirements."
-+            destination="dungeons"
-+        elseif not knownLocation then
-+            title="Waiting for player location"
-+            summary="No current location is readable. The guide won't assume where you are."
-+            nextText=hasRows and "You can preview known areas without creating a route."
-+                or "Recommendations update once the game reports your location."
-+            destination=hasRows and frame.areaMode=="leveling" and "rank" or nil
-+        elseif not w.result.historyLoaded then
-+            title="No verified starts yet"
-+            summary="Full quest history is unavailable. Unseen past quests cannot be counted as new work."
-+            nextText="The guide still checks new offers as the game reports them."
-+        else
-+            title="No qualifying quest starts"
-+            summary="No new starts fit the guide's confirmed offers or recorded leads for this character right now."
-+            nextText="Moving to another area or checking a quest giver will refresh available offers."
+--- A newly discovered zone cannot change the score of unchanged zones.
++-- Use the same catalog-relative effort measure on both sides only when
++-- the usual winner has far better XP reporting. This model is unitless.
++local function expeditionEvidence(area)
++    local e={offers=0,known=0,unknown=0,verified=0,estimated=0,first=0,second=0,third=0}
++    for _,row in ipairs(area.rows) do
++        if row.actionable and row.action=="pick_up" and not row.partyDeferred then
++            e.offers=e.offers+1
++            if row.xpConfidence=="verified" and id(row.xp) then
++                e.known=e.known+1;e.verified=e.verified+row.xp
++            elseif row.xpConfidence=="estimate" and id(row.xp) then
++                e.known=e.known+1;e.estimated=e.estimated+row.xp
++            else e.unknown=e.unknown+1 end
++            local q=row.catalogPace
++            if q then
++                if q>e.first then e.first,e.second,e.third=q,e.first,e.second
++                elseif q>e.second then e.second,e.third=q,e.second
++                elseif q>e.third then e.third=q end
++            end
 +        end
-+        place(self.tag,self,15,12,width-30,15);self.tag:SetText("LEVELING WORKSPACE")
-+        place(self.title,self,15,30,width-30,32);self.title:SetText(title)
-+        place(self.summary,self,15,69,width-31,46);self.summary:SetText(summary)
-+        place(self.next,self,15,118,width-31,34);self.next:SetText(nextText)
-+        place(self.action,self,15,154,155,28)
-+        self.destination=destination
-+        self.action:SetShown(destination~=nil)
-+        self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
-+        self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
-+        self:Show()
 +    end
-+    return pane
++    return e
 +end
-+
- function AT.CreateLevelGuideBatchView(w,canvas,theme)
-     if not model() then return end
-     local dynamic=w.dynamicLevelGuide==true
-@@ -4038,8 +4183,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         desk.explore:ClearAllPoints();desk.explore:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-111,-12)
-         desk.explore:Hide()
++-- Fix a specific asymmetry, not the probability of payment or future
++-- eligibility: enough equally practical starts at comparable effort,
++-- twice the confirmed scope, and substantially less complete XP data.
++-- This is a single comparison against the normal winner, so sorting
++-- unaffected zones is transitive and their order stays the same.
++local function remedyMissingRewards(candidates)
++    local first=candidates[1]
++    if not first or first.tier~=2 or not first.area.prospects then return end
++    local reference=expeditionEvidence(first.area)
++    if reference.offers<1 or reference.first<=0 or reference.known*2<reference.offers then return end
++    local width=math.min(3,reference.offers)
++    local pace=reference.first+(width>=2 and reference.second or 0)+(width>=3 and reference.third or 0)
++    if width>=2 and reference.second<=0 or width>=3 and reference.third<=0 then return end
++    local best,selected
++    for i=2,#candidates do
++        local candidate=candidates[i]
++        if candidate.tier~=2 then break end
++        if candidate.area.prospects and candidate.area.preferredCount>=math.max(reference.offers*2,reference.offers+3) then
++            local e=expeditionEvidence(candidate.area)
++            local fairPace=e.first+(width>=2 and e.second or 0)+(width>=3 and e.third or 0)
++            if e.offers>=math.max(reference.offers*2,reference.offers+3)
++                and e.unknown>=3 and e.third>0 and fairPace>=pace
++                and reference.known/reference.offers-e.known/e.offers>=.5
++                and (not best or e.offers>best.offers or e.offers==best.offers and fairPace>best.pace) then
++                best,selected=e,i;e.pace=fairPace
++            end
++        end
++    end
++    if best then
++        local picked=table.remove(candidates,selected)
++        table.insert(candidates,1,picked)
++        picked.area.offerComparison={otherName=first.area.name,otherId=first.area.id,
++            confirmed=best.offers,comparedConfirmed=reference.offers,unknown=best.unknown,comparedUnknown=reference.unknown,
++            verifiedXP=best.verified,comparedVerifiedXP=reference.verified,
++            estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
++    end
++end
+ -- Estimated rewards are useful, but never shown as verified or as XP/hour.
+ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
+     if not id(level) or level>=60 then return {} end
+@@ -559,6 +617,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
+         or (100+2.8*level*level)
+     local workAnchor=18+level*.44
+     for _,a in ipairs(areas or {}) do
++        a.offerComparison=nil
+         local n=a.kind=="zone" and #(a.rows or {}) or 0
+         if n>0 then
+             -- Actual offers and historical leads are different decisions.
+@@ -594,6 +653,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
+         if a.area.name~=b.area.name then return a.area.name<b.area.name end
+         return tostring(a.area.id)<tostring(b.area.id)
+     end)
++    remedyMissingRewards(candidates)
+     local out={}
+     for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
+     return out
+@@ -666,7 +726,15 @@ function AT.BuildLevelingProspects(snapshot)
+                             local xp=id(q.exactXP) and q.exactXP or id(forecastEstimate) and forecastEstimate or 0
+                             local effort=math.max(1,tonumber(q.work) or 10)
+                             local order=math.sqrt(xp>0 and xp or math.max(1,q.levelingPotential or q.potential or 0))/effort^.5
+-                            if id(q.level) and q.level>level+3 then order=order/(1+.14*(q.level-level-3)) end
++                            -- Account for a higher-level challenge equally in
++                            -- the usual presentation and common-evidence pace.
++                            local pace=proof and q.levelingForecast and id(q.level) and q.levelingPotential
++                                and q.levelingPotential>0 and math.sqrt(q.levelingPotential/effort) or nil
++                            if id(q.level) and q.level>level+3 then
++                                local challenge=1+.14*(q.level-level-3)
++                                order=order/challenge
++                                if pace then pace=pace/challenge end
++                            end
+                             local actor=proof and type(q.journeyNativeOfferActors)=="table"
+                                 and safeTitle(q.journeyNativeOfferActors[offer.id]) or nil
+                             if proof and not actor then
+@@ -681,6 +749,9 @@ function AT.BuildLevelingProspects(snapshot)
+                                 action=proof and "pick_up" or "investigate",actionable=proof,
+                                 xp=xp,xpConfidence=proof and id(q.exactXP) and "verified" or xp>0 and "estimate" or "none",
+                                 order=order,giver=actor or not proof and g.name or nil,
++                                -- Rank-only unitless evidence, never billed as XP
++                                -- or reused to infer pickup/route availability.
++                                catalogPace=pace,
+                                 groupAdvice=advice,partyDeferred=partyDeferred or nil,
+                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
+                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
+@@ -794,6 +865,34 @@ local function availabilityHint(areas,selected,capped)
+     if full then return "Quest log is full. Free a slot before taking another quest." end
+     return "No confirmed quest actions. Browse recorded starts separately."
+ end
++-- Presentation only: never merge the reward evidence tiers into one total.
++local function rewardNumber(n)
++    return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
++end
++local function prospectEvidence(area)
++    return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
++        area.pickupUnknown or 0, area.leads or 0
++end
++local function prospectProgress(area,level)
++    if not id(level) or level>=60 then return end
++    local _,reported,estimated,unknown=prospectEvidence(area)
++    local xp=reported+estimated
++    if xp<=0 then return end
++    local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
++    local projection=gain and (ending==60 and "Est. level 60" or not full and "At least level "..ending
++        or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
++    return projection and (unknown>0 and projection.." from listed XP" or projection)
++end
++local function prospectPreview(area,level)
++    local count,reported,estimated,unknown,scouts=prospectEvidence(area)
++    local parts={("%d available"):format(count)}
++    if reported>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
++    if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
++    if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
++    if scouts>0 then parts[#parts+1]=scouts.." scouts" end
++    parts[#parts+1]=prospectProgress(area,level)
++    return table.concat(parts,"  /  ")
++end
+ local function areaProjection(area,level)
+     local lo,hi=area.lo,area.hi
+     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
+@@ -1436,7 +1535,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     local trackLive=paint(desk,mint)
+     desk.rank=ink(desk,12,mint);desk.zone=ink(desk,23,white)
+     desk.mix=ink(desk,13,white);desk.risk=ink(desk,12,gold)
+-    desk.reward=ink(desk,18,gold);desk.gain=ink(desk,13,muted)
++    desk.offerMix=ink(desk,11,muted)
++    desk.reward=ink(desk,15,gold);desk.estimate=ink(desk,12,muted);desk.gain=ink(desk,11,muted)
+     desk.head=ink(desk,12,mint);desk.leg=ink(desk,17,white)
+     desk.compass=ink(desk,12,muted)
+     desk.flag=ink(desk,12,mint);desk.order=ink(desk,19,gold,true)
+@@ -1773,26 +1873,26 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         self.map:Hide();self.browse:Hide();self.prev:Hide();self.next:Hide();self.read:Hide();self.first:Hide()
+         self.bundle:Hide();self.buddy:Hide();self.buddyGoal:Hide();self.questHint:Hide()
      end
-+    local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
-+    areaPicker.recovery=emptyPane
+-    local function fmt(n)
+-        return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
+-    end
++    local fmt=rewardNumber
+     local function reward(a)
+-        local total=a.verified+(a.pickupEstimated or 0)
+-        if a.confirmed==0 then
+-            return a.leadEstimated>0 and fmt(a.leadEstimated).." XP if offered" or "XP not reported"
+-        end
+-        return total>0 and fmt(total)..(a.pickupEstimated>0 and " projected XP" or " verified XP") or "XP not reported"
++        local confirmed,reported,estimated,unknown=prospectEvidence(a)
++        if confirmed==0 then return "No confirmed rewards" end
++        if reported>0 then return fmt(reported).." verified XP" end
++        if estimated>0 then return "No game-reported XP" end
++        return unknown>0 and "XP not reported" or "No game-reported XP"
+     end
+     function desk:Progress()
+         local a=self.area
+         if not a or not self:IsShown() then return end
+-        if a.confirmed==0 then self.gain:SetText("No confirmed pickups");return end
+-        local xp=a.verified+a.pickupEstimated
+-        local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,w.result.level,xp)
+-        local projection=gain and xp>0 and (ending==60 and "Est. level 60" or not full and "At least level "..ending
+-            or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
+-        local missing=a.pickupUnknown>0 and (a.pickupUnknown.." unknown") or nil
+-        self.gain:SetText(projection and (projection..(missing and ("  /  "..missing) or "")) or missing or "Quest rewards only")
++        local count,reported,estimated,unknown=prospectEvidence(a)
++        local info={}
++        if estimated>0 then info[#info+1]=fmt(estimated).." est. XP" end
++        if unknown>0 then info[#info+1]=unknown.." unknown" end
++        self.estimate:SetText(#info>0 and table.concat(info," / ") or "")
++        local projection=prospectProgress(a,w.result.level)
++        local group=(a.confirmed or 0)-(a.preferredCount or 0)
++        self.gain:SetText(projection
++            or group>0 and (group.." group "..(group==1 and "suggestion" or "suggestions")) or "")
+     end
+     function desk:Paint(a,zones,rank,notice)
+         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
+@@ -1833,10 +1933,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL" or "RECOMMENDED"
+         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
+         label(self.zone,self,59,25,split-75,30,a.name)
+-        label(self.mix,self,split,9,rightKey-split-12,17,("%d starts   /   %d follow-ups"):format(a.starts,a.followups))
+-        label(self.risk,self,split,31,rightKey-split-12,16,("%d confirmed   /   %d to check"):format(a.confirmed,a.leads))
+-        label(self.reward,self,rightKey,8,width-rightKey-8,23,reward(a))
+-        box(self.gain,self,rightKey,33,width-rightKey-8,18);self:Progress()
++        local starts,chains=0,0
++        for _,step in ipairs(a.rows) do
++            if step.actionable then
++                if step.chain then chains=chains+1 else starts=starts+1 end
++            end
++        end
++        label(self.mix,self,split,6,rightKey-split-12,17,("%d available"):format(a.confirmed))
++        label(self.offerMix,self,split,24,rightKey-split-12,14,("%d starts / %d follow-ups"):format(starts,chains))
++        label(self.risk,self,split,40,rightKey-split-12,14,
++            a.leads>0 and ("%d unconfirmed %s"):format(a.leads,a.leads==1 and "scout" or "scouts") or "No scout leads")
++        label(self.reward,self,rightKey,6,width-rightKey-8,17,reward(a))
++        box(self.estimate,self,rightKey,25,width-rightKey-8,14)
++        box(self.gain,self,rightKey,41,width-rightKey-8,13);self:Progress()
+         local n=#a.rows
+         box(trackGold,self,0,57,width,2)
+         box(trackLive,self,0,57,math.floor(width*a.confirmed/n),2)
+@@ -1994,7 +2103,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         end
+         local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
+         local upside=deferred>0 and ("%d group %s to check"):format(deferred,deferred==1 and "suggestion" or "suggestions")
+-            or a.confirmed>0 and a.leadEstimated>0 and ("+"..fmt(a.leadEstimated).." scout XP if offered")
++            or a.leads>0 and ("%d scout %s unconfirmed"):format(a.leads,a.leads==1 and "lead" or "leads")
++        local evidence=not self.preview and not self.followHere and a.offerComparison
++        if evidence and id(evidence.confirmed) and type(evidence.comparedConfirmed)=="number" then
++            comparison=("%d vs %d confirmed"):format(evidence.confirmed,evidence.comparedConfirmed)
++            upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
++        end
+         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
+             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
+         self.companion=nextEntry
+@@ -2006,7 +2120,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         self.alternate=alt
+         card(self.option,2*cw+16,foot,width-2*cw-16,alt and (rank==1 and "COMPARE   /   #2   >" or "RECOMMENDED   /   #1   >") or "ZONE OUTLOOK",
+             alt and alt.name or (a.leads>0 and "Check recorded offers" or "No other ranked zones"),
+-            alt and (#alt.rows..(#alt.rows==1 and " quest" or " quests").."   /   "..reward(alt)) or ("Level "..w.result.level.."   /   "..#zones.." ranked zone"),alt~=nil)
++            alt and ("%d available  /  %s"):format(alt.confirmed,alt.confirmed==0 and "Scout only"
++                or alt.pickupUnknown>0 and (alt.pickupUnknown.." XP unknown")
++                or alt.verified>0 and (fmt(alt.verified).." verified XP")
++                or alt.pickupEstimated>0 and (fmt(alt.pickupEstimated).." est. XP") or "XP not reported")
++                or ("Level "..w.result.level.."   /   "..#zones.." ranked zone"),alt~=nil)
+     end
+     return desk
+ end
+@@ -3904,11 +4022,44 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
+         if focusedArea and not focusedArea.heldOnly then
+             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
+-            areaProgress:SetText(areaProjection(focusedArea,w.result and w.result.level))
++            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level)
++                or areaProjection(focusedArea,w.result and w.result.level))
+         end
+     end
+     local list={}
+     areaPicker.rows=list
++    local comparison=CreateFrame("Frame",nil,areaPicker)
++    comparison:SetAllPoints(areaPicker)
++    comparison:Hide()
++    areaPicker.zoneComparison=comparison
++    local headings={{"Area",{.91,.83,.70,1}},{"Available",{.48,.88,.78,1}},{"Reported XP",{1,.78,.40,1}},
++        {"Estimated XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}}}
++    local function comparisonInk(parent,caption,tint,font)
++        local o=theme.label(parent,font or "GameFontHighlightSmall",caption,tint)
++        o:SetWordWrap(false)
++        return o
++    end
++    local function column(o,parent,x,y,width,height)
++        o:ClearAllPoints()
++        o:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
++        o:SetSize(width,height)
++    end
++    local function compareColumns()
++        local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-28)
++        local body=width-82
++        local gx,tw={3},{}
++        local a6=math.max(65,math.floor(body*.132))
++        local xp=math.max(80,math.floor(body*.159))
++        local unknown=math.max(80,math.floor(body*.146))
++        tw[1],tw[2],tw[3],tw[4],tw[5]=body-a6-2*xp-unknown,a6,xp,xp,unknown
++        for i=2,5 do gx[i]=gx[i-1]+tw[i-1] end
++        for i,h in ipairs(comparison.headings) do column(h,comparison,14+gx[i],58,tw[i]-5,16) end
++        return gx,tw
++    end
++    comparison.headings={}
++    for i,spec in ipairs(headings) do
++        comparison.headings[i]=comparisonInk(comparison,spec[1],spec[2])
++    end
+     for i=1,PAGE do
+         local row=CreateFrame("Frame",nil,areaPicker)
+         row:SetPoint("TOPLEFT",14,-AREA_ROW_TOP-(i-1)*AREA_ROW_STRIDE)
+@@ -3919,6 +4070,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         row.detail=theme.label(row,"GameFontHighlightSmall","")
+         row.detail:SetPoint("TOPLEFT",3,-21)
+         row.detail:SetWordWrap(false)
++        row.comparison={}
++        row.compareRule=theme.fill(row,"BORDER",{.30,.24,.17,1})
++        row.compareRule:Hide()
++        for j=2,#headings do
++            row.comparison[j]=comparisonInk(row,"",headings[j][2],"GameFontHighlight")
++            row.comparison[j]:Hide()
++        end
+         row.preview=theme.button(row,"Preview",76,20,0,0,function()
+             if row.area then areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update() end
+         end)
+@@ -4188,6 +4346,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
      local prospectCensus,prospectAreas,prospectRank
      local function updateAreas()
-+        if emptyPane then emptyPane:Hide() end
+         if emptyPane then emptyPane:Hide() end
++        comparison:Hide()
++        for _,row in ipairs(list) do
++            row.compareRule:Hide()
++            for j=2,#headings do row.comparison[j]:Hide() end
++        end
          local level=w.result and w.result.level
          local knownLevel=id(level) and level<=60
          local knownLocation=w.result and id(w.result.currentMap)
-@@ -4153,6 +4301,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             or top and not selected and not capped and #output>0 and
-             ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
-             or availabilityHint(areas,selected,capped))
-+        if emptyPane and prospectView and not selected and #output==0 then
-+            areaTitle:Hide();areaHint:Hide();areaProgress:Hide();areaBack:SetShown(top)
-+            -- Keep the wider Top 10 back control and pane outside one another.
-+            if top then areaBack:Hide() end
-+            emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
-+        end
+@@ -4294,7 +4457,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 and "No eligible quest starts verified. Full quest history is unavailable."
+                 or "No eligible quest starts are confirmed for this character right now."))
+         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
+-            or top and not selected and "Confirmed pickups first. Scout XP does not rank as available work."
++            or top and not selected and (w.result.historyLoaded and
++                "Completed and active quests excluded. Scouts are unconfirmed."
++                or "History incomplete. Only confirmed offers count as available.")
+             or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
+             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
+             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
+@@ -4307,6 +4472,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             if top then areaBack:Hide() end
+             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
+         end
++        local comparing=top and not selected and not recordedOnly and #output>0
++        comparison:SetShown(comparing)
++        local xx,ww
++        if comparing then xx,ww=compareColumns() end
          local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
          local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
          local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
+@@ -4329,9 +4498,29 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             if item then
+                 local ordinal=top and not selected and not recordedOnly and ((areaPage-1)*areaPageSize+i)
+                 row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
+-                row.name:SetWidth(math.max(200,canvas:GetWidth()-230))
+-                row.detail:SetWidth(math.max(200,canvas:GetWidth()-230))
+-                if selected then
++                row.name:SetWidth(ordinal and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
++                row.detail:SetWidth(ordinal and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
++                row.preview:ClearAllPoints()
++                row.preview:SetPoint("RIGHT",row,"RIGHT",ordinal and 0 or -88,0)
++                if ordinal then
++                    local count,reported,estimated,unknown,scouts=prospectEvidence(item)
++                    local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
++                    if scouts>0 then
++                        caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
++                    end
++                    row.detail:SetText(caption)
++                    -- Dashes denote absent evidence, not a zero-XP quest. The
++                    -- unknown count applies only to the same confirmed offers.
++                    local values={[2]=tostring(count),[3]=reported>0 and rewardNumber(reported) or "—",
++                        [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown)}
++                    for j=2,#headings do
++                        local c=row.comparison[j]
++                        column(c,row,xx[j],10,ww[j]-5,18)
++                        c:SetText(values[j]);c:Show()
++                    end
++                    column(row.compareRule,row,0,AREA_ROW_HEIGHT-1,xx[5]+ww[5]-3,1)
++                    row.compareRule:Show();row.preview:Show();row.browse:Hide()
++                elseif selected then
+                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
+                     local stage=item.action=="investigate" and item.giver and ("Check with "..item.giver) or summaries[item.action] or "Review"
+                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
+@@ -4343,7 +4532,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                         or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
+                         or item.outdoorRewardDeferred and " | Reward not attributed here"
+                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
+-                        or item.xpConfidence=="estimate" and (" | %d estimated XP"):format(item.xp)
++                        or item.xpConfidence=="estimate" and (" | %d %s"):format(item.xp,
++                            selected.prospects and not item.actionable and "XP if offered" or "estimated XP")
+                         or (item.actionable and " | XP unknown" or "")
+                     local record=selected.sources and selected.sources[item.id]
+                     local carried=record and record.quest.journeyCarriedStartItem
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index aea6963..10ceebc 100644
+index 10ceebc..54f0c3c 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1625
-+## Version: 1.5.1626
+-## Version: 1.5.1626
++## Version: 1.5.1627
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 97313f8..4ee6674 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -297,9 +297,9 @@ local function data(quest)
-         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
-         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-     end
--    local px,py,originReason,recovered
-+    local px,py,originReason,recovered,coldGround
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
--        px,py,originReason,recovered=AT.GetWaypointPlayerCoordinates(playerMap,true)
-+        px,py,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(playerMap,true)
-         if originReason then return nil,originReason end
-     else
-         local player=call(maps.GetPlayerMapPosition,playerMap,"player")
-@@ -335,7 +335,7 @@ local function data(quest)
-     end
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
--        caveStaging=staging~=nil, rotating=minimapProjection and rotating}
-+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating}
- end
- 
- local function place(line, x1, y1, x2, y2)
-@@ -1095,6 +1095,9 @@ local function heldTurnInReplaced(quest,point)
- end
- 
- local function holdPainted(quest,from)
-+    -- A double-blank projection was proven only for its exact active
-+    -- sample. Losing that proof is not permission to show stale pixels.
-+    if painted and painted.coldGround and not from then return false end
-     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
-         or not routeFloorCurrent(painted.snapshot.path,from) then return false end
-     local now=call(GetTime) or 0
-@@ -1244,7 +1247,7 @@ local function draw()
-     end
-     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
-         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
--        minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
-+        coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
-         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
-     if not count then
-         -- World-map progress continues; retain the last minimap geometry
-@@ -1418,15 +1421,19 @@ local function fastMinimap()
-     -- A fast minimap paint can precede the next full refresh. Share the
-     -- published pin's floor sampler, including when map XY is unreadable.
-     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
--    local x,y,originReason
-+    local x,y,originReason,_,coldGround
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
--        x,y,originReason=AT.GetWaypointPlayerCoordinates(map,true)
-+        x,y,originReason,_,coldGround=AT.GetWaypointPlayerCoordinates(map,true)
-         if originReason then return false end
-     else
-         local pos=call(maps.GetPlayerMapPosition,map,"player")
-         if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
-     end
--    if not frac(x,y) or (x==0 and y==0) then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
-+    if not frac(x,y) or (x==0 and y==0) then
-+        if p.coldGround then return false end
-+        return holdFastMinimapWithoutPosition(p,cached,nav,now)
-+    end
-+    p.coldGround=coldGround==true
-     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin)
-         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
-     local rotating=rotateEnabled()
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 5c93825..08a7ec6 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -713,6 +713,70 @@ local function verifiedArrivalChart(maps,id)
-     return finite(kind) and kind==(types and types.Zone or 3)
- end
- 
-+-- Exact player-chart reconstruction for a simultaneous native player
-+-- map vector and scoped inverse loading gap. It does not prove a vehicle
-+-- arrival, change walking geometry, or grant waypoint-clear authority.
-+local coldPlayerAxis={}
-+local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
-+    local declared=rawget(info,"mapID")
-+    if current~=map or finite(declared) and declared~=map then return nil,nil,"position_conflict" end
-+    if not finite(declared) or (world~=0 and world~=1)
-+        or safe(AT.IsKnownCrossingCapital,map)==true then return end
-+    local side=safe(UnitFactionGroup,"player")
-+    if not clean(side) or side~="Alliance" and side~="Horde" then return end
-+    local swim,fly,taxi=safe(IsSwimming),safe(IsFlying),safe(UnitOnTaxi,"player")
-+    local falling,ghost=safe(IsFalling),safe(UnitIsDeadOrGhost,"player")
-+    local vehicle=type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")
-+    if not (clean(swim) and clean(fly) and clean(taxi) and clean(falling) and clean(ghost) and clean(vehicle)) then return end
-+    if swim==true or fly==true or taxi==true or falling==true or ghost==true or vehicle==true then
-+        return nil,nil,"not_walking"
-+    end
-+    if swim~=false or fly~=false or taxi~=false or falling~=false or ghost~=false
-+        or (type(UnitInVehicle)=="function" and vehicle~=false) then return end
-+
-+    -- Recheck with pcall only on the cold path: a throw, hidden vector,
-+    -- malformed sample, or newly readable value is not a clean blank.
-+    local ok,sample=pcall(maps.GetPlayerMapPosition,map,"player")
-+    if not ok or not clean(sample) then return end
-+    if sample~=nil then
-+        local a,b=safe(function()return sample:GetXY()end)
-+        if not finite(a) or not finite(b) then return end
-+        if a~=0 or b~=0 then
-+            local w,back=safe(maps.GetWorldPosFromMapPos,map,sample)
-+            local X,Y
-+            if clean(back) and back then X,Y=safe(function()return back:GetXY()end) end
-+            if finite(w) and finite(X) and finite(Y) and (w~=world or (X-wx)^2+(Y-wy)^2>5^2) then
-+                return nil,nil,"position_conflict"
-+            end
-+            return
-+        end
-+    end
-+
-+    -- Independent native containment, not a matching chart rectangle:
-+    -- the broad native inverse must describe this exact world point,
-+    -- and native hit-testing there must still name our actual player Zone.
-+    local continent=world==0 and 1415 or 1414
-+    local id,location=safe(maps.GetMapPosFromWorldPos,world,point,continent)
-+    if not finite(id) or not clean(location) or not location then return end
-+    if id~=continent then return nil,nil,"position_conflict" end
-+    local u,v=safe(function()return location:GetXY()end)
-+    if not goodPlace({map=continent,x=u,y=v}) or (u==0 and v==0) then return end
-+    local w,q=safe(maps.GetWorldPosFromMapPos,continent,location)
-+    local X,Y
-+    if clean(q) and q then X,Y=safe(function()return q:GetXY()end) end
-+    if not finite(w) or not finite(X) or not finite(Y) then return end
-+    if w~=world or (X-wx)^2+(Y-wy)^2>.10^2 then return nil,nil,"position_conflict" end
-+    local hit=safe(maps.GetMapInfoAtPosition,continent,u,v)
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    if not clean(hit) or type(hit)~="table" then return end
-+    local hitMap,hitKind=rawget(hit,"mapID"),rawget(hit,"mapType")
-+    if not finite(hitMap) or not finite(hitKind) then return end
-+    if hitMap~=map or hitKind~=zone then return nil,nil,"position_conflict" end
-+
-+    local exact=safe(AT.ProjectExactColdWalkChart,world,point,map,coldPlayerAxis,false)
-+    if exact then return exact.x,exact.y end
-+end
-+
- -- Shared by map-pin progress and near-pin arrival. A healthy map sample
- -- remains the default. UnitPosition is not a vote to choose between two
- -- plausible but contradictory positions; that state cannot advance a route.
-@@ -755,21 +819,28 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
-     if not finite(kind) or kind~=zone then return end
-     local point=safe(CreateVector2D,wx,wy)
-     if not clean(point) or not point then return end
--    local id,result=safe(maps.GetMapPosFromWorldPos,world,point,map)
--    if not finite(id) or id~=map then return end
-+    local ok,id,result=pcall(maps.GetMapPosFromWorldPos,world,point,map)
-+    if not ok or not clean(id) or not clean(result) then return end
-     x,y=vectorXY(result)
-+    local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
-+    if blank then
-+        local reason
-+        x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
-+        if not finite(x) or not finite(y) then return nil,nil,reason end
-+    else
-+        if not finite(id) or id~=map or not goodPlace({map=map,x=x,y=y}) or (x==0 and y==0) then return end
-+        local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
-+        local u,v=vectorXY(raw)
-+        if not (finite(area) and area==world and finite(u) and finite(v)
-+            and (u-wx)^2+(v-wy)^2<=.5^2) then return end
-+    end
-     local origin={map=map,x=x,y=y}
--    if not goodPlace(origin) or (x==0 and y==0) then return end
--    local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
--    local u,v=vectorXY(raw)
--    if not (finite(area) and area==world and finite(u) and finite(v)
--        and (u-wx)^2+(v-wy)^2<=.5^2) then return end
-     -- A round trip gives a coordinate, not evidence of a ground floor
-     -- under it. Require the admitted native atlas cell and current height.
-     if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
-         return nil,nil,"position_conflict"
-     end
--    return x,y,nil,true
-+    return x,y,nil,true,blank
- end
- 
- local function waypointDistance(pin)
