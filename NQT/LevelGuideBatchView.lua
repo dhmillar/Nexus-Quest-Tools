@@ -7558,13 +7558,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         emptyPane.compare=theme.button(emptyPane,"Inspect plans",128,28,0,0,function(b)
             if not (b:IsShown() and emptyPane:IsShown() and frame.areaMode=="leveling" and w:IsShown()
                 and frame:IsShown() and areaPicker:IsShown()) then return end
-            local shown=emptyPane.autoPrep
+            local shown=emptyPane.autoPrep or emptyPane.autoBag
             if shown then
                 if read(w.RefreshJourneyEvidence,w)~=true then return end
                 frame:Update()
-                local current=emptyPane.autoPrep
+                local current=emptyPane.autoPrep or emptyPane.autoBag
                 if not (current and emptyPane:IsShown() and b:IsShown()
                     and shown.evidence.reportedXP==current.evidence.reportedXP
+                    and shown.evidence.unknownRewards==current.evidence.unknownRewards
                     and read(AT.SameLevelingActivityChoice,shown,current)==true) then return end
             end
             planBoard:Open()
@@ -7572,30 +7573,35 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         emptyPane.compare:ClearAllPoints();emptyPane.compare:SetPoint("TOPLEFT",emptyPane,"TOPLEFT",15,-154)
         emptyPane.compare:Hide()
     end
-    -- The primary workspace should not send a player scouting when a
-    -- real local dungeon-quest pickup is already the planner's decision.
-    -- This never overrides explicit intent or counts a run, travel or XP
-    -- estimate. Confirmed compatible world work with unknown XP stays viable.
-    function frame:PrimaryDungeonPickup(selected,areas,chapterReview)
+    -- Auto should not send a player scouting or show a vague fallback
+    -- when the same census already has a concrete next pickup. This
+    -- changes neither the outdoor ranking nor an explicit player choice.
+    function frame:PrimaryRecoveryAction(areas,chapterReview)
         local live=self.activityDecision
         local chosen=desk and (desk.preview or desk.followHere or desk.chosen or desk.chapterRun or desk.roadbook
             or desk.focusStamp)
         local p=live and live.winner
         local step=p and p.steps[1]
         local t=p and p.token
-        if not (selected and desk and not chosen and not chapterReview and not (live and live.payout)
-            and p and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable"
-            and t and id(t.entity) and t.owner==AT.char and t.guid==characterKey()
+        if not (desk and not chosen and not chapterReview and not (live and live.payout)
+            and p and p.disposition=="actionable"
+            and t and t.owner==AT.char and t.guid==characterKey()
             and t.faction==read(UnitFactionGroup,"player") and t.level==w.result.level
-            and step and step.kind=="pickup" and id(step.questID) and step.actionable
-            and step.mapID==w.result.currentMap and read(C_Map and C_Map.GetBestMapForUnit,"player")==step.mapID
-            and safeTitle(step.actor) and safeTitle(step.title)
-            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
-            and dungeonPreference(t.guid)~=false) then return end
+            and t.mapID==w.result.currentMap and read(C_Map and C_Map.GetBestMapForUnit,"player")==t.mapID
+            and step and step.actionable and id(step.questID) and step.questID==t.questID and safeTitle(step.title)
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+        -- A compatible, real outdoor offer with unknown XP remains a
+        -- leveling choice. Only scouting, deferred groups or known zero
+        -- reward don't count as a positive outdoor alternative here.
         for _,a in ipairs(areas) do
             if a.preferredCount>(a.preferredZero or 0) then return end
         end
-        return p
+        if p.kind=="dungeon" and p.stage=="prep" and id(t.entity)
+            and step.kind=="pickup" and step.mapID==t.mapID and safeTitle(step.actor)
+            and read(IsInRaid)==false and dungeonPreference(t.guid)~=false then return p end
+        if p.kind=="bag" and p.stage=="bag_start" and t.method=="native_bag_item"
+            and step.kind=="open_item" and id(step.itemID) and t.itemID==step.itemID
+            and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
     function frame:InvalidateLevelingMaterialProspects()
@@ -7603,7 +7609,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function updateAreas()
         if emptyPane then
-            emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep=nil,nil;emptyPane.resume:Hide()
+            emptyPane:Hide();emptyPane.chapter,emptyPane.autoPrep,emptyPane.autoBag=nil,nil,nil;emptyPane.resume:Hide()
             if emptyPane.compare then emptyPane.compare:Hide() end
         end
         comparison:Hide()
@@ -7667,9 +7673,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.activityBoardZones=planner and topZones or nil
         if planner then frame:RefreshLevelingActivity()
         else frame.activityDecision,frame.activityCache=nil,nil end
-        local autoPrep=emptyPane and emptyPane.compare and planner and knownLocation and not capped
-            and frame:PrimaryDungeonPickup(selected,areas,chapterReview)
-        if autoPrep then selected,rank,focusedArea=nil,nil,nil end
+        local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
+            and frame:PrimaryRecoveryAction(areas,chapterReview)
+        if autoNext then selected,rank,focusedArea=nil,nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -7710,7 +7716,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
-        elseif not chapterReview and not autoPrep and (not planner or knownLocation) then output=recordedOnly or topZones or areas end
+        elseif not chapterReview and not autoNext and (not planner or knownLocation) then output=recordedOnly or topZones or areas end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
             or showLeads and ("Recorded starts: "..selected.name)
@@ -7748,13 +7754,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if top then areaBack:Hide() end
             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
             local live=planner and knownLocation and not capped and frame.activityDecision
-            local bag=live and live.bags and live.bags[1]
+            local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)
             local payout=live and live.payout
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
-            elseif autoPrep then
-                local p,step=autoPrep,autoPrep.steps[1]
+            elseif autoNext and autoNext.kind=="dungeon" then
+                local p,step=autoNext,autoNext.steps[1]
                 emptyPane.autoPrep=p
                 emptyPane.tag:SetText("NEXT ACTION / DUNGEON PREP")
                 emptyPane.title:SetText("Dungeon quest pickup")
@@ -7772,8 +7778,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
                 emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
                 emptyPane.compare:Show()
-            elseif bag and emptyPane.compare and (not dungeonPlan or bag.disposition=="actionable" and not live.winner) then
+            elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
+                if bag==autoNext then
+                    emptyPane.autoBag=bag
+                    emptyPane.tag:SetText("NEXT ACTION / BAG QUEST")
+                end
                 emptyPane.title:SetText(ready and "Quest starter in your bags" or "Bag quest not ready")
                 emptyPane.summary:SetText(ready and ("Open "..bag.steps[1].title.." in your bags to start "..bag.title..".")
                     or (bag.title.." can be started from an item in your bags."))
@@ -7784,9 +7794,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif dungeonPlan and emptyPane.compare then
                 -- This is not an outdoor quest start. A dungeon quest
                 -- plan can be assessed without claiming an instance route.
-                emptyPane.title:SetText("Dungeon preparation available")
-                emptyPane.summary:SetText("No confirmed outdoor start is shown. Review the next pickup for "..dungeonPlan.title..".")
-                emptyPane.next:SetText("Requirements, entrance and the route still need to be checked.")
+                emptyPane.title:SetText("Review dungeon quest plans")
+                emptyPane.summary:SetText("Review quest information for "..dungeonPlan.title..". This is not a recommendation to enter.")
+                emptyPane.next:SetText("Check the offer, party requirements and entrance before traveling.")
                 emptyPane.compare.caption:SetText("Inspect plans")
                 emptyPane.compare:Show()
             elseif planner and knownLocation and desk and desk.chapterRun then

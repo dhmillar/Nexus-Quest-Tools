@@ -1540,6 +1540,13 @@ local function waypointMetadataGap(job,cache)
     return finite(now) and finite(seen) and now>=seen and now-seen<=1.25
 end
 
+local canCarryNativeGoalChart
+
+local function bindSolvedNativeGoal(job,cache)
+    job.key,job.best,job.targets,job.primaryTargets=cache.key,cache.points[1],cache.points,cache.points
+    job.rawPin,job.nativeProjection=cache.rawPin,cache.nativeProjection
+end
+
 local function acceptPath(job,path,why,projectionReady)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -1547,6 +1554,13 @@ local function acceptPath(job,path,why,projectionReady)
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
+        if job.quest==WAYPOINT_ID and not why and type(path)=="table"
+            and latest.key~=job.key and canCarryNativeGoalChart(job,job.from,latest,path) then
+            -- The queued ordinary solve finished at this same physical
+            -- pin. Publish it against the new native chart, not its former
+            -- display representation or an unnecessary fresh search.
+            bindSolvedNativeGoal(job,latest)
+        end
         local loadingPin=not why and type(path)=="table" and latest.key=="W:"
             and (waypointMetadataGap(job,latest) or waypointReadGap(job))
         if latest.key ~= job.key and not loadingPin then clear(); return end
@@ -1910,12 +1924,15 @@ end
 -- The route already exists; normalize only the unchanged stock pin's
 -- active zone representation. No new chart can create a path, change a
 -- floor, inherit a moved pin, or authorize clearing the raw placement.
-local function canCarryNativeGoalChart(s,from,cache)
-    local old,goal=s.target,cache.points[1]
+canCarryNativeGoalChart = function(s,from,cache,finished,pending)
+    local job=finished~=nil or pending==true
+    local old,goal=job and s.best or s.target,cache.points[1]
+    local path=finished or s.path
     local raw,original=cache.rawPin,s.rawPin
     local prior,current=s.nativeProjection,cache.nativeProjection
-    if not (s.quest==WAYPOINT_ID and s.road==false and s.map==from.map
-        and s.path.roadAware==false and not s.path.measuredFloorOrigin
+    if not (s.quest==WAYPOINT_ID and s.road==false and (job and s.from.map or s.map)==from.map
+        and (pending or type(path)=="table" and type(path.waypoints)=="table"
+            and path.roadAware==false and not path.measuredFloorOrigin)
         and prior and current and raw and original and s.nativeOwner
         and old and goal and old.map~=goal.map and #cache.points==1
         and s.nativeRawChart==cache.nativeRawChart and sameWaypointOwner(s,cache)
@@ -1958,8 +1975,34 @@ local function canCarryNativeGoalChart(s,from,cache)
     end
     local parent=chart(old)
     if not parent or chart(goal)~=parent then return false end
-    local last=s.path.waypoints[#s.path.waypoints]
-    if not goodPlace(last) or not samePoint(last) then return false end
+    if not pending then
+        local last=path.waypoints[#path.waypoints]
+        if not goodPlace(last) or not samePoint(last) then return false end
+    end
+    local character=job and AT.char
+    local settings=job and AT.db
+    if job then
+        if (s.faction~=1 and s.faction~=2) or not rawequal(s.nativeOwner.owner,character)
+            or not settings or settings.enabled==false
+            or settings.showQuestRoute==false or s.turnIn or s.dryRetry
+            or path and (path.roadAware or path.measuredFloorOrigin
+            or path.freewindApproach or path.gromgolApproach or path.signedAlternative
+            or path.verifiedTurnInApproach or path.nearbyApproach or path.observedApproach
+            or path.durotarFloorArc or path.teldrassilFloorArc)
+            or safe(maps.GetBestMapForUnit,"player")~=from.map then return false end
+        local function outside(fn,...)
+            local v=safe(fn,...)
+            return type(fn)~="function" or clean(v) and v==false
+        end
+        if not (outside(InCombatLockdown) and outside(IsFalling) and outside(IsSwimming)
+            and outside(IsFlying) and outside(UnitOnTaxi,"player")
+            and outside(UnitInVehicle,"player") and outside(UnitIsDeadOrGhost,"player")) then return false end
+        local v=safe(maps.GetPlayerMapPosition,from.map,"player")
+        local u,b
+        if clean(v) and v then u,b=safe(function()return v:GetXY()end) end
+        from={map=from.map,x=u,y=b}
+        if not goodPlace(from) or u==0 and b==0 then return false end
+    end
     local z,playerWorld,X,Y=currentFloorSample()
     if not finite(z) or playerWorld~=w then return false end
     local Z,A,B=worldPoint(from)
@@ -1967,6 +2010,18 @@ local function canCarryNativeGoalChart(s,from,cache)
         and safe(AT.IsRecoveredWaypointOriginGround,from,w,X,Y,z)==true
         and safe(AT.IsBundledColdOutdoorPin,goal,w)==true
         and safe(AT.IsBundledColdOutdoorPin,old,w)==true) then return false end
+    if job then
+        if not (s.originWorld==w and finite(s.originZ) and finite(s.originWorldX) and finite(s.originWorldY)
+            and math.abs(z-s.originZ)<=2 and (X-s.originWorldX)^2+(Y-s.originWorldY)^2<=24^2
+            and rawequal(C_Map,maps) and rawequal(nativeRoutingOwner,s.nativeOwner)
+            and rawequal(maps.GetUserWaypoint,prior.get) and rawequal(maps.GetMapInfo,prior.info)
+            and rawequal(maps.GetWorldPosFromMapPos,prior.forward) and rawequal(maps.GetMapPosFromWorldPos,prior.inverse)
+            and rawequal(maps.GetMapInfoAtPosition,prior.hit) and walkingFaction(s.api)==s.faction) then return false end
+        local pinned=rawNativeWaypoint()
+        if not pinned or pinned.map~=raw.map or pinned.x~=raw.x or pinned.y~=raw.y
+            or not rawequal(character,AT.char) or not rawequal(settings,AT.db)
+            or not rawequal(C_Map,maps) or safe(maps.GetBestMapForUnit,"player")~=from.map then return false end
+    end
     return true
 end
 
@@ -2065,8 +2120,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         local target=cache.points[1]
         saved.key,saved.target=cache.key,target
         saved.rawPin,saved.nativeProjection=cache.rawPin,cache.nativeProjection
-        state.key,state.best,state.targets,state.primaryTargets=cache.key,target,cache.points,cache.points
-        state.rawPin,state.nativeProjection=cache.rawPin,cache.nativeProjection
+        bindSolvedNativeGoal(state,cache)
         return saved.path,target,"routed"
     end
     -- Keep the solved path while its destination is unchanged. The
@@ -2156,8 +2210,15 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             local px,py=(from.x-recent.from.x)*width,(from.y-recent.from.y)*height
             if px*px+py*py<=18^2 then moved=false end
         end
+        local changed=state.key~=cache.key
+        local keepPending=changed and state.cancel and not state.path and not state.waitingPath
+            and quest==WAYPOINT_ID and state.quest==quest and old.map==from.map and not moved
+            and state.api==api and state.nav==nav and not pinChangedFloor(state)
+            and canCarryNativeGoalChart(state,from,cache,nil,true)
+        -- A matching chart observation is not a new target. Keep the
+        -- old job's inputs until its returned endpoint is also verified.
         if state.quest ~= quest or old.map ~= from.map or state.api ~= api or state.nav ~= nav
-            or state.key ~= cache.key or moved
+            or (changed and not keepPending) or moved
             or (quest==WAYPOINT_ID and not sameWaypointOwner(state,cache))
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)

@@ -1,4 +1,10 @@
 # Nexus Quest Tools
+
+## Rank Quest: Nightmare Incursion targets
+
+Rank Quest identifies 16 separately tracked defeat objectives on nine held Nightmare Incursion missions across Duskwood, Ashenvale, the Hinterlands, and Feralas. Same-count objectives stay separate (e.g. Lost Daughter vs. Vengeful Son and Dreamfire Hellcaller vs. Dreamfire Betrayer). Use the existing player-clicked target controls; when current verified portrait art is missing, the standard target icon is used. This does not predict when a mission is offered, identify an untargetable phase, create routes or drop rates, or turn rescue objectives into kills.
+
+Source: [Efficient Games Forever quest caches](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), CC BY 4.0, Forever 1.60.1 builds 71139–71346; exact NPC template names/IDs cross-checked individually in the [Forever NPC database](https://db.icy-veins.com/wow-forever/npcs/).
 For World of Warcraft: Forever 1.60.1 (interface 16001). Uses the Blizzard quest tracker and a native character-specific action-bar macro. Quest data and tracking are standalone; Questie and QuestieDB are not used.
 
 **Rank Quest party announcements (on by default):** NQT announces every completed quest in party chat with your chosen Primary raid marker, including quests with no kill or collection objectives. Kill and collection milestones on unfinished quests still show. The final objective and quest completion are one announcement when confirmed together. Turn it off in **Rank Quest → Announce quest completion in party chat**. It does not replay old completions or post to raids.

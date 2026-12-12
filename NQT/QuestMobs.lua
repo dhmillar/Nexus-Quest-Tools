@@ -1280,6 +1280,17 @@ end
 -- official objective names. Model IDs are intentionally absent; use the
 -- ordinary generic targeting icon unless a verified live portrait is present.
 local incursionTargets={
+    -- Exact Forever NPC template names are independently checked against
+    -- the quest-catalog records, not assigned by text order or amount.
+    [81730]={{"Nightmare Runner",221171,448713,10},{"Nightmare Weaver",221172,448714,10}},
+    [81731]={{"Deranged Ogre",221174,448715,3},{"Demented Fire Weaver",221175,448716,3}},
+    [81768]={{"Dreamfire Hellcaller",221262,448801,10},{"Dreamfire Betrayer",221261,448802,10}},
+    [81770]={{"Wyrmkin Nightstalker",221259,448804,3},{"Terror Whelp",221260,448805,10}},
+    [81838]={{"Doomkin",221333,448878,1}},
+    [81855]={{"Lost Daughter",221375,448899,10},{"Vengeful Son",221377,448900,10}},
+    [81856]={{"Dreamspring Roguefeather",221370,448901,10},{"Dreamspring Stormcaller",221371,448902,10}},
+    [81857]={{"Frenzied Whelp",221369,448903,10},{"Wyrmkin Berserker",221367,448904,3}},
+    [81871]={{"Slirena",221391,448931,1}},
     [81732]={{"Wyrmkin Terrorwalker",221200,448717,3},{"Nightterror Whelp",221176,448718,10}},
     [81742]={{"Ylanthrius",221204,448730,1}},
     [81743]={{"Vvarc'zul",221206,448731,1}},
@@ -1296,6 +1307,66 @@ local incursionTargets={
     [81868]={{"Tyrannikus",221393,448927,1}},
     [81870]={{"Alondrius",221389,448930,1}},
 }
+-- Native quest-cache identities: Efficient Games (CC BY 4.0), builds
+-- 71139 / 71309 / 71346. Independently checked NPC records by exact ID.
+-- A cached mission does not prove it is currently offered or in phase.
+-- These rows are used only for a character's held, unfinished objective.
+local incursionTargetProof={
+    [81730]={71309,"Duskwood Mission I: Defeat Worgen"},
+    [81731]={71139,"Duskwood Mission II: Defeat Ogres"},
+    [81768]={71139,"Ashenvale Mission I: Defeat Satyrs"},
+    [81770]={71309,"Ashenvale Mission III: Defeat Dragonkin"},
+    [81838]={71139,"Hinterlands Mission XIV: Defeat Doomkin"},
+    [81855]={71139,"Feralas Mission I: Defeat Children of Cenarius"},
+    [81856]={71139,"Feralas Mission II: Defeat Harpies"},
+    [81857]={71309,"Feralas Mission III: Defeat Dragonkin"},
+    [81871]={71309,"Feralas Mission XV: Defeat Slirena"},
+}
+local function incursionProvenKill(qid,proof,objective,label,line)
+    if AT.db and (AT.db.enabled==false or AT.db.questHUDEnabled==false) then return end
+    if type(GetBuildInfo)~="function" then return end
+    local ok,version,raw=pcall(GetBuildInfo)
+    local build=ok and (public(raw,"string") or public(raw,"number")) and tonumber(raw)
+    if not public(version,"string") or version~="1.60.1" or not pos(build)
+        or (build~=71139 and build~=71309 and build~=71346) or build<proof[1] then return end
+    local q=C_QuestLog
+    if not q or value(q.IsOnQuest,qid)~=true or value(q.GetTitleForQuestID,qid)~=proof[2]
+        or value(q.IsFailed,qid)==true or value(q.IsQuestDisabledForSession,qid)==true
+        or value(q.ReadyForTurnIn,qid)==true then return end
+    local have,need=objective.numFulfilled,objective.numRequired
+    if not public(objective.finished,"boolean") or objective.finished
+        or not public(have,"number") or have%1~=0 or have<0 or not pos(need) or have>=need then return end
+    local a,b=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    local x,y=label:match("(%d+)%s*/%s*(%d+)%)?%s*$")
+    if a and (tonumber(a)~=have or tonumber(b)~=need)
+        or x and (tonumber(x)~=have or tonumber(y)~=need) then return end
+    for _,field in ipairs({"objectiveType","typeID","typeId"}) do
+        local v=objective[field]
+        if not public(v,"nil") and (not public(v,"number") or v~=0) then return end
+    end
+    for _,field in ipairs({"itemID","itemId","gameObjectID","gameObjectId","spellID","spellId",
+        "areaTriggerID","areaTriggerId","criteriaTreeID","criteriaTreeId"}) do
+        if not public(objective[field],"nil") then return end
+    end
+    local subject=killSubject(line) or line
+    local generic=line=="monsters slain" or line=="enemies slain"
+    for _,r in ipairs(incursionTargets[qid]) do
+        local name,npc,oid,amount=r[1],r[2],r[3],r[4]
+        if amount==need and (matches(name,subject) or generic) then
+            local exact,consistent=false,true
+            for _,field in ipairs({"objectiveID","objectiveId","npcID","npcId","creatureID","creatureId",
+                "monsterID","monsterId","objectID","objectId"}) do
+                local v=objective[field]
+                local want=(field=="objectiveID" or field=="objectiveId") and oid or npc
+                if not public(v,"nil") then
+                    if not pos(v) or v~=want then consistent=false;break end
+                    exact=true
+                end
+            end
+            if consistent and (not generic or exact) then return name,npc end
+        end
+    end
+end
 local function incursionKill(targets,objective,line)
     local subject=killSubject(line) or line
     local function agrees(key,wanted)
@@ -1335,6 +1406,8 @@ function AT.GetQuestKillMobName(qid,objective,label)
         end
     end
     if qid==92693 and line==aameliaFollowCaption then return end
+    local proof=incursionTargetProof[qid]
+    if proof then return incursionProvenKill(qid,proof,objective,label,line) end
     local incursion=incursionTargets[qid]
     if incursion then return incursionKill(incursion,objective,line) end
     -- A monster-shaped dialogue/capture counter is not a combat target.
