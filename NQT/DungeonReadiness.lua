@@ -401,6 +401,21 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==2999 and intents and selected then
+        local ruins=safe(AT.GetLordaeronQuestEvidence,result,place,r.quest,status)
+        if ruins then
+            plan.lordaeronQuest=ruins
+            plan.preparation={note=ruins.note}
+            if ruins.next then
+                if ruins.stage=="handoff" and plan.next.kind=="turn_in" and plan.next.actor==ruins.next.actor
+                    and plan.next.mapID==ruins.handoffMap then
+                    plan.next.label=ruins.next.label -- keep existing independent point/area proof
+                else
+                    plan.next=ruins.next
+                end
+            end
+        end
+    end
     if inspectScene and spec[2]==90 and intents and selected then
         local gate=safe(AT.GetGnomereganGateEvidence,result,place,r.quest,status)
         if gate then

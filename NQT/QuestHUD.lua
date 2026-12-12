@@ -1144,6 +1144,9 @@ local function drawQuestHover()
         local description=row.groupSize and ("Group quest  |  "..row.groupSize.." players recommended") or "Group quest"
         tip:AddLine(description,1,.76,.38,true)
     end
+    if row.clockShown and row.clockSeconds and not row.partyOnly then
+        tip:AddLine("Time left: "..row.clock:GetText().."  |  Live quest timer",1,.78,.41,true)
+    end
     addPartyTooltip(tip,snapshot,usingStock)
     if not row.partyOnly then
         tip:AddLine("Click: open on map  |  Ctrl-click: queue  |  Right-click: exclude",.48,.91,.82,true)
@@ -3905,6 +3908,161 @@ function lifecycle.localAutomaticTurnIn(activeID,source)
     end
 end
 
+-- Display only native elapsed time on the character's visible held quests.
+-- The recorded Level Guide window can find candidates on clients without
+-- GetQuestTimers, but never supplies a duration or starts a timer here.
+function lifecycle.clockRunning()
+    return lifecycle.wants() and hud and not AT.db.questHUDCollapsed
+        and call(hud.IsShown,hud)==true and call(hud.body.IsShown,hud.body)==true
+        and (not hud.IsVisible or call(hud.IsVisible,hud)==true)
+end
+
+function lifecycle.clockVisible(row,scrollTop,scrollBottom)
+    return row.clockEligible and row.qid and row:IsShown() and row.clockTop
+        and row.clockTop+8<scrollBottom and row.clockTop+24>scrollTop
+end
+
+function lifecycle.clockTitleSpace(row,timerWidth)
+    if not row.clockTitleBase then return end
+    local cap=math.max(1,row.clockTitleBase-timerWidth)
+    row.title:SetWidth(cap)
+    row.titleHit:SetWidth(row.clockTitleNatural and math.min(cap,row.clockTitleNatural) or cap)
+end
+
+function lifecycle.clockHide(row)
+    if not row or not row.clockShown then return end
+    row.clockShown,row.clockSeconds=nil,nil
+    row.clock:Hide()
+    row.clock:SetText("")
+    lifecycle.clockTitleSpace(row,0)
+end
+
+function lifecycle.clockStop()
+    if lifecycle.clockTicker then
+        call(lifecycle.clockTicker.Cancel,lifecycle.clockTicker)
+        lifecycle.clockTicker=nil
+    end
+    if lifecycle.clockRows then
+        for row in pairs(lifecycle.clockRows) do lifecycle.clockHide(row) end
+        lifecycle.clockRows=nil
+    end
+end
+
+function lifecycle.clockTime(qid)
+    if not id(qid) or not Q then return end
+    local owned=call(Q.IsOnQuest,qid)
+    if not is(owned,"boolean") or not owned then return end
+    local failed,ready,complete,disabled=call(Q.IsFailed,qid),call(Q.ReadyForTurnIn,qid),
+        call(Q.IsComplete,qid),call(Q.IsQuestDisabledForSession,qid)
+    if not (ordinary(failed) and ordinary(ready) and ordinary(complete) and ordinary(disabled))
+        or failed==true or failed==1 or ready==true or ready==1 or complete==true or complete==1
+        or disabled==true then return end
+    local total,elapsed=call(Q.GetTimeAllowed,qid)
+    -- Native convention is total duration and elapsed seconds, not a
+    -- persisted end timestamp. Invalid or completed native clocks vanish.
+    if not is(total,"number") or not is(elapsed,"number")
+        or not (total>0 and total<=86400 and elapsed>=0 and elapsed<total) then return end
+    return math.ceil(total-elapsed)
+end
+
+function lifecycle.clockPaint(row,seconds)
+    if not row.clock then
+        row.clock=text(row,"GameFontHighlightSmall")
+        row.clock:SetJustifyH("RIGHT")
+        row.clock:SetWordWrap(false)
+        row.clockDirty=true
+    end
+    if row.clockDirty or not row.clockShown then
+        local timer=row.clock
+        applyTypography(timer,row.clockTheme,10,"GameFontHighlightSmall")
+        timer:ClearAllPoints()
+        timer:SetPoint("TOPRIGHT",row,"TOPRIGHT",-12-row.clockRight,-9)
+        -- Hold a fixed slot for the longest valid native timer (24:00:00).
+        -- The quest title and XP do not move as the digits change.
+        timer:SetText("88:88:88")
+        local pixels=call(timer.GetUnboundedStringWidth,timer) or call(timer.GetStringWidth,timer)
+        timer:SetWidth(is(pixels,"number") and pixels>0 and math.ceil(pixels) or 68)
+        local reserve=timer:GetWidth()+8
+        if row.clockTitleBase-reserve<30 then
+            lifecycle.clockHide(row)
+            timer:SetText("");timer:Hide()
+            return
+        end
+        lifecycle.clockTitleSpace(row,reserve)
+        row.clockDirty=false
+        row.clockShown=true
+        row.clockSeconds=nil
+        timer:Show()
+    end
+    if seconds~=row.clockSeconds then
+        local hours=math.floor(seconds/3600)
+        local minutes=math.floor(seconds/60)%60
+        row.clock:SetText(hours>0 and ("%d:%02d:%02d"):format(hours,minutes,seconds%60)
+            or ("%d:%02d"):format(minutes,seconds%60))
+        if seconds<=60 then row.clock:SetTextColor(1,.49,.36) else row.clock:SetTextColor(1,.79,.40) end
+        row.clockSeconds=seconds
+    end
+    return true
+end
+
+function lifecycle.clockTick()
+    if not lifecycle.clockRunning() then lifecycle.clockStop();return end
+    local rows=lifecycle.clockRows
+    if not rows then return end
+    local top,height=call(hud.scroll.GetVerticalScroll,hud.scroll),call(hud.scroll.GetHeight,hud.scroll)
+    if not is(top,"number") or not is(height,"number") or not (top>=0 and height>0) then
+        lifecycle.clockStop();return
+    end
+    for row,qid in pairs(rows) do
+        local seconds=row.qid==qid and lifecycle.clockVisible(row,top,top+height) and lifecycle.clockTime(qid)
+        if not seconds or not lifecycle.clockPaint(row,seconds) then
+            lifecycle.clockHide(row);rows[row]=nil
+        end
+    end
+    if not next(rows) then lifecycle.clockStop() end
+end
+
+function lifecycle.clockViewport()
+    if not lifecycle.clockRunning() or type(Q and Q.GetTimeAllowed)~="function" then
+        lifecycle.clockStop();return
+    end
+    local top,height=call(hud.scroll.GetVerticalScroll,hud.scroll),call(hud.scroll.GetHeight,hud.scroll)
+    if not is(top,"number") or not is(height,"number") or not (top>=0 and height>0) then lifecycle.clockStop();return end
+    local bottom=top+height
+    local candidates
+    for _,row in ipairs(hud.rows) do
+        if lifecycle.clockVisible(row,top,bottom) then
+            candidates=candidates or {};candidates[row.qid]=row
+        end
+    end
+    if not candidates then lifecycle.clockStop();return end
+    local listed=call(Q.GetQuestTimers)
+    local possible={}
+    if is(listed,"table") then
+        for i=1,math.min(#listed,40) do
+            local qid=field(listed[i],"questID")
+            if id(qid) and candidates[qid] then possible[qid]=true end
+        end
+    else
+        local recorded=AT.ForeverLevelingCompletionWindows
+        for qid in pairs(candidates) do if recorded and recorded[qid] then possible[qid]=true end end
+    end
+    local rows={}
+    for qid in pairs(possible) do
+        local row=candidates[qid]
+        local seconds=lifecycle.clockTime(qid)
+        if seconds and lifecycle.clockPaint(row,seconds) then rows[row]=qid end
+    end
+    for row in pairs(lifecycle.clockRows or {}) do
+        if not rows[row] then lifecycle.clockHide(row) end
+    end
+    if not next(rows) then lifecycle.clockStop();return end
+    lifecycle.clockRows=rows
+    if not lifecycle.clockTicker and C_Timer and type(C_Timer.NewTicker)=="function" then
+        lifecycle.clockTicker=C_Timer.NewTicker(1,lifecycle.clockTick)
+    end
+end
+
 local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     local activeID,source=call(AT.GetQuestNavigationID)
@@ -4204,7 +4362,10 @@ local function arrange()
             width=outerWidth-(indent>=12 and 12 or 0)
             local q=e.row
             local b=hud.rows[shownRows] or addRow(shownRows)
+            if b.qid~=q.id then lifecycle.clockHide(b) end
             b.qid,b.partyOnly=q.id,q.partyOnly
+            b.clockEligible=not q.complete and not q.partyOnly
+            b.clockTop,b.clockTheme,b.clockDirty=yOffset,a,true
             b.turnInLabel,b.turnInName=nil,nil
             b.npcHit:Hide()
             b:ClearAllPoints();b:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
@@ -4267,15 +4428,19 @@ local function arrange()
             b.xp:SetText(xp or "")
             b.xp:SetShown(xp~=nil)
             local titleCap=width-left-12
+            b.clockRight=0
             if xp then
                 applyTypography(b.xp,a,10,"GameFontNormalSmall")
                 b.xp:SetTextColor(unpack(a.accent))
                 local pixels=call(b.xp.GetUnboundedStringWidth,b.xp) or call(b.xp.GetStringWidth,b.xp)
-                titleCap=titleCap-(is(pixels,"number") and pixels>0 and pixels or 75)-8
+                b.clockRight=(is(pixels,"number") and pixels>0 and pixels or 75)+8
+                titleCap=titleCap-b.clockRight
             end
             titleCap=math.max(1,titleCap)
             b.title:SetWidth(titleCap)
             local titlePixels=call(b.title.GetUnboundedStringWidth,b.title)
+            b.clockTitleBase=titleCap
+            b.clockTitleNatural=is(titlePixels,"number") and titlePixels>0 and titlePixels+3 or nil
             b.titleHit:ClearAllPoints()
             b.titleHit:SetPoint("TOPLEFT",b,"TOPLEFT",left,-7)
             b.titleHit:SetSize(is(titlePixels,"number") and titlePixels>0 and math.min(titleCap,titlePixels+3) or titleCap,16+offset)
@@ -4312,9 +4477,15 @@ local function arrange()
         end
     end
     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
-    for n=shownRows+1,#hud.rows do hud.rows[n].qid=nil;hud.rows[n].item.link=nil;hud.rows[n]:Hide() end
+    for n=shownRows+1,#hud.rows do
+        local row=hud.rows[n]
+        lifecycle.clockHide(row)
+        row.qid,row.item.link,row.clockEligible=nil,nil,nil
+        row:Hide()
+    end
     for n=shownGroups+1,#hud.branches do hud.branches[n].branchKey=nil;hud.branches[n]:Hide() end
     setExtent(hud.scroll,hud.content,yOffset)
+    lifecycle.clockViewport()
     arrangeZonesMenu(a,offset,allZones,itemCount)
     if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets(hud.rows,hud.scroll,verifiedQuestItem) end
 end
@@ -4516,6 +4687,7 @@ function lifecycle.sync()
 end
 
 function AT.RefreshQuestHUD()
+    if not lifecycle.wants() or AT.db.questHUDCollapsed then lifecycle.clockStop() end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
         if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock)) then
@@ -5008,6 +5180,9 @@ function AT.InitQuestHUD()
     hud.tab=button(hud,"Rank Quest  +",0,0,116,24,toggle)
     hud.tab:ClearAllPoints();hud.tab:SetPoint("TOPRIGHT",hud,"TOPRIGHT",0,0)
     hud.scroll=wheelFrame(body,66,true)
+    hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
+    hud:SetScript("OnShow",lifecycle.clockViewport)
+    hud:SetScript("OnHide",lifecycle.clockStop)
     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
     hud.scroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-13,15)

@@ -439,6 +439,10 @@ The orange objective badge and unit tooltip cover additional exact active outdoo
 
 An orange badge and unit tooltip can also identify observed creature loot for the exact item a held outdoor quest still needs. The source is matched to the live objective, hostile creature, chart, supported Forever build, faction and solo/group observation. Finishing that item counter removes its hint. This does not imply a guaranteed drop, drop percentage, exclusive source, known spawn point, automatic target, or complete route. Quest-chest, pickpocket, gathering, summoning and other scripted stages are not ordinary corpse loot here. Sources: [Efficient Games](https://efficient.games) [Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+### Rank Quest timers
+
+When the game reports a running timer for a quest you hold, Rank Quest shows the remaining time beside its title, without removing the XP label. The timer is also labeled in the row tooltip. It stops updating when the quest is complete, failed, no longer on screen, or Rank Quest is hidden or disabled. An authored time window in the Level Guide is only advance notice, not a started timer or an estimate of time remaining.
+
 ### Rank Quest item search directions
 
 Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

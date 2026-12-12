@@ -1627,7 +1627,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then fn() end
         end)
     end
-    local function selectEntry(e)
+    local function stillPreviewing(before,e,a,snap)
+        local item=e and e.item
+        local Q=C_QuestLog
+        return before and item and AT.db and AT.db.enabled and item.id==before.id and before.area==a.id
+            and before.owner==AT.char and before.character==characterKey()
+            and before.faction==read(UnitFactionGroup,"player")
+            and before.level==snap.level and read(AT.GetLiveLevelGuideLevel)==snap.level
+            and item.name==before.name and item.giver==before.giver and item.action==before.action
+            and item.actionable==before.offered and item.partyDeferred==before.party
+            and e.map==before.map and e.x==before.x and e.y==before.y
+            and not (snap.completed and snap.completed[item.id]==true)
+            and read(Q and Q.IsOnQuest,item.id)~=true and read(Q and Q.IsQuestDisabledForSession,item.id)~=true
+    end
+    local function selectEntry(e,explicit)
         if e then
             if picker.expeditionFollow then picker.expeditionFollow:ReplaceStop(e.item.id) end
             -- Moving to another marker from the temporary roadbook is an
@@ -1635,8 +1648,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if desk.roadbook and not desk.preview and not desk.followHere
                 and (not desk.chosen or desk.chosen.id~=desk.roadbook.area) then desk.preview=desk.roadbook.area end
             desk.pickupHandoff,desk.roadbook=nil,nil
-            desk.focus=(e~=desk.plan.entries[1] or desk.chosen and desk.chosen.scope=="quick_level"
+            desk.focus=(explicit or e~=desk.plan.entries[1] or desk.chosen and desk.chosen.scope=="quick_level"
                 and e.item.id~=desk.chosen.questID) and e.item.id or nil
+            local item=e.item
+            desk.focusStamp=explicit and {id=item.id,name=item.name,giver=item.giver,action=item.action,
+                offered=item.actionable,party=item.partyDeferred,map=e.map,x=e.x,y=e.y,
+                area=desk.area.id,level=w.result.level,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player")} or nil
             desk.reading=nil;clearNotice();frame:Update()
         end
     end
@@ -1645,12 +1662,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if picker.expeditionFollow then picker.expeditionFollow:Clear() end
             desk.followHere,desk.pickupHandoff,desk.roadbook,desk.chapterRun=nil,nil,nil,nil
             if desk.chosen and desk.chosen.scope=="chapter" then desk.chosen=nil end
-            desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
+            desk.preview=a.id;desk.focus,desk.focusStamp,desk.reading=nil,nil,nil;clearNotice();frame:Update()
         end
     end
     function desk:Reset(keepChoice)
         if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
-        self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
+        self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
         self.reading=nil
         self.active,self.companion,self.alternate=nil,nil,nil
@@ -1663,7 +1680,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     function desk:PreviewRoadbookContact(scope,leg,retry)
         self.roadbook={area=scope.area.id,chart=scope.map,owner=scope.owner,character=scope.guid,
             id=leg.item.id,contact=leg.contact,retry=retry==true}
-        self.focus,self.reading,self.pickupHandoff=nil,nil,nil
+        self.focus,self.focusStamp,self.reading,self.pickupHandoff=nil,nil,nil,nil
         clearNotice()
     end
     -- Reorder known starts only after meaningful movement. No new
@@ -1811,7 +1828,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if a.here and a.map==w.result.currentMap then self.localArea=a;break end
         end
         if self.census and self.census.currentMap~=w.result.currentMap and not self.preview then
-            self.focus,self.reading=nil,nil
+            self.focus,self.focusStamp,self.reading=nil,nil,nil
         end
         local pending=self.pickupHandoff
         if pending and pending.source~=w.result then
@@ -1963,8 +1980,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         frame:Update()
     end)
     desk.here.caption:SetWordWrap(false)
-    desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1])end)
-    desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1])end)
+    desk.prev=click("<",function()selectEntry(desk.plan.entries[desk.active.ordinal-1],true)end)
+    desk.next=click(">",function()selectEntry(desk.plan.entries[desk.active.ordinal+1],true)end)
     desk.step=ink(desk,12,white);desk.step:SetJustifyH("CENTER")
     desk.compare=click("Compare plans",function()
         if picker.planBoard then picker.planBoard:Open() end
@@ -1981,7 +1998,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         return b
     end
     desk.reason=panel(mint,function()selectEntry(desk.plan.entries[1])end)
-    desk.partner=panel(gold,function()selectEntry(desk.companion)end)
+    desk.partner=panel(gold,function()selectEntry(desk.companion,true)end)
     desk.option=panel(mint,function()selectArea(desk.alternate)end)
     local function card(b,x,y,width,title,main,body,active)
         box(b,desk,x,y,width,70);box(b.accent,b,14,3,30,2)
@@ -2139,7 +2156,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
                     and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown() and not details:IsShown()
                     and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
-                    and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry) end
+                    and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry,true) end
             end)
             atlas(b.wash,4)
             b:SetScript("OnEnter",over);b:SetScript("OnLeave",leave);b:SetScript("OnHide",function()leave(b)end)
@@ -2325,6 +2342,14 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local plan=self.plan
         local selected=plan.byID[self.focus]
+        local stamp=self.focusStamp
+        local deliberate=stillPreviewing(stamp,selected,a,w.result)
+        if stamp and not deliberate then
+            -- A previously selected row never lends consent to a
+            -- different actor, chart, phase, or an automatic next step.
+            if self.focus==stamp.id then selected,self.focus=nil,nil end
+            self.focusStamp=nil
+        end
         local booked=self.chosen
         local exact=not selected and not self.preview and not self.followHere and booked and booked.scope=="quick_level"
             and booked.id==a.id and plan.byID[booked.questID]
@@ -2336,7 +2361,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             else
                 self.roadbook,self.focus,selected=nil,nil,nil
             end
-        elseif not selected or selected==plan.entries[1] and not (contacts and contacts[self.focus])
+        elseif not selected or selected==plan.entries[1] and not deliberate and not (contacts and contacts[self.focus])
             and not (self.focus and booked and booked.scope=="quick_level" and self.focus~=booked.questID) then
             self.focus=nil
         end
@@ -2997,26 +3022,41 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         desk.StyleAction(follow.siblingAuto,false)
     end
     hideSiblings()
-    local function settle(stop)
-        if stop.members then
-            for _,m in ipairs(stop.members) do if m.phase~="complete" then return false end end
-            return true
+    local function advanceStatus(stop)
+        if not stop then return end
+        if not stop.members then return stop.phase=="complete" and "paid" or nil end
+        local paid,removed=0,0
+        local Q=C_QuestLog
+        for _,m in ipairs(stop.members) do
+            if m.phase=="complete" then paid=paid+1
+            elseif m.phase=="withdrawn" then
+                local qid=m.item.id
+                local ready=read(Q and Q.ReadyForTurnIn,qid)
+                -- QUEST_REMOVED alone can arrive before a payout. Only
+                -- allow a passive move past an exact, still unheld removal.
+                if read(Q and Q.IsOnQuest,qid)~=false or read(Q and Q.IsQuestFlaggedCompleted,qid)~=false
+                    or read(Q and Q.IsRepeatableQuest,qid)==true or read(AT.IsLevelGuideActiveRepeat,qid)==true
+                    or ready==true or ready==1 then return end
+                removed=removed+1
+            else return end -- armed, active, or retired by closing the guide
         end
-        return stop.phase=="complete"
+        if paid==#stop.members then return "paid" end
+        if stop.roadbook and paid>0 and paid+removed==#stop.members then return "partial",removed end
     end
-    local function nextLeg(scope)
+    local function nextLeg(scope,settled)
         local snap=w.result
-        if not (scope and scope.roadbook and settle(scope) and snap.currentMap==scope.map
+        if not (scope and scope.roadbook and settled and snap.currentMap==scope.map
             and read(IsInInstance)==false and id(questlogSlots(C_QuestLog,snap))) then return end
         for _,leg in ipairs(scope.roadbook) do
             if signedOffer(scope,leg,leg.contact) then return leg end
         end
     end
     follow.next=theme.button(sheet,"Next contact",118,24,0,0,function(b)
-        local shown,scope=follow.nextLeg,run
-        if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns() and settle(scope)) then return end
+        local shown,scope,state=follow.nextLeg,run,follow.nextState
+        if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns()) then return end
         local refreshed=read(w.RefreshJourneyEvidence,w)
-        local fresh=refreshed==true and run==scope and opened==scope and owns() and nextLeg(scope)
+        local now=refreshed==true and run==scope and opened==scope and owns() and advanceStatus(scope)
+        local fresh=now and now==state and nextLeg(scope,now)
         if not fresh or fresh~=shown then
             if run==scope and opened==scope and owns() then mapNote="Next contact changed. Review the updated plan." end
             frame:Update();return
@@ -3459,6 +3499,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
         local stage,text,mapPhase,q,proof,member,title,terrain,bagHint
         local ended=phase=="complete"
+        local endState,removed=advanceStatus(run)
         if grouped then
             local all=#run.members
             local totals=("%d / %d picked up   |   %d / %d handed in"):format(picked,all,paid,all)
@@ -3476,6 +3517,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             elseif run.windowRetired and run.windowRetired>0 and paid+run.windowRetired==all then
                 stage,title,text,ended="Stop closed",run.contact.actor,
                     "You handed in the quests you followed. This stop is no longer waiting for pickups after you closed the guide.",true
+            elseif endState=="partial" then
+                stage,title,text,ended="Stop partly complete",run.contact.actor,
+                    removed==1 and "One quest was removed and not handed in."
+                        or ("%d quests were removed and not handed in."):format(removed),true
             else
                 stage,title,text="No confirmed next quest",run.contact.actor,
                     "Check this contact or your quest log. The remaining quests are not confirmed, and have not been marked complete."
@@ -3494,12 +3539,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
         watchBag(not terrain and bagHint==true)
         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
-        self.nextLeg=ended and nextLeg(run) or nil
+        self.nextLeg=ended and nextLeg(run,endState) or nil
+        self.nextState=self.nextLeg and endState or nil
         self.next:SetShown(not not self.nextLeg)
         if self.nextLeg then
             local c=self.nextLeg.contact
-            text=("Next contact: %s  (%.1f, %.1f)\n%s\n\nPreview this stop without changing your pin or quest tracking.")
+            local heading=("Next contact: %s  (%.1f, %.1f)\n%s\n\nPreview this stop without changing your pin or quest tracking.")
                 :format(c.actor,c.x*100,c.y*100,self.nextLeg.item.name)
+            text=endState=="partial" and (text.."\n\n"..heading) or heading
         end
         self.mapProof,self.mapMember=proof or nil,proof and member or nil
         self.map:SetShown(not not proof)

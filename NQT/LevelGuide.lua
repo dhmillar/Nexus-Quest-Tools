@@ -1637,6 +1637,70 @@ function AT.LevelGuideReputationDelay(id,clan,reactions)
     if reaction<4 then return "below_neutral","Requires Neutral reputation with the "..clan.." Clan." end
 end
 
+-- These exact Camping 101 follow-ups teach a first profession campsite
+-- feature. Initial Cooking training and the general camping introductions
+-- are deliberately absent. Forever QuestInfo 71139 category 666: Efficient
+-- Games CC BY 4.0. Blizzard's Camping guide documents the rank-20 threshold.
+do
+local campGroups={
+    {171,"Alchemy",96045,97915,97927,97951,97963},
+    {164,"Blacksmithing",96044,97900,97916,97928,97939,97952,97964},
+    {333,"Enchanting",96059,97901,97929,97953,98284},
+    {202,"Engineering",96058,97902,97930,97941,97954,98285},
+    {129,"First Aid",96047,97903,97919,97931,97942,97955,97965},
+    {356,"Fishing",96050,97904,97920,97932,97943,97967},
+    {182,"Herbalism",97905,97921,97933,97957,97968},
+    {165,"Leatherworking",96031,97906,97922,97934,97946,97958,97969},
+    {186,"Mining",96046,97907,97923,97935,97948,97959,97970},
+    {393,"Skinning",96056,97908,97924,97936,97949,97960,97971},
+    {197,"Tailoring",96057,96102,97925,97937,97950,97961,97972,97973},
+}
+local required={}
+for _,group in ipairs(campGroups) do
+    for i=3,#group do required[group[i]]=group end
+end
+function AT.GetLevelGuideCampingSkill(q,d)
+    local r=required[q]
+    if r and d and d[1]==4 and d[2]==6 and d[3]==0 and d[4]==0
+        and d[9]=="Camping 101: "..r[2] then return r[1] end
+end
+function AT.ReadLevelGuideCampingSkill(skill)
+    local row=safe(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,skill)
+    local rank=field(row,"rank")
+    -- Stable ID and unmodified native rank only. A header, or an
+    -- unreadable/missing rank, is not evidence of access.
+    return field(row,"skillID")==skill and field(row,"isHeader")==false
+        and number(rank) and rank==floor(rank) and rank>=20 and rank<=1000 or false
+end
+function AT.LevelGuideCampingSkillChanged(snapshot)
+    local skills=snapshot and snapshot.campingSkills
+    if not skills or snapshot.level~=AT.GetLiveLevelGuideLevel() then return false end
+    local owner=snapshot.levelingOfferIdentity
+    if not owner or owner.owner~=AT.char or owner.guid~=safe(UnitGUID,"player")
+        or owner.faction~=safe(UnitFactionGroup,"player") then return false end
+    for id,qualified in pairs(skills) do
+        if AT.ReadLevelGuideCampingSkill(id)~=qualified then return true end
+    end
+    return false
+end
+function AT.IsExactLevelGuideCampingOffer(q,g,map,side)
+    if not (g and positive(g.entity) and positive(map) and (side==1 or side==2)
+        and safe(IsInInstance)==false) then return false end
+    -- Only a currently open actual quest panel can override an unreadable
+    -- or lagging skill rank. A stale map POI or same-name humanoid cannot.
+    local gossip=_G.GossipFrame
+    if not (g.direct or safe(gossip and gossip.IsVisible,gossip)==true) then return false end
+    local function match(rows)
+        for _,r in ipairs(rows or {}) do
+            if r[1]==map and r[5]==g.entity and r[7]~=1 and (r[4]==0 or r[4]==side) then return true end
+        end
+        return false
+    end
+    return match(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
+        or match(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
+end
+end
+
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1664,7 +1728,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-    local centaurReactions={}
+    local centaurReactions,campingSkills={},{}
     local awaitingRace,awaitingClass
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
     local dungeonFaction={}
@@ -2604,6 +2668,21 @@ function AT.BuildLevelGuide(playerLevel,size)
                     awaitingClass=level==reported or awaitingClass
                 end
                 canConsider=canConsider and classOkay
+                if canConsider and not h and isDone~=true and side>0 and p.kind=="zone"
+                    and (liveStart or plausible) then
+                    local skill=AT.GetLevelGuideCampingSkill(q,d)
+                    if skill then
+                        if campingSkills[skill]==nil then
+                            campingSkills[skill]=level==reported and AT.ReadLevelGuideCampingSkill(skill) or false
+                        end
+                        local actual=not campingSkills[skill] and currentArea and currentArea.id==p.id
+                            and pickupOwner==AT.char and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                            and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and AT.IsExactLevelGuideCampingOffer(q,gossipOffer,currentMap,side)
+                        canConsider=campingSkills[skill] or actual==true
+                    end
+                end
                 if canConsider and not h and not race and p.kind=="zone" and d then
                     local mask=d[5]
                     -- Broad faction masks are already checked above. A
@@ -3089,6 +3168,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
         awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
+        campingSkills=next(campingSkills) and campingSkills or nil,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
@@ -14451,6 +14531,10 @@ local function buildWindow()
             if fitViewport(true) and w:IsShown() then refreshLayout() end
             return
         end
+        if event=="SKILL_LINES_CHANGED" then
+            if AT.db and AT.db.enabled~=false and w:IsShown() and AT.LevelGuideCampingSkillChanged(w.result) then queueRefresh() end
+            return
+        end
         if event=="PLAYER_XP_UPDATE" then
             if qid=="player" and w:IsShown() and w.result then
                 local journey=w.batchView
@@ -14507,6 +14591,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local ruins=w.dungeonPlan and w.dungeonPlan.lordaeronQuest
+                if w.mode=="dungeons" and ruins and w.selectedQuest==ruins.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckLordaeronQuestBagChange,result,ruins.questID,ruins.state)==true then
+                    queueRefresh(false,true) -- selected exact quest item only; no recensus
                 end
                 local gnome=w.dungeonPlan and w.dungeonPlan.gnomereganGate
                 if w.mode=="dungeons" and gnome and w.selectedQuest==gnome.questID
@@ -14663,7 +14752,7 @@ local function buildWindow()
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end
