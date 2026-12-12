@@ -1668,7 +1668,7 @@ observedTurnIn=function(id,map,x,y,reference,skipName)
             then name=exact[6] end
     end
     if not isType(name,"string") or name=="" then name=nil end
-    return m,px,py,name,kind==1 and name~=nil
+    return m,px,py,name,kind==1 and name~=nil,kind==1 and name and entity or nil
 end
 
 local function roamingTurnIn(id)
@@ -1701,7 +1701,7 @@ local function roamingLabel(id,row)
     if locale=="enUS" or locale=="enGB" then return row[3],row[4] end
 end
 
-resolveTurnInPoint=function(id,viewMap,wantName,lookup)
+resolveTurnInPoint=function(id,viewMap,wantName,lookup,wantIdentity)
     if seasonalDarkmoon(id) then return darkmoonTurnIn(id,lookup) end
     local visited={}
     local function chain(map)
@@ -1762,13 +1762,17 @@ resolveTurnInPoint=function(id,viewMap,wantName,lookup)
         if m==roaming[1] and wantName then name=roamingLabel(id,roaming) end
         return m,x,y,name,name~=nil
     end
-    local knownMap,kx,ky,label,npcOnly=observedTurnIn(id,m,x,y)
+    local knownMap,kx,ky,label,npcOnly,entity=observedTurnIn(id,m,x,y)
     if knownMap then
+        if wantIdentity==true and wantName then return m or knownMap,x or kx,y or ky,label,npcOnly,nil,entity end
         return m or knownMap,x or kx,y or ky,wantName and label or nil,wantName and npcOnly or nil
     end
     if wantName then
-        local ref,rx,ry,npc,clickable=observedTurnIn(id,m,x,y,true)
-        if ref then return m or ref,x or rx,y or ry,npc,clickable,not m end
+        local ref,rx,ry,npc,clickable,refEntity=observedTurnIn(id,m,x,y,true)
+        if ref then
+            if wantIdentity==true then return m or ref,x or rx,y or ry,npc,clickable,not m,refEntity end
+            return m or ref,x or rx,y or ry,npc,clickable,not m
+        end
     end
     return m,x,y
 end
@@ -1860,9 +1864,11 @@ function AT.GetReadyQuestTurnInArea(id)
     if row[4]==0 or row[4]==side then return row[1],row[2],row[3] end
 end
 
-function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup)
+function AT.GetReadyQuestTurnInPoint(id,viewMap,lookup,wantIdentity)
     if not completed(id) or call(Q.IsOnQuest,id)==false then return end
-    return resolveTurnInPoint(id,viewMap,true,lookup)
+    -- Opt-in seventh value is the resolved recipient's native creature ID.
+    -- The sixth value and existing navigation consumers are unchanged.
+    return resolveTurnInPoint(id,viewMap,true,lookup,wantIdentity)
 end
 
 -- A routing backend compares all verified, currently available points on
@@ -2449,6 +2455,46 @@ exactAutomaticObjective=function(id,ctx,expected)
             return {map=map,x=x,y=y}
         end
     end
+end
+
+-- An outdoor-phase wake is only a request to repaint this existing
+-- automatic quest. No rank, historical target or other owner can supply it.
+function AT.ReadAutomaticExteriorPoint(id,map,source)
+    if not (focus==id and ownedSuper==id and autoFocusArea==map and not focusFromOrder and not manualHUDQuest
+        and Q==C_QuestLog and M==C_Map and S==C_SuperTrack and call(Q.IsOnQuest,id)==true
+        and call(Q.IsFailed,id)==false and call(Q.IsQuestDisabledForSession,id)==false
+        and not AT.IsQuestExcluded(id) and call(S.IsSuperTrackingQuest)==true and call(S.GetSuperTrackedQuestID)==id) then return end
+    local ready=call(Q.ReadyForTurnIn,id)
+    if not ordinary(ready) then return end
+    if source=="nearby-turn-in" and ready==true then
+        local row=focusTurnIn
+        if not row or row[1]~=map or not xyValid(row[2],row[3]) then return end
+        local x,y=readSightReadyPacket({quest=id,map=map},true)
+        if x and x==row[2] and y==row[3] and matchesTurnInReference(id,map,x,y) then
+            return {map=map,x=x,y=y}
+        end
+        return
+    end
+    if source~="nearby" or ready~=false or focusTurnIn then return end
+    local ok,x,y=pcall(Q.GetNextWaypointForMap,id,map)
+    local current,m,gx,gy=pcall(Q.GetNextWaypoint,id)
+    if not (ok and current and validID(m) and m==map and xyValid(x,y) and xyValid(gx,gy)
+        and x==gx and y==gy) then return end
+    local rows=call(Q.GetQuestsOnMap,map)
+    if not isType(rows,"table") or #rows>256 then return end
+    local seen
+    for _,row in ipairs(rows) do
+        if not isType(row,"table") then return end
+        if field(row,"questID")==id then
+            local indicator,hidden,transition,ui=rawget(row,"isMapIndicatorQuest"),rawget(row,"isHidden"),rawget(row,"isMapTransition"),rawget(row,"uiMapID")
+            if not (field(row,"mapID")==map and field(row,"inProgress")==true and field(row,"isQuestStart")==false
+                and ordinary(indicator) and indicator==false and ordinary(hidden) and (hidden==false or hidden==nil)
+                and ordinary(transition) and (transition==false or transition==nil) and ordinary(ui) and (ui==nil or ui==map)
+                and field(row,"x")==x and field(row,"y")==y) then return end
+            seen=true
+        end
+    end
+    if seen then return exactAutomaticObjective(id,{id=map,points=rows},{map=map,x=x,y=y}) end
 end
 
 -- The stock general waypoint can briefly remain on the old chart
@@ -3144,6 +3190,7 @@ function AT.InitQuests()
         -- Native objective evidence can change without a super-tracked
         -- ID transition. Read it once after the coalesced focus commit.
         if event=="QUEST_POI_UPDATE" and not autoRoute then return end
+        if autoRoute and event=="ZONE_CHANGED_INDOORS" then call(AT.ObserveAutomaticExteriorRoute,id) end
         if autoRoute and targetEvents[event] then runtime.routeDirty=true end
         if autoRoute and event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus
             and (not focusTurnIn or focusTurnIn.awaitingNative and not focusTurnIn[1] and ownedSuper==id)

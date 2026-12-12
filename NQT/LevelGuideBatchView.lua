@@ -6232,6 +6232,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         return type(a)=="table" and type(b)=="table" and a.owner==b.owner and a.guid==b.guid
             and a.level==b.level and a.faction==b.faction and a.mapID==b.mapID
             and a.place.id==b.place.id and a.questID==b.questID and a.label==b.label and a.roster==b.roster
+            and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee
     end
     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
         local before,pressed=pane.dungeonReview,pane.dungeonPress
@@ -6250,7 +6251,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.dungeonWork:Hide()
     pane:HookScript("OnHide",function()
-        pane.dungeonReview=nil;pane.dungeonWork:Hide()
+        pane.dungeonReview,pane.dungeonFees=nil,nil;pane.dungeonWork:Hide()
         if pane.dungeonPress then pane.dungeonPress=false end
         pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
         if pane.unlock then pane.unlock:Hide() end
@@ -6324,7 +6325,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText("HERE / "..work.place.name)
         self.title:SetText("Your current dungeon")
         self.summary:SetText(work.label)
-        self.next:SetText("Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
+        local handin=work.stage=="turn_in"
+        self.next:SetText(handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
+            or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
+        self.dungeonWork.caption:SetText(handin and "Review hand-in" or "Review current quest")
         self.action:Hide()
         place(self.dungeonWork,self,15,154,160,28)
         self.dungeonWork:Show()
@@ -8111,6 +8115,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return self.activityDecision
     end
     function frame:RefreshPayoutAffordability()
+        if self.RefreshDungeonHandinAffordability and self:RefreshDungeonHandinAffordability() then return end
         local c,s=self.activityContextForBoard,w.result
         if not (w:IsShown() and self:IsShown() and areaPicker:IsShown() and self.areaMode=="leveling"
             and self.activityCache and self.activityCache.snapshot==s and c and c.owner==AT.char
@@ -9008,6 +9013,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not self.dungeonManualOwner and emptyPane and emptyPane:IsShown()
             and type(area)=="string" and area:match("^dungeon:")
     end
+    function frame:RefreshDungeonHandinAffordability()
+        if not (self:IsWatchingCurrentDungeon() and emptyPane.dungeonFees and emptyPane.census==w.result
+            and w:IsShown() and emptyPane.owner==AT.char and emptyPane.character==characterKey()) then return end
+        local money=read(GetMoney)
+        local known=ordinary(money) and type(money)=="number" and money>=0
+            and money<=9007199254740991 and money%1==0
+        for cost,affordable in pairs(emptyPane.dungeonFees) do
+            if (known and money>=cost or false)~=affordable then
+                self:Update()
+                return true
+            end
+        end
+    end
     if emptyPane and planBoard then
         emptyPane.compare=theme.button(emptyPane,"Inspect plans",128,28,0,0,function(b)
             if not (b:IsShown() and emptyPane:IsShown() and frame.areaMode=="leveling" and w:IsShown()
@@ -9516,8 +9534,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local gate=live and not autoNext and scoutRecovery~="full"
                 and desk and not (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
                 and emptyPane.GetGate(w.result,areas,live)
-            local partyWork=live and not (chapterReview or autoNext or payout or bag or gate or dungeonPlan
-                or frame.dungeonManualOwner) and read(AT.GetLevelGuideCurrentPartyWork,w.result)
+            local canReviewDungeon=live and not (chapterReview or autoNext or payout or bag or gate or dungeonPlan
+                or frame.dungeonManualOwner)
+            local handin,fees
+            if canReviewDungeon then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
+            emptyPane.dungeonFees=fees
+            local partyWork=handin or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result)
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif partyWork then

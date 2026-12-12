@@ -1647,7 +1647,7 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
     end
     local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
     if api then return api,nav,road end
-    if from.surveyedNarrowOrigin or from.autoReadyBody then return nil,nil,nil,lastFailure end
+    if from.surveyedNarrowOrigin or from.autoReadyBody or from.autoExactExitGoal then return nil,nil,nil,lastFailure end
     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
     return api,nav,road,lastFailure
 end
@@ -2578,7 +2578,7 @@ local function acceptPath(job,path,why,projectionReady)
 end
 local chooseWalkingPath
 local function tryNearbyApproach(job,why)
-    if job.from.autoReadyBody then return false end
+    if job.from.autoReadyBody or job.from.autoExactExitGoal then return false end
     if job.key=="scrimshank-exterior-71139" or job.nearbyTried or job.road or type(job.api.WalkApproachPath)~="function"
         or (why~="offmesh" and why~="unreachable") then return false end
     job.nearbyTried=true
@@ -2609,7 +2609,7 @@ local function tryNearbyApproach(job,why)
     return true
 end
 local function tryVerifiedBackup(job,why)
-    if job.from.autoReadyBody then return false end
+    if job.from.autoReadyBody or job.from.autoExactExitGoal then return false end
     if job.usingBackup or #job.backups==0
         or (why~="offmesh" and why~="unreachable" and why~="projection" and why~="hostile_settlement") then return false end
     job.usingBackup=true
@@ -2620,7 +2620,7 @@ local function tryVerifiedBackup(job,why)
 end
 
 local function tryTanarisCoastObjective(job,why)
-    if why~="unreachable" or job.coastTried or job.quest~=8366 or job.turnIn or job.road
+    if job.from.autoExactExitGoal or why~="unreachable" or job.coastTried or job.quest~=8366 or job.turnIn or job.road
         or type(job.api.WalkTanarisCoastObjective)~="function" then return false end
     local _,source=safe(AT.GetWalkingNavigationID)
     if not clean(source) or source=="guide" or source=="waypoint" then return false end
@@ -2640,7 +2640,7 @@ end
 -- runner-up from the same automatic scan gets a bounded solve. Keep the
 -- old native selection until a genuine ordinary path and fresh proof exist.
 tryAutomaticAlternate=function(job,why)
-    if job.from.autoColdGoal then return end -- recovery cannot switch quest ownership
+    if job.from.autoColdGoal or job.from.autoExactExitGoal then return end -- recovery cannot switch quest ownership
     if (why~="unreachable" and why~="offmesh") or job.autoAlternateTried or job.road
         or job.turnIn or job.source~="nearby" or not job.autoAuthority
         or not AT.GetAutomaticQuestRouteAlternative or not AT.CommitAutomaticQuestRouteAlternative
@@ -3271,6 +3271,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     local cache = currentTargets(quest, from.map)
     if from.autoReadyBody and (cache.stale or not cache.turnIn or #cache.points~=1
         or not exactDryRetryGoal(cache.points[1],from.autoReadyBody)) then return nil,nil,"position" end
+    if from.autoExactExitGoal and (cache.stale or #cache.points~=1 or
+        not exactDryRetryGoal(cache.points[1],from.autoExactExitGoal)
+        or not cache.turnIn and not exactDryRetryGoal(cache.autoAuthority,from.autoExactExitGoal)) then
+        return nil,nil,"position"
+    end
     if from.autoColdGoal and (cache.stale or cache.turnIn or not exactDryRetryGoal(cache.autoAuthority,from.autoColdGoal)) then
         return nil,nil,"position"
     end
@@ -3501,7 +3506,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             if ready and not ready.started then state.dryRetry,ready.started=ready,true end
         end
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID)
-            and (from.autoReadyBody or #cache.backups==0 or type(api.WalkBestPath)~="function") then
+            and (from.autoReadyBody or from.autoExactExitGoal or #cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
         elseif type(api.WalkBestPath)=="function" then

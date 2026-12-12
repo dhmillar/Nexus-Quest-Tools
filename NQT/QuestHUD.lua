@@ -4243,6 +4243,13 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
     a:Show()
 end
 
+function lifecycle.readyDisplayPoint(qid)
+    local fn=AT.GetReadyQuestTurnInPoint
+    if type(fn)~="function" then return end
+    local ok,map,x,y,npc,npcOnly,_,entity=pcall(fn,qid,nil,nil,true)
+    if ok then return map,x,y,npc,npcOnly,entity end
+end
+
 function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
     if not objective then return end
     local v,raw=call(GetBuildInfo)
@@ -4526,7 +4533,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     local starterRecipient
     if ready then
-        local map,x,y,npc,npcOnly=call(AT.GetReadyQuestTurnInPoint,row.id)
+        local map,x,y,npc,npcOnly,entity=lifecycle.readyDisplayPoint(row.id)
         local area,coords
         if id(map) and is(x,"number") and x>=0 and x<=1 and is(y,"number") and y>=0 and y<=1 then
             area=mapName(map)
@@ -4559,6 +4566,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 b.npcHit:Show()
                 if token then b.turnInLabel,b.turnInName=b.npcHit,npc end
             end
+        end
+        if not row.partyOnly and not objectAction and npcOnly==true and coords then
+            local landmark=call(AT.GetRankQuestReadyLandmark,row.id,map,area,npc,entity)
+            if is(landmark,"string") then add("Hand-in landmark: "..landmark,0,.56,.86,.83) end
         end
     end
     local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)

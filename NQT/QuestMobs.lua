@@ -2560,6 +2560,134 @@ function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     return p[2],area,p[10]
 end
 
+-- The native current quest and exact completion-pane actor agree about
+-- these outdoor hand-in landmarks. Quest wording, not navigation geometry.
+-- Efficient Games Forever 71346 (CC BY 4.0, pinned in README).
+local rankReadyLandmarks={
+    [69]={1429,295,"Innkeeper Farley","The Legend of Stalvan","Elwynn Forest","Lion's Pride Inn in Goldshire",1,"ffffffffffffffff",0},
+    [91]={1433,900,"Bailiff Conacher","Solomon's Law","Redridge Mountains","Lakeshire Town Hall",1,"ffffffffffffffff",0},
+    [157]={1431,289,"Abercrombie","Deliver the Thread","Duskwood","Abercrombie's shack north of Raven Hill Cemetery",1,"ffffffffffffffff",0},
+    [161]={1437,1073,"Ashlan Stonesmirk","A Dark Threat Looms","Wetlands","Dun Modr",1,"ffffffffffffffff",0},
+    [169]={1433,344,"Magistrate Solomon","WANTED: Gath'Ilzogg","Redridge Mountains","Lakeshire",1,"ffffffffffffffff",0},
+    [177]={1431,276,"Viktori Prism'Antras","Look to the Stars","Duskwood","Darkshire",1,"ffffffffffffffff",0},
+    [181]={1431,276,"Viktori Prism'Antras","Look to the Stars","Duskwood","Darkshire",1,"ffffffffffffffff",0},
+    [226]={1431,893,"Lars","Wolves at Our Heels","Duskwood","Sven's Camp on the western border of Duskwood",1,"ffffffffffffffff",0},
+    [337]={1453,1440,"Milton Sheaf","An Old History Book","Stormwind City","Stormwind Library",1,"55155555b1354c4d",0},
+    [343]={1453,1440,"Milton Sheaf","Speaking of Fortitude","Stormwind City","Royal Library in Stormwind Keep",1,"ffffffffffffffff",0},
+    [365]={1420,1518,"Apothecary Johaan","Fields of Grief","Tirisfal Glades","Brill",2,"ffffffffffffffff",0},
+    [378]={1437,1074,"Motley Garmason","The Fury Runs Deep","Wetlands","Dun Modr",1,"ffffffffffffffff",0},
+    [383]={1420,1515,"Executor Zygand","Vital Intelligence","Tirisfal Glades","Brill",2,"ffffffffffffffff",0},
+    [386]={1433,859,"Guard Berton","What Comes Around...","Redridge Mountains","Lakeshire",1,"ffffffffffffffff",0},
+    [391]={1453,1719,"Warden Thelwater","The Stockade Riots","Stormwind City","The Stockade",1,"ffffffffffffffff",0},
+    [407]={1420,1931,"Captured Scarlet Zealot","Fields of Grief","Tirisfal Glades","Cellar of the Gallow's End Tavern",2,"ffffffffffffffff",0},
+    [470]={1437,2111,"Sida","Digging Through the Ooze","Wetlands","Menethil Harbor",1,"ffffffffffffffff",0},
+    [509]={1424,2216,"Apothecary Lydon","Elixir of Agony","Hillsbrad Foothills","Tarren Mill",2,"ffffffffffffffff",0},
+    [552]={1424,2429,"Novice Thaivand","Helcular's Revenge","Hillsbrad Foothills","Tarren Mill",2,"ffffffffffffffff",0},
+    [556]={1424,2437,"Keeper Bel'varil","Stone Tokens","Hillsbrad Foothills","Tarren Mill",2,"ffffffffffffffff",0},
+    [677]={1417,2771,"Drum Fel","Call to Arms","Arathi Highlands","Hammerfall outpost",2,"ffffffffffffffff",0},
+    [788]={1411,3143,"Gornek","Cutting Teeth","Durotar","The Den",2,"ffffffffffffffff",0},
+    [794]={1411,3145,"Zureetha Fargaze","Burning Blade Medallion","Durotar","Outside the Den",2,"ffffffffffffffff",0},
+    [804]={1411,3143,"Gornek","Sarkoth","Durotar","The Den",2,"ffffffffffffffff",0},
+    [805]={1411,3188,"Master Gadrin","Report to Sen'jin Village","Durotar","Sen'jin Village",2,"ffffffffffffffff",0},
+    [808]={1411,3188,"Master Gadrin","Minshina's Skull","Durotar","Sen'jin Village",2,"ffffffffffffffff",0},
+    [817]={1411,3194,"Vel'rin Fang","Practical Prey","Durotar","Sen'jin Village",2,"ffffffffffffffff",0},
+    [818]={1411,3304,"Master Vornal","A Solvent Spirit","Durotar","Sen'jin Village",2,"ffffffffffffffff",0},
+    [878]={1413,3430,"Mangletooth","Tribes at War","The Barrens","Camp Taurajo",2,"ffffffffffffffff",0},
+    [879]={1413,3430,"Mangletooth","Betrayal from Within","The Barrens","Camp Taurajo",2,"ffffffffffffffff",0},
+    [882]={1413,3387,"Jorn Skyseer","Ishamuhale","The Barrens","Camp Taurajo",2,"ffffffffffffffff",0},
+    [883]={1413,3387,"Jorn Skyseer","Lakota'mani","The Barrens","Camp Taurajo",2,"aa2aaaaa4e0ab3b2",0},
+    [884]={1413,3387,"Jorn Skyseer","Owatanka","The Barrens","Camp Taurajo",2,"aa2aaaaa4e0ab3b2",0},
+    [907]={1413,3387,"Jorn Skyseer","Enraged Thunder Lizards","The Barrens","Camp Taurajo",2,"ffffffffffffffff",0},
+    [913]={1413,3387,"Jorn Skyseer","Cry of the Thunderhawk","The Barrens","Camp Taurajo",2,"ffffffffffffffff",0},
+    [1104]={1441,4454,"Fizzle Brassbolts","Salt Flat Venom","Thousand Needles","Shimmering Flats",0,"ffffffffffffffff",0},
+    [1110]={1441,4452,"Kravel Koalbeard","Rocket Car Parts","Thousand Needles","Shimmering Flats",0,"ffffffffffffffff",0},
+    [3096]={1420,2122,"David Trias","Encrypted Scroll","Tirisfal Glades","Deathknell",2,"0000000000000010",4},
+    [4641]={1411,3143,"Gornek","Your Place in the World","Durotar","The Den",2,"ffffffffffffffff",0},
+    [5052]={1413,3430,"Mangletooth","Blood Shards of Agamaggan","The Barrens","Camp Taurajo",2,"ffffffffffffffff",0},
+    [5162]={1422,10976,"Jeziba","Wrath of the Blue Flight","Western Plaguelands","Andorhal",0,"ffffffffffffffff",0},
+    [5441]={1411,11378,"Foreman Thazz'ril","Lazy Peons","Durotar","Valley of Trials",2,"ffffffffffffffff",0},
+    [91282]={1420,246349,"Breton Samuels","A Second Home","Tirisfal Glades","Bandarion Keep",2,"0000000000000010",2},
+    [92460]={2521,251361,"Rorian the Dayseeker","Coming of Age","Shen'dar Highlands","Thendal Grove",0,"ffffffffffffffff",0},
+    [92469]={2521,251361,"Rorian the Dayseeker","Return to Rorian","Shen'dar Highlands","Thendal Grove",0,"ffffffffffffffff",0},
+    [92471]={2521,251366,"Aetheen of the Gales","Aetheen of the Gales","Shen'dar Highlands","Thendal Grove",0,"ffffffffffffffff",0},
+    [92472]={2521,251523,"Constable Aonda","The Next Step","Shen'dar Highlands","Shen'dar Village",0,"ffffffffffffffff",0},
+    [92485]={2521,251373,"Xyton Silverwind","A Student of Nature","Shen'dar Highlands","Thendal Grove",0,"ffffffffffffffff",11},
+    [92529]={2521,257065,"Missionary Jasaan","Falaath Village","Shen'dar Highlands","Near the entrance to Falaath Village",0,"ffffffffffffffff",0},
+    [92679]={2521,252800,"Aamelia Windfield","Blood Tithe","Shen'dar Highlands","Windfield Orchard",0,"ffffffffffffffff",0},
+    [93036]={2521,251904,"Sania Silverstream","Infiltrating the Cult","Shen'dar Highlands","Shen'dar Village",0,"ffffffffffffffff",0},
+    [93065]={2521,253844,"Valennia Stormfist","Prepare for Battle","Shen'dar Highlands","Gustberry Lowlands",0,"ffffffffffffffff",0},
+    [93159]={2521,251684,"Strange Hermit","The Strange Hermit","Shen'dar Highlands","Shadowgale Forest",0,"ffffffffffffffff",0},
+    [93320]={2521,252378,"Yorana Windyreed","Tower Defense","Shen'dar Highlands","Eastern watchtower in the Gustberry Lowlands",0,"ffffffffffffffff",0},
+    [93948]={2521,252476,"Talaanis Shadowsong","Deliver the Signet","Shen'dar Highlands","Valanaar",0,"ffffffffffffffff",0},
+    [94006]={2521,255853,"Urs'endris","The Great Ursera Spirit","Shen'dar Highlands","Near the falls northeast of Valanaar",0,"0000000300000000",11},
+    [94013]={2521,252389,"Quel'ana Quickgale","Taming the Beast","Shen'dar Highlands","Valanaar",0,"0000000300000000",3},
+    [94484]={2521,257944,"Elegael Thornpaw","Unnerving Silence","Shen'dar Highlands","Northeastern Shadowgale Forest",0,"ffffffffffffffff",0},
+    [94490]={2521,257944,"Elegael Thornpaw","Ripped Missive","Shen'dar Highlands","Shadowgale Forest",0,"ffffffffffffffff",0},
+    [94491]={2521,252359,"Lotheluum Starbreeze","The Fate of the Den","Shen'dar Highlands","Valanaar",0,"ffffffffffffffff",0},
+    [94978]={2521,252389,"Quel'ana Quickgale","Taming the Beast","Shen'dar Highlands","Valanaar",0,"0000000300000000",3},
+    [94979]={2521,252389,"Quel'ana Quickgale","Taming the Beast","Shen'dar Highlands","Valanaar",0,"0000000300000000",3},
+    [95328]={1458,4607,"Father Lankester","Whispering Horror Residue","Undercity","War Quarter",2,"aa2aaaaa4e0ab3b2",0},
+    [95999]={1433,344,"Magistrate Solomon","WANTED: Incinerator Gar'im","Redridge Mountains","Lakeshire",1,"55155555b1354c4d",0},
+    [96075]={1434,227853,"Pix Xizzix","In Demand - Blackrock Legal Records","Stranglethorn Vale","Booty Bay",0,"ffffffffffffffff",0},
+    [96638]={2521,263664,"Raan Wildwind","The Adventurer","Shen'dar Highlands","Near Shen'dar Village",0,"ffffffffffffffff",0},
+    [96646]={2521,251905,"Zerril Softbreeze","Camping 101: Cooking","Shen'dar Highlands","Shen'dar Village",0,"ffffffffffffffff",0},
+    [96652]={1411,265809,"Brakk","The Adventurer","Durotar","Near Razor Hill",2,"aa2aaaaa4e0ab3b2",0},
+    [96822]={1411,266940,"Turroc","For Honor","Durotar","Razor Hill",2,"aa2aaaaa4e0ab3b2",0},
+    [96825]={1411,3191,"Cook Torka","This Fruit Could Bite Back","Durotar","Razor Hill",2,"aa2aaaaa4e0ab3b2",0},
+    [97223]={1411,7953,"Xar'Ti","Bloodtalon Matriarch","Durotar","Sen'jin Village",2,"ffffffffffffffff",0},
+    [97234]={1453,2504,"Donyal Tovald","Reading Room","Stormwind City","Stormwind Library",1,"ffffffffffffffff",0},
+    [97242]={1454,3348,"Kor'geld","Yelmak's Medley","Orgrimmar","Yelmak's Alchemy and Potions",2,"aa2aaaaa4e0ab3b2",0},
+    [97249]={1454,268682,"Migi","Favorite Food","Orgrimmar","Behind Grommash Hold",2,"aa2aaaaa4e0ab3b2",0},
+    [97279]={1411,3159,"Kzan Thornslash","Wayward Weapons","Durotar","The Den",2,"ffffffffffffffff",0},
+    [97281]={1411,3293,"Rezlak","A Simmering Storm","Durotar","Near Drygulch Ravine",0,"ffffffffffffffff",0},
+    [97326]={1454,268684,"Thra","Rocks to Rests","Orgrimmar","Behind Grommash Hold",2,"aa2aaaaa4e0ab3b2",0},
+    [97971]={2521,257024,"Mendalass Tattermend","Camping 101: Skinning","Shen'dar Highlands","Shen'dar Village",0,"ffffffffffffffff",0},
+    [98189]={1437,2104,"Captain Stoutfist","Return the Statuette","Wetlands","Menethil Keep",1,"55155555b1354c4d",0},
+    [98221]={1437,2104,"Captain Stoutfist","From the Ashes","Wetlands","Menethil Keep",1,"55155555b1354c4d",0},
+    [98223]={1437,2104,"Captain Stoutfist","Old Habits","Wetlands","Menethil Harbor",1,"55155555b1354c4d",0},
+    [98240]={1437,270637,"Howin Kindfeather","Crimson Crate Delivery","Wetlands","Off the road east of Menethil Harbor",1,"55155555b1354c4d",0},
+    [98283]={1437,1244,"Rethiel the Greenwarden","Carnage","Wetlands","The Green Belt",1,"ffffffffffffffff",0},
+    [98285]={2521,251684,"Strange Hermit","Camping 101: Engineering","Shen'dar Highlands","Shadowgale Forest",0,"ffffffffffffffff",0},
+    [98575]={1411,3156,"Nartok","Tainted Tablet","Durotar","Inside the Den in the Valley of Trials",2,"0000000000000080",9},
+    [99123]={1411,3304,"Master Vornal","Lost in the Shadows","Durotar","Sen'jin Village",2,"aa2aaaaa4e0ab3b2",0},
+}
+function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
+    local r=pos(qid) and rankReadyLandmarks[qid]
+    if not r or not english() or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
+        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
+    local build,version=cohortClientBuild()
+    if version~="1.60.1" or build~=71346 or value(IsInInstance)~=false then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=r[4] or def[5]~=r[8] or value(Q and Q.GetTitleForQuestID,qid)~=r[4]
+        or value(Q and Q.IsOnQuest,qid)~=true then return end
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if ready~=true and ready~=1 then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not (public(state,"nil") or public(state,"boolean") and not state
+                or public(state,"number") and state==0) then return end
+        end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or r[7]~=0 and side~=r[7] then return end
+    if r[8]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,r[8],race,side)~=true then return end
+    end
+    if r[9]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=r[9] then return end
+    end
+    return r[6]
+end
+
 -- Exact physical hand-ins, not NPCs to target. Directions adapt native open
 -- Forever quest records, witnessed object quest-pane roles and the shipped
 -- endpoint references. No coordinates are encoded here.

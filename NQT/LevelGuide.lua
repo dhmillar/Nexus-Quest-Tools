@@ -14357,7 +14357,33 @@ end
 -- A ready journal entry and an in-dungeon recipient are distinct.
 -- Require both, the true destination floor (not a waypoint), and the
 -- already supported phase-specific provider before suggesting a hand-in.
-function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows)
+do
+local function eligibleLocalDungeonHandIn(result,q,objectives,payment)
+    local quest=q.id
+    local need=field(field(AT.ForeverLevelGuideQuests,quest),10)
+    if not (safe(Q and Q.IsOnQuest,quest)==true and safe(Q and Q.IsQuestFlaggedCompleted,quest)==false
+        and safe(Q and Q.IsFailed,quest)==false and characterAcceptances()[quest]~=false
+        and not (field(field(result,"completed"),quest)==true or field(field(result,"hiddenQuestIDs"),quest)
+            or field(field(result,"retiredPending"),quest))
+        and type(need)=="table" and #objectives>=#need) then return end
+    for _,o in ipairs(objectives) do
+        local required,fulfilled=field(o,"numRequired"),field(o,"numFulfilled")
+        if not (number(required) and number(fulfilled) and required>=0 and fulfilled>=required) then return end
+    end
+    local fee=safe(Q and Q.GetRequiredMoney,quest)
+    if not number(fee) or fee%1~=0 then return end
+    if fee==0 then return fee end
+    if not payment.sampled then
+        payment.coins=safe(GetMoney)
+        payment.sampled=true
+    end
+    local coins=payment.coins
+    local affordable=plain(coins) and type(coins)=="number" and coins>=fee
+        and coins<=9007199254740991 and coins%1==0
+    payment.fees[fee]=affordable
+    if affordable then return fee end
+end
+function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows,payment)
     local attempts=0
     for _,q in ipairs(rows) do
         if q.held and q.confirmed and q.status=="Turn in" and positive(q.id)
@@ -14389,12 +14415,35 @@ function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows)
                         and field(step,"canRoute")==false and field(step,"evidenceKind")=="scoped_dungeon_recipient"
                         and field(receiver,"placement")=="dungeon" and field(receiver,"scope")==place.name
                         and field(receiver,"actor")==evidence.actor and field(step,"actor")==evidence.actor
-                        and validName(field(step,"label")) then return step.label end
+                        and validName(field(step,"label")) then
+                        if not payment then return step.label end
+                        local fee=eligibleLocalDungeonHandIn(result,q,objectives,payment)
+                        if fee~=nil then return step.label,q,evidence.actor,fee end
+                    end
                     if attempts>=3 then break end
                 end
             end
         end
     end
+end
+-- The open leveling workspace can offer an actual hand-in on the floor
+-- the character has reached. This does not certify a group or queue/run.
+function AT.GetLevelGuideCurrentDungeonReadyWork(result)
+    local placeID,floor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+    if not (placeID and positive(floor) and raid==false and safe(UnitOnTaxi,"player")==false
+        and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    for _,place in ipairs(result.places or {}) do
+        if place.id==placeID and place.kind=="dungeon" then
+            local state={fees={}}
+            local label,quest,actor,fee=AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,
+                AT.GetDungeonGuideQuestList(place,false),state)
+            local work=quest and {place=place,quest=quest,label=label,mapID=floor,stage="turn_in",actor=actor,fee=fee,
+                owner=AT.char,guid=safe(UnitGUID,"player"),faction=safe(UnitFactionGroup,"player"),
+                level=result.level,questID=quest.id} or nil
+            return work,next(state.fees) and state.fees or nil
+        end
+    end
+end
 end
 render=function()
     local w=guide

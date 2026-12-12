@@ -12,7 +12,7 @@ local meter, metadata, travelDetail, measure, mapRoute
 local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
-local newFocusPose,handedOffPose
+local newFocusPose,handedOffPose,indoorAuto,exteriorWake
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -479,6 +479,107 @@ local function sameColdQuestPath(path,selected,goal)
         and frac(selected.x,selected.y) and selected.x==goal.x and selected.y==goal.y
 end
 
+-- Remember a positively shielded Auto Focus leg on the same actual
+-- outdoor zone. The receipt carries no position, target or route.
+local function exteriorScope(t,indoor)
+    local maps,quest,stock,log=t.maps,t.quest,t.stock,t.log
+    local q,source=call(AT.GetWalkingNavigationID)
+    local _,build=call(GetBuildInfo)
+    local mode=call(IsIndoors)
+    if not (rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack) and rawequal(log,C_QuestLog)
+        and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false and AT.db.autoFocus==true
+        and AT.db.showQuestRoute~=false and ordinary(build) and build==t.build and ordinary(mode) and mode==indoor
+        and finite(q) and q==quest and ordinary(source) and source==t.source
+        and call(UnitFactionGroup,"player")==t.side and call(maps.IsCityMap,t.map)==false
+        and rawequal(t.chart,maps.GetBestMapForUnit) and rawequal(t.position,maps.GetPlayerMapPosition)
+        and rawequal(t.forward,maps.GetWorldPosFromMapPos) and rawequal(t.inverse,maps.GetMapPosFromWorldPos)
+        and rawequal(t.body,UnitPosition) and rawequal(t.poi,log.GetQuestsOnMap)
+        and rawequal(t.scoped,log.GetNextWaypointForMap) and rawequal(t.general,log.GetNextWaypoint)
+        and rawequal(t.ready,log.ReadyForTurnIn) and rawequal(t.track,stock.GetSuperTrackedQuestID)) then return false end
+    local map,info=call(t.chart,"player"),call(maps.GetMapInfo,t.map)
+    if not finite(map) or map~=t.map or not ordinary(info) or type(info)~="table" then return false end
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+    if not (finite(id) and id==map and finite(kind) and kind==zone and finite(parent) and parent==t.parent) then return false end
+    local function off(fn,...)
+        local v=call(fn,...);return ordinary(v) and v==false
+    end
+    if not (off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+        and off(InCombatLockdown)) then return false end
+    local active,id,held,ready=call(stock.IsSuperTrackingQuest),call(t.track),
+        call(log.IsOnQuest,quest),call(t.ready,quest)
+    if not (ordinary(active) and active==true and finite(id) and id==quest and ordinary(held) and held==true
+        and ordinary(ready) and ready==(source=="nearby-turn-in")) then return false end
+    local types=Enum and Enum.SuperTrackingType
+    if types and types.Quest~=nil then
+        local best=call(stock.GetHighestPrioritySuperTrackingType)
+        if not ordinary(best) or best~=types.Quest then return false end
+    end
+    for _,name in ipairs(coldTrackingConflicts) do
+        local getter=rawget(stock,name)
+        if not ordinary(getter) or type(getter)=="function" and not off(getter) then return false end
+    end
+    return true
+end
+
+local function noteAutoInterior(quest,source,map,prior)
+    local maps,stock,log=C_Map,C_SuperTrack,C_QuestLog
+    local now=call(GetTime)
+    -- The routine renderer already saw this exact raw chart and indoors.
+    -- Updating that observation doesn't rescan the stock owner or POIs.
+    if prior and prior.quest==quest and prior.source==source and prior.map==map
+        and prior.maps==maps and prior.stock==stock and prior.log==log
+        and prior.owner==AT.char and prior.db==AT.db and finite(now) and now>=prior.at then
+        prior.at=now
+        return prior
+    end
+    if not (AT.char and (source=="nearby" or source=="nearby-turn-in")
+        and ordinary(maps) and type(maps)=="table" and ordinary(stock) and type(stock)=="table"
+        and ordinary(log) and type(log)=="table") then return end
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    local info=finite(map) and call(maps.GetMapInfo,map)
+    local parent=ordinary(info) and type(info)=="table" and rawget(info,"parentMapID")
+    if not (finite(now) and ordinary(build) and (build=="71139" or build=="71309" or build=="71346")
+        and finite(parent) and (parent==1414 or parent==1415)
+        and ordinary(side) and (side=="Alliance" or side=="Horde")) then return end
+    local t={quest=quest,source=source,map=map,maps=maps,stock=stock,log=log,side=side,at=now,
+        owner=AT.char,db=AT.db,build=build,parent=parent,chart=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
+        forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,body=UnitPosition,
+        poi=log.GetQuestsOnMap,scoped=log.GetNextWaypointForMap,general=log.GetNextWaypoint,
+        ready=log.ReadyForTurnIn,track=stock.GetSuperTrackedQuestID}
+    if exteriorScope(t,true) then return t end
+end
+
+local function exteriorProof(t)
+    local now=call(GetTime)
+    if not finite(now) or now<t.at or now-t.at>.8 or not exteriorScope(t,false) then return end
+    local x,y=call(function()
+        local p=t.position(t.map,"player")
+        if ordinary(p) and p then return p:GetXY() end
+    end)
+    if not frac(x,y) or x==0 and y==0 then return end
+    local w,p=call(t.forward,t.map,call(CreateVector2D,x,y))
+    local wx,wy=call(function()return p:GetXY()end)
+    local ok,bx,by,z,world=pcall(t.body,"player")
+    if not (ok and finite(bx) and finite(by) and finite(z) and finite(world) and world==(t.parent==1415 and 0 or 1)
+        and finite(w) and w==world and finite(wx) and finite(wy) and (wx-bx)^2+(wy-by)^2<=.5^2) then return end
+    local map,mapped=call(t.inverse,world,call(CreateVector2D,bx,by),t.map)
+    local u,v=call(function()return mapped:GetXY()end)
+    if not (finite(map) and map==t.map and frac(u,v) and (u~=0 or v~=0)) then return end
+    local back,projected=call(t.forward,t.map,mapped)
+    local qx,qy=call(function()return projected:GetXY()end)
+    if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
+        and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
+    local goal=call(AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
+    local last=t.goal
+    if not (goal and (not last or goal.x==last.x and goal.y==last.y) and
+        call(AT.IsBundledColdOutdoorPin,goal,world)==true and exteriorScope(t,false)) then return end
+    t.goal=goal
+    return goal,x,y
+end
+
 local function data(quest)
     local suspended=call(AT.GetWalkingTravelSuspension)
     if suspended then return nil,suspended end
@@ -492,7 +593,7 @@ local function data(quest)
     if not finite(playerMap) or playerMap <= 0 then return nil,"position" end
     -- A wide outdoor quest area can overlap a cave below it. Native area
     -- membership does not prove arrival on an interior or floor chart.
-    if call(IsIndoors)==true then return nil,"interior" end
+    if call(IsIndoors)==true then return nil,"interior",nil,playerMap end
     local rawChart=playerMap
     local chart,whyChart=walkingPlayerChart(maps,playerMap)
     if not chart then return nil,whyChart end
@@ -507,6 +608,18 @@ local function data(quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody
+    local exactExit,ex,ey
+    local exit=exteriorWake
+    if exit then
+        if exit.quest==quest and exit.map==playerMap and exit.source==selectionSource then
+            exactExit,ex,ey=exteriorProof(exit)
+        end
+        if not exactExit then
+            exteriorWake=nil
+            call(AT.CancelQuestWalking)
+            return nil,"replan"
+        end
+    end
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
@@ -514,6 +627,11 @@ local function data(quest)
         px,py,coldGoal,gap,originReason,readyBody=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
         if originReason then return nil,originReason end
         if coldGoal or readyBody then recovered,coldGround=true,true end
+    end
+    if exactExit and (px~=ex or py~=ey or coldGoal or readyBody) then
+        exteriorWake=nil
+        call(AT.CancelQuestWalking)
+        return nil,"position_conflict"
     end
     if not frac(px,py) or px==0 and py==0 then
         if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
@@ -529,7 +647,8 @@ local function data(quest)
         if not finite(heading) then minimapProjection,heading=false,0 end
     end
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
-        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody}
+        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
+        autoExactExitGoal=exactExit}
     local path, selected, why
     if staging and playerMap==1446 then
         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
@@ -542,6 +661,14 @@ local function data(quest)
     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
     local bodyGoal=coldGoal or readyBody
     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
+    if exactExit and path then
+        if not sameColdQuestPath(path,selected,exactExit) or not exteriorProof(exit) then
+            exteriorWake=nil
+            call(AT.CancelQuestWalking)
+            return nil,"replan"
+        end
+        exteriorWake=nil
+    end
     if staging and path then
         local endpoint=path.waypoints and path.waypoints[#path.waypoints]
         if not endpoint or endpoint.map~=1446 or not frac(endpoint.x,endpoint.y) or path.roadAware
@@ -1913,6 +2040,7 @@ local function draw()
         lastWalkAt,lastWalkMap=nil,nil
         painted,taskArrivalAt,currentPath=nil,nil,nil
         routeStatus,statusQuest,newFocusPose="disabled",nil,nil
+        indoorAuto,exteriorWake=nil,nil
         hide(); return
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
@@ -1924,7 +2052,7 @@ local function draw()
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-        newFocusPose,handedOffPose=nil,nil
+        newFocusPose,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
         -- One quest ID can transition from its Guide pickup to a different
         -- held objective. Never reuse the previous role's route or yards.
         metadata=nil
@@ -1933,10 +2061,16 @@ local function draw()
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,quest,turnIn,guide,waypoint,nil
         lastWalkAt,lastWalkMap=nil,nil
         painted,taskArrivalAt,currentPath=nil,nil,nil
+    elseif exteriorWake and origin~=exteriorWake.source then
+        -- A deliberate HUD/world selection of the same quest keeps its
+        -- ID and role. Retire only the queued automatic job, then render
+        -- the manual request normally now (not on the next route poll).
+        exteriorWake=nil
+        call(AT.CancelQuestWalking)
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
-    local ok,d,reason,gapMap=pcall(data,quest)
+    local ok,d,reason,gapMap,interiorChart=pcall(data,quest)
     if not ok or not d then
         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
             and wasLocalReadyHandoffOrigin(oldPaint,old,oldSource,gapMap) then
@@ -1963,6 +2097,9 @@ local function draw()
             newFocusPose=nil
         end
         routeStatus=reason or "position"
+        if routeStatus=="interior" and finite(interiorChart) then indoorAuto=noteAutoInterior(quest,origin,interiorChart,indoorAuto)
+        else indoorAuto=nil end
+        if routeStatus=="interior" or routeStatus=="not_walking" then exteriorWake=nil end
         taskArrivalAt=nil
         local blocked=routeStatus=="interior" or routeStatus=="not_walking"
         if not blocked and routeStatus~="position_conflict" and not (painted and painted.snapshot.caveStaging)
@@ -1982,7 +2119,7 @@ local function draw()
         painted=nil
         hide(); return
     end
-    positionLost=nil
+    positionLost,indoorAuto=nil,nil
     if not d.readyBody then newFocusPose=nil end
     if d.caveStagingAt then
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
@@ -2162,7 +2299,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
-    autoPaintPending,handedOffPose=nil,nil
+    autoPaintPending,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
@@ -2471,6 +2608,7 @@ function AT.InitQuestRoute()
     ensureRouteArt()
     observer=CreateFrame("Frame")
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
+    local interiorWake
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -2479,7 +2617,11 @@ function AT.InitQuestRoute()
         return nil
     end
     local function onEvent(_,event,questID)
-        if event=="SUPER_TRACKING_PATH_UPDATED" then
+        if event=="ZONE_CHANGED_INDOORS" then
+            if interiorWake or not (ordinary(questID) and questID==nil and indoorAuto and routeStatus=="interior"
+                and not exteriorWake and call(IsIndoors)==false) then return end
+            interiorWake=indoorAuto
+        elseif event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
             if cold then nativePathUpdated=true
@@ -2542,7 +2684,8 @@ function AT.InitQuestRoute()
         local function update()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-            local pendingWaypoint=questWaypoint
+            local pendingWaypoint,interior=questWaypoint,interiorWake
+            interiorWake=nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
@@ -2564,12 +2707,17 @@ function AT.InitQuestRoute()
                 end
                 if advanced then noteHandedOffPose(previous) end
                 if advanced or moved then painted=nil end
-                if normal or wake or advanced or moved or first or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
+                local outside=interior and indoorAuto==interior and routeStatus=="interior" and exteriorScope(interior,false)
+                if outside then indoorAuto,exteriorWake=nil,interior end
+                if normal or wake or advanced or moved or first or outside or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
     end
     observer:SetScript("OnEvent",onEvent)
+    function AT.ObserveAutomaticExteriorRoute(id)
+        if routePolling and wantRoute() then onEvent(observer,"ZONE_CHANGED_INDOORS",id) end
+    end
     function AT.ObserveQuestWatchRouteUpdate(id)
         -- Quests already owns this event; do not subscribe twice or run
         -- the proximity scan just to wake an exact, currently held route.
