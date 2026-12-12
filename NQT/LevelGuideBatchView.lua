@@ -3382,9 +3382,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local prospectCensus,prospectAreas,prospectRank
     local function updateAreas()
-        local capped=w.result and id(w.result.level) and w.result.level>=60
-        local heldPreview=nextAreaPreviewSteps~=nil and frame.areaMode~="topZones" and areaChoice and (capped or areaChoice.heldOnly)
-        if capped and not heldPreview then areaChoice,areaPage=nil,1 end
+        local level=w.result and w.result.level
+        local knownLevel=id(level) and level<=60
+        local knownLocation=w.result and id(w.result.currentMap)
+        local capped=knownLevel and level==60
+        local heldPreview=knownLevel and nextAreaPreviewSteps~=nil and frame.areaMode~="topZones" and areaChoice and (capped or areaChoice.heldOnly)
+        if not knownLevel or capped and not heldPreview then areaChoice,areaPage=nil,1 end
         if nextAreaPreviewRecord and (not current or nextAreaPreviewRecord~=current.record) then
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
@@ -3408,12 +3411,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local recordedOnly
         local selected,rank
-        if planner and desk then selected,rank=desk:Choice(topZones,areas)
+        if planner then
+            -- A chart being browsed is never evidence of where the player is.
+            -- Keep verified areas accessible in Top 10 while location loads.
+            if knownLocation and desk then selected,rank=desk:Choice(topZones,areas)
+            elseif knownLocation then selected=topZones[1] end
         elseif areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
             selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,
                 lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview,prospects=prospectView}
-        elseif planner then selected=topZones[1] end
+        end
         areaBack:SetShown(not planner)
         local canPlan
         if not dynamic and (nextAreaPreviewRecord or not current) and selected and selected.map==location(w.result) then
@@ -3424,7 +3431,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         planHere:SetShown(areaPicker.planHereOwner~=nil)
         focusedArea=selected
         if desk then
-            desk.explore:SetShown(not not (top and selected and #selected.rows>0))
+            desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
             areaTitle:SetWidth(math.max(200,canvas:GetWidth()-290));areaTitle:SetWordWrap(false)
         end
@@ -3458,7 +3465,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
-        else output=recordedOnly or topZones or areas end
+        elseif not planner or knownLocation then output=recordedOnly or topZones or areas end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
             or showLeads and ("Recorded starts: "..selected.name)
@@ -3471,9 +3478,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local capacity=first and questlogSlots(C_QuestLog,w.result)
         areaHint:SetWidth(math.max(220,canvas:GetWidth()-(planner and 35 or 118)))
         areaHint:SetWordWrap(false)
-        areaHint:SetText(areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-            or planner and (capped and "Level cap reached. Open Dungeons for dungeon quests."
-                or "No eligible unfinished quest starts found. Waiting for character quest history or a verified offer.")
+        local contextHint=prospectView and (not knownLevel and "Waiting for your character level. Recommendations will resume when the game reports it."
+            or capped and "Level cap reached. Open Dungeons for dungeon quests."
+            or not knownLocation and (planner and "Your current location is unavailable. Preview known areas in Top 10 Zones."
+                or "Your current location is unavailable. Area charts are previews only.")
+            or not selected and #output==0 and (not w.result.historyLoaded
+                and "No eligible quest starts verified. Full quest history is unavailable."
+                or "No eligible quest starts are confirmed for this character right now."))
+        areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or top and not selected and "Confirmed pickups first. Scout XP does not rank as available work."
             or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."

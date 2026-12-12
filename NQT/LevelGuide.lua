@@ -1422,13 +1422,20 @@ function AT.LevelingOfferKey(list)
     table.sort(rows)
     return table.concat(rows,"\n")
 end
+function AT.GetLiveLevelGuideLevel()
+    local lv=safe(UnitLevel,"player")
+    if positive(lv) and lv<=60 and lv%1==0 then return lv end
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
     end
-    local reported=safe(UnitLevel,"player")
-    local level=positive(playerLevel) and min(60,floor(playerLevel)) or positive(reported) and min(60,floor(reported)) or 1
+    local reported=AT.GetLiveLevelGuideLevel()
+    local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
     size=positive(size) and max(1,min(3,floor(size))) or 1
+    -- A delayed/restricted player read is not a level-one character. Return
+    -- an empty non-actionable snapshot without scanning offers or estimating XP.
+    if not level then return {size=size,places={},completed={},contextMissing="level"} end
     local greenRange=level==reported and safe(GetQuestGreenRange)
     -- The live client owns the gray threshold. Use a widening Classic-style
     -- estimate only when the API is absent or the requested level is hypothetical.
@@ -11973,9 +11980,10 @@ render=function()
     if not restored and where and w.followSelection then w.areaOffset=where end
     w.followSelection=nil
     w.areaOffset=max(1,min(max(1,#entries-areaLimit+1),w.areaOffset))
-    w.headerSub:SetText(("Level %d"):format(result.level))
+    local missingLevel=result.contextMissing=="level"
+    w.headerSub:SetText(missingLevel and "Level unavailable" or ("Level %d"):format(result.level))
     w.heroTop:SetText(browseOnly and "BROWSE ZONES" or w.mode=="zones" and "EXPLORE A ZONE" or w.mode=="dungeons" and "PLAN A DUNGEON RUN" or "")
-    w.heroName:SetText(chosen and chosen.name or "No matching areas")
+    w.heroName:SetText(chosen and chosen.name or missingLevel and "Waiting for character level" or "No matching areas")
     local band=chosen and range(chosen)
     local here=chosen and chosen.here and chosen.kind=="zone"
     w.heroBand:SetText((band and ("LEVELS  "..band) or "")..(here and (band and "   /   YOU ARE HERE" or "YOU ARE HERE") or ""))
@@ -12083,7 +12091,8 @@ render=function()
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(not selectedQuest.waitingForSpace and start and start~="" and start or AT.GetLevelGuideActionText(selectedQuest) or "")
     else
-        w.heroAction:SetText(entryPrep and entryPrep.action or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+        w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
+            or entryPrep and entryPrep.action or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
@@ -12229,7 +12238,8 @@ render=function()
         end
     end
     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
-    w.questEmpty:SetText(browseOnly and "No confirmed quests to list here." or w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
+    w.questEmpty:SetText(missingLevel and "Quest eligibility needs your character level."
+        or browseOnly and "No confirmed quests to list here." or w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
     w.questEmpty:SetShown(#list==0)
     for i,row in ipairs(w.quests) do
         local q=i<=questLimit and list[w.questOffset+i-1] or nil
@@ -12480,7 +12490,7 @@ end
 -- so a late POI batch can recover even without a second game event.
 function AT.FollowLevelingLocation(self)
     local snap=self.result
-    if not snap or self:HasQueuedGuideCensus() or not self:IsShown() then return end
+    if not snap or not positive(snap.level) or self:HasQueuedGuideCensus() or not self:IsShown() then return end
     local raw=safe(M and M.GetBestMapForUnit,"player")
     local probe=self.levelingProbe
     if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
@@ -12650,9 +12660,7 @@ local function buildWindow()
         end
     end
     function w:HasGuideLevelChanged()
-        local liveLevel=safe(UnitLevel,"player")
-        return positive(liveLevel) and liveLevel<=60 and liveLevel%1==0
-            and self.result and liveLevel~=self.result.level
+        return self.result and AT.GetLiveLevelGuideLevel()~=self.result.level
     end
     w.dynamicLevelGuide=true
     local tabs={{"dungeons","Dungeons",78}}
@@ -12889,7 +12897,8 @@ local function buildWindow()
     end
     for _,e in ipairs({w.search,w.low,w.high}) do e:SetScript("OnTextChanged",filterChange) end
     local mine=button(browse,"Around my level",118,24,449,-85,function()
-        local level=w.result and w.result.level or 1
+        local level=AT.GetLiveLevelGuideLevel()
+        if not level then return end
         w.batch=true;w.low:SetText(tostring(max(1,level-3)));w.high:SetText(tostring(min(60,level+3)));w.batch=nil
         filterChange()
     end)
@@ -13422,6 +13431,7 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="UNIT_LEVEL" and (qid~="player" or not w:HasGuideLevelChanged()) then return end
         if event=="UNIT_AURA" then
             if qid=="player" and w:IsShown() and w.result then
                 local active=AT.LevelGuideHasScarletIllusion()
@@ -13579,7 +13589,7 @@ local function buildWindow()
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","PLAYER_XP_UPDATE","UNIT_AURA","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end
