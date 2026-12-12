@@ -1,337 +1,295 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -905,18 +905,66 @@
-     [110]={39,48,440,0,"Insect Part Analysis",0,1446,7724,"Senior Surveyor Fizzledowser",10},
-     [113]={39,48,440,0,"Insect Part Analysis",0,1446,5594,"Alchemist Pestlezugg",110},
- }
-+-- All-of gates independently described by original Forever player
-+-- traces (a4c5425, handoffs and offer sets across 100+ characters);
-+-- each row also signs the quest and actual starter. These are not
-+-- optional breadcrumbs, and one member of the group is never enough.
-+local outdoorPaidGroup={
-+    [19]={18,25,44,1,"Tharil'zun",1,1433,382,"Marshal Marris",{20,98387}},
-+    [115]={18,23,44,1,"Shadow Magic",1,1433,382,"Marshal Marris",{20,98387}},
-+    [355]={7,10,85,0,"Speak with Sevren",2,1420,1500,"Coleman Farthing",{354,362}},
-+    [480]={10,22,130,0,"The Weaver",2,1421,2121,"Shadow Priest Allister",{479,95981}},
-+    [574]={30,38,33,0,"Special Forces",1,1434,733,"Sergeant Yohwa",{203,204}},
-+    [598]={30,42,33,0,"Split Bone Necklace",2,1434,2519,"Kin'weelay",{596,629}},
-+    [7732]={39,48,357,0,"Zukk'ash Report",2,1444,7875,"Hadoken Swiftstrider",{7730,7731}},
-+    [90487]={54,56,616,0,"Ancient Allies",0,2482,256222,"Ketharas",{93747,95611}},
-+    [90647]={54,57,616,0,"The Staff of the Mountain",0,2482,256222,"Ketharas",{92317,92335,92500}},
-+    [91770]={54,56,616,0,"Bark Bite",0,2482,248367,"Hyacinth",{91754,91755}},
-+    [92685]={5,9,16593,0,"The Hills Have Eyes",0,2521,252800,"Aamelia Windfield",{92683,92684}},
-+    [92745]={9,14,40,0,"The State of the Mines",1,1436,253092,"Alba Fairmoon",{92742,92744}},
-+    [92880]={6,11,16593,0,"Return to Valanaar",0,2521,252378,"Yorana Windyreed",{92642,92645}},
-+    [93759]={54,56,616,0,"The Bounty of Nature",0,2482,256222,"Ketharas",{95568,95569}},
-+    [93948]={6,9,16593,0,"Deliver the Signet",0,2521,251523,"Constable Aonda",{92550,93927}},
-+    [94483]={36,39,16591,0,"Show Them How It's Done",2,2548,256418,"Krom'rosh",{93786,93787}},
-+    [94489]={8,12,16593,0,"The Wounds of Betrayal",0,2521,257944,"Elegael Thornpaw",{94485,94487}},
-+    [94668]={36,41,16591,0,"Bloodmaster's Ring",2,2548,255829,"Clugfist",{95424,95425}},
-+    [94727]={36,40,16591,0,"Digging for Answers",2,2548,256710,"Tran'gul",{94672,94680}},
-+    [94768]={38,46,16591,1,"Bring Me His Head",2,2548,258570,"Da'grosh",{94745,94748}},
-+    [94890]={38,46,16591,1,"Bring Me His Head",1,2548,258023,"Sergeant Riftan",{94888,94889}},
-+    [95066]={36,39,16591,0,"The Rog'mar Situation",1,2548,259352,"Watcher Cornelius",{95064,95426}},
-+    [95316]={54,57,616,0,"The Experimental Method",0,2482,257753,"Curious Crow",{95380,96262}},
-+    [95427]={36,41,16591,1,"Twilight No More!",2,2548,260931,"Clubtoe",{95601,95602}},
-+    [95428]={36,41,16591,0,"Clugfist's Decree",2,2548,255829,"Clugfist",{95424,95425}},
-+    [96125]={38,43,16591,0,"In Need of Relief",1,2548,259352,"Watcher Cornelius",{94924,94925}},
-+    [96899]={10,12,85,0,"Bandarion Keep",0,1420,267009,"Hadric Harlson",{96897,96898}},
-+    [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,4631,"Wharfmaster Lozgil",{97328,97331}},
-+}
- function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
--    local rule=outdoorPaidPrior[q]
-+    local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q]
-     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
--        and place.kind=="zone" then return rule end
--end
--function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
--    local id=rule[10]
-+        and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7]) then return rule end
-+end
-+local function outdoorPriorPaid(id,done,held)
-     local live=safe(Q and Q.IsOnQuest,id)
-     if held[id] or live==true then return false end
-     local paid=done(id)
-     if paid==false then return false end
-     if paid==true and live==false then return true end
-+end
-+function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
-+    local prior=rule[10]
-+    if type(prior)~="table" then return outdoorPriorPaid(prior,done,held),prior end
-+    local pending,unpaid,unknown,count=nil,false,false,0
-+    for _,id in ipairs(prior) do
-+        local state=outdoorPriorPaid(id,done,held)
-+        if state~=true then count=count+1;pending=id end
-+        unpaid=unpaid or state==false
-+        unknown=unknown or state==nil
-+    end
-+    -- Commit to the single-prerequisite preview only when every other
-+    -- member is known paid. Known unfinished wins over protected history.
-+    if unpaid then return false,count==1 and pending or nil end
-+    if not unknown then return true end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2134,10 +2134,15 @@
+     end
  end
- function AT.ExactLevelGuideOutdoorPriorOffer(rule,offer,current,raw)
-     return current and current.kind=="zone" and current.map==rule[7] and raw==current.map
-@@ -3611,7 +3659,7 @@
-                         if side<=0 or rule[6]>0 and side~=rule[6] then
-                             canConsider,canOffer,liveOffer=false,false,false
-                         else
--                            local paid=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held)
-+                            local paid,finalPrior=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held)
-                             -- An open, exactly matching native offer can
-                             -- settle unreadable history, not a known unpaid
-                             -- or still-held prerequisite or a wrong contact.
-@@ -3621,7 +3669,7 @@
-                                 and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
-                                 and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
-                                 and AT.ExactLevelGuideOutdoorPriorOffer(rule,gossipOffer,currentArea,rawCurrent)
--                            chain,latestOutdoorPrior=true,rule[10]
-+                            chain,latestOutdoorPrior=true,finalPrior
-                             if paid==true or verified then pendingChain=false
-                             else
-                                 outdoorHard=paid==false and "unpaid_outdoor_prior" or "unknown_outdoor_prior"
+ 
+-local function expedition(area,snapshot,contacts,capacity)
++function AT.LevelingCompareOpenOrigin(frame,snapshot)
++    local sample=frame.levelingCompareOpen
++    if sample and sample.snapshot==snapshot then return sample.position end
++end
++local function expedition(area,snapshot,contacts,capacity,sharedOrigin)
+     local canPick=id(capacity)
+     local points,camps,entries,dimensions,byID={},{},{},{},{}
+-    local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
++    local origin=sharedOrigin or id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
++    if sharedOrigin then dimensions[origin.map]={origin.w,origin.h} end
+     local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
+     local function distance(a,b)
+         if not (a and b and a.x and b.x and a.map==b.map) then return end
+@@ -3235,7 +3240,30 @@
+             if not w:RefreshJourneyEvidence() then return end
+             frame:Update()
+         end
++        local s=w.result
++        local who=characterKey()
++        local stamp=s and s.levelingOfferIdentity
++        local follow=picker.expeditionFollow
++        local origin
++        if stamp and who and stamp.owner==AT.char and stamp.guid==who
++            and desk.mapOwner==AT.char and desk.mapCharacter==who and desk.census==s
++            and stamp.level==s.level and stamp.level==read(UnitLevel,"player")
++            and stamp.faction==read(UnitFactionGroup,"player")
++            and id(s.currentMap) and s.rawPlayerMap==s.currentMap and stamp.rawMapID==s.currentMap
++            and s.currentPlaceID=="zone:"..s.currentMap and desk.area and desk.area.map==s.currentMap
++            and read(C_Map and C_Map.GetBestMapForUnit,"player")==s.currentMap
++            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
++            and not (desk.preview or desk.followHere or desk.focus or desk.focusStamp or desk.reading
++                or desk.roadbook or desk.chosen or desk.chapterRun or desk.pickupHandoff
++                or follow and follow:HasAcceptedIntent()) then
++            origin=currentRankingPosition(s.currentMap)
++        end
++        -- The deliberate Compare click can occur inside the normal walk
++        -- hysteresis. Give Atlas, policy and Board the same one-time
++        -- current position; don't turn their unrelated UI into a poll.
++        frame.levelingCompareOpen=origin and {snapshot=s,position=origin} or nil
+         picker.planBoard:Open()
++        frame.levelingCompareOpen=nil
+     end)
+     desk.StyleAction(desk.compare,false)
+     desk.compare:Hide()
+@@ -3870,10 +3898,11 @@
+         end
+         local cap=questlogSlots(C_QuestLog,w.result)
+         local contacts=openPickupContacts(a,w.result)
+-        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap
++        local origin=AT.LevelingCompareOpenOrigin(frame,w.result)
++        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
+             or not samePickupContacts(self.pickupContacts,contacts) then
+             self.pickupContacts,self.pickupSlots=contacts,cap
+-            self.plan=expedition(a,w.result,contacts,cap);self.census=w.result
++            self.plan=expedition(a,w.result,contacts,cap,origin);self.census=w.result
+         end
+         local plan=self.plan
+         local selected=plan.byID[self.focus]
+@@ -8033,7 +8062,8 @@
+         local zones=self.activityBoardZones
+         if areaPicker.planBoard and areaPicker.planBoard:IsShown() and type(zones)=="table" and id(c.mapID) and c.slots and c.slots>0 then
+             local memo=cached.outdoors
+-            local same=memo and memo.zones==zones
++            local origin=AT.LevelingCompareOpenOrigin(self,w.result)
++            local same=not origin and memo and memo.zones==zones
+             local contacts
+             if not same or not reuseContacts then
+                 contacts={}
+@@ -8051,7 +8081,7 @@
+                 memo={zones=zones,contacts=contacts,choices={}}
+                 for i=1,math.min(4,#zones) do
+                     local area=zones[i]
+-                    local order=expedition(area,w.result,contacts[i],c.slots)
++                    local order=expedition(area,w.result,contacts[i],c.slots,origin)
+                     local first=order.entries[1]
+                     if order.rewardCourse then memo.rewardCourse,memo.rewardMode=order.rewardCourse,order.rewardMode end
+                     if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
+@@ -8424,10 +8454,10 @@
+         desk.explore:Hide()
+     end
+     local planBoard
+-    local function fromOutdoor(a,snapshot,capacity,contacts)
++    local function fromOutdoor(a,snapshot,capacity,contacts,origin)
+         if not a or not (a.prospects and #a.rows>0) then return end
+         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
+-        local order=expedition(a,snapshot,contacts,capacity)
++        local order=expedition(a,snapshot,contacts,capacity,origin)
+         local first=order.entries[1]
+         local canChoose=playerLocation and capacity and capacity>0 and a.preferredCount>0
+             and first and first.item.actionable and not first.item.partyDeferred
+@@ -8834,12 +8864,13 @@
+             if ordering[1] and ordering[2] then picks=ordering else comparison=nil end
+         end
+         local capacity=id(snapshot.level) and questlogSlots(C_QuestLog,snapshot)
++        local origin=AT.LevelingCompareOpenOrigin(self,snapshot)
+         local function displayOutdoor(options)
+             local d={alternatives={}}
+             if id(snapshot.level) then
+                 for i,a in ipairs(options or {}) do
+                     if i>2 then break end
+-                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
++                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin)
+                     if p then
+                         if i==1 and p.disposition=="actionable" then d.winner=p
+                         else d.alternatives[#d.alternatives+1]=p end
+@@ -8857,7 +8888,7 @@
+             for i=3,#(zones or {}) do
+                 local a=zones[i]
+                 if a.here and a.map==snapshot.currentMap then
+-                    local localPlan=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot))
++                    local localPlan=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin)
+                     if localPlan and localPlan.stopYield and localPlan.stopYield.covers then
+                         d.alternatives[1]=localPlan
+                     end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1734
-+## Version: 1.5.1735
+-## Version: 1.5.1735
++## Version: 1.5.1736
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -8263,6 +8263,112 @@
-     end
- end
- 
-+-- Additional exact pins around previously surveyed Swamp/Redridge
-+-- and other positively verified zone approaches. Ordinary
-+-- ends come from reciprocal cells of the same signed 71139 atlas; the
-+-- id, version, side, owner, floor, existing bridge and work limits are
-+-- still checked by the original exact dry-feeder solver below.
-+do
-+    local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
-+    if type(bank)=="table" then
-+        local reverseScopes={
-+            [144]={1424,1425,-210.94527363184079,-1930.3482587064677,-195.02487562189054,-1914.4278606965174},
-+            [190]={1435,1433,-9906.4676616915422,-3371.1442786069651,-9874.626865671642,-3379.1044776119402},
-+            [199]={1435,1433,-9922.3880597014922,-3371.1442786069651,-9874.626865671642,-3379.1044776119402},
-+            [131]={1443,2652,-2121.3930348258705,1229.8507462686568,-2137.313432835821,1198.0099502487562},
-+        }
-+        local extends={
-+ [1424]={
-+  {goal=1425,side=1,row=144,origin={-218.9054726368159,-1938.308457711443,-28,-244},target={-195.0248756218905,-1914.427860696517,-25,-241,264},bridge={-27,-243,-25,-241,14192,14226,5,3068073221},head="5",tail=""}, -- r143-crossroad-001
-+  {goal=1425,side=1,row=144,origin={-210.9452736318408,-1930.348258706468,-27,-243},target={-187.0646766169154,-1906.467661691542,-24,-240,264},bridge={-27,-243,-25,-241,14192,14226,5,3068073221},head="",tail="5"}, -- r143-crossroad-002
-+ },
-+ [1433]={
-+  {goal=1435,side=1,row=190,origin={-9874.626865671642,-3426.865671641791,-1241,-431},target={-9906.467661691542,-3371.144278606965,-1245,-424,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="333333",tail=""}, -- r143-crossroad-017
-+  {goal=1435,side=1,row=190,origin={-9882.587064676618,-3410.945273631841,-1242,-429},target={-9906.467661691542,-3363.18407960199,-1245,-423,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="5333",tail="3"}, -- r143-crossroad-018
-+  {goal=1435,side=1,row=190,origin={-9866.666666666666,-3418.905472636816,-1240,-430},target={-9906.467661691542,-3371.144278606965,-1245,-424,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="73333",tail=""}, -- r143-crossroad-019
-+  {goal=1435,side=1,row=190,origin={-9890.547263681592,-3402.985074626866,-1243,-428},target={-9906.467661691542,-3363.18407960199,-1245,-423,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="553",tail="3"}, -- r143-crossroad-020
-+  {goal=1435,side=1,row=190,origin={-9874.626865671642,-3402.985074626866,-1241,-428},target={-9906.467661691542,-3363.18407960199,-1245,-423,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="333",tail="3"}, -- r143-crossroad-021
-+  {goal=1435,side=1,row=190,origin={-9882.587064676618,-3395.024875621891,-1242,-427},target={-9906.467661691542,-3371.144278606965,-1245,-424,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="53",tail=""}, -- r143-crossroad-022
-+  {goal=1435,side=2,row=190,origin={-9882.587064676618,-3418.905472636816,-1242,-430},target={-9906.467661691542,-3363.18407960199,-1245,-423,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="35333",tail="3"}, -- r143-crossroad-030
-+  {goal=1435,side=2,row=190,origin={-9866.666666666666,-3426.865671641791,-1240,-431},target={-9906.467661691542,-3363.18407960199,-1245,-423,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="733333",tail="3"}, -- r143-crossroad-031
-+  {goal=1435,side=2,row=190,origin={-9874.626865671642,-3410.945273631841,-1241,-429},target={-9906.467661691542,-3371.144278606965,-1245,-424,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="3333",tail=""}, -- r143-crossroad-032
-+  {goal=1435,side=2,row=190,origin={-9890.547263681592,-3402.985074626866,-1243,-428},target={-9906.467661691542,-3371.144278606965,-1245,-424,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="553",tail=""}, -- r143-crossroad-033
-+  {goal=1435,side=2,row=190,origin={-9874.626865671642,-3395.024875621891,-1241,-427},target={-9906.467661691542,-3363.18407960199,-1245,-423,156},bridge={-1241,-425,-1245,-424,3441,3432,6,3666625827},reverseScope=reverseScopes[190],head="33",tail="3"}, -- r143-crossroad-034
-+  {goal=1435,side=1,row=199,origin={-9882.587064676618,-3395.024875621891,-1242,-427},target={-9914.427860696518,-3363.18407960199,-1246,-423,150},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="53",tail="453"}, -- r143-crossroad-044
-+  {goal=1435,side=1,row=199,origin={-9874.626865671642,-3387.064676616916,-1241,-426},target={-9938.308457711442,-3371.144278606965,-1249,-424,130},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="3",tail="8374"}, -- r143-crossroad-045
-+  {goal=1435,side=1,row=199,origin={-9882.587064676618,-3395.024875621891,-1242,-427},target={-9930.348258706468,-3363.18407960199,-1248,-423,136},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="53",tail="833"}, -- r143-crossroad-046
-+  {goal=1435,side=1,row=199,origin={-9882.587064676618,-3410.945273631841,-1242,-429},target={-9930.348258706468,-3379.10447761194,-1248,-425,138},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="5333",tail="8"}, -- r143-crossroad-047
-+  {goal=1435,side=1,row=199,origin={-9874.626865671642,-3418.905472636816,-1241,-430},target={-9922.388059701492,-3363.18407960199,-1247,-423,142},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="33333",tail="3"}, -- r143-crossroad-048
-+  {goal=1435,side=1,row=199,origin={-9874.626865671642,-3402.985074626866,-1241,-428},target={-9930.348258706468,-3371.144278606965,-1248,-424,136},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="333",tail="83"}, -- r143-crossroad-049
-+  {goal=1435,side=1,row=199,origin={-9882.587064676618,-3410.945273631841,-1242,-429},target={-9922.388059701492,-3363.18407960199,-1247,-423,142},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="5333",tail="3"}, -- r143-crossroad-050
-+  {goal=1435,side=1,row=199,origin={-9874.626865671642,-3402.985074626866,-1241,-428},target={-9914.427860696518,-3371.144278606965,-1246,-424,148},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="333",tail="45"}, -- r143-crossroad-051
-+  {goal=1435,side=1,row=199,origin={-9890.547263681592,-3402.985074626866,-1243,-428},target={-9930.348258706468,-3379.10447761194,-1248,-425,138},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="553",tail="8"}, -- r143-crossroad-052
-+  {goal=1435,side=2,row=199,origin={-9882.587064676618,-3410.945273631841,-1242,-429},target={-9922.388059701492,-3379.10447761194,-1247,-425,144},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="5333",tail="4"}, -- r143-crossroad-062
-+  {goal=1435,side=2,row=199,origin={-9882.587064676618,-3395.024875621891,-1242,-427},target={-9938.308457711442,-3363.18407960199,-1249,-423,132},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="53",tail="837"}, -- r143-crossroad-063
-+  {goal=1435,side=2,row=199,origin={-9874.626865671642,-3402.985074626866,-1241,-428},target={-9914.427860696518,-3363.18407960199,-1246,-423,150},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="333",tail="453"}, -- r143-crossroad-064
-+  {goal=1435,side=2,row=199,origin={-9874.626865671642,-3402.985074626866,-1241,-428},target={-9930.348258706468,-3363.18407960199,-1248,-423,136},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="333",tail="833"}, -- r143-crossroad-065
-+  {goal=1435,side=2,row=199,origin={-9874.626865671642,-3418.905472636816,-1241,-430},target={-9930.348258706468,-3379.10447761194,-1248,-425,138},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="33333",tail="8"}, -- r143-crossroad-066
-+  {goal=1435,side=2,row=199,origin={-9882.587064676618,-3418.905472636816,-1242,-430},target={-9922.388059701492,-3363.18407960199,-1247,-423,142},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="35333",tail="3"}, -- r143-crossroad-067
-+  {goal=1435,side=2,row=199,origin={-9866.666666666666,-3418.905472636816,-1240,-430},target={-9922.388059701492,-3363.18407960199,-1247,-423,142},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="73333",tail="3"}, -- r143-crossroad-068
-+  {goal=1435,side=2,row=199,origin={-9882.587064676618,-3395.024875621891,-1242,-427},target={-9930.348258706468,-3371.144278606965,-1248,-424,136},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="53",tail="83"}, -- r143-crossroad-069
-+  {goal=1435,side=2,row=199,origin={-9882.587064676618,-3395.024875621891,-1242,-427},target={-9914.427860696518,-3371.144278606965,-1246,-424,148},bridge={-1241,-425,-1247,-424,3441,3399,6,1756209204},reverseScope=reverseScopes[199],head="53",tail="45"}, -- r143-crossroad-070
-+ },
-+ [1435]={
-+  {goal=1433,side=1,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9890.547263681592,-3410.945273631841,-1243,-429,182},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="4848"}, -- r143-crossroad-011
-+  {goal=1433,side=1,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9874.626865671642,-3418.905472636816,-1241,-430,184},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="44444"}, -- r143-crossroad-012
-+  {goal=1433,side=1,row=190,origin={-9906.467661691542,-3371.144278606965,-1245,-424},target={-9866.666666666666,-3426.865671641791,-1240,-431,184},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="",tail="444446"}, -- r143-crossroad-013
-+  {goal=1433,side=1,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="484"}, -- r143-crossroad-014
-+  {goal=1433,side=1,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9890.547263681592,-3395.024875621891,-1243,-427,182},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="482"}, -- r143-crossroad-015
-+  {goal=1433,side=1,row=190,origin={-9906.467661691542,-3371.144278606965,-1245,-424},target={-9874.626865671642,-3395.024875621891,-1241,-427,192},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="",tail="44"}, -- r143-crossroad-016
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3371.144278606965,-1245,-424},target={-9882.587064676618,-3418.905472636816,-1242,-430,182},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="",tail="44484"}, -- r143-crossroad-023
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9866.666666666666,-3418.905472636816,-1240,-430,188},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="44446"}, -- r143-crossroad-024
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9874.626865671642,-3410.945273631841,-1241,-429,188},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="4444"}, -- r143-crossroad-025
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3371.144278606965,-1245,-424},target={-9890.547263681592,-3410.945273631841,-1243,-429,182},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="",tail="4848"}, -- r143-crossroad-026
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9874.626865671642,-3426.865671641791,-1241,-431,180},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="444444"}, -- r143-crossroad-027
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3363.18407960199,-1245,-423},target={-9882.587064676618,-3395.024875621891,-1242,-427,186},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="4",tail="48"}, -- r143-crossroad-028
-+  {goal=1433,side=2,row=190,origin={-9906.467661691542,-3371.144278606965,-1245,-424},target={-9874.626865671642,-3387.064676616916,-1241,-426,190},bridge={-1245,-424,-1241,-425,3432,3441,6,61941203},head="",tail="4"}, -- r143-crossroad-029
-+  {goal=1433,side=1,row=199,origin={-9914.427860696518,-3371.144278606965,-1246,-424},target={-9890.547263681592,-3395.024875621891,-1243,-427,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="83",tail="482"}, -- r143-crossroad-035
-+  {goal=1433,side=1,row=199,origin={-9938.308457711442,-3379.10447761194,-1249,-425},target={-9874.626865671642,-3379.10447761194,-1241,-425,188},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="33645",tail=""}, -- r143-crossroad-036
-+  {goal=1433,side=1,row=199,origin={-9914.427860696518,-3371.144278606965,-1246,-424},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="83",tail="484"}, -- r143-crossroad-037
-+  {goal=1433,side=1,row=199,origin={-9938.308457711442,-3363.18407960199,-1249,-423},target={-9874.626865671642,-3395.024875621891,-1241,-427,192},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="645",tail="44"}, -- r143-crossroad-038
-+  {goal=1433,side=1,row=199,origin={-9922.388059701492,-3379.10447761194,-1247,-425},target={-9890.547263681592,-3410.945273631841,-1243,-429,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="3",tail="4848"}, -- r143-crossroad-039
-+  {goal=1433,side=1,row=199,origin={-9922.388059701492,-3363.18407960199,-1247,-423},target={-9890.547263681592,-3410.945273631841,-1243,-429,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="4",tail="4848"}, -- r143-crossroad-040
-+  {goal=1433,side=1,row=199,origin={-9930.348258706468,-3371.144278606965,-1248,-424},target={-9890.547263681592,-3395.024875621891,-1243,-427,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="45",tail="482"}, -- r143-crossroad-041
-+  {goal=1433,side=1,row=199,origin={-9930.348258706468,-3371.144278606965,-1248,-424},target={-9882.587064676618,-3402.985074626866,-1242,-428,186},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="45",tail="484"}, -- r143-crossroad-042
-+  {goal=1433,side=1,row=199,origin={-9922.388059701492,-3379.10447761194,-1247,-425},target={-9874.626865671642,-3418.905472636816,-1241,-430,184},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="3",tail="44444"}, -- r143-crossroad-043
-+  {goal=1433,side=2,row=199,origin={-9922.388059701492,-3371.144278606965,-1247,-424},target={-9874.626865671642,-3426.865671641791,-1241,-431,180},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="",tail="444444"}, -- r143-crossroad-053
-+  {goal=1433,side=2,row=199,origin={-9930.348258706468,-3363.18407960199,-1248,-423},target={-9874.626865671642,-3395.024875621891,-1241,-427,192},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="445",tail="44"}, -- r143-crossroad-054
-+  {goal=1433,side=2,row=199,origin={-9930.348258706468,-3379.10447761194,-1248,-425},target={-9874.626865671642,-3410.945273631841,-1241,-429,188},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="5",tail="4444"}, -- r143-crossroad-055
-+  {goal=1433,side=2,row=199,origin={-9922.388059701492,-3371.144278606965,-1247,-424},target={-9882.587064676618,-3418.905472636816,-1242,-430,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="",tail="44484"}, -- r143-crossroad-056
-+  {goal=1433,side=2,row=199,origin={-9922.388059701492,-3371.144278606965,-1247,-424},target={-9866.666666666666,-3418.905472636816,-1240,-430,188},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="",tail="44446"}, -- r143-crossroad-057
-+  {goal=1433,side=2,row=199,origin={-9914.427860696518,-3363.18407960199,-1246,-423},target={-9874.626865671642,-3395.024875621891,-1241,-427,192},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="483",tail="44"}, -- r143-crossroad-058
-+  {goal=1433,side=2,row=199,origin={-9914.427860696518,-3371.144278606965,-1246,-424},target={-9890.547263681592,-3402.985074626866,-1243,-428,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="83",tail="488"}, -- r143-crossroad-059
-+  {goal=1433,side=2,row=199,origin={-9946.268656716418,-3379.10447761194,-1250,-425},target={-9874.626865671642,-3379.10447761194,-1241,-425,188},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="53645",tail=""}, -- r143-crossroad-060
-+  {goal=1433,side=2,row=199,origin={-9930.348258706468,-3371.144278606965,-1248,-424},target={-9890.547263681592,-3402.985074626866,-1243,-428,182},bridge={-1247,-424,-1241,-425,3399,3441,6,1909139724},head="45",tail="488"}, -- r143-crossroad-061
-+ },
-+ [1443]={
-+  {goal=2652,side=1,row=131,origin={-2121.39303482587,1229.850746268657,-267,154},target={-2161.194029850746,1182.089552238806,-272,148,158},bridge={-267,154,-269,150,10516,10418,13,4216073283},head="",tail="288"}, -- r143-crossroad-003
-+  {goal=2652,side=1,row=131,origin={-2121.39303482587,1229.850746268657,-267,154},target={-2153.233830845771,1190.049751243781,-271,149,156},bridge={-267,154,-269,150,10516,10418,13,4216073283},head="",tail="28"}, -- r143-crossroad-004
-+  {goal=2652,side=1,row=131,origin={-2113.432835820895,1229.850746268657,-266,154},target={-2145.273631840796,1198.009950248756,-270,150,158},bridge={-267,154,-269,150,10516,10418,13,4216073283},head="2",tail="2"}, -- r143-crossroad-005
-+  {goal=2652,side=1,row=131,origin={-2121.39303482587,1229.850746268657,-267,154},target={-2137.313432835821,1190.049751243781,-269,149,160},bridge={-267,154,-269,150,10516,10418,13,4216073283},head="",tail="4"}, -- r143-crossroad-006
-+  {goal=2652,side=2,row=131,origin={-2121.39303482587,1229.850746268657,-267,154},target={-2145.273631840796,1198.009950248756,-270,150,158},bridge={-267,154,-269,150,10516,10418,13,4216073283},head="",tail="2"}, -- r143-crossroad-010
-+ },
-+ [2652]={
-+  {goal=1443,side=1,row=131,origin={-2161.194029850746,1190.049751243781,-272,149},target={-2121.39303482587,1229.850746268657,-267,154,142},bridge={-269,150,-267,154,10418,10516,13,478828931},reverseScope=reverseScopes[131],head="511",tail=""}, -- r143-crossroad-007
-+  {goal=1443,side=1,row=131,origin={-2153.233830845771,1198.009950248756,-271,150},target={-2121.39303482587,1229.850746268657,-267,154,142},bridge={-269,150,-267,154,10418,10516,13,478828931},reverseScope=reverseScopes[131],head="11",tail=""}, -- r143-crossroad-008
-+  {goal=1443,side=1,row=131,origin={-2137.313432835821,1198.009950248756,-269,150},target={-2113.432835820895,1229.850746268657,-266,154,144},bridge={-269,150,-267,154,10418,10516,13,478828931},reverseScope=reverseScopes[131],head="",tail="1"}, -- r143-crossroad-009
-+ },
-+        }
-+        for map,rows in pairs(extends) do
-+            if not bank[map] then bank[map]=rows
-+            else
-+                local current=bank[map]
-+                for _,row in ipairs(rows) do current[#current+1]=row end
-+            end
-+        end
-+    end
-+end
-+
- -- Separately signed ordinary approaches for exact pins whose normal
- -- connected-component query returned unreachable. No edge is inferred:
- -- the small bounded route joins replayed reciprocal atlas steps to the
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -4703,6 +4703,13 @@
-                     end
-                     add(bullet..label,0)
-                 end
-+                if not ready and not done and not row.partyOnly and not item and not omitLoot
-+                    and not acquisition and not creditHint and not fieldHint then
-+                    -- The note is a label only, below the original objective.
-+                    -- Do not widen an NPC/creature button's clickable area.
-+                    local note=call(AT.GetRankQuestVerifiedObjectiveDirection,row.id,o,list)
-+                    if is(note,"string") then add(note,16,.56,.86,.83) end
-+                end
-                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
-                 if not done and not ready and not row.partyOnly and not item
-                     and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -4365,8 +4365,26 @@
-     [100362]={"Special Deliveries","55155555b1354c4d","A",0,{"craftsman's writs fulfilled",481846,280676,"monster",0,3,71346,"Fulfill Craftsman’s Writs for the customers named in the orders, then return to Marcy Baker. Crafting the requested item alone isn’t delivery.",{[71346]=true}}},
-     [100363]={"Special Deliveries","aa2aaaaa4e0ab3b2","H",0,{"craftsman's writs fulfilled",481847,280676,"monster",0,3,71346,"Fulfill Craftsman’s Writs for the customers named in the orders, then return to Dokimi. Crafting the requested item alone isn’t delivery.",{[71346]=true}}},
+--- a/NQT/QuestMobData.lua
++++ b/NQT/QuestMobData.lua
+@@ -11614,7 +11614,7 @@
+  [574]={"Special Forces",1434,"ffffffffffffffff",{{380584,"monster",938,10,1434,"",{[938]=71139},"kurzen commando"},{380585,"monster",941,6,1434,"",{[941]=71139},"kurzen headshrinker"}}},
+  [586]={"Speaking with Gan'zulah",1434,"ffffffffffffffff",{{380747,"monster",669,8,1434,"",{[669]=71309},"skullsplitter hunter"},{380748,"monster",781,6,1434,"",{[781]=71309},"skullsplitter headhunter"},{380749,"monster",783,4,1434,"",{[783]=71309},"skullsplitter berserker"}}},
+  [604]={"The Bloodsail Buccaneers",1434,"ffffffffffffffff",{{381235,"monster",1563,10,1434,"",{[1563]=71139},"bloodsail swashbuckler"}}},
+- [677]={"Call to Arms",1417,"ffffffffffffffff",{{380519,"monster",2554,10,1417,"",{[2554]=71309},"witherbark axe thrower"}}},
++ [677]={"Call to Arms",1417,"ffffffffffffffff",{{380519,"monster",2554,10,1417,"",{[2554]=71309},"witherbark axe thrower"},{380521,"monster",2555,8,1417,"",{[2555]=71346},"witherbark witch doctor","Witherbark camps south of Hammerfall."}}},
+  [784]={"Vanquish the Betrayers",1411,"ffffffffffffffff",{{380588,"monster",3128,10,1411,"",{[3128]=71139},"kul tiras sailor"},{380589,"monster",3129,8,1411,"",{[3129]=71139},"kul tiras marine"},{380590,"monster",3192,1,1411,"",{[3192]=71139},"lieutenant benedict"}}},
+  [826]={"Zalazane",1411,"ffffffffffffffff",{{380782,"monster",3207,8,1411,"",{[3207]=71139},"hexed troll"},{380783,"monster",3206,8,1411,"",{[3206]=71139},"voodoo troll"}}},
+  [835]={"Securing the Lines",1411,"ffffffffffffffff",{{380644,"monster",3117,12,1411,"",{[3117]=71139},"dustwind savage"},{380645,"monster",3118,8,1411,"",{[3118]=71139},"dustwind storm witch"}}},
+@@ -11688,6 +11688,22 @@
+  [98386]={"Alther's Mill",1433,"ffffffffffffffff",{{477499,"monster",505,12,1433,"",{[505]=71346},"greater tarantula"}}},
+  [98512]={"Al'Aketh Assassins",2521,"ffffffffffffffff",{{477937,"monster",254626,10,2521,"",{[254626]=71139},"al'aketh assassin"}}},
+  [99128]={"Slimy Menace",1429,"55155555b1354c4d",{{479405,"monster",285,7,1429,"",{[285]=71139},"murloc"},{479404,"monster",735,4,1429,"",{[735]=71139},"murloc streamrunner"}}},
++-- Current exact 71346 encounter witnesses; no new route positions or loot odds.
++ [222]={"Worgen in the Woods",1431,"ffffffffffffffff",{{380032,"monster",206,8,1431,"",{[206]=71346},"nightbane vile fang","Caves and the mine to the south in Duskwood."},{380033,"monster",920,8,1431,"",{[920]=71346},"nightbane tainted one","Caves and the mine to the south in Duskwood."}}},
++ [226]={"Wolves at Our Heels",1431,"ffffffffffffffff",{{380158,"monster",213,12,1431,"",{[213]=71346},"starving dire wolf","North and east of Sven's camp, near the river."},{380159,"monster",565,8,1431,"",{[565]=71346},"rabid dire wolf","North and east of Sven's camp, near the river."}}},
++ [255]={"Mercenaries",1432,"ffffffffffffffff",{{380214,"monster",1178,4,1432,"",{[1178]=71346},"mo'grosh ogre","Ogre camp northeast of the lake in Loch Modan."},{380215,"monster",1180,4,1432,"",{[1180]=71346},"mo'grosh brute","Ogre camp northeast of the lake in Loch Modan."},{380216,"monster",1179,4,1432,"",{[1179]=71346},"mo'grosh enforcer","Ogre camp northeast of the lake in Loch Modan."}}},
++ [276]={"Tramping Paws",1437,"ffffffffffffffff",{{381273,"monster",1007,15,1437,"",{[1007]=71346},"mosshide gnoll","South in the Wetlands, near the gate of Dun Algaz."},{381274,"monster",1008,10,1437,"",{[1008]=71346},"mosshide mongrel","South in the Wetlands, near the gate of Dun Algaz."}}},
++ [564]={"Costly Menace",1416,"ffffffffffffffff",{{381288,"monster",2406,8,1416,"",{[2406]=71346},"mountain lion","In the hills of Alterac."}}},
++ [676]={"The Hammer May Fall",1417,"ffffffffffffffff",{{381290,"monster",2562,8,1417,"",{[2562]=71346},"boulderfist ogre","Boulderfist mound northeast of Stromgarde."},{381291,"monster",2564,10,1417,"",{[2564]=71346},"boulderfist enforcer","Boulderfist mound northeast of Stromgarde."}}},
++ [681]={"Northfold Manor",1417,"ffffffffffffffff",{{380534,"monster",2586,10,1417,"",{[2586]=71346},"syndicate highwayman","Northfold Manor in Arathi Highlands."},{380535,"monster",2589,6,1417,"",{[2589]=71346},"syndicate mercenary","Northfold Manor in Arathi Highlands."}}},
++ [764]={"The Venture Co.",1412,"ffffffffffffffff",{{381276,"monster",2978,14,1412,"",{[2978]=71346},"venture co. worker","Venture Co. mine northeast of the ravaged caravan."}}},
++ [788]={"Cutting Teeth",1411,"ffffffffffffffff",{{380882,"monster",3098,10,1411,"",{[3098]=71346},"mottled boar","North of Gornek in the Valley of Trials."}}},
++ [792]={"Vile Familiars",1411,"ffffffffffffffff",{{380790,"monster",3101,12,1411,"",{[3101]=71346},"vile familiar","Northeast cave in the Valley of Trials."}}},
++ [91285]={"Murlocs at the Gates",1420,"0000000000000010",{{462415,"monster",250283,8,1420,"",{[250283]=71346},"vile fin attacker","Look on the bluffs east of the keep or at the lakeside camps to the west."},{462416,"monster",250282,8,1420,"",{[250282]=71346},"vile fin seer","Look on the bluffs east of the keep or at the lakeside camps to the west."}}},
++ [91317]={"The Tarnished",1420,"0000000000000010",{{469598,"monster",259434,8,1420,"",{[259434]=71346},"tarnished drudge","Shadowvale, southwest in Tirisfal Glades."},{469599,"monster",259433,6,1420,"",{[259433]=71346},"tarnished zealot","Shadowvale, southwest in Tirisfal Glades."}}},
++ [92461]={"Harmony in Balance",2521,"ffffffffffffffff",{{464765,"monster",250873,8,2521,"",{[250873]=71346},"juvenile vuldren","Eastern Thendal Grove on Zephras Isle."}}},
++ [92462]={"Infestation Investigation",2521,"ffffffffffffffff",{{464767,"monster",251169,8,2521,"",{[251169]=71346},"pesky cirrusfly","Eastern Thendal Grove on Zephras Isle."}}},
++ [94638]={"Strength and Mercy",2521,"0000000300000000",{{469010,"monster",258443,1,2521,"",{[258443]=71346},"ur'endra","Cave on the border of Shen'dar Highlands and the Gustberry Lowlands."}}},
  }
--function AT.GetRankQuestManualSceneHint(qid,o)
--    local p=pos(qid) and manualSceneCredits[qid]
-+-- Exact instructions on existing held field counters. Keep this table
-+-- separate from scene/creature/target classification; these are notes only.
-+-- Pinned enUS Forever quest templates and observed gossip (CC BY 4.0, README).
-+local rankPassiveFieldDirections={
-+    [5097]={"All Along the Watchtowers","ffffffffffffffff","A",0,{"tower one marked",382627,10902,"monster",0,1,71139,"Stand in Andorhal watchtower 1's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}},{"tower two marked",382628,10903,"monster",0,1,71139,"Stand in Andorhal watchtower 2's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}},{"tower three marked",382629,10904,"monster",0,1,71139,"Stand in Andorhal watchtower 3's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}},{"tower four marked",382630,10905,"monster",0,1,71139,"Stand in Andorhal watchtower 4's doorway and use the Beacon Torch.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [8105]={"The Battle for Arathi Basin!","ffffffffffffffff","A",0,{"mine assaulted",383427,15005,"monster",0,1,71139,"In Arathi Basin, assault the Mine by interacting with its enemy banner.",{[71139]=true,[71346]=true}},{"lumber mill assaulted",383428,15004,"monster",0,1,71139,"In Arathi Basin, assault the Lumber Mill by interacting with its enemy banner.",{[71139]=true,[71346]=true}},{"blacksmith assaulted",383429,15002,"monster",0,1,71139,"In Arathi Basin, assault the Blacksmith by interacting with its enemy banner.",{[71139]=true,[71346]=true}},{"farm assaulted",383430,15003,"monster",0,1,71139,"In Arathi Basin, assault the Farm by interacting with its enemy banner.",{[71139]=true,[71346]=true}}},
-+    [8120]={"The Battle for Arathi Basin!","ffffffffffffffff","H",0,{"mine assaulted",383501,15005,"monster",0,1,71139,"In Arathi Basin, assault the Mine by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}},{"lumber mill assaulted",383502,15004,"monster",0,1,71139,"In Arathi Basin, assault the Lumber Mill by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}},{"blacksmith assaulted",383503,15002,"monster",0,1,71139,"In Arathi Basin, assault the Blacksmith by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}},{"stable assaulted",383504,15001,"monster",0,1,71139,"In Arathi Basin, assault the Stable by interacting with its enemy banner.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [9419]={"Scouring the Desert","ffffffffffffffff","A",0,{"return silithyst",381845,17090,"monster",0,1,71139,"Carry gathered Silithyst to the Silithyst Extractor, then report to Marshal Bluewall near Hive'Zora.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [9422]={"Scouring the Desert","ffffffffffffffff","H",0,{"deliver silithyst",381953,18199,"monster",0,1,71139,"Carry gathered Silithyst to the Silithyst Extractor, then report to General Kirika near Hive'Regal.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [92640]={"Desperate Times","ffffffffffffffff","",0,{"speak with valennia stormfist",465840,252383,"monster",0,1,71139,"Ask Valennia in Valanaar how to prepare the assault.",{[71139]=true,[71309]=true,[71346]=true}},{"recruit the windshapers",465809,251968,"monster",0,1,71139,"Explain Valennia's plan to Ayessa Dawnsinger to recruit the Windshapers.",{[71346]=true}},{"recruit the high order",465810,252475,"monster",0,1,71139,"Explain Valennia's plan to Elaadrin Evengale to recruit the High Order.",{[71346]=true}}},
-+    [92894]={"Bone Raising","ffffffffffffffff","",0,{"summon or slay haggard bones",465787,253446,"monster",0,10,71139,"Use the Enhanced Necromancy Staff on the half-raised undead in the Valley of Bones. Fight the ones that resist.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [93739]={"Exploring the Horde","0000000200000000","H",0,{"obtain instructions from nazgrel",467266,3230,"monster",0,1,71139,"Ask Nazgrel in Grommash Hold for the directions to the Horde leaders.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [93746]={"A Firm Response","aa2aaaaa4e0ab3b2","H",0,{"confront belathaan brightwish",467315,256247,"monster",0,1,71139,"Look for Belathaan on the road north from town toward the Shrine of Akir.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [93963]={"Exploring the Alliance","0000000100000000","A",0,{"receive instructions from randal emerson",479017,275491,"monster",0,1,71139,"Ask Randal Emerson for directions in the southern antechamber of Stormwind Keep.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [94727]={"Digging for Answers","aa2aaaaa4e0ab3b2","H",0,{"twilight miner convinced",469088,260931,"monster",0,1,71139,"Return to Sunnyglade and question a Twilight's Hammer miner about the dig.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [94888]={"No Soldier Left Behind","55155555b1354c4d","A",0,{"farholde scouts rescued",469299,272737,"monster",0,5,71139,"Get cage keys from Twilight Champions, then use them to free Farholde Scouts in the Twilight's Shroud.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [95925]={"Mapping the Way Forward","55155555b1354c4d","A",0,{"pillar of assimilation",471744,263458,"monster",0,1,71139,"Use the explorer's map at the Pillar of Assimilation in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the achromatic crystal",471746,263277,"monster",0,1,71139,"Use the explorer's map at the Achromatic Crystal in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the western gates",471870,263461,"monster",0,1,71139,"Use the explorer's map at the Western Gates in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the regrowth vestibule",471871,263460,"monster",0,1,71139,"Use the explorer's map at the Regrowth Vestibule in Shaper's Terrace.",{[71139]=true,[71309]=true,[71346]=true}},{"the unearthed stone watcher",471872,263462,"monster",0,1,71139,"Look near the Western Gates for the Unearthed Stone Watcher. Use the explorer's map there.",{[71139]=true,[71309]=true,[71346]=true}}},
-+    [98067]={"Eyes of the Sentinels","55155555b1354c4d","A",0,{"cenarion hold depths entrance",476834,270418,"monster",0,1,71139,"Place a Sentinel Owl at the tunnel entrance on the north side of Darnassus.",{[71139]=true,[71346]=true}},{"darnassus bank",476835,270419,"monster",0,1,71139,"Place a Sentinel Owl at the bank near the center of Darnassus.",{[71139]=true,[71346]=true}},{"craftsman's terrace inn",476836,270420,"monster",0,1,71139,"Place a Sentinel Owl at the Craftsman's Terrace inn, in northeastern Darnassus.",{[71139]=true,[71346]=true}},{"city gate",476837,270421,"monster",0,1,71139,"Place a Sentinel Owl at the Darnassus city gate.",{[71139]=true,[71346]=true}}},
-+}
-+local function rankExactManualSceneHint(qid,o,p)
-     if not p or not public(o,"table") or not public(o.finished,"boolean") or o.finished
-         or not public(o.text,"string") or #o.text>190 or not english() then return end
-     local caption=cleanObjective(o.text)
-@@ -4414,6 +4432,38 @@
-         if not ok or not pos(id) or id~=p[4] then return end
-     end
-     return rule[8]
-+end
-+
-+function AT.GetRankQuestManualSceneHint(qid,o)
-+    return rankExactManualSceneHint(qid,o,pos(qid) and manualSceneCredits[qid])
-+end
-+
-+function AT.GetRankQuestVerifiedObjectiveDirection(qid,o,list)
-+    local p=pos(qid) and rankPassiveFieldDirections[qid]
-+    if not p or not public(list,"table") or #list>32 then return end
-+    if not public(o,"table") then return end
-+    for _,key in ipairs({"typeId","typeID"}) do
-+        local typ=o[key]
-+        if not public(typ,"nil") and (not public(typ,"number") or typ~=0) then return end
-+    end
-+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    if not def or def[5]~=p[2] then return end
-+    local note=rankExactManualSceneHint(qid,o,p)
-+    if not note then return end
-+    local wanted=cleanObjective(o.text)
-+    if not wanted then return end
-+    wanted=wanted:gsub("[%.!]+$","")
-+    local identical,seen=0,0
-+    for _,candidate in ipairs(list) do
-+        if not public(candidate,"table") or not public(candidate.type,"string")
-+            or not (public(candidate.text,"nil") or public(candidate.text,"string")) then return end
-+        if candidate==o then seen=seen+1 end
-+        if candidate.type==o.type then
-+            local caption=cleanObjective(candidate.text)
-+            if caption and caption:gsub("[%.!]+$","")==wanted then identical=identical+1 end
-+        end
-+    end
-+    if identical==1 and seen==1 then return note end
- end
  
- function AT.GetRankQuestCreditActionHint(qid,o)
+ -- World tooltip/nameplate only: the exact item and creature had quest-
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -554,3 +554,7 @@
- Rank Quest source hovers can show **Other mode only** for an exact creature and unfinished quest item when no matching observation can be shown for your current solo or party context. The label keeps the original mode, build, item slots, and opened loot windows. It is comparison evidence, never a rate for your current party or a chance per kill. Unverified client builds or unknown party state do not show these samples. Existing source choices and same-mode priority stay unchanged.
+@@ -558,3 +558,7 @@
+ Rank Quest shows the recorded manual action for selected unfinished field counters that otherwise show only a credit label. Examples include using the Beacon Torch in an Andorhal tower doorway, filling an explorer's map at Shaper's Terrace landmarks, and placing a Sentinel Owl at the appropriate Darnassus landmark. Exact faction versions of the Arathi Basin and Silithyst objectives show their own location or turn-in contact. These are non-clickable notes; their existing targeting, native counters and controls stay unchanged.
  
- Rank Quest gives the recorded landmark for each of sixteen outdoor Midsummer flames when its exact native quest is already held. It also restores the Wyrmbog egg direction on supported Forever clients: The Brood of Onyxia is an outdoor quest in southern Dustwallow, not an Onyxia raid. These instructions do not create map pins, add combat or drop sources, or predict the holiday schedule. Adapted from [Efficient Games' pinned English Forever quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ Sources: [Efficient Games Forever English quest exports, builds 71139/71309/71346 and recorded 71346 gossip](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Notes paraphrase the matching objective template and, for Ayessa and Elaadrin's recruitment, their exact observed gossip. No coordinates, loot odds or current event availability are inferred.
++The orange world quest badge and unit hover include more exact active outdoor combat objectives seen on Forever build 71346, including Nightbane in Duskwood, the Mosshide near Dun Algaz, the Tarnished in Tirisfal, and targets in the Shen'dar Highlands. The hover keeps the native progress and adds the verified area clue where the quest names one. Recognizes only the matching live creature and unfinished native objective on a witnessed chart; no new route, automatic target, or drop estimate.
 +
-+Rank Quest shows the recorded manual action for selected unfinished field counters that otherwise show only a credit label. Examples include using the Beacon Torch in an Andorhal tower doorway, filling an explorer's map at Shaper's Terrace landmarks, and placing a Sentinel Owl at the appropriate Darnassus landmark. Exact faction versions of the Arathi Basin and Silithyst objectives show their own location or turn-in contact. These are non-clickable notes; their existing targeting, native counters and controls stay unchanged.
++For this added cohort, exact English quest and creature identities plus same-chart corpse and death observations come from [Efficient Games' pinned Forever 71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Area wording paraphrases the native quest text; observations do not establish loot odds.
 +
-+Sources: [Efficient Games Forever English quest exports, builds 71139/71309/71346 and recorded 71346 gossip](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Notes paraphrase the matching objective template and, for Ayessa and Elaadrin's recruitment, their exact observed gossip. No coordinates, loot odds or current event availability are inferred.
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -2432,9 +2432,17 @@
-             -- The tagged watch signal must identify this replacement;
-             -- both signals still require current native objective proof.
-             local token=call(AT.GetWarmAutomaticNativeQuestRouteToken,true)
--            if not token or (event=="QUEST_WATCH_UPDATE"
--                and (not finite(questID) or questID~=scopeQuest or questID~=token.quest)) then return end
--            questWaypoint=token
-+            local tagged=event=="QUEST_WATCH_UPDATE"
-+            local matches=tagged and finite(questID) and questID==scopeQuest
-+            if token and (not tagged or matches and questID==token.quest) then
-+                questWaypoint=token
-+            elseif newFocusPose and newFocusPose.empty and newFocusPose.quest==scopeQuest
-+                and (matches or not tagged and ordinary(questID) and questID==nil) then
-+                -- No census existed when both pose and destination were
-+                -- unavailable. The same bounded PATH handoff can also
-+                -- hear these native signals; they never supply the goal.
-+                positionWake=newFocusPose
-+            else return end
-         else
-             normalEvent=true
-             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
+@@ -1788,6 +1788,13 @@
+     end
+     local ok,pos=pcall(receipt.maps.GetPlayerMapPosition,receipt.map,"player")
+     if ok and ordinary(pos) and pos==nil then
++        -- A genuinely new destination may also arrive while the chart
++        -- vector is still missing. Walking must authenticate the body.
++        if receipt.empty and paired then
++            if call(AT.PrimeLateAutomaticFocusPoseTarget,receipt.empty,goal,true)~=true then return false end
++            newFocusPose=nil
++            return true
++        end
+         -- The direct chart vector can lag after the real body returns.
+         -- Only the existing signed, reciprocal ground proof may wake B.
+         if not (receipt.goal and paired and receipt.bodyReader
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1739,7 +1739,7 @@
+ -- alternatives. Their route has no warm native owner; keep one short
+ -- receipt for the exact retired native primary, not a fallback position.
+ local postCreditStockConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
+-local function postCreditContext(token,admitted,emptyPose)
++local function postCreditContext(token,admitted,emptyPose,allowBody)
+     local old=token and token.warmNative
+     local now=time()
+     if not old or old.generation~=warmNativeGeneration or not rawequal(old.owner,AT.char)
+@@ -1782,9 +1782,20 @@
+         return read and clean(x) and clean(y) and clean(z) and clean(w)
+             and x==nil and y==nil and z==nil and w==nil or nil
+     end
+-    if not ok or not clean(pos) or not pos then return end
++    if not ok or not clean(pos) then return end
++    local bodyPos
++    if pos==nil and allowBody and rawequal(token.latePoseBody,UnitPosition) then
++        local city=safe(old.maps.IsCityMap,raw)
++        if not clean(city) or city~=false then return end
++        local _,world,x,y=currentFloorSample()
++        if world~=(parent==1415 and 0 or 1) or not finite(x) or not finite(y) or x==0 and y==0 then return end
++        local m,mapped=safe(old.maps.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),raw)
++        if not finite(m) or m~=raw or not clean(mapped) then return end
++        pos,bodyPos=mapped,true
++    end
++    if not pos then return end
+     local x,y=safe(function()return pos:GetXY()end)
+-    if goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) then return true,x,y end
++    if goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) then return true,x,y,bodyPos end
+ end
+ 
+ local function rememberPostCredit(cache,primary)
+@@ -1896,25 +1907,32 @@
+     elseif #c.points>0 then t.initial=c.points end
+ end
+ 
+-local function switchedDryGround(t,goal,admitted)
+-    local scene,x,y=postCreditContext(t,admitted)
++local function switchedDryGround(t,goal,admitted,allowBody)
++    local scene,x,y,bodyPos=postCreditContext(t,admitted,false,allowBody)
+     local z,world,bx,by=currentFloorSample()
+     if not scene or world~=(t.warmNative.parent==1415 and 0 or 1) then return false end
+     local maps=t.warmNative.maps
+     local function reciprocal(p)
+         local w,pos=safe(maps.GetWorldPosFromMapPos,t.map,safe(CreateVector2D,p.x,p.y))
+         local a,b=safe(function()return pos:GetXY()end)
+-        if w~=world or not finite(a) or not finite(b) then return end
++        if not finite(w) or w~=world or not finite(a) or not finite(b) then return end
+         local m,back=safe(maps.GetMapPosFromWorldPos,w,pos,t.map)
+         local u,v=safe(function()return back:GetXY()end)
+-        if m~=t.map or not finite(u) or not finite(v) or math.abs(u-p.x)>.000001 or math.abs(v-p.y)>.000001 then return end
++        if not finite(m) or m~=t.map or not finite(u) or not finite(v) or math.abs(u-p.x)>.000001 or math.abs(v-p.y)>.000001 then return end
+         return a,b
+     end
+     local from={map=t.map,x=x,y=y}
+     local u,v=reciprocal(from)
+-    return u and (u-bx)^2+(v-by)^2<=.5^2 and reciprocal(goal)~=nil
++    local confirmed=u and (u-bx)^2+(v-by)^2<=(bodyPos and .1 or .5)^2 and reciprocal(goal)~=nil
+         and safe(AT.IsRecoveredWaypointOriginGround,from,world,bx,by,z)==true
+         and safe(AT.IsBundledColdOutdoorPin,goal,world)==true
++    if confirmed and bodyPos then
++        -- Don't mix a newly readable direct vector into this exact
++        -- body projection; normal walking may then revalidate it.
++        local ok,current=pcall(maps.GetPlayerMapPosition,t.map,"player")
++        if not ok or not clean(current) or current~=nil then return false end
++    end
++    return confirmed
+ end
+ 
+ local function switchCanonicalObjective(t,goal)
+@@ -2011,18 +2029,18 @@
+     end
+ end
+ 
+-function AT.PrimeLateAutomaticFocusPoseTarget(t,point)
++function AT.PrimeLateAutomaticFocusPoseTarget(t,point,bodyOnly)
+     if not t or switchedNativeGap~=t or candidateCache or state or lastPublished or t.initial or t.empty then return false end
+     local function still()
+         return switchedNativeGap==t and rawequal(t.latePoseBody,UnitPosition)
+             and not candidateCache and not state and not lastPublished and switchedQuestUsable(t) and exactDryRetryGoal(switchedStockPoints(t,"paired"),point)
+-            and switchedDryGround(t,point) and switchCanonicalObjective(t,point)
++            and switchedDryGround(t,point,false,bodyOnly) and switchCanonicalObjective(t,point)
+     end
+     if not still() then return false end
+     local fresh=currentTargets(t.quest,t.map,true,{point=point,revalidate=still})
+     switchedNativeGap=nil
+     if not fresh then return false end
+-    fresh.firstSwitchPOI={scope=t,point=point,packet="paired",latePose=true}
++    fresh.firstSwitchPOI={scope=t,point=point,packet="paired",latePose=true,bodyOnly=bodyOnly==true or nil}
+     return true
+ end
+ 
+@@ -2460,7 +2478,7 @@
+ local function firstSwitchStillCurrent(first,cache)
+     return (not first.latePose or rawequal(first.scope.latePoseBody,UnitPosition))
+         and exactDryRetryGoal(cache.autoAuthority,first.point) and switchedReadersMatch(first.scope) and switchedQuestUsable(first.scope)
+-        and switchedDryGround(first.scope,first.point,true) and switchCanonicalObjective(first.scope,first.point)
++        and switchedDryGround(first.scope,first.point,true,first.bodyOnly) and switchCanonicalObjective(first.scope,first.point)
+         and (first.packet~="paired" or exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point))
+         and (first.packet~="initial-list-poi" or exactDryRetryGoal(switchedStockPoints(first.scope,"either"),first.point))
+ end
