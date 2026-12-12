@@ -4470,6 +4470,13 @@ db.VerifiedCompletionTurnIns={
 -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
 -- These are named loot sources, never a drop chance, route pin, or NPC targeting action.
 db.NamedObjectPickups={
+ -- Efficient Games 71346 observations (CC BY 4.0), pinned 4168be3.
+ -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf/1.60.1.71346
+ -- Exact required items and observed object opens; no sample is a rate or a route point.
+ [98246]={[280132]={{671892,"Razormaw Eggs"},{671931,"Razormaw Egg"}}},
+ [98197]={[279821]={{670771,"Khaz Modan Timber"},{670773,"Khaz Modan Timber"}},[279822]={{670774,"Khaz Modan Iron"}}},
+ -- Two independently recorded acquisition methods. Retain the existing NPC sample.
+ [92551]={[252760]={{576179,"Supply Cache"}}},
  -- Hyjal: Efficient Games Forever observations (CC BY 4.0), pinned 4168be3.
  -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
  -- Native 71346 objective ID/count: 470949/10 and 470950/12. Positive ordinary object opens on 71346.
@@ -4617,6 +4624,9 @@ db.NamedObjectPickups={
  [99153]={[286269]={{694895,"Glowing Crystal Fragment"}}},
 }
 -- END NQTDB named object pickups
+-- Quest/item -> confirmed alternate corpse source alongside the named pickup.
+db.MixedObjectLootSources={[92551]={[252760]=252068}}
+
 -- BEGIN NQTDB unmappable starter witnesses (generated)
 -- Quest-linked loot witnesses and Forever creature identities from Efficient Games, CC BY 4.0.
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf

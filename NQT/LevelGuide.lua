@@ -4554,7 +4554,14 @@ local function objectiveIcon(r,catalog,qid)
         -- as the floating log is useful even before the quest is accepted.
         if positive(r.item) then
             local object=safe(AT.GetQuestLootObjectName,qid,r.item)
-            if validName(object) then r.source=object end
+            if validName(object) then
+                r.source=object
+                local db=AT.NQTDB
+                local mixed=db and db.MixedObjectLootSources and db.MixedObjectLootSources[qid]
+                if mixed and positive(r.npc) and mixed[r.item]==r.npc and validName(r.mob) then
+                    r.sourceHint="Loot "..r.mob.." or open "..object
+                end
+            end
         end
     else
         r.icon=GUIDE_BOOK
@@ -4915,7 +4922,9 @@ local function drawGuideObjectives(w,q,location,place)
         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or 0,-1)
         row.text:SetWidth(max(20,content:GetWidth()-(withIcon and 30 or 3)))
         local detail=data.text
-        if validName(data.source) and not detail:find(data.source,1,true) then
+        if not data.done and validName(data.sourceHint) then
+            detail=detail.."  |cff9bd6d4"..data.sourceHint.."|r"
+        elseif validName(data.source) and not detail:find(data.source,1,true) then
             detail=detail.."  |cff9bd6d4Loot: "..data.source.."|r"
         end
         row.text:SetText(detail)

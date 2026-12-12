@@ -1440,7 +1440,11 @@ end
 -- Only list unlike labels together when each exact object is independently
 -- observed supplying the same native quest item. Never return a single ID.
 -- https://www.foreverdb.app/en/forever/quests/97538/pigments-for-paints
-local verifiedObjectAlternatives={[97538]={[278201]={667362,667364}}}
+local verifiedObjectAlternatives={
+    [97538]={[278201]={667362,667364}},
+    -- Native 71346 separately observed both the singular and plural labels.
+    [98246]={[280132]={671892,671931,label="Razormaw Egg"}},
+}
 -- Object loot cannot be macro-targeted like an NPC. Only use an exact,
 -- qualified current objective item and a single observed named object.
 function AT.GetQuestLootObjectName(qid,item)
@@ -1465,7 +1469,15 @@ function AT.GetQuestLootObjectName(qid,item)
             if r[1]~=id or not public(r[2],"string") or r[2]=="" then match=false;break end
             names[i]=r[2]
         end
-        if match then return table.concat(names," or ") end
+        if match then
+            if verified.label and #names==2
+                and (names[1]==verified.label and names[2]==verified.label.."s"
+                    or names[2]==verified.label and names[1]==verified.label.."s") then
+                -- Equivalent display labels, but no unique object ID.
+                return verified.label
+            end
+            return table.concat(names," or ")
+        end
     end
     -- Multiple spawn templates can share one label. Report the label without
     -- implying a unique object ID, or suppress if the names differ.
