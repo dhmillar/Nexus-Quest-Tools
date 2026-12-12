@@ -7,7 +7,7 @@ local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
 local autoFocusArea, darkmoonTurnIn
 local runtime={}
-local exactAutomaticObjective
+local exactAutomaticObjective, liveMovingHandIn
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -529,7 +529,28 @@ local function turnInDistance(id,ctx,poi,parent,blocked,lookup,onlyZone)
             if d then return d,{} end
         end
     end
-    if onlyZone then return end
+    if onlyZone then
+        -- At the end of ordinary ready-point evidence, an actually visible
+        -- current finisher can establish proximity. Use an empty, tagged
+        -- role rather than persisting any of the actor's moving coordinates.
+        local known=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+        if isType(known,"table") and #known>=2 and #known<=16
+            and ctx and ctx.id==onlyZone and not blocked and AT.db.showQuestRoute~=false
+            and C_QuestLog==Q and C_Map==M and call(Q.IsOnQuest,id)==true
+            and call(Q.ReadyForTurnIn,id)==true and call(IsIndoors)==false and call(IsInInstance)==false
+            and call(InCombatLockdown)==false and call(UnitIsDeadOrGhost,"player")==false
+            and not call(AT.GetWalkingTravelSuspension) then
+            local m,x,y=liveMovingHandIn(id,onlyZone,ctx,true)
+            if m==onlyZone and call(M.GetBestMapForUnit,"player")==onlyZone and C_QuestLog==Q and C_Map==M
+                and call(Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==true
+                and call(IsIndoors)==false and call(IsInInstance)==false and call(InCombatLockdown)==false
+                and call(UnitIsDeadOrGhost,"player")==false and not call(AT.GetWalkingTravelSuspension) then
+                local measured=pointDistance(m,x,y,ctx)
+                if finite(measured) then return measured,{liveSight=true} end
+            end
+        end
+        return
+    end
     -- Native same-continent distance can describe a ready quest without a
     -- pin, unless the map still advertises it as an unfinished objective.
     -- No coordinates are inferred from this distance.
@@ -950,6 +971,10 @@ function AT.GetQuestNavigationID()
         local area=zoneID(map) or map
         if autoFocusArea and autoFocusArea==area and focus and not focusFromOrder
             and not AT.IsQuestExcluded(focus) and call(Q.IsOnQuest,focus)~=false then
+            if focusTurnIn and focusTurnIn.liveSight then
+                if call(Q.IsOnQuest,focus)==true and call(Q.ReadyForTurnIn,focus)==true then return focus,"nearby-turn-in" end
+                return
+            end
             if focusTurnIn and completed(focus) then return focus,"nearby-turn-in" end
             if not completed(focus) then return focus,"nearby" end
         end
@@ -1507,7 +1532,26 @@ end
 -- Limit sight to exposed units, including friendly nameplates visible to the client.
 -- Do not retain measured coordinates when the unit disappears or target a patrol guess.
 local lastMeasuredFinisher,finisherPlateTokens
-local function liveMovingHandIn(id,map,ctx)
+local function collectFinisherPlates(wanted)
+    local byActor={}
+    local plates=call(C_NamePlate.GetNamePlates)
+    if isType(plates,"table") then for i=1,40 do
+        local plate=field(plates,i)
+        if not plate then break end
+        local u=field(plate,"namePlateUnitToken")
+        if isType(u,"string") and u:match("^nameplate%d+$") then
+            local g=call(UnitGUID,u)
+            local npc=isType(g,"string") and tonumber(g:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+            if npc and (not wanted or wanted==npc) then
+                local units=byActor[npc]
+                if not units then units={};byActor[npc]=units end
+                units[#units+1]=u
+            end
+        end
+    end end
+    return byActor
+end
+liveMovingHandIn=function(id,map,ctx,rankOnly)
     local rs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
     if not rs or #rs<2 or #rs>16 or not M or not M.GetMapPosFromWorldPos or not UnitPosition or
         not completed(id) or call(Q.IsOnQuest,id)~=true or call(IsInInstance)~=false or zoneID(map)~=map then return end
@@ -1544,22 +1588,16 @@ local function liveMovingHandIn(id,map,ctx)
     local now=call(GetTime)
     if finite(now) and C_NamePlate and type(C_NamePlate.GetNamePlates)=="function" and not ambiguous then
         local plateList=finisherPlateTokens
-        if not plateList or plateList.quest~=id or plateList.map~=map or plateList.actor~=npc
-            or now<plateList.at or now-plateList.at>=.5 then
-            plateList={quest=id,map=map,actor=npc,at=now,units={}}
+        if rankOnly then
+            -- One token census per existing nearby scan, no queries of
+            -- unrelated actors' positions and no new event or poll.
+            if not ctx.liveFinisherTokens then ctx.liveFinisherTokens=collectFinisherPlates() end
+            plateList={quest=id,map=map,actor=npc,at=now,units=ctx.liveFinisherTokens[npc] or {}}
             finisherPlateTokens=plateList
-            local plates=call(C_NamePlate.GetNamePlates)
-            if isType(plates,"table") then for i=1,40 do
-                local plate=field(plates,i)
-                if not plate then break end
-                local u=field(plate,"namePlateUnitToken")
-                if isType(u,"string") and u:match("^nameplate%d+$") then
-                    local g=call(UnitGUID,u)
-                    if isType(g,"string") and tonumber(g:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))==npc then
-                        plateList.units[#plateList.units+1]=u
-                    end
-                end
-            end end
+        elseif not plateList or plateList.quest~=id or plateList.map~=map or plateList.actor~=npc
+            or now<plateList.at or now-plateList.at>=.5 then
+            plateList={quest=id,map=map,actor=npc,at=now,units=collectFinisherPlates(npc)[npc] or {}}
+            finisherPlateTokens=plateList
         end
         -- Cache only token names; every use rechecks the current GUID and visibility.
         for _,u in ipairs(plateList.units) do consider(u) end
@@ -1595,6 +1633,13 @@ local function liveMovingHandIn(id,map,ctx)
     if not xyValid(x,y) then return end
     local rw,rx,ry=worldPosition(map,x,y)
     if rw==w and (rx-tx)^2+(ry-ty)^2<=1 and call(UnitGUID,selected)==match then
+        if rankOnly then
+            -- Comparison uses the current sighting, not drawing smoothing.
+            if call(UnitExists,selected)==true and call(UnitIsVisible,selected)==true
+                and call(UnitIsDeadOrGhost,selected)==false and call(UnitIsFriend,"player",selected)==true
+                and call(UnitPlayerControlled,selected)==false and call(UnitFactionGroup,"player")==faction then return map,x,y end
+            return
+        end
         local now=call(GetTime);local old=lastMeasuredFinisher
         if finite(now) and old and old.q==id and old.m==map and old.g==match and now>=old.at and now-old.at<=3 and
             (tx-old.tx)^2+(ty-old.ty)^2<=3^2 then return map,old.x,old.y end
@@ -2279,6 +2324,7 @@ end
 
 local function sameTurnInRoute(a,b)
     return a==b or type(a)=="table" and type(b)=="table" and a[1]==b[1] and a[2]==b[2] and a[3]==b[3]
+        and a.liveSight==b.liveSight
 end
 
 function AT.RefreshQuests(routeAlreadyHandled)
