@@ -2363,7 +2363,7 @@ function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
     observer=CreateFrame("Frame")
-    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady
+    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -2383,11 +2383,14 @@ function AT.InitQuestRoute()
                     firstReady=firstReady or call(AT.GetAwaitingNativeTurnInRouteToken)
                 end
                 if not firstReady then movingReady=movingReady or call(AT.GetMovingReadyNativeRouteToken) end
-                if not firstReady and not movingReady and not visibleReady then
-                    local prior=plottedReadyFinisher()
+                if not firstReady and not movingReady and not (visibleReady or visiblePacket) then
+                    -- R120 has already certified B but the ordinary nearby
+                    -- scan has not yet settled it as a native-only ready leg.
+                    visiblePacket=call(AT.GetLiveFinisherNativeContinuationToken)
+                    local prior=not visiblePacket and plottedReadyFinisher()
                     if prior then visibleReady=call(AT.GetLiveFinisherNativeHandoffToken,prior) end
                 end
-                if not (firstReady or movingReady or visibleReady) then return end
+                if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
             else return end
         else
             normalEvent=true
@@ -2409,8 +2412,8 @@ function AT.InitQuestRoute()
         eventPending=true
         local function update()
             eventPending=nil
-            local normal,changed,path,previous,pose,ready,initial,visible=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady
-            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady=nil,nil,nil,nil,nil,nil,nil,nil
+            local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
+            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket=nil,nil,nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
@@ -2418,6 +2421,7 @@ function AT.InitQuestRoute()
                 -- including when player coordinates briefly aren't readable.
                 local moved=ready and call(AT.WakeMovingReadyNativeRoute,ready)==true
                     or visible and rawequal(visible.previous,plottedReadyFinisher()) and call(AT.WakeLiveFinisherNativeHandoff,visible)==true
+                    or packet and call(AT.WakeLiveFinisherNativeContinuation,packet)==true
                 local first=initial and routeStatus=="turnin_missing" and not painted
                     and call(AT.WakeAwaitingNativeTurnInRoute,initial)==true
                 if moved or first then

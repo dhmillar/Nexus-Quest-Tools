@@ -1202,20 +1202,41 @@ local function sightReadyScope(t)
         and call(Q.IsQuestDisabledForSession,t.quest)==false
 end
 
-function AT.WakeLiveFinisherNativeHandoff(t)
-    if not sightReadyScope(t) then return false end
+local function recentSightPacket(packet,now)
+    return packet and finite(now) and finite(packet.at)
+        and now>=packet.at and now-packet.at<=1.75
+        and focusTurnIn and rawequal(focusTurnIn.nativePacket,packet)
+end
+
+function AT.GetLiveFinisherNativeContinuationToken()
+    local packet=focusTurnIn and focusTurnIn.nativePacket
+    if focus==ownedSuper and not focusFromOrder and not manualHUDQuest and recentSightPacket(packet,call(GetTime)) then
+        return packet
+    end
+end
+
+function AT.WakeLiveFinisherNativeHandoff(t,replacing)
+    local now=call(GetTime)
+    if not finite(now) or not sightReadyScope(t) then return false end
+    if replacing then
+        if not recentSightPacket(replacing,now) or not rawequal(t,replacing.token) then return false end
+    elseif t.point.nativePacket then
+        return false -- an initial A event cannot displace a previously authenticated B
+    end
     local rows=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[t.quest]
     if not isType(rows,"table") or #rows<2 or #rows>16 then return false end
     local info=call(M.GetMapInfo,t.map)
     local world=field(info,"parentMapID")==1415 and 0 or 1
-    local prior,ox,oy=worldPosition(t.map,t.previous.x,t.previous.y)
-    if prior~=world or not finite(ox) or not finite(oy) then return false end
+    local old=replacing or t.previous
+    local prior,ox,oy=worldPosition(t.map,old.x,old.y)
+    if prior~=world or not finite(ox) or not finite(oy)
+        or replacing and (prior~=replacing.world or (ox-replacing.wx)^2+(oy-replacing.wy)^2>.1^2) then return false end
     local gx,gy=readSightReadyPacket(t)
     if not gx or not matchesTurnInReference(t.quest,t.map,gx,gy) then return false end
     local w,wx,wy=worldPosition(t.map,gx,gy)
     if w~=world or not finite(wx) or not finite(wy) or (wx-ox)^2+(wy-oy)^2<=.1^2 then return false end
     local side=t.side=="Alliance" and 1 or 2
-    local recipient,count,near=nil,0,false
+    local recipient,count,near,anchored=nil,0,false,not replacing
     for _,r in ipairs(rows) do
         if r[6]==0 or r[6]==side then
             if r[1]~=t.map or r[4]~=1 or not validID(r[5]) or recipient and recipient~=r[5]
@@ -1224,14 +1245,23 @@ function AT.WakeLiveFinisherNativeHandoff(t)
             if rw~=world or not finite(rx) or not finite(ry) then return false end
             recipient,count=r[5],count+1
             if (rx-wx)^2+(ry-wy)^2<=2^2 then near=true end
+            if replacing and (rx-ox)^2+(ry-oy)^2<=2^2 then anchored=true end
         end
     end
     if not (near and count>=2 and call(AT.IsBundledColdOutdoorPin,{map=t.map,x=gx,y=gy},world)==true
-        and readyNativeGround(t,world,wx,wy) and ownedSuper==t.quest) then return false end
+        and readyNativeGround(t,world,wx,wy) and ownedSuper==t.quest
+        and anchored and (not replacing or recipient==replacing.recipient)
+        and rawequal(t.point.nativePacket,replacing)) then return false end
     -- Keep the live-sighting role until the normal nearby scan. A deferred
     -- solve must re-read the scoped packet, not use B as cached permission.
-    t.point.nativePacket={token=t,x=gx,y=gy,world=world,wx=wx,wy=wy}
+    t.point.nativePacket={token=t,x=gx,y=gy,world=world,wx=wx,wy=wy,recipient=recipient,
+        at=replacing and replacing.at or now}
     return true
+end
+
+function AT.WakeLiveFinisherNativeContinuation(packet)
+    if not recentSightPacket(packet,call(GetTime)) then return false end
+    return AT.WakeLiveFinisherNativeHandoff(packet.token,packet)
 end
 
 -- A ranking-only reference can leave Auto on a ready quest with no GPS

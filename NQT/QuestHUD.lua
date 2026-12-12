@@ -3115,6 +3115,17 @@ local function showObjectiveMobTip(owner)
         end
         return
     end
+    local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
+    local sample,mode,itemContext
+    if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
+        local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
+        if evidence then
+            local live,description=lifecycle.publishedLootHoverObjective(owner,evidence)
+            if not live then hideObjectiveMobTip(owner);return end
+            sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
+            if sample then itemContext=description end
+        end
+    end
     if not objectiveMobTip then
         local tip=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
         tip:SetFrameStrata("TOOLTIP")
@@ -3134,6 +3145,10 @@ local function showObjectiveMobTip(owner)
         tip.instruction=text(tip,"GameFontHighlightSmall")
         tip.instruction:SetPoint("TOPLEFT",tip.mob,"BOTTOMLEFT",0,-5)
         tip.instruction:SetWordWrap(true)
+        tip.objective=text(tip,"GameFontHighlightSmall")
+        tip.objective:SetPoint("TOPLEFT",tip.instruction,"BOTTOMLEFT",0,-5)
+        tip.objective:SetWordWrap(true)
+        tip.objective:SetTextColor(.88,.79,.52)
         tip.loot=text(tip,"GameFontHighlightSmall")
         tip.loot:SetWordWrap(true)
         tip.loot:SetTextColor(.72,.80,.87)
@@ -3149,11 +3164,6 @@ local function showObjectiveMobTip(owner)
     tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
-    local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
-    local sample,mode
-    if id(npc) and not owner.sharedDropPortrait then
-        if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc,true) end
-    end
     local recorded
     if not sample and owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait
         and lifecycle.hasExactChoiceOpenedEvidence(qid,item) then
@@ -3178,15 +3188,23 @@ local function showObjectiveMobTip(owner)
     local loot=sample and openedLootText(sample,mode,false) or recorded or source or sparse
     tip.sparseOpenedReceipt=recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=recorded~=nil
+    tip.publishedLootReceipt=sample~=nil
     if loot then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
+    tip.objective:SetWidth(labelWidth)
+    tip.objective:SetText(itemContext or "")
+    tip.objective:SetShown(itemContext~=nil)
+    tip.loot:ClearAllPoints()
+    tip.loot:SetPoint("TOPLEFT",itemContext and tip.objective or tip.instruction,"BOTTOMLEFT",0,-5)
     tip.loot:SetText(loot or "")
     tip.loot:SetShown(loot~=nil)
     local labelHeight=call(tip.mob.GetStringHeight,tip.mob)
     local instructionHeight=call(tip.instruction.GetStringHeight,tip.instruction)
     local lootHeight=loot and call(tip.loot.GetStringHeight,tip.loot)
+    local objectiveHeight=itemContext and (call(tip.objective.GetStringHeight,tip.objective) or 12)
     tip:SetSize(77+labelWidth,math.max(66,32+(is(labelHeight,"number") and labelHeight or 14)
-        +(is(instructionHeight,"number") and instructionHeight or 12)+(is(lootHeight,"number") and lootHeight+5 or 0)))
+        +(is(instructionHeight,"number") and instructionHeight or 12)+(is(objectiveHeight,"number") and objectiveHeight+5 or 0)
+        +(is(lootHeight,"number") and lootHeight+5 or 0)))
     if not liveMobPortrait(owner,tip.portrait) then bundledMobPortrait(owner,tip.portrait) end
     tip:Show()
 end
@@ -3254,7 +3272,7 @@ function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption)
     if have and h and have~=h or need and n and need~=n then return end
     have,need=have or h,need or n
     if not id(need) or not is(have,"number") or have>=need then return end
-    return caption,record,need
+    return caption,record,need,have
 end
 
 function lifecycle.currentVendorQuest(qid)
@@ -3262,6 +3280,41 @@ function lifecycle.currentVendorQuest(qid)
     local info=id(index) and call(Q.GetInfo,index)
     if field(info,"questID")~=qid then info=nil end
     return Q and lifecycle.supplementalToolStillActive(qid,info)
+end
+
+-- Re-read only this visible portrait's current native counter on hover.
+-- A persisted source receipt is historical and not evidence an objective is
+-- still unfinished after the player loots or replaces the quest in the log.
+function lifecycle.publishedLootHoverObjective(owner,evidence)
+    local qid,item,index=owner.questId,owner.dropItem,owner.lootClickIndex
+    if not lifecycle.wants() or AT.db.questHUDCollapsed or not Q or not id(qid) or not id(item) or not id(index) then return end
+    local held=call(Q.IsOnQuest,qid)
+    if not is(held,"boolean") or not held or not is(call(IsInGroup),"boolean") then return end
+    local v,b=call(GetBuildInfo)
+    local build=(is(b,"number") or is(b,"string")) and tonumber(b)
+    if not is(v,"string") or v~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    local log=call(Q.GetLogIndexForQuestID,qid)
+    local info=id(log) and call(Q.GetInfo,log)
+    if field(info,"questID")~=qid or not lifecycle.supplementalToolStillActive(qid,info) then return end
+    local title,locale=field(info,"title"),call(GetLocale)
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not is(title,"string") or not is(locale,"string") or not def or ((locale=="enUS" or locale=="enGB") and title~=def[9]) then return end
+    local liveTitle=call(Q.GetTitleForQuestID,qid)
+    if not is(liveTitle,"string") or liveTitle~=title then return end
+    local list=call(Q.GetQuestObjectives,qid)
+    local live=is(list,"table") and list[index]
+    local cap,record,need,have=lifecycle.vendorObjectiveProof(qid,live,item)
+    if not cap or cap~=owner.lootClickCaption or record~=owner.lootClickRecord
+        or need~=evidence.count or record and record~=evidence.record then return end
+    for _,key in ipairs({"typeId","typeID"}) do
+        local kind=live[key]
+        if not ordinary(kind) or kind~=nil and kind~=1 then return end
+    end
+    -- Use the actual rendered native item caption; a hyperlink carries its
+    -- ID already checked above. Strip display formatting only.
+    cap=cap:gsub("|Hitem:%d+[^|]*|h%[([^]]+)%]|h","%1")
+    if cap=="" or #cap>180 or cap:find("[|%c]") then return live end
+    return live,("Quest item: %s · %d/%d"):format(cap,have,need)
 end
 
 function AT.IsRankQuestVendorActionCurrent(qid,owner)
@@ -4012,7 +4065,7 @@ end
 
 function lifecycle.stopOpenedReceipts()
     if lifecycle.openedReceiptOwner then lifecycle.closeOpenedReceipt(lifecycle.openedReceiptOwner) end
-    if objectiveMobTip and objectiveMobTip.sparseOpenedReceipt and objectiveMobTip.owner then
+    if objectiveMobTip and (objectiveMobTip.sparseOpenedReceipt or objectiveMobTip.publishedLootReceipt) and objectiveMobTip.owner then
         hideObjectiveMobTip(objectiveMobTip.owner)
     end
 end
@@ -6491,6 +6544,12 @@ function AT.InitQuestHUD()
         local owner=tip and tip.exactChoiceOpenedReceipt and tip.owner
         if owner and (event=="GROUP_ROSTER_UPDATE" or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN")
                 and id(first) and owner.questId==first) then hideObjectiveMobTip(owner) end
+        if tip and tip.publishedLootReceipt and tip.owner and
+            (event=="QUEST_LOG_UPDATE" or event=="BAG_UPDATE_DELAYED" or event=="QUEST_COMPLETE"
+                or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player" or event=="GROUP_ROSTER_UPDATE"
+                or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then
+            hideObjectiveMobTip(tip.owner)
+        end
         local material=lifecycle.openedReceiptOwner
         if material and (material.recentKind=="material" or material.recentKind=="creature") and (event=="GROUP_ROSTER_UPDATE"
             or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
