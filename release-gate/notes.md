@@ -1,8 +1,7 @@
-## Nexus Quest Tools 1.5.1725 for WoW Forever
+## Nexus Quest Tools 1.5.1726 for WoW Forever
 
-- When Auto Focus switches to a different quest, both maps can now replace a provisional path with the first verified native waypoint for the new quest. A late result for the provisional path no longer keeps the wrong line or leaves the maps blank in the tested transitions. Manual focus and map pins are unchanged.
-- Restores 179 previously blank routes to tested pins in The Hinterlands, Un'Goro Crater, and Tanaris, including two tested approaches from Hillsbrad to The Hinterlands.
-- Level Guide Follow Stop now recognizes multiple verified quests offered by the same NPC. After turning in one quest, it points to the next pickup only if that offer is still verified.
-- Rank Quest now explains what to do for 40 scripted escorts and defenses that previously showed blank instructions.
+- Restores 125 previously blank walking routes to tested pins in Burning Steppes, Loch Modan, the Badlands, and from Swamp of Sorrows to Redridge. Previously working Wetlands routes are unchanged.
+- Level Guide no longer recommends a paid turn-in the character cannot afford. Dungeon Browse rechecks the occupied floor when opened so a stale ready quest does not look available to turn in.
+- Rank Quest adds actionable clues for 39 investigations that previously showed blank instructions, including the separate Captain Sander treasure steps and Hyjal searches.
 
-Verified in offline event replays on supported Forever builds 71139, 71309, and 71346. Not a guarantee of coverage for every route.
+Verified with offline Forever event replays. These fixes do not guarantee a route for every possible quest or map pin.
