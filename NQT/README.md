@@ -439,6 +439,8 @@ Selected live Forever field counters can show practical authored directions alon
 
 ### In-world native combat objectives
 
+Rank Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 The orange objective badge and unit tooltip cover additional exact active outdoor kill targets. The native typed quest and objective, originally named kill target, independently observed creature ID and quest chart have to agree; the unit must actually be attackable. These are progress markers for units already visible, not new map positions, targeting macros or drop rates. Sources: [Efficient Games](https://efficient.games) [Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ### Rank Quest additional loot sources

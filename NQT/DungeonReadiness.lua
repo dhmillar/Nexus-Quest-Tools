@@ -409,6 +409,19 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==349 and intents and selected then
+        local maraudon=safe(AT.GetMaraudonQuestEvidence,result,place,r.quest,status,plan.arrival)
+        if maraudon then
+            plan.maraudonQuest=maraudon
+            plan.preparation={note=maraudon.note}
+            if maraudon.exterior then plan.partyRequired=false end -- exact outdoor interaction only
+            if maraudon.next.kind=="turn_in" and plan.next.kind=="turn_in" and plan.next.actor==maraudon.next.actor
+                and (maraudon.handoffMap and plan.next.mapID==maraudon.handoffMap
+                    or maraudon.cave and maraudon.inside and positive(plan.arrival.floorID) and plan.next.mapID==plan.arrival.floorID) then
+                plan.next.label=maraudon.next.label
+            else plan.next=maraudon.next end
+        end
+    end
     if inspectScene and spec[2]==43 and intents and selected then
         local wailing=safe(AT.GetWailingQuestEvidence,result,place,r.quest,status,plan.arrival)
         if wailing then

@@ -14874,6 +14874,12 @@ local function buildWindow()
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
                 end
+                local maraudon=w.dungeonPlan and w.dungeonPlan.maraudonQuest
+                if w.mode=="dungeons" and maraudon and maraudon.bagItem and w.selectedQuest==maraudon.questID
+                    and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.CheckMaraudonQuestBagChange,result,maraudon.questID)==true then
+                    queueRefresh(false,true) -- selected exact tool only, no census
+                end
                 local lower=w.dungeonPlan and w.dungeonPlan.lowerSpireQuest
                 if w.mode=="dungeons" and lower and w.selectedQuest==lower.questID
                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckLowerSpireQuestBagChange,result,lower.questID,lower.state)==true then

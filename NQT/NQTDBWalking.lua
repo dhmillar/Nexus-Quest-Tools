@@ -6059,6 +6059,46 @@ function api.WalkTanarisCoastObjective(owner,from,to,callback,onWork)
     end,onWork,true)
 end
 
+-- Compare only a real selected quest's one exact native zone waypoint
+-- against ordinary alternatives. The signed arc must have its own phase,
+-- build, faction and occupied-floor proof; no generic pin/turn-in reuse.
+local function typedNativeAlternative(origin,targets,shorterThan)
+    if #targets<2 or #targets>8 then return end
+    local quest,source=call(AT.GetWalkingNavigationID)
+    if not finite(quest) or quest<=0 or issecretvalue and issecretvalue(source)
+        or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby")
+        or not C_QuestLog or not (exactItemSurveySpecs[quest] or exactSurveyVariants[quest]) then return end
+    local map=origin.map
+    local x,y=call(C_QuestLog.GetNextWaypointForMap,quest,map)
+    if not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 or (x==0 and y==0) then return end
+    for i,target in ipairs(targets) do
+        if target.map==map and abs(target.x-x)<1e-7 and abs(target.y-y)<1e-7 then
+            local world,a,b=project(origin)
+            if not (finite(world) and finite(a) and finite(b)) then return end
+            if shorterThan then
+                -- Skip reconstruction when the direct distance alone is
+                -- already too long to beat the existing admitted walk.
+                local other,u,v=project(target)
+                if not (other==world and finite(u) and finite(v)
+                    and (u-a)^2+(v-b)^2<shorterThan^2) then return end
+            end
+            local path=surveyedLeg(origin,target,false,false,true,true)
+            if path and (not shorterThan or path.yards<shorterThan)
+                and (path.questSurveyPhase=="exact-objective-survey" or path.questSurveyPhase=="exact-item-survey") then
+                path.questSurveyNativeGoal={map=map,x=target.x,y=target.y}
+                if AT.IsQuestSurveyPhaseCurrent(path) then
+                    local _,_,z=call(UnitPosition,"player")
+                    if not finite(z) then return end
+                    path.targetIndex=i
+                    path.signedAlternative={side=playerSide(),map=map,world=world,worldX=a,worldY=b,z=z}
+                    return path,i
+                end
+            end
+            break
+        end
+    end
+end
+
 function api.WalkBestPath(_,from,targets,callback,onWork)
     local D,sx,sy,witness=startCell(from)
     if not sx then return nil,"offmesh" end
@@ -6069,6 +6109,18 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
     local goals,seen,i,cancel,stopped,projectable={},{},0
     local stride=D.ny*D.cells
     local retries=0
+    local function complete(route,why)
+        if stopped then return end
+        -- Existing endpoint/stopping precision differs between a coarse cell
+        -- and an exact survey. Only replace a successful route with a clear
+        -- >=16 yard advantage, and never retry projection or search budgets.
+        local limit=route and finite(route.yards) and route.yards-16 or nil
+        if (limit and limit>0) or not route and (why=="offmesh" or why=="unreachable") then
+            local exact=typedNativeAlternative(from,targets,limit)
+            if exact then callback(exact);return end
+        end
+        callback(route,why)
+    end
     -- A distant alternative can disable a signed local contour for all goals.
     -- Compare one independently eligible singleton but do not introduce its
     -- contour into the shared solve or change the caller's destination index.
@@ -6089,8 +6141,8 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
             if stopped then return end
             if candidate and candidate.yards<route.yards then
                 candidate.targetIndex=choice[3]
-                callback(candidate)
-            else callback(route) end
+                complete(candidate)
+            else complete(route) end
         end,nil,onWork,nil,nil,witness,6000)
         return true
     end
@@ -6108,7 +6160,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
                     end
                 end
             end
-            if not preferLocalSingleton(route) then callback(route,why) end
+            if not preferLocalSingleton(route) then complete(route,why) end
         end,goals,onWork,nil,nil,witness)
     end
     local function collect()
@@ -6118,7 +6170,7 @@ function api.WalkBestPath(_,from,targets,callback,onWork)
             i=i+1
             local target=targets[i]
             if not target then
-                if #goals==0 then callback(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return end
+                if #goals==0 then complete(nil,projectable and "unreachable" or hostileTarget and "hostile_settlement" or "offmesh");return end
                 plan()
                 return
             end
@@ -6380,40 +6432,23 @@ end
 -- A rejected coarse origin can still have a small set of independently
 -- witnessed walks. Compare only these exact targets, never unsigned joins.
 function AT.GetBundledSignedObjectiveAlternative(origin,targets)
-    if #targets<2 or #targets>4 then return end
+    if #targets<2 or #targets>8 then return end
     local build=geometryEvidenceBuild()
     if (issecretvalue and issecretvalue(build)) or build~="71139" or not eligible(origin) then return end
     local _,_,z=call(UnitPosition,"player")
     if not finite(z) then return end
     local best,index
-    for i,target in ipairs(targets) do
-        if target.map==origin.map then
-            local path=surveyedLeg(origin,target,false,false,true)
-            if path and (not best or path.yards<best.yards) then best,index=path,i end
-        end
-    end
-    if not best then
-        -- A second native/canonical POI can make an exact typed field
-        -- survey look like a generic multi-target request. Ordinary
-        -- providers have already declined here. Use only the one live,
-        -- identity-matched zone waypoint and its already signed walk.
-        local quest,source=call(AT.GetWalkingNavigationID)
-        if not finite(quest) or quest<=0 or issecretvalue and issecretvalue(source)
-            or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby")
-            or not C_QuestLog or not (exactItemSurveySpecs[quest] or exactSurveyVariants[quest]) then return end
-        local map=origin.map
-        local x,y=call(C_QuestLog.GetNextWaypointForMap,quest,map)
-        if not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 or (x==0 and y==0) then return end
+    if #targets<=4 then
         for i,target in ipairs(targets) do
-            if target.map==map and abs(target.x-x)<1e-7 and abs(target.y-y)<1e-7 then
-                local path=surveyedLeg(origin,target,false,false,true,true)
-                if path and (path.questSurveyPhase=="exact-objective-survey" or path.questSurveyPhase=="exact-item-survey") then
-                    path.questSurveyNativeGoal={map=map,x=target.x,y=target.y}
-                    if AT.IsQuestSurveyPhaseCurrent(path) then best,index=path,i end
-                end
-                break
+            if target.map==origin.map then
+                local path=surveyedLeg(origin,target,false,false,true)
+                if path and (not best or path.yards<best.yards) then best,index=path,i end
             end
         end
+    end
+    if not best or best.yards>16 then
+        local exact,i=typedNativeAlternative(origin,targets,best and best.yards-16 or nil)
+        if exact then return exact,targets[i] end
     end
     if best then
         best.targetIndex=index

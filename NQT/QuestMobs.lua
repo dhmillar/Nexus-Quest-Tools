@@ -2484,6 +2484,117 @@ function AT.GetRankQuestNativeFieldHint(qid,o)
     return rule[8]
 end
 
+-- Live bag-only notices for exact pending steps with an independently recorded
+-- quest-item action. These profiles do not start routes, create item buttons,
+-- guess the nearest source, or interpret a bank item as carried.
+local exactQuestToolPrep={
+    [553]={"Helcular's Revenge",267,"ffffffffffffffff","Horde",3710,"Rod of Helcular",{[71139]=true,[71309]=true,[71346]=true},{{380545,1768,"flame of azel charged",2,1,{[71139]=true,[71309]=true,[71346]=true}},{380546,1769,"flame of veraz charged",2,1,{[71139]=true,[71309]=true,[71346]=true}},{380547,1770,"flame of uzel charged",2,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [592]={"Saving Yenniku",33,"ffffffffffffffff","Horde",3912,"Soul Gem",{[71139]=true,[71309]=true,[71346]=true},{{380402,3913,"filled soul gem",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [924]={"The Demon Seed",14,"ffffffffffffffff","Horde",4986,"Flawed Power Stone",{[71139]=true},{{380688,3525,"destroy the demon seed",2,1,{[71139]=true}}}},
+    [974]={"Finding the Source",490,"ffffffffffffffff","",12472,"Krakle's Thermometer",{[71139]=true,[71309]=true,[71346]=true},{{380862,10541,"find the hottest area of fire plume ridge",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [1861]={"Mirror Lake",0,"ffffffffffffffff","Alliance",7207,"Mirror Lake sampling flask",{[71139]=true,[71309]=true,[71346]=true},{{381655,7206,"mirror lake water sample",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [3123]={"Testing the Vessel",357,"ffffffffffffffff","Horde",9618,"Wildkin Muisek Vessel",{[71139]=true,[71309]=true,[71346]=true},{{381982,9594,"wildkin muisek",1,10,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [3124]={"Hippogryph Muisek",357,"ffffffffffffffff","Horde",9619,"Hippogryph Muisek Vessel",{[71139]=true,[71309]=true,[71346]=true},{{381834,9595,"hippogryph muisek",1,10,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [3126]={"Treant Muisek",357,"ffffffffffffffff","Horde",9606,"Treant Muisek Vessel",{[71139]=true,[71346]=true},{{381836,9593,"treant muisek",1,3,{[71139]=true,[71346]=true}}}},
+    [3127]={"Mountain Giant Muisek",357,"ffffffffffffffff","Horde",9621,"Mountain Giant Muisek Vessel",{[71139]=true,[71346]=true},{{382238,9597,"mountain giant muisek",1,7,{[71139]=true,[71346]=true}}}},
+    [3883]={"Alien Ecology",490,"ffffffffffffffff","",11132,"Scraping Vial",{[71139]=true,[71309]=true,[71346]=true},{{383262,11131,"hive wall sample",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [4024]={"A Taste of Flame",1584,"ffffffffffffffff","",11231,"Altered Black Dragonflight Molt",{[71139]=true,[71309]=true,[71346]=true},{{382475,11230,"encased fiery essence",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [4201]={"The Love Potion",1584,"ffffffffffffffff","",11412,"Nagmara's empty vial",{[71139]=true,[71309]=true,[71346]=true},{{383266,11413,"nagmara's filled vial",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [4505]={"Well of Corruption",361,"ffffffffffffffff","Horde",12566,"water sampling container",{[71139]=true,[71309]=true,[71346]=true},{{383163,12567,"filled flasket",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [4726]={"Broodling Essence",46,"ffffffffffffffff","",12284,"Draco-Incarcinatrix 900",{[71139]=true,[71309]=true,[71346]=true},{{383361,12283,"broodling essence",1,8,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [4729]={"Kibler's Exotic Pets",1583,"ffffffffffffffff","",12262,"worg pup cage",{[71139]=true,[71309]=true,[71346]=true},{{383133,12263,"caged worg pup",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [4735]={"Egg Collection",1583,"ffffffffffffffff","",12287,"Collectronic Module",{[71139]=true,[71309]=true,[71346]=true},{{383403,12241,"collected dragon egg",1,8,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [5098]={"All Along the Watchtowers",28,"ffffffffffffffff","",12815,"Beacon Torch",{[71139]=true,[71309]=true,[71346]=true},{{382817,10903,"tower two marked",0,1,{[71139]=true,[71309]=true,[71346]=true}},{382818,10904,"tower three marked",0,1,{[71139]=true,[71309]=true,[71346]=true}},{382819,10905,"tower four marked",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [5157]={"Collection of the Corrupt Water",361,"ffffffffffffffff","Horde",12922,"Empty Canteen",{[71139]=true,[71309]=true,[71346]=true},{{382725,12907,"corrupt moonwell water",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [6122]={"The Principal Source",0,"55155555b1354c4d","Alliance",15844,"Empty Cliffspring Falls Sampler",{[71139]=true,[71309]=true,[71346]=true},{{383464,15845,"filled cliffspring falls sampler",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [6395]={"Marla's Last Wish",154,"ffffffffffffffff","Horde",16333,"Samuel Fipps' remains",{[71139]=true,[71346]=true},{{383005,178090,"samuel's remains buried",2,1,{[71139]=true,[71346]=true}}}},
+    [7003]={"Zapped Giants",357,"ffffffffffffffff","",18904,"Zorbin's Ultra-Shrinker",{[71139]=true,[71309]=true,[71346]=true},{{383268,18956,"miniaturization residue",1,15,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [7029]={"Vyletongue Corruption",2100,"ffffffffffffffff","",17693,"Coated Cerulean Vial",{[71139]=true,[71309]=true,[71346]=true},{{383836,17696,"filled cerulean vial",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [76160]={"Stalk With The Earthmother",215,"0000000000000020","Horde",206176,"Mortar and Pestle",{[71139]=true,[71309]=true,[71346]=true},{{436363,206175,"pine salve",1,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [91770]={"Bark Bite",616,"ffffffffffffffff","",247963,"Fraxinus's poultice",{[71139]=true,[71309]=true,[71346]=true},{{463415,248366,"fraxinus soothed",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [92753]={"Destruction in Deadmines",1581,"55155555b1354c4d","Alliance",254553,"Extra-Destructive Explosives",{[71139]=true,[71309]=true,[71346]=true},{{465741,253370,"explosives placed",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [93747]={"Violence Into Verdure",616,"ffffffffffffffff","",269944,"enchanted seeds",{[71139]=true,[71309]=true,[71346]=true},{{474450,262036,"ruined ballista reclaimed",0,1,{[71139]=true,[71309]=true,[71346]=true}},{474451,266886,"ruined flying machine reclaimed",0,1,{[71139]=true,[71309]=true,[71346]=true}},{474452,266887,"ruined catapult reclaimed",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [95165]={"See Ya, Scallywags!",16591,"ffffffffffffffff","",268505,"Remote Explosive Charge",{[71139]=true,[71309]=true,[71346]=true},{{470100,629425,"first ship charge planted",2,1,{[71139]=true,[71309]=true,[71346]=true}},{470101,629426,"second ship charge planted",2,1,{[71139]=true,[71309]=true,[71346]=true}},{470102,629427,"third ship charge planted",2,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [96241]={"Talkin' bout Toxins, Mon",215,"aa2aaaaa4e0ab3b2","Horde",273015,"Toxin Extractor",{[71139]=true,[71309]=true,[71346]=true},{{472575,273001,"gloomrise toxin sample",1,5,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [96435]={"A Fitting End",616,"ffffffffffffffff","",273296,"warlock bones",{[71139]=true,[71309]=true,[71346]=true},{{474262,266513,"warlock bones thrown on slime altar",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
+    [99134]={"Discipline",85,"aa2aaaaa4e0ab3b2","Horde",286176,"disciplinary rod",{[71139]=true,[71309]=true,[71346]=true},{{479408,1746,"deathguards motivated",0,5,{[71139]=true,[71309]=true,[71346]=true}}}},
+}
+local questToolItemFields={"itemID","itemId","objectID","objectId"}
+local questToolNPCFields={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","objectID","objectId"}
+local function questToolPending(o,r,build)
+    if not r[6][build] or not public(o,"table") or not public(o.type,"string")
+        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string") or #o.text>190 then return false end
+    local k,typ=o.type,o.objectiveType
+    local idType=r[4]
+    if not (public(typ,"nil") or public(typ,"number") and typ==idType) then return false end
+    local subjects
+    if idType==1 and k=="item" then
+        subjects=questToolItemFields
+    elseif idType==2 and (k=="gameObject" or k=="object") then
+        subjects=nativeActionSubjects
+    elseif idType==0 and (k=="monster" or k=="kill") then
+        subjects=questToolNPCFields
+    else return false end
+    if not nativeActionIdentity(o,nativeActionRecords,r[1]) or not nativeActionIdentity(o,subjects,r[2]) then return false end
+    if idType==1 then
+        for _,f in ipairs(fieldNPCSubject) do if not public(o[f],"nil") then return false end end
+        for _,f in ipairs(fieldNonSubjects) do if not public(o[f],"nil") then return false end end
+    elseif idType==2 then
+        for _,f in ipairs(nativeActionNotObjects) do if not public(o[f],"nil") then return false end end
+    elseif idType==0 then
+        for _,f in ipairs(fieldItemSubject) do if not public(o[f],"nil") then return false end end
+        for _,f in ipairs(fieldNonSubjects) do if not public(o[f],"nil") then return false end end
+    end
+    for _,f in ipairs(fieldCriteriaSubject) do if not public(o[f],"nil") then return false end end
+    for _,f in ipairs(fieldAreaSubject) do if not public(o[f],"nil") then return false end end
+    local raw=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local line=cleanObjective(raw)
+    if not line or line:gsub("[%.!]+$","")~=r[3] then return false end
+    local n,got=o.numRequired,o.numFulfilled
+    local count,total=raw:match("(%d+)%s*/%s*(%d+)")
+    if not public(n,"number") or not public(got,"number") or n~=r[5] or got%1~=0 or got<0 or got>=n
+        or count and (tonumber(count)~=got or tonumber(total)~=n) then return false end
+    for rawID in raw:gmatch("|Hitem:(%d+)") do if idType~=1 or tonumber(rawID)~=r[2] then return false end end
+    return true
+end
+function AT.GetRankQuestMissingToolHint(qid,list)
+    local p=pos(qid) and exactQuestToolPrep[qid]
+    if not p or not english() or not public(list,"table") or #list<1 or #list>25 then return end
+    local build,v=cohortClientBuild()
+    if not pos(build) or not public(v,"string") or v~="1.60.1" or not p[7][build] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] or title~=nil and title~=p[1]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsQuestDisabledForSession,qid)==true
+        or value(Q and Q.IsFailed,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true or ready==true or ready==1 then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[4]~="" and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+    end
+    local missing
+    for _,r in ipairs(p[8]) do
+        local n=0
+        for _,o in ipairs(list) do
+            if questToolPending(o,r,build) then n=n+1 end
+        end
+        if n>1 then return end -- repeated objective list cannot prove a phase
+        if n==1 then missing=true end
+    end
+    if not missing then return end
+    local getCount=C_Item and C_Item.GetItemCount or GetItemCount
+    local count=value(getCount,p[5],false,false,false,false)
+    if not public(count,"number") or count~=0 then return end
+    local name=value(C_Item and C_Item.GetItemNameByID,p[5])
+    if not public(name,"string") or name=="" or #name>120 or name:find("[|\n\r]") then name=p[6] end
+    return "Quest tool not in bags: "..name.."."
+end
+
 -- Read-only authored scouting/contact instructions from exact native quests.
 -- A reported exploration requirement is not a waypoint or known walk.
 -- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.

@@ -1815,9 +1815,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         clear()
         lastPublished=nil
         -- Only a presently held objective, after both ordinary providers
-        -- decline, can use the already-signed local alternative. The cache
-        -- prevents repeated scans on the same sample; a changed set is fresh.
-        if not why and not cache.turnIn and not cache.stale and #cache.points>=2 and #cache.points<=4
+        -- decline, can use the already-signed local alternative. Dense lists
+        -- preserve only the authoritative typed location, not a bigger scan
+        -- of unsigned alternatives. Cache refusals for the same sample.
+        if not why and not cache.turnIn and not cache.stale and #cache.points>=2 and #cache.points<=8
             and AT.GetBundledSignedObjectiveAlternative then
             local _,source=AT.GetWalkingNavigationID()
             local attempted=lastSignedRefusal

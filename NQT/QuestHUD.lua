@@ -3606,6 +3606,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
     end
     if not ready and not row.partyOnly then
+        local missingTool=call(AT.GetRankQuestMissingToolHint,row.id,list)
+        if is(missingTool,"string") then add(missingTool,0,1,.68,.40) end
         local nextAction=call(AT.GetRankQuestHeldItemStep,row.id,list) or landmarkHint
         if is(nextAction,"string") and nextAction~="" then
             add("|cff9bd6d4Next: "..nextAction.."|r",0)

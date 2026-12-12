@@ -2867,7 +2867,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local f=read(UnitFactionGroup,"player")
         if f=="Alliance" or f=="Horde" then return f end
     end
-    local watchControls,watchBag,watchFee,watchReward
+    local watchControls,watchBag,watchFee,watchReward,watchFocus
     local seenFee
     local function readFee(qid)
         local Q=C_QuestLog
@@ -2903,6 +2903,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if watchBag then watchBag(false) end
         if watchFee then watchFee(nil) end
         if watchReward then watchReward(nil) end
+        if watchFocus then watchFocus(false) end
+        follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
     end
     local function ownsCharacter()
         return run and AT.db and AT.db.enabled
@@ -2980,8 +2982,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         seenFee=fee
         if had~=(fee~=nil) then read(fee and sheet.RegisterEvent or sheet.UnregisterEvent,sheet,"PLAYER_MONEY") end
     end
+    local watchingFocus
+    watchFocus=function(enabled)
+        if watchingFocus==enabled then return end
+        watchingFocus=enabled
+        local fn=enabled and sheet.RegisterEvent or sheet.UnregisterEvent
+        for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do read(fn,sheet,event) end
+    end
     sheet:SetScript("OnHide",function()
-        watchBag(false);watchFee(nil)
+        watchBag(false);watchFee(nil);watchFocus(false)
+        follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
+        if follow.focus then follow.focus:Hide() end
         if watchReward then watchReward(nil) end
     end)
     sheet:SetScript("OnEvent",function(_,event)
@@ -2994,6 +3005,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             -- The display only changes when this exact cost or shortfall
             -- changes; already-affordable coin updates need no redraw.
             if not sameFee(seenFee,readFee(seenFee.id)) then follow:Render() end
+        elseif watchingFocus and (event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_REGEN_ENABLED") and sheet:IsShown() then
+            follow:Render()
         elseif watching and (event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED") then
             follow:Render()
         end
@@ -3510,6 +3523,68 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end)
     if desk.StyleAction then desk.StyleAction(follow.map,false) end
     follow.map:Hide()
+    local function exactLocalFocus(q,phase,proof,fee)
+        if not (q and proof and proof.id==q.id and proof.phase==phase and not proof.terrain
+            and proof.map==w.result.currentMap and (phase=="objectives" or phase=="turn_in" and safeTitle(proof.actor))
+            and ordinary(proof.x) and type(proof.x)=="number" and proof.x>0 and proof.x<1
+            and ordinary(proof.y) and type(proof.y)=="number" and proof.y>0 and proof.y<1
+            and not feeBlocks(fee,phase)) then return end
+        local enabled=AT.db.showQuestRoute
+        if enabled==false then return "routing_off" end
+        if enabled~=true then return end
+        local combat=read(InCombatLockdown)
+        if combat==true then return "combat" end
+        if combat~=false then return "unavailable" end
+        return read(AT.GetLevelGuideJourneyTrackState,q,phase)
+    end
+    local focusNotice={
+        waypoint="Your pin has priority. Map preview is still available.",
+        other="Another quest is focused. Your navigation stays unchanged.",
+        routing_off="Routing Engine is off. Map preview is still available.",
+        combat="You can focus this quest after combat.",
+        active="Quest focused. Follow a route if one is available.",
+    }
+    follow.focus=theme.button(sheet,"Focus quest",114,24,0,0,function(btn)
+        local press=follow.focusPress
+        follow.focusPress=nil
+        local shown,member,scope=follow.focusProof,follow.focusMember,run
+        if press then shown,member,scope=press.proof,press.member,press.scope end
+        if not (shown and member and scope and opened==scope and btn:IsShown() and sheet:IsShown()
+            and owns() and member.phase=="held") then return end
+        if not (read(w.RefreshJourneyEvidence,w)==true and opened==scope and run==scope and owns()
+            and member.phase=="held") then
+            if run==scope and opened==scope and owns() then mapNote="Focus unavailable. Review the current step." end
+            frame:Update();return
+        end
+        local phase,q,proof,fee
+        if scope.members then
+            local now=visit(scope)
+            if now and now.member==member then phase,q,proof,fee=now.phase,now.q,now.proof,now.fee end
+        else
+            local _,_,state,quest,_,_,cost=status(member)
+            phase,q,fee=state,quest,cost
+            proof=mapProof(q,phase)
+        end
+        if not sameMap(shown,proof) then
+            mapNote="The quest step changed. Review it before focusing."
+        else
+            local state=exactLocalFocus(q,phase,proof,fee)
+            if state=="available" then
+                local success,reason=read(AT.TrackLevelGuideJourneyStep,q,phase,false)
+                mapNote=success and focusNotice.active or focusNotice[reason] or "This quest could not be focused."
+            else mapNote=focusNotice[state] or "This quest cannot be focused right now." end
+        end
+        frame:Update()
+    end)
+    follow.focus:SetScript("OnMouseDown",function(b,button)
+        -- If a sibling becomes next between mouse-down and click, retain
+        -- the consent for the point the player actually saw and pressed.
+        follow.focusPress=button=="LeftButton" and b:IsShown() and opened==run and run
+            and follow.focusProof and follow.focusMember
+            and {proof=follow.focusProof,member=follow.focusMember,scope=run} or nil
+    end)
+    if desk.StyleAction then desk.StyleAction(follow.focus,true) end
+    follow.focus:Hide()
     local function batchHere()
         local e=desk.active
         local single=desk.chosen and desk.chosen.scope=="quick_level"
@@ -3631,8 +3706,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local function hideReviewControls()
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,follow.acceptedOffer,mapNote=nil,nil,nil,nil,nil,nil
-        button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
-        hideSiblings();watchControls(false);watchBag(false);watchFee(nil);watchReward(nil)
+        button:Hide();follow.map:Hide();follow.next:Hide();follow.focus:Hide();sheet:Hide()
+        follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
+        hideSiblings();watchControls(false);watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
     end
     function follow:Clear()
         clear();hideReviewControls()
@@ -3796,6 +3872,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         position(self.stop,sheet,16,hh-37,108,24)
         position(self.map,sheet,134,hh-37,118,24)
         position(self.next,sheet,134,hh-37,118,24)
+        position(self.focus,sheet,260,hh-37,math.min(114,math.max(1,ww-390)),24)
+        self.focus.caption:SetText(ww<489 and "Focus" or "Focus quest")
         position(self.mapNote,sheet,16,hh-60,ww-32,18)
         local y=grouped and (inspecting and 132 or 104) or 82
         local sw,sh=ww-32,hh-y-61
@@ -3824,7 +3902,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer,self.acceptedOffer=nil,nil
         if not showable() then
-            hideSiblings();watchBag(false);watchFee(nil);watchReward(nil)
+            hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
+            self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
             local waiting,context=pauseRun()
             if waiting then
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
@@ -3897,7 +3976,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
         if not presenting then
-            hideSiblings();watchBag(false);watchFee(nil);watchReward(nil)
+            hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
+            self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
             self.map:Hide();self.next:Hide()
             if grouped then visit(run,true) end
@@ -4015,11 +4095,16 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.mapProof,self.mapMember=proof or nil,proof and member or nil
         self.map:SetShown(not not proof)
         self.map.caption:SetText(terrain and terrain.button or mapPhase=="turn_in" and "Hand-in map" or "Objective map")
+        local navigation=member and member.phase=="held" and exactLocalFocus(q,mapPhase,proof,fee)
+        local offerFocus=navigation=="available" and ww>=468
+        self.focusProof,self.focusMember=offerFocus and proof or nil,offerFocus and member or nil
+        self.focus:SetShown(offerFocus)
+        watchFocus(navigation=="available" or navigation=="combat")
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
         local waitingFee=feeBlocks(fee,mapPhase)
         if mapPhase=="at_hand_in" or waitingFee then mapNote=nil end
-        self.mapNote:SetText(mapNote or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
+        self.mapNote:SetText(mapNote or focusNotice[navigation] or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
             or not waitingFee and mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and "No verified map for this step." or "")
         local outcome=run.quickOutcome
         if outcome then
