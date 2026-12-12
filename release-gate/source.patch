@@ -1,3 +1,35 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -8823,7 +8823,8 @@
+         end
+     end
+     if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021
+-        or q.id==869 or q.id==903 or q.id==907 or q.id==913)
++        or q.id==869 or q.id==881 or q.id==882 or q.id==883 or q.id==884 or q.id==885
++        or q.id==903 or q.id==907 or q.id==913)
+         and safe(UnitFactionGroup,"player")=="Horde"
+         and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
+         and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
+@@ -8860,6 +8861,18 @@
+                 if id==869 then
+                     item,need,label,goods,source=5062,12,"Raptor Head","Raptor Heads","Loot them from Barrens raptors."
+                     actor,npc,place="Gazrog",3464,"at the Crossroads"
++                elseif id==881 then
++                    item,need,label,goods,source=5100,1,"Echeyakee's Hide","Echeyakee's Hide","Use the horn at the giant kodo bones northeast of the Crossroads. Defeat Echeyakee and loot the hide."
++                    actor,npc,place="Sergra Darkthorn",3338,"at the Crossroads"
++                elseif id==882 then
++                    item,need,label,goods,source=5101,1,"Ishamuhale's Fang","Ishamuhale's Fang","Bring a zhevra carcass to the dead tree northwest of Ratchet to lure Ishamuhale. Defeat him and loot the fang."
++                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
++                elseif id==883 or id==884 or id==885 then
++                    if id==883 then item,label,source=5099,"Hoof of Lakota'mani","Loot the hoof from Lakota'mani in the Barrens."
++                    elseif id==884 then item,label,source=5102,"Owatanka's Tailspike","Loot the tailspike from Owatanka in the Barrens."
++                    else item,label,source=5103,"Washte Pawne's Feather","Loot the feather from Washte Pawne in the Barrens." end
++                    need,goods=1,label
++                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
+                 elseif id==903 then
+                     item,need,label,goods,source=5096,7,"Prowler Claws","Prowler Claws","Loot them from Savannah Prowlers."
+                     actor,npc,place="Sergra Darkthorn",3338,"at the Crossroads"
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,31 +37,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1586
-+## Version: 1.5.1587
+-## Version: 1.5.1587
++## Version: 1.5.1588
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -1818,7 +1818,18 @@
-                     if side==alt[5] and bw==world and (wx-bx)^2+(wy-by)^2<=16*16 then
-                         for _,p in ipairs(alt[6]) do
-                             local w,px,py=worldPosition(m,p[1],p[2])
--                            if w==world and (wx-px)^2+(wy-py)^2<=16*16 then capture(p[1],p[2],m,backups) end
-+                            if w==world and (wx-px)^2+(wy-py)^2<=16*16 then
-+                                local before=#backups
-+                                capture(p[1],p[2],m,backups)
-+                                -- Keep the exact Jorn turn-in marker, not the nearby dry stand.
-+                                if #backups>before and (id==907 or id==913) and m==1413
-+                                   and source~="waypoint" and x==.4483 and y==.5913
-+                                   and first[5]==3387 and first[6]==2 and first[7]=="Jorn Skyseer"
-+                                   and call(IsIndoors)==false and call(IsInInstance)==false
-+                                   and select(2,call(GetBuildInfo))=="71139" then
-+                                    backups[#backups].keepTurnInMarker=true
-+                                end
-+                            end
-                         end
-                     end
-                 end

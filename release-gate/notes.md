@@ -1,1 +1,1 @@
-- Keeps Jorn Skyseer's Camp Taurajo quest marker fixed for Enraged Thunder Lizards and Cry of the Thunderhawk while walking to the verified nearby approach. The walking path and distance do not change.
+- The Level Guide now gives the next step for Echeyakee and Ishamuhale, and shows the remaining trophies and exact hand-ins for Lakota'mani, Owatanka and Washte Pawne. No new waypoint or route geometry.
