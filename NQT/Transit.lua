@@ -84,7 +84,7 @@ local function distance(a,b)
     if i==nil or i~=j then return end
     return math.sqrt((ax-bx)^2+(ay-by)^2)
 end
-local function discovered(map,wantNew)
+local function discovered(map,wantNew,rowLimit)
     local faction=safe(UnitFactionGroup,"player")
     if not ordinary(faction) then return {} end
     local f=Enum and Enum.FlightPathFaction
@@ -94,7 +94,7 @@ local function discovered(map,wantNew)
     local byID={}
     local seen,duplicate
     if wantNew then seen,duplicate={},{} end
-    if ordinary(nodes) and type(nodes)=="table" then
+    if ordinary(nodes) and type(nodes)=="table" and (not rowLimit or #nodes<=rowLimit) then
         for _,node in ipairs(nodes) do
             if seen then
                 local id=field(node,"nodeID")
@@ -111,6 +111,65 @@ local function discovered(map,wantNew)
         end
     end
     return byID,duplicate
+end
+-- Two native scopes can initially expose the exact same reachable stops.
+-- Prefer the continent only when it can stand in for every local choice.
+-- This is captured once on the ordinary event, not by polling a second map.
+local function equivalentTaxiScopes(localScope,worldScope,board,ids,state)
+    local localMap,worldMap=localScope.map,worldScope.map
+    local build=buildEpoch()
+    if build~="71139" and build~="71309" and build~="71346" or #ids>=MAX_LANDS then return false end
+    local mapAPI,taxiAPI,character=C_Map,C_TaxiMap,AT.char
+    local side=safe(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" then return false end
+    local function scopedRows(scope)
+        local picked,allIDs,slots={},{},{}
+        if type(scope.rows)~="table" or #scope.rows>1024 then return end
+        for _,row in ipairs(scope.rows) do
+            local id,slot=field(row,"nodeID"),field(row,"slotIndex")
+            if positiveID(id) then
+                if allIDs[id] then return end
+                allIDs[id]=true
+            end
+            if positiveID(slot) then
+                if slots[slot] then return end
+                slots[slot]=true
+            end
+            local kind=field(row,"state")
+            if kind==state.Current or kind==state.Reachable then
+                local p=location(scope.map,row)
+                if not p or not positiveID(slot) or field(row,"isMapLayerTransition")~=false then return end
+                picked[id]={p=p,slot=slot,state=kind}
+            end
+        end
+        return picked
+    end
+    local a,b=scopedRows(localScope),scopedRows(worldScope)
+    if not a or not b then return false end
+    local function same(a,b,tolerance)
+        if not a or not b or a.id~=b.id or a.name~=b.name then return false end
+        local gap=distance(a,b)
+        return gap~=nil and gap<=tolerance
+    end
+    local function equalChoice(id,kind)
+        local p,q=a[id],b[id]
+        return p and q and p.state==kind and q.state==kind and p.slot==q.slot
+            and same(p.p,q.p,.10)
+    end
+    if not equalChoice(board,state.Current) then return false end
+    for _,id in ipairs(ids) do if not equalChoice(id,state.Reachable) then return false end end
+    -- Each accepted native stop must refer to the same unique known
+    -- station in both faction-filtered map directories. In particular,
+    -- do not substitute a nearby node of the same name.
+    local c,cdup=discovered(localMap,true,1024)
+    local d,ddup=discovered(worldMap,true,1024)
+    local function corroborated(id)
+        return not cdup[id] and not ddup[id] and same(c[id],a[id].p,.10) and same(d[id],b[id].p,.10)
+    end
+    if not corroborated(board) then return false end
+    for _,id in ipairs(ids) do if not corroborated(id) then return false end end
+    return rawequal(C_Map,mapAPI) and rawequal(C_TaxiMap,taxiAPI) and rawequal(AT.char,character)
+        and buildEpoch()==build and safe(UnitFactionGroup,"player")==side
 end
 local function capture()
     liveBoard=nil
@@ -159,9 +218,25 @@ local function capture()
             local cross=distance(result.current,current)
             emptyTie=cross and cross<=5
         end
-        if gap and gap<=150 and (not result or #contents>#result.land or emptyTie) then
-            for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end
-            result={id=current.id,map=map,land=land,current=current,isStop=currentIsStop}
+        local sameRiders
+        if gap and gap<=150 and currentIsStop and result and result.isStop and current.id==result.id
+            and #contents>0 and #contents==#result.land and (map==1414 or map==1415)
+            and field(mapInfo,"mapType")==continent and field(mapInfo,"mapID")==map
+            and field(result.info,"mapID")==result.map and field(result.info,"parentMapID")==map
+            and field(result.info,"mapType")==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then
+            local id,source=safe(AT.GetWalkingNavigationID)
+            if num(id) and id==-1 and ordinary(source) and source=="waypoint" then
+                local start,goal=safe(AT.GetTravelAdvicePoints,id,source)
+                if checkedPoint(start) and checkedPoint(goal) then
+                    sameRiders=equivalentTaxiScopes(result,{map=map,rows=rows},current.id,contents,state)
+                end
+            end
+        end
+        if gap and gap<=150 and (not result or #contents>#result.land or emptyTie or sameRiders) then
+            -- A proven tie preserves the exact order of the learned set.
+            if sameRiders then land=result.land
+            else for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end end
+            result={id=current.id,map=map,land=land,current=current,isStop=currentIsStop,rows=rows,info=mapInfo}
         end
         map=field(mapInfo,"parentMapID")
     end

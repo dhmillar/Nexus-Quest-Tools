@@ -2270,18 +2270,28 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             desk.reading,desk.legNotice,desk.localPickupNotice=nil,nil,nil;clearNotice();frame:Update()
         end
     end
+    local function watchChapterControls(enabled)
+        if desk.chapterWatching==enabled then return end
+        desk.chapterWatching=enabled
+        local fn=enabled and desk.RegisterEvent or desk.UnregisterEvent
+        read(fn,desk,"PLAYER_CONTROL_LOST")
+        read(fn,desk,"PLAYER_CONTROL_GAINED")
+    end
     local function selectArea(a)
         if a then
             if picker.expeditionFollow then picker.expeditionFollow:Clear() end
-            desk.followHere,desk.pickupHandoff,desk.roadbook,desk.chapterRun=nil,nil,nil,nil
-            if desk.chosen and desk.chosen.scope=="chapter" then desk.chosen=nil end
+            desk.followHere,desk.pickupHandoff,desk.roadbook=nil,nil,nil
+            if desk.chapterRun then desk:StopChapter(desk.chapterRun) end
             desk.preview=a.id;desk.focus,desk.focusStamp,desk.reading=nil,nil,nil;clearNotice();frame:Update()
         end
     end
     function desk:Reset(keepChoice)
         if self.CloseOverlaps then self.CloseOverlaps() end
         if self.CloseLegPreview then self:CloseLegPreview() end
-        if not keepChoice then self.chosen,self.horizonFinish,self.chapterRun=nil,nil,nil end
+        if not keepChoice then
+            if self.chapterRun then self:StopChapter(self.chapterRun) end
+            self.chosen,self.horizonFinish=nil,nil
+        end
         self.focus,self.focusStamp,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil,nil
         self.followHere,self.localArea=nil,nil
         if self.herePress then self.herePress=false end
@@ -2334,7 +2344,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if not contact then return end
         self.chapterRun={owner=AT.char,guid=characterKey(),faction=contact.faction,map=contact.map,source=area.id,
             edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false,
-            pickup=chapterLegStamp(area,first.item)}
+            pickup=chapterLegStamp(area,first.item),title=safeTitle(first.item.name)}
+        watchChapterControls(true)
     end
     local function retireChapterLeg(r)
         local follow=picker.expeditionFollow
@@ -2344,10 +2355,43 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     function desk:StopChapter(r)
         if self.chapterRun==r then
             self.chapterRun=nil
+            watchChapterControls(false)
             if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
             self.focus,self.focusStamp,self.reading=nil,nil,nil
         end
     end
+    -- The chart below a confirmed flight is not a ground arrival. Recheck
+    -- only the live player chart, then the original signed Chapter offer.
+    -- No navigation state, walking result or elapsed time proves landing.
+    local function chapterTravel(r,snap,taxi)
+        if taxi==true then
+            r.flight,r.groundEvent=true,nil
+            return "flight"
+        end
+        if not r.flight then return end
+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        if taxi~=false or read(IsInInstance)~=false or not id(raw) or not snap
+            or raw~=snap.rawPlayerMap or not id(snap.currentMap)
+            or read(AT.GetLevelGuidePlayerZoneChart,raw)~=snap.currentMap then return "location" end
+        if snap.currentMap~=r.map then return "away" end
+    end
+    desk:SetScript("OnEvent",function(_,event)
+        local r=desk.chapterRun
+        if not (r and w:IsShown() and frame:IsShown() and picker:IsShown() and frame.areaMode=="leveling"
+            and not (desk.preview or desk.roadbook or desk.followHere)
+            and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")) then return end
+        local taxi=read(UnitOnTaxi,"player")
+        if taxi==true and not r.flight then frame:Update()
+        elseif event=="PLAYER_CONTROL_GAINED" and taxi~=true and r.flight and not r.groundEvent then
+            -- Re-prove the original contact on a real landing, once. An
+            -- early control event with unreadable state cannot consume it.
+            if taxi==false and read(IsInInstance)==false and id(read(C_Map and C_Map.GetBestMapForUnit,"player")) then
+                r.groundEvent=true
+                if not (w.HasQueuedGuideCensus and w:HasQueuedGuideCensus()) then read(w.RefreshJourneyEvidence,w) end
+            end
+            frame:Update()
+        end
+    end)
     -- An already-open exact native NPC offer can be acted on even when
     -- the stock detail/greeting has no POI. The chapter's saved point is
     -- contact identity only here; never copy it into a guide map action.
@@ -2380,7 +2424,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     function desk:ObserveChapter(qid,accepted,liveMap,event)
         local r=self.chapterRun
         if not r or not w:IsShown() or not frame:IsShown() then return end
-        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self.chapterRun=nil;return end
+        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self:StopChapter(r);return end
+        if accepted and (read(UnitOnTaxi,"player")~=false or read(IsInInstance)~=false) then return end
         local pending=r.openPickup
         if pending and r.waiting and accepted and pending.step.questID==qid and pending.snapshot==w.result
             and r.edges[r.index+1]==pending.step and pending.step.requires==r.quest
@@ -2391,7 +2436,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
             r.index,r.quest,r.contact,r.accepted,r.waiting,r.openPickup=r.index+1,qid,pending.step.contact,true,false,nil
             self.chosen={id=r.source,owner=r.owner,character=r.guid,scope="chapter",level=w.result.level,questID=qid}
-            r.pickup=pending.pickup
+            r.pickup,r.title=pending.pickup,safeTitle(pending.step.title)
         elseif r.quest~=qid or r.waiting then return
         elseif accepted and read(liveMap)==r.map then
             r.accepted=true
@@ -2442,12 +2487,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         r.openPickup=nil
         local map=w.result.currentMap
         if self.followHere or self.preview or self.roadbook then return end
-        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player")
-            or (id(map) and map~=r.map) then
-            self.chapterRun=nil
-            if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
-            return
-        end
+        if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self:StopChapter(r);return end
+        if chapterTravel(r,w.result,read(UnitOnTaxi,"player")) then return end
+        r.flight,r.groundEvent=nil,nil
+        if id(map) and map~=r.map then self:StopChapter(r);return end
         if map~=r.map or read(IsInInstance)~=false then return end
         local paid=w.result.completed and w.result.completed[r.quest]==true
             or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
@@ -2463,8 +2506,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if r.waiting and paid then
             local nextStep=r.edges[r.index+1]
             if not nextStep or nextStep.dungeon or nextStep.contact.map~=r.map or nextStep.areaID~=r.source then
-                self.chapterRun=nil
-                if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
+                self:StopChapter(r)
                 return
             end
             local cap=questlogSlots(C_QuestLog,w.result)
@@ -2477,7 +2519,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                             local expected=nextStep.contact
                             if sameChapterSite(now,expected) then
                                 r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
-                                r.pickup=chapterLegStamp(a,row)
+                                r.pickup,r.title=chapterLegStamp(a,row),safeTitle(row.name)
                                 self.focus,self.reading=row.id,nil
                                 self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
                                     level=w.result.level,questID=row.id}
@@ -2501,11 +2543,25 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     function desk:ChapterReview(areas)
         local r,snap=self.chapterRun,w.result
-        if not (r and (r.waiting or not r.accepted) and snap and id(snap.level) and snap.level<60 and snap.currentMap==r.map
-            and read(AT.GetLiveLevelGuideLevel)==snap.level and read(IsInInstance)==false
-            and read(UnitOnTaxi,"player")~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+        if not (r and snap and id(snap.level) and snap.level<60 and read(AT.GetLiveLevelGuideLevel)==snap.level
             and r.owner==AT.char and r.guid==characterKey() and r.faction==read(UnitFactionGroup,"player")
             and not (self.preview or self.followHere or self.roadbook)) then return end
+        local taxi=read(UnitOnTaxi,"player")
+        local travel=chapterTravel(r,snap,taxi)
+        if travel then
+            local stage=travel=="flight" and "Chapter paused on a flight path"
+                or travel=="location" and "Waiting for your outdoor location" or "Outside the selected chapter's area"
+            local note=travel=="flight" and "Wait until you land. The guide won't offer another pickup or change your pin in flight."
+                or travel=="location" and "The game hasn't confirmed your outdoor position. Your chapter stays selected."
+                or "The chapter stays selected. Return to its area to recheck it, or resume Auto for work here."
+            local actor=r.contact and safeTitle(r.contact.actor)
+            if not (id(r.quest) and r.title and actor) then return end
+            return {scope=r,questID=r.quest,title=r.title,actor=actor,stage=stage,note=note,current=true,travel=travel,
+                allowResume=travel=="away",groundMap=travel=="away" and snap.currentMap or nil,
+                groundRaw=travel=="away" and snap.rawPlayerMap or nil}
+        end
+        if not ((r.waiting or not r.accepted) and snap.currentMap==r.map and read(IsInInstance)==false
+            and taxi~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())) then return end
         if r.openPickup and r.openPickup.snapshot==snap then return end
         local current=not r.waiting
         local contact,title,qid,prior
@@ -5514,18 +5570,27 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.action.bg:SetColorTexture(.24,.17,.086,1)
     pane.action.caption:SetTextColor(unpack(bronze))
+    local function sameChapterReview(a,b)
+        return a and b and a.scope==b.scope and a.questID==b.questID and a.current==b.current
+            and a.travel==b.travel and a.groundMap==b.groundMap and a.groundRaw==b.groundRaw
+    end
     pane.resume=theme.button(pane,"Resume Auto",114,28,0,0,function(b)
-        local shown,desk=pane.chapter,parent.fieldGuide
+        local shown,desk,pressed=pane.chapter,parent.fieldGuide,pane.resumePress
+        pane.resumePress=nil
+        if pressed and (pressed.travel or shown and shown.travel) and not sameChapterReview(pressed,shown) then return end
         if not (shown and desk and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
             and frame.areaMode=="leveling" and pane.census==w.result
             and pane.owner==AT.char and pane.character==characterKey() and desk.chapterRun==shown.scope) then return end
         local refreshed=read(w.RefreshJourneyEvidence,w)
         local fresh=refreshed and desk:ChapterReview()
-        if fresh and fresh.scope==shown.scope and fresh.questID==shown.questID and fresh.current==shown.current then
+        if sameChapterReview(fresh,shown) and fresh.allowResume~=false then
             if parent.expeditionFollow then parent.expeditionFollow:Clear() end
             desk:Reset()
         end
         frame:Update()
+    end)
+    pane.resume:SetScript("OnMouseDown",function(_,mouse)
+        if mouse=="LeftButton" then pane.resumePress=pane.chapter end
     end)
     if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
     pane.resume:Hide()
@@ -5770,7 +5835,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.destination="rank"
         self.action:SetShown(hasZones)
         place(self.resume,self,hasZones and 181 or 15,154,114,28)
-        self.resume:Show()
+        self.resume:SetShown(chapter.allowResume~=false)
     end
     return pane
 end
@@ -8316,8 +8381,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if planner then
             -- A chart being browsed is never evidence of where the player is.
             -- Keep verified areas accessible in Top 10 while location loads.
-            if knownLocation and desk then
-                selected,rank,scoutRecovery=desk:Choice(topZones,areas)
+            if desk then
+                if knownLocation then selected,rank,scoutRecovery=desk:Choice(topZones,areas) end
                 chapterReview=desk:ChapterReview(areas)
                 if chapterReview then selected,rank=nil,nil end
             elseif knownLocation then selected=topZones[1] end

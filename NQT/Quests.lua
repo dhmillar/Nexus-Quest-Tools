@@ -2166,10 +2166,11 @@ function AT.RefreshQuests(routeAlreadyHandled)
     local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn) or changedChart
     local changedTarget
     if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
-        runtime.routeDirty=nil
+        local nativePOI=runtime.routeProjectionDirty==true
+        runtime.routeDirty,runtime.routeProjectionDirty=nil,nil
         local q,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
         if q==focus and validID(q) and (source=="nearby" or source=="nearby-turn-in") then
-            changedTarget=call(AT.InvalidateAutoQuestRouteTargets,q,source)==true or nil
+            changedTarget=call(AT.InvalidateAutoQuestRouteTargets,q,source,nativePOI)==true or nil
         end
     end
     if routeAlreadyHandled~=true and (switched or changedTarget) then call(AT.RefreshQuestRoute) end
@@ -2292,6 +2293,7 @@ function AT.InitQuests()
         -- ID transition. Read it once after the coalesced focus commit.
         if event=="QUEST_POI_UPDATE" and not autoRoute then return end
         if autoRoute and targetEvents[event] then runtime.routeDirty=true end
+        if autoRoute and event=="QUEST_POI_UPDATE" then runtime.routeProjectionDirty=true end
         if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
         else
             if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end

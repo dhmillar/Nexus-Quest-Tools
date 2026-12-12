@@ -4,6 +4,7 @@ local BATCH_SIZE, SAMPLE_SECONDS, REPLAN_YARDS = 256, 0.70, 80
 local candidateCache, state, currentTargets, lastPublished, lastGoodTargets
 local lastRouteProgress, lastSignedRefusal
 local providerBackoff=setmetatable({},{__mode="k"})
+local autoProjectionBackoff
 local NO_CANCEL = function() end
 
 local function finite(n)
@@ -1466,6 +1467,29 @@ local function retriesDrySurface(failure,from,goal,owner,api,snapshot,now)
     return true
 end
 
+-- A native POI update can revalidate the one exact interrupted graph
+-- vertex. Never try a new search because of a lookup gap, a clock tick,
+-- an inferred goal, a hard terrain failure, or normal paint alone.
+local function retriesAutoProjection(failure,from,goal,owner,snapshot)
+    local proof=failure and failure.autoProjection
+    if not proof or not from or not goal or proof.owner~=AT.char or C_Map~=proof.maps
+        or from.map~=failure.map or goal.map~=from.map or not exactDryRetryGoal(failure.autoAuthority,goal)
+        or not (proof.wake or proof.ready) then return false end
+    local dx=(from.x-failure.from.x)*failure.width
+    local dy=(from.y-failure.from.y)*failure.height
+    if dx*dx+dy*dy>.20^2 or not ownsAutoDryPoint(failure.quest,goal,owner) then return false end
+    local z,w,x,y=currentFloorSample()
+    if not (finite(z) and finite(w) and finite(x) and finite(y)
+        and w==failure.originWorld and z==failure.originZ
+        and (x-failure.originWorldX)^2+(y-failure.originWorldY)^2<=.20^2) then return false end
+    if proof.ready then return not proof.started or state and state.autoProjectionRetry==proof end
+    if snapshot or (proof.probes or 0)>=2 then return false end
+    proof.wake,proof.probes=nil,(proof.probes or 0)+1
+    if safe(proof.current)~=true then return false end
+    proof.current,proof.ready=nil,true
+    return true
+end
+
 local function apiForWalking(from, quest, snapshot, key, targets, owner)
     local now=time()
     local lastFailure
@@ -1476,6 +1500,7 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
         local failure=providerBackoff[api]
         if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
             and not retriesProjection(failure,owner,now)
+            and not (not road and targets and #targets==1 and retriesAutoProjection(failure,from,targets[1],owner,snapshot))
             and not (not road and targets and #targets==1 and retriesDrySurface(failure,from,targets[1],owner,api,snapshot,now)) then
             lastFailure=lastFailure or failure.reason
             return
@@ -1502,11 +1527,15 @@ local function ownAutoQuest(quest,source)
         and AT.db and AT.db.enabled~=false and AT.db.autoFocus==true and AT.db.showQuestRoute~=false
 end
 
-function AT.InvalidateAutoQuestRouteTargets(quest,source)
+function AT.InvalidateAutoQuestRouteTargets(quest,source,nativePOI)
     if not ownAutoQuest(quest,source) then return end
     -- Expire only the target observation. Same fingerprint means reuse
     -- the existing in-flight or solved route, not restart the provider.
     if candidateCache and candidateCache.quest==quest then candidateCache=nil end
+    local failed=autoProjectionBackoff
+    local proof=failed and failed.autoProjection
+    if nativePOI and source=="nearby" and failed and failed.quest==quest and time()<failed.untilTime
+        and proof and proof.owner==AT.char and not proof.ready and (proof.probes or 0)<2 then proof.wake=true end
     return true
 end
 
@@ -1519,7 +1548,7 @@ end
 function AT.CancelQuestWalking()
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
-    lastSignedRefusal=nil
+    lastSignedRefusal,autoProjectionBackoff=nil,nil
 end
 
 -- A genuine alternate has already solved and revalidated the new exact
@@ -1640,6 +1669,14 @@ local function fail(job, reason, projectionReady)
         -- that were known when that solve began.
         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
         originWorldX=job.originWorldX,originWorldY=job.originWorldY}
+    if reason=="projection" and not job.autoProjectionRetry and type(job.autoProjectionReceipt)=="function"
+        and ownsAutoDryPoint(job.quest,job.autoAuthority,job)
+        and finite(job.originWorld) and finite(job.originWorldX) and finite(job.originWorldY) and finite(job.originZ)
+        and (job.originWorld==0 or job.originWorld==1) then
+        job.backoff.autoAuthority=job.autoAuthority
+        job.backoff.autoProjection={owner=AT.char,maps=C_Map,current=job.autoProjectionReceipt}
+        autoProjectionBackoff=job.backoff
+    end
     providerBackoff[job.api] = job.backoff
 end
 
@@ -1945,10 +1982,17 @@ local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
     request(job,method,job.best,function(path,why,projectionReady)
+        if why=="projection" and not job.road and not job.usingBackup and not job.turnIn
+            and job.source=="nearby" and exactDryRetryGoal(job.best,job.autoAuthority)
+            and type(projectionReady)=="function" then job.autoProjectionReceipt=projectionReady end
+        if job.autoProjectionRetry and why then fail(job,why);return end
         if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then
             acceptPath(job,path,why,projectionReady)
         end
-    end,function(why) return failDestination(job,why) end)
+    end,function(why)
+        if job.autoProjectionRetry then fail(job,why);return true end
+        return failDestination(job,why)
+    end)
 end
 
 local function estimateNext(job, first)
@@ -2682,6 +2726,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             or (state.cancel and now - (state.lastWork or state.started) > 35)
             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api)
                 or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now)
+                or (#cache.points==1 and retriesAutoProjection(state.backoff,from,cache.points[1],cache,true))
                 or readyDryRetry(state.backoff,from,#cache.points==1 and cache.points[1],cache))) then clear() end
     end
     if not state and not cache.stale then
@@ -2694,6 +2739,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority}
         local prior=providerBackoff[api]
+        if prior and now<prior.untilTime and not road and #cache.points==1 and prior.quest==quest
+            and prior.key==cache.key and retriesAutoProjection(prior,from,cache.points[1],cache,true) then
+            state.autoProjectionRetry=prior.autoProjection
+            state.autoProjectionRetry.started=true
+        end
         if prior and now<prior.untilTime and not road and #cache.points==1 then
             local ready=readyDryRetry(prior,from,cache.points[1],cache)
             if ready and not ready.started then state.dryRetry,ready.started=ready,true end

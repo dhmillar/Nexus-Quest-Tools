@@ -2917,6 +2917,220 @@ function AT.GetRankQuestRetiredToolTile(qid)
     if rule and rule[2] and not pending then return item end
 end
 
+-- Valthalak chain gear hand-ins and exact creature stages. The game can
+-- grant a future chain piece or a usable spell long before this step needs it.
+-- Original Forever quest templates: Efficient Games (CC BY 4.0).
+do
+local rankQuestChainToolStages=(function()
+local stages={}
+    stages[8952]={"Anthion's Parting Words","55155555b1354c4d","Alliance",3,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {384494,16675,"item",1,"beaststalker's boots"},
+        {384495,16678,"item",1,"beaststalker's pants"},
+        {384496,16679,"item",1,"beaststalker's mantle"},
+    }}
+    stages[8953]={"Anthion's Parting Words","55155555b1354c4d","Alliance",8,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {384064,16682,"item",1,"magister's boots"},
+        {384065,16687,"item",1,"magister's leggings"},
+        {384066,16689,"item",1,"magister's mantle"},
+    }}
+    stages[8954]={"Anthion's Parting Words","55155555b1354c4d","Alliance",2,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {384504,16725,"item",1,"lightforge boots"},
+        {384505,16728,"item",1,"lightforge legplates"},
+        {384506,16729,"item",1,"lightforge spaulders"},
+    }}
+    stages[8959]={"Anthion's Parting Words","55155555b1354c4d","Alliance",1,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {384828,16734,"item",1,"boots of valor"},
+        {384829,16732,"item",1,"legplates of valor"},
+        {384830,16733,"item",1,"spaulders of valor"},
+    }}
+    stages[8967]={"The Left Piece of Lord Valthalak's Amulet","ffffffffffffffff","Neutral",0,2557,{[71139]=true,[71309]=true,[71346]=true},{},{[22050]=true},{
+        {384698,16097,"monster",1,"isalien"},
+        {384699,21984,"item",1,"left piece of lord valthalak's amulet"},
+        {384700,22050,"item",1,"brazier of beckoning"},
+    }}
+    stages[8968]={"The Left Piece of Lord Valthalak's Amulet","ffffffffffffffff","Neutral",0,2017,{[71139]=true,[71309]=true,[71346]=true},{},{[22051]=true},{
+        {384404,16101,"monster",1,"jarien"},
+        {384405,16102,"monster",1,"sothos"},
+        {384406,21984,"item",1,"left piece of lord valthalak's amulet"},
+        {384407,22051,"item",1,"brazier of beckoning"},
+    }}
+    stages[8969]={"The Left Piece of Lord Valthalak's Amulet","ffffffffffffffff","Neutral",0,2057,{[71139]=true,[71309]=true,[71346]=true},{},{[22052]=true},{
+        {385059,16118,"monster",1,"kormok"},
+        {385060,21984,"item",1,"left piece of lord valthalak's amulet"},
+        {385061,22052,"item",1,"brazier of beckoning"},
+    }}
+    stages[8989]={"The Right Piece of Lord Valthalak's Amulet","ffffffffffffffff","Neutral",0,1583,{[71139]=true,[71309]=true,[71346]=true},{},{[22049]=true},{
+        {384565,16080,"monster",1,"mor grayhoof"},
+        {384566,22048,"item",1,"lord valthalak's amulet"},
+        {384567,22049,"item",1,"brazier of beckoning"},
+    }}
+    stages[8990]={"The Right Piece of Lord Valthalak's Amulet","ffffffffffffffff","Neutral",0,2557,{[71139]=true,[71309]=true,[71346]=true},{},{[22050]=true},{
+        {384736,16097,"monster",1,"isalien"},
+        {384737,22048,"item",1,"lord valthalak's amulet"},
+        {384738,22050,"item",1,"brazier of beckoning"},
+    }}
+    stages[8991]={"The Right Piece of Lord Valthalak's Amulet","ffffffffffffffff","Neutral",0,2017,{[71139]=true,[71309]=true,[71346]=true},{},{[22051]=true},{
+        {384602,16101,"monster",1,"jarien"},
+        {384603,16102,"monster",1,"sothos"},
+        {384604,22048,"item",1,"lord valthalak's amulet"},
+        {384605,22051,"item",1,"brazier of beckoning"},
+    }}
+    stages[8994]={"Final Preparations","ffffffffffffffff","Neutral",0,25,{[71139]=true,[71309]=true,[71346]=true},{[22048]=true},{[22048]=true},{
+        {385078,22138,"item",40,"blackrock bracer"},
+        {385079,13512,"item",1,"flask of supreme power"},
+    }}
+    stages[8995]={"Mea Culpa, Lord Valthalak","ffffffffffffffff","Neutral",0,1583,{[71139]=true,[71309]=true,[71346]=true},{[22048]=true},{[22056]=true},{
+        {384797,16042,"monster",1,"lord valthalak"},
+        {384798,22048,"item",1,"lord valthalak's amulet"},
+    }}
+    stages[9017]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",3,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {385019,16675,"item",1,"beaststalker's boots"},
+        {385020,16678,"item",1,"beaststalker's pants"},
+        {385021,16679,"item",1,"beaststalker's mantle"},
+    }}
+    stages[9018]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",8,1637,{[71309]=true,[71346]=true},{[21986]=true},{[21986]=true},{
+        {385113,16682,"item",1,"magister's boots"},
+        {385114,16687,"item",1,"magister's leggings"},
+        {385115,16689,"item",1,"magister's mantle"},
+    }}
+    stages[9021]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",9,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {384822,16704,"item",1,"dreadmist sandals"},
+        {384823,16699,"item",1,"dreadmist leggings"},
+        {384824,16701,"item",1,"dreadmist mantle"},
+    }}
+    stages[84179]={"Anthion's Parting Words","55155555b1354c4d","Alliance",11,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {451952,16715,"item",1,"wildheart boots"},
+        {451953,16719,"item",1,"wildheart kilt"},
+        {451954,16718,"item",1,"wildheart spaulders"},
+    }}
+    stages[84182]={"Anthion's Parting Words","55155555b1354c4d","Alliance",2,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {451970,16725,"item",1,"lightforge boots"},
+        {451971,16728,"item",1,"lightforge legplates"},
+        {451972,16729,"item",1,"lightforge spaulders"},
+    }}
+    stages[84183]={"Anthion's Parting Words","55155555b1354c4d","Alliance",5,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {451976,16691,"item",1,"devout sandals"},
+        {451977,16694,"item",1,"devout skirt"},
+        {451978,16695,"item",1,"devout mantle"},
+    }}
+    stages[84190]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",5,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {452018,16691,"item",1,"devout sandals"},
+        {452019,16694,"item",1,"devout skirt"},
+        {452020,16695,"item",1,"devout mantle"},
+    }}
+    stages[84191]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",4,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {452024,16711,"item",1,"shadowcraft boots"},
+        {452025,16709,"item",1,"shadowcraft pants"},
+        {452026,16708,"item",1,"shadowcraft spaulders"},
+    }}
+    stages[84192]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",7,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {452030,16670,"item",1,"boots of elements"},
+        {452031,16668,"item",1,"kilt of elements"},
+        {452032,16669,"item",1,"pauldrons of elements"},
+    }}
+    stages[84193]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",9,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {452036,16704,"item",1,"dreadmist sandals"},
+        {452037,16699,"item",1,"dreadmist leggings"},
+        {452038,16701,"item",1,"dreadmist mantle"},
+    }}
+    stages[84194]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",1,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {452042,16734,"item",1,"boots of valor"},
+        {452043,16732,"item",1,"legplates of valor"},
+        {452044,16733,"item",1,"spaulders of valor"},
+    }}
+    stages[97413]={"Anthion's Parting Words","aa2aaaaa4e0ab3b2","Horde",2,1637,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {475887,16725,"item",1,"lightforge boots"},
+        {475888,16728,"item",1,"lightforge legplates"},
+        {475889,16729,"item",1,"lightforge spaulders"},
+    }}
+    stages[97449]={"Anthion's Parting Words","55155555b1354c4d","Alliance",7,1537,{[71139]=true,[71309]=true,[71346]=true},{[22047]=true},{[22047]=true},{
+        {475926,16670,"item",1,"boots of elements"},
+        {475927,16668,"item",1,"kilt of elements"},
+        {475928,16669,"item",1,"pauldrons of elements"},
+    }}
+return stages
+end)()
+
+local function chainTileObjectiveMatches(o,r)
+    local k=r[3]
+    local kind=o.type
+    if not public(kind,"string") or kind~=k and not (k=="monster" and kind=="kill") then return false end
+    local nativeType=k=="item" and 1 or 0
+    for _,field in ipairs({"objectiveType","typeId","typeID"}) do
+        local v=o[field]
+        if not public(v,"nil") and (not public(v,"number") or v~=nativeType) then return false end
+    end
+    local objects=k=="item" and questToolItemFields or questToolNPCFields
+    if not nativeActionIdentity(o,nativeActionRecords,r[1]) or not nativeActionIdentity(o,objects,r[2]) then return false end
+    local foreign=k=="item" and fieldNPCSubject or fieldItemSubject
+    for _,fields in ipairs({foreign,fieldNonSubjects,fieldCriteriaSubject,fieldAreaSubject}) do
+        for _,f in ipairs(fields) do if not public(o[f],"nil") then return false end end
+    end
+    local raw=o.text
+    if not public(raw,"string") or #raw>200 then return false end
+    for linked in raw:gmatch("|Hitem:(%d+)") do
+        if k~="item" or tonumber(linked)~=r[2] then return false end
+    end
+    local line=cleanObjective(raw:gsub("|Hitem:%d+[^|]*|h%[([^]]+)%]|h","%1"))
+    if not line then return false end
+    line=line:gsub("[%.!]+$","")
+    line=k=="monster" and (killSubject(line) or line) or line
+    if line~=r[5] then return false end
+    local have,need,done=o.numFulfilled,o.numRequired,o.finished
+    if not public(done,"boolean") or not public(need,"number") or need~=r[4]
+        or not public(have,"number") or have%1~=0 or have<0 or have>need or done~=(have==need) then return false end
+    local head,headTotal=raw:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    local tail,tailTotal=raw:match("(%d+)%s*/%s*(%d+)%)?%s*$")
+    if head and (tonumber(head)~=have or tonumber(headTotal)~=need)
+        or tail and (tonumber(tail)~=have or tonumber(tailTotal)~=need) then return false end
+    return true
+end
+
+function AT.GetRankQuestChainTileSuppression(qid)
+    local p=pos(qid) and rankQuestChainToolStages[qid]
+    if not p or not AT.db or AT.db.enabled==false or AT.db.questHUDEnabled~=true or not english() then return end
+    local build,version=cohortClientBuild()
+    local Q=C_QuestLog
+    if version~="1.60.1" or not build or not p[6][build] or value(Q and Q.IsOnQuest,qid)~=true
+        or value(Q and Q.GetTitleForQuestID,qid)~=p[1] or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not native or native[3]~=p[5] or native[5]~=p[2] or native[9]~=p[1] then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[3]~="Neutral" and side~=p[3] then return end
+    if p[2]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[2],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    if p[4]~=0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[4] then return end
+    end
+    local list=value(Q and Q.GetQuestObjectives,qid)
+    if not public(list,"table") or #list~=#p[9] then return end
+    local seen,bossPending={},false
+    for i=1,#p[9] do
+        local o=list[i]
+        if not public(o,"table") then return end
+        local matched
+        for _,r in ipairs(p[9]) do
+            if chainTileObjectiveMatches(o,r) then
+                if matched or seen[r[1]] then return end
+                matched=r
+            end
+        end
+        if not matched then return end
+        seen[matched[1]]=true
+        if matched[3]=="monster" and not o.finished then bossPending=true end
+    end
+    -- A held item is not permission to use it on this step. Both the visual
+    -- list and existing hardware-click recheck consult this same decision.
+    return bossPending and p[7] or p[8]
+end
+end
+
 function AT.GetRankQuestToolTileHint(qid,item)
     if not AT.db or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed or not pos(item) then return end
     local rule,actual,pending=exactToolTilePhase(qid)
