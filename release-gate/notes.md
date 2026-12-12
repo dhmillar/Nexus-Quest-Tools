@@ -1,3 +1,2 @@
-- Follow Stop keeps a verified group of quests from one giver in view through pickups, objectives, and each hand-in. A missing or abandoned quest never counts as completed, and the player's existing pin is preserved.
-- The Level Guide and Steps can now show recorded giver names for 53 previously anonymous outdoor quest starts. These hints never add offers or change XP, rankings, or route proof.
-- Capital travel hints now recover from an empty continent map lookup when the stock pin still independently verifies the same city location. Existing pin ownership, map lines, and flight selection are unchanged.
+- Compare Plans keeps three different decisions available: a quest that can close your XP gap, a stronger zone for sustained leveling, and verified local dungeon prep. A compact switch swaps the comparison without changing your guide or pin.
+- Added named ready-to-turn-in destinations for 123 quests across 25 dungeons, keeping indoor recipients separate from visits back outside. Existing exact turn-in points still take priority; no new unverified locations or routes are created.
