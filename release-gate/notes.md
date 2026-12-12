@@ -1,3 +1,3 @@
-- Dungeon Compare Plans now prefers an exact, verified local pickup over a same-zone preview it cannot place. It waits for fresh character data after a character switch rather than reusing the previous character's offers.
-- Drowned City guidance separates the optional cave discovery from dungeon entry and follows the verified Kin'weelay pickup, rubbings, and hand-in.
-- Wetlands Excavation Site guidance shows the actual Ardin objective inside and Heartwoven hand-in to Caitlin Grassman in Menethil Harbor. Neither chain assumes access or creates an unverified route.
+- Follow Stop keeps a verified group of quests from one giver in view through pickups, objectives, and each hand-in. A missing or abandoned quest never counts as completed, and the player's existing pin is preserved.
+- The Level Guide and Steps can now show recorded giver names for 53 previously anonymous outdoor quest starts. These hints never add offers or change XP, rankings, or route proof.
+- Capital travel hints now recover from an empty continent map lookup when the stock pin still independently verifies the same city location. Existing pin ownership, map lines, and flight selection are unchanged.
