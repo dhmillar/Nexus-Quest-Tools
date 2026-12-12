@@ -2985,6 +2985,18 @@ end
 -- of the source attribution the addon already resolves from observations.
 -- Efficient Games enUS native quest exports (CC BY 4.0); see README.
 local questItemFieldHints={
+    -- Exact object-loot observations and native item counters along the Forsaken leveling route.
+    [357]={"The Lich's Identity","ffffffffffffffff","H",0,{"the lich's spellbook",380173,2833,"item",1,1,71139,"Open Gunther's Books on the island in Brightwater Lake."}},
+    [365]={"Fields of Grief","ffffffffffffffff","H",0,{"tirisfal pumpkin",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."},{"tirisfal pumpkins",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."}},
+    [422]={"Arugal's Folly","ffffffffffffffff","H",0,{"remedy of arugal",380186,3155,"item",1,1,71139,"Search the Dusty Spellbooks at the wheat farm just north of the bridge in Silverpine."}},
+    [450]={"A Recipe For Death","ffffffffffffffff","H",0,{"berard's journal",380241,3255,"item",1,1,71309,"Open Berard's Bookshelf in his study at the Pyrewood Village Inn."}},
+    [509]={"Elixir of Agony","ffffffffffffffff","H",0,{"mudsnout blossoms",380571,3502,"item",1,6,71346,"Pick the blossoms in the field at Nethander Stead, east of the river and south of Tarren Mill."}},
+    [5481]={"Gordo's Task","ffffffffffffffff","H",0,{"gloom weed",381582,12737,"item",1,3,71139,"Pick Gloom Weed around Gordo and the nearby road; deliver it in Brill's graveyard."}},
+    [5482]={"Doom Weed","ffffffffffffffff","H",0,{"doom weed",381387,13702,"item",1,10,71139,"Gather Doom Weed at the mass graves north of Brill's graveyard, not along Gordo's road."}},
+    [86784]={"Sticks and Bones","aa2aaaaa4e0ab3b2","H",0,{"dry branch",477031,279991,"item",1,6,71139,"Pick up the Dry Branches from the ground in Tirisfal; take the wood to Eleanor's camp west of the quest giver."},{"dry branches",477031,279991,"item",1,6,71139,"Pick up the Dry Branches from the ground in Tirisfal; take the wood to Eleanor's camp west of the quest giver."}},
+    [91316]={"Making Repairs","0000000000000010","H",0,{"sturdy lumber",462542,246213,"item",1,12,71346,"Look for the Lumber Pile in a building's old root cellar at Shadowvale in the Whispering Forest."}},
+    [96898]={"Remnants of War","aa2aaaaa4e0ab3b2","H",0,{"necrotic crystal fragment",474508,275851,"item",1,12,71139,"Look for scattered crystal fragments on the ground near the cultists, as a separate way to collect them."},{"necrotic crystal fragments",474508,275851,"item",1,12,71139,"Look for scattered crystal fragments on the ground near the cultists, as a separate way to collect them."}},
+    [99142]={"Tomb Weed","aa2aaaaa4e0ab3b2","H",0,{"tomb weed",479437,286204,"item",1,5,71139,"Pick the Tomb Weed at Balnir Farmstead east of Brill; watch for nearby Scourge."}},
     -- Verified practical source steps from the native quest text on all three supported builds.
     [105]={"Alas, Andorhal","ffffffffffffffff","H",0,{"araj's phylactery shard",380083,17114,"item",1,1,71139,"Defeat Araj in central Andorhal, then recover the shard from his phylactery. Bring allies for Araj and his guards."}},
     [207]={"Kurzen's Mystery","ffffffffffffffff","A",0,{"the first troll legend",379938,2005,"item",1,1,71139,"Transcribe the first tablet in the Bal'lal Ruins."},{"the second troll legend",379939,2006,"item",1,1,71139,"Transcribe the second tablet at the Vile Reef."},{"the third troll legend",379940,2007,"item",1,1,71139,"Look for the third tablet in the Ruins of Zul'Kunda, not the Vile Reef."},{"the fourth troll legend",379941,2008,"item",1,1,71139,"Look for the fourth tablet separately in the Ruins of Zul'Kunda."}},

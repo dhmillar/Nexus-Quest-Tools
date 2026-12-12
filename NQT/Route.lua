@@ -297,9 +297,9 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local px,py,originReason,recovered,coldGround
+    local px,py,originReason,recovered,coldGround,bodyX,bodyY
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        px,py,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(playerMap,true)
+        px,py,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
         local player=call(maps.GetPlayerMapPosition,playerMap,"player")
@@ -335,7 +335,7 @@ local function data(quest)
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
-        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating}
+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY}
 end
 
 local function place(line, x1, y1, x2, y2)
@@ -872,6 +872,67 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
     return used > 0 and used or nil
 end
 
+-- Draw from the current physical pose only if it actually lies along
+-- the same signed ordinary edge or its contiguous next edge. The stock
+-- route trim/high-water stays exactly what the walking renderer found.
+local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
+    d.bodyPainted=nil
+    if not (scopeWaypoint and finite(d.bodyX) and finite(d.bodyY) and not d.recoveredOrigin
+         and not d.minimapRecovering and not d.caveStaging) then
+        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+    end
+    local path=d.path
+    local points,cost=path.waypoints,path.cumulativeYards
+    if path.roadAware~=false or path.signedAlternative or path.measuredFloorOrigin
+        or path.nearbyApproach or path.freewindApproach or path.gromgolApproach
+        or not ordinary(cost) or type(cost)~="table" or #cost~=#points then
+        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+    end
+    local x,y,w,h=d.bodyX,d.bodyY,d.w,d.h
+    local origin=d.origin
+    local function edge(i,ox,oy)
+        local a,b=points[i],points[i+1]
+        if not a or not b or a.map~=origin.map or b.map~=origin.map
+            or not frac(a.x,a.y) or not frac(b.x,b.y) then return end
+        local px,py=(a.x-ox)*w,(a.y-oy)*h
+        local dx,dy=(b.x-a.x)*w,(b.y-a.y)*h
+        local len=dx*dx+dy*dy
+        if len>.01 then
+            local f=math.max(0,math.min(1,-(px*dx+py*dy)/len))
+            local a,b=px+dx*f,py+dy*f
+            return f,a*a+b*b
+        end
+    end
+    local _,oldFit=edge(segment,origin.x,origin.y)
+    local a,b=cost[segment],cost[segment+1]
+    if not oldFit or oldFit>.10^2 or not finite(a) or not finite(b) or b<=a then
+        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+    end
+    local cursor=a+(b-a)*fraction
+    local best,progress
+    -- Query only the prior, active and contiguous following edge. If a
+    -- second physical interpretation fits, leave the normal paint alone.
+    for i=math.max(1,segment-1),math.min(#points-1,segment+1) do
+        local t,fit=edge(i,x,y)
+        if fit and fit<=.10^2 then
+            if best or i<segment or not finite(cost[i]) or not finite(cost[i+1]) or cost[i+1]<=cost[i] then
+                return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+            end
+            local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
+            if walked<.15 or walked>2.5 then
+                return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+            end
+            best,progress=i,t
+        end
+    end
+    if not best then return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask) end
+    d.origin={map=origin.map,x=x,y=y}
+    local shown=paintMinimap(d,scale,xLimit,yLimit,best,progress,mask)
+    d.origin=origin
+    if shown then d.bodyPainted=true end
+    return shown
+end
+
 -- Local retread paint, not a new route or a new arrival proof. The
 -- current sample must fit one already signed earlier edge and be well
 -- separated from the nearby forward run. This prevents a short off-side
@@ -1084,7 +1145,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
         end
     end
     d.minimapSegment,d.minimapFraction=candidate,fraction
-    return paintMinimap(d,scale,xLimit,yLimit,candidate,fraction,mask)
+    return paintMinimapFromBody(d,scale,xLimit,yLimit,candidate,fraction,mask)
 end
 
 local function pointOK(map,x,y)
@@ -1397,7 +1458,7 @@ local function holdPainted(quest,from)
     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
     -- The world route may outlive one position sample, but old minimap
     -- pixels no longer describe it after a zoom or mask/size change.
-    if not painted.minimapAt or now-painted.minimapAt>1.25 or not heldMinimapProjectionMatches(painted) then
+    if painted.bodyX or not painted.minimapAt or now-painted.minimapAt>1.25 or not heldMinimapProjectionMatches(painted) then
         painted.minimapAt=nil
         frame:Hide()
     end
@@ -1513,7 +1574,7 @@ local function draw()
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
-    if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path
+    if not count and not d.minimapProjection and painted and not painted.bodyX and painted.snapshot.path==d.path
         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
         and heldMinimapProjectionMatches(painted) then
         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
@@ -1523,6 +1584,7 @@ local function draw()
     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
+        bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
     if not count then
         -- World-map progress continues; retain the last minimap geometry
@@ -1696,33 +1758,44 @@ local function fastMinimap()
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-    local x,y,originReason,recovered,coldGround
+    local x,y,originReason,recovered,coldGround,bodyX,bodyY
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        x,y,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(map,true)
+        x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
         if originReason then return false end
     else
         local pos=call(maps.GetPlayerMapPosition,map,"player")
         if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
     end
     if not frac(x,y) or (x==0 and y==0) then
-        if p.coldGround then return false end
+        if p.coldGround or p.bodyX then return false end
         return holdFastMinimapWithoutPosition(p,cached,nav,now)
     end
     p.coldGround=coldGround==true
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then return heldMinimapProjectionMatches(p) end
+    if not ordinary(rotating) or type(rotating)~="boolean" then return not p.bodyX and heldMinimapProjectionMatches(p) end
     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
-    if not finite(heading) then return heldMinimapProjectionMatches(p) end
+    if not finite(heading) then return not p.bodyX and heldMinimapProjectionMatches(p) end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
-    if px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
+    if frac(bodyX,bodyY) then
+        -- The native inverse was queried after the normal fast-paint
+        -- ownership check. A repin in that interval must redraw normally.
+        local goal,owner,rawChart=call(AT.GetSelectedUserWaypoint)
+        local old=p.snapshot.selected
+        if not goal or not old or goal.map~=old.map or goal.x~=old.x or goal.y~=old.y
+            or call(AT.DoesPublishedWaypointMatch,cached.path,owner,rawChart)==false then return false end
+    else bodyX,bodyY=nil,nil end
+    local bodyChanged=bodyX and (not p.bodyX or ((bodyX-p.bodyX)*cached.w)^2+((bodyY-p.bodyY)*cached.h)^2>.035^2)
+        or not bodyX and p.bodyX
+    if not bodyChanged and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,recoveredOrigin=recovered==true or coldGround==true}
+    d.bodyX,d.bodyY=bodyX,bodyY
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
     local initialFraction,initialDistance
@@ -1779,8 +1852,10 @@ local function fastMinimap()
     end
     if earlier then segment,pct,best=earlier,oldFraction,oldDistance end
     if not best or best>offPathYards^2+.000001 then return false end
-    local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct,mask)
+    d.minimapRecovering=earlier~=nil or p.minimapRecovering
+    local count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
     if not count then return false end
+    p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
     if earlier then p.minimapRecovering=true end
     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
     p.minimapSegment,p.minimapFraction=segment,pct

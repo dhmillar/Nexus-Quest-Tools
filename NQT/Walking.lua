@@ -864,10 +864,48 @@ local function capitalInverseStillBlank(maps,map,world,side,wx,wy,z,character,db
     return true
 end
 
+-- The existing stock map vector stays authoritative for route planning,
+-- world progress and pin arrival. Return a separate, tightly corroborated
+-- pose only when two ordinary ground observations narrowly disagree.
+local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
+    if (world~=0 and world~=1) or not verifiedOutdoors() or not C_Map or not rawequal(C_Map,maps)
+        or safe(maps.GetBestMapForUnit,"player")~=map or safe(AT.IsKnownCrossingCapital,map)==true then return end
+    local info=safe(maps.GetMapInfo,map)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not clean(info) or type(info)~="table" then return end
+    local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+    if not finite(id) or id~=map or not finite(kind) or kind~=zone or not finite(parent)
+        or parent~=(world==0 and 1415 or 1414) then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not clean(side) or side~="Alliance" and side~="Horde" then return end
+    local function off(fn,...)
+        local v=safe(fn,...)
+        return clean(v) and v==false
+    end
+    if not off(IsFalling) or not off(IsFlying) or not off(IsSwimming) or not off(UnitOnTaxi,"player")
+        or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
+        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
+    local vector=safe(CreateVector2D,wx,wy)
+    if not clean(vector) or not vector then return end
+    local chart,p=safe(maps.GetMapPosFromWorldPos,world,vector,map)
+    if not finite(chart) or chart~=map or not clean(p) or not p then return end
+    local u,v=safe(function()return p:GetXY()end)
+    local actual={map=map,x=u,y=v}
+    if not goodPlace(actual) or u==0 and v==0 then return end
+    local w,position=safe(maps.GetWorldPosFromMapPos,map,p)
+    local a,b
+    if clean(position) and position then a,b=safe(function()return position:GetXY()end) end
+    if not (finite(w) and w==world and finite(a) and finite(b) and (a-wx)^2+(b-wy)^2<=.08^2
+        and safe(AT.IsRecoveredWaypointOriginGround,actual,world,wx,wy,z)==true) then return end
+    if rawequal(C_Map,maps)
+        and safe(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,sx,sy,z)==true
+        and safe(maps.GetBestMapForUnit,"player")==map and safe(UnitFactionGroup,"player")==side then return u,v end
+end
+
 -- Shared by map-pin progress and near-pin arrival. A healthy map sample
 -- remains the default. UnitPosition is not a vote to choose between two
 -- plausible but contradictory positions; that state cannot advance a route.
-function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
+function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVisual)
     local maps=C_Map
     if not maps or not finite(map) then return end
     local function vectorXY(v)
@@ -896,6 +934,13 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
             if finite(area) and finite(u) and finite(v) and (u~=0 or v~=0)
                 and (area~=world or (u-wx)^2+(v-wy)^2>5^2) then
                 return nil,nil,"position_conflict"
+            end
+            if minimapVisual and allowRecovery and finite(area) and area==world and finite(u) and finite(v) then
+                local d=(u-wx)^2+(v-wy)^2
+                if d>.20^2 and d<=1.75^2 then
+                    local a,b=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v)
+                    if a then return x,y,nil,nil,nil,a,b end
+                end
             end
         end
         return x,y
