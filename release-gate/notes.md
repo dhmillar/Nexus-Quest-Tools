@@ -1,2 +1,3 @@
-- The ready Lok's Skull hand-in reuses four existing collision-surveyed walks to Thork's interaction stand when the canonical quest marker would otherwise show no route. The original marker stays in place. Unsurveyed starts and personal pins don't acquire an inferred path.
-- Teldrassil's Webwood Venom, Webwood Egg, Timberling Seeds, and Timberling Sprouts now give concrete source and recipient instructions in the Level Guide itinerary. Webwood Egg still requires the earlier quest.
+- Blueprint G1 (#001–004): the expedition rechecks the displayed quest, giver, coordinates, and character context before Map or Track. Changed evidence refreshes the panel without sending a stale action.
+- Compact layouts have a scrollable Steps sheet so long objective instructions remain readable, even while a manual pin has priority.
+- Confirmed contacts and recorded scouting stops are clearly distinct. Manual pins are preserved.
