@@ -1,1 +1,1 @@
-- Southsea Freebooters and Stolen Booty now list only remaining kills or crates and verify Gazlowe as the ready hand-in. The route solver is unchanged.
+- The Guns of Northwatch now lists the officers and medals still needed. The two same-named Missing Shipment quests now distinguish Wharfmaster Dizzywig and Gazlowe for the correct ledger handoff. No route changes.
