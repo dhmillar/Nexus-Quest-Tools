@@ -374,6 +374,14 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==289 and not selectedQuestID then
+        local barrier=safe(AT.GetScholomanceDoorEvidence,result,place,plan.arrival)
+        if barrier then
+            plan.entryBarrier=barrier
+            plan.preparation={note=barrier.note}
+            if barrier.next and (barrier.priority or plan.next.kind=="scout") then plan.next=barrier.next end
+        end
+    end
     if spec[2]==2970 and opts.passive~=true then
         local scene=safe(AT.GetLevelGuideDrownedCityEvidence,result,place)
         local step=field(scene,"next")

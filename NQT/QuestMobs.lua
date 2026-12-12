@@ -468,6 +468,8 @@ local function worldObjectAcquisitionHint(qid,item,objective)
 end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
+    local training=AT.GetRankQuestNativeTrainingHint(qid,item,objective)
+    if training then return training end
     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
     if objectAction then return objectAction end
     -- Native Ley of the Land: this collection is performed with the supplied wand.
@@ -1483,6 +1485,173 @@ local function nativeActionIdentity(o,fields,expected)
     end
     return true,found
 end
+-- Native quest checks adapted from Efficient Games 71139/71309/71346 (CC BY 4.0).
+-- Exact criterion, prereq caption, eligibility mask and authored trainer/camp name.
+-- Place labels are directions from the published native quest text; riding places
+-- use independently cross-checked bundled service charts, never new coordinates.
+local nativeTrainingObjectives={
+    [96031]={{473729,227814,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Gretta Finespindle","in Ironforge",0},
+    [96044]={{473723,227800,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Tognus Flintfire","in Kharanos",0},
+    [96045]={{473722,227798,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Vosur Brakthel","in Ironforge",0},
+    [96046]={{473730,227816,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Yarr Hammerstone","in Kharanos",0},
+    [96047]={{473726,227808,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Thamner Pol","in Kharanos",0},
+    [96050]={{473727,227810,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Paxton Ganter","near Iceflow Lake in Dun Morogh",0},
+    [96055]={{473728,227812,"raise your herbalism skill to 20"},false,71309,"Camping 101: Herbalism","55155555b1354c4d","Reyna Stonebranch","in Ironforge",0},
+    [96056]={{473731,227818,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Balthus Stoneflayer","in Ironforge",0},
+    [96057]={{471923,225132,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Uthrar Threx","in Ironforge",0},
+    [96058]={{473725,227806,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Bronk Guzzlegear","in Kharanos",0},
+    [96059]={{473724,227804,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Thonys Pillarstone","in Ironforge",0},
+    [96101]={{472272,225212,"sit near the campfire"},{472273,225215,"gain the boosted rest buff"},71139,"The Great Outdoors","ffffffffffffffff","Raan","",0},
+    [96604]={{473689,227678,"sit near the campfire"},{473690,227681,"gain the boosted rest buff"},71139,"The Great Outdoors","aa2aaaaa4e0ab3b2","Brakk","",0},
+    [96605]={{473693,227683,"sit near the campfire"},{473694,227686,"gain the boosted rest buff"},71139,"The Great Outdoors","aa2aaaaa4e0ab3b2","Kaga","",0},
+    [96606]={{473697,227688,"sit near the campfire"},{473698,227691,"gain the boosted rest buff"},71139,"The Great Outdoors","55155555b1354c4d","Lyreena","",0},
+    [96608]={{473705,227698,"sit near the campfire"},{473706,227701,"gain the boosted rest buff"},71139,"The Great Outdoors","55155555b1354c4d","Eric","",0},
+    [97018]={{474788,231888,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000004","Ultham Ironhorn","",1},
+    [97170]={{475266,231898,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000001","Randal Hunter","in Elwynn Forest",1},
+    [97188]={{475341,231900,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000040","Binjy Featherwhistle","",1},
+    [97194]={{475349,231902,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000002","Kildar","in Orgrimmar",1},
+    [97200]={{475358,231904,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000080","Xar'ti","in Durotar",1},
+    [97203]={{475372,231906,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000010","Velma Warnam","in Tirisfal Glades",1},
+    [97204]={{475374,231908,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000000000020","Kar Stormsinger","in Mulgore",1},
+    [97205]={{475376,231910,"learn: apprentice riding"},false,71139,"Learning to Ride","0000000300000000","Genn Fairweather","on Zephras Isle",1},
+    [97899]={{476482,231021,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Whuut","in Orgrimmar",0},
+    [97900]={{476484,231023,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Dwukk","in Razor Hill",0},
+    [97901]={{476486,231027,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Jhag","in Orgrimmar",0},
+    [97902]={{476488,231029,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Mukdrak","in Razor Hill",0},
+    [97903]={{476490,231031,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Rawrk","in Razor Hill",0},
+    [97904]={{476492,231033,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Lau'Tiki","near Sen'jin Village",0},
+    [97905]={{476494,231035,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Jandi","in Orgrimmar",0},
+    [97906]={{476496,231050,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Karolek","in Orgrimmar",0},
+    [97908]={{476500,231054,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Thuwd","in Orgrimmar",0},
+    [97915]={{476513,231064,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Alchemist Mallory","in Elwynn Forest near Stormwind",0},
+    [97916]={{476515,231066,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Smith Argus","in Goldshire",0},
+    [97917]={{476517,231070,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Betty Quin","in Stormwind",0},
+    [97918]={{476519,231072,"raise your engineering skill to 20"},false,71309,"Camping 101: Engineering","55155555b1354c4d","Sprite Jumpsprocket","in Stormwind",0},
+    [97919]={{476521,231074,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Michelle Belle","in Goldshire",0},
+    [97920]={{476523,231076,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Lee Brown","near Goldshire",0},
+    [97921]={{476525,231078,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","55155555b1354c4d","Herbalist Pomeroy","in Elwynn Forest",0},
+    [97922]={{476527,231080,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Adele Fielder","in Goldshire",0},
+    [97924]={{476531,231084,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Helene Peltskinner","in Goldshire",0},
+    [97925]={{476533,231086,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Eldrin","in the Eastvale Logging Camp in Elwynn Forest",0},
+    [97927]={{476535,231088,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Kray","in Thunder Bluff",0},
+    [97928]={{476537,231090,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Thrag Stonehoof","in Thunder Bluff",0},
+    [97929]={{476539,231092,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Mot Dawnstrider","in Thunder Bluff",0},
+    [97930]={{476542,231094,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Twizwick Sprocketgrind","in the Venture Co. Mine in Mulgore",0},
+    [97931]={{476545,231096,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Vira Younghoof","in Bloodhoof Village",0},
+    [97932]={{476547,231098,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Uthan Stillwater","in Bloodhoof Village",0},
+    [97934]={{476552,231102,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Chaw Stronghide","in Bloodhoof Village",0},
+    [97935]={{476554,231104,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brek Stonehoof","in Thunder Bluff",0},
+    [97936]={{476557,231106,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Yonn Deepcut","in Bloodhoof Village",0},
+    [97939]={{476569,231112,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Elisa Steelhand","in Auberdine in Darkshore",0},
+    [97940]={{476571,231114,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Alanna Raveneye","in the Oracle Glade in Teldrassil",0},
+    [97941]={{476574,231116,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Jenna Lemkenilli","in Auberdine in Darkshore",0},
+    [97942]={{476576,231118,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Byancie","in Dolanaar",0},
+    [97943]={{476578,231120,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Astaia","in Darnassus",0},
+    [97946]={{476583,231124,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Nadyia Maneweaver","on the road to Darnassus from Dolanaar",0},
+    [97948]={{476585,231126,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Kurdram Stonehammer","in Auberdine",0},
+    [97949]={{476587,231128,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Radnaal Maneweaver","on the road to Darnassus from Dolanaar",0},
+    [97950]={{476590,231130,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Trianna","in Darnassus",0},
+    [97951]={{476592,231134,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Carolai Anise","in Brill",0},
+    [97952]={{476594,231136,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","aa2aaaaa4e0ab3b2","Basil Frye","in Undercity",0},
+    [97953]={{476596,231138,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Vance Undergloom","in Brill",0},
+    [97954]={{476598,231140,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","aa2aaaaa4e0ab3b2","Graham Van Talen","in Undercity",0},
+    [97955]={{476601,231142,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","aa2aaaaa4e0ab3b2","Nurse Neela","in Brill",0},
+    [97956]={{476603,231144,"raise your fishing skill to 20"},false,71309,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Clyde Kellen","in Brill",0},
+    [97957]={{476605,231146,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Faruza","in Brill",0},
+    [97958]={{476607,231148,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Shelene Rhobart","on the road to Undercity from Brill",0},
+    [97959]={{476609,231150,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brom Killian","in Undercity",0},
+    [97960]={{476611,231152,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Rand Rhobart","on the road to Undercity from Brill",0},
+    [97961]={{476613,231154,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","aa2aaaaa4e0ab3b2","Bowen Brisboise","on the road to Brill from Deathknell",0},
+    [97964]={{476624,231158,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","ffffffffffffffff","Aedi Thriceforged","in Shen'dar Village",0},
+    [97965]={{476626,231162,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","ffffffffffffffff","Naleeia Tattermend","in Shen'dar Village",0},
+    [97967]={{476628,231164,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","ffffffffffffffff","Fenn Fairweather","in Shen'dar Village",0},
+    [97969]={{476632,231168,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","ffffffffffffffff","Indari Sunseam","in Shen'dar Village",0},
+    [97970]={{476634,231170,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","ffffffffffffffff","Messana Crestwind","in Shen'dar Village",0},
+    [97971]={{476636,231172,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","ffffffffffffffff","Mendalass Tattermend","in Shen'dar Village",0},
+    [97972]={{476639,231174,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","aa2aaaaa4e0ab3b2","Taleen Shimmerthread","in Shen'dar Village",0},
+    [97973]={{476641,231176,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Taleen Shimmerthread","in Shen'dar Village",0},
+    [98284]={{477266,231647,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Nasalanna Windsinger","in Shen'dar Village",0},
+    [98285]={{477267,231649,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","ffffffffffffffff","Strange Hermit","in Shadowgale Forest",0},
+    [99201]={{479615,234945,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000080","Xar'ti","in Durotar",2},
+    [99202]={{479617,234949,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000020","Kar Stormsinger","in Mulgore",2},
+    [99203]={{479618,234953,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000300000000","Genn Fairweather","on Zephras Isle",2},
+    [99204]={{479619,234957,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000002","Kildar","in Orgrimmar",2},
+    [99205]={{479620,234961,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000008","Jartsam","in Darnassus",2},
+    [99206]={{479621,234965,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000001","Randal Hunter","in Elwynn Forest",2},
+    [99207]={{479622,234969,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000040","Binjy Featherwhistle","",2},
+    [99208]={{479623,234973,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000010","Velma Warnam","in Tirisfal Glades",2},
+    [99209]={{479624,234977,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000004","Ultham Ironhorn","",2},
+}
+local nativeTrainingFields={"objectiveID","objectiveId"}
+local nativeCriterionFields={"objectID","objectId","criteriaTreeID","criteriaTreeId"}
+local nativeTrainingNotCriteria={"itemID","itemId","npcID","npcId","monsterID","monsterId","creatureID","creatureId",
+    "gameObjectID","gameObjectId","areaTriggerID","areaTriggerId","spellID","spellId"}
+local function nativeTrainingProgress(o,group,wantDone)
+    if not public(o,"table") or not public(o.type,"string") or o.type~="criteriaTree"
+        or not public(o.finished,"boolean") or o.finished~=wantDone
+        or cleanObjective(o.text)~=group[3]
+        or not nativeActionIdentity(o,nativeTrainingFields,group[1])
+        or not nativeActionIdentity(o,nativeCriterionFields,group[2]) then return false end
+    for _,k in ipairs(nativeTrainingNotCriteria) do if not public(o[k],"nil") then return false end end
+    local n,got=o.numRequired,o.numFulfilled
+    if not public(n,"nil") and (not pos(n) or n~=1) then return false end
+    if not public(got,"nil") and (not public(got,"number") or got~=(wantDone and 1 or 0)) then return false end
+    local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
+    if left and (tonumber(left)~=(wantDone and 1 or 0) or tonumber(right)~=1) then return false end
+    return true
+end
+function AT.GetRankQuestNativeTrainingHint(qid,item,o)
+    local p=pos(qid) and nativeTrainingObjectives[qid]
+    if not p or not public(item,"nil") or not english() then return end
+    local sit=nativeTrainingProgress(o,p[1],false)
+    local rest=p[2] and nativeTrainingProgress(o,p[2],false)
+    if not sit and not rest then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1"
+        or (build~=71139 and build~=71309 and build~=71346) or build<p[3] then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
+        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[4] or title~=nil and title~=p[4] then return end
+    local faction=value(UnitFactionGroup,"player")
+    if faction~="Horde" and faction~="Alliance" then return end
+    if p[5]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
+            value(AT.QuestCatalogRaceAllows,p[5],race,faction=="Horde" and 2 or 1)~=true then return end
+    end
+    if p[2] then
+        if not rest then return "Sit beside "..p[6].."'s Basic Campfire" end
+        -- An unfinished rest counter isn't a reason to skip the first step.
+        -- Require the exact personal sit counter before showing the wait advice.
+        local live=value(Q and Q.GetQuestObjectives,qid)
+        if not public(live,"table") or #live~=2 then return end
+        local first,second
+        for _,row in ipairs(live) do
+            if nativeTrainingProgress(row,p[1],true) then
+                if first then return end
+                first=true
+            elseif nativeTrainingProgress(row,p[2],false) then
+                if second then return end
+                second=true
+            end
+        end
+        if first and second then return "Stay beside "..p[6].."'s Basic Campfire until Boosted Rest appears" end
+        return
+    end
+    local place=p[7]~="" and " "..p[7] or ""
+    if p[8]>0 then
+        return "Learn "..(p[8]==1 and "Apprentice" or "Journeyman").." Riding from "..p[6]..place
+    end
+    -- The native criterion is profession skill, not purchased training or
+    -- readiness for the recipe. It does not have to be trained at this NPC.
+    return "At skill 20, speak with "..(p[6]=="Strange Hermit" and "the " or "")..p[6]..place.." for the camping recipe"
+end
+
 -- One read-only next step for exact, active tool quests. Match live identities,
 -- not objective position, a nearby actor, or old bag links.
 function AT.GetRankQuestHeldItemStep(qid,list)

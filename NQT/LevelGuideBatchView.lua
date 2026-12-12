@@ -2431,13 +2431,22 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function owns()
         return ownsSession() and showable()
     end
-    local function pauseSingle(includeWithdrawn)
-        local travelling=onTaxi()
-        return run and not run.members and (run.phase=="held" or run.phase=="complete"
-            or includeWithdrawn and run.phase=="withdrawn") and ownsSession()
-            and (opened==run or run.travelPaused or travelling)
-            and (travelling or not (w.result and id(w.result.currentMap))
-                or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+    local function pauseRun(includeWithdrawn)
+        if not (run and (run.phase=="held" or run.phase=="complete"
+            or includeWithdrawn and not run.members and run.phase=="withdrawn") and ownsSession()) then return end
+        -- A redraw can run before the queued zone/level census. Preserve
+        -- the accepted intent, not the stale coordinates or next action.
+        if onTaxi() then return "On a flight path","your location" end
+        local level=read(AT.GetLiveLevelGuideLevel)
+        if not id(level) or level>60 then return "Waiting for your level","your character level" end
+        local snap=w.result
+        if snap and snap.level~=level then
+            return ("Updating for level %d"):format(level),"your character level"
+        end
+        if not (snap and id(snap.currentMap))
+            or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged() then
+            return "Waiting for your location","your location"
+        end
     end
     local function option(area,item,forecast)
         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
@@ -2788,7 +2797,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local button
     button=theme.button(picker,"Follow quest",112,22,0,0,function()
         if not (button:IsShown() and not sheet:IsShown()) then return end
-        if pauseSingle() then opened=run;follow:Render();return end
+        if pauseRun() then opened=run;follow:Render();return end
         if not showable() then return end
         if run and not owns() then clear();follow:Render();return end
         if follow.retryOffer then
@@ -2899,6 +2908,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
                 and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
                 m.phase,run.phase,mapNote="held","held",nil
+                watchControls(true)
             elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then
                 m.phase,mapNote="complete",nil
             elseif not accepted and event=="QUEST_REMOVED" and m.phase=="held" then m.phase,mapNote="withdrawn",nil end
@@ -2906,7 +2916,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         -- Payout/withdrawal receipts remain authoritative even while an
         -- already accepted quest is crossing an unavailable native chart.
-        if run and not owns() and not pauseSingle(true) and not pendingQuick() and not waitingForReoffer() then clear() end
+        if run and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
         if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
         if accepted then
             if not showable() then return end
@@ -2960,8 +2970,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.retryOffer=nil
         if not showable() then
             watchBag(false)
-            if pauseSingle() then
-                run.travelPaused=true
+            local waiting,context=pauseRun()
+            if waiting then
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
                 local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
                 local presenting=opened==run
@@ -2975,17 +2985,21 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 position(button,picker,desk:IsShown() and left-118 or width-130,
                     desk:IsShown() and height-103 or height-52,112,22)
                 if desk:IsShown() then desk.compass:SetWidth(left-133) end
-                button.caption:SetText(run.phase=="complete" and "Quest complete" or "Continue quest")
+                local completed=run.phase=="complete"
+                local grouped=run.members~=nil
+                button.caption:SetText(completed and "Quest complete" or grouped and "Continue stop" or "Continue quest")
                 if presenting then
                     local sw,sh=drawerLayout(self,width,height,false)
-                    self.phase:SetText(onTaxi() and "On a flight path" or "Waiting for your location")
-                    self.title:SetText(run.item.name)
-                    self.stop.caption:SetText(run.phase=="complete" and "Dismiss" or "Stop following")
+                    self.phase:SetText(waiting)
+                    self.title:SetText(grouped and run.contact.actor or run.item.name)
+                    self.stop.caption:SetText(completed and "Dismiss" or "Stop following")
                     self.mapNote:SetText("Your pin and quest tracking stay unchanged.")
-                    body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
-                        or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
+                    local copy=completed and "Turn-in confirmed. The guide will update when the game confirms "
+                        or grouped and "This stop is still followed. Its next step will appear when the game confirms "
+                        or "Your quest is still followed. Its next step will appear when the game confirms "
+                    body(self,copy..context..".",sw,sh)
                 end
-            elseif pendingQuick() or pauseSingle(true) or waitingForReoffer() or run and run.members and ownsSession() then
+            elseif pendingQuick() or pauseRun(true) or waitingForReoffer() or run and run.members and ownsSession() then
                 if pendingQuick() then run.quickReady=nil end
                 -- Transient map hydration must hide actions without losing
                 -- the in-session stop or marking a visit on stale coordinates.
@@ -2995,7 +3009,6 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return
         end
         if run and not owns() then clear() end
-        if run then run.travelPaused=nil end
         local detailsShown=desk:IsShown() and desk.details:IsShown()
         local view=desk:IsShown() and not detailsShown
         local armable=view and option(desk.area,desk.item)

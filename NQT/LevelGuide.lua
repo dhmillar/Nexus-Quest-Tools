@@ -14349,6 +14349,11 @@ local function buildWindow()
                         queueRefresh(false,true) -- update the open panel, not the quest census
                     end
                 end
+                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:scholomance"
+                    and w.dungeonPlan and w.dungeonPlan.entryBarrier and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.CheckScholomanceDoorBagChange,result)==true then
+                    queueRefresh(false,true) -- one carried item, no quest census
+                end
                 local previous=result.carriedStarts or {}
                 local current=safe(AT.GetLevelGuideCarriedStarts) or {}
                 local changed
