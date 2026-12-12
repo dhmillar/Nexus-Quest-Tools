@@ -1,106 +1,780 @@
+diff --git a/NQT/ForeverQuestFacts.lua b/NQT/ForeverQuestFacts.lua
+index e7192d1..df20158 100644
+--- a/NQT/ForeverQuestFacts.lua
++++ b/NQT/ForeverQuestFacts.lua
+@@ -14075,3 +14075,68 @@ AT.ForeverPublishedLootEvidence={
+  [99152]={[286259]={record=479469,count=6,[1]={{260430,4,5,1,70790,0}}},},
+ }
+ -- END audited Forever opened-loot evidence
++
++-- Source-specific counts already present in the bundled Efficient Games
++-- exact quest observations, mapped to independently matched native 71346
++-- objective records. No aggregate odds, interpolations, or pooled builds.
++-- Data from Efficient Games (https://efficient.games), licensed CC BY 4.0.
++-- https://creativecommons.org/licenses/by/4.0/
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
++-- Quest -> item -> record, count and modes (0 solo, 1 party).
++-- Source rows: npc, item slots, opened loots, contributors (0 = not reported),
++-- sample build, sample tier (1 independently qualified, 0 limited).
++AT.ForeverHistoryLootEvidence={
++ [18]={[752]={record=381191,count=12,[0]={{38,24,33,2,70938,1}}}},
++ [47]={[773]={record=380018,count=10,[0]={{475,9,24,2,70938,1}},[1]={{475,11,23,3,70938,1}}}},
++ [60]={[772]={record=380129,count=8,[0]={{475,11,21,2,70938,1}}}},
++ [83]={[1019]={record=379953,count=6,[0]={{474,13,21,2,70938,1}}}},
++ [447]={[3253]={record=380257,count=6,[1]={{1797,10,40,2,70790,1}}},[3254]={record=380258,count=6,[1]={{1780,7,20,2,70790,1}}}},
++ [451]={[3256]={record=380355,count=6,[1]={{1953,8,26,3,70790,1},{1954,9,29,3,70790,1}}},[3257]={record=380356,count=6,[1]={{1955,6,21,3,70790,1},{1956,12,41,3,70790,1}}}},
++ [556]={[3714]={record=380597,count=10,[1]={{2271,17,47,2,70888,1}}}},
++ [557]={[3715]={record=380565,count=4,[1]={{2359,10,22,2,70888,1}}}},
++ [572]={[3863]={record=380458,count=10,[1]={{687,20,58,2,70959,1}}}},
++ [672]={[4512]={record=381087,count=10,[0]={{2559,9,26,2,70938,1}}}},
++ [710]={[4626]={record=381324,count=10,[1]={{2735,6,22,2,70959,1}}}},
++ [789]={[4862]={record=380649,count=10,[0]={{3124,25,26,2,70790,1}}}},
++ [817]={[4892]={record=381213,count=4,[0]={{3121,12,21,2,70790,1}}}},
++ [818]={[4887]={record=380770,count=4,[0]={{3103,10,20,2,70790,1}}},[4888]={record=380771,count=8,[0]={{3106,24,34,2,70790,1}}}},
++ [821]={[4894]={record=381057,count=5,[1]={{3245,10,35,2,70790,1}}}},
++ [855]={[5030]={record=381045,count=15,[1]={{3272,8,24,2,70790,1},{3273,10,26,2,70790,1}}}},
++ [865]={[5055]={record=380724,count=5,[1]={{3256,10,26,2,70790,1}}}},
++ [867]={[5064]={record=380967,count=8,[1]={{3278,9,27,2,70790,1}}}},
++ [1105]={[5795]={record=381254,count=9,[0]={{4142,10,29,3,70888,1}}}},
++ [1108]={[5797]={record=380881,count=10,[1]={{2893,13,45,2,70959,1}}}},
++ [1176]={[5848]={record=381378,count=10,[0]={{4154,22,22,3,70888,1}}}},
++ [1419]={[6166]={record=381583,count=30,[1]={{2729,58,92,2,70959,1}}}},
++ [2258]={[7846]={record=381831,count=10,[1]={{2729,14,92,2,70959,1}}},[7848]={record=381832,count=5,[1]={{2735,7,33,2,70959,1}}}},
++ [2822]={[8973]={record=382119,count=10,[1]={{5292,8,27,2,71091,1}}}},
++ [2973]={[9369]={record=382126,count=10,[1]={{5278,16,32,2,71037,1}}}},
++ [2974]={[9460]={record=382225,count=20,[1]={{7725,12,26,2,71037,1},{7726,13,24,2,71037,1}}}},
++ [3128]={[9589]={record=382281,count=6,[1]={{5278,11,21,2,71139,1}}}},
++ [7730]={[18961]={record=383939,count=20,[1]={{5247,22,22,2,71037,1}}}},
++ [91743]={[247839]={record=463359,count=8,[0]={{6,11,32,3,70938,1},{257,10,32,3,70938,1}}}},
++ [91755]={[247892]={record=463378,count=12,[0]={{248395,10,12,0,71037,1}}}},
++ [92551]={[252760]={record=465048,count=10,[0]={{252068,10,16,0,70959,1}}}},
++ [92609]={[253341]={record=465205,count=9,[0]={{249053,7,17,0,71091,1}}}},
++ [92909]={[255010]={record=465795,count=5,[0]={{36,4,30,0,70790,1}}}},
++ [92960]={[271220]={record=471580,count=6,[0]={{249230,6,13,0,71091,1}}}},
++ [93319]={[257945]={record=466421,count=10,[0]={{251918,10,17,0,70959,1}}}},
++ [93740]={[255658]={record=467270,count=10,[0]={{270201,10,31,0,70959,1}}}},
++ [93788]={[263972]={record=467479,count=10,[0]={{256434,22,64,3,70938,1}}}},
++ [94535]={[265358]={record=468853,count=40,[0]={{255770,15,23,2,70938,1},{255772,26,37,2,70938,1}},[1]={{255769,17,28,2,70959,1},{255770,14,21,2,70959,1},{255772,22,33,2,70959,1}}}},
++ [94842]={[267266]={record=469578,count=8,[0]={{258573,6,12,0,71139,1}}}},
++ [95121]={[268345]={record=469860,count=6,[0]={{255901,6,13,0,70938,1},{256807,5,12,0,71139,1}}}},
++ [95261]={[268632]={record=470197,count=15,[0]={{263307,10,24,0,71139,1}}}},
++ [95317]={[274396]={record=473176,count=12,[0]={{260422,11,18,0,71037,1}}}},
++ [95380]={[273008]={record=470469,count=8,[0]={{243509,8,23,0,71037,1}}}},
++ [95773]={[270305]={record=471244,count=10,[0]={{262397,20,47,2,70938,1}},[1]={{262397,20,57,2,70959,1}}}},
++ [96104]={[271778]={record=472307,count=1,[0]={{263348,2,12,2,70938,0}}}},
++ [96107]={[271793]={record=472319,count=6,[0]={{263343,12,24,2,70938,1}}}},
++ [96109]={[266888]={record=472325,count=6,[0]={{259055,8,11,2,70938,0}}}},
++ [97539]={[278225]={record=476080,count=12,[0]={{2565,8,16,0,70938,1}},[1]={{2565,7,15,0,70938,1}}}},
++ [97558]={[278242]={record=476113,count=8,[0]={{1553,8,14,0,70450,1}}}},
++ [98407]={[280911]={record=477582,count=5,[0]={{712,4,13,0,70862,1}}}},
++ [99051]={[286008]={record=479287,count=9,[0]={{275662,13,27,2,70790,1},{275663,5,20,2,70790,1}}}},
++ [99130]={[286215]={record=479454,count=6,[0]={{113,11,25,2,70938,1}}}},
++ [99152]={[286259]={record=479469,count=6,[0]={{260428,5,13,0,71037,1}}}},
++}
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 4d3481d..5a7ed59 100644
+index 5a7ed59..9350bbb 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4554,7 +4554,14 @@ local function objectiveIcon(r,catalog,qid)
+@@ -4527,7 +4527,7 @@ do
+     end
+ end
+ 
+-local function objectiveIcon(r,catalog,qid)
++local function objectiveIcon(r,catalog,qid,objective)
+     local row=positive(r.npc) and catalog and catalog[r.npc]
+     if r.kind=="kill" then
+         -- Resolve by the exact quest mob ID; unlike raw catalogue slot [5],
+@@ -4540,7 +4540,7 @@ local function objectiveIcon(r,catalog,qid)
+         r.icon=r.icon or badges[2][3]
+         -- Match the same verified drop sources as Rank Quest. If no exact mob
+         -- portrait is known, keep the item's own art instead of guessing.
+-        local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid)
++        local drops=positive(r.item) and safe(AT.GetQuestDropMobNames,r.item,qid,objective)
+         for _,name in ipairs(type(drops)=="table" and drops or {}) do
+             local display,npc,shared=safe(AT.GetQuestMobDisplayID,name,true,qid,r.item)
+             if positive(display) and positive(npc) then
+@@ -4553,7 +4553,7 @@ local function objectiveIcon(r,catalog,qid)
+         -- The quest/item identity is exact, so the same world-object evidence
          -- as the floating log is useful even before the quest is accepted.
          if positive(r.item) then
-             local object=safe(AT.GetQuestLootObjectName,qid,r.item)
--            if validName(object) then r.source=object end
-+            if validName(object) then
-+                r.source=object
-+                local db=AT.NQTDB
-+                local mixed=db and db.MixedObjectLootSources and db.MixedObjectLootSources[qid]
-+                if mixed and positive(r.npc) and mixed[r.item]==r.npc and validName(r.mob) then
-+                    r.sourceHint="Loot "..r.mob.." or open "..object
+-            local object=safe(AT.GetQuestLootObjectName,qid,r.item)
++            local object=safe(AT.GetQuestLootObjectName,qid,r.item,objective)
+             if validName(object) then
+                 r.source=object
+                 local db=AT.NQTDB
+@@ -4611,7 +4611,7 @@ function AT.GetLevelGuideObjectiveRows(qid)
+                 local talk,talkID,portrait
+                 if kind~="item" and not isKill and not exactScript then talk,talkID,portrait=safe(AT.GetQuestObjectiveNPC,qid,o,value) end
+                 local r=objectiveIcon({text=value,kind=isKill and "kill" or kind=="item" and "collect" or "other",
+-                    npc=isKill and (resolved or nativeNPC) or talkID,item=item,mob=knownMob or talk,done=done},catalog,qid)
++                    npc=isKill and (resolved or nativeNPC) or talkID,item=item,mob=knownMob or talk,done=done},catalog,qid,o)
+                 if positive(portrait) then r.display=portrait end
+                 lines[#lines+1]=r
+                 local choices=not done and kind~="item" and not exactScript and safe(AT.GetQuestObjectiveTargetChoices,qid,o,value)
+@@ -4679,6 +4679,111 @@ function AT.GetLevelGuideObjectiveText(qid)
+     for _,row in ipairs(rows) do lines[#lines+1]=row.text end
+     return #lines>0 and table.concat(lines,"\n") or nil,live
+ end
++-- Read-only field instructions. Use the exact required quest/item pair;
++-- named objects never become kill odds or route points.
++function AT.GetLevelGuideFieldAcquisition(qid)
++    if not positive(qid) or qid~=floor(qid) then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    if not q or type(q[10])~="table" then return end
++    local held=safe(Q and Q.IsOnQuest,qid)==true
++    if not held and safe(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
++    local live=safe(Q and Q.GetQuestObjectives,qid)
++    local liveCheck=type(live)=="table" and #live>0
++    if held and not liveCheck then return end
++    local matches={}
++    for _,o in ipairs(liveCheck and live or {}) do
++        if field(o,"type")=="item" then
++            local item=field(o,"itemID") or field(o,"itemId")
++            local text=field(o,"text")
++            if not positive(item) and validName(text) then item=safe(AT.ResolveRankQuestObjectiveItem,qid,o,text) end
++            if positive(item) then
++                if matches[item]~=nil then matches[item]=false else matches[item]=o end
++            end
++        end
++    end
++    local grouped=safe(IsInGroup)
++    local mode=type(grouped)=="boolean" and (grouped and 1 or 0) or nil
++    local db=AT.NQTDB
++    local allowSamples=AT.db and AT.db.rankQuestDropRates~=false and mode~=nil
++    local rawBuild=select(2,safe(GetBuildInfo))
++    local client=type(rawBuild)=="string" and tonumber(rawBuild) or type(rawBuild)=="number" and rawBuild or nil
++    local function label(t)
++        return validName(t) and #t<=128 and not t:find("[|%z\1-\31\127]") and t or nil
++    end
++    local function verified(o,item,count)
++        if field(o,"finished")~=false or field(o,"numRequired")~=count then return false end
++        for _,k in ipairs({"itemID","itemId","objectID","objectId"}) do
++            local v=o[k]
++            if not plain(v) or v~=nil and v~=item then return false end
++        end
++        return true
++    end
++    local occurrences={}
++    for _,r in ipairs(q[10]) do
++        if r[1]==2 and positive(r[2]) then occurrences[r[2]]=(occurrences[r[2]] or 0)+1 end
++    end
++    local lines,hasSample={},false
++    for _,r in ipairs(q[10]) do
++        local item,count=r[2],r[3]
++        local o=matches[item]
++        local sheet=positive(item) and AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
++        local action=o and safe(AT.GetQuestObjectiveAcquisitionHint,qid,item,o)
++        if r[1]==2 and positive(item) and positive(count) and occurrences[item]==1
++            and not (sheet and sheet[qid]==2) and not action
++            and (not liveCheck or o and verified(o,item,count))
++            and not safe(AT.GetQuestCaptureCombatSources,qid,item)
++            and not (o and safe(AT.GetQuestObjectiveVendor,qid,item)) then
++            local name=label(objectiveItemName(item))
++            local object=label(safe(AT.GetQuestLootObjectName,qid,item,o))
++            local mixed=db and db.MixedObjectLootSources and db.MixedObjectLootSources[qid]
++            local exactNPC=object and mixed and mixed[item]
++            local actor=exactNPC and label(safe(AT.GetForeverDropSampleSourceName,exactNPC))
++            local published=safe(AT.GetForeverPublishedLootEvidence,qid,item,true)
++            local rejected=published and published.count~=count
++            if published and o then
++                for _,k in ipairs({"objectiveID","objectiveId"}) do
++                    local v=o[k]
++                    if not plain(v) or v~=nil and v~=published.record then rejected=true end
 +                end
 +            end
++            local sample,_
++            if allowSamples then
++                if not rejected then sample,_,rejected=safe(AT.GetRankQuestOpenedLootSample,qid,item,o,exactNPC,true) end
++                -- The existing exact, quest-conditioned corpse estimator is
++                -- also evidence. Use only its original opened-loot counts,
++                -- never its per-kill calculation or another party mode.
++                local legacy=db and db.ExactQuestCorpseRates and db.ExactQuestCorpseRates[qid]
++                local known=legacy and legacy[item]
++                for _,x in ipairs(not rejected and known and known[mode] or {}) do
++                    if (not exactNPC or exactNPC==x[1]) and positive(x[2]) and positive(x[3])
++                        and x[2]<=x[3] and positive(x[6]) and (not client or x[6]<=client)
++                        and (not sample or sample[6]~=1 or x[6]>sample[5]) then
++                        -- No contributor count exists in this condensed row.
++                        sample={x[1],x[2],x[3],nil,x[6],1}
++                    end
++                end
++            end
++            if name and not rejected then
++                if object then
++                    lines[#lines+1]=name..": Open "..object..(actor and (" or loot "..actor) or "").."."
++                end
++                local source=sample and label(safe(AT.GetForeverDropSampleSourceName,sample[1]))
++                if source then
++                    local who=actor==source and source or name..": "..source
++                    local tier=sample[6]==1 and "Sample" or "Limited sample"
++                    lines[#lines+1]=("%s  ·  %s: %d slots / %d opened %s loots (b%d)."):format(
++                        who,tier,sample[2],sample[3],mode==1 and "party" or "solo",sample[5])
++                    hasSample=true
++                end
++            end
++        end
++    end
++    if #lines==0 then return end
++    if hasSample then lines[#lines+1]="Historical observations, not per-kill odds." end
++    return table.concat(lines,"\n")
++end
+ -- Recorded client metadata for quests the character has not accepted yet.
+ -- Do not turn XP difficulty tiers into an XP amount or treat spells applied
+ -- by the server as rewards the player necessarily learns.
+@@ -8614,6 +8719,82 @@ function AT.GetLevelingFieldFinish(qid)
+     return result.actor,area,result.map
+ end
+ 
++
++-- Extend the planning sheet with independently corroborated, authored
++-- hand-in descriptions. The chapter name may be more useful than its map
++-- label (for example Feathermoon Stronghold vs Feralas). It is never a pin.
++function AT.GetLevelingFieldHandoff(qid,finisher,finishMap)
++    local handoff=positive(qid) and exactColdHandoffs[qid]
++    if not handoff or not positive(handoff[1]) then return end
++    -- The Fallen Hero's old border wording names the Blasted Lands while
++    -- this exact recorded recipient is on the Swamp of Sorrows chart.
++    -- Keep the planning claim withheld instead of choosing a side.
++    if qid==2681 then return end
++    local locale=safe(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local faction=safe(UnitFactionGroup,"player")
++    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++    if not side or handoff[3] and handoff[3]~=faction then return end
++    local _,_,class=safe(UnitClass,"player")
++    local _,_,race=safe(UnitRace,"player")
++    local def=field(AT.ForeverLevelGuideQuests,qid)
++    if type(def)~="table" or not positive(class) or not positive(race)
++        or handoff[4] and class~=handoff[4] or handoff[5] and race~=handoff[5]
++        or not AT.QuestCatalogRaceAllows(def[5],race,side) or not maskHas(recordedClassMask[qid] or def[8],class)
++        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsOnQuest,qid)==true
++        or safe(Q and Q.IsFailed,qid)==true or completionFlag(qid)==true then return end
++    local map,caption=handoff[1],handoff[2]
++    local chart=mapInfo(map)
++    local kind,chartName=field(chart,"mapType"),field(chart,"name")
++    if (kind~=2 and kind~=3) or not validName(chartName) or not validName(caption)
++        or #caption>150 or caption:find("[|$%c]") then return end
++
++    local normalized=lower(caption):gsub("^the%s+","")
++    local function matches(candidate)
++        if not validName(candidate) then return false end
++        local actor=lower(candidate):gsub("^the%s+","")
++        local suffix=normalized:sub(#actor+1)
++        return normalized:sub(1,#actor)==actor and (suffix=="" or suffix:match("^ in ")
++            or suffix:match("^ at ") or suffix:match("^ near ") or suffix:match("^ on ") or suffix:match("^ outside "))
++    end
++    if finisher~=nil and (finishMap~=map or not matches(finisher)) then return end
++
++    local entity,matched,matchedActor,xMin,xMax,yMin,yMax
++    local function agree(refs)
++        local rows=field(refs,qid)
++        for _,r in ipairs(type(rows)=="table" and rows or {}) do
++            local owner=field(r,6)
++            if owner==0 or owner==side then
++                local npc,actor=field(r,5),field(r,7)
++                local x,y=field(r,2),field(r,3)
++                if field(r,1)~=map or field(r,4)~=1 or not positive(npc) or npc~=floor(npc)
++                    or entity and npc~=entity or validName(actor) and not matches(actor)
++                    or not (number(x) and number(y) and x>0 and x<1 and y>0 and y<1) then return false end
++                xMin,xMax=min(xMin or x,x),max(xMax or x,x)
++                yMin,yMax=min(yMin or y,y),max(yMax or y,y)
++                -- A single chart may still have multiple possible neighborhoods.
++                -- This is a consistency veto, not a waypoint or a distance estimate.
++                if xMax-xMin+yMax-yMin>.015 then return false end
++                entity=npc
++                if matches(actor) then matched,matchedActor=true,actor end
++            elseif owner~=1 and owner~=2 then return false end
++        end
++        return true
++    end
++    local db=AT.NQTDB
++    if not agree(AT.ObservedQuestTurnIns) or not agree(AT.ForeverVerifiedEndpointReferences)
++        or not agree(field(db,"VerifiedCompletionTurnIns")) or not agree(field(db,"TurnIns"))
++        or not agree(AT.ForeverSupplementalTurnInReferences) or not agree(AT.ForeverQuestNPCReferences)
++        or not agree(AT.ForeverATTQuestNPCReferences) or not matched then return end
++    -- Same exact recipient with no more specific context should keep the
++    -- existing authoritative line, not inflate the coverage by rewording it.
++    if finisher and (normalized==lower(finisher):gsub("^the%s+","")
++        or normalized==lower(finisher.." in "..chartName):gsub("^the%s+","")) then return end
++
++    if normalized==lower(matchedActor):gsub("^the%s+","") then caption=caption.." in "..chartName end
++    return caption,map
++end
++
+ function AT.GetLevelGuideActionText(q)
+     if type(q)~="table" or not positive(q.id) then return end
+     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index b9996ea..dce0634 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -599,6 +599,30 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
+     return out
+ end
+ 
++-- A short, documented hand-off can cross a chart or change from
++-- outdoor prep to dungeon work without becoming part of today's pickup plan.
++local function strictProspectUnlocks(places,snapshot)
++    local links=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
++    local unlocks={}
++    for _,p in ipairs(places) do
++        for _,q in ipairs(p.lockedChains or {}) do
++            local link=links and links[q.id]
++            if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
++                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
++                and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
++                local earlier=link[1]
++                local other=unlocks[earlier]
++                if other==nil then unlocks[earlier]={quest=q,place=p}
++                elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
++                    -- Ambiguous even if the alternate isn't in this area's rows.
++                    unlocks[earlier]=false
++                end
++            end
++        end
++    end
++    return unlocks
++end
++
+ -- A leveling forecast is a pool of future pickups, not a snapshot of
+ -- today's active log or a batch bounded by its available slots.
+ function AT.BuildLevelingProspects(snapshot)
+@@ -607,7 +631,7 @@ function AT.BuildLevelingProspects(snapshot)
+     local currentMap,currentPlace=location(snapshot)
+     local party=id(snapshot.size) and snapshot.size or 1
+     local places=snapshot.places or {}
+-    local prerequisites=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
++    local unlocks=strictProspectUnlocks(places,snapshot)
+     local byID,areas={},{}
+     for _,p in ipairs(places) do byID[p.id]=p end
+     for _,p in ipairs(places) do
+@@ -617,21 +641,7 @@ function AT.BuildLevelingProspects(snapshot)
+                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
+                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
+                 preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
+-                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks={}}
+-            for _,q in ipairs(p.lockedChains or {}) do
+-                local link=prerequisites and prerequisites[q.id]
+-                if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
+-                    and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
+-                    and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
+-                    -- A strict single edge can explain what to check next.
+-                    -- Advisory chains or competing branches never nominate
+-                    -- an action or increase this area's forecast totals.
+-                    local earlier=link[1]
+-                    local other=a.nextUnlocks[earlier]
+-                    if other==nil then a.nextUnlocks[earlier]=q
+-                    elseif other and other.id~=q.id then a.nextUnlocks[earlier]=false end
+-                end
+-            end
++                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
+             local unique={}
+             for _,q in ipairs(p.quests or {}) do
+                 if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
+@@ -993,13 +1003,60 @@ local function expedition(area,snapshot)
+     return {stops=stops,entries=entries,origin=origin,byID=byID}
+ end
+ 
++-- Match the future giver to a unique packaged exact NPC start. An
++-- item, modern POI, reused actor name or alternate point cannot stand in.
++local function verifiedUnlockContact(q)
++    local g=q.giver
++    if type(g)~="table" or not id(g.map) or not id(g.npc) or g.npc~=g.entity
++        or g.displayOnly or g.startReference or g.pickup or not safeTitle(g.name) then return end
++    local faction=read(UnitFactionGroup,"player")
++    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++    if not side then return end
++    local seen
++    local function check(rows,admit)
++        for _,r in ipairs(rows or {}) do
++            if r[4]==0 or r[4]==side then
++                if r[7]==1 or r[1]~=g.map or r[5]~=g.npc or r[6]~=g.name
++                    or r[2]~=g.x or r[3]~=g.y then return false end
++                if admit then seen=true end
++            end
++        end
++        return true
++    end
++    local starts=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id]
++    local other=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q.id]
++    local curated=AT.NQTDB and AT.NQTDB.Starts and AT.NQTDB.Starts[q.id]
++    if not check(starts,true) or not seen or not check(other,false) or not check(curated,false) then return end
++    if type(g.x)~="number" or type(g.y)~="number" or not (g.x>0 and g.x<1 and g.y>0 and g.y<1) then return end
++    local chart=read(C_Map and C_Map.GetMapInfo,g.map)
++    local title=type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 and safeTitle(chart.name)
++    if title then return ("%s in %s (%.1f, %.1f)"):format(g.name,title,g.x*100,g.y*100) end
++end
++
+ local function unlockInstruction(area,item)
+     if not (item.actionable and item.action=="pick_up") then return end
+-    local locked=area.nextUnlocks and area.nextUnlocks[item.id]
++    local nextStep=area.nextUnlocks and area.nextUnlocks[item.id]
++    local locked=nextStep and nextStep.quest
+     local title=locked and safeTitle(locked.name)
+     if not title then return end
+     if title==item.name and id(locked.level) then title=title..(" (follow-up, quest level %d)"):format(locked.level) end
+-    local g=locked.giver
++    local p,g=nextStep.place,locked.giver
++    local source=area.sources[item.id]
++    local pickupMap=source and source.offerMap
++    local boundary=p.kind~="zone" or p.id~=area.id or type(g)=="table" and g.map~=(pickupMap or area.map)
++    local destination=p.kind=="dungeon" and safeTitle(p.name)
++    if boundary then
++        local contact=verifiedUnlockContact(locked)
++        if not (id(pickupMap) and contact) then
++            if p.kind~="zone" or p.id~=area.id then return end
++        elseif p.kind=="zone" or destination and read(AT.ForeverDungeonForQuest,locked.id)==destination then
++            local objective=safeTitle(read(AT.GetLevelingFieldGoal,locked.id))
++            return "After turning this in, check for "..title.." with "..contact..". It is not a confirmed pickup yet."
++                ..(destination and ("\nDungeon objectives: "..destination..".") or "")
++                ..(objective and ("\nIf offered: "..objective) or "")
++        else return end
++    end
++    if p.id~=area.id then return end
+     local contact=type(g)=="table" and id(g.entity) and g.map==area.map
+         and not (g.displayOnly or g.startReference or g.pickup) and safeTitle(g.name)
+     return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
+@@ -1212,6 +1269,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+     details.scroll:SetScrollChild(content)
+     details.body=ink(content,15,white,true)
+     details.body:SetPoint("TOPLEFT",content,"TOPLEFT")
++    details.acquireHead=ink(content,12,mint)
++    details.acquireText=ink(content,14,white,true)
+     details.finishHead=ink(content,12,mint)
+     details.finishText=ink(content,14,white,true)
+     details.xpHead=ink(content,12,mint)
+@@ -1370,12 +1429,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             local bh=math.max(18,math.ceil(read(body.GetStringHeight,body) or (#text/30+1)*17)+3)
+             body:SetHeight(bh);h=h+32+bh
          end
-     else
-         r.icon=GUIDE_BOOK
-@@ -4915,7 +4922,9 @@ local function drawGuideObjectives(w,q,location,place)
-         row.text:ClearAllPoints();row.text:SetPoint("TOPLEFT",withIcon and 27 or 0,-1)
-         row.text:SetWidth(max(20,content:GetWidth()-(withIcon and 30 or 3)))
-         local detail=data.text
--        if validName(data.source) and not detail:find(data.source,1,true) then
-+        if not data.done and validName(data.sourceHint) then
-+            detail=detail.."  |cff9bd6d4"..data.sourceHint.."|r"
-+        elseif validName(data.source) and not detail:find(data.source,1,true) then
-             detail=detail.."  |cff9bd6d4Loot: "..data.source.."|r"
++        -- Selection alone must not fetch or show actionable loot notes.
++        -- Read and render only inside the open, confirmed pickup Steps sheet.
++        local acquisition=item.actionable==true and item.action=="pick_up" and read(AT.GetLevelGuideFieldAcquisition,item.id)
++        local hasAcquisition=type(acquisition)=="string" and acquisition~=""
++        details.acquireHead:SetShown(hasAcquisition);details.acquireText:SetShown(hasAcquisition)
++        if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition)
++        else details.acquireText:SetText("") end
+         block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish)
+         block(details.xpHead,details.xpText,"QUEST XP",whyXP)
+         h=math.max(sh,h+4)
+         content:SetSize(sw,h)
+         details.scrollMax=math.max(0,h-sh)
+-        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0) end
++        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0)
++        elseif details.scroll:GetVerticalScroll()>details.scrollMax then details.scroll:SetVerticalScroll(details.scrollMax) end
+         details.rendered,details.viewportHeight=item.id,sh
+         label(details.foot,details,12,boxH-26,boxW-24,23,details.scrollMax>3 and "Scroll for more" or contact)
+         -- Do not leave hidden buttons, badge or focus changing clicks
+@@ -1541,8 +1608,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
          end
-         row.text:SetText(detail)
+         local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
+-        local elsewhere=finisher and finishMap~=e.map
+-        local finish=finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
++        local handoff,handoffMap=read(AT.GetLevelingFieldHandoff,item.id,finisher,finishMap)
++        local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
++        local finish=handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
++            or finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
+             or "No recorded turn-in to show. Check the quest log once the objectives are done."
+         local whyXP
+         if item.xpConfidence=="verified" then
+@@ -1554,7 +1623,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
+         end
+         local inline=goalBottom-goalY>=42
+-            and (elsewhere and ("Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
++            and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
++                or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
+                 or shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
+             or "Use Steps to read the details."
+         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 43cb4b5..e96d3aa 100644
+index e96d3aa..ccae10d 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1619
-+## Version: 1.5.1620
+-## Version: 1.5.1620
++## Version: 1.5.1621
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/NQTDB.lua b/NQT/NQTDB.lua
-index 2000901..caccf0e 100644
+index caccf0e..99bdcde 100644
 --- a/NQT/NQTDB.lua
 +++ b/NQT/NQTDB.lua
-@@ -4470,6 +4470,13 @@ db.VerifiedCompletionTurnIns={
+@@ -4470,6 +4470,15 @@ db.VerifiedCompletionTurnIns={
  -- https://efficient.games | https://creativecommons.org/licenses/by/4.0/
  -- These are named loot sources, never a drop chance, route pin, or NPC targeting action.
  db.NamedObjectPickups={
-+ -- Efficient Games 71346 observations (CC BY 4.0), pinned 4168be3.
-+ -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf/1.60.1.71346
-+ -- Exact required items and observed object opens; no sample is a rate or a route point.
-+ [98246]={[280132]={{671892,"Razormaw Eggs"},{671931,"Razormaw Egg"}}},
-+ [98197]={[279821]={{670771,"Khaz Modan Timber"},{670773,"Khaz Modan Timber"}},[279822]={{670774,"Khaz Modan Iron"}}},
-+ -- Two independently recorded acquisition methods. Retain the existing NPC sample.
-+ [92551]={[252760]={{576179,"Supply Cache"}}},
-  -- Hyjal: Efficient Games Forever observations (CC BY 4.0), pinned 4168be3.
-  -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
-  -- Native 71346 objective ID/count: 470949/10 and 470950/12. Positive ordinary object opens on 71346.
-@@ -4617,6 +4624,9 @@ db.NamedObjectPickups={
++ -- Exact typed Forever item/object observations, CC BY 4.0 (Efficient Games).
++ -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
++ -- Native 71346 item identities and object templates; positive compatible build
++ -- openings only. These labels do not establish odds, exclusivity, or GPS.
++ [299]={[2658]={{35252,"Ancient Relic"}},[2659]={{334,"Ancient Relic"}},[2660]={{333,"Ancient Relic"}},[2661]={{331,"Loose Soil"}}},
++ [969]={[12334]={{175324,"Frostmaul Shards"}}},
++ [1948]={[7272]={{103662,"Bolt Charged Bramble"}}},
++ [8921]={[22338]={{181098,"Volcanic Ash"}}},
++ [96898]={[275851]={{656366,"Naxxramas Crystal Fragment"}}},
+  -- Efficient Games 71346 observations (CC BY 4.0), pinned 4168be3.
+  -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf/1.60.1.71346
+  -- Exact required items and observed object opens; no sample is a rate or a route point.
+@@ -4624,6 +4633,33 @@ db.NamedObjectPickups={
   [99153]={[286269]={{694895,"Glowing Crystal Fragment"}}},
  }
  -- END NQTDB named object pickups
-+-- Quest/item -> confirmed alternate corpse source alongside the named pickup.
-+db.MixedObjectLootSources={[92551]={[252760]=252068}}
 +
- -- BEGIN NQTDB unmappable starter witnesses (generated)
- -- Quest-linked loot witnesses and Forever creature identities from Efficient Games, CC BY 4.0.
- -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf
++-- Verify new object advice against the native item record, amount and source build.
++db.ExactBatchObjectObjectives={
++ [299]={[2658]={380084,1,71309},[2659]={380085,1,71309},[2660]={380086,1,71309},[2661]={380087,1,71309}},
++ [969]={[12334]={380928,10,71309}},
++ [1948]={[7272]={381682,1,71309}},
++ [8921]={[22338]={383379,25,71309}},
++ [96898]={[275851]={474508,12,71139}},
++}
++-- Current native item identity and compatible build floor for added corpse names.
++db.ExactBatchCorpseObjectives={
++ [277]={[2611]={380211,9,71309}},
++ [733]={[4630]={381428,7,71309}},
++ [827]={[4871]={380845,6,71346}},
++ [3128]={[9591]={382282,20,71139}},
++ [4084]={[11172]={380772,11,71309}},
++}
++-- Exact quest-conditioned creature witnesses from Efficient Games, CC BY 4.0.
++-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
++-- Confirmed additional sources only; no probabilities or locations.
++db.ObservedAdditionalQuestDropSources={
++ [277]={[2611]={1009,1011}},
++ [733]={[4630]={2701,2907}},
++ [827]={[4871]={3196}},
++ [3128]={[9591]={5305}},
++ [4084]={[11172]={8959}},
++}
+ -- Quest/item -> confirmed alternate corpse source alongside the named pickup.
+ db.MixedObjectLootSources={[92551]={[252760]=252068}}
+ 
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+index 4c75274..0b2cfad 100644
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -1612,10 +1612,10 @@ end
+ 
+ -- Show the denominator as recorded (item slots/opened loots), never a
+ -- kill percentage. A sparse observation is a source lead, not an estimate.
+-function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc)
++function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,includeHistory)
+     if not id(qid) or not id(item) or npc~=nil and not id(npc)
+         or not AT.db or AT.db.rankQuestDropRates==false then return end
+-    local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item)
++    local evidence,history=call(AT.GetForeverPublishedLootEvidence,qid,item,includeHistory)
+     if not evidence then return end
+     if objective~=nil then
+         if not is(objective,"table") or field(objective,"type")~="item" then return nil,nil,true end
+@@ -1631,18 +1631,21 @@ function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc)
+     local mode=group and 1 or 0
+     local _,client=call(GetBuildInfo)
+     local liveBuild=(is(client,"string") or is(client,"number")) and tonumber(client)
+-    local rows=evidence[mode]
+     local best
+-    for _,r in ipairs(rows or {}) do
+-        if (not npc or r[1]==npc) and (not liveBuild or r[5]<=liveBuild) then
+-            -- Prefer independently sampled sources and sample size, not lucky
+-            -- rolls. No averaging or pooling of builds or different mobs.
+-            if not best or r[6]>best[6] or r[6]==best[6] and
+-                (r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1])) then
+-                best=r
++    local function compare(rows)
++        for _,r in ipairs(rows or {}) do
++            if (not npc or r[1]==npc) and (not liveBuild or r[5]<=liveBuild) then
++                -- Prefer qualified or newer evidence; do not pool outcomes
++                -- across builds, modes or different creatures.
++                if not best or r[6]>best[6] or r[6]==best[6] and
++                    (r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1])) then
++                    best=r
++                end
+             end
+         end
+     end
++    compare(evidence[mode])
++    if history then compare(history[mode]) end
+     return best,mode
+ end
+ local function openedLootText(row,mode,compact)
+@@ -1653,8 +1656,9 @@ local function openedLootText(row,mode,compact)
+         local qualifier=row[6]==1 and "sample" or "limited sample"
+         return ("%s: %d slots / %d %s loots (%s, b%d)"):format(actor,row[2],row[3],kind,qualifier,row[5])
+     end
+-    return ("%s: %d item slots / %d opened %s loots\nForever build %d · %d contributor%s\nNot a per-kill chance."):format(
+-        state,row[2],row[3],kind,row[5],row[4],row[4]==1 and "" or "s")
++    local witnesses=id(row[4]) and (" · %d contributor%s"):format(row[4],row[4]==1 and "" or "s") or ""
++    return ("%s: %d item slots / %d opened %s loots\nForever build %d%s\nNot a per-kill chance."):format(
++        state,row[2],row[3],kind,row[5],witnesses)
+ end
+ 
+ local function objectiveDropSuffix(qid,item)
+@@ -1886,7 +1890,7 @@ local function showObjectiveMobTip(owner)
+     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
+     local sample,mode
+     if id(npc) and not owner.sharedDropPortrait then
+-        if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc) end
++        if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc,true) end
+     end
+     if sample then labelWidth=math.max(labelWidth,193) end
+     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
+@@ -1923,7 +1927,7 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
+     local display,npc,shared
+     if vendor then display,npc=vendor.display,vendor.npc
+     elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
+-    local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective)
++    local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective,nil,true)
+     local allowLoot=lootObjective~=nil and not rejected
+     if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
+         or button.allowLootSample~=allowLoot
+@@ -2140,7 +2144,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
+                 end
+                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
+                 local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
+-                local names=not differentObjective and call(AT.GetQuestDropMobNames,item,row.id)
++                local names=not differentObjective and call(AT.GetQuestDropMobNames,item,row.id,o)
+                 local combatNames,combatIDs
+                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
+                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
+@@ -2164,7 +2168,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
+                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
+                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
+                     -- A sourced collection can have both a clickable creature and a real world object.
+-                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item)
++                    local object=not done and call(AT.GetQuestLootObjectName,row.id,item,o)
+                     if is(object,"string") and object~="" then
+                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
+                         label=label.."  |cff9bd6d4"..detail.."|r"
+@@ -2172,7 +2176,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
+                     addObjectiveWithMobs(bullet..label,names,done,item,nil,not done and o or nil)
+                 elseif done then add(bullet..label,0,.64,.78,.68)
+                 else
+-                    local object=call(AT.GetQuestLootObjectName,row.id,item)
++                    local object=call(AT.GetQuestLootObjectName,row.id,item,o)
+                     if is(object,"string") and object~="" then
+                         -- The in-game item often shares its object's name.
+                         local detail=label:find(object,1,true) and "Loot object" or "Loot: "..object
 diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index a1c8710..92059c1 100644
+index 92059c1..4e41867 100644
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -1440,7 +1440,11 @@ end
- -- Only list unlike labels together when each exact object is independently
- -- observed supplying the same native quest item. Never return a single ID.
- -- https://www.foreverdb.app/en/forever/quests/97538/pigments-for-paints
--local verifiedObjectAlternatives={[97538]={[278201]={667362,667364}}}
-+local verifiedObjectAlternatives={
-+    [97538]={[278201]={667362,667364}},
-+    -- Native 71346 separately observed both the singular and plural labels.
-+    [98246]={[280132]={671892,671931,label="Razormaw Egg"}},
-+}
+@@ -1447,8 +1447,34 @@ local verifiedObjectAlternatives={
+ }
  -- Object loot cannot be macro-targeted like an NPC. Only use an exact,
  -- qualified current objective item and a single observed named object.
- function AT.GetQuestLootObjectName(qid,item)
-@@ -1465,7 +1469,15 @@ function AT.GetQuestLootObjectName(qid,item)
-             if r[1]~=id or not public(r[2],"string") or r[2]=="" then match=false;break end
-             names[i]=r[2]
-         end
--        if match then return table.concat(names," or ") end
-+        if match then
-+            if verified.label and #names==2
-+                and (names[1]==verified.label and names[2]==verified.label.."s"
-+                    or names[2]==verified.label and names[1]==verified.label.."s") then
-+                -- Equivalent display labels, but no unique object ID.
-+                return verified.label
-+            end
-+            return table.concat(names," or ")
+-function AT.GetQuestLootObjectName(qid,item)
++local function cohortClientBuild()
++    if type(GetBuildInfo)~="function" then return end
++    local ok,_,raw=pcall(GetBuildInfo)
++    local build=ok and (public(raw,"string") or public(raw,"number")) and tonumber(raw)
++    if pos(build) and build==math.floor(build) and build<=71346 then return build end
++end
++local function cohortObjectiveMatches(need,item,objective)
++    if not need then return false end
++    local build=cohortClientBuild()
++    if not build or build<need[3] then return false end
++    if not public(objective,"nil") then
++        if not public(objective,"table") or not public(objective.type,"string") or objective.type~="item"
++            or public(objective.finished,"boolean") and objective.finished then return false end
++        for _,k in ipairs({"objectiveID","objectiveId","numRequired","itemID","itemId","objectID","objectId"}) do
++            local v=objective[k]
++            local expected=(k=="objectiveID" or k=="objectiveId") and need[1] or k=="numRequired" and need[2] or item
++            if not public(v,"nil") and (not pos(v) or v~=expected) then return false end
 +        end
++    end
++    return true
++end
++function AT.GetQuestLootObjectName(qid,item,objective)
+     if not english() or not pos(qid) or not pos(item) then return end
++    local exact=AT.NQTDB and AT.NQTDB.ExactBatchObjectObjectives
++    local need=exact and exact[qid] and exact[qid][item]
++    if need then
++        if not cohortObjectiveMatches(need,item,objective) then return end
++    end
+     local catalog=AT.NQTDB and AT.NQTDB.NamedObjectPickups
+     local objectives=catalog and catalog[qid]
+     local rows=objectives and objectives[item]
+@@ -1520,24 +1546,27 @@ local exactQuestCaptionSources={
+ }
+ -- A read-only lookup, not a client loot calculation. Keep the exact native
+ -- requirement/count for HUD consumers and don't turn object pickups into drops.
+-function AT.GetForeverPublishedLootEvidence(qid,item)
++function AT.GetForeverPublishedLootEvidence(qid,item,includeHistory)
+     if not pos(qid) or not pos(item) then return end
+     local q=AT.ForeverPublishedLootEvidence and AT.ForeverPublishedLootEvidence[qid]
+     local loot=q and q[item]
+-    if not loot then return end
++    local archived=includeHistory and cohortClientBuild() and AT.ForeverHistoryLootEvidence and AT.ForeverHistoryLootEvidence[qid]
++    local history=archived and archived[item]
++    if loot and history and (loot.record~=history.record or loot.count~=history.count) then history=nil end
++    if not loot and not history then return end
+     local db=AT.NQTDB
+     local containers=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
+     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+     local capture=corpseCaptureCombat[qid]
+     if containers and containers[item] or origin and origin[qid]==2 or capture and capture[1]==item then return end
+-    return loot
++    return loot or history,loot and history or nil
+ end
+ function AT.GetForeverDropSampleSourceName(npc)
+     if not english() or not pos(npc) then return end
+     local row=mob(npc)
+     if row then return row[1] end
+ end
+-function AT.GetQuestDropMobNames(item,qid)
++function AT.GetQuestDropMobNames(item,qid,objective)
+     if not english() or not pos(item) then return end
+     local pack=AT.ObservedQuestDrops
+     local data=AT.QuestMobData
+@@ -1552,8 +1581,14 @@ function AT.GetQuestDropMobNames(item,qid)
+     local bySupplement=pos(qid) and AT.ObservedQuestCorpseSupplements and AT.ObservedQuestCorpseSupplements[qid]
+     local supplement=bySupplement and bySupplement[item]
+     local published=AT.GetForeverPublishedLootEvidence(qid,item)
+-    local key=(direct or classic or supplement or published) and qid..":"..item or item
+-    if itemNames[key]~=nil then return itemNames[key] or nil end
++    local extra=AT.NQTDB and AT.NQTDB.ObservedAdditionalQuestDropSources
++    local verified=pos(qid) and extra and extra[qid]
++    local ids=AT.NQTDB and AT.NQTDB.ExactBatchCorpseObjectives
++    local exact=verified and ids and ids[qid] and ids[qid][item]
++    local additional=exact and cohortObjectiveMatches(exact,item,objective) and verified[item]
++    local key=additional and qid..":"..item..":observed"
++        or (direct or classic or supplement or published) and qid..":"..item or item
++    if itemNames[key]~=nil then return itemNames[key] or nil,key end
+     local rows=pack and pack.items and pack.items[item]
+     local names,seen,shared={}, {}, {}
+     itemSources[key],itemSharedDisplays[key]=seen,shared
+@@ -1582,6 +1617,7 @@ function AT.GetQuestDropMobNames(item,qid)
      end
-     -- Multiple spawn templates can share one label. Report the label without
-     -- implying a unique object ID, or suppress if the names differ.
+     if #names==0 then for _,npc in ipairs(classic or {}) do add(npc) end end
+     for _,npc in ipairs(supplement or {}) do add(npc) end
++    for _,npc in ipairs(additional or {}) do add(npc) end
+     table.sort(names)
+     -- Keep the verified portrait on the primary row; other known sources remain individually clickable.
+     if item==20404 and direct and (qid==8318 or qid==8323 or qid==8324) then
+@@ -1593,7 +1629,7 @@ function AT.GetQuestDropMobNames(item,qid)
+         end
+     end
+     itemNames[key]=#names>0 and names or false
+-    return itemNames[key] or nil
++    return itemNames[key] or nil,key
+ end
+ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
+     if not english() or (not exactName and AT.IsPartialTarget and AT.IsPartialTarget()) then return end
+@@ -1610,8 +1646,8 @@ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
+         return
+     end
+     if pos(sourceItem) then
+-        AT.GetQuestDropMobNames(sourceItem,qid)
+-        local indexed=itemSources and ((pos(qid) and itemSources[qid..":"..sourceItem]) or itemSources[sourceItem])
++        local _,sourceKey=AT.GetQuestDropMobNames(sourceItem,qid)
++        local indexed=sourceKey and itemSources and itemSources[sourceKey]
+         local source=indexed and indexed[name]
+         if source==false then
+             -- Shared art alone does not resolve the NPC. Require every exact source ID to agree.
