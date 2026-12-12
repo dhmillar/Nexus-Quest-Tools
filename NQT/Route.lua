@@ -12,7 +12,8 @@ local meter, metadata, travelDetail, measure, mapRoute
 local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
-local newFocusPose,handedOffPose,indoorAuto,exteriorWake
+local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
+local watchingTaxiReturn=false
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -481,7 +482,8 @@ end
 
 -- Remember a positively shielded Auto Focus leg on the same actual
 -- outdoor zone. The receipt carries no position, target or route.
-local function exteriorScope(t,indoor)
+local function exteriorScope(t,indoor,onTaxi)
+    if t.taxi and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
     local maps,quest,stock,log=t.maps,t.quest,t.stock,t.log
     local q,source=call(AT.GetWalkingNavigationID)
     local _,build=call(GetBuildInfo)
@@ -504,8 +506,10 @@ local function exteriorScope(t,indoor)
     local function off(fn,...)
         local v=call(fn,...);return ordinary(v) and v==false
     end
-    if not (off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
-        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+    local taxi=call(UnitOnTaxi,"player")
+    if not (ordinary(taxi) and taxi==(onTaxi==true) and off(IsInInstance) and off(IsSwimming)
+        and (onTaxi or off(IsFlying) and off(IsFalling))
+        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
         and off(InCombatLockdown)) then return false end
     local active,id,held,ready=call(stock.IsSuperTrackingQuest),call(t.track),
         call(log.IsOnQuest,quest),call(t.ready,quest)
@@ -523,12 +527,12 @@ local function exteriorScope(t,indoor)
     return true
 end
 
-local function noteAutoInterior(quest,source,map,prior)
+local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
     local maps,stock,log=C_Map,C_SuperTrack,C_QuestLog
     local now=call(GetTime)
-    -- The routine renderer already saw this exact raw chart and indoors.
+    -- The renderer already saw this exact raw chart and paused phase.
     -- Updating that observation doesn't rescan the stock owner or POIs.
-    if prior and prior.quest==quest and prior.source==source and prior.map==map
+    if prior and prior.taxi==(onTaxi==true) and prior.quest==quest and prior.source==source and prior.map==map
         and prior.maps==maps and prior.stock==stock and prior.log==log
         and prior.owner==AT.char and prior.db==AT.db and finite(now) and now>=prior.at then
         prior.at=now
@@ -544,12 +548,23 @@ local function noteAutoInterior(quest,source,map,prior)
     if not (finite(now) and ordinary(build) and (build=="71139" or build=="71309" or build=="71346")
         and finite(parent) and (parent==1414 or parent==1415)
         and ordinary(side) and (side=="Alliance" or side=="Horde")) then return end
-    local t={quest=quest,source=source,map=map,maps=maps,stock=stock,log=log,side=side,at=now,
+    local t={quest=quest,source=source,map=map,maps=maps,stock=stock,log=log,side=side,at=now,taxi=onTaxi==true,
+        taxiReader=onTaxi and UnitOnTaxi or nil,
         owner=AT.char,db=AT.db,build=build,parent=parent,chart=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,body=UnitPosition,
         poi=log.GetQuestsOnMap,scoped=log.GetNextWaypointForMap,general=log.GetNextWaypoint,
         ready=log.ReadyForTurnIn,track=stock.GetSuperTrackedQuestID}
-    if exteriorScope(t,true) then return t end
+    if exteriorScope(t,not onTaxi,onTaxi) then return t end
+end
+
+local function setTaxiAutomaticReceipt(t)
+    taxiAuto=t
+    local active=t~=nil
+    if observer and active~=watchingTaxiReturn then
+        watchingTaxiReturn=active
+        if active then call(observer.RegisterEvent,observer,"PLAYER_CONTROL_GAINED")
+        else call(observer.UnregisterEvent,observer,"PLAYER_CONTROL_GAINED") end
+    end
 end
 
 local function exteriorProof(t)
@@ -582,7 +597,16 @@ end
 
 local function data(quest)
     local suspended=call(AT.GetWalkingTravelSuspension)
-    if suspended then return nil,suspended end
+    if suspended then
+        if suspended=="not_walking" and (selectionSource=="nearby" or selectionSource=="nearby-turn-in") then
+            local taxi=call(UnitOnTaxi,"player")
+            if ordinary(taxi) and taxi==true then
+                local tmap=call(C_Map and C_Map.GetBestMapForUnit,"player")
+                return nil,suspended,nil,tmap,true
+            end
+        end
+        return nil,suspended
+    end
     local maps = C_Map
     if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
     if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
@@ -2041,6 +2065,7 @@ local function draw()
         painted,taskArrivalAt,currentPath=nil,nil,nil
         routeStatus,statusQuest,newFocusPose="disabled",nil,nil
         indoorAuto,exteriorWake=nil,nil
+        setTaxiAutomaticReceipt(nil)
         hide(); return
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
@@ -2069,8 +2094,11 @@ local function draw()
         call(AT.CancelQuestWalking)
     end
     statusQuest=quest
-    if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
-    local ok,d,reason,gapMap,interiorChart=pcall(data,quest)
+    if not waypoint and (not finite(quest) or quest<=0) then
+        setTaxiAutomaticReceipt(nil)
+        routeStatus="no_quest"; hide(); return
+    end
+    local ok,d,reason,gapMap,pausedChart,observedTaxi=pcall(data,quest)
     if not ok or not d then
         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
             and wasLocalReadyHandoffOrigin(oldPaint,old,oldSource,gapMap) then
@@ -2097,7 +2125,11 @@ local function draw()
             newFocusPose=nil
         end
         routeStatus=reason or "position"
-        if routeStatus=="interior" and finite(interiorChart) then indoorAuto=noteAutoInterior(quest,origin,interiorChart,indoorAuto)
+        if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
+            setTaxiAutomaticReceipt(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true))
+        else setTaxiAutomaticReceipt(nil) end
+        if routeStatus=="interior" and finite(pausedChart) then
+            indoorAuto=notePausedAutomaticRoute(quest,origin,pausedChart,indoorAuto,false)
         else indoorAuto=nil end
         if routeStatus=="interior" or routeStatus=="not_walking" then exteriorWake=nil end
         taskArrivalAt=nil
@@ -2120,6 +2152,7 @@ local function draw()
         hide(); return
     end
     positionLost,indoorAuto=nil,nil
+    setTaxiAutomaticReceipt(nil)
     if not d.readyBody then newFocusPose=nil end
     if d.caveStagingAt then
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
@@ -2300,6 +2333,7 @@ end
 
 stopRoute=function()
     autoPaintPending,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
+    setTaxiAutomaticReceipt(nil)
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
@@ -2621,6 +2655,15 @@ function AT.InitQuestRoute()
             if interiorWake or not (ordinary(questID) and questID==nil and indoorAuto and routeStatus=="interior"
                 and not exteriorWake and call(IsIndoors)==false) then return end
             interiorWake=indoorAuto
+        elseif event=="PLAYER_CONTROL_GAINED" then
+            -- This is a generic control event, not native evidence of a
+            -- flight or a landing. A currently owned, actually observed
+            -- taxi phase must precede a positive native off-taxi read.
+            if interiorWake or not (ordinary(questID) and questID==nil and taxiAuto and routeStatus=="not_walking"
+                and not exteriorWake) then return end
+            local taxi=call(UnitOnTaxi,"player")
+            if not ordinary(taxi) or taxi~=false then return end
+            interiorWake=taxiAuto
         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
@@ -2707,8 +2750,13 @@ function AT.InitQuestRoute()
                 end
                 if advanced then noteHandedOffPose(previous) end
                 if advanced or moved then painted=nil end
-                local outside=interior and indoorAuto==interior and routeStatus=="interior" and exteriorScope(interior,false)
-                if outside then indoorAuto,exteriorWake=nil,interior end
+                local outside=interior and (interior.taxi and taxiAuto==interior and routeStatus=="not_walking"
+                    or not interior.taxi and indoorAuto==interior and routeStatus=="interior")
+                    and exteriorScope(interior,false)
+                if outside then
+                    indoorAuto,exteriorWake=nil,interior
+                    setTaxiAutomaticReceipt(nil)
+                end
                 if normal or wake or advanced or moved or first or outside or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
             elseif normal and enabled() then refreshControl() end
         end
