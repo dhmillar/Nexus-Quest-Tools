@@ -1,1 +1,1 @@
-- Added General → Enable Writ Completion (off by default). All 150 mapped Forever Craftsman's Writs use the character's Blizzard quest completion flag. Completed Writs get a red circle-slash and an Already Completed tooltip in inventory and stock Auction House result/detail displays. The warning does not block purchases.
+- Spirit of the Wind and WANTED: Baron Longshore now track exact required loot, where it comes from, and the verified turn-in when the quest is ready. No route changes.
