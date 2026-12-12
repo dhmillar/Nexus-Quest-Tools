@@ -552,10 +552,15 @@ local function groupNotice(advice)
 end
 -- Use the same catalog-relative effort measure on both sides only when
 -- the usual winner has far better XP reporting. This model is unitless.
+-- This is not a gray guess or a missing XP lookup. Only a current,
+-- independently confirmed zero belongs here; keep the underlying offer.
+local function knownNoXP(row)
+    return row.actionable and row.action=="pick_up" and row.xpConfidence=="verified" and row.xp==0
+end
 local function expeditionEvidence(area)
-    local e={offers=0,known=0,unknown=0,verified=0,estimated=0,first=0,second=0,third=0}
+    local e={offers=0,known=0,unknown=0,zero=0,verified=0,estimated=0,first=0,second=0,third=0}
     for _,row in ipairs(area.rows) do
-        if row.actionable and row.action=="pick_up" and not row.partyDeferred then
+        if row.actionable and row.action=="pick_up" and not row.partyDeferred and not knownNoXP(row) then
             e.offers=e.offers+1
             if row.xpConfidence=="verified" and (id(row.xp) or row.xp==0) then
                 e.known=e.known+1;e.verified=e.verified+row.xp
@@ -568,7 +573,7 @@ local function expeditionEvidence(area)
                 elseif q>e.second then e.second,e.third=q,e.second
                 elseif q>e.third then e.third=q end
             end
-        end
+        elseif knownNoXP(row) and not row.partyDeferred then e.zero=e.zero+1 end
     end
     return e
 end
@@ -605,6 +610,7 @@ local function remedyMissingRewards(candidates)
         table.insert(candidates,1,picked)
         picked.area.offerComparison={otherName=first.area.name,otherId=first.area.id,
             confirmed=best.offers,comparedConfirmed=reference.offers,unknown=best.unknown,comparedUnknown=reference.unknown,
+            excludesZero=best.zero>0 or reference.zero>0,
             verifiedXP=best.verified,comparedVerifiedXP=reference.verified,
             estimatedXP=best.estimated,comparedEstimatedXP=reference.estimated}
     end
@@ -626,14 +632,18 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
             -- A conditional payout cannot make other confirmed stops look
             -- more rewarding. Scout-only areas stay visible after real starts.
             local confirmed=a.prospects and a.confirmed>0
-            local matched=confirmed and a.preferredCount and a.preferredCount>0
-            local partial=matched and a.preferredCount<a.confirmed
-            local tier=a.prospects and (confirmed and (matched and 2 or 1) or 0) or 1
+            -- Available to accept and capable of contributing leveling XP
+            -- are distinct. Verified zero remains visible but isn't XP work.
+            local all=confirmed and math.max(0,a.confirmed-(a.pickupZero or 0))
+            local preferred=confirmed and math.max(0,(a.preferredCount or 0)-(a.preferredZero or 0))
+            local matched=preferred and preferred>0
+            local partial=matched and preferred<all
+            local tier=a.prospects and (confirmed and (all>0 and (matched and 2 or 1) or -1) or 0) or 1
             local verified=partial and a.preferredVerified or a.verified or 0
             local estimated=partial and a.preferredEstimated
                 or confirmed and (a.pickupEstimated or 0) or a.estimated or 0
             local xp=verified+.75*estimated
-            local pool=partial and a.preferredCount or confirmed and a.confirmed or a.prospects and .55*a.leads or n
+            local pool=partial and preferred or confirmed and all or a.prospects and .55*a.leads or n
             local work=math.max(0,partial and a.preferredWork or confirmed and (a.pickupWork or 0) or a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
             local fit=gap and 1/(1+.22*gap) or .5
@@ -641,8 +651,8 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
             -- When no offer is confirmed, preserve the preference for a
             -- scout in the current zone rather than sending the player
             -- farther on similarly uncertain information.
-            local localStart=preferNearby and (confirmed and (partial and a.preferredHere==true
-                or not partial and a.firstHere==true) or not confirmed and a.here==true) or false
+            local localStart=preferNearby and (confirmed and (partial and (a.preferredPotentialXPHere or (a.preferredZero or 0)==0 and a.preferredHere)
+                or not partial and (a.firstPotentialXPHere or (a.pickupZero or 0)==0 and a.firstHere)) or not confirmed and a.here==true) or false
             if localStart then score=score+(confirmed and .025 or .035) end
             candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart}
         end
@@ -820,7 +830,7 @@ function AT.BuildLevelingProspects(snapshot)
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
-                preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
+                preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
             local unique={}
             local list=p.quests or {}
@@ -898,6 +908,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 a.pickupWork=a.pickupWork+order
                                 if not partyDeferred then
                                     a.preferredCount=a.preferredCount+1
+                                    if knownZero then a.preferredZero=a.preferredZero+1 end
                                     a.preferredWork=a.preferredWork+order
                                     if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
                                     else a.preferredEstimated=a.preferredEstimated+xp end
@@ -921,6 +932,10 @@ function AT.BuildLevelingProspects(snapshot)
                                             and type(point.x)=="number" and point.x>0 and point.x<1
                                             and type(point.y)=="number" and point.y>0 and point.y<1 then
                                         a.firstHere=true
+                                        if not knownZero then
+                                            a.firstPotentialXPHere=true
+                                            if not partyDeferred then a.preferredPotentialXPHere=true end
+                                        end
                                         if not partyDeferred then a.preferredHere=true end
                                     end
                                 end
@@ -1430,6 +1445,10 @@ local function expedition(area,snapshot,contacts,canPick)
         end
         if d then return math.sqrt(((a.x-b.x)*d[1])^2+((a.y-b.y)*d[2])^2) end
     end
+    local xpAlternative
+    for _,item in ipairs(area.rows) do
+        if item.actionable and not item.partyDeferred and not knownNoXP(item) then xpAlternative=true;break end
+    end
     for _,item in ipairs(area.rows) do
         local src=area.sources[item.id]
         local q=src.quest
@@ -1452,6 +1471,9 @@ local function expedition(area,snapshot,contacts,canPick)
     -- actual points on the SAME chart. Complete linkage bounds every pair:
     -- a procession of neighboring starts cannot bridge two towns.
     local function priority(e)
+        -- An open rewardless conversation cannot displace a compatible
+        -- XP-oriented pickup. Keep it in the itinerary and manual preview.
+        if xpAlternative and knownNoXP(e.item) then return 5 end
         return (e.item.materialsFirst and 1.30 or 0)+(e.item.laterDelivery and -1.20 or 0)
             +(e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
@@ -2889,7 +2911,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or a.leads>0 and ("%d scout %s unconfirmed"):format(a.leads,a.leads==1 and "lead" or "leads")
         local evidence=not self.preview and not self.followHere and a.offerComparison
         if evidence and id(evidence.confirmed) and type(evidence.comparedConfirmed)=="number" then
-            comparison=("%d vs %d confirmed"):format(evidence.confirmed,evidence.comparedConfirmed)
+            comparison=(evidence.excludesZero and "%d vs %d XP prospects" or "%d vs %d confirmed")
+                :format(evidence.confirmed,evidence.comparedConfirmed)
             upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
         end
         local reasonTitle="WHY THIS ZONE"
@@ -6670,7 +6693,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local r=zones and zones[1] and zones[1].offerComparison
         if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
-            d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
+            d.reason=(r.excludesZero and "%d XP prospects vs %d in %s. Known zero XP excluded."
+                or "%d confirmed offers vs %d in %s. Unknown XP stays separate.")
+                :format(r.confirmed,r.comparedConfirmed,r.otherName)
         end
         d.prepOptions=dungeonOptions
         d.payout=activity and activity.payout

@@ -5999,7 +5999,121 @@ local function exactDryPinFeeder(rows,from,to)
         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
 end
 
-function api.WalkPinnedPath(owner,from,to,callback,onWork)
+-- Cold counterpart is an exact stock placement on the same ordinary floor,
+-- not an admission rule for any other endpoint in the two charts.
+local function verifyColdNativeCounterpart(rows,from,to)
+    if not rows or #rows>8 or not C_Map or geometryEvidenceBuild()~="71139" then return end
+    local D=data(from)
+    if not D or D.navigationBuild~=71139 or not D.endpointFlags2 or D.cells~=67
+        or D.topologyProof~=dryFeederTopology[D.world] then return end
+    local w,a,b=project(from)
+    local world,x,y=project(to)
+    local side=playerSide()
+    if not (world==w and w==D.world and (world==0 or world==1) and (side==1 or side==2)) then return end
+    local function close(u,v,X,Y) return (u-X)^2+(v-Y)^2<.002^2 end
+    local row
+    for _,r in ipairs(rows) do
+        if r[1]==world and r[2]==side and close(a,b,r[3],r[4]) and close(x,y,r[6],r[7]) then
+            row=r;break
+        end
+    end
+    if not row or row[8]==to.map then return end
+    local maps,character=C_Map,AT.char
+    local info,forward,inverse,reader,has=maps.GetMapInfo,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
+        maps.GetUserWaypoint,maps.HasUserWaypoint
+    local root=world==0 and 1415 or 1414
+    local hazards=factionHazards(world)
+    if not hazards then return end
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    local function outside(fn,...)
+        local v=call(fn,...);return clean(v) and v==false
+    end
+    local function same(p,q)
+        return clean(p) and clean(q) and type(p)=="table" and type(q)=="table"
+            and finite(p.map) and finite(p.x) and finite(p.y) and finite(q.map) and finite(q.x) and finite(q.y)
+            and p.map==q.map and p.x==q.x and p.y==q.y
+    end
+    local function stock()
+        local id,source=call(AT.GetWalkingNavigationID)
+        local present=call(has)
+        if not finite(id) or id~=-1 or not clean(source) or source~="waypoint"
+            or not clean(present) or present~=true then return end
+        local ok,p,replacement,rawChart,metadataGap,raw=pcall(AT.GetSelectedUserWaypoint)
+        if not ok or not same(p,to) or replacement~=nil or rawChart~=root or metadataGap~=nil
+            or not same(raw,call(AT.GetNativeUserWaypoint)) or raw.map~=root then return end
+        local X,u,v=project(raw)
+        if X==world and close(u,v,x,y) then return raw end
+    end
+    local function chart(id,kind,parent)
+        local data=call(info,id)
+        if not clean(data) or type(data)~="table" then return false end
+        local mid,k,p=rawget(data,"mapID"),rawget(data,"mapType"),rawget(data,"parentMapID")
+        return finite(mid) and mid==id and finite(k) and k==kind and finite(p) and p==parent
+    end
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local continent=Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+    local function scoped(id,u,v)
+        local map,vec=call(inverse,world,call(CreateVector2D,u,v),id)
+        if not finite(map) or map~=id or not clean(vec) or not vec then return end
+        local x,y=call(vec.GetXY,vec)
+        if not (finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1) then return end
+        local p={map=id,x=x,y=y};local w,X,Y=project(p)
+        if w==world and close(u,v,X,Y) then return p end
+    end
+    local function matched(p,q)
+        return p and q and math.abs(p.x-q.x)<1e-7 and math.abs(p.y-q.y)<1e-7
+    end
+    local function guarded(expectedRaw)
+        if not (rawequal(C_Map,maps) and rawequal(AT.char,character)
+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetWorldPosFromMapPos,forward)
+            and rawequal(maps.GetMapPosFromWorldPos,inverse) and rawequal(maps.GetUserWaypoint,reader)
+            and rawequal(maps.HasUserWaypoint,has) and playerSide()==side and geometryEvidenceBuild()=="71139"
+            and rawequal(data(from),D) and rawequal(factionHazards(world),hazards)
+            and outside(IsIndoors) and outside(IsInInstance) and outside(IsSwimming)
+            and outside(IsFlying) and outside(UnitOnTaxi,"player")
+            and (type(IsFalling)~="function" or outside(IsFalling))
+            and (type(UnitInVehicle)~="function" or outside(UnitInVehicle,"player"))
+            and (type(UnitIsDeadOrGhost)~="function" or outside(UnitIsDeadOrGhost,"player"))) then return end
+        local live=call(maps.GetBestMapForUnit,"player")
+        if not finite(live) or live~=from.map or not chart(root,continent,947)
+            or not chart(from.map,zone,root) or not chart(to.map,zone,root) or not chart(row[8],zone,root) then return end
+        local X,Y,z,Z=call(UnitPosition,"player")
+        if not (finite(X) and finite(Y) and finite(z) and finite(Z) and Z==world
+            and close(a,b,X,Y) and abs(z-row[5])<=.8) then return end
+        local pos=call(maps.GetPlayerMapPosition,from.map,"player")
+        if not clean(pos) or not pos then return end
+        local u,v=call(pos.GetXY,pos)
+        if not (finite(u) and finite(v) and abs(u-from.x)<1e-7 and abs(v-from.y)<1e-7
+            and matched(scoped(from.map,a,b),from) and matched(scoped(to.map,x,y),to)
+            and AT.IsRecoveredWaypointOriginGround(from,world,X,Y,z)
+            and AT.IsBundledColdOutdoorPin(to,world)) then return end
+        local raw=stock()
+        if not raw or expectedRaw and not same(raw,expectedRaw) then return end
+        local known=scoped(row[8],x,y)
+        if known and AT.IsBundledColdOutdoorPin(known,world) then return known,raw end
+    end
+    local goal,raw=guarded()
+    if not goal then return end
+    local function verify(path)
+        if type(path)~="table" or path.roadAware~=false or not finite(path.yards)
+            or abs(path.yards-row[9])>=.002 or path.yards>350 or not path.waypoints
+            or #path.waypoints~=row[10] or #path.waypoints>128 or not path.cumulativeYards
+            or #path.cumulativeYards~=#path.waypoints then return false end
+        local h=8831
+        local function add(v) h=(h*131+floor(v*10000+.5))%2147483647 end
+        for i,p in ipairs(path.waypoints) do
+            local w,u,v=project(p);local cost=path.cumulativeYards[i]
+            if w~=world or not finite(cost) then return false end
+            add(u);add(v);add(cost)
+        end
+        if h~=row[11] then return false end
+        local again=guarded(raw)
+        return same(again,goal)
+    end
+    return goal,verify
+end
+
+local function walkPinnedWithDryFeeders(owner,from,to,callback,onWork)
     local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
     local rows=bank and from and bank[from.map]
     if not rows then return walkGatewayPath(owner,from,to,callback,onWork) end
@@ -6018,6 +6132,51 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         if path then callback(path);return function() end end
     end
     return cancel,reason
+end
+
+function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    local proofs=AT.NQTDB and AT.NQTDB.NativeColdChartCounterparts
+    local scoped=proofs and from and proofs[from.map]
+    local native=scoped and to and scoped[to.map]
+    if not native then return walkPinnedWithDryFeeders(owner,from,to,callback,onWork) end
+    local stopped,primary,alternate
+    local function fallback()
+        if stopped then return false end
+        local goal,valid=verifyColdNativeCounterpart(native,from,to)
+        if not goal then return false end
+        local done,work=false,0
+        local function completed(path)
+            if stopped or done then return end
+            done=true
+            if path and valid(path) then
+                path.verifiedColdChartCounterpart=true
+                callback(path)
+            else callback(nil,"unreachable") end
+        end
+        alternate=walkGatewayPath(owner,from,goal,completed,function()
+            if stopped or done then return end
+            work=work+1
+            if work>24 then
+                if alternate then alternate() end
+                completed()
+            elseif onWork then onWork() end
+        end)
+        if alternate and work>24 then alternate() end
+        return alternate~=nil or done
+    end
+    local function resolved(path,reason,...)
+        if stopped then return end
+        if not path and reason=="unreachable" and fallback() then return end
+        return callback(path,reason,...)
+    end
+    local reason
+    primary,reason=walkPinnedWithDryFeeders(owner,from,to,resolved,onWork)
+    if not primary and not (reason=="unreachable" and fallback()) then return nil,reason end
+    return function()
+        stopped=true
+        if primary then primary() end
+        if alternate then alternate() end
+    end,primary and reason or nil
 end
 
 -- Narrow reuse of the signed Tanaris shore crossing for the confirmed

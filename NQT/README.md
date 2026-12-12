@@ -36,6 +36,8 @@ Open **Classes → Hunter → Ammunition**. Both reminders start off.
 - **Low Ammo Icon** shows the equipped bullets or arrows and your carried count at or below the threshold. Set Icon size and use **Preview / Move** to drag it into place. Right-click the live icon to dismiss this warning.
 - **Nearby Ammo Vendor Alert** has a separate threshold. Choose **Pin Vendor** to set a route, or decline to leave your route alone. A verified in-range vendor can also be marked and pinged if the client allows it. Browsing and alerts never buy ammo.
 
+The low-ammo reminder can recognize recorded sellers of your equipped ammunition before you open the vendor. A match joins a documented stock entry to the same nearby NPC and chart on the supported Forever build. Recorded stock is labeled and newer live merchant evidence takes priority. Sources: [Efficient Games’ pinned Forever merchant observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The reminder never buys anything and only tracks or marks after the existing player click.
+
 Use a threshold of 0 if you only want to be reminded when you run out.
 
 ## Install or update

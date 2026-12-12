@@ -87,7 +87,15 @@ end
 local function namedAmmo(title)
     return title:find("%f[%a]ammo%f[%A]") or title:find("%f[%a]ammunition%f[%A]")
 end
-local function stockMatch(r,ammo)
+local function recordedStock()
+    local version,raw=call(GetBuildInfo)
+    local build=(type(raw)=="string" or type(raw)=="number") and tonumber(raw)
+    if version=="1.60.1" and number(build,1,1e9) then
+        local byBuild=AT.NQTDB and AT.NQTDB.HunterRecordedAmmunition
+        return byBuild and byBuild[build]
+    end
+end
+local function stockMatch(r,ammo,records)
     local observed=stock[r.id]
     local seeded=AT.HunterAmmoVendorStock and AT.HunterAmmoVendorStock[r.id]
     if observed then
@@ -99,6 +107,14 @@ local function stockMatch(r,ammo)
         if seeded[ammo.itemID]==true then return 3 end
         if seeded[ammo.kind]==true then return 2 end
         if seeded.complete==true then return end
+    end
+    local record=records and r.id and records[r.id]
+    if record and r.map==record[1] and (r.x-record[2])^2+(r.y-record[3])^2<=.009^2 then
+        local inv=record[4]
+        local wanted=ammo.kind=="arrow" and 1 or 2
+        if inv[ammo.itemID]==wanted then return 3,true end
+        for _,kind in pairs(inv) do if kind==wanted then return 2,true end end
+        -- Logged items prove sales, not that an unlogged item was unavailable.
     end
     local title=vendorTitle(r)
     local bow,gun=namedType(title)
@@ -115,16 +131,17 @@ local function rowSafe(r)
 end
 local function candidates(ammo)
     local rows, visited = {}, {}
+    local records=recordedStock()
     for _, role in ipairs({"ammunition","vendor"}) do
         local list=call(AT.FindTownServices,role)
         if type(list)=="table" then
             for _,r in ipairs(list) do
                 if rowSafe(r) then
-                    local score=stockMatch(r,ammo)
+                    local score,recorded=stockMatch(r,ammo,records)
                     local id=score and key(r)
                     if id and not visited[id] then
                         visited[id]=true
-                        rows[#rows+1]={row=r,key=id,score=score,ammo=ammo}
+                        rows[#rows+1]={row=r,key=id,score=score,ammo=ammo,recorded=recorded}
                     end
                 end
             end
@@ -132,6 +149,7 @@ local function candidates(ammo)
     end
     table.sort(rows,function(a,b)
         if a.score~=b.score then return a.score>b.score end
+        if (a.recorded==true)~=(b.recorded==true) then return b.recorded==true end
         if a.row.distance~=b.row.distance then return a.row.distance<b.row.distance end
         return a.key<b.key
     end)
@@ -235,6 +253,10 @@ local function refresh()
         or chosen.score==2 and "Stocks your ammunition type."
         or chosen.score==1 and "Sells gear for your ammunition type; stock not verified."
         or "Ammunition vendor; exact stock not verified."
+    if chosen.recorded then
+        stockText=chosen.score==3 and "Recorded selling your equipped ammunition; current stock may change."
+            or "Recorded selling your ammunition type; current stock may change."
+    end
     prompt.body:SetText(("%d %s left\n%s  ·  %d yd\n%s"):format(ammo.count,ammoLabel,
         clean(chosen.row.name),math.floor(chosen.row.distance+.5),stockText))
     position()

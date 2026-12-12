@@ -158,7 +158,21 @@ end
 local function priority(p)
     if p.disposition=="actionable" then
         if p.stage=="run" then return 5 end
-        return p.kind=="outdoor" and 4 or p.kind=="dungeon" and 3 or 2.5
+        -- A verified local dungeon pickup with a game-reported reward
+        -- beats a confirmed rewardless outdoor first step, not a genuine
+        -- leveling expedition. It remains prep; not a route or clear.
+        if p.kind=="outdoor" then
+            local e=p.evidence
+            if p.stage=="expedition" and e.rewardScope=="after_outdoor_quest"
+                and e.reportedXP==0 and e.estimatedXP==0 and e.unknownRewards==0
+                and e.reportedZeroRewards>0 then return 3.25 end
+            return 4
+        end
+        if p.kind=="dungeon" then
+            return p.stage=="prep" and p.evidence.rewardScope=="after_dungeon_quest"
+                and p.evidence.reportedXP>0 and 3.5 or 3
+        end
+        return 2.5
     end
     return p.disposition=="preview" and 2 or 1
 end
@@ -710,8 +724,11 @@ local function outdoorActivity(c,a,item,sourceRank)
         rewardScope="after_outdoor_quest"}
     return {kind="outdoor",stage="expedition",id=a.id,title=a.name,mapID=a.map,
         disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,
-        horizon={confirmed=a.preferredCount,reported=a.preferredVerified,workload=a.preferredWork,
-            completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
+        horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
+            reported=a.preferredVerified,workload=a.preferredWork,
+            completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
+            fullyReported=a.confirmed-(a.pickupZero or 0)==(a.preferredCount or 0)-(a.preferredZero or 0)
+                and a.pickupUnknown==0 and a.pickupEstimated==0},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
