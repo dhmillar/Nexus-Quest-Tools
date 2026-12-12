@@ -752,6 +752,23 @@ local function workDestination(q,p,places,localArea,snapshot)
     return dest
 end
 
+-- Keep the countdown from being treated as a projected time to complete
+-- the quest. The native catalog can prove a limit, not that the character
+-- has started a timer, or can finish the entire trip in time.
+local function completionWindow(q)
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    local t=AT.ForeverLevelingCompletionWindows and AT.ForeverLevelingCompletionWindows[q]
+    if t and d and d[1]==t[2] and d[2]==t[3] and d[3]==t[4] and d[9]==t[5]
+        and (d[4]==0 or d[4]==1) and id(t[1]) and t[1]<=14400 then return t[1] end
+end
+function AT.GetLevelGuideQuestTimerCaption(seconds)
+    local mins=math.floor(seconds/60)
+    local rem=seconds%60
+    local clock=(mins>0 and ("%d min"):format(mins) or "")
+        ..(rem>0 and (mins>0 and " " or "")..("%d sec"):format(rem) or "")
+    return "Quest time limit: "..clock..". Review the objectives before accepting."
+end
+
 -- A leveling forecast is a pool of future pickups, not a snapshot of
 -- today's active log or a batch bounded by its available slots.
 function AT.BuildLevelingProspects(snapshot)
@@ -845,6 +862,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 action=proof and "pick_up" or "investigate",actionable=proof,
                                 xp=xp,xpConfidence=proof and id(q.exactXP) and "verified" or xp>0 and "estimate" or "none",
                                 order=order,giver=actor or not proof and g.name or nil,
+                                completionWindow=proof and completionWindow(q.id) or nil,
                                 -- Rank-only unitless evidence, never billed as XP
                                 -- or reused to infer pickup/route availability.
                                 catalogPace=pace,
@@ -905,6 +923,9 @@ function AT.BuildLevelingProspects(snapshot)
                         local xLocal=a.sources[x.id].offerMap==currentMap
                         local yLocal=a.sources[y.id].offerMap==currentMap
                         if xLocal~=yLocal then return xLocal end
+                    end
+                    if x.actionable and y.actionable and (x.completionWindow~=nil)~=(y.completionWindow~=nil) then
+                        return not x.completionWindow
                     end
                     if x.order~=y.order then return x.order>y.order end
                     return x.id<y.id
@@ -1174,6 +1195,7 @@ local pickupChoices={
     [2747]="egg",[2748]="egg",[2749]="egg",[2750]="egg",
 }
 local function pickupCompatible(a,b)
+    if a.completionWindow or b.completionWindow then return false end
     if a.name==b.name or pickupChoices[a.id] and pickupChoices[a.id]==pickupChoices[b.id] then return false end
     local db=AT.NQTDB
     local function linked(start,goal)
@@ -1224,7 +1246,7 @@ local function contactPlanText(item,contact,group,total)
 end
 
 local function fieldPartner(area,active,byID,slots)
-    if not slots or slots<2 or not active.item.actionable or active.item.partyDeferred
+    if not slots or slots<2 or not active.item.actionable or active.item.partyDeferred or active.item.completionWindow
         or not active.x or active.map~=area.map then return end
     local locale=read(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
@@ -1232,7 +1254,8 @@ local function fieldPartner(area,active,byID,slots)
     for _,s in ipairs(fieldSweeps) do
         if s.map==area.map and (s.kill==quest or s.loot==quest) then
             local partner=byID[s.kill==quest and s.loot or s.kill]
-            if partner and partner.item.actionable and not partner.item.partyDeferred and partner.x and partner.map==area.map
+            if partner and partner.item.actionable and not partner.item.partyDeferred and not partner.item.completionWindow
+                and partner.x and partner.map==area.map
                 and hasSweepObjective(s.kill,1,s.mob) and hasSweepObjective(s.loot,2,s.item)
                 and observedSweepDrop(s.item,s.mob) then
                 return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText)
@@ -1354,6 +1377,9 @@ local function expedition(area,snapshot,contacts,canPick)
         return (e.item.actionable and (e.item.partyDeferred and 4 or 8) or 0)
             +(canPick and e.directActor and not e.item.partyDeferred and 4 or 0)
             +(e.map==snapshot.currentMap and 2 or 0)+(e.x and 1 or 0)
+            -- Within the same verified contact tier, a timed pickup
+            -- stays optional until its objectives and clock are reviewed.
+            +(e.item.actionable and e.item.completionWindow and -.98 or 0)
     end
     local function better(a,b)
         local x,y=priority(a),priority(b)
@@ -2040,8 +2066,31 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end) end
     details.foot=ink(details,12,muted,true)
     desk.details=details
+    local function stepStamp(entry,a)
+        local who=characterKey()
+        local snap=w.result
+        local item=entry and entry.item
+        if not (item and a and snap and who and AT.db and AT.db.enabled
+            and read(AT.GetLiveLevelGuideLevel)==snap.level
+            and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())) then return end
+        local Q=C_QuestLog
+        if read(Q and Q.IsOnQuest,item.id)==true or read(Q and Q.IsQuestDisabledForSession,item.id)==true
+            or snap.completed and snap.completed[item.id]==true then return end
+        return {owner=AT.char,who=who,faction=read(UnitFactionGroup,"player"),area=a.id,
+            level=snap.level,here=snap.currentMap,raw=read(C_Map and C_Map.GetBestMapForUnit,"player"),
+            inside=read(IsInInstance),id=item.id,name=item.name,action=item.action,
+            offered=item.actionable,giver=item.giver,party=item.partyDeferred,dialog=entry.directActor,
+            map=entry.map,x=entry.x,y=entry.y}
+    end
+    local function sameStep(a,b)
+        if not (a and b) then return false end
+        for k,v in pairs(a) do if b[k]~=v then return false end end
+        for k,v in pairs(b) do if a[k]~=v then return false end end
+        return true
+    end
     desk.read=click("Steps",function()
-        desk.reading=desk.item.id;frame:Update()
+        desk.reading=stepStamp(desk.active,desk.area)
+        frame:Update()
     end)
     details.close=theme.button(details,"Done",60,24,0,0,function()
         desk.reading=nil;frame:Update()
@@ -2073,7 +2122,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local function over(b)
             local e=b.entry
-            if not e or not GameTooltip or desk.census~=w.result or not b:IsShown()
+            if not e or not GameTooltip or desk.census~=w.result or not b:IsShown() or details:IsShown()
                 or desk.mapOwner~=AT.char or desk.mapCharacter~=characterKey() then return end
             GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
             GameTooltip:SetText(("Stop %02d   /   %s"):format(e.camp.number,e.hub or e.place))
@@ -2088,7 +2137,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local function newBadge(self)
             local b=theme.button(self,"",24,24,0,0,function(btn)
                 if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
-                    and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown()
+                    and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown() and not details:IsShown()
                     and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
                     and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry) end
             end)
@@ -2169,7 +2218,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
     end
     function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact,finish,whyXP)
-        details:SetShown(self.reading==item.id)
+        details:SetShown(self.reading~=nil and self.reading.id==item.id)
         if not details:IsShown() then self.reading=nil;details.rendered=nil;return end
         box(details,self,boxX,boxY,boxW,boxH)
         label(details.head,details,13,11,boxW-92,17,item.actionable and "FIELD INSTRUCTIONS" or "IF OFFERED")
@@ -2291,7 +2340,15 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and not (self.focus and booked and booked.scope=="quick_level" and self.focus~=booked.questID) then
             self.focus=nil
         end
-        local e=selected or plan.entries[1]
+        -- Reading describes the exact stop opened by the player, not
+        -- consent to change Auto. Continue integrating fresh local order
+        -- behind the sheet, but never swap the quest being read.
+        local reading=self.reading
+        local entry=reading and plan.byID[reading.id]
+        if reading and not sameStep(reading,stepStamp(entry,a)) then
+            self.reading,entry=nil,nil
+        end
+        local e=entry or selected or plan.entries[1]
         local item,camp=e.item,e.camp
         self.area,self.item,self.active=a,item,e
         self.mapOwner,self.mapCharacter=AT.char,characterKey()
@@ -2435,6 +2492,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if item.crossChartWork then
             full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unverified.\n\n"..full
         end
+        if item.completionWindow then full=AT.GetLevelGuideQuestTimerCaption(item.completionWindow).."\n\n"..full end
         if contactText then full=contactText.."\n\n"..full end
         if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
         if unlock then full=full.."\n\n"..unlock end
@@ -5544,6 +5602,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
                 if names then
                     detail=names[1].."; "..names[2]..(#names>2 and ("; +%d more"):format(#names-2) or "")
+                elseif e.item.completionWindow then
+                    detail=detail.."   /   "..AT.GetLevelGuideQuestTimerCaption(e.item.completionWindow)
                 end
                 return {kind=e.item.actionable and "pickup" or "scout",
                     title=names and ("%d quests with %s"):format(#names,actor) or e.item.name,
@@ -5566,6 +5626,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 actor,areaName=safeTitle(actor),safeTitle(areaName)
                 local work=first.item.crossChartWork
                 local objectiveText=goal or "Read the objective after accepting."
+                if first.item.completionWindow then objectiveText=AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow).." "..objectiveText end
                 take[2]={kind="objectives",title=work and ("Objectives in "..work) or first.item.name,
                     detail=work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
                     questID=q,mapID=work and a.map or nil,routeEvidence="unknown",actionable=false}

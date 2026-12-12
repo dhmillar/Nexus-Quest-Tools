@@ -123,7 +123,8 @@ end
 -- install a click, select a unit, activate a macro or alter the objective.
 do
     local active,frame,hooked,indexedMap
-    local byNPC,plates,units={},setmetatable({}, {__mode="k"}),{}
+    local byNPC,lootByNPC,plates,units={},{},setmetatable({}, {__mode="k"}),{}
+    local indexedLootMode,lastGroupMode
     local queued,zoneGeneration,settling=false,0,false
     local function npc(unit)
         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
@@ -133,8 +134,8 @@ do
     local function playerMap()
         return C_Map and read(C_Map.GetBestMapForUnit,"player")
     end
-    local function caption(o,r,have)
-        local text=plain(o.text)
+    local function caption(o,r,have,display)
+        local text=plain(display or o.text)
         if not text then return end
         if not text:match("%d+%s*/%s*%d+") and type(have)=="number" then
             text=text..": "..have.."/"..r[4]
@@ -142,19 +143,32 @@ do
         if r[9] then text=text.."  ·  "..r[9] end
         return text
     end
+    local function lootMode()
+        local grouped=read(IsInGroup)
+        if type(grouped)=="boolean" then return grouped and 1 or 0 end
+    end
+    local function addLine(to,id,line)
+        if not line then return end
+        local data=to[id]
+        if not data then data={};to[id]=data end
+        for _,prior in ipairs(data) do if prior==line then return end end
+        data[#data+1]=line
+    end
     local function index()
-        byNPC={}
+        byNPC,lootByNPC,indexedLootMode={},{},nil
         local map=playerMap()
         indexedMap=map
         if not active or not C_QuestLog or not read(AT.IsExactOutdoorQuestMobMap,map) then return end
         local Q=C_QuestLog
         local n=read(Q.GetNumQuestLogEntries)
         if type(n)~="number" or n<1 or n>500 then return end
-        local catalog,native=AT.ExactOutdoorQuestMobs,AT.VerifiedNativeWorldKills
+        local catalog,native,corpse=AT.ExactOutdoorQuestMobs,AT.VerifiedNativeWorldKills,AT.VerifiedNativeWorldLoot
+        local mode=lootMode()
+        lastGroupMode=mode
         for i=1,n do
             local q=read(Q.GetInfo,i)
             local id=type(q)=="table" and readable(q.questID) and q.questID
-            if type(id)=="number" and (catalog and catalog[id] or native and native[id]) and readable(q.isHeader)
+            if type(id)=="number" and (catalog and catalog[id] or native and native[id] or corpse and corpse[id]) and readable(q.isHeader)
                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
                 and (not Q.IsOnQuest or read(Q.IsOnQuest,id)==true)
                 and read(Q.IsFailed,id)~=true and read(Q.IsQuestDisabledForSession,id)~=true then
@@ -165,12 +179,12 @@ do
                     if type(list)=="table" then
                         for j=1,math.min(#list,32) do
                             local o=list[j]
-                            if readable(o) and type(o)=="table" and plain(o.text) then
+                            if readable(o) and type(o)=="table" then
                                 -- Keep all returns here; read() is intentionally a
                                 -- two-value protected reader for native APIs.
                                 local rows,_,build,have
                                 if catalog and catalog[id] then rows,_,build,have=AT.GetExactOutdoorQuestMobRows(id,o,o.text,map)
-                                else rows,_,build,have=AT.GetVerifiedNativeWorldKillRows(id,o,o.text,map,plain(q.title)) end
+                                elseif plain(o.text) and native and native[id] then rows,_,build,have=AT.GetVerifiedNativeWorldKillRows(id,o,o.text,map,plain(q.title)) end
                                 for _,r in ipairs(rows or {}) do
                                     local objective=caption(o,r,have)
                                     local title=plain(q.title)
@@ -178,11 +192,24 @@ do
                                     if line then
                                         for actor,first in pairs(r[7]) do
                                             if build>=first then
-                                                local data=byNPC[actor]
-                                                if not data then data={};byNPC[actor]=data end
-                                                local seen=false
-                                                for _,prior in ipairs(data) do if prior==line then seen=true;break end end
-                                                if not seen then data[#data+1]=line end
+                                                addLine(byNPC,actor,line)
+                                            end
+                                        end
+                                    end
+                                end
+                                if corpse and corpse[id] and mode~=nil then
+                                    local title=plain(q.title)
+                                    local sources,side,observed,got,need,display=AT.GetVerifiedNativeWorldLootRows(id,o,o.text,map,title,mode)
+                                    if sources then
+                                        local text=caption(o,{[4]=need},got,display)
+                                        if text then
+                                            local line=title..": "..text.."  ·  Observed quest loot ("..
+                                                (mode==0 and "solo" or "group")..", Forever "..observed..")"
+                                            for actor,mask in pairs(sources) do
+                                                if mask==side or mask==3 then
+                                                    addLine(lootByNPC,actor,line)
+                                                    indexedLootMode=mode
+                                                end
                                             end
                                         end
                                     end
@@ -197,8 +224,9 @@ do
     local function paint(plate,unit,validMap)
         if not plate or not readable(plate) then return end
         local mark=plates[plate]
-        local id=active and validMap and next(byNPC) and npc(unit)
-        local shouldShow=id and byNPC[id]~=nil
+        local id=active and validMap and (next(byNPC) or next(lootByNPC)) and npc(unit)
+        local shouldShow=id and (byNPC[id]~=nil or
+            lootByNPC[id]~=nil and indexedLootMode==lootMode())
         if shouldShow and not mark then
             local ok,badge=pcall(function()
                 local hint=plate:CreateFontString(nil,"OVERLAY","GameFontNormal")
@@ -236,16 +264,19 @@ do
     local function rebuild()
         index();refreshPlates()
     end
-    local function tooltip(t)
-        if not active or not next(byNPC) or indexedMap~=playerMap() then return end
-        local _,unit=read(t.GetUnit,t)
-        local id=npc(plain(unit))
-        local rows=id and byNPC[id]
-        if not rows or type(t.AddLine)~="function" then return end
-        local count=whole(read(t.NumLines,t)) or 0
+    local function appendRows(t,rows,count)
         for _,line in ipairs(rows) do
             if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,1,.59,.22,true) end
         end
+    end
+    local function tooltip(t)
+        if not active or (not next(byNPC) and not next(lootByNPC)) or indexedMap~=playerMap() then return end
+        local _,unit=read(t.GetUnit,t)
+        local id=npc(plain(unit))
+        if not id or type(t.AddLine)~="function" then return end
+        local count=whole(read(t.NumLines,t)) or 0
+        if byNPC[id] then appendRows(t,byNPC[id],count) end
+        if lootByNPC[id] and indexedLootMode==lootMode() then appendRows(t,lootByNPC[id],count) end
     end
     local function schedule()
         if queued or settling then return end
@@ -264,7 +295,7 @@ do
         settling=true
         -- Invalidate the old chart immediately, even when the client still
         -- returns it during the zone event. Re-read at bounded arrival points.
-        byNPC={}
+        byNPC,lootByNPC,indexedLootMode={},{},nil
         refreshPlates()
         if C_Timer and type(C_Timer.After)=="function" then
             for _,delay in ipairs({.15,.65}) do
@@ -288,6 +319,17 @@ do
             end
         elseif event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
             zoneChanged()
+        elseif event=="GROUP_ROSTER_UPDATE" then
+            -- Old solo loot guidance cannot remain on a plate after joining
+            -- a group. This does not erase an unrelated combat objective.
+            local mode=lootMode()
+            if mode==lastGroupMode then return end
+            lastGroupMode=mode
+            if indexedLootMode~=nil and indexedLootMode~=mode then
+                lootByNPC,indexedLootMode={},nil
+                refreshPlates()
+            end
+            schedule()
         elseif event~="UNIT_QUEST_LOG_CHANGED" or unit=="player" then
             schedule()
         end
@@ -298,7 +340,7 @@ do
             if active then
                 active=false;zoneGeneration=zoneGeneration+1;settling=false
                 frame:UnregisterAllEvents()
-                byNPC,units,indexedMap={}, {}, nil
+                byNPC,lootByNPC,units,indexedMap,indexedLootMode,lastGroupMode={},{},{},nil,nil,nil
                 for _,m in pairs(plates) do read(m.Hide,m) end
             end
             return
@@ -320,7 +362,7 @@ do
         end
         active=true
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
-                "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED"}) do
+                "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","GROUP_ROSTER_UPDATE"}) do
             pcall(frame.RegisterEvent,frame,event)
         end
         rebuild()

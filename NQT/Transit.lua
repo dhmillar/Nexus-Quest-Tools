@@ -780,12 +780,17 @@ function AT.GetOverseasPinCrossings(origin,goal)
     local goalCapitalWorld=goalCapital and AT.GetFriendlyCrossingCapitalWorld(goal.map,side)
     if (originCapital and originCapitalWorld==nil) or (goalCapital and goalCapitalWorld==nil)
         or (not originCapital and not chart(origin.map)) or (not goalCapital and not chart(goal.map)) then return end
-    local targetStock
-    if island or originCapital or goalCapital then
+    local targetStock,requiredStock=safe(AT.TakeScopedCapitalStock,origin,goal)
+    -- A revoked synchronous scope may not silently fall back to another
+    -- pin or to an unscoped old-world advice decision.
+    if requiredStock and not targetStock then return end
+    local scopedZone=field(targetStock,"ordinaryZone")==true
+    if targetStock and not (goalCapital or scopedZone) then return end
+    if island or originCapital or goalCapital or scopedZone then
         -- Typed crossing authority is for the actively selected manual pin only.
         -- Verify source ownership again here, not a panned chart or old card.
         local _,source=safe(AT.GetWalkingNavigationID)
-        local stock=goalCapital and safe(AT.TakeScopedCapitalStock,origin,goal)
+        local stock=targetStock
         local current,openOwner,rawChart
         if stock then
             current,rawChart=goal,field(field(stock,"native"),"map")
@@ -825,17 +830,26 @@ function AT.GetOverseasPinCrossings(origin,goal)
         -- location were re-read above. No relaxed inference for this
         -- arrival port, the player's position, or any walking geometry.
         local w,x,y=field(targetStock,"world"),field(targetStock,"x"),field(targetStock,"y")
-        if w~=goalCapitalWorld or not num(w) or not num(x) or not num(y) then return end
+        if (w~=0 and w~=1) or not num(x) or not num(y) then return end
+        if scopedZone then
+            if startWorld==w or not classicTravelChart(goal.map,w,false)
+                or not classicTravelChart(origin.map,startWorld,originCapital) then return end
+        elseif w~=goalCapitalWorld then return end
         endWorld,tx,ty=w,x,y
     else endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld) end
     if startWorld==nil or endWorld==nil or (not island and startWorld==endWorld) then return end
     if island and ((originIsland and startWorld~=1) or (goalIsland and endWorld~=1)
         or not classicTravelChart(origin.map,startWorld,originCapital)
         or not classicTravelChart(goal.map,endWorld,goalCapital)) then return end
-    if island or originCapital or goalCapital then
+    if island or originCapital or goalCapital or scopedZone then
         local px,py,z,world=safe(UnitPosition,"player")
         if not (num(px) and num(py) and num(z) and num(world)) or world~=startWorld
             or (px-x)^2+(py-y)^2>2^2 then return end
+        if scopedZone and (field(targetStock,"side")~=side
+            or type(IsFalling)=="function" and safe(IsFalling)~=false
+            or type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")~=false
+            or type(UnitIsDeadOrGhost)=="function" and safe(UnitIsDeadOrGhost,"player")~=false
+            or safe(AT.IsRecoveredWaypointOriginGround,origin,startWorld,x,y,z)~=true) then return end
     end
     local choices,seen={},{}
     local function stopKey(stop) return ("%d:%0.1f:%0.1f"):format(stop.map,stop.wx,stop.wy) end

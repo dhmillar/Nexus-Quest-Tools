@@ -511,12 +511,15 @@ local function travelXY(vector)
     if not clean(vector) or not vector then return end
     return call(vector.GetXY,vector)
 end
-local function coldNativeCapitalPoint(selected,rawChart)
+local function coldNativeTravelPoint(selected,rawChart,sourceMap)
     local maps=C_Map
     local expected=overviewWorld[rawChart]
+    local coldZone=finite(sourceMap) and clean(selected) and type(selected)=="table"
+        and call(AT.IsNavigationColdForwardPin,selected)==true
+        and call(AT.IsKnownCrossingCapital,selected.map)~=true and call(AT.IsTeldrassilTravelChart,selected.map)~=true
     if expected==nil or not maps or not clean(selected) or type(selected)~="table"
         or not finite(selected.map) or not fraction(selected.x,selected.y)
-        or (selected.map~=rawChart and call(AT.IsKnownCrossingCapital,selected.map)~=true)
+        or (selected.map~=rawChart and not coldZone and call(AT.IsKnownCrossingCapital,selected.map)~=true)
         or call(IsIndoors)~=false or call(IsInInstance)~=false
         or call(IsFlying)~=false or call(IsSwimming)~=false
         or call(InCombatLockdown)~=false or call(UnitOnTaxi,"player")~=false
@@ -528,6 +531,17 @@ local function coldNativeCapitalPoint(selected,rawChart)
             local v=rawget(row,k)
             if clean(v) then return v end
         end
+    end
+    local currentSide
+    if coldZone then
+        -- Only a freshly derived C38 Zone on the opposite continent.
+        -- Do not use this capability to replace ordinary taxi or walking
+        -- coordinates, or to keep a previously displayed card alive.
+        currentSide=call(UnitFactionGroup,"player")
+        if not clean(currentSide) or currentSide~="Alliance" and currentSide~="Horde" then return end
+        local start=call(maps.GetMapInfo,sourceMap)
+        if fact(start,"mapID")~=sourceMap or fact(start,"mapType")~=zone
+            or fact(start,"parentMapID")~=(expected==0 and 1414 or 1415) then return end
     end
     local native=call(AT.GetNativeUserWaypoint)
     if not clean(native) or type(native)~="table" or native.map~=rawChart or not fraction(native.x,native.y)
@@ -542,7 +556,7 @@ local function coldNativeCapitalPoint(selected,rawChart)
         hit=call(maps.GetMapInfoAtPosition,native.map,native.x,native.y)
         id=fact(hit,"mapID")
     end
-    if not finite(id) or call(AT.IsKnownCrossingCapital,id)~=true then return end
+    if not finite(id) or not coldZone and call(AT.IsKnownCrossingCapital,id)~=true then return end
     -- A scoped error or incompatible report is not loading data. The
     -- positive regular path retains priority and never calls the stock
     -- waypoint location API on a fully ready projection.
@@ -552,10 +566,15 @@ local function coldNativeCapitalPoint(selected,rawChart)
     local parent=call(maps.GetMapInfo,rawChart)
     if fact(parent,"mapID")~=rawChart or fact(parent,"mapType")~=continent then return end
     hit=hit or call(maps.GetMapInfoAtPosition,native.map,native.x,native.y)
-    if fact(hit,"mapID")~=id or fact(hit,"mapType")~=zone or call(maps.IsCityMap,id)~=true
-        or call(AT.GetFriendlyCrossingCapitalWorld,id,call(UnitFactionGroup,"player"))~=expected then return end
+    if fact(hit,"mapID")~=id or fact(hit,"mapType")~=zone then return end
     local info=call(maps.GetMapInfo,id)
     if fact(info,"mapType")~=zone or fact(info,"mapID")~=id then return end
+    if coldZone then
+        local city=call(maps.IsCityMap,id)
+        if fact(info,"parentMapID")~=rawChart or fact(hit,"parentMapID")~=rawChart
+            or not clean(city) or city~=false then return end
+    elseif call(maps.IsCityMap,id)~=true
+        or call(AT.GetFriendlyCrossingCapitalWorld,id,call(UnitFactionGroup,"player"))~=expected then return end
     local ready,default,defaultVector=pcall(maps.GetMapPosFromWorldPos,w,vector)
     if not ready or not clean(default) or not clean(defaultVector)
         or (default~=nil and default~=id and default~=rawChart)
@@ -579,12 +598,13 @@ local function coldNativeCapitalPoint(selected,rawChart)
         or not rawequal(character,AT.char) then return end
     local point={map=id,x=u,y=v}
     return point,{issuer=stockIssuance,character=character,point=point,map=id,u=u,v=v,
-        world=w,x=x,y=y,native=native}
+        world=w,x=x,y=y,native=native,ordinaryZone=coldZone or nil,
+        sourceMap=coldZone and sourceMap or nil,mapAPI=coldZone and maps or nil,side=currentSide}
 end
-function AT.GetWaypointForTravelAdvice(zeppelinArrival)
+function AT.GetWaypointForTravelAdvice(zeppelinArrival,sourceMap)
     local p,owner,chart=call(AT.GetSelectedUserWaypoint,zeppelinArrival)
     if finite(chart) and overviewWorld[chart]~=nil then
-        local exact,proof=coldNativeCapitalPoint(p,chart)
+        local exact,proof=coldNativeTravelPoint(p,chart,sourceMap)
         if exact then return exact,owner,chart,proof end
     end
     return p,owner,chart
@@ -637,7 +657,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
             end
         end
         local owner,chart
-        target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope)
+        target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope,playerMap)
         if not target then return end
     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
         target=snapshot.selected or snapshot.target
@@ -689,9 +709,10 @@ function AT.TakeScopedCapitalStock(origin,target)
     activeStockDecision=nil
     local p=decision.stock
     if not rawequal(p.character,AT.char) or p.map~=target.map or p.u~=target.x or p.v~=target.y
+        or p.ordinaryZone and (not rawequal(p.mapAPI,C_Map) or origin.map~=p.sourceMap)
         or call(C_Map and C_Map.HasUserWaypoint)~=true
-        or not sameTravelPoint(p.native,call(AT.GetNativeUserWaypoint)) then return end
-    return p
+        or not sameTravelPoint(p.native,call(AT.GetNativeUserWaypoint)) then return nil,true end
+    return p,true
 end
 local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
@@ -723,7 +744,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
     -- positive pin/typed chart. Never reuse across a phase that loses one.
     -- A "select this flight" instruction belongs to the current live
     -- taxi snapshot, never the ordinary off-board advice cache.
-    if not (capital or island) and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    local scopedZone=clean(stock) and type(stock)=="table" and rawequal(stock.issuer,stockIssuance)
+        and rawequal(stock.point,target) and stock.ordinaryZone==true
+    if not (capital or island or scopedZone) and current and not current.stockZone and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -737,7 +760,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
     end
     lastFlight={character=character,side=side,race=race,build=build,quest=quest,kind=kind,map=playerMap,
         ferryDeparture=ferryDeparture,status=status,at=now,goalMap=target.map,x=target.x,y=target.y,
-        originX=origin.x,originY=origin.y}
+        originX=origin.x,originY=origin.y,stockZone=scopedZone or nil}
     local advice
     if kind=="waypoint" then
         if island then
@@ -781,13 +804,14 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
                     or call(AT.IsKnownSameWorldCapitalTaxi,origin,target,side)~=true then lastFlight=nil;return end
             end
         else
-            advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+            if not scopedZone then advice=call(AT.GetPinnedFerryRouteAdvice,origin,target) end
             if not advice and (status=="unreachable" or status=="offmesh" or status=="provider_missing"
-                or status=="objective_missing" or status=="projection") then
-                local overseas=call(AT.GetOverseasPinCrossings,origin,target)
+                or status=="objective_missing" or status=="projection" or scopedZone and status=="position") then
+                local overseas=ferryChoices(origin,target,stock)
                 advice=type(overseas)=="table" and overseas[1]
             end
         end
+        if scopedZone and not advice then return end
         if not advice and (status=="unreachable" or status=="offmesh") then
             advice=call(AT.GetFeathermoonFerryOption,origin,target)
         end

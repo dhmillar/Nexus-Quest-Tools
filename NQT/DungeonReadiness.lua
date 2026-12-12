@@ -401,6 +401,16 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==90 and intents and selected then
+        local gate=safe(AT.GetGnomereganGateEvidence,result,place,r.quest,status)
+        if gate then
+            plan.gnomereganGate=gate
+            plan.preparation={note=gate.note}
+            if gate.next and (gate.next.kind~="turn_in" or plan.next.kind~="turn_in" or plan.next.actor~=gate.next.actor) then
+                plan.next=gate.next
+            end
+        end
+    end
     if inspectScene and spec[2]==109 and intents and selected then
         local altar=safe(AT.GetSunkenAltarEvidence,result,place,r.quest,status)
         if altar then

@@ -5610,3 +5610,37 @@ AT.ForeverLevelGuideQuests={
  [99435]={50,60,1519,62,"ffffffffffffffff",7,1,0,"The Great Masquerade",{{3,0,1}}},
  [99670]={54,60,616,0,"ffffffffffffffff",1,1,0,"Return to Jereman",{}},
 }
+
+-- Native QuestInfo timeLimitSeconds; Efficient Games, Forever 1.60.1.71139 (CC BY 4.0).
+-- A quest time limit, never a running timer or a travel/completion estimate.
+-- Signature: seconds, minimum level, quest level, category, title.
+AT.ForeverLevelingCompletionWindows={
+ [212]={1800,35,40,1519,"A Meal Served Cold"},
+ [257]={900,11,16,38,"A Hunter's Boast"},
+ [258]={720,11,17,38,"A Hunter's Challenge"},
+ [647]={900,28,30,11,"MacKreel's Moonshine"},
+ [654]={7200,38,46,440,"Tanaris Field Sampling"},
+ [812]={2700,7,9,14,"Need for a Cure"},
+ [853]={2700,10,15,17,"Apothecary Zamah"},
+ [938]={540,7,12,141,"Mist"},
+ [1119]={7200,35,44,400,"Zanzil's Mixture and a Fool's Stout"},
+ [1120]={7200,35,44,400,"Get the Gnomes Drunk"},
+ [1121]={7200,35,44,400,"Get the Goblins Drunk"},
+ [1560]={1800,40,50,440,"Tooga's Quest"},
+ [1824]={1800,20,20,0,"Trial at the Field of Giants"},
+ [1955]={180,35,40,0,"The Exorcism"},
+ [1957]={600,35,40,0,"Mana Surges"},
+ [2845]={900,44,49,357,"Wandering Shay"},
+ [2863]={3600,39,43,357,"Alpha Strike"},
+ [2969]={360,38,47,357,"Freedom for All Creatures"},
+ [3364]={300,4,5,132,"Scalding Mornbrew Delivery"},
+ [3522]={300,2,4,188,"Iverron's Antidote"},
+ [3843]={3600,38,47,357,"The Newest Member of the Family"},
+ [4491]={1500,50,55,490,"A Little Help From My Friends"},
+ [4961]={180,35,40,0,"Cleansing of the Orb of Orahil"},
+ [5321]={1500,17,20,148,"The Sleeper Has Awakened"},
+ [92009]={7200,54,56,616,"Crate Expectations"},
+ [95753]={90,37,45,0,"Challenge of the Desert Wolf"},
+ [97891]={300,9,16,1497,"Prompt Potion Runner"},
+ [98252]={240,18,23,16169,"A Void Path"},
+}

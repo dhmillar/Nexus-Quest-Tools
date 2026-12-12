@@ -2689,17 +2689,18 @@ local function worldObjectiveLine(label)
     end
     local have,need=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
     if not have then have,need=label:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
-    return cleanObjective(label),tonumber(have),tonumber(need)
+    return cleanObjective(label),tonumber(have),tonumber(need),label
 end
 local outdoorMapIndex
 function AT.IsExactOutdoorQuestMobMap(map)
     if not pos(map) then return false end
-    if not outdoorMapIndex and (AT.ExactOutdoorQuestMobs or AT.VerifiedNativeWorldKills) then
+    if not outdoorMapIndex and (AT.ExactOutdoorQuestMobs or AT.VerifiedNativeWorldKills or AT.VerifiedNativeWorldLoot) then
         outdoorMapIndex={}
         for _,q in pairs(AT.ExactOutdoorQuestMobs or {}) do
             for _,r in ipairs(q) do outdoorMapIndex[r[5]]=true end
         end
         for _,q in pairs(AT.VerifiedNativeWorldKills or {}) do outdoorMapIndex[q[2]]=true end
+        for _,q in pairs(AT.VerifiedNativeWorldLoot or {}) do outdoorMapIndex[q[2]]=true end
     end
     return outdoorMapIndex and outdoorMapIndex[map]==true
 end
@@ -2750,6 +2751,62 @@ function AT.GetVerifiedNativeWorldKillRows(qid,o,label,map,title)
         or AT.IsScriptedQuestObjective(qid,o,label) then return end
     for _,k in ipairs(nativeWorldOtherFields) do if not public(o[k],"nil") then return end end
     return {matched},true,b,have
+end
+
+-- This is not the broader item-source resolver. It is a read-only proof for
+-- an already visible actor. Generic Classic and item-only rates never feed it.
+local nativeLootItemFields={"itemID","itemId","objectID","objectId"}
+function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
+    local p=pos(qid) and AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
+    if not p or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
+        or not public(o,"table") or not public(o.type,"string") or o.type~="item"
+        or not public(o.finished,"boolean") or o.finished or (mode~=0 and mode~=1) then return end
+    if not public(o.objectiveType,"nil") and (not public(o.objectiveType,"number") or o.objectiveType~=1) then return end
+    local build,v=cohortClientBuild()
+    if v~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    end
+    local line,shown,required,display=worldObjectiveLine(label)
+    if not line then return end
+    local have,need=o.numFulfilled,o.numRequired
+    if not pos(need) or not public(have,"number") or have%1~=0 or have<0 or have>=need
+        or shown and shown~=have or required and required~=need then return end
+    local function foreign(k) return not public(o[k],"nil") end
+    for _,k in ipairs(nativeWorldNPCFields) do
+        if k~="objectID" and k~="objectId" and foreign(k) then return end
+    end
+    for _,k in ipairs(nativeWorldOtherFields) do
+        if k~="itemID" and k~="itemId" and foreign(k) then return end
+    end
+    line=line:gsub("[%.!]+$","")
+    local match
+    for _,r in ipairs(p[4]) do
+        if line==r[4] or line==r[5] then
+            if match then return end
+            match=r
+        end
+    end
+    if not match or need~=match[3]
+        or not nativeActionIdentity(o,nativeWorldRecordFields,match[1])
+        or not nativeActionIdentity(o,nativeLootItemFields,match[2]) then return end
+    -- A native link can never contradict the item whose caption is shown.
+    for raw in label:gmatch("|Hitem:(%d+)") do if tonumber(raw)~=match[2] then return end end
+    local byBuild=match[6][build]
+    local sources=byBuild and byBuild[mode]
+    if not sources then return end
+    return sources,side,build,have,need,display
 end
 
 -- Unsupported clients do not gain world marks or rewrite the existing Rank

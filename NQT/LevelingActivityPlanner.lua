@@ -140,6 +140,7 @@ local function normalize(context,p)
         fullyReported=h.fullyReported==true,
         workload=finite(h.workload,1000000000) and h.workload or 0,
         onCurrentChart=first.mapID==context.mapID,
+        completionWindow=id(h.completionWindow) and h.completionWindow<=14400 and h.completionWindow or nil,
         workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
             and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
         firstPickupSeconds=firstPickupCost(context,p,first),
@@ -176,6 +177,11 @@ local function comparableOutdoor(base,p)
     local paired,walk=at~=nil and bt~=nil,ay~=nil and by~=nil
     local coverage=p.evidence.coversNextLevel and not base.evidence.coversNextLevel
     if coverage then
+        if p.horizon.completionWindow then
+            -- Even two measured trips to quest givers do not establish that
+            -- this pickup and the later objectives can fit its quest clock.
+            return "reported_payout_unchecked",false
+        end
         if base.horizon.workTravel or p.horizon.workTravel then
             -- A short approach to a giver is not a short trip to the first
             -- reward when the documented objectives require another chart.
@@ -191,7 +197,7 @@ local function comparableOutdoor(base,p)
         return walk and "reported_payout_walk" or paired and "reported_payout_time" or "reported_payout_unchecked",
             false,paired and at,paired and bt,walk and ay,walk and by
     end
-    if not (base.horizon.workTravel or p.horizon.workTravel)
+    if not (base.horizon.workTravel or p.horizon.workTravel or p.horizon.completionWindow)
         and p.evidence.coversNextLevel==base.evidence.coversNextLevel
         and p.evidence.reportedXP>=base.evidence.reportedXP then
         if paired and bt<=at*.75 and at-bt>=30 then return "first_pickup_travel",true,at,bt end
@@ -298,7 +304,9 @@ function AT.DecideLevelingActivity(context,candidates)
             out.reason=c.firstPickupYards and "Shorter checked walk to the first pickup; the reward covers the level after hand-in. No trip ETA."
                 or ("One quest reward covers the %d XP to level, after turn-in. %s is the longer plan."):format(c.xpToLevel,c.referenceTitle)
         elseif c.basis=="reported_payout_unchecked" then
-            out.reason="One alternative could cover the next level after hand-in. Travel times aren't verified; the zone plan stays first."
+            out.reason=c.candidate.horizon.completionWindow
+                and "The timed quest could cover the next level after hand-in. Finishing within its time limit is not verified."
+                or "One alternative could cover the next level after hand-in. Travel times aren't verified; the zone plan stays first."
         elseif c.basis=="reported_payout_walk" then
             out.reason="The alternative could cover the level after hand-in. Checked walking approaches exclude travel ETA and quest time."
         elseif c.basis=="reported_payout_time" then
@@ -512,7 +520,7 @@ local function outdoorActivity(c,a,item,sourceRank)
     return {kind="outdoor",stage="expedition",id=a.id,title=a.name,mapID=a.map,
         disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,
         horizon={confirmed=a.preferredCount,reported=a.preferredVerified,workload=a.preferredWork,
-            fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
+            completionWindow=item.completionWindow,fullyReported=a.confirmed==a.preferredCount and a.pickupUnknown==0 and a.pickupEstimated==0},
         readiness={travel=spot and "here" or "unknown",entry="unknown",party="unknown"},
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
