@@ -1,6 +1,3 @@
-## Routing
-- Restores walking lines for 28 tested native map pins from Tirisfal Glades into Wetlands when the route is already solved but the map omits intermediate coordinates. The original terrain, walking distances, and pin are unchanged. Unreachable paths still remain unavailable.
-
-## Dungeon Guide
-- Uldaman now separates Alliance and Horde necklace pickups, missing objectives, and turn-ins. The Alliance gem hand-in points to the Phial of Scrying; Horde players can see whether the Power Source is still needed before returning to Kargath.
-- After Find the Gems, the guide points out the separate Restoring the Necklace follow-up without claiming the offer is available or changing a map pin.
+## Level Guide
+- Compare Plans now shows verified dungeon quest pickups from different contacts instead of hiding all but one. It can prefer a confirmed paying pickup over an unread reward while leaving other contacts available to review. It does not accept a quest or claim a route or dungeon entry is ready.
+- Here can now show an available pickup on your current map even when the work belongs in a different zone. Reviewing the pickup leaves your existing pin and accepted Follow unchanged. If the button changes during a click, click again to open the new choice.
