@@ -1,7 +1,8 @@
-## Dungeon Guide: already in your quest log
-- Held dungeon quests now show **In progress** or **Ready to turn in**, and are visible by default. The Dungeons tab’s Hide In-Log Quests switch is independent.
-- The list and quest details recheck acceptance rather than asking you to pick up a quest you already accepted. This also handles delayed quest-log updates.
+## Automatic quest routing
+- Changing the focused quest or its current objective rechecks the route when quest focus updates, rather than waiting for the periodic route refresh.
+- Both maps repaint when a verified new walking path is ready. Old completions cannot replace the current route, and the addon does not draw a straight line where no verified walking path exists.
+- Manual focus and personal map pins keep control.
 
-## Grom’gol–Undercity zeppelin approaches
-- Pins on the two supported docks now get the verified dry walk to the named flight-stage contact. The line ends before boarding; the addon doesn’t claim to know the platform or the arrival walk.
-- Verified 272 starting positions in offline replays. Existing pins are not changed.
+## Level Guide: next quest contact
+- If the game does not report a confirmed pickup, Level Guide can show a separate local chapter check based on your actually completed prerequisites.
+- This is not a confirmed offer or XP estimate. Tested next contacts in Mount Hyjal, Felwood, and Un’Goro without adding a route or changing a pin.
