@@ -548,6 +548,82 @@ local function remoteTransport(origin,goal,side)
     end
     return option
 end
+-- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
+-- claim. Retain original goal and expose both unverified ground legs.
+-- Only existing witnessed ship/zeppelin stops are candidates here.
+function AT.GetOverseasPinCrossings(origin,goal)
+    if not transitEnabled() or not verifiedTransportBuild() or not checkedPoint(origin) or not checkedPoint(goal)
+        or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
+        or safe(IsFlying)~=false or safe(InCombatLockdown)~=false or safe(UnitOnTaxi,"player")~=false
+        or not C_Map or safe(C_Map.GetBestMapForUnit,"player")~=origin.map then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local function chart(map)
+        return field(safe(C_Map.GetMapInfo,map),"mapType")==zone
+    end
+    if not chart(origin.map) or not chart(goal.map) then return end
+    local function checkedWorld(p)
+        local world,x,y=fromMap(p.map,p)
+        if world~=0 and world~=1 then return end
+        local m,v=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),p.map)
+        if not ordinary(m) or m~=p.map then return end
+        local u,w=coordinates(v)
+        if not u or math.abs(u-p.x)>.0001 or math.abs(w-p.y)>.0001 then return end
+        local back,bx,by=fromMap(m,{x=u,y=w})
+        if back~=world or (bx-x)^2+(by-y)^2>2^2 then return end
+        return world,x,y
+    end
+    local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
+    if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
+    local startWorld,x,y=checkedWorld(origin)
+    local endWorld,tx,ty=checkedWorld(goal)
+    if startWorld==nil or endWorld==nil or startWorld==endWorld then return end
+    local choices,seen={},{}
+    local function add(from,to,mode,via)
+        if from.world~=startWorld or to.world~=endWorld then return end
+        local id=("%d:%0.1f:%0.1f>%d:%0.1f:%0.1f"):format(from.map,from.wx,from.wy,to.map,to.wx,to.wy)
+        if seen[id] then return end
+        local departure,arrival=projectShipStop(from),projectShipStop(to)
+        local middle=via and projectShipStop(via)
+        if not (departure and arrival and (not via or middle)) then return end
+        seen[id]=true
+        mode=mode or "ferry"
+        -- Estimate only a geometric lower bound for ranking the alternatives.
+        -- It is not a total walking distance, ride time, or fastest trip.
+        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-to.wx)^2+(ty-to.wy)^2)
+        local targetName=field(safe(C_Map.GetMapInfo,goal.map),"name")
+        if type(targetName)~="string" or #targetName==0 or #targetName>90 or targetName:find("[%c|]") then
+            targetName="your pin"
+        else targetName=targetName.." pin" end
+        local instruction=("Board at %s (%.1f, %.1f); get off at %s%s. Recheck the route to the %s after landing. Walks unverified."):format(
+            departure.name,departure.x*100,departure.y*100,arrival.name,
+            middle and ("; stay aboard at "..middle.name) or "",targetName)
+        choices[#choices+1]={id=id,mode=mode.."_option",stage="crossing_option",complete=false,
+            board=departure,land=arrival,via=middle,goal={map=goal.map,x=goal.x,y=goal.y},
+            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=to.map==goal.map,
+            instruction=instruction}
+    end
+    for _,pair in ipairs(knownShipPairs) do
+        local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
+        if not race and (not sideOnly or sideOnly==side) then
+            add(a,b,mode)
+            if not directed then add(b,a,mode) end
+        end
+    end
+    if side=="Alliance" then
+        for _,trip in ipairs(remoteCircuit) do add(trip[1],trip[2],"ferry",trip[3]) end
+    end
+    table.sort(choices,function(a,b)
+        local aLocal=(a.departureLocal and 1 or 0)+(a.arrivalLocal and 1 or 0)
+        local bLocal=(b.departureLocal and 1 or 0)+(b.arrivalLocal and 1 or 0)
+        if aLocal~=bLocal then return aLocal>bLocal end
+        if a.groundAccessLowerBound~=b.groundAccessLowerBound then return a.groundAccessLowerBound<b.groundAccessLowerBound end
+        return a.id<b.id
+    end)
+    if #choices>0 then return choices end
+end
+
 -- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
 -- 399190) between these disconnected surveyed dry terrain components.
 -- These are replay endpoints, not lift boarding coordinates or mesh edges.
@@ -818,7 +894,7 @@ function AT.OnPinnedTravelNativeWaypointChanged()
 end
 local function createPinCard()
     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
-    card:SetSize(370,76)
+    card:SetSize(400,76)
     card:SetPoint("TOP",UIParent,"TOP",0,-136)
     card:SetFrameStrata("MEDIUM")
     card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",
@@ -885,6 +961,8 @@ function AT.UpdatePinnedFerryCard(status,quest)
     if pinCardInstruction~=instruction then
         pinCardInstruction=instruction
         pinCardText:SetText(pinCardInstruction)
+        local height=safe(pinCardText.GetStringHeight,pinCardText)
+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
     end
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
 end
