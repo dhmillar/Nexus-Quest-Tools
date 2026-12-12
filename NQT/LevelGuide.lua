@@ -656,30 +656,41 @@ end
 -- predecessor, a different stage with the same title, and a cached local
 -- marker are not substitutes. Forever QuestInfo / exact game observations;
 -- sources and scoped replay cases are kept in the release evidence.
+-- Single paid links in Jaedenar, Firewater and the two cauldron campaigns
+-- also share that guard. Give no new prerequisite to the conflicting
+-- Mission Accomplished records or to faction-neutral cauldron repeats.
 do
 local campaign={
     [208]={28,43,33,1,"Big Game Hunter",0,{188,193,197},1434,715},
     [247]={20,30,331,0,"The Hunt Completed",2,{2,23,24},1440,12696},
     [4321]={47,53,490,0,"Making Sense of It",0,{4285,4287,4288},1449,9117},
     [5206]={50,60,139,0,"Marauders of Darrowshire",0,{5168,5181},1423,11063},
-    [5215]={50,53,28,0,"The Scourge Cauldrons",1},
-    [5216]={50,53,28,0,"Target: Felstone Field",1},
-    [5217]={50,53,28,0,"Return to Chillwind Camp",1},
-    [5219]={50,55,28,0,"Target: Dalson's Tears",1},
-    [5220]={50,55,28,0,"Return to Chillwind Camp",1},
-    [5222]={50,55,28,0,"Target: Writhing Haunt",1},
-    [5223]={50,55,28,0,"Return to Chillwind Camp",1},
-    [5225]={50,58,28,0,"Target: Gahrron's Withering",1},
-    [5226]={50,58,28,0,"Return to Chillwind Camp",1},
-    [5228]={50,53,28,0,"The Scourge Cauldrons",2},
-    [5229]={50,53,28,0,"Target: Felstone Field",2},
-    [5230]={50,53,28,0,"Return to the Bulwark",2},
-    [5231]={50,55,28,0,"Target: Dalson's Tears",2},
-    [5232]={50,55,28,0,"Return to the Bulwark",2},
-    [5233]={50,55,28,0,"Target: Writhing Haunt",2},
-    [5234]={50,55,28,0,"Return to the Bulwark",2},
-    [5235]={50,58,28,0,"Target: Gahrron's Withering",2},
-    [5236]={50,58,28,0,"Return to the Bulwark",2},
+    [5084]={52,56,618,0,"Falling to Corruption",0,{5083},1452,9298},
+    [5085]={52,56,618,0,"Mystery Goo",0,{5084},1448,176091},
+    [5086]={52,56,618,0,"Toxic Horrors",0,{5085},1452,9298},
+    [5087]={52,57,618,0,"Winterfall Runners",0,{5086},1452,9298},
+    [5121]={52,59,618,1,"High Chief Winterfall",0,{5087},1452,9298},
+    [5203]={49,55,361,0,"Rescue From Jaedenar",0,{5202},1448,11016},
+    [5204]={49,57,361,0,"Retribution of the Light",0,{5203},1448,11019},
+    [5385]={49,57,361,0,"The Remains of Trey Lightforge",0,{5204},1448,11020},
+    [5215]={50,53,28,0,"The Scourge Cauldrons",1,{5092},1422,10838},
+    [5216]={50,53,28,0,"Target: Felstone Field",1,{5215},1422,11053},
+    [5217]={50,53,28,0,"Return to Chillwind Camp",1,{5216},1422,176361},
+    [5219]={50,55,28,0,"Target: Dalson's Tears",1,{5217},1422,11053},
+    [5220]={50,55,28,0,"Return to Chillwind Camp",1,{5219},1422,177289},
+    [5222]={50,55,28,0,"Target: Writhing Haunt",1,{5220},1422,11053},
+    [5223]={50,55,28,0,"Return to Chillwind Camp",1,{5222},1422,176393},
+    [5225]={50,58,28,0,"Target: Gahrron's Withering",1,{5223},1422,11053},
+    [5226]={50,58,28,0,"Return to Chillwind Camp",1,{5225},1422,176392},
+    [5228]={50,53,28,0,"The Scourge Cauldrons",2,{5096},1420,10837},
+    [5229]={50,53,28,0,"Target: Felstone Field",2,{5228},1420,11055},
+    [5230]={50,53,28,0,"Return to the Bulwark",2,{5229},1422,176361},
+    [5231]={50,55,28,0,"Target: Dalson's Tears",2,{5230},1420,11055},
+    [5232]={50,55,28,0,"Return to the Bulwark",2,{5231},1422,177289},
+    [5233]={50,55,28,0,"Target: Writhing Haunt",2,{5232},1420,11055},
+    [5234]={50,55,28,0,"Return to the Bulwark",2,{5233},1422,176393},
+    [5235]={50,58,28,0,"Target: Gahrron's Withering",2,{5234},1420,11055},
+    [5236]={50,58,28,0,"Return to the Bulwark",2,{5235},1422,176392},
     [5237]={50,58,28,0,"Mission Accomplished!",1},
     [5238]={50,58,28,0,"Mission Accomplished!",2},
     [6135]={56,60,139,1,"Duskwing, Oh How I Hate Thee...",2,{6022,6042,6133},1423,11878},
@@ -14654,6 +14665,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local hall=w.dungeonPlan and w.dungeonPlan.hallOfThanes
+                if w.mode=="dungeons" and hall and w.selectedQuest==hall.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckHallOfThanesBagChange,result,hall.questID,hall.state)==true then
+                    queueRefresh(false,true) -- exact head or cultural heirloom only; no recensus
                 end
                 local strath=w.dungeonPlan and w.dungeonPlan.stratholmeQuest
                 if w.mode=="dungeons" and strath and w.selectedQuest==strath.questID

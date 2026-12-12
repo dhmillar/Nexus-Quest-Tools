@@ -801,6 +801,25 @@ local function rivergladesCrossing(origin,goal,startWorld,endWorld,x,y,side,stoc
         instruction=("Take the ferry from %s%s to %s%s. Recheck your pin after landing. Walking approaches unverified."):format(
             a.name,an,b.name,bn)}
 end
+local function recoveredStockPose(origin)
+    local ok,value=pcall(C_Map.GetPlayerMapPosition,origin.map,"player")
+    if not ok or not ordinary(value) then return false end
+    if value==nil then return true end
+    local u,v=safe(value.GetXY,value)
+    return num(u) and num(v) and u>=0 and u<=1 and v>=0 and v<=1
+        and (u==0 and v==0 or math.abs(u-origin.x)<=.0001 and math.abs(v-origin.y)<=.0001)
+end
+local function recoveredDryPose(origin,startWorld,x,y)
+    if safe(IsIndoors)~=false or safe(IsInInstance)~=false
+        or safe(IsSwimming)~=false or safe(IsFlying)~=false
+        or safe(InCombatLockdown)~=false or safe(UnitOnTaxi,"player")~=false
+        or type(IsFalling)=="function" and safe(IsFalling)~=false
+        or type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")~=false
+        or type(UnitIsDeadOrGhost)=="function" and safe(UnitIsDeadOrGhost,"player")~=false then return false end
+    local a,b,z,world=safe(UnitPosition,"player")
+    return num(a) and num(b) and num(z) and num(world) and world==startWorld
+        and (a-x)^2+(b-y)^2<=.50^2 and safe(AT.IsRecoveredWaypointOriginGround,origin,world,a,b,z)==true
+end
 -- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
 -- claim. Retain original goal and expose both unverified ground legs.
 -- Only existing witnessed ship/zeppelin stops are candidates here.
@@ -823,6 +842,8 @@ function AT.GetOverseasPinCrossings(origin,goal)
     local goalCapitalWorld=goalCapital and AT.GetFriendlyCrossingCapitalWorld(goal.map,side)
     if (originCapital and originCapitalWorld==nil) or (goalCapital and goalCapitalWorld==nil)
         or (not originCapital and not chart(origin.map)) or (not goalCapital and not chart(goal.map)) then return end
+    local ownsOrigin,requiredOrigin=safe(AT.TakeScopedCrossingOrigin,origin,goal,side)
+    if requiredOrigin and not ownsOrigin then return end
     local targetStock,requiredStock=safe(AT.TakeScopedCapitalStock,origin,goal)
     -- A revoked synchronous scope may not silently fall back to another
     -- pin or to an unscoped old-world advice decision.
@@ -864,8 +885,12 @@ function AT.GetOverseasPinCrossings(origin,goal)
         if back~=world or (bx-x)^2+(by-y)^2>2^2 then return end
         return world,x,y
     end
-    local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
-    if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
+    if ownsOrigin then
+        if not recoveredStockPose(origin) then return end
+    else
+        local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
+        if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
+    end
     local startWorld,x,y=checkedWorld(origin,originCapitalWorld)
     local endWorld,tx,ty
     if targetStock then
@@ -881,6 +906,8 @@ function AT.GetOverseasPinCrossings(origin,goal)
         endWorld,tx,ty=w,x,y
     else endWorld,tx,ty=checkedWorld(goal,goalCapitalWorld) end
     if startWorld==nil or endWorld==nil or (not island and startWorld==endWorld) then return end
+    if ownsOrigin and (startWorld==endWorld or originCapital
+        or not recoveredDryPose(origin,startWorld,x,y)) then return end
     if island and ((originIsland and startWorld~=1) or (goalIsland and endWorld~=1)
         or not classicTravelChart(origin.map,startWorld,originCapital)
         or not classicTravelChart(goal.map,endWorld,goalCapital)) then return end
@@ -990,7 +1017,12 @@ function AT.GetOverseasPinCrossings(origin,goal)
     -- all previous alternatives in their existing order; do not pretend
     -- the name-only option has an elapsed time or a measured walking cost.
     if named then table.insert(choices,1,named) end
-    if #choices>0 then return choices end
+    -- The synchronous witness is not a cross-frame lease. Revalidate at
+    -- the last possible point, after the known harbor transforms.
+    if #choices>0 and (not ownsOrigin or recoveredStockPose(origin)
+        and classicTravelChart(origin.map,startWorld,false) and classicTravelChart(goal.map,endWorld,goalCapital)
+        and (type(C_Map.IsCityMap)~="function" or safe(C_Map.IsCityMap,origin.map)==false)
+        and recoveredDryPose(origin,startWorld,x,y) and ownsOrigin()) then return choices end
 end
 
 -- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement

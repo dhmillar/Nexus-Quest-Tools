@@ -2626,7 +2626,7 @@ end
 -- An optional in-session handoff from an exact outdoor pickup, or an opt-in
 -- cohort signed to the same starter NPC. It owns no watch, route, or saved plan.
 local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
-    local run,opened,mapNote,reviewing
+    local run,opened,mapNote,reviewing,acceptedPreview
     local follow={}
     local accent={.48,.88,.78,1}
     local function onTaxi()
@@ -2655,7 +2655,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local watchControls,watchBag
     local function clear()
-        run,opened,mapNote,reviewing=nil,nil,nil,nil
+        run,opened,mapNote,reviewing,acceptedPreview=nil,nil,nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
         if watchBag then watchBag(false) end
@@ -2784,6 +2784,25 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     if q.id==qid and q.held and q.confirmed then return q end
                 end
             end
+        end
+    end
+    local function acceptedPreviewReady()
+        local pending,snap=acceptedPreview,w.result
+        if not pending then return end
+        local Q=C_QuestLog
+        local qid=pending.item.id
+        if pending.owner~=AT.char or pending.guid~=characterKey() or pending.faction~=faction()
+            or snap.currentMap~=pending.map or snap.completed and snap.completed[qid]==true
+            or read(Q and Q.IsQuestDisabledForSession,qid)==true
+            or pending.seen and read(Q and Q.IsOnQuest,qid)==false then
+            acceptedPreview=nil
+            return
+        end
+        -- A receipt may precede a readable log record. Don't suggest
+        -- following it until the census and the real log confirm the hold.
+        if trackedRecord(qid) then
+            pending.seen=true
+            return pending
         end
     end
     local function status(member)
@@ -3126,6 +3145,19 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if pauseRun() then opened=run;follow:Render();return end
         if not showable() then return end
         if run and not owns() then clear();follow:Render();return end
+        if not run and follow.acceptedOffer then
+            local shown=follow.acceptedOffer
+            local refreshed=read(w.RefreshJourneyEvidence,w)
+            if refreshed==true and showable() and acceptedPreviewReady()==shown then
+                acceptedPreview=nil
+                run={owner=shown.owner,guid=shown.guid,faction=shown.faction,map=shown.map,
+                    area=shown.area,item=shown.item,phase="held"}
+                opened=run
+                watchControls(true)
+            end
+            frame:Update()
+            return
+        end
         if follow.retryOffer then
             local prior,shown=run,follow.retryOffer
             local refreshed=read(w.RefreshJourneyEvidence,w)
@@ -3190,7 +3222,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText(self.caption:GetText())
             local group=batchHere()
-            local msg=follow.retryOffer and ("Preview the verified pickup with "..follow.retryOffer.contact.actor..". Does not accept the quest.")
+            local msg=follow.acceptedOffer and ("Continue "..follow.acceptedOffer.item.name.." after the game's confirmed pickup.")
+                or follow.retryOffer and ("Preview the verified pickup with "..follow.retryOffer.contact.actor..". Does not accept the quest.")
                 or run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
                 or run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
                 or group and ("Follow %d confirmed quests at this contact after you accept them in game."):format(math.min(4,1+#group))
@@ -3203,7 +3236,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end)
     end
     local function hideReviewControls()
-        follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,mapNote=nil,nil,nil,nil,nil
+        follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,follow.acceptedOffer,mapNote=nil,nil,nil,nil,nil,nil
         button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
         hideSiblings();watchControls(false);watchBag(false)
     end
@@ -3260,6 +3293,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         elseif not (ownsSession() and acceptedIntent()) then self:Clear() end
     end
     function follow:ReplaceStop(qid)
+        if acceptedPreview and acceptedPreview.item.id~=qid then acceptedPreview=nil end
         if run and not run.members and (run.phase=="armed" or run.phase=="withdrawn") and run.item.id~=qid then clear() end
     end
     function follow:ArmQuick(choice,area,item)
@@ -3272,6 +3306,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             and option(area,item,true)
         local side=source and faction()
         if source and side then
+            acceptedPreview=nil
             run={owner=choice.owner,guid=choice.character,faction=side,map=source.offerMap,
                 area=area,item=item,phase="armed",quick=choice}
             rememberSingleStart(run,area,item,source)
@@ -3295,6 +3330,21 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return run and run.quick and run.phase=="armed" and run.quick==desk.chosen and ownsSession()
     end
     function follow:Observe(qid,accepted,liveMap,event)
+        if not run and not reviewing then
+            if not accepted and acceptedPreview and acceptedPreview.item.id==qid then acceptedPreview=nil end
+            local entry,stamp=desk.active,desk.focusStamp
+            if accepted and stamp and stamp.id==qid and desk.focus==qid and stamp.offered and stamp.action=="pick_up"
+                and entry and entry.item.id==qid and entry.item.actionable and entry.item.action=="pick_up"
+                and entry.contact and desk:IsShown() and desk.census==w.result
+                and not (picker.planBoard and picker.planBoard:IsShown())
+                and stamp.owner==AT.char and stamp.character==characterKey()
+                and stamp.faction==faction() and entry.contact.faction==stamp.faction
+                and entry.map==stamp.map and entry.map==read(liveMap) and entry.map==w.result.currentMap and showable()
+                and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+                acceptedPreview={owner=stamp.owner,guid=stamp.character,faction=stamp.faction,
+                    map=entry.map,area=desk.area,item=entry.item}
+            end
+        end
         if reviewing then
             if not ownsCharacter() or (reviewing~="closed" and not ownsIdentity()) then clear();return end
             -- Only actual removal/payout of an already followed member
@@ -3372,7 +3422,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return
         end
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
-        self.retryOffer=nil
+        self.retryOffer,self.acceptedOffer=nil,nil
         if not showable() then
             hideSiblings();watchBag(false)
             local waiting,context=pauseRun()
@@ -3441,6 +3491,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         local phase=run and run.phase
         self.retryOffer=not detailsShown and waitingForReoffer() and reoffer(run) or nil
+        self.acceptedOffer=not run and not detailsShown and acceptedPreviewReady() or nil
         local grouped=run and run.members
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
@@ -3457,7 +3508,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             -- The legend above and the live Here action near the chart
             -- title keep their own row. The chip shares only the compass row.
             position(button,picker,left-118,height-103,112,22)
-            if armable or phase and phase~="withdrawn" then
+            if armable or self.acceptedOffer or phase and phase~="withdrawn" then
                 desk.compass:SetWidth(left-133)
                 if desk.active and desk.active.coords then
                     desk.compass:SetText(not desk.item.actionable and "Recorded point / Not a walking route"
@@ -3470,9 +3521,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local ambiguous=phase=="withdrawn" and run.originLeg and run.needDialogReoffer
             and view and desk.item.id==run.item.id and not self.retryOffer
         button:SetShown(not presenting and not detailsShown and
-            (phase=="held" or phase=="complete" or phase=="armed" or self.retryOffer~=nil
+            (phase=="held" or phase=="complete" or phase=="armed" or self.acceptedOffer~=nil or self.retryOffer~=nil
                 or (not run or phase=="withdrawn") and not ambiguous and not not armable))
-        button.caption:SetText(self.retryOffer and "Retry pickup" or phase=="armed" and "Cancel follow"
+        button.caption:SetText(self.acceptedOffer and "Follow accepted" or self.retryOffer and "Retry pickup" or phase=="armed" and "Cancel follow"
             or phase=="held" and (grouped and "Continue stop" or "Continue quest")
             or phase=="complete" and (run.quickOutcome and "Review turn-in" or "Quest complete")
             or batchHere() and "Follow stop" or "Follow quest")

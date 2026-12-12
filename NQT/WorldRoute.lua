@@ -503,6 +503,12 @@ end
 local overviewWorld={[1414]=1,[1415]=0}
 local stockIssuance={}
 local activeStockDecision
+local activeCrossingOrigin
+local crossingOriginKey={}
+local function optionStatus(status)
+    return status=="unreachable" or status=="offmesh" or status=="provider_missing"
+        or status=="objective_missing" or status=="projection" or status=="position"
+end
 local function sameTravelPoint(a,b)
     return clean(a) and type(a)=="table" and clean(b) and type(b)=="table"
         and a.map==b.map and a.x==b.x and a.y==b.y
@@ -609,11 +615,12 @@ function AT.GetWaypointForTravelAdvice(zeppelinArrival,sourceMap)
     end
     return p,owner,chart
 end
-function AT.GetTravelAdvicePoints(quest,kind,snapshot)
+function AT.GetTravelAdvicePoints(quest,kind,snapshot,originKey)
     if suspendPinnedTravelAdvice(kind) or not C_Map or not finite(quest) or (quest<=0 and kind~="waypoint")
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true then return end
     local playerMap=call(C_Map.GetBestMapForUnit,"player")
     if not finite(playerMap) then return end
+    local initialMap=playerMap
     local capitalOrigin=kind=="waypoint" and call(AT.IsKnownCrossingCapital,playerMap)==true
     local side=capitalOrigin and call(UnitFactionGroup,"player")
     if capitalOrigin and (call(IsIndoors)~=false or call(IsInInstance)~=false
@@ -634,11 +641,37 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
         end
         if not outdoor(playerMap) then return end
     end
-    local p=call(C_Map.GetPlayerMapPosition,playerMap,"player")
-    local px,py
-    if clean(p) and p then px,py=call(p.GetXY,p) end
-    -- The client can return (0,0) while the new map position loads.
-    if not fraction(px,py) or (px==0 and py==0) then return end
+    local maps=C_Map
+    local playerOK,p=pcall(maps.GetPlayerMapPosition,playerMap,"player")
+    if not playerOK then return end
+    local px,py=travelXY(p)
+    local recovered
+    -- A blank stock position during an outdoor transfer does not disprove
+    -- a fresh independent inverse plus signed, physically occupied floor.
+    -- The private renderer-only key never authorizes taxi or route progress.
+    if not fraction(px,py) or (px==0 and py==0) then
+        if not rawequal(originKey,crossingOriginKey) or kind~="waypoint"
+            or playerMap~=initialMap or capitalOrigin or not clean(p)
+            or p~=nil and (not finite(px) or not finite(py) or px~=0 or py~=0)
+            or call(IsIndoors)~=false or call(IsInInstance)~=false
+            or call(IsFlying)~=false or call(IsSwimming)~=false
+            or call(InCombatLockdown)~=false or call(UnitOnTaxi,"player")~=false then return end
+        local character,faction=AT.char,call(UnitFactionGroup,"player")
+        if not clean(faction) or faction~="Alliance" and faction~="Horde" then return end
+        -- Walking already treats the native zero vector as blank. Pass
+        -- that placeholder if the observed stock response was nil, so
+        -- the helper does not make a redundant unscoped stock read.
+        local blank=p or call(CreateVector2D,0,0)
+        if not blank then return end
+        local ok,rx,ry,_,verified,cold=pcall(AT.GetWaypointPlayerCoordinates,playerMap,true,blank)
+        if not ok then return end
+        px,py=rx,ry
+        -- Do not stack two tentative chart proofs or accept a fresh stock
+        -- conflict as a reason to select either source.
+        if not fraction(px,py) or verified~=true or cold~=false
+            or not rawequal(character,AT.char) or not rawequal(maps,C_Map) then return end
+        recovered={character=character,maps=maps,side=faction}
+    end
     local target,stock
     local zeppelinScope
     if kind=="waypoint" then
@@ -659,6 +692,15 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
         local owner,chart
         target,owner,chart,stock=call(AT.GetWaypointForTravelAdvice,zeppelinScope,playerMap)
         if not target then return end
+        if recovered then
+            if finite(chart) then
+                local native=call(AT.GetNativeUserWaypoint)
+                if not clean(native) or type(native)~="table" or native.map~=chart
+                    or not fraction(native.x,native.y) or call(maps.HasUserWaypoint)~=true then return end
+                recovered.native=native
+            elseif not clean(owner) or type(owner)~="table" then return end
+            recovered.owner,recovered.rawChart,recovered.zeppelin=owner,chart,zeppelinScope
+        end
     elseif clean(snapshot) and type(snapshot)=="table" and snapshot.quest==quest then
         target=snapshot.selected or snapshot.target
     end
@@ -686,7 +728,7 @@ function AT.GetTravelAdvicePoints(quest,kind,snapshot)
     if capitalTarget and (call(IsIndoors)~=false or call(IsInInstance)~=false
         or not finite(call(AT.GetFriendlyCrossingCapitalWorld,target.map,side or call(UnitFactionGroup,"player")))) then return end
     if not outdoor(target.map) and not capitalTarget then return end
-    return origin,target,stock
+    return origin,target,stock,recovered
 end
 
 local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,disabled=true,
@@ -694,14 +736,40 @@ local pinAdviceSuppressed={routed=true,road=true,not_walking=true,arrival=true,d
 -- The decision is a synchronous, single-use scope, never a cache.
 -- A separately invoked selector receives no old witness. Each card and
 -- each world overlay independently read the stock position once.
-local function ferryChoices(origin,target,stock)
-    if not clean(stock) or type(stock)~="table" or not rawequal(stock.issuer,stockIssuance)
-        or not rawequal(stock.point,target) then return call(AT.GetOverseasPinCrossings,origin,target) end
-    local prior=activeStockDecision
-    activeStockDecision={origin=origin,target=target,stock=stock}
+local function ferryChoices(origin,target,stock,recovered)
+    local scoped=clean(stock) and type(stock)=="table" and rawequal(stock.issuer,stockIssuance)
+        and rawequal(stock.point,target)
+    if not scoped and not recovered then return call(AT.GetOverseasPinCrossings,origin,target) end
+    local prior,priorOrigin=activeStockDecision,activeCrossingOrigin
+    if scoped then activeStockDecision={origin=origin,target=target,stock=stock} end
+    if recovered then activeCrossingOrigin={origin=origin,target=target,proof=recovered,stock=scoped and stock or nil} end
     local options=call(AT.GetOverseasPinCrossings,origin,target)
-    activeStockDecision=prior
+    activeStockDecision,activeCrossingOrigin=prior,priorOrigin
     return options
+end
+function AT.TakeScopedCrossingOrigin(origin,target,side)
+    local decision=activeCrossingOrigin
+    if not decision or not rawequal(decision.origin,origin) or not rawequal(decision.target,target) then return end
+    activeCrossingOrigin=nil
+    local proof=decision.proof
+    local function owns()
+        if not rawequal(proof.character,AT.char) or not rawequal(proof.maps,C_Map)
+            or proof.side~=side or call(UnitFactionGroup,"player")~=side
+            or call(C_Map.GetBestMapForUnit,"player")~=origin.map then return false end
+        local _,kind=call(AT.GetWalkingNavigationID)
+        if not clean(kind) or kind~="waypoint" then return false end
+        if proof.native then
+            if call(C_Map.HasUserWaypoint)~=true or not sameTravelPoint(proof.native,call(AT.GetNativeUserWaypoint)) then return false end
+            -- The target already has a scoped native stock proof; never
+            -- run a second resolver that could fabricate a replacement.
+            if decision.stock then return true end
+        end
+        local current,owner,rawChart=call(AT.GetSelectedUserWaypoint,proof.zeppelin)
+        return clean(rawChart) and rawChart==proof.rawChart and rawequal(owner,proof.owner)
+            and sameTravelPoint(current,target)
+    end
+    if not owns() then return nil,true end
+    return owns,true
 end
 function AT.TakeScopedCapitalStock(origin,target)
     local decision=activeStockDecision
@@ -714,16 +782,30 @@ function AT.TakeScopedCapitalStock(origin,target)
         or not sameTravelPoint(p.native,call(AT.GetNativeUserWaypoint)) then return nil,true end
     return p,true
 end
-local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
+local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered)
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
-    if not origin or not target then origin,target,stock=AT.GetTravelAdvicePoints(quest,kind,snapshot) end
+    if not origin or not target then
+        origin,target,stock,recovered=AT.GetTravelAdvicePoints(quest,kind,snapshot,optionStatus(status) and crossingOriginKey)
+    end
     -- The card can supply explicit points rather than using the map
     -- reader above. Apply the same coordinate checks before caching.
     if not clean(origin) or type(origin)~="table" or not finite(origin.map) or not fraction(origin.x,origin.y)
         or not clean(target) or type(target)~="table" or not finite(target.map) or not fraction(target.x,target.y) then return end
     if kind=="waypoint" and (pinAdviceSuppressed[status]
         or call(InCombatLockdown)==true or call(UnitOnTaxi,"player")==true) then return end
+    if recovered then
+        -- No direct boarding/landing, taxi selection or cached hint when
+        -- authority is only the current independently verified ground pose.
+        lastFlight=nil
+        local options=ferryChoices(origin,target,stock,recovered)
+        local first=type(options)=="table" and options[1]
+        if first and clean(first) and clean(first.instruction) and clean(first.mode)
+            and (first.mode=="ferry_option" or first.mode=="zeppelin_option") then
+            return first.instruction,false,first.mode
+        end
+        return
+    end
     local playerMap=origin.map
     local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
         or call(AT.IsKnownCrossingCapital,target.map)==true)
@@ -851,9 +933,9 @@ end
 -- The card's key/dismiss check is read-only with respect to native input.
 -- Do not expose a token-taking renderer API for other callers or frames.
 function AT.GetPinnedTravelCardDecision(status,quest,allowGoal)
-    local origin,goal,stock=AT.GetTravelAdvicePoints(quest,"waypoint")
+    local origin,goal,stock,recovered=AT.GetTravelAdvicePoints(quest,"waypoint",nil,optionStatus(status) and crossingOriginKey)
     if call(allowGoal,goal)~=true or not origin then return end
-    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock)
+    local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered)
     return text,isFerry,mode,stock and stock.native
 end
 function AT.RenderWorldQuestRoute(status,quest,snapshot)

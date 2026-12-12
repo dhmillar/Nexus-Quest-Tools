@@ -401,6 +401,21 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==3065 and intents and selected then
+        local hall=safe(AT.GetHallOfThanesEvidence,result,place,r.quest,status)
+        if hall then
+            plan.hallOfThanes=hall
+            plan.preparation={note=hall.note}
+            if hall.next then
+                local keepPoint=plan.next.kind=="turn_in" and plan.next.actor==hall.next.actor
+                    and (hall.stage=="capital_handoff" and plan.next.mapID==hall.handoffMap
+                        or hall.stage=="attendant_handoff" and positive(plan.arrival.floorID)
+                            and plan.next.mapID==plan.arrival.floorID)
+                if keepPoint then plan.next.label=hall.next.label
+                else plan.next=hall.next end
+            end
+        end
+    end
     if inspectScene and spec[2]==329 and intents and selected then
         local strath=safe(AT.GetStratholmeQuestEvidence,result,place,r.quest,status)
         if strath then
