@@ -5275,8 +5275,127 @@ end
 
 -- The recovery card is deliberately presentation only: navigation goes
 -- through the same safe section controls, and no chart is guessed.
+-- Gray does not necessarily mean zero XP. Keep this narrow native offer
+-- outside the leveling census and only show it if it is the last documented
+-- requirement for one credible next chapter on this chart. Nothing here
+-- admits the successor, claims a route, or orders competing useful work.
+local function chapterGateRecovery(s,areas,decision)
+    local map=s and s.currentMap
+    local who=characterKey()
+    local faction=read(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local stamp=s and s.levelingOfferIdentity
+    local Q=C_QuestLog
+    if not (who and side and type(AT.char)=="table" and id(map) and id(s.level) and s.level<60 and s.level==read(UnitLevel,"player")
+        and stamp and stamp.owner==AT.char and stamp.guid==who and stamp.level==s.level and stamp.faction==faction
+        and stamp.rawMapID==map and s.rawPlayerMap==map and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+        and s.currentPlaceID=="zone:"..map and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and id(questlogSlots(Q,s)) and type(s.completed)=="table" and not (decision and decision.payout)) then return end
+    local version,build=read(GetBuildInfo)
+    local locale=read(GetLocale)
+    build=tonumber(build)
+    if not (version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB")) then return end
+    local localArea
+    for _,a in ipairs(areas or {}) do
+        if a.preferredCount>(a.preferredZero or 0) then return end
+        if a.here and a.map==map and a.id==s.currentPlaceID then localArea=a end
+    end
+    for _,p in ipairs(decision and decision.ranked or {}) do
+        if p.disposition=="actionable" and (p.kind=="dungeon" or p.kind=="bag") then return end
+    end
+    local place
+    for _,p in ipairs(s.places or {}) do
+        if p.kind=="zone" and p.id==s.currentPlaceID and p.map==map then place=p;break end
+    end
+    if not (place and type(place.lockedChains)=="table" and #place.lockedChains>0) then return end
+    local unlocks,campaigns
+    if localArea then unlocks,campaigns=localArea.nextUnlocks,localArea.campaignNext
+    else unlocks,campaigns=strictProspectUnlocks({place},s) end
+    local function unstarted(q)
+        return id(q) and s.completed[q]==false
+            and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q] or s.pendingAccepted and s.pendingAccepted[q]
+                or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q])
+            and read(Q and Q.IsOnQuest,q)==false and read(Q and Q.IsQuestDisabledForSession,q)==false
+            and read(Q and Q.IsRepeatableQuest,q)==false and read(Q and Q.IsQuestReplayable,q)~=true
+    end
+    local locked={}
+    for _,q in ipairs(place.lockedChains or {}) do locked[q.id]=q end
+    local found
+    for _,q in ipairs(place.quests or {}) do
+        local nextStep=unlocks[q.id]
+        local group=campaigns[q.id]
+        local campaign=type(group)=="table" and #group==1 and group[1]
+        local successor
+        if nextStep and nextStep.place==place then successor=nextStep.quest
+        elseif campaign and not campaign.dungeon and campaign.mapID==map and #campaign.waiting==1 then
+            successor=locked[campaign.questID]
+        end
+        if successor and successor.locked and not successor.confirmed and successor.status=="Locked follow-up"
+            and successor.eligible==true and successor.fits and not successor.lowXP
+            and not (successor.held or successor.journeyUnavailable or successor.levelingReputationDelay)
+            and safeTitle(successor.name) and unstarted(successor.id) and read(Q and Q.IsQuestTrivial,successor.id)~=true
+            and q.confirmed and q.status=="Pick up" and q.eligible==true and not (q.held or q.locked
+                or q.journeyUnavailable or q.levelingReputationDelay or q.journeyCarriedStartItem or q.journeyUnlistedBag)
+            and safeTitle(q.name) and unstarted(q.id) then
+            local zero=q.levelingNoPayout==true and q.exactXP==0
+            local gray=q.lowXP and read(Q and Q.IsQuestTrivial,q.id)==true
+            local method=q.journeyOffers and q.journeyOffers[place.id]
+            local actor,_,entity=read(AT.GetLevelGuideOfferActor,q,place.id)
+            local g,x,y=q.giver
+            local point=q.levelingOfferPoints and q.levelingOfferPoints[place.id]
+            if zero or gray then
+                if method=="map_offer" and point and point.map==map and g and g.map==map
+                    and safeTitle(g.name) and id(g.entity) and not (g.displayOnly or g.startReference or g.pickup)
+                    and (not actor or actor==g.name) and (not entity or entity==g.entity) then
+                    x,y=point.x,point.y
+                    local name,npc=read(AT.MatchLevelGuideMapOfferContact,q.id,map,x,y,side)
+                    actor,entity=name==g.name and npc==g.entity and name or nil,npc
+                elseif method=="gossip" or method=="greeting" or method=="detail" then
+                    -- The live preview may contain a name but no map or
+                    -- entity in its display object; do not borrow its point.
+                    local n,p=q.journeyLiveOfferActor,q.journeyLiveOfferEntity
+                    local matched=false
+                    local groups={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {}}
+                    if safeTitle(n) and id(p) and (not actor or actor==n) and (not entity or entity==p) then
+                        for _,list in ipairs(groups) do
+                            for _,r in ipairs(list[q.id] or {}) do
+                                if r[1]==map and (r[4]==0 or r[4]==side)
+                                    and r[5]==p and r[6]==n and r[7]~=1 then matched=true end
+                            end
+                        end
+                    end
+                    actor,entity=matched and n or nil,matched and p or nil
+                else actor=nil end
+                -- Advice, timers and objects remain in their explicit views.
+                local advice=actor and read(AT.ReadLevelGuideGroupAdvice,q.id)
+                if advice==true or id(advice) and advice>(s.size or 1) or completionWindow(q.id) then actor=nil end
+                local to=successor.giver
+                if actor and to and to.map==map and safeTitle(to.name) and id(to.entity)
+                    and not (to.displayOnly or to.startReference or to.pickup)
+                    and (not campaign or to.name==campaign.actor) then
+                    if found then return end -- no speculative ordering of parallel gates
+                    found={quest=q.id,name=q.name,actor=actor,entity=entity,map=map,x=x,y=y,zero=zero,
+                        nextQuest=successor.id,nextName=successor.name,nextActor=to.name,nextEntity=to.entity,
+                        nextLevel=successor.level,owner=AT.char,guid=who,level=s.level,faction=faction}
+                end
+            end
+        end
+    end
+    return found
+end
+local function sameRecoveryGate(a,b)
+    if not (a and b) then return false end
+    for _,k in ipairs({"quest","name","actor","entity","map","x","y","zero","nextQuest","nextName",
+        "nextActor","nextEntity","owner","guid","level","faction"}) do
+        if a[k]~=b[k] then return false end
+    end
+    return true
+end
+
 local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     local pane=CreateFrame("Frame",nil,parent)
+    pane.GetGate=chapterGateRecovery
     pane:Hide()
     local bronze,ink,muted={.88,.70,.40,1},{.97,.91,.80,1},{.76,.69,.57,1}
     theme.fill(pane,"BACKGROUND",{.092,.076,.057,1}):SetAllPoints()
@@ -5387,12 +5506,34 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if mouse=="LeftButton" then pane.workPress=pane.work or false end
     end)
     pane:HookScript("OnHide",function()
-        pane.work=nil
+        pane.work,pane.unlockGate=nil,nil
+        if pane.unlock then pane.unlock:Hide() end
         if pane.workPress then pane.workPress=false end
+        if pane.unlockPress then pane.unlockPress=false end
     end)
     pane.localWork:Hide()
+    pane.unlock=theme.button(pane,"Read prerequisite",151,28,0,0,function(b)
+        local before=pane.unlockGate
+        local pressed=pane.unlockPress
+        pane.unlockPress=nil
+        if not (before and (pressed==nil or sameRecoveryGate(before,pressed))
+            and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
+            and frame.areaMode=="leveling" and pane.census==w.result
+            and pane.owner==AT.char and pane.character==characterKey()
+            and read(w.RefreshJourneyEvidence,w)==true) then return end
+        frame:Update()
+        if pane:IsShown() and b:IsShown() and sameRecoveryGate(before,pane.unlockGate) then
+            pane.readingGate=not pane.readingGate
+            pane:RenderGate()
+        end
+    end)
+    pane.unlock:SetScript("OnMouseDown",function(_,mouse)
+        if mouse=="LeftButton" then pane.unlockPress=pane.unlockGate or false end
+    end)
+    pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-        self.chapter,self.work=nil,nil;self.resume:Hide();self.localWork:Hide()
+        self.chapter,self.work,self.unlockGate=nil,nil,nil
+        self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
         place(stripe,self,0,0,3,194)
@@ -5432,7 +5573,26 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
         self:Show()
     end
-    function pane:PaintScoutRecovery(why,hasZones,areas)
+    function pane:RenderGate()
+        local g=self.unlockGate
+        local width=self:GetWidth()
+        place(self,parent,14,14,width,223);place(stripe,self,0,0,3,223)
+        place(self.summary,self,15,68,width-31,53)
+        place(self.next,self,15,123,width-31,52)
+        local sameName=g.nextName==g.name
+        local nextName=g.nextName..(sameName and id(g.nextLevel) and (" (quest level %d)"):format(g.nextLevel) or "")
+        local point=g.x and g.y and (" (%.1f, %.1f)"):format(g.x*100,g.y*100) or ""
+        self.title:SetText("Open the next chapter")
+        self.summary:SetText(("Pick up %s from %s%s."):format(g.name,g.actor,point))
+        local label=g.zero and "Confirmed 0 XP." or "Low XP."
+        self.next:SetText(self.readingGate and ((safeTitle(read(AT.GetLevelingFieldGoal,g.quest)) or "Read the quest at the giver.")
+            .." The next pickup is unconfirmed.") or (label.." After hand-in, check "..g.nextActor.." for "..nextName..". Pickup unconfirmed."))
+        place(self.action,self,15,181,135,28)
+        place(self.unlock,self,160,181,145,28)
+        self.unlock.caption:SetText(self.readingGate and "Show next chapter" or "Read prerequisite")
+        self.unlock:Show()
+    end
+    function pane:PaintScoutRecovery(why,hasZones,areas,gate)
         local here=safeTitle(w.result.currentPlaceName)
         self.work=currentWork()
         local check
@@ -5464,6 +5624,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 or ("Completed "..proof.priorTitle..".")
             self.next:SetText(("%s %s %s"):format(paid,
                 why=="full" and "Log full; pickup unconfirmed." or "Pickup unconfirmed.",xp))
+        elseif gate and why~="full" then
+            if not sameRecoveryGate(self.lastGate,gate) then self.readingGate=nil end
+            self.unlockGate,self.lastGate=gate,gate
+            self.tag:SetText("CHAPTER PREREQUISITE / "..(here or "HERE"))
+            self:RenderGate()
         elseif why=="full" then
             self.title:SetText("Your quest log is full")
             self.summary:SetText("No new quest can be picked up yet. Finish or turn in a quest to free a slot.")
@@ -8147,6 +8312,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)
             local payout=live and live.payout
+            local gate=live and not autoNext and scoutRecovery~="full"
+                and desk and not (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
+                and emptyPane.GetGate(w.result,areas,live)
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif autoNext and autoNext.kind=="dungeon" then
@@ -8168,8 +8336,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
                 emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
                 emptyPane.compare:Show()
-            elseif scoutRecovery and not autoNext then
-                emptyPane:PaintScoutRecovery(scoutRecovery,#topZones>0,areas)
+            elseif gate or scoutRecovery and not autoNext then
+                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#topZones>0,areas,gate)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
                 if bag==autoNext then

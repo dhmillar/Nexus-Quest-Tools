@@ -3218,6 +3218,75 @@ function lifecycle.overflowObjective(qid,item,signature,record)
     return matched
 end
 
+-- Only the existing manual combat buttons depend on this snapshot. Inspect
+-- the native counter again on hover/click, never in an added timer or scan.
+lifecycle.combatAliases={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","objectID","objectId"}
+lifecycle.combatOtherIDs={"itemID","itemId","worldObjectID","worldObjectId","gameObjectID","gameObjectId",
+    "spellID","spellId","areaTriggerID","areaTriggerId"}
+function lifecycle.combatSnapshot(o)
+    if not is(o,"table") then return end
+    local kind,label=o.type,o.text
+    if not is(kind,"string") or (kind~="monster" and kind~="kill" and kind~="event")
+        or not is(label,"string") or #label>240 or not ordinary(o.finished)
+        or o.finished~=false and o.finished~=nil then return end
+    local cap=dropName(label)
+    if not cap or cap=="" then return end
+    local record,valid=lifecycle.overflowRecord(o)
+    if not valid then return end
+    local native
+    for _,key in ipairs(lifecycle.combatAliases) do
+        local v=o[key]
+        if not ordinary(v) or v~=nil and (not id(v) or native and native~=v) then return end
+        if v~=nil then native=v end
+    end
+    for _,key in ipairs(lifecycle.combatOtherIDs) do
+        if not ordinary(o[key]) or o[key]~=nil then return end
+    end
+    local have,need=o.numFulfilled,o.numRequired
+    local h,n=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("(%d+)%s*/%s*(%d+)")
+    h,n=tonumber(h),tonumber(n)
+    if not ordinary(need) or need~=nil and (not id(need) or n and n~=need)
+        or not ordinary(have) or have~=nil and (not is(have,"number") or have<0 or have%1~=0 or h and h~=have) then return end
+    have,need=have or h,need or n
+    if need and (not id(need) or have and have>=need) then return end
+    return cap,record,native,need
+end
+function lifecycle.bindCombatClick(owner,item,objective,index,explicitNPC)
+    owner.combatClickIndex,owner.combatClickCard,owner.combatClickRecord=nil,nil,nil
+    owner.combatClickNative,owner.combatClickNeed,owner.combatClickNPC=nil,nil,nil
+    local kind=field(objective,"type")
+    if id(item) or not id(index) or (kind~="monster" and kind~="kill" and kind~="event") then return end
+    owner.combatClickIndex=index
+    owner.combatClickCard,owner.combatClickRecord,owner.combatClickNative,owner.combatClickNeed=lifecycle.combatSnapshot(objective)
+    owner.combatClickNPC=id(explicitNPC) and explicitNPC or nil
+end
+function lifecycle.combatClickCurrent(owner,choice)
+    local index,cap,qid=owner.combatClickIndex,owner.combatClickCard,owner.questId
+    if not index then return true end -- vendor, loot, capture, dialogue unchanged
+    if not cap or not lifecycle.wants() or not id(qid) then return end
+    if type(Q and Q.IsOnQuest)=="function" and call(Q.IsOnQuest,qid)~=true then return end
+    local function veto(v) return not ordinary(v) or v==true or v==1 end
+    if veto(call(Q and Q.ReadyForTurnIn,qid)) or veto(call(Q and Q.IsFailed,qid))
+        or veto(call(Q and Q.IsQuestDisabledForSession,qid)) or veto(call(Q and Q.IsComplete,qid)) then return end
+    local list=call(Q and Q.GetQuestObjectives,qid)
+    local o=is(list,"table") and list[index]
+    local card,record,native,need=lifecycle.combatSnapshot(o)
+    if card~=cap or record~=owner.combatClickRecord or native~=owner.combatClickNative
+        or need~=owner.combatClickNeed then return end
+    choice=choice or owner.mobName
+    local expected=owner.combatClickNPC or (owner.overflowNPCs and choice and owner.overflowNPCs[choice])
+    local names,ids=call(AT.GetQuestCombatSources,qid,o,o.text)
+    if is(names,"table") then
+        if not choice then return #names>0 end
+        for _,name in ipairs(names) do
+            if name==choice and (not expected or is(ids,"table") and ids[name]==expected) then return true end
+        end
+        return
+    end
+    local name,npc=call(AT.GetQuestKillMobName,qid,o,o.text)
+    return is(name,"string") and (not choice or choice==name) and (not expected or npc==expected)
+end
+
 -- A player can click just before the queued Quest Log redraw. Check the
 -- same native row, without polling or touching their selected macro.
 function lifecycle.bindLootClick(owner,item,objective,index)
@@ -3233,7 +3302,7 @@ end
 
 function lifecycle.lootClickCurrent(owner)
     local qid,item,index=owner.questId,owner.dropItem,owner.lootClickIndex
-    if not id(item) then return true end -- unchanged manual non-item selection
+    if not id(item) then return lifecycle.combatClickCurrent(owner) end
     if not lifecycle.wants() or not id(qid) or not id(index) then return end
     if type(Q and Q.IsOnQuest)=="function" and call(Q.IsOnQuest,qid)~=true then return end
     local ready=call(Q and Q.ReadyForTurnIn,qid)
@@ -3263,8 +3332,8 @@ function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record
         local objective=lifecycle.overflowObjective(qid,item,signature,record)
         if objective then return true,objective end
     else
-        -- Non-item menus retain their existing explicit name selection.
-        return true
+        -- Non-item choices must still name this live combat objective.
+        return lifecycle.combatClickCurrent(owner,name)
     end
 end
 
@@ -3516,7 +3585,7 @@ end
 
 local function wireObjectiveMobHover(button,b)
     button:SetScript("OnEnter",function(self)
-        if not objectiveMobIsCurrent(self,b) then return end
+        if not objectiveMobIsCurrent(self,b) or not lifecycle.combatClickCurrent(self) then return end
         stopQuestHover()
         showObjectiveMobTip(self)
     end)
@@ -3528,7 +3597,7 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     if vendor then display,npc=vendor.display,vendor.npc
     elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
     local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective,nil,true)
-    local allowLoot=lootObjective~=nil and not rejected
+    local allowLoot=id(sourceItem) and lootObjective~=nil and not rejected
     local witness=lootObjective and id(npc) and not shared
         and call(AT.GetRankQuestSourceWitness,qid,sourceItem,lootObjective,npc) and lootObjective or nil
     if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
@@ -3559,6 +3628,7 @@ local function resetObjectiveMobButtons(buttons,first)
         button.sparseLootSignature,button.sparseLootRecord=nil,nil
         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
         button.lootClickIndex,button.lootClickCaption,button.lootClickRecord=nil,nil,nil
+        lifecycle.bindCombatClick(button)
         button:Hide()
     end
 end
@@ -3621,6 +3691,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
         lifecycle.bindLootClick(icon,sourceItem,lootObjective,sourceIndex)
+        lifecycle.bindCombatClick(icon,sourceItem,lootObjective,sourceIndex,explicitNPC)
         icon.overflowSignature,icon.overflowRecord=nil,nil
         if overflow then icon.overflowSignature,icon.overflowRecord=lifecycle.overflowSignature(lootObjective) end
         icon.overflowNPCs=overflow and type(explicitNPC)=="table" and explicitNPC or nil
@@ -3648,7 +3719,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             hit:SetScript("OnClick",function(self,key)
                 if not objectiveMobIsCurrent(self,b) then return end
                 hideObjectiveMobTip(self)
-                if key=="RightButton" then openRowMenu(b)
+                if key=="RightButton" then
+                    if lifecycle.combatClickCurrent(self) then openRowMenu(b) end
                 elseif self.mobName and not self.vendorItem and not self.npcObjective
                     and lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
             end)
@@ -3656,6 +3728,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
         setObjectiveMob(hit,row.id,name,nil,vendor,sourceItem,explicitNPC)
         lifecycle.bindLootClick(hit,sourceItem,lootObjective,sourceIndex)
+        lifecycle.bindCombatClick(hit,sourceItem,lootObjective,sourceIndex,explicitNPC)
         local cap=label:GetWidth()
         local pixels=call(label.GetStringWidth,label) or call(label.GetUnboundedStringWidth,label)
         local hitWidth=is(pixels,"number") and pixels>0 and math.min(cap,pixels+3) or cap
@@ -3775,9 +3848,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     or call(AT.GetRankQuestExactObjectWork,row.id,o))
                 if is(direction,"string") then add(direction,0,.56,.86,.83) end
             elseif is(label,"string") then
-                local kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label)
-                local item=objectiveDropItem(row.id,o,label)
                 local done=field(o,"finished")==true
+                local kill,killNpc
+                if not done then kill,killNpc=call(AT.GetQuestKillMobName,row.id,o,label) end
+                local item=objectiveDropItem(row.id,o,label)
                 local findNpc,findId,findDisplay,objectiveAction
                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
                     findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
@@ -3831,14 +3905,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
                 elseif combatNames then
                     if is(acquisition,"string") and acquisition~="" then label=label.."  |cff9bd6d4"..acquisition.."|r" end
-                    addObjectiveWithMobs(bullet..label,combatNames,done,nil,combatIDs)
+                    addObjectiveWithMobs(bullet..label,combatNames,false,nil,combatIDs,o,objectiveIndex)
                 elseif choices then
                     add(bullet..label,0)
                     for _,choice in ipairs(choices) do
                         addObjectiveWithNPC(choice.name.." ("..choice.instruction..")",choice.name,choice.npc,choice.display,nil,done,objectiveIndex,choice.action)
                     end
                 elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
-                elseif kill then addObjectiveWithMobs(bullet..label,{kill},done,nil,killNpc)
+                elseif kill then addObjectiveWithMobs(bullet..label,{kill},false,nil,killNpc,o,objectiveIndex)
                 elseif acquisition then add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
                 elseif names and #names>0 then
                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)

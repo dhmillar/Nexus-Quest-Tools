@@ -1932,6 +1932,10 @@ function AT.GetFocusedQuestRouteTargets(mapID)
             captureNative(field(poi,"x"),field(poi,"y"))
         end
     end
+    -- Distinguish one unambiguous native destination from the previous
+    -- objective's observed backup. More than one native point is not an
+    -- instruction to stop routing to another still-active target.
+    local automaticAuthority=source=="nearby" and #targets==1 and targets[1] or nil
     local into=#targets==0 and targets or backups
     -- Only explicitly tracked quests may use another zone's recorded
     -- objectives. Automatic focus and the ordinary quest display stay local.
@@ -1957,7 +1961,7 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     end
     table.sort(targets,rank)
     table.sort(backups,rank)
-    return id,targets,backups
+    return id,targets,backups,automaticAuthority
 end
 function AT.GetFocusedQuestRoutePoint()
     local focus,source = AT.GetQuestNavigationID()

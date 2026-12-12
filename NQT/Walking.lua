@@ -1877,8 +1877,8 @@ currentTargets = function(quest, map, force)
     -- while a path is being calculated. Never show the old objective route.
     if not force and candidateCache and not candidateCache.liveUnit and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
-    local ok,id,points,backup = pcall(AT.GetFocusedQuestRouteTargets,map)
-    if not ok or id~=quest or type(points)~="table" then points,backup={},nil end
+    local ok,id,points,backup,authority = pcall(AT.GetFocusedQuestRouteTargets,map)
+    if not ok or id~=quest or type(points)~="table" then points,backup,authority={},nil,nil end
     local list,signature,backups={},{turnIn and "turn-in" or "objective"},{}
     for _, point in ipairs(points) do
         if goodPlace(point) then
@@ -1905,7 +1905,8 @@ currentTargets = function(quest, map, force)
             return candidateCache
         end
     end
-    candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|")}
+    candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
+        autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil}
     candidateCache.liveUnit=#list==1 and (list[1].liveFinisher==true or list[1].liveObjective==true)
     if #list>0 then lastGoodTargets=candidateCache end
     return candidateCache
@@ -2249,6 +2250,14 @@ leavesSurveyedNarrowOrigin=function(saved,from)
     return false
 end
 
+local function sameRouteGoal(a,b)
+    return a and b and a.map==b.map and a.x==b.x and a.y==b.y
+end
+local function replacedAutoAuthority(quest,to,old,goal)
+    return old and old.quest==quest and not old.turnIn and old.autoAuthority
+        and not sameRouteGoal(old.autoAuthority,to) and not sameRouteGoal(goal,to)
+end
+
 function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     if not active(quest) or not goodPlace(from) or not (finite(width) and width > 0 and finite(height) and height > 0)
         or (quest~=WAYPOINT_ID and not AT.GetFocusedQuestRouteTargets) then
@@ -2278,6 +2287,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         saved=nil
     end
     local cache = currentTargets(quest, from.map)
+    if cache.autoAuthority and (saved or state) then
+        local retirePublished=replacedAutoAuthority(quest,cache.autoAuthority,saved,saved and saved.target)
+        local retirePending=replacedAutoAuthority(quest,cache.autoAuthority,state,state and state.best)
+        if (retirePublished or retirePending) and ownAutoQuest(quest,"nearby") then
+            -- A prior native endpoint can remain in the historical backup
+            -- pool. That is not permission to keep the path with its old
+            -- authority. An actual new solve may still verify a fallback.
+            if retirePublished then lastPublished,lastRouteProgress,saved=nil,nil,nil end
+            if retirePending then clear() end
+        end
+    end
     if quest==WAYPOINT_ID and cache.key=="W:" and state and state.from.map==from.map
         and (waypointMetadataGap(state,cache) or waypointReadGap(state)) then
         if pinChangedFloor(state) then AT.CancelQuestWalking() end
@@ -2473,7 +2493,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
-            rawPin=cache.rawPin,nativeProjection=cache.nativeProjection}
+            rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority}
         local prior=providerBackoff[api]
         if prior and now<prior.untilTime and not road and quest==WAYPOINT_ID and #cache.points==1 then
             local ready=readyDryRetry(prior,from,cache.points[1],cache)
@@ -2511,7 +2531,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
-            rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road}
+            rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end
     if lastPublished then return lastPublished.path,lastPublished.target,"routed" end
