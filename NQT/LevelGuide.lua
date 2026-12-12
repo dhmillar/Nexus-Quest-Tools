@@ -2709,6 +2709,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- Only an explicit native negative plus coherent, incomplete live
         -- progress outweighs a stale ready bit. Unknown stays compatible.
         if legacy and (state==false or state==0) and (coherentIncompleteObjective(q,true)
+            or AT.HasUnfinishedLevelGuideExploration(q)
             or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))) then
             return false,true
         end
@@ -5137,7 +5138,7 @@ local function heldGuideLivePhase(quest,status)
     -- incomplete objective plus an explicit native negative is stronger
     -- than the cached marker, but never overrides a fresh turn-in dialog.
     local notReady=not dialogMap and (ready==false or ready==0) and (status=="turn_in" or cachedReady)
-        and coherentIncompleteObjective(quest)
+        and (coherentIncompleteObjective(quest) or AT.HasUnfinishedLevelGuideExploration(quest))
     if notReady then
         status="objectives"
     elseif dialogMap or ready==true or ready==1 or cachedReady then
@@ -5455,6 +5456,115 @@ local function exactVisibleProgressHold(qid)
         and plain(row.isHeader) and row.isHeader~=true
         and plain(row.isHidden) and row.isHidden~=true
         and safe(Q and Q.IsOnQuest,qid)==true
+end
+
+-- Exact named Forever 71139 QuestObjective type-19 records (Efficient
+-- Games, CC BY 4.0). Match stock QuestObjectiveInfo text and explicit
+-- progress, not unguaranteed IDs. This is event credit, never a target,
+-- destination or coordinate. A native 0/0 can still be unfinished.
+do
+local exploration={
+    [92009]={54,56,616,0,"ffffffffffffffff","Crate Expectations","2:250725:1",false,"",
+        {{463923,39304,19,0,"Shipment delivered to Mount Hyjal before it expires","Deliver the shipment to Kaylaena in Mount Hyjal before it expires; carrying the crate alone is not delivery."}}},
+    [92016]={56,60,616,0,"ffffffffffffffff","Rootwork","",true,"",
+        {{463944,42746,19,0,"Nordrassil's deep roots examined","Descend into the Well of Eternity and examine Nordrassil's roots."}}},
+    [92914]={35,43,16651,0,"ffffffffffffffff","Strange Pylons","",true,"",
+        {{465811,39990,19,0,"Western pylon found","Locate the western pylon in Shen'dralas."},{465812,39991,19,0,"Eastern pylon found","Locate the eastern pylon in Shen'dralas."},{465813,39992,19,0,"Temple pylon found","Locate the temple pylon in Shen'dralas."}}},
+    [93341]={35,43,16651,0,"ffffffffffffffff","Forlorn Gardens","",true,"",
+        {{466465,40275,19,0,"Pedestal examined","Examine the pedestal inside the small shrine in the Forlorn Gardens near Shen'dralas."}}},
+    [93510]={54,58,616,0,"0000000100000055","Wake Memories","2:274795:1",false,"Alliance",
+        {{477683,40407,19,0,"Tobin's spot on Lake Everstill visited","Find the shoreline anchor on Lake Everstill in Redridge Mountains, not in Mount Hyjal."}}},
+    [96301]={54,60,616,0,"ffffffffffffffff","Power Wash","2:274163:1",false,"",
+        {{473080,42773,19,0,"Well of Eternity entered with the chimaera heart","Enter the Well of Eternity with the chimaera heart and observe the effect."}}},
+}
+function AT.GetHeldLevelGuideExploration(qid,rows)
+    local r=positive(qid) and exploration[qid]
+    local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not (d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[5]==r[5]
+        and d[9]==r[6] and type(d[10])=="table" and #d[10]<=4) then return end
+    local sig={}
+    for i,t in ipairs(d[10]) do
+        if not (type(t)=="table" and number(t[1]) and number(t[2]) and number(t[3])) then return end
+        sig[i]=t[1]..":"..t[2]..":"..t[3]
+    end
+    if table.concat(sig,",")~=r[7] then return end
+    local guid,owner=safe(UnitGUID,"player"),AT.char
+    if not plain(guid) or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
+        or type(owner)~="table" or not exactVisibleProgressHold(qid)
+        or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true then return end
+    local version,build=safe(GetBuildInfo)
+    build=plain(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
+    local locale=safe(GetLocale)
+    if not (plain(version) and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB")) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local _,_,race=safe(UnitRace,"player")
+    local _,_,class=safe(UnitClass,"player")
+    if not (side and (r[9]=="" or r[9]==faction) and positive(race) and race==floor(race)
+        and positive(class) and class==floor(class) and AT.QuestCatalogRaceAllows(d[5],race,side)
+        and maskHas(recordedClassMask[qid] or d[8],class)) then return end
+    if rows==nil then rows=safe(Q and Q.GetQuestObjectives,qid) end
+    if not plain(rows) or type(rows)~="table" or #rows==0 or #rows>12 then return end
+    local count=0
+    for k in pairs(rows) do
+        count=count+1
+        if count>12 or not positive(k) or k~=floor(k) or k>#rows then return end
+    end
+    if count~=#rows then return end
+    local recognized,known={},{}
+    local completed=0
+    for i,o in ipairs(rows) do
+        local kind=field(o,"type")
+        if kind=="areaTriggerEnter" or kind=="areatriggerenter" or kind=="event" then
+            for _,k in ipairs({"objectiveID","objectiveId","areaTriggerID","areaTriggerId",
+                "objectID","objectId","text","finished","numRequired","numFulfilled"}) do
+                if not plain(o[k]) then return end
+            end
+            local obj=o.objectiveID or o.objectiveId
+            local trigger=o.areaTriggerID or o.areaTriggerId or o.objectID or o.objectId
+            local caption=validName(o.text) and o.text:match("^%s*(.-)%s*$")
+            if caption then caption=caption:gsub(":%s*%d+%s*/%s*%d+%s*$","") end
+            local spec
+            for _,s in ipairs(r[10]) do
+                -- QuestObjectiveInfo does not declare entity or objective
+                -- IDs. Require the exact authored caption even if a richer
+                -- row supplied IDs, and never guess an objectiveType enum.
+                if caption==s[5] then
+                    if spec or (obj~=nil and obj~=s[1]) or (trigger~=nil and trigger~=s[2])
+                        or (o.objectiveID~=nil and o.objectiveID~=s[1]) or (o.objectiveId~=nil and o.objectiveId~=s[1])
+                        or (o.areaTriggerID~=nil and o.areaTriggerID~=s[2]) or (o.areaTriggerId~=nil and o.areaTriggerId~=s[2])
+                        or (o.objectID~=nil and o.objectID~=s[2]) or (o.objectId~=nil and o.objectId~=s[2]) then return end
+                    spec=s
+                end
+            end
+            if spec then
+                local need,have,done=o.numRequired,o.numFulfilled,o.finished
+                if recognized[spec]~=nil or type(done)~="boolean" then return end
+                -- Type 19 may reveal an explicit Boolean with no count or
+                -- 0/0. For a positive count the two observations must agree.
+                if need~=nil or have~=nil then
+                    if need==0 and have==0 and spec[4]==0 then -- Boolean only
+                    elseif need~=1 or have~=(done and 1 or 0) then return end
+                end
+                recognized[spec],known[i]=done,i
+                if done then completed=completed+1 end
+            end
+        end
+    end
+    local pending={}
+    for _,s in ipairs(r[10]) do
+        if recognized[s]==false then pending[#pending+1]=s[6] end
+    end
+    if owner~=AT.char or guid~=safe(UnitGUID,"player") or faction~=safe(UnitFactionGroup,"player") then return end
+    if #pending>0 or r[8] and completed==#r[10] and #rows==#r[10] then
+        return {pending=pending,mixed=not r[8],completed=completed,total=#r[10],known=known}
+    end
+end
+function AT.HasUnfinishedLevelGuideExploration(qid)
+    local p=AT.GetHeldLevelGuideExploration(qid)
+    return p and #p.pending>0 or nil
+end
 end
 
 -- Verify a chain hand-in with an exact observed turn-in or the matching
@@ -10314,6 +10424,13 @@ function AT.GetLevelGuideActionText(q)
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
     if q.waitingForSpace=="unknown" then return "Quest-log space is unknown. Check your quest log before picking up this quest." end
     if q.waitingForSpace then return "Free a quest-log slot before picking up this quest." end
+    if q.held and q.status=="In log" then
+        local ready=safe(Q and Q.ReadyForTurnIn,q.id)
+        local p=(ready==false or ready==0) and AT.GetHeldLevelGuideExploration(q.id)
+        if p and #p.pending>0 then
+            return table.concat(p.pending," ")..(p.mixed and " Check your other objectives as well." or "")
+        end
+    end
     local treasure=heldCuergoTreasure(q)
     if treasure then return treasure end
     local kocktail=AT.GetHeldKocktailAction(q)

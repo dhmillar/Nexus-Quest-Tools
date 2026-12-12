@@ -1573,16 +1573,17 @@ end
 
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
-local pinCardDismissedNative,pinCardStock
+local pinCardDismissedNative,pinCardStock,pinCardVehicleProof
 function AT.HidePinnedFerryCard(reset)
     if pinCardVisible then pinCard:Hide();pinCardVisible=nil end
-    pinCardStock=nil
+    pinCardStock,pinCardVehicleProof=nil,nil
     if reset then
         pinCardKey,pinCardDismissed,pinCardCharacter=nil,nil,nil
         pinCardDismissedNative=nil
     end
 end
 function AT.OnPinnedTravelNativeWaypointChanged()
+    pinCardVehicleProof=nil
     if not pinCardDismissedNative or not C_Map then return end
     local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
     if type(has)~="function" or type(get)~="function" then return end
@@ -1631,6 +1632,62 @@ local function acceptPinCardGoal(goal)
     end
     return pinCardDismissed~=key
 end
+local function samePinPoint(a,b)
+    return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
+end
+local function exactCardKey(goal)
+    if checkedPoint(goal) then return ("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y) end
+end
+local function namedVehicleCue(mode)
+    return mode=="ferry" or mode=="zeppelin" or mode=="skycutter"
+        or mode=="ferry_option" or mode=="zeppelin_option" or mode=="skycutter_option"
+end
+local function vehicleCardFlag(fn,want,...)
+    local value=safe(fn,...)
+    return ordinary(value) and value==want
+end
+local function holdCurrentVehicleCard(quest)
+    local proof,maps=pinCardVehicleProof,C_Map
+    local function current()
+        local side=safe(UnitFactionGroup,"player")
+        return proof and maps and pinCardVisible and proof.status and proof.key==pinCardKey and pinCardDismissed~=proof.key
+            and rawequal(proof.character,AT.char) and rawequal(proof.maps,maps) and rawequal(C_Map,maps)
+            and rawequal(proof.reader,maps.GetUserWaypoint) and rawequal(proof.has,maps.HasUserWaypoint)
+            and vehicleCardFlag(maps.HasUserWaypoint,true) and vehicleCardFlag(InCombatLockdown,false)
+            and vehicleCardFlag(UnitOnTaxi,false,"player") and vehicleCardFlag(IsFlying,false)
+            and vehicleCardFlag(IsSwimming,false) and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
+            and ordinary(side) and side==proof.side and buildEpoch()==proof.build
+            and samePinPoint(safe(AT.GetNativeUserWaypoint),proof.raw)
+            and safe(AT.IsActiveTownServiceWaypoint,proof.raw)~=true
+    end
+    if not current() then return false end
+    -- Keep only the visible notice for the same independently verified
+    -- journey. A vehicle seat is not proof of vessel, position or ride.
+    -- Never display a new instruction in this blocked walking phase.
+    local instruction,_,mode=safe(AT.GetPinnedTravelCardDecision,proof.status,quest,function(goal)
+        return exactCardKey(goal)==proof.key
+    end)
+    return ordinary(instruction) and instruction==pinCardInstruction and ordinary(mode) and mode==proof.mode
+        and current()
+end
+local function captureVehicleCard(status,mode,stock)
+    if not ordinary(mode) or not namedVehicleCue(mode) or not C_Map then return end
+    local maps=C_Map
+    local side=safe(UnitFactionGroup,"player")
+    local build=buildEpoch()
+    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not build
+        or not vehicleCardFlag(maps.HasUserWaypoint,true) then return end
+    local raw=safe(AT.GetNativeUserWaypoint)
+    if not checkedPoint(raw) or safe(AT.IsActiveTownServiceWaypoint,raw)==true then return end
+    if not samePinPoint(raw,stock) then
+        local selected,openOwner,rawChart=safe(AT.GetSelectedUserWaypoint)
+        if not ordinary(openOwner) or openOwner~=nil or not positiveID(rawChart) or rawChart~=raw.map
+            or exactCardKey(selected)~=pinCardKey then return end
+    end
+    return {status=status,mode=mode,key=pinCardKey,raw={map=raw.map,x=raw.x,y=raw.y},side=side,
+        build=build,maps=maps,character=AT.char,
+        reader=maps.GetUserWaypoint,has=maps.HasUserWaypoint}
+end
 function AT.UpdatePinnedFerryCard(status,quest)
     local nav,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     if not transitEnabled()
@@ -1638,6 +1695,8 @@ function AT.UpdatePinnedFerryCard(status,quest)
         AT.HidePinnedFerryCard(true)
         return
     end
+    if status=="not_walking" and not knownInterior() and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
+        and holdCurrentVehicleCard(quest) then return end
     if knownInterior() or status=="interior" or status=="hostile_settlement" or status=="cave_staging" or status=="routed" or status=="road" or status=="not_walking" or status=="arrival"
         or safe(InCombatLockdown)==true or safe(UnitOnTaxi,"player")==true then
         AT.HidePinnedFerryCard()
@@ -1673,6 +1732,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
     end
     pinCardStock=stockNative
+    pinCardVehicleProof=captureVehicleCard(status,mode,stockNative)
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
 end
 

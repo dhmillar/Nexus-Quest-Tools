@@ -4191,6 +4191,29 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return #lines>0 and "Items still needed" or "Requirements not met",instruction,"at_requirements",q,true,watchItems
         end
         local rows=read(Q and Q.GetQuestObjectives,qid)
+        local native=read(Q and Q.ReadyForTurnIn,qid)
+        local explore=(native==false or native==0) and read(AT.GetHeldLevelGuideExploration,qid,rows)
+        if explore and #explore.pending>0 then
+            local entries={}
+            for _,text in ipairs(explore.pending) do entries[#entries+1]=text end
+            if explore.mixed then
+                local others={}
+                for i,o in ipairs(rows) do
+                    if not explore.known[i] and type(o)=="table" and ordinary(o) then
+                        local line=safeTitle(o.text)
+                        if line and line:find("%S") then others[#others+1]=line end
+                    end
+                end
+                entries[#entries+1]=#others>0 and ("Other objectives\n"..table.concat(others,"\n"))
+                    or "Check your other objectives in the quest log."
+            end
+            -- A hint for a known trigger is not a route to the giver or
+            -- hand-in, nor a new marker. Wait for native progress.
+            local stage=qid==92009 and "Delivery still needed" or "Exploration still needed"
+            return stage,table.concat(entries,"\n\n"),nil,q,true
+        elseif explore and explore.completed==explore.total then
+            return "Exploration registered","Wait for the game to confirm the quest can be turned in.",nil,q,true
+        end
         local lines,incomplete={},q.journeyLiveIncomplete==true
         local remaining,doneRows,exactSet
         if type(rows)=="table" then

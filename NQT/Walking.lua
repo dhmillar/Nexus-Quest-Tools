@@ -34,13 +34,28 @@ local function isExactWorldOrigin(maps,world,pos,map,x,y)
     return goodPlace({map=id,x=u,y=v}) and math.abs(u-x)<=.000001 and math.abs(v-y)<=.000001
 end
 
+-- Only a currently positive seat report suspends ordinary walking.
+-- Unknown frames are not proof of a ride; they cannot clear a native
+-- pin when the seat API is present but does not positively say off-seat.
+local function vehiclePhase()
+    local read=UnitInVehicle
+    if type(read)~="function" then return false,true end
+    local value=safe(read,"player")
+    if not clean(value) then return false,false end
+    return value==true,value==false
+end
+function AT.IsWalkingVehicleSuspended()
+    local seated=vehiclePhase()
+    return seated
+end
+
 local function travelSuspension()
     local function yes(fn,...)
         local v=safe(fn,...)
         return clean(v) and v==true
     end
     if yes(IsInInstance) then return "interior" end
-    if yes(IsSwimming) or yes(IsFlying) or yes(UnitOnTaxi,"player") then return "not_walking" end
+    if yes(IsSwimming) or yes(IsFlying) or yes(UnitOnTaxi,"player") or AT.IsWalkingVehicleSuspended() then return "not_walking" end
 end
 AT.GetWalkingTravelSuspension=travelSuspension
 
@@ -1223,6 +1238,8 @@ function AT.WaypointArrivalReached(point,yards,native)
             or not arrivalStateFalse(IsSwimming) or not arrivalStateFalse(IsFlying)
             or not arrivalStateFalse(UnitOnTaxi,"player") or not arrivalStateFalse(IsFalling)
             or not arrivalStateFalse(UnitIsDeadOrGhost,"player") then return false end
+        local _,clearSeat=vehiclePhase()
+        if not clearSeat then return false end
         -- Some cave entrances briefly report outdoor flags even when the
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
@@ -1387,37 +1404,62 @@ local function retriesProjection(failure,owner,now)
     return false
 end
 
--- A bounded early retry may replace a still-cooling failure when the
--- unchanged manual pin is now on the player's positively proved component.
+local function exactDryRetryGoal(a,b)
+    return a and b and a.map==b.map and a.x==b.x and a.y==b.y
+end
+
+local function ownsAutoDryPoint(quest,goal,owner)
+    if not (owner and not owner.turnIn and not owner.stale
+        and exactDryRetryGoal(owner.autoAuthority,goal) and AT.db and AT.db.enabled~=false
+        and AT.db.autoFocus==true and AT.db.showQuestRoute~=false) then return false end
+    local id,source=safe(AT.GetWalkingNavigationID)
+    local seated=safe(UnitInVehicle,"player")
+    return finite(id) and id==quest and clean(source) and source=="nearby"
+        and clean(seated) and seated~=true and safe(InCombatLockdown)~=true
+end
+
+-- One bounded retry on a newly proved component with the same exact goal.
+-- An automatic objective needs its own current sole native marker, never
+-- another candidate drawn from the recorded backup list or a manual focus.
 local function dryRetryScope(failure,from,goal,owner)
-    return failure and failure.quest==WAYPOINT_ID and failure.reason=="unreachable"
-        and from and goal and owner and (owner.nativeOwner or owner.openOwner)
-        and sameWaypointOwner(failure,owner) and from.map==failure.map and goal.map==from.map
-        and (not owner.nativeOwner or owner.nativeRawChart==goal.map)
+    if not (failure and failure.reason=="unreachable" and from and goal and owner
+        and from.map==failure.map and goal.map==from.map) then return false end
+    if failure.quest==WAYPOINT_ID then
+        return (owner.nativeOwner or owner.openOwner) and sameWaypointOwner(failure,owner)
+            and (not owner.nativeOwner or owner.nativeRawChart==goal.map)
+    end
+    return not failure.turnIn and exactDryRetryGoal(failure.autoAuthority,goal)
+        and ownsAutoDryPoint(failure.quest,goal,owner)
 end
 
 local function readyDryRetry(failure,from,goal,owner)
-    if not dryRetryScope(failure,from,goal,owner) then return end
-    local ready=failure.dryRetry
-    if ready and not ready.finished and (not ready.started or state and state.dryRetry==ready)
-        and ready.target.x==goal.x and ready.target.y==goal.y and ready.target.map==goal.map then
+    local ready=failure and failure.dryRetry
+    if from and goal and ready and not ready.finished and (not ready.started or state and state.dryRetry==ready)
+        and exactDryRetryGoal(ready.target,goal) then
         local dx=(ready.from.x-from.x)*failure.width
         local dy=(ready.from.y-from.y)*failure.height
-        if dx*dx+dy*dy<=.1^2 then return ready end
+        if dx*dx+dy*dy<=.1^2 and dryRetryScope(failure,from,goal,owner) then return ready end
     end
 end
 
 local function retriesDrySurface(failure,from,goal,owner,api,snapshot,now)
     if readyDryRetry(failure,from,goal,owner) then return true end
-    if snapshot or not dryRetryScope(failure,from,goal,owner) or failure.dryRetryUsed
+    if snapshot or not failure or failure.dryRetryUsed or not from
         or type(api.ObservePinnedDrySurface)~="function" then return false end
     local dx=(from.x-failure.from.x)*failure.width
     local dy=(from.y-failure.from.y)*failure.height
     if dx*dx+dy*dy<=4^2 or (failure.dryRetryProbes or 0)>=2 then return false end
     local last=failure.dryRetryAt or failure.probeAt
-    if not finite(now) or not finite(last) or now-last<.25 then return false end
+    -- Stay purely cached while the player is stationary or the proof quota
+    -- is exhausted, before reading automatic focus, seat or combat again.
+    if not finite(now) or not finite(last) or now-last<.25
+        or not dryRetryScope(failure,from,goal,owner) then return false end
     failure.dryRetryAt,failure.dryRetryProbes=now,(failure.dryRetryProbes or 0)+1
     local check=safe(api.ObservePinnedDrySurface,failure,from,goal)
+    if type(check)=="function" and failure.quest~=WAYPOINT_ID then
+        local live=currentTargets(failure.quest,from.map,true)
+        if live.key~=failure.key or #live.points~=1 or not ownsAutoDryPoint(failure.quest,goal,live) then return false end
+    end
     if type(check)~="function" then return false end
     failure.dryRetryUsed=true
     failure.dryRetry={from=from,target=goal,current=check}
@@ -1573,11 +1615,13 @@ local function fail(job, reason, projectionReady)
         and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
         and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job,now) or nil
     local usedDryRetry=job.dryRetry~=nil or prior and prior.dryRetryUsed and prior.untilTime>now
-        and prior.key==job.key and sameWaypointOwner(prior,job) and prior.map==job.from.map and prior.faction==job.faction
+        and prior.quest==job.quest and prior.turnIn==job.turnIn and prior.key==job.key
+        and sameWaypointOwner(prior,job) and prior.map==job.from.map and prior.faction==job.faction
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
         dryRetryUsed=usedDryRetry or nil,
         from=job.from,width=job.width,height=job.height,key=job.key,
         nativeOwner=job.nativeOwner,openOwner=job.openOwner,nativeRawChart=job.nativeRawChart,
+        autoAuthority=job.autoAuthority,
         retriedProjection=retriedProjection,probeAt=now,
         projectionReady=reason=="projection" and not job.road and type(projectionReady)=="function" and projectionReady or nil,
         -- A provider refusal is evidence only for the settlement rules
@@ -2571,7 +2615,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority}
         local prior=providerBackoff[api]
-        if prior and now<prior.untilTime and not road and quest==WAYPOINT_ID and #cache.points==1 then
+        if prior and now<prior.untilTime and not road and #cache.points==1 then
             local ready=readyDryRetry(prior,from,cache.points[1],cache)
             if ready and not ready.started then state.dryRetry,ready.started=ready,true end
         end
@@ -2597,6 +2641,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         if state.dryRetry then
             local ready=state.dryRetry
             local grounded=safe(ready.current)==true
+            if grounded and quest~=WAYPOINT_ID then
+                local live=currentTargets(quest,from.map,true)
+                grounded=live.key==state.key and #live.points==1
+                    and exactDryRetryGoal(ready.target,state.best)
+                    and exactDryRetryGoal(ready.target,live.points[1])
+                    and ownsAutoDryPoint(quest,ready.target,live)
+            end
             ready.finished,ready.current=true,nil
             if not grounded then
                 state.path=nil

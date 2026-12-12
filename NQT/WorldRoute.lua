@@ -978,6 +978,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         AT.HideWorldQuestRoute("inactive")
         return
     end
+    -- A map repaint can precede the next walking tick as a vehicle
+    -- begins. Retire stale pin geometry and hints, not the original pin.
+    if finite(nav) and nav==quest and (status=="routed" or status=="road")
+        and call(AT.IsWalkingVehicleSuspended)==true then
+        lastFlight=nil
+        call(AT.CancelQuestWalking)
+        suspendWorldProjection("inactive")
+        return
+    end
     -- Planning a flight or projecting caches with no visible world map
     -- cannot affect the minimap route or any on-screen advice.
     local mw,m,r,db=mapWiseSurface(map)
