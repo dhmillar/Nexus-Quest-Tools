@@ -1,83 +1,82 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -8833,16 +8833,25 @@
+@@ -8822,7 +8822,7 @@
+             end
+         end
+     end
+-    if q.held and (q.id==900 or q.id==901 or q.id==902)
++    if q.held and (q.id==900 or q.id==901 or q.id==902 or q.id==905 or q.id==906)
+         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
+         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+         and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
+@@ -8831,9 +8831,12 @@
+         local live=safe(Q and Q.GetQuestObjectives,id)
+         if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" then
              local state,action,pending
-             if id==900 and #live==3 then
-                 local labels={"Main Control Valve","Fuel Control Valve","Regulator Valve"}
-+                local nativeIDs,objects={380816,380817,380818},{4072,61936,61935}
+-            if id==900 and #live==3 then
+-                local labels={"Main Control Valve","Fuel Control Valve","Regulator Valve"}
+-                local nativeIDs,objects={380816,380817,380818},{4072,61936,61935}
++            if (id==900 or id==905) and #live==3 then
++                local nest=id==905
++                local labels=nest and {"Blue Raptor Nest","Yellow Raptor Nest","Red Raptor Nest"}
++                    or {"Main Control Valve","Fuel Control Valve","Regulator Valve"}
++                local nativeIDs=nest and {380716,380717,380718} or {380816,380817,380818}
++                local objects=nest and {6907,6908,6906} or {4072,61936,61935}
                  local seen,remain={},{}
                  local exact=true
                  for _,o in ipairs(live) do
-                     local count,need,done,kind=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished"),field(o,"type")
-                     local text=field(o,"text")
-                     local which
--                    if (kind=="event" or kind=="object" or kind=="log") and (count==0 or count==1) and need==1 and done==(count==1) then
-+                    if (kind=="event" or kind=="object" or kind=="log" or kind=="gameObject" or kind=="gameobject")
-+                        and (count==0 or count==1) and need==1 and done==(count==1) and plain(o) and type(o)=="table"
-+                        and plain(o.objectiveID) and plain(o.objectiveId) and plain(o.objectID) and plain(o.objectId) then
-+                        local key,alias=field(o,"objectiveID"),field(o,"objectiveId")
-+                        local object,objectAlias=field(o,"objectID"),field(o,"objectId")
+@@ -8846,7 +8849,7 @@
+                         local key,alias=field(o,"objectiveID"),field(o,"objectiveId")
+                         local object,objectAlias=field(o,"objectID"),field(o,"objectId")
                          for i,name in ipairs(labels) do
-                             local label="Shut off "..name
--                            if text==label or text==label..": "..count.."/1" then which=i;break end
-+                            local named=text==label or text==label..": "..count.."/1"
-+                            if (key==nil or key==nativeIDs[i]) and (alias==nil or alias==nativeIDs[i])
-+                                and (object==nil or object==objects[i]) and (objectAlias==nil or objectAlias==objects[i])
-+                                and (named or not validName(text) and (key==nativeIDs[i] or alias==nativeIDs[i])
-+                                     and (object==objects[i] or objectAlias==objects[i])) then which=i;break end
-                         end
-                     end
-                     if not which or seen[which] then exact=false;break end
-@@ -8874,6 +8883,48 @@
+-                            local label="Shut off "..name
++                            local label=(nest and "Visit " or "Shut off ")..name
+                             local named=text==label or text==label..": "..count.."/1"
+                             if (key==nil or key==nativeIDs[i]) and (alias==nil or alias==nativeIDs[i])
+                                 and (object==nil or object==objects[i]) and (objectAlias==nil or objectAlias==objects[i])
+@@ -8860,8 +8863,13 @@
+                 end
+                 if exact then
+                     state=#remain==0 and "done" or "pending"
+-                    pending="Still to shut off: "..table.concat(remain,"; ").."."
+-                    action="use the Control Console at the Venture Co. research site."
++                    if nest then
++                        pending="Still to mark: "..table.concat(remain,"; ")..". Use feathers from Sunscale raptors at those nests."
++                        action="report to Sergra Darkthorn at the Crossroads."
++                    else
++                        pending="Still to shut off: "..table.concat(remain,"; ").."."
++                        action="use the Control Console at the Venture Co. research site."
++                    end
+                 end
+             elseif id==901 and #live==1 then
+                 state=verifiedMixedItem(live,5089,1,"Console Key")
+@@ -8871,15 +8879,22 @@
+                 state=verifiedMixedItem(live,5054,1,"Samophlange")
+                 pending="Samophlange (0/1). Check the Control Console for the recovered device."
+                 action="bring the Samophlange to Sputtervalve in Ratchet."
++            elseif id==906 and #live==1 then
++                state=verifiedMixedItem(live,5072,1,"Lok's Skull")
++                pending="Lok's Skull (0/1). It comes from Lok Orcbane."
++                action="bring Lok's Skull to Thork at the Crossroads."
+             end
+             local ready=safe(Q and Q.ReadyForTurnIn,id)
+             if state=="pending" and q.status=="In log" and (ready==false or ready==0) then return pending end
+             if state=="done" then
+                 local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                 local r=type(refs)=="table" and #refs==1 and refs[1]
+-                local actor=id==902 and "Sputtervalve" or "Control Console"
+-                if r and r[1]==1413 and r[4]==(id==902 and 1 or 2) and r[5]==(id==902 and 3442 or 4141)
+-                    and r[6]==0 and (id==902 and r[7]==actor or id~=902 and (r[7]=="" or r[7]==actor))
++                local actor,npc,kind,side="Control Console",4141,2,0
++                if id==902 then actor,npc,kind="Sputtervalve",3442,1 end
++                if id==905 then actor,npc,kind,side="Sergra Darkthorn",3338,1,2 end
++                if id==906 then actor,npc,kind,side="Thork",3429,1,2 end
++                if r and r[1]==1413 and r[4]==kind and r[5]==npc and r[6]==side
++                    and (r[7]==actor or kind==2 and r[7]=="")
                      and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
                      and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
                      and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
-+                    if q.status=="Turn in" and (ready==true or ready==1) then return (action:gsub("^%l",string.upper)) end
-+                    if q.status=="In log" and (ready==false or ready==0) then return "When the quest is ready, "..action end
-+                end
-+            end
-+        end
-+    end
-+    if q.held and (q.id==3921 or q.id==3922 or q.id==3923 or q.id==3924)
-+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
-+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true then
-+        local id=q.id
-+        local locale=safe(GetLocale)
-+        local chart=safe(Q and Q.GetQuestUiMapID,id,false)
-+        local live=safe(Q and Q.GetQuestObjectives,id)
-+        if (locale=="enUS" or locale=="enGB") and (chart==1413 or (id>=3923 and chart==1454))
-+            and plain(live) and type(live)=="table" and #live==1 then
-+            local item,need,label,missing,npc,actor,m,side,where
-+            if id==3921 then
-+                item,need,label,missing=11142,1,"Broken Samophlange","Check that you still have the item from Sputtervalve."
-+            elseif id==3922 then
-+                item,need,label,missing=11143,15,"Nugget Slug","Search the Venture Co. tool buckets in Sludge Fen."
-+            elseif id==3923 then
-+                item,need,label,missing=11146,1,"Broken and Battered Samophlange","Check that you still have Wenikee's item."
-+            else
-+                item,need,label,missing=11149,1,"Samophlange Manual","Look for the manual and any missing pages at Boulder Lode Mine."
-+            end
-+            if id<=3922 then npc,actor,m,side,where=9316,"Wenikee Boltbucket",1413,0,"just south of Mor’shan Rampart"
-+            else npc,actor,m,side,where=9317,"Rilli Greasygob",1454,2,"in Orgrimmar" end
-+            local goods=id==3922 and "Nugget Slugs" or label
-+            local state=verifiedMixedItem(live,item,need,label,goods)
-+            local ready=safe(Q and Q.ReadyForTurnIn,id)
-+            local have=field(live[1],"numFulfilled")
-+            if state=="pending" and number(have) and have>=0 and q.status=="In log" and (ready==false or ready==0) then
-+                return ("%s (%d/%d). %s"):format(goods,have,need,missing)
-+            end
-+            if state=="done" then
-+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
-+                local r=type(refs)=="table" and #refs==1 and refs[1]
-+                if r and r[1]==m and r[4]==1 and r[5]==npc and r[6]==side and r[7]==actor
-+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==m)
-+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
-+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
-+                    local action=("bring the %s to %s %s."):format(goods,actor,where)
-                     if q.status=="Turn in" and (ready==true or ready==1) then return (action:gsub("^%l",string.upper)) end
-                     if q.status=="In log" and (ready==false or ready==0) then return "When the quest is ready, "..action end
-                 end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -85,8 +84,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1596
-+## Version: 1.5.1597
+-## Version: 1.5.1597
++## Version: 1.5.1598
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

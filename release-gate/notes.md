@@ -1,1 +1,1 @@
-- Expanded the Samophlange follow-up guide with the Sludge Fen tool buckets, the device deliveries and the Boulder Lode Mine manual. Valve progress also recognizes the exact object IDs when the game does not return the label. No new route geometry.
+- The Angry Scytheclaws lists only the unmarked colored nests, with exact object-ID support; the final Betrayal from Within step follows Lok’s Skull to Thork. No route changes.
