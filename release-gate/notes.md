@@ -1,1 +1,1 @@
-- The Guns of Northwatch now lists the officers and medals still needed. The two same-named Missing Shipment quests now distinguish Wharfmaster Dizzywig and Gazlowe for the correct ledger handoff. No route changes.
+- Weapons of Choice, Miner's Fortune and Consumed by Hatred now show unfinished loot and its sources, plus the verified ready handoff. No route changes.

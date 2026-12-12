@@ -5,81 +5,50 @@ diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
              end
          end
      end
--    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888)
-+    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892)
+-    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892)
++    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892 or q.id==893 or q.id==896 or q.id==899)
          and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
          and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
          and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
-@@ -8830,10 +8830,14 @@
-         local locale=safe(GetLocale)
-         local live=safe(Q and Q.GetQuestObjectives,id)
-         local kills=id==878 or id==887
-+        local ledger=id==890 or id==892
-         local spec=id==878 and {{3260,6,"Bristleback Water Seeker"},{3261,12,"Bristleback Thornweaver"},{3263,12,"Bristleback Geomancer"}}
-             or id==879 and {{5073,1,"Nak's Skull","Nak"},{5074,1,"Kuz's Skull","Kuz"},{5072,1,"Lok's Skull","Lok Orcbane"}}
-             or id==887 and {{3381,12,"Southsea Brigand"},{3382,6,"Southsea Cannoneer"}}
-             or id==888 and {{5076,1,"Shipment of Boots","Drizzlik's Emporium"},{5077,1,"Telescopic Lens","Fragile - Do Not Drop"}}
-+            or id==891 and {{3393,1,"Captain Fairmount",nil,"kill"},{3455,1,"Cannoneer Whessan",nil,"kill"},
-+                {3454,1,"Cannoneer Smythe",nil,"kill"},{5078,10,"Theramore Medal","Northwatch Hold defenders"}}
-+            or ledger and {{5080,1,"Gazlowe's Ledger"}}
+@@ -8838,6 +8838,10 @@
+             or id==891 and {{3393,1,"Captain Fairmount",nil,"kill"},{3455,1,"Cannoneer Whessan",nil,"kill"},
+                 {3454,1,"Cannoneer Smythe",nil,"kill"},{5078,10,"Theramore Medal","Northwatch Hold defenders"}}
+             or ledger and {{5080,1,"Gazlowe's Ledger"}}
++            or id==893 and {{5093,1,"Razormane Backstabber","Razormane Pathfinders or Stalkers"},
++                {5092,1,"Charred Razormane Wand","Razormane Seers"},{5094,1,"Razormane War Shield","Razormane Warfrenzies"}}
++            or id==896 and {{5097,1,"Cats Eye Emerald","Venture Co. Enforcers or Overseers"}}
++            or id==899 and {{5085,60,"Bristleback Quilboar Tusk","Bristleback quilboar"}}
              or {{5098,8,"Altered Snapjaw Shell","Oasis Snapjaws"}}
          if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==#spec then
              local seen,remaining,valid={},{},true
-@@ -8842,7 +8846,7 @@
-                 local index
-                 if not (number(count) and count>=0 and count==floor(count)) then valid=false;break end
-                 for i,r in ipairs(spec) do
--                    if kills then
-+                    if kills or r[5]=="kill" then
-                         local entity,alias=field(o,"npcID"),field(o,"npcId")
-                         local line,kind=field(o,"text"),field(o,"type")
-                         local named=validName(line) and (line==r[3]..": "..count.."/"..r[2]
-@@ -8852,7 +8856,7 @@
+@@ -8856,7 +8860,7 @@
                              and (alias==nil or alias==r[1]) and (entity==r[1] or alias==r[1] or named)
                              and (not validName(line) or named) and want==r[2] and count<=want
                              and field(o,"finished")== (count==want) then index=i;break end
--                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or nil) then
-+                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or nil) then
+-                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or nil) then
++                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or id==899 and "Bristleback Quilboar Tusks" or nil) then
                          index=i;break
                      end
                  end
-@@ -8860,19 +8864,23 @@
+@@ -8864,7 +8868,7 @@
                  seen[index]=true
                  if count<want then
                      local r=spec[index]
--                    local label=id==880 and "Altered Snapjaw Shells" or r[3]
-+                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or r[3]
-+                    if id==891 and r[5]=="kill" then label="Defeat "..label end
+-                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or r[3]
++                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or id==899 and "Bristleback Quilboar Tusks" or r[3]
+                     if id==891 and r[5]=="kill" then label="Defeat "..label end
                      remaining[#remaining+1]=("%s (%d/%d)%s"):format(label,count,want,r[4] and " from "..r[4] or "")
                  end
-             end
-             local ready=safe(Q and Q.ReadyForTurnIn,id)
-             if valid and #remaining>0 and q.status=="In log" and (ready==false or ready==0) then
--                return (kills and "Still to defeat: " or "Still to collect: ")..table.concat(remaining,"; ").."."
-+                return (id==891 and "Remaining at Northwatch Hold: " or kills and "Still to defeat: " or "Still to collect: ")..table.concat(remaining,"; ").."."
-             end
-             if valid and #remaining==0 then
-                 local npc,actor,place=id==880 and 3448 or 3430,id==880 and "Tonga Runetotem" or "Mangletooth",
-                     id==880 and "at the Crossroads" or "at Camp Taurajo"
-                 local faction=2
-                 if id==887 or id==888 then npc,actor,place,faction=3391,"Gazlowe","in Ratchet",0 end
-+                if id==890 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
-+                if id==891 then npc,actor,place,faction=3339,"Captain Thalo'thas Brightsun","in Ratchet",0 end
-+                if id==892 then npc,actor,place,faction=3391,"Gazlowe","in Ratchet",0 end
+@@ -8881,6 +8885,9 @@
+                 if id==890 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
+                 if id==891 then npc,actor,place,faction=3339,"Captain Thalo'thas Brightsun","in Ratchet",0 end
+                 if id==892 then npc,actor,place,faction=3391,"Gazlowe","in Ratchet",0 end
++                if id==893 then npc,actor,place=3433,"Tatternack Steelforge","at Camp Taurajo" end
++                if id==896 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
++                if id==899 then npc,actor,place=3432,"Mankrik","at the Crossroads" end
                  local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
                  local exact=type(refs)=="table" and #refs>0
                  if exact then for _,r in ipairs(refs) do
-@@ -8881,8 +8889,8 @@
-                 if exact and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
-                     and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
-                     and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
--                    local action="report to "..actor.." "..place.."."
--                    if q.status=="Turn in" and (ready==true or ready==1) then return "R"..action:sub(2) end
-+                    local action=(ledger and "bring Gazlowe's Ledger to " or "report to ")..actor.." "..place.."."
-+                    if q.status=="Turn in" and (ready==true or ready==1) then return (action:gsub("^%l",string.upper)) end
-                     if q.status=="In log" and (ready==false or ready==0) then return "When the quest is ready, "..action end
-                 end
-             end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -87,8 +56,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1591
-+## Version: 1.5.1592
+-## Version: 1.5.1592
++## Version: 1.5.1593
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
