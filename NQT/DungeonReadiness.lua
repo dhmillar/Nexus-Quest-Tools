@@ -249,6 +249,48 @@ function AT.GetLevelGuideCurrentDungeonVisit(result)
     end
 end
 
+-- The native Accept panel can establish an offer in front of the player
+-- even when no POI gives us a point. This proof is for review only.
+local function openPickupDetail(row,result,scope,plan)
+    local p,q=row.proof,row.quest
+    local map=result.currentMap
+    local Q=C_QuestLog
+    if not (scope and row.stillUnheld and field(p,"kind")=="area" and field(p,"method")=="detail"
+        and field(p,"actorEvidence")=="dialog_actor" and p.map==map and scope.rawMapID==map
+        and p.owner==scope.owner and p.guid==scope.guid and title(p.actor) and positive(p.entity)
+        and p.x==nil and p.y==nil and field(q,"journeyLiveOfferEntity")==p.entity
+        and q.journeyLiveOfferActor==p.actor and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(IsInRaid)==false and field(result.completed,q.id)==false
+        and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false and safe(Q and Q.IsOnQuest,q.id)==false
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)==false and safe(Q and Q.IsQuestTrivial,q.id)==false
+        and not AT.IsLevelingUpperBlackrockPrep(q.id,plan.id)
+        and safe(AT.IsLevelingRazorfenExteriorQuest,q.id,plan.id)~=true) then return end
+    local definition=field(AT.ForeverLevelGuideQuests,q.id)
+    local minimum=field(definition,1)
+    local families=safe(AT.ForeverDungeonsForQuest,q.id)
+    if not (positive(minimum) and q.min==minimum and scope.level>=minimum
+        and usable(families,"table") and #families==1 and families[1]==plan.title
+        and chart(map) and safe(GetQuestID)==q.id and safe(GetTitleText)==q.name) then return end
+    local panel,accept,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+    if not (panel and accept and field(info,"acceptButton")==accept and field(info,"questLog")~=true
+        and field(info,"mapView")~=true and safe(panel.IsVisible,panel)==true and safe(accept.IsVisible,accept)==true
+        and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false
+        and safe(UnitName,"questnpc")==p.actor) then return end
+    local actorGUID=safe(UnitGUID,"questnpc")
+    if not (title(actorGUID) and #actorGUID<=128
+        and tonumber(actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==p.entity) then return end
+    local side=scope.faction=="Alliance" and 1 or 2
+    local function signed(rows)
+        for _,g in ipairs(rows or {}) do
+            if g[1]==map and g[5]==p.entity and g[6]==p.actor and g[7]~=1
+                and (g[4]==0 or g[4]==side) then return true end
+        end
+    end
+    if signed(field(AT.LevelGuideQuestGivers,q.id)) or signed(field(AT.LevelGuideMoreOffers,q.id)) then
+        return actorGUID
+    end
+end
+
 local function nextPickupRank(row,map,scope,outside)
     local p=row.proof
     if p and field(p,"map")==map then
@@ -318,7 +360,12 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             plan.exteriorPickupCount=(plan.exteriorPickupCount or 0)+1
         elseif state=="pickup" then
             plan.readyPickupCount=plan.readyPickupCount+1
-            local rank=nextPickupRank(r,result.currentMap,scope,inside==false)
+            if opts.passive==true and opts.openDetail==true and not (plan.belowBand or plan.aboveBand) then
+                r.openDetailActor=openPickupDetail(r,result,scope,plan)
+            end
+            -- A no-coordinate fallback must not eclipse a signed point
+            -- or suppress the existing comparable pickup choices.
+            local rank=r.openDetailActor and 2.5 or nextPickupRank(r,result.currentMap,scope,inside==false)
             if not firstPickRank or rank>firstPickRank then firstPick,firstPickRank=r,rank end
             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
             -- Explicit multi-dungeon requirements stay deferred.
@@ -416,8 +463,13 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         local action=field(p,"kind")=="in_person" and "Accept "
             or field(p,"kind")=="point" and "Pick up " or "Check the offer for "
         if not p and r.quest.journeyCarriedStartItem then action="Use the item in your bags to start " end
-        next("pick_up",action..r.name..(title(actor) and (" from "..actor) or "")..".",r,
-            field(p,"map"),actor,field(p,"x"),field(p,"y"),field(p,"kind")=="point" and "verified_pickup_point")
+        if r.openDetailActor then
+            next("pick_up","Review the open offer for "..r.name.." from "..actor..".",r,p.map,actor,
+                nil,nil,"native_open_offer")
+        else
+            next("pick_up",action..r.name..(title(actor) and (" from "..actor) or "")..".",r,
+                field(p,"map"),actor,field(p,"x"),field(p,"y"),field(p,"kind")=="point" and "verified_pickup_point")
+        end
     elseif status=="pending" then
         next("capacity","Check your quest-log space before picking up "..r.name..".",r)
     elseif prep and intents and not selected and (not status or status=="locked" or status=="scout") then
@@ -841,7 +893,8 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
-            local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true})
+            local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
+                openDetail=field(context,"aboveBandDungeonPrep")~=false})
             local step=plan and plan.available and plan.next
             local above,below,verifiedRow
             if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true
@@ -852,15 +905,20 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 below=verifiedRow~=nil and plan.belowBand
             end
             if step and step.kind=="pick_up" then
-                local p,quest,stillUnheld
+                local p,quest,stillUnheld,openDetailActor
                 if above or below then p,quest,stillUnheld=verifiedRow.proof,verifiedRow.quest,verifiedRow.stillUnheld
                 else
                     for _,row in ipairs(plan.rows) do
-                        if row.questID==step.questID then p,quest,stillUnheld=row.proof,row.quest,row.stillUnheld;break end
+                        if row.questID==step.questID then
+                            p,quest,stillUnheld,openDetailActor=row.proof,row.quest,row.stillUnheld,row.openDetailActor
+                            break
+                        end
                     end
                 end
                 local localMethod=p and (p.method=="gossip" or p.method=="greeting" or p.method=="detail" or p.method=="map_offer")
-                local checked=step.evidenceKind=="verified_pickup_point" and step.mapID==map and title(step.actor)
+                local inPerson=openDetailActor and step.evidenceKind=="native_open_offer" and context.rawMapID==map
+                    and not (above or below) and p.method=="detail"
+                local checked=(step.evidenceKind=="verified_pickup_point" or inPerson) and step.mapID==map and title(step.actor)
                     and stillUnheld and localMethod and p.owner==owner and p.guid==guid
                     and number(context.slots) and context.slots>=1 and safe(IsInInstance)==false
                 -- The board presents this one named pickup, not every
@@ -871,12 +929,13 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 local estimate=not mixed and field(quest,"estimatedXP")
                 list[#list+1]={kind="dungeon",stage="prep",id=place.id..":"..step.questID,title=place.name,mapID=step.mapID,
                     disposition=checked and "actionable" or "preview",
-                    evidence={available=(above or below) and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                    evidence={available=(above or below or inPerson) and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                        reportedZeroRewards=inPerson and exact==0 and quest.levelingNoPayout==true and 1 or nil,
                         reportedXP=number(exact) and exact or 0,estimatedXP=not number(exact) and number(estimate) and estimate or 0,
                         unknownRewards=not (number(exact) or number(estimate)) and 1 or 0,
                         deferredRewards=mixed and 1 or 0,scouts=plan.scouts},
                     steps={{kind="pickup",actionable=checked or false,title=step.label,questID=step.questID,mapID=step.mapID,
-                        x=step.x,y=step.y,actor=step.actor,routeEvidence=step.mapID and "scene" or "unknown"}},
+                        x=step.x,y=step.y,actor=step.actor,routeEvidence=inPerson and "none" or step.mapID and "scene" or "unknown"}},
                     blockers={"Dungeon access and route not verified."},
                     readiness={party=plan.groupStatus=="formed" and "formed" or plan.groupStatus=="raid" and "raid"
                         or plan.groupStatus=="unknown" and "unknown" or "not_formed",
@@ -884,9 +943,11 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                     provenance="Dungeon Browse confirmed pickup",
                     token=checked and {owner=owner,guid=guid,placeID=place.id,questID=step.questID,mapID=map,actor=step.actor,
                         entity=p.entity,x=step.x,y=step.y,level=context.level,faction=context.faction,method=p.method,
-                        rawMapID=(above or below) and snapshot.rawPlayerMap or nil,prepAboveBand=above or nil,
-                        prepBelowBand=below or nil,minPickupLevel=below and quest.min or nil,
-                        exactPickupXP=(above or below) and exact or nil} or nil}
+                        rawMapID=(above or below or inPerson) and snapshot.rawPlayerMap or nil,
+                        prepAboveBand=above or nil,prepBelowBand=below or nil,
+                        minPickupLevel=below and quest.min or nil,inPerson=inPerson and true or nil,
+                        actorGUID=inPerson and openDetailActor or nil,
+                        exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
                 local primary=list[#list]
                 if checked and not above and not below and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
                     and comparePrepContact(p,owner,guid,map) and not mixed
@@ -940,7 +1001,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                                 method=q.method,prepContactCompare=true,exactPickupXP=number(r.xp) and r.xp or nil}}
                     end
                 end
-                if checked and not above and not below and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
+                if checked and not (above or below or inPerson) and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
                     -- Same confirmed pickup stop, not the same objective or
                     -- an entrance. Every alternative was assessed independently.
                     for _,row in ipairs(plan.rows) do

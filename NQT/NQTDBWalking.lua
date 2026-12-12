@@ -5386,7 +5386,7 @@ local function matchesPinWitness(r,D,from,to,side)
                             prefix=function()return verify() and occupiedFloor() end
                         end
                     end
-                    if pair.terminalTail and not f then return false end
+                    if pair.terminalTail and not f and pair.reverseTerminalWitness~=true then return false end
                     return true,prefix,pair.terminalTail
                 end
             end
@@ -5718,8 +5718,10 @@ end
 
 -- The existing long crossing is solved to its original signed terminus.
 -- Only an explicit reciprocal ordinary tail may continue it to this pin.
-local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
-    if D.world~=0 or from.map~=1425 or to.map~=1417 or not h or goalGroup~=10661
+local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,startGroup,goalGroup,h)
+    local reverse=from.map==1417 and to.map==1425
+    local cusp=reverse and startGroup or goalGroup
+    if D.world~=0 or (not reverse and (from.map~=1425 or to.map~=1417)) or not h or cusp~=10661
         or type(tail)~="string" or #tail==0 or #tail>8 or (side~=1 and side~=2) then return end
     local map,character,settings=C_Map,AT.char,AT.db
     local mask,z,layer,narrow=bits(D,sx,sy)
@@ -5775,7 +5777,7 @@ local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
     if not current() then return end
     local i,j=-119-D.tx*D.cells,-392-D.ty*D.cells
     local a,b=i,j
-    if component(D,i,j)~=goalGroup then return end
+    if component(D,i,j)~=cusp then return end
     local path,dist={},0
     for k=1,#tail do
         local d=tail:byte(k)-48
@@ -5786,7 +5788,7 @@ local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
         local r=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
         if not(u and v and not ul and not un and not vl and not vn
             and floor(u/2^(d-1))%2==1 and floor(v/2^(r-1))%2==1)
-            or component(D,x,y)~=goalGroup or cutSeparated(D,i,j,x,y) then return end
+            or component(D,x,y)~=cusp or cutSeparated(D,i,j,x,y) then return end
         local px,py=cellCenter(D,i,j)
         local X,Y=cellCenter(D,x,y)
         if intersects(h.rows,px,py,X,Y) then return end
@@ -5794,11 +5796,49 @@ local function fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
         path[k]={X,Y,dist}
         i,j=x,y
     end
-    local w,gx,gy=project(to)
-    local X,Y=cellCenter(D,tx,ty)
-    if i~=tx or j~=ty or w~=D.world or (gx-X)^2+(gy-Y)^2>.002^2
-        or component(D,tx,ty)~=goalGroup then return end
+    local endpoint=reverse and from or to
+    local endX,endY=reverse and sx or tx,reverse and sy or ty
+    local w,gx,gy=project(endpoint)
+    local X,Y=cellCenter(D,endX,endY)
+    if i~=endX or j~=endY or w~=D.world or (gx-X)^2+(gy-Y)^2>.002^2
+        or component(D,endX,endY)~=cusp then return end
     local px,py=cellCenter(D,a,b)
+    local function actualCenter(p)
+        local W,x,y=project(p)
+        return W==D.world and (x-px)^2+(y-py)^2<=.002^2
+    end
+    if reverse then
+        -- Independently certified in this direction: walk the bounded edge
+        -- sequence back to the old Arathi origin, then keep the whole old
+        -- reverse search. Every checked edge was safe in both directions.
+        local prefix,yards={},{}
+        for k=#path,1,-1 do
+            local r=path[k]
+            local p=projectOut(D.world,r[1],r[2],from.map)
+            local world,U,V=project(p)
+            if world~=D.world or p.map~=from.map or (U-r[1])^2+(V-r[2])^2>.10^2 then return end
+            prefix[#prefix+1]=p
+            yards[#yards+1]=dist-r[3]
+        end
+        local goalWorld,goalX,goalY=project(to)
+        if goalWorld~=D.world then return end
+        local function publishPrefix()
+            if not current() then return false end
+            for k=1,#path do
+                local p=prefix[k]
+                local r=path[#path-k+1]
+                local fresh=projectOut(D.world,r[1],r[2],from.map)
+                local world,U,V=project(fresh)
+                if world~=D.world or (U-r[1])^2+(V-r[2])^2>.10^2
+                    or abs(fresh.x-p.x)>.000001 or abs(fresh.y-p.y)>.000001 then return false end
+            end
+            local g=projectOut(goalWorld,goalX,goalY,to.map)
+            local world,U,V=project(g)
+            return world==goalWorld and (U-goalX)^2+(V-goalY)^2<=.10^2
+                and abs(g.x-to.x)<=.000001 and abs(g.y-to.y)<=.000001 and current()
+        end
+        return a,b,publishPrefix,prefix,yards,dist,actualCenter
+    end
     return a,b,function(points,costs)
         if not current() then return false end
         local W,x,y=project(points[#points])
@@ -6052,8 +6092,8 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
             and not cutSeparated(D,x,y,X,Y) then
-            edge(g[1],g[2],x,y,X,Y,r[5],false,prefix,terminalTail)
-            if not terminalTail then edge(g[2],g[1],X,Y,x,y,r[5],true) end
+            if not terminalTail or from.map==1425 then edge(g[1],g[2],x,y,X,Y,r[5],false,prefix,terminalTail) end
+            if not terminalTail or from.map==1417 then edge(g[2],g[1],X,Y,x,y,r[5],true,nil,terminalTail) end
         end
     end
     local chain,used={},{}
@@ -6076,15 +6116,20 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         if not chain[1] then return existing() end
     elseif not reach(startGroup) then return existing() end
     local finalX,finalY,finish=tx,ty,nil
+    local points,cumulative,distance={}, {}, 0
+    local checkCenter
     local tail=chain[1] and chain[1][8]
     if tail then
         if #chain~=1 then return existing() end
-        finalX,finalY,finish=fixedGatewayTerminal(D,from,to,side,tail,sx,sy,tx,ty,goalGroup,h)
-        if not finish then return existing() end
+        local a,b,valid,prefix,yards,delta,check=fixedGatewayTerminal(D,from,to,side,tail,
+            sx,sy,tx,ty,startGroup,goalGroup,h)
+        if not valid then return existing() end
+        finish=valid
+        if prefix then
+            sx,sy,points,cumulative,distance,checkCenter=a,b,prefix,yards,delta,check
+        else finalX,finalY=a,b end
     end
     local cancelled,sub,section=false,nil,1
-    local points,cumulative={},{}
-    local distance=0
     local hint=mapCandidates(from,to)
     local function append(p,cost)
         if #points>0 and cost<=cumulative[#cumulative]+.00001 then return end
@@ -6102,6 +6147,10 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why,_,projectionReady)
             if cancelled then return end
             if not path then fail(why,projectionReady);return end
+            if checkCenter then
+                if not checkCenter(path.waypoints[1]) then fail("offmesh");return end
+                checkCenter=nil
+            end
             local offset,p=distance,1
             local function copy()
                 if cancelled then return end
@@ -9177,31 +9226,31 @@ do
         }
         local extra={
  {136,1,{
-  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3068.656716417911,originFloors={152,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-001
-  {-43.7810945273632,-2392.03980099502,-943.2835820895523,-3076.616915422886,originFloors={152,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-002
-  {-43.7810945273632,-2392.03980099502,-911.4427860696518,-3100.497512437811,originFloors={152,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-003
-  {-43.7810945273632,-2392.03980099502,-935.3233830845771,-3092.537313432836,originFloors={152,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-004
+  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3068.656716417911,originFloors={152,50},exactChartRoundTrip=true,terminalTail="333355",reverseTerminalWitness=true}, -- r108-ha-001
+  {-43.7810945273632,-2392.03980099502,-943.2835820895523,-3076.616915422886,originFloors={152,50},exactChartRoundTrip=true,terminalTail="33333",reverseTerminalWitness=true}, -- r108-ha-002
+  {-43.7810945273632,-2392.03980099502,-911.4427860696518,-3100.497512437811,originFloors={152,50},exactChartRoundTrip=true,terminalTail="1155",reverseTerminalWitness=true}, -- r108-ha-003
+  {-43.7810945273632,-2392.03980099502,-935.3233830845771,-3092.537313432836,originFloors={152,50},exactChartRoundTrip=true,terminalTail="335",reverseTerminalWitness=true}, -- r108-ha-004
  }},
  {136,2,{
-  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3108.457711442786,originFloors={152,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-005
+  {-43.7810945273632,-2392.03980099502,-927.363184079602,-3108.457711442786,originFloors={152,50},exactChartRoundTrip=true,terminalTail="15",reverseTerminalWitness=true}, -- r108-ha-005
  }},
  {137,1,{
-  {99.5024875621891,-1882.58706467662,-927.363184079602,-3068.656716417911,originFloors={192,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-006
-  {99.5024875621891,-1882.58706467662,-943.2835820895523,-3076.616915422886,originFloors={192,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-007
-  {99.5024875621891,-1882.58706467662,-911.4427860696518,-3100.497512437811,originFloors={192,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-008
-  {99.5024875621891,-1882.58706467662,-935.3233830845771,-3092.537313432836,originFloors={192,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-009
+  {99.5024875621891,-1882.58706467662,-927.363184079602,-3068.656716417911,originFloors={192,50},exactChartRoundTrip=true,terminalTail="333355",reverseTerminalWitness=true}, -- r108-ha-006
+  {99.5024875621891,-1882.58706467662,-943.2835820895523,-3076.616915422886,originFloors={192,50},exactChartRoundTrip=true,terminalTail="33333",reverseTerminalWitness=true}, -- r108-ha-007
+  {99.5024875621891,-1882.58706467662,-911.4427860696518,-3100.497512437811,originFloors={192,50},exactChartRoundTrip=true,terminalTail="1155",reverseTerminalWitness=true}, -- r108-ha-008
+  {99.5024875621891,-1882.58706467662,-935.3233830845771,-3092.537313432836,originFloors={192,50},exactChartRoundTrip=true,terminalTail="335",reverseTerminalWitness=true}, -- r108-ha-009
  }},
  {137,2,{
-  {99.5024875621891,-1882.58706467662,-927.363184079602,-3108.457711442786,originFloors={192,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-010
+  {99.5024875621891,-1882.58706467662,-927.363184079602,-3108.457711442786,originFloors={192,50},exactChartRoundTrip=true,terminalTail="15",reverseTerminalWitness=true}, -- r108-ha-010
  }},
  {138,1,{
-  {258.706467661692,-2471.64179104478,-927.363184079602,-3068.656716417911,originFloors={170,50},exactChartRoundTrip=true,terminalTail="333355"}, -- r108-ha-011
-  {258.706467661692,-2471.64179104478,-943.2835820895523,-3076.616915422886,originFloors={170,50},exactChartRoundTrip=true,terminalTail="33333"}, -- r108-ha-012
-  {258.706467661692,-2471.64179104478,-911.4427860696518,-3100.497512437811,originFloors={170,50},exactChartRoundTrip=true,terminalTail="1155"}, -- r108-ha-013
-  {258.706467661692,-2471.64179104478,-935.3233830845771,-3092.537313432836,originFloors={170,50},exactChartRoundTrip=true,terminalTail="335"}, -- r108-ha-014
+  {258.706467661692,-2471.64179104478,-927.363184079602,-3068.656716417911,originFloors={170,50},exactChartRoundTrip=true,terminalTail="333355",reverseTerminalWitness=true}, -- r108-ha-011
+  {258.706467661692,-2471.64179104478,-943.2835820895523,-3076.616915422886,originFloors={170,50},exactChartRoundTrip=true,terminalTail="33333",reverseTerminalWitness=true}, -- r108-ha-012
+  {258.706467661692,-2471.64179104478,-911.4427860696518,-3100.497512437811,originFloors={170,50},exactChartRoundTrip=true,terminalTail="1155",reverseTerminalWitness=true}, -- r108-ha-013
+  {258.706467661692,-2471.64179104478,-935.3233830845771,-3092.537313432836,originFloors={170,50},exactChartRoundTrip=true,terminalTail="335",reverseTerminalWitness=true}, -- r108-ha-014
  }},
  {138,2,{
-  {258.706467661692,-2471.64179104478,-927.363184079602,-3108.457711442786,originFloors={170,50},exactChartRoundTrip=true,terminalTail="15"}, -- r108-ha-015
+  {258.706467661692,-2471.64179104478,-927.363184079602,-3108.457711442786,originFloors={170,50},exactChartRoundTrip=true,terminalTail="15",reverseTerminalWitness=true}, -- r108-ha-015
  }},
         }
         for _,entry in ipairs(extra) do

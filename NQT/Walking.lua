@@ -2469,7 +2469,7 @@ end
 local function superseded(quest,turnIn,point)
     if not goodPlace(point) then return false end
     if not turnIn then return positivelyCompletedNativeTarget(quest,point) end
-    local changed=safe(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y)
+    local changed=safe(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y,true)
     return clean(changed) and changed==true
 end
 currentTargets = function(quest, map, force, warm)

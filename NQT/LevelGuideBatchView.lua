@@ -8264,7 +8264,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if at and (first.title:sub(at+#suffix)=="" or first.title:sub(at+#suffix)==".") then
                 first.title=first.title:sub(1,at-1)
             end
-            if type(first.x)=="number" and type(first.y)=="number" then
+            if picked.token and picked.token.inPerson then
+                first.detail="Offer open with "..first.actor..". Accept in the game's quest window."
+            elseif type(first.x)=="number" and type(first.y)=="number" then
                 first.detail=("%s / %.1f, %.1f"):format(first.actor,first.x*100,first.y*100)
             end
         end
@@ -8868,7 +8870,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.title:SetText("Dungeon quest pickup")
                 emptyPane.summary:SetText(step.title)
                 local xp=p.evidence.reportedXP
-                emptyPane.next:SetText((xp>0 and (rewardNumber(xp).." XP after hand-in. ") or "Quest XP not confirmed. ")
+                emptyPane.next:SetText((xp>0 and (rewardNumber(xp).." XP after hand-in. ")
+                    or p.token.inPerson and p.evidence.reportedZeroRewards==1 and "Game reports no XP for this quest. "
+                    or "Quest XP not confirmed. ")
                     ..(p.readiness.prepAboveBand and "Above the run's usual level range. "
                         or p.readiness.prepBelowBand and "Below the run's usual level range. " or "")
                     .."Party, entry and travel not verified.")

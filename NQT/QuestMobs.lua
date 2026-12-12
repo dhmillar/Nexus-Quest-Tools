@@ -3730,6 +3730,24 @@ local questItemFieldHints={
     [1141]={"The Family and the Fishing Pole","ffffffffffffffff","A",0,{"darkshore grouper",380903,12238,"item",1,6,71139,"Fish for Darkshore Grouper off the coast of Darkshore; bring your catch to Gubber Blump in Auberdine."}},
     [6607]={"Nat Pagle, Angler Extreme","ffffffffffffffff","",0,{"feralas ahi",382544,16967,"item",1,1,71139,"Fish for Feralas Ahi in the Verdantis River in Feralas."},{"sar'theris striker",382546,16968,"item",1,1,71139,"Fish for Sar'theris Striker along Sar'theris Strand in Desolace."},{"savage coast blue sailfin",382547,16969,"item",1,1,71139,"Fish for Savage Coast Blue Sailfin along the Savage Coast of Stranglethorn Vale."},{"misty reed mahi mahi",382545,16970,"item",1,1,71139,"Fish for Misty Reed Mahi Mahi at Misty Reed Strand in the Swamp of Sorrows."}},
     [96781]={"What's the Big Idea?","ffffffffffffffff","",4,{"barton's scouting report",474187,275482,"item",1,1,71139,"Find Barton among the Syndicate at Strahnbrad and pickpocket his report. Do not kill him."}},
+    -- Exact current-build collection directions. Native quest prose paired with
+    -- positive world-object opens for this exact item in the observed region.
+    -- Efficient Games (CC BY 4.0), d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
+    [75]={"The Legend of Stalvan","ffffffffffffffff","A",0,{"a faded journal page",380108,921,"item",1,1,71346,"Open Marshal Haggard's upstairs chest for the faded page. This is the pickup step, before taking the page to Darkshire.",nil,true,"observed-object"},{"faded journal page",380108,921,"item",1,1,71346,"Open Marshal Haggard's upstairs chest for the faded page. This is the pickup step, before taking the page to Darkshire.",nil,true,"observed-object"}},
+    [815]={"Break a Few Eggs","ffffffffffffffff","H",0,{"taillasher egg",381247,4890,"item",1,3,71346,"Collect Taillasher Eggs around the Echo Isles southeast of Sen'jin Village. The Bloodtalon taillashers guard the eggs.",nil,true,"observed-object"},{"taillasher eggs",381247,4890,"item",1,3,71346,"Collect Taillasher Eggs around the Echo Isles southeast of Sen'jin Village. The Bloodtalon taillashers guard the eggs.",nil,true,"observed-object"}},
+    [834]={"Winds in the Desert","ffffffffffffffff","",0,{"sack of supplies",380769,4918,"item",1,5,71346,"Recover Stolen Supply Sacks from the Dustwind harpies' ravine in Razorwind Canyon.",nil,true,"observed-object"}},
+    [1244]={"The Missing Diplomat","ffffffffffffffff","A",0,{"defias docket",381188,5947,"item",1,1,71346,"Open the Defias Strongbox at Addle's Stead, south of the road into Duskwood from Westfall.",nil,true,"observed-object"}},
+    [1951]={"Rituals of Power","ffffffffffffffff","",8,{"rituals of power",381811,7274,"item",1,1,71346,"Find Tabetha's copy of Rituals of Power in Scarlet Monastery Library. Dustwallow Marsh is the hand-in, not the pickup.",nil,true,"observed-object"}},
+    [2609]={"The Touch of Zanzil","ffffffffffffffff","A",4,{"spool of light chartreuse silk thread",380268,8431,"item",1,1,71346,"Pick up the spool Ol' Emma left at The Finest Thread along the Stormwind canals.",nil,true,"observed-object"}},
+    [4402]={"Galgar's Cactus Apple Surprise","ffffffffffffffff","H",0,{"cactus apple",383296,11583,"item",1,10,71346,"Pick the Cactus Apples beside cactus plants around the Valley of Trials.",nil,true,"observed-object"},{"cactus apples",383296,11583,"item",1,10,71346,"Pick the Cactus Apples beside cactus plants around the Valley of Trials.",nil,true,"observed-object"}},
+    [5213]={"The Active Agent","ffffffffffffffff","",0,{"scourge data",382804,13176,"item",1,1,71346,"Search the ziggurats beyond the first gates in Stratholme for the Scourge Data.",nil,true,"observed-object"}},
+    [6394]={"Thazz'ril's Pick","ffffffffffffffff","H",0,{"thazz'ril's pick",383764,16332,"item",1,1,71346,"Look for the glowing pick in the waterfall chamber inside Burning Blade Coven, the cave to the north.",nil,true,"observed-object"}},
+    [92682]={"Make Yourself Useful","ffffffffffffffff","",0,{"ripe stormapple",465405,253591,"item",1,10,71346,"Pick Ripe Stormapples in Windfield Orchard. Hungry Bandits count separately.",nil,true,"observed-object"},{"ripe stormapples",465405,253591,"item",1,10,71346,"Pick Ripe Stormapples in Windfield Orchard. Hungry Bandits count separately.",nil,true,"observed-object"}},
+    [93951]={"A Little Beauty","ffffffffffffffff","",0,{"hippogryph down",467984,263493,"item",1,8,71346,"Pick up fallen Hippogryph Down near the nesting grounds southwest of the village.",nil,true,"observed-object"}},
+    [94485]={"Tears of the Lady","ffffffffffffffff","",0,{"lady's tear moss",468786,265105,"item",1,8,71346,"Gather Lady's Tear Moss from the base of trees in Shadowgale.",nil,true,"observed-object"}},
+    [95319]={"Crystalline Collection","ffffffffffffffff","",0,{"fel-slime crystal",472384,274412,"item",1,8,71346,"Collect Crystallized Fel-Slime by the fel blood pools. The pristine kind counts separately.",nil,true,"observed-object"},{"fel-slime crystals",472384,274412,"item",1,8,71346,"Collect Crystallized Fel-Slime by the fel blood pools. The pristine kind counts separately.",nil,true,"observed-object"},{"pristine fel-slime crystal",473186,268990,"item",1,1,71346,"Find the separate Pristine Crystallized Fel-Slime by the fel blood pools.",nil,true,"observed-object"}},
+    [95568]={"Seeds for a New Season","ffffffffffffffff","",0,{"untainted seed",470949,260176,"item",1,10,71346,"Look for small red or yellow Untainted Flowers in the wilds east of Ketharas and collect the seeds.",nil,true,"observed-object"},{"untainted seeds",470949,260176,"item",1,10,71346,"Look for small red or yellow Untainted Flowers in the wilds east of Ketharas and collect the seeds.",nil,true,"observed-object"}},
+    [97242]={"Yelmak's Medley","aa2aaaaa4e0ab3b2","H",0,{"speargrass cuttings",475546,277279,"item",1,4,71346,"Take Speargrass cuttings near the water in Orgrimmar's Valley of Honor. Cattails count separately.",nil,true,"observed-object"},{"handful of cattails",475531,277278,"item",1,2,71346,"Collect Cattails near the water in Orgrimmar's Valley of Honor. Speargrass counts separately.",nil,true,"observed-object"}},
 }
 function AT.GetRankQuestItemFieldHint(qid,item,o)
     local p=pos(qid) and questItemFieldHints[qid]
@@ -3764,7 +3782,10 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
         -- only; unknown quest/item state must not transform another objective.
         local complete=value(Q and Q.IsComplete,qid)
         if title~=p[1] or ready~=false or complete==true or complete==1 then return end
-        if rule[11]=="collection" then
+        if rule[11]=="observed-object" then
+            if not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+        end
+        if rule[11]=="collection" or rule[11]=="observed-object" then
             for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
                 local reader=Q[check]
                 if type(reader)=="function" then

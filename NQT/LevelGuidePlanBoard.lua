@@ -53,10 +53,10 @@ local function samePreview(a,b)
     local p,q=a.token,b.token
     if p or q then
         if type(p)~="table" or type(q)~="table" then return false end
-        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare"}) do
+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID"}) do
             if p[k]~=q[k] then return false end
         end
-        if p.prepContactCompare and p.exactPickupXP~=q.exactPickupXP then return false end
+        if (p.prepContactCompare or p.inPerson) and p.exactPickupXP~=q.exactPickupXP then return false end
     end
     -- Match all four displayed steps, including grouped pickup labels.
     -- A new member or later contact is a new preview even if the first
@@ -401,7 +401,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 fieldText(c.title,c,12,26,fieldW,24,title)
                 local avail,xp,risk=labels(p and p.evidence or {},dungeon)
                 if dungeon and p.evidence then
-                    if int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
+                    if p.token and p.token.inPerson and int(p.evidence.reportedZeroRewards)>0 then
+                        risk="Game reports no XP for this quest"
+                    elseif int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
                     elseif p.evidence.coversNextLevel then risk="This payout would cover the next level after hand-in" end
                     if preview and prepOptions and #prepOptions>1 and mode~="unknownLocation" then
                         for j,localPick in ipairs(prepOptions) do
@@ -450,7 +452,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     local party=ready.party=="formed" and "Party formed, readiness unverified"
                         or ready.party=="raid" and "Switch from raid to a five-player party"
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                    note=aboveBand and "Above the normal run range. Check party, entry and travel."
+                    note=p.token and p.token.inPerson and "Quest offer open. Party and entry are not verified."
+                        or aboveBand and "Above the normal run range. Check party, entry and travel."
                         or belowBand and "Below the normal run range. Pick up only; entry not verified."
                         or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
                         or party..". Entry and travel not verified."
@@ -517,7 +520,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 c.otherPickup:SetShown(c.prepSibling~=nil)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
-                c.use.caption:SetText(chapterVisible and "Follow chapter" or dungeon and "Use prep plan" or short and "Use next level"
+                local openedOffer=p and dungeon and p.token and p.token.inPerson
+                c.use.caption:SetText(chapterVisible and "Follow chapter" or openedOffer and "Review in guide"
+                    or dungeon and "Use prep plan" or short and "Use next level"
                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
                 c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
                     and (not chapterVisible or not short and p.canFollow==true))

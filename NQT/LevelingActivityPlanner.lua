@@ -123,8 +123,19 @@ local function normalize(context,p)
     elseif p.stage=="prep" then
         -- C1 can offer a genuine current-chart pickup. A remote lead
         -- is not an instruction to set out or proof of a passable route.
-        action=action and context.inInstance==false and first.kind=="pickup" and first.mapID==context.mapID and first.routeEvidence=="scene"
-            and first.actor~=nil and first.questID~=nil and first.x~=nil
+        local t=p.token
+        local direct=type(t)=="table" and t.inPerson==true
+        local witnessed=direct and context.aboveBandDungeonPrep~=false and not (ready.prepAboveBand or ready.prepBelowBand)
+            and context.onTaxi==false and context.raid==false and first.routeEvidence=="none"
+            and first.x==nil and first.y==nil and t.x==nil and t.y==nil
+            and t.method=="detail" and t.owner==context.owner and t.guid==context.guid and t.level==context.level
+            and t.faction==context.faction and t.mapID==context.mapID and t.rawMapID==context.rawMapID
+            and t.rawMapID==t.mapID and t.questID==first.questID and t.actor==first.actor and id(t.entity)
+            and text(t.actorGUID) and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity
+            and e.available==1 and e.rewardScope=="after_dungeon_quest"
+        action=action and context.inInstance==false and first.kind=="pickup" and first.mapID==context.mapID
+            and first.actor~=nil and first.questID~=nil
+            and (witnessed or not direct and first.routeEvidence=="scene" and first.x~=nil)
         if ready.prepAboveBand or ready.prepBelowBand then
             local t=p.token
             -- This is one current paying quest, not a scored dungeon run.
@@ -287,7 +298,7 @@ local function prepIdentity(context,p)
     local s=p and p.steps[1]
     if type(t)~="table" or p.stage~="prep" or p.disposition~="actionable" or p.readiness.upperAccessCheck or not s
         or t.owner~=context.owner or t.guid~=context.guid or t.faction~=context.faction or t.level~=context.level
-        or not id(t.entity) or not id(t.questID) or not prepMethods[t.method] or not text(t.placeID)
+        or t.inPerson==true or not id(t.entity) or not id(t.questID) or not prepMethods[t.method] or not text(t.placeID)
         or s.questID~=t.questID or s.actor~=t.actor or s.mapID~=t.mapID
         or s.x~=t.x or s.y~=t.y or not coordinate(t.x) or not coordinate(t.y) then return end
     return t
@@ -1346,7 +1357,7 @@ function AT.SameLevelingActivityChoice(before,after)
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP"}) do
+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID"}) do
         if a[key]~=b[key] then return false end
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]

@@ -2282,7 +2282,7 @@ function AT.InitQuestRoute()
     if observer or not CreateFrame then return end
     ensureRouteArt()
     observer=CreateFrame("Frame")
-    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake
+    local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady
     observer:SetScript("OnEvent",function(_,event)
         if event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
@@ -2290,6 +2290,9 @@ function AT.InitQuestRoute()
             if cold then nativePathUpdated=true
             elseif warm then warmPath=warm
             elseif newFocusPose then positionWake=newFocusPose
+            elseif scopeTurnIn and selectionSource=="nearby-turn-in" then
+                movingReady=movingReady or call(AT.GetMovingReadyNativeRouteToken)
+                if not movingReady then return end
             else return end
         else
             normalEvent=true
@@ -2311,15 +2314,20 @@ function AT.InitQuestRoute()
         eventPending=true
         local function update()
             eventPending=nil
-            local normal,changed,path,previous,pose=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake
-            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake=nil,nil,nil,nil,nil
+            local normal,changed,path,previous,pose,ready=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady
+            normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady=nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
                 local advanced=not wake and previous and call(AT.WakeWarmAutomaticNativeQuestRoute,previous)==true
                 -- Never hold the old path across a just-proven goal change,
                 -- including when player coordinates briefly aren't readable.
-                if advanced then painted=nil end
-                if normal or wake or advanced or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
+                local moved=ready and call(AT.WakeMovingReadyNativeRoute,ready)==true
+                if moved then
+                    call(AT.CancelQuestWalking)
+                    metadata=nil
+                end
+                if advanced or moved then painted=nil end
+                if normal or wake or advanced or moved or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end

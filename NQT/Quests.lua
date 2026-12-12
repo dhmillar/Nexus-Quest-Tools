@@ -6,6 +6,7 @@ local manualHUDQuest, manualWasReady, retiringManual, manualFromMap
 local restoreMapQuestOnce, reassertMapQuestOnce
 local focusTurnIn, observedTurnIn, resolveTurnInPoint, recordedTurnInPoint
 local autoFocusArea, darkmoonTurnIn
+local movingReadyHold
 local runtime={}
 local exactAutomaticObjective, liveMovingHandIn
 
@@ -178,7 +179,7 @@ local function release()
         call(Q.RemoveQuestWatch, id)
     end
     focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, focusTurnIn = nil, nil, nil, nil, nil, nil
-    autoFocusArea=nil
+    autoFocusArea,movingReadyHold=nil,nil
     save()
 end
 
@@ -934,6 +935,10 @@ local function run()
     if best then
         if best==focus or acquire(best,bestTurnIn) then
             focusTurnIn=bestTurnIn
+            if bestTurnIn and bestTurnIn[1] then
+                -- A late event must not give a cached role to another character/settings owner.
+                bestTurnIn.autoRouteOwner,bestTurnIn.autoRouteSettings=AT.char,db
+            end
             autoFocusArea=currentZone or ctx and ctx.id
             noteNear(best,ctx,bestDist)
             if not bestTurnIn and nextBest and not nextTurnIn and currentZone==ctx.id
@@ -1064,10 +1069,158 @@ local function nativeTurnIn(id,map,lookup)
     end
 end
 
+-- Late native ready POIs can move the same roaming recipient. Keep
+-- this event-specific proof independent of rank, watch or tracker writes.
+local movingStockOther={"IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingCorpse","IsSuperTrackingContent"}
+local function movingReadyScene(t)
+    local db=AT.db
+    if not (t and t.owner==AT.char and t.db==db and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+        and db.enabled==true and db.showQuestRoute~=false and db.autoFocus==true and focus==t.quest
+        and focusTurnIn and not focusTurnIn.liveSight and autoFocusArea==t.map
+        and focusTurnIn.autoRouteOwner==t.owner and focusTurnIn.autoRouteSettings==db
+        and call(M.GetBestMapForUnit,"player")==t.map and call(UnitFactionGroup,"player")==t.side) then return false end
+    local _,build=call(GetBuildInfo)
+    return build==t.build
+end
+
+local function movingReadyScope(t)
+    if not movingReadyScene(t) or not rawequal(t.point,focusTurnIn) and not rawequal(t,movingReadyHold) then return false end
+    local q,mode=call(AT.GetWalkingNavigationID)
+    if q~=t.quest or mode~="nearby-turn-in" or call(Q.IsOnQuest,q)~=true or call(Q.ReadyForTurnIn,q)~=true
+        or call(S.IsSuperTrackingQuest)~=true or call(S.GetSuperTrackedQuestID)~=q then return false end
+    local function off(fn,...)return call(fn,...)==false end
+    if not (off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+        and off(InCombatLockdown)) then return false end
+    local types=Enum and Enum.SuperTrackingType
+    if types and types.Quest~=nil and call(S.GetHighestPrioritySuperTrackingType)~=types.Quest then return false end
+    for _,name in ipairs(movingStockOther) do
+        local read=rawget(S,name)
+        if not ordinary(read) or type(read)=="function" and not off(read) then return false end
+    end
+    local info=call(M.GetMapInfo,t.map)
+    local parent=field(info,"parentMapID")
+    return field(info,"mapID")==t.map and field(info,"mapType")==((Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3)
+        and (parent==1414 or parent==1415)
+end
+
+function AT.GetMovingReadyNativeRouteToken()
+    local a=focusTurnIn
+    local rows=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[focus]
+    if not a or a.liveSight or not a[1] or a[1]~=autoFocusArea or not AT.char or not AT.db
+        or a.autoRouteOwner~=AT.char or a.autoRouteSettings~=AT.db or not isType(rows,"table") or #rows<2 or #rows>16 or not (Q and M and S) then return end
+    if movingReadyScene(movingReadyHold) then return movingReadyHold end
+    movingReadyHold=nil
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if (build=="71139" or build=="71309" or build=="71346") and (side=="Alliance" or side=="Horde") then
+        return {quest=focus,map=a[1],point=a,owner=AT.char,db=AT.db,side=side,build=build}
+    end
+end
+
+local function readableMovingNative(row,t)
+    if not isType(row,"table") then return end
+    local quest=rawget(row,"questID")
+    if not validID(quest) or quest~=t.quest then return end
+    local kind,start=rawget(row,"inProgress"),rawget(row,"isQuestStart")
+    if ordinary(kind) and kind==true or ordinary(start) and start==true then return end
+    local id,ui,transition=rawget(row,"mapID"),rawget(row,"uiMapID"),rawget(row,"isMapTransition")
+    local x,y=rawget(row,"x"),rawget(row,"y")
+    if not ordinary(kind) or kind~=false or not ordinary(start) or start~=false
+        or not finite(id) or id~=t.map or not ordinary(ui) or ui and ui~=id
+        or not ordinary(transition) or transition and transition~=false or not xyValid(x,y) then return false end
+    return true,x,y
+end
+
+local function inspectMovingReady(t,native)
+    if not movingReadyScope(t) then return end
+    local a=t.point
+    local points=native or call(Q.GetQuestsOnMap,t.map)
+    if not isType(points,"table") or #points>256 then return end
+    if movingReadyHold~=t and rawequal(focusTurnIn,a) then
+        for _,row in ipairs(points) do
+            local ok,x,y=readableMovingNative(row,t)
+            if ok and x==a[2] and y==a[3] then return false,false end
+        end
+    end
+    local w,ox,oy=worldPosition(t.map,a[2],a[3])
+    if w==nil or not finite(ox) or not finite(oy) then return end
+    local rows=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[t.quest]
+    if not isType(rows,"table") or #rows<2 or #rows>16 then return end
+    local receiver,nearOld,count,observed=nil,false,0,{}
+    local side=t.side=="Alliance" and 1 or 2
+    for _,r in ipairs(rows) do
+        if r[6]==0 or r[6]==side then
+            if r[1]~=t.map or r[4]~=1 or not validID(r[5]) or receiver and receiver~=r[5]
+                or not isType(r[7],"string") or r[7]=="" then return end
+            local world,x,y=worldPosition(t.map,r[2],r[3])
+            if world~=w or not finite(x) or not finite(y) then return end
+            receiver,count=r[5],count+1
+            if (x-ox)^2+(y-oy)^2<=2^2 then nearOld=true end
+            observed[count]={x,y}
+        end
+    end
+    if not nearOld or count<2 then return end
+    local distinct
+    for _,r in ipairs(observed) do if (r[1]-ox)^2+(r[2]-oy)^2>=8^2 then distinct=true;break end end
+    if not distinct then return end
+    local found,sx,sy,corroborated,other,ambiguous,oldPresent
+    for _,row in ipairs(points) do
+        local ok,x,y=readableMovingNative(row,t)
+        if ok==false then ambiguous=true
+        elseif ok then
+            local actual,wx,wy=worldPosition(t.map,x,y)
+            if actual~=w or not finite(wx) or not finite(wy) then
+                ambiguous=true
+            elseif (wx-ox)^2+(wy-oy)^2<=2^2 then
+                oldPresent=true
+            else
+                other=true
+                if found and (x~=sx or y~=sy) then ambiguous=true
+                elseif not found then
+                    found,sx,sy=true,x,y
+                    if (wx-ox)^2+(wy-oy)^2>=8^2 and matchesTurnInReference(t.quest,t.map,x,y) then
+                        for _,v in ipairs(observed) do
+                            if (wx-v[1])^2+(wy-v[2])^2<=2^2 then corroborated=true;break end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if not movingReadyScope(t) then return end
+    if oldPresent then
+        if movingReadyHold==t then
+            focusTurnIn,movingReadyHold=t.point,nil
+            return true,false
+        end
+        return false,false
+    end
+    if not other then return false,false end
+    if ambiguous or not corroborated then
+        -- A real different marker displaced A but no single same-recipient
+        -- destination is known. Do not reissue A or accept a guessed B.
+        if movingReadyHold==t then return false,true end
+        movingReadyHold=t
+        return true,true
+    end
+    focusTurnIn,movingReadyHold={t.map,sx,sy,autoRouteOwner=t.owner,autoRouteSettings=t.db},nil
+    return true,false
+end
+
+function AT.WakeMovingReadyNativeRoute(t)
+    return inspectMovingReady(t)==true
+end
+
+local function holdMovingReadyRoute(id)
+    local t=movingReadyHold
+    if t and t.quest==id and movingReadyScene(t) then return true end
+end
+
 -- During a player-position gap, only positive current native evidence can
 -- displace a published ready route. An empty/uncertain read or a reordered
 -- list that still contains the same hand-in does not invalidate it.
-function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
+function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y,adoptMoving)
     if seasonalDarkmoon(id) then
         if not validID(map) or not xyValid(x,y) or not AT.IsQuestTurnInNavigation(id) then return false end
         local m,px,py=darkmoonTurnIn(id)
@@ -1089,6 +1242,12 @@ function AT.HasReplacedNativeQuestTurnInPoint(id,map,x,y)
                     changed=true
                 end
             end
+        end
+    end
+    if changed and adoptMoving then
+        local t=AT.GetMovingReadyNativeRouteToken()
+        if t and t.quest==id and t.map==map and t.point[2]==x and t.point[3]==y then
+            inspectMovingReady(t,points)
         end
     end
     return changed
@@ -1344,6 +1503,7 @@ end
 function AT.GetQuestTurnInPoint(id,viewMap)
     if not AT.IsQuestTurnInNavigation(id) then return end
     if seasonalDarkmoon(id) then return darkmoonTurnIn(id) end
+    if holdMovingReadyRoute(id) and not AT.GetQuestHUDManualFocus() then return end
     if focus==id and focusTurnIn and focusTurnIn[1] and not AT.GetQuestHUDManualFocus() then return unpack(focusTurnIn) end
     local m,x,y=resolveTurnInPoint(id,viewMap,false)
     if m then return m,x,y end
@@ -2041,6 +2201,7 @@ function AT.GetFocusedQuestRouteTargets(mapID)
         return id,targets,backups
     end
     if AT.IsQuestTurnInNavigation(id) then
+        if source=="nearby-turn-in" and holdMovingReadyRoute(id) then return id,targets,backups end
         local m,x,y=AT.GetQuestTurnInPoint(id,mapID)
         if not m then
             m,x,y=liveMovingHandIn(id,mapID,ctx)
@@ -2349,6 +2510,7 @@ function AT.RefreshQuests(routeAlreadyHandled)
     if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
         local nativePOI=runtime.routeProjectionDirty==true
         runtime.routeDirty,runtime.routeProjectionDirty=nil,nil
+        if nativePOI and movingReadyScene(movingReadyHold) then inspectMovingReady(movingReadyHold) end
         local q,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
         if q==focus and validID(q) and (source=="nearby" or source=="nearby-turn-in") then
             changedTarget=call(AT.InvalidateAutoQuestRouteTargets,q,source,nativePOI)==true or nil
