@@ -56,9 +56,19 @@ local function samePreview(a,b)
             if p[k]~=q[k] then return false end
         end
     end
-    local x,y=a.steps[1],b.steps[1]
-    return x and y and x.kind==y.kind and x.questID==y.questID and x.actor==y.actor
-        and x.itemID==y.itemID and x.mapID==y.mapID and x.x==y.x and x.y==y.y
+    -- Match all four displayed steps, including grouped pickup labels.
+    -- A new member or later contact is a new preview even if the first
+    -- quest and its verified point have not changed.
+    for i=1,4 do
+        local x,y=a.steps[i],b.steps[i]
+        if (x==nil)~=(y==nil) then return false end
+        if x then
+            for _,k in ipairs({"kind","questID","actor","itemID","mapID","x","y","title","detail","routeEvidence","actionable"}) do
+                if x[k]~=y[k] then return false end
+            end
+        end
+    end
+    return a.steps[1]~=nil
 end
 local function brief(value,cap)
     if not text(value) or #value<=cap then return value end
@@ -108,7 +118,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end)
     end
     sheet.close=button(sheet,"Back",82,function()
-        if sheet.preview then sheet.preview,sheet.chapterOnly=nil,nil;handlers.refresh()
+        if sheet.reviewChange then sheet:Close()
+        elseif sheet.preview then sheet.preview,sheet.chapterOnly=nil,nil;handlers.refresh()
         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
         else sheet:Close() end
     end)
@@ -202,14 +213,54 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         return c
     end
     sheet.cards={card(),card()}
+    local recovery=CreateFrame("Frame",nil,sheet)
+    fill(theme,recovery,panel):SetAllPoints()
+    recovery.accent=fill(theme,recovery,rule)
+    recovery.tag=ink(theme,recovery,11,mint)
+    recovery.title=ink(theme,recovery,19,gold,true)
+    recovery.copy=ink(theme,recovery,13,white,true)
+    sheet.recovery=recovery
+    sheet.reviewPlans=button(recovery,"Review updated plans",163,function()
+        if not sheet.reviewChange then return end
+        sheet.reviewChange,sheet.notice=nil,nil
+        handlers.refresh()
+    end)
+    sheet.reviewPlans:Hide();recovery:Hide()
+    local function paintRecovery(self,w,h)
+        for _,c in ipairs(self.cards) do
+            c.plan,c.prepSibling=nil,nil
+            for _,b in ipairs({c.preview,c.use,c.otherPickup,c.chapterToggle}) do b:Hide() end
+            c:Hide()
+        end
+        for _,b in ipairs({self.handIn,self.compareAlternative,self.walks,self.dungeons,self.bags,self.bagMore}) do b:Hide() end
+        self:SetScript("OnUpdate",nil)
+        fieldText(self.tag,self,14,9,195,14,"LEVEL GUIDE / PLAN BOARD")
+        fieldText(self.title,self,14,25,w-120,27,"Preview changed")
+        box(self.close,self,w-94,11,82,24)
+        fieldText(self.caption,self,14,53,w-28,32,self.reviewChange.reason
+            or "The opening step or itinerary no longer matches what you were reviewing.")
+        box(self.line,self,14,79,w-28,1)
+        local rw=math.min(w-28,572)
+        local rx=math.floor((w-rw)/2)
+        local rh=math.min(202,h-99)
+        box(recovery,self,rx,88,rw,rh)
+        box(recovery.accent,recovery,0,0,3,rh)
+        fieldText(recovery.tag,recovery,15,13,rw-30,16,"PREVIOUS PREVIEW")
+        fieldText(recovery.title,recovery,15,34,rw-30,44,self.reviewChange.title)
+        fieldText(recovery.copy,recovery,15,82,rw-30,45,"Review the updated choices before using a plan.")
+        box(self.reviewPlans,recovery,15,rh-41,163,26)
+        fieldText(self.foot,self,14,h-25,w-28,20,"This preview didn't select a plan or change your map pin.")
+        recovery:Show();self.reviewPlans:Show()
+    end
     function sheet:Close()
-        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly=nil,nil,nil,nil,nil,nil
+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
+        recovery:Hide();self.reviewPlans:Hide()
         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
         if handlers.allowed() then
-            self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset=nil,nil,nil,nil;self:Show()
+            self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil;self:Show()
             if handlers.refreshBag then handlers.refreshBag() end
             handlers.refresh()
         end
@@ -217,6 +268,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     function sheet:Paint(decision,context)
         if not self:IsShown() then return end
         local w,h=context.width,context.height
+        if self.reviewChange then paintRecovery(self,w,h);return end
+        recovery:Hide();self.reviewPlans:Hide();self.dungeons:Show()
         self:SetScript("OnUpdate",decision.walkMonitor and updateWalk or nil)
         local choices=sortedDecision(decision)
         local bagPlans=type(decision.bagPlans)=="table" and decision.bagPlans or {}
@@ -229,10 +282,19 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         self.payout=decision.payout
         local prepOptions=decision.prepOptions
         if self.preview then
-            local scope=self.preview.kind=="payout" and {self.payout} or self.preview.kind=="bag" and bagPlans
-                or self.preview.kind=="dungeon" and prepOptions or choices
+            local before=self.preview
+            local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans
+                or before.kind=="dungeon" and prepOptions or choices
             for _,p in ipairs(scope) do
-                if samePreview(self.preview,p) then preview=p;break end
+                if samePreview(before,p) then preview=p;break end
+            end
+            if not preview then
+                local step=before.steps and before.steps[1]
+                local previous=before.kind=="outdoor" and text(step and step.title) or text(before.title)
+                self.reviewChange={title=previous or "Selected plan",reason=text(context.notice)}
+                self.preview,self.chapterOnly=nil,nil
+                paintRecovery(self,w,h)
+                return
             end
             self.preview=preview
         end

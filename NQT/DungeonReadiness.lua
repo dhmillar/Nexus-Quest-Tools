@@ -401,6 +401,21 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==329 and intents and selected then
+        local strath=safe(AT.GetStratholmeQuestEvidence,result,place,r.quest,status)
+        if strath then
+            plan.stratholmeQuest=strath
+            plan.preparation={note=strath.note}
+            if strath.next then
+                if strath.stage=="duke_handoff" and plan.next.kind=="turn_in" and plan.next.actor==strath.next.actor
+                    and plan.next.mapID==strath.handoffMap then
+                    plan.next.label=strath.next.label
+                elseif not (strath.stage=="rescue_reward" and plan.next.kind=="turn_in" and title(plan.next.actor)) then
+                    plan.next=strath.next
+                end
+            end
+        end
+    end
     if inspectScene and spec[2]==2999 and intents and selected then
         local ruins=safe(AT.GetLordaeronQuestEvidence,result,place,r.quest,status)
         if ruins then

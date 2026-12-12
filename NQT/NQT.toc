@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
 ## Notes: Closest-quest tracking and a reusable named-target macro.
 ## Author: Dennis
-## Version: 1.5.1653
+## Version: 1.5.1654
 ## SavedVariables: AutoTrackDB
 ## SavedVariablesPerCharacter: AutoTrackCharDB
 ## OptionalDeps: ForeverDungeonJournal
@@ -47,6 +47,7 @@ BlackVaultEvidence.lua
 SunkenAltarEvidence.lua
 GnomereganGateEvidence.lua
 LordaeronQuestEvidence.lua
+StratholmeQuestEvidence.lua
 ShaperLandmarkEvidence.lua
 ScholomanceKeyEvidence.lua
 MapCoordinates.lua

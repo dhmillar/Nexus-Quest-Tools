@@ -649,6 +649,56 @@ function AT.GetLevelingGuideClassMask(q,d)
         and d[9]==reference[2] then return reference[1] end
 end
 end
+-- Some exact outdoor starts share a title, quest area and unrestricted
+-- racial mask. Bind the faction to the verified campaign identity, not
+-- a name match or a generic claim about all cauldron objects.
+-- The listed junctions require ALL preceding turn-ins. A held/ready
+-- predecessor, a different stage with the same title, and a cached local
+-- marker are not substitutes. Forever QuestInfo / exact game observations;
+-- sources and scoped replay cases are kept in the release evidence.
+do
+local campaign={
+    [208]={28,43,33,1,"Big Game Hunter",0,{188,193,197},1434,715},
+    [247]={20,30,331,0,"The Hunt Completed",2,{2,23,24},1440,12696},
+    [4321]={47,53,490,0,"Making Sense of It",0,{4285,4287,4288},1449,9117},
+    [5206]={50,60,139,0,"Marauders of Darrowshire",0,{5168,5181},1423,11063},
+    [5215]={50,53,28,0,"The Scourge Cauldrons",1},
+    [5216]={50,53,28,0,"Target: Felstone Field",1},
+    [5217]={50,53,28,0,"Return to Chillwind Camp",1},
+    [5219]={50,55,28,0,"Target: Dalson's Tears",1},
+    [5220]={50,55,28,0,"Return to Chillwind Camp",1},
+    [5222]={50,55,28,0,"Target: Writhing Haunt",1},
+    [5223]={50,55,28,0,"Return to Chillwind Camp",1},
+    [5225]={50,58,28,0,"Target: Gahrron's Withering",1},
+    [5226]={50,58,28,0,"Return to Chillwind Camp",1},
+    [5228]={50,53,28,0,"The Scourge Cauldrons",2},
+    [5229]={50,53,28,0,"Target: Felstone Field",2},
+    [5230]={50,53,28,0,"Return to the Bulwark",2},
+    [5231]={50,55,28,0,"Target: Dalson's Tears",2},
+    [5232]={50,55,28,0,"Return to the Bulwark",2},
+    [5233]={50,55,28,0,"Target: Writhing Haunt",2},
+    [5234]={50,55,28,0,"Return to the Bulwark",2},
+    [5235]={50,58,28,0,"Target: Gahrron's Withering",2},
+    [5236]={50,58,28,0,"Return to the Bulwark",2},
+    [5237]={50,58,28,0,"Mission Accomplished!",1},
+    [5238]={50,58,28,0,"Mission Accomplished!",2},
+    [6135]={56,60,139,1,"Duskwing, Oh How I Hate Thee...",2,{6022,6042,6133},1423,11878},
+    [6136]={56,60,139,1,"The Corpulent One",2,{6022,6042,6133},1423,11878},
+    [6144]={56,60,139,0,"The Call to Command",2,{6135,6136},1423,11878},
+}
+function AT.GetLevelGuideCampaignRule(q,d)
+    local r=campaign[q]
+    if r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[9]==r[5] then
+        return r
+    end
+end
+function AT.IsLevelGuideCampaignOffer(rule,offer,chart)
+    if not (rule and offer and positive(rule[9]) and rule[8]==chart and offer.entity==rule[9]
+        and safe(IsInInstance)==false) then return false end
+    local pane=_G.GossipFrame
+    return offer.direct==true or safe(pane and pane.IsVisible,pane)==true
+end
+end
 local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde",
@@ -2640,6 +2690,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
                 local factionRule=bundledFaction[q] or dungeonFaction[q]
                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
+                local campaign=AT.GetLevelGuideCampaignRule(q,d)
+                if campaign and campaign[6]>0 and side~=campaign[6] then factionOkay=false end
                 local repID,repSide,repClan
                 if not h and p.kind=="zone" and p.map==1443 then
                     repID,repSide,repClan=AT.LevelGuideCentaurRequirement(q,d)
@@ -2709,8 +2761,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if projection and retainedCold[q] and isDone~=true then isDone=planningDone(q) end
                 local checkPrior=projection and planningDone or done
                 local strictReady=not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,checkPrior)
+                local all=campaign and campaign[7]
+                if not h and canConsider and all and strictReady then
+                    for _,prior in ipairs(all) do
+                        if checkPrior(prior)~=true then strictReady=false;break end
+                    end
+                end
                 local documentedPrior=documentedChains[q]
-                local chain=strictChains[q]~=nil or documentedPrior~=nil
+                local chain=strictChains[q]~=nil or documentedPrior~=nil or all~=nil
                 local priorDone=false
                 for _,prior in ipairs(documentedPrior or {}) do if checkPrior(prior)==true then priorDone=true;break end end
                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
@@ -2718,13 +2776,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- An in-person offer can override incomplete local history; a map preview cannot.
                 local observedStart=nativeStarts[q]
                 local namedPoint=currentArea and fieldPoints[q] and fieldPoints[q][currentArea.id]
-                local exactAdvisoryOffer=not strictChains[q] and observedStart and observedStart.map==currentMap
+                local exactAdvisoryOffer=not all and not strictChains[q] and observedStart and observedStart.map==currentMap
                     and (validName(observedStart.name) or namedPoint and validName(namedPoint.catalogActor))
                 -- An unlabelled or remote POI can outlive the last character
                 -- state. Keep linked outdoor quests locked until the prior
                 -- step or an exact current offer is witnessed.
                 local outdoorOfferOkay=p.kind~="zone" or not pendingChain or gossipOffer or carried or exactAdvisoryOffer
-                local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil)
+                local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil
+                    and (not all or currentArea and currentArea.id==p.id and pickupOwner==AT.char
+                        and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                        and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                        and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                        and AT.IsLevelGuideCampaignOffer(campaign,gossipOffer,currentMap)))
                     and outdoorOfferOkay and not blockedStarts[q]
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
@@ -14591,6 +14654,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local strath=w.dungeonPlan and w.dungeonPlan.stratholmeQuest
+                if w.mode=="dungeons" and strath and w.selectedQuest==strath.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckStratholmeQuestBagChange,result,strath.questID,strath.state)==true then
+                    queueRefresh(false,true) -- exact selected head; no quest census
                 end
                 local ruins=w.dungeonPlan and w.dungeonPlan.lordaeronQuest
                 if w.mode=="dungeons" and ruins and w.selectedQuest==ruins.questID

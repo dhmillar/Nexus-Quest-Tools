@@ -746,7 +746,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
     -- taxi snapshot, never the ordinary off-board advice cache.
     local scopedZone=clean(stock) and type(stock)=="table" and rawequal(stock.issuer,stockIssuance)
         and rawequal(stock.point,target) and stock.ordinaryZone==true
-    if not (capital or island or scopedZone) and current and not current.stockZone and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    if not (capital or island or scopedZone) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -829,6 +829,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock)
     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction
+        -- A live, named port choice must not survive losing current
+        -- manual pin ownership or outdoor/floor authorization.
+        lastFlight.namedCrossing=advice.stage=="named_crossing_option"
         lastFlight.liveFlight=clean(advice.stage) and advice.stage=="choose_flight"
         lastFlight.mode=clean(advice.mode) and advice.mode or nil
         lastFlight.ferry=lastFlight.mode=="ferry"

@@ -758,6 +758,49 @@ local function classicTravelChart(map,world,isCapital)
     end
     return false
 end
+-- Blizzard names this crossing, and the shipped direct dock/quest
+-- instructions already use it in both directions. No exact 71139 ship
+-- stop is attested in this lane. Expose the ports as names in their zone,
+-- not as point destinations, a boarding radius or a timed network edge.
+local tanarisRegion={[1446]=true,[1449]=true,[1441]=true}
+local function rivergladesCrossing(origin,goal,startWorld,endWorld,x,y,side,stock)
+    local outgoing=startWorld==1 and endWorld==0 and tanarisRegion[origin.map] and goal.map==powder.map
+    local incoming=startWorld==0 and endWorld==1 and origin.map==powder.map and tanarisRegion[goal.map]
+    if not (outgoing or incoming) then return end
+    if not classicTravelChart(origin.map,startWorld,false) or not classicTravelChart(goal.map,endWorld,false)
+        or type(IsFalling)=="function" and safe(IsFalling)~=false
+        or type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")~=false
+        or type(UnitIsDeadOrGhost)=="function" and safe(UnitIsDeadOrGhost,"player")~=false then return end
+    local px,py,z,world=safe(UnitPosition,"player")
+    if not (num(px) and num(py) and num(z) and num(world) and world==startWorld
+        and (x-px)^2+(y-py)^2<=2^2)
+        or safe(AT.IsRecoveredWaypointOriginGround,origin,startWorld,px,py,z)~=true
+        or safe(AT.IsBundledColdOutdoorPin,goal,endWorld)~=true then return end
+    local _,kind=safe(AT.GetWalkingNavigationID)
+    if kind~="waypoint" then return end
+    -- Whether read from stock or OpenMap, the user's current exact pin
+    -- must still own this choice. No virtual quest/services destination.
+    if stock then
+        local observed=safe(AT.GetNativeUserWaypoint)
+        local original=field(stock,"native")
+        if not checkedPoint(observed) or not checkedPoint(original)
+            or observed.map~=original.map or observed.x~=original.x or observed.y~=original.y
+            or not rawequal(field(stock,"character"),AT.char)
+            or safe(C_Map.HasUserWaypoint)~=true then return end
+    else
+        local current,owner,chart=safe(AT.GetSelectedUserWaypoint)
+        if not checkedPoint(current) or current.map~=goal.map or current.x~=goal.x or current.y~=goal.y
+            or not positiveID(chart) and not (ordinary(owner) and type(owner)=="table") then return end
+    end
+    if safe(UnitFactionGroup,"player")~=side then return end
+    local a,b=outgoing and steam or powder,outgoing and powder or steam
+    local an,bn=outgoing and " in Tanaris" or " in the Riverglades",outgoing and " in the Riverglades" or " in Tanaris"
+    return {id=outgoing and "steamwheedle-powderfuse" or "powderfuse-steamwheedle",
+        mode="ferry_option",stage="named_crossing_option",complete=false,
+        board={map=a.map,name=a.name},land={map=b.map,name=b.name},goal={map=goal.map,x=goal.x,y=goal.y},
+        instruction=("Take the ferry from %s%s to %s%s. Recheck your pin after landing. Walking approaches unverified."):format(
+            a.name,an,b.name,bn)}
+end
 -- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
 -- claim. Retain original goal and expose both unverified ground legs.
 -- Only existing witnessed ship/zeppelin stops are candidates here.
@@ -942,6 +985,11 @@ function AT.GetOverseasPinCrossings(origin,goal)
         if a.groundAccessLowerBound~=b.groundAccessLowerBound then return a.groundAccessLowerBound<b.groundAccessLowerBound end
         return a.id<b.id
     end)
+    local named=rivergladesCrossing(origin,goal,startWorld,endWorld,x,y,side,targetStock)
+    -- This named crossing connects the selected regions directly. Preserve
+    -- all previous alternatives in their existing order; do not pretend
+    -- the name-only option has an elapsed time or a measured walking cost.
+    if named then table.insert(choices,1,named) end
     if #choices>0 then return choices end
 end
 
