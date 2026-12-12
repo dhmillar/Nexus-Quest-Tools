@@ -633,7 +633,85 @@ local function exactConnection(D,sx,sy,x,y)
     if bridged then return true,contours end
     return false
 end
-local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap)
+-- Optional additional ALT bounds for ordinary same-component walks. These
+-- distances use a relaxed reciprocal graph; guards in the actual solver
+-- can only increase true distance. No contour or goal admission changes.
+local function ordinaryProfile(D,atlas,P,tx,ty,h)
+    if not (P and P.proof==D.topologyProof) then return end
+    if P.side and P.side~=0 then
+        -- Every cut used offline must still be forbidden by this query.
+        -- Extra current hazards can only raise the true walk length.
+        if playerSide()~=P.side or not h or not P.guards then return end
+        for _,guard in ipairs(P.guards) do
+            local found
+            for _,r in ipairs(h.rows) do
+                if r[1]==guard[1] and r[2]==guard[2] and r[3]==guard[3]
+                    and r[4]==guard[4] and r[5]==guard[5] then found=true;break end
+            end
+            if not found then return end
+        end
+    end
+    local stride=P.n*4
+    local function index(x,y) return floor(x/atlas.step)*atlas.groups+floor(y/atlas.step)+1 end
+    local function range(k)
+        local band=P.runs[floor((k-1)/atlas.groups)]
+        if band then
+            local low,high,found=1,#band/2
+            while low<=high do
+                local i=floor((low+high)/2)
+                if band[2*i-1]<=k then found=i;low=i+1 else high=i-1 end
+            end
+            if found then
+                local offset=(k-band[2*found-1])*stride
+                local row=band[2*found]
+                if offset+stride<=#row then
+                    local values={}
+                    for a=offset+1,offset+stride,2 do
+                        local d,e=row:byte(a,a+1)
+                        if not (digits[d] and digits[e]) then return end
+                        values[#values+1]=digits[d]*64+digits[e]
+                    end
+                    return values
+                end
+            end
+        end
+        return false -- All component cells in this region saturated.
+    end
+    local goal=range(index(tx,ty))
+    if goal==nil then return end
+    local memo={}
+    return function(x,y)
+        local k=index(x,y)
+        if memo[k]~=nil then return memo[k] end
+        local r=range(k)
+        local v=0
+        if r~=nil then
+            for i=1,stride/2,2 do
+                v=math.max(v,(goal and goal[i] or P.cap)-(r and r[i+1] or P.cap),
+                    (r and r[i] or P.cap)-(goal and goal[i+1] or P.cap))
+            end
+        end
+        local cost=v*P.quantum*1000
+        memo[k]=cost
+        return cost
+    end
+end
+
+local function ordinaryRegionalBound(D,atlas,group,sx,sy,tx,ty,h)
+    if not atlas or not (atlas.regional or atlas.regionalGuard)
+        or not D.endpointFlags2 or not D.topologyProof
+        or D.navigationBuild~=tonumber(geometryEvidenceBuild()) or group~=atlas.component
+        or component(D,tx,ty)~=group or (sx-tx)^2+(sy-ty)^2<315^2 then return end
+    local a,_,layer,narrow=bits(D,sx,sy)
+    local b,_,endLayer,endNarrow=bits(D,tx,ty)
+    if not (a and b) or layer or narrow or endLayer or endNarrow then return end
+    local universal=ordinaryProfile(D,atlas,atlas.regional,tx,ty,h)
+    local guarded=ordinaryProfile(D,atlas,atlas.regionalGuard,tx,ty,h)
+    if not (universal and guarded) then return universal or guarded end
+    return function(x,y) return math.max(universal(x,y),guarded(x,y)) end
+end
+
+local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipContours,validated,visitCap,allowRegional)
     local W=D.ny*D.cells
     local h=factionHazards(D.world)
     local contours,needsBridge
@@ -779,7 +857,9 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
         remainingAfter=gate[3]+remaining
         if atlas then entryIntervals,entryBounds=rangeAt(region(entryX,entryY)),{} end
     end
-    local function heuristic(x,y,afterGate)
+    local regional=allowRegional and not (contours or estimateOnly or goals)
+        and ordinaryRegionalBound(D,atlas,group,sx,sy,tx,ty,h)
+    local function heuristic(x,y,afterGate,baseOnly)
         -- With one admitted cross-partition proof, an exact target in the
         -- other partition must use this gate. Regular and local same-group
         -- edges stay on their original side; Euclidean bounds stay valid
@@ -808,7 +888,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
         else
             geometric=octile(max(lowX-x,0,x-highX),max(lowY-y,0,y-highY))
         end
-        return max(lowerBound(x,y),geometric)
+        return max(lowerBound(x,y),geometric,not baseOnly and regional and regional(x,y) or 0)
     end
     local source=encode(sx,sy)
     local g,parents,heap,queued={[source]=0},{},{},{}
@@ -844,14 +924,14 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
         end
         return first
     end
-    local initial=heuristic(sx,sy)
+    local initial=heuristic(sx,sy,nil,true)
     -- A long route in a proven connected component can need more search.
     -- Keep the original frame budget, and never extend a speculative search.
     if limit==KNOWN_CONNECTED_VISITS and initial/UNIT*TILE/D.cells>=3000 then
         limit=DISTANT_CONNECTED_VISITS
     end
     if visitCap then limit=math.min(limit,visitCap) end
-    push(source,0,initial)
+    push(source,0,regional and math.max(initial,regional(sx,sy)) or initial)
     local done,cancelled,visits,baseSearch
     visits=0
     local function finish(a,b,c,d)
@@ -1042,7 +1122,7 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy,witness
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional)
     -- The origin proof belongs to this request, not future player movement or a later objective.
     local witness
     if witnessOrigin then
@@ -1165,7 +1245,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
             C_Timer.After(0,projectBatch)
         end
         projectBatch()
-    end,false,goals,onWork,ordinaryOnly,verifiedContours,visitCap)
+    end,false,goals,onWork,ordinaryOnly,verifiedContours,visitCap,allowRegional)
     return function() stopped=true;cancel() end
 end
 -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
@@ -4614,7 +4694,7 @@ function api.WalkPath(_,from,to,callback,onWork,pinTarget)
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
     local ok,contours=exactConnection(D,sx,sy,tx,ty)
     if not ok then return nil,"unreachable" end
-    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness)
+    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness,nil,nil,pinTarget and not witness)
 end
 -- Direction is a search order, never a new terrain edge. Ordinary dry
 -- group adjacency, contours and faction cuts used here are reciprocal.
