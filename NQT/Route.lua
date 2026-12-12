@@ -297,9 +297,9 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local px,py,originReason,recovered
+    local px,py,originReason,recovered,coldGround
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        px,py,originReason,recovered=AT.GetWaypointPlayerCoordinates(playerMap,true)
+        px,py,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(playerMap,true)
         if originReason then return nil,originReason end
     else
         local player=call(maps.GetPlayerMapPosition,playerMap,"player")
@@ -335,7 +335,7 @@ local function data(quest)
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
-        caveStaging=staging~=nil, rotating=minimapProjection and rotating}
+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating}
 end
 
 local function place(line, x1, y1, x2, y2)
@@ -1095,6 +1095,9 @@ local function heldTurnInReplaced(quest,point)
 end
 
 local function holdPainted(quest,from)
+    -- A double-blank projection was proven only for its exact active
+    -- sample. Losing that proof is not permission to show stale pixels.
+    if painted and painted.coldGround and not from then return false end
     if not painted or painted.snapshot.quest~=quest or painted.faction~=routeFaction()
         or not routeFloorCurrent(painted.snapshot.path,from) then return false end
     local now=call(GetTime) or 0
@@ -1244,7 +1247,7 @@ local function draw()
     end
     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
-        minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
+        coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
     if not count then
         -- World-map progress continues; retain the last minimap geometry
@@ -1418,15 +1421,19 @@ local function fastMinimap()
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-    local x,y,originReason
+    local x,y,originReason,_,coldGround
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        x,y,originReason=AT.GetWaypointPlayerCoordinates(map,true)
+        x,y,originReason,_,coldGround=AT.GetWaypointPlayerCoordinates(map,true)
         if originReason then return false end
     else
         local pos=call(maps.GetPlayerMapPosition,map,"player")
         if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
     end
-    if not frac(x,y) or (x==0 and y==0) then return holdFastMinimapWithoutPosition(p,cached,nav,now) end
+    if not frac(x,y) or (x==0 and y==0) then
+        if p.coldGround then return false end
+        return holdFastMinimapWithoutPosition(p,cached,nav,now)
+    end
+    p.coldGround=coldGround==true
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()

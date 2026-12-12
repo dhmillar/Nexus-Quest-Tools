@@ -1523,9 +1523,58 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     details.finishText=ink(content,14,white,true)
     details.xpHead=ink(content,12,mint)
     details.xpText=ink(content,14,white,true)
+    details.jumps={}
+    details.sections={}
+    details.track=paint(details,{.28,.22,.15,1})
+    details.thumb=paint(details,{.92,.70,.35,1})
+    function details:Meter(offset)
+        local limit=self.scrollMax or 0
+        if limit<=3 or not self.barH then return end
+        local fraction=math.max(0,math.min(1,offset/limit))
+        local thumb=math.min(self.barH,math.max(16,self.barH*self.barH/(self.barH+limit)))
+        box(self.thumb,self,self.barX+1,self.barY+(self.barH-thumb)*fraction,4,thumb)
+        local current=1
+        -- A short final chapter may not be long enough to reach the top.
+        if fraction>=.999 then current=#self.sections
+        else
+            for i,entry in ipairs(self.sections) do if (entry.offset or 0)<=offset+1 then current=i end end
+        end
+        for i,b in ipairs(self.jumps) do
+            if b:IsShown() then
+                b.bg:SetColorTexture(i==current and .24 or .093,i==current and .17 or .081,i==current and .086 or .060,1)
+            end
+        end
+        self.foot:SetText(("Reading  %d%%   /   Use a section or scroll"):format(math.floor(fraction*100+.5)))
+    end
+    function details:SetOffset(value)
+        local offset=math.min(self.scrollMax or 0,math.max(0,value))
+        self.scroll:SetVerticalScroll(offset)
+        self:Meter(offset)
+    end
+    details.scroll:SetScript("OnVerticalScroll",function(_,value)
+        if ordinary(value) and type(value)=="number" then details:Meter(value) end
+    end)
+    local function stepClick(caption,fn)
+        local b=theme.button(details,caption,72,21,0,0,function(btn)
+            if not (btn:IsShown() and details:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown()
+                and desk:IsShown() and desk.census==w.result and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()) then return end
+            fn(btn)
+        end)
+        face(b.caption,12)
+        return b
+    end
+    for i=1,4 do
+        local j=i
+        details.jumps[i]=stepClick("",function()
+            local r=details.sections[j]
+            if r then details:SetOffset(r.offset) end
+        end)
+    end
+    details.up=stepClick("^",function()details:SetOffset(details.scroll:GetVerticalScroll()-40)end)
+    details.down=stepClick("v",function()details:SetOffset(details.scroll:GetVerticalScroll()+40)end)
+    details.up.caption:SetTextColor(unpack(gold));details.down.caption:SetTextColor(unpack(gold))
     if theme.wheel then theme.wheel(details.scroll,function(self,delta)
-        local at=self:GetVerticalScroll()
-        self:SetVerticalScroll(math.min(details.scrollMax or 0,math.max(0,at-delta*40)))
+        details:SetOffset(self:GetVerticalScroll()-delta*40)
     end) end
     details.foot=ink(details,12,muted,true)
     desk.details=details
@@ -1659,18 +1708,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact,finish,whyXP)
         details:SetShown(self.reading==item.id)
-        if not details:IsShown() then self.reading=nil;return end
+        if not details:IsShown() then self.reading=nil;details.rendered=nil;return end
         box(details,self,boxX,boxY,boxW,boxH)
         label(details.head,details,13,11,boxW-92,17,item.actionable and "FIELD INSTRUCTIONS" or "IF OFFERED")
         box(details.close,details,boxW-71,8,60,24)
         label(details.title,details,12,38,boxW-24,52,item.name)
-        local sw,sh=boxW-24,boxH-130
-        box(details.scroll,details,12,96,sw,sh)
+        -- Measure at the narrowest final text width. The rail never sits
+        -- over text. Keep the compact canvas height when space permits.
+        local sw,sh=boxW-47,boxH-130
+        local sections={{label="Objectives",offset=0}}
+        details.sections=sections
         details.body:SetWidth(sw);details.body:SetHeight(0);details.body:SetText(goal)
         local wanted=read(details.body.GetStringHeight,details.body) or (#goal/30+1)*18
         local h=math.max(20,math.ceil(wanted)+3)
         details.body:SetHeight(h)
-        local function block(head,body,title,text)
+        local function block(head,body,title,text,caption)
+            sections[#sections+1]={label=caption,offset=h+12}
             label(head,content,0,h+12,sw,17,title)
             label(body,content,0,h+32,sw,1,text)
             body:SetHeight(0)
@@ -1682,17 +1735,37 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local acquisition=item.actionable==true and item.action=="pick_up" and read(AT.GetLevelGuideFieldAcquisition,item.id)
         local hasAcquisition=type(acquisition)=="string" and acquisition~=""
         details.acquireHead:SetShown(hasAcquisition);details.acquireText:SetShown(hasAcquisition)
-        if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition)
+        if hasAcquisition then block(details.acquireHead,details.acquireText,"ACQUISITION",acquisition,"Sources")
         else details.acquireText:SetText("") end
-        block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish)
-        block(details.xpHead,details.xpText,"QUEST XP",whyXP)
+        block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish,"Hand-in")
+        block(details.xpHead,details.xpText,"QUEST XP",whyXP,"XP")
+        local overflow=h+4>sh+3
+        local viewY=overflow and 120 or 96
+        if overflow then sh=sh-24 end
+        box(details.scroll,details,12,viewY,sw,sh)
         h=math.max(sh,h+4)
         content:SetSize(sw,h)
         details.scrollMax=math.max(0,h-sh)
-        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0)
-        elseif details.scroll:GetVerticalScroll()>details.scrollMax then details.scroll:SetVerticalScroll(details.scrollMax) end
-        details.rendered,details.viewportHeight=item.id,sh
-        label(details.foot,details,12,boxH-26,boxW-24,23,details.scrollMax>3 and "Scroll for more" or contact)
+        details.track:SetShown(overflow);details.thumb:SetShown(overflow)
+        details.up:SetShown(overflow);details.down:SetShown(overflow)
+        details.barX,details.barY,details.barH=boxW-22,viewY+23,sh-46
+        if overflow then
+            box(details.up,details,boxW-30,viewY,22,20)
+            box(details.down,details,boxW-30,viewY+sh-20,22,20)
+            box(details.track,details,details.barX,details.barY,6,details.barH)
+        end
+        local tabW=math.floor((boxW-24-(#sections-1)*4)/#sections)
+        for i,b in ipairs(details.jumps) do
+            b:SetShown(overflow and sections[i]~=nil)
+            if b:IsShown() then
+                box(b,details,12+(i-1)*(tabW+4),92,tabW,22)
+                b.caption:SetText(sections[i].label)
+            end
+        end
+        local reset=details.rendered~=item.id or details.renderedName~=item.name
+        details.rendered,details.renderedName=item.id,item.name
+        label(details.foot,details,12,boxH-26,boxW-24,23,contact)
+        details:SetOffset(reset and 0 or details.scroll:GetVerticalScroll())
         -- Do not leave hidden buttons, badge or focus changing clicks
         -- underneath the details sheet hit-testable.
         self.note:Hide()
@@ -2185,6 +2258,78 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     button:Hide();sheet:Hide()
     return follow
+end
+
+-- The recovery card is deliberately presentation only: navigation goes
+-- through the same safe section controls, and no chart is guessed.
+local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+    local pane=CreateFrame("Frame",nil,parent)
+    pane:Hide()
+    local bronze,ink,muted={.88,.70,.40,1},{.97,.91,.80,1},{.76,.69,.57,1}
+    theme.fill(pane,"BACKGROUND",{.092,.076,.057,1}):SetAllPoints()
+    local stripe=theme.fill(pane,"BORDER",{.58,.42,.24,1})
+    local function text(sz,tint)
+        local t=theme.label(pane,"GameFontHighlight","",tint)
+        local font,_,flags=read(t.GetFont,t)
+        if font then t:SetFont(font,sz,flags) end
+        t:SetWordWrap(true)
+        if t.SetJustifyV then t:SetJustifyV("TOP") end
+        return t
+    end
+    pane.tag,pane.title,pane.summary,pane.next=text(11,bronze),text(24,ink),text(15,ink),text(12,muted)
+    local function place(o,anchor,x,y,width,height)
+        o:ClearAllPoints();o:SetPoint("TOPLEFT",anchor,"TOPLEFT",x,-y);o:SetSize(width,height)
+    end
+    pane.action=theme.button(pane,"",155,28,0,0,function()
+        if not (w:IsShown() and frame:IsShown() and parent:IsShown() and pane:IsShown()
+            and pane.action:IsShown() and pane.census==w.result and pane.mode==frame.areaMode
+            and pane.owner==AT.char and pane.character==characterKey()) then return end
+        local b=pane.destination=="rank" and w.rankTab or pane.destination=="dungeons" and w.tabs and w.tabs.dungeons
+        if b and b:IsShown() then read(b:GetScript("OnClick"),b,"LeftButton") end
+    end)
+    pane.action.bg:SetColorTexture(.24,.17,.086,1)
+    pane.action.caption:SetTextColor(unpack(bronze))
+    function pane:Paint(knownLevel,knownLocation,capped,hasRows)
+        local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
+        place(self,parent,14,14,width,194)
+        place(stripe,self,0,0,3,194)
+        local title,summary,nextText,destination
+        if not knownLevel then
+            title="Waiting for character level"
+            summary="Recommendations resume when the game reports your level."
+            nextText="The guide won't guess a starting zone or XP reward."
+        elseif capped then
+            title="Level cap reached"
+            summary="Leveling recommendations end here. The dungeon quest guide is still available."
+            nextText="Dungeon sections can show unfinished quests and entry requirements."
+            destination="dungeons"
+        elseif not knownLocation then
+            title="Waiting for player location"
+            summary="No current location is readable. The guide won't assume where you are."
+            nextText=hasRows and "You can preview known areas without creating a route."
+                or "Recommendations update once the game reports your location."
+            destination=hasRows and frame.areaMode=="leveling" and "rank" or nil
+        elseif not w.result.historyLoaded then
+            title="No verified starts yet"
+            summary="Full quest history is unavailable. Unseen past quests cannot be counted as new work."
+            nextText="The guide still checks new offers as the game reports them."
+        else
+            title="No qualifying quest starts"
+            summary="No new starts fit the guide's confirmed offers or recorded leads for this character right now."
+            nextText="Moving to another area or checking a quest giver will refresh available offers."
+        end
+        place(self.tag,self,15,12,width-30,15);self.tag:SetText("LEVELING WORKSPACE")
+        place(self.title,self,15,30,width-30,32);self.title:SetText(title)
+        place(self.summary,self,15,69,width-31,46);self.summary:SetText(summary)
+        place(self.next,self,15,118,width-31,34);self.next:SetText(nextText)
+        place(self.action,self,15,154,155,28)
+        self.destination=destination
+        self.action:SetShown(destination~=nil)
+        self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
+        self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
+        self:Show()
+    end
+    return pane
 end
 
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
@@ -4038,8 +4183,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         desk.explore:ClearAllPoints();desk.explore:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-111,-12)
         desk.explore:Hide()
     end
+    local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
+    areaPicker.recovery=emptyPane
     local prospectCensus,prospectAreas,prospectRank
     local function updateAreas()
+        if emptyPane then emptyPane:Hide() end
         local level=w.result and w.result.level
         local knownLevel=id(level) and level<=60
         local knownLocation=w.result and id(w.result.currentMap)
@@ -4153,6 +4301,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or top and not selected and not capped and #output>0 and
             ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
+        if emptyPane and prospectView and not selected and #output==0 then
+            areaTitle:Hide();areaHint:Hide();areaProgress:Hide();areaBack:SetShown(top)
+            -- Keep the wider Top 10 back control and pane outside one another.
+            if top then areaBack:Hide() end
+            emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
+        end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))

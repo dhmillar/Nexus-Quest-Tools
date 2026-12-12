@@ -713,6 +713,70 @@ local function verifiedArrivalChart(maps,id)
     return finite(kind) and kind==(types and types.Zone or 3)
 end
 
+-- Exact player-chart reconstruction for a simultaneous native player
+-- map vector and scoped inverse loading gap. It does not prove a vehicle
+-- arrival, change walking geometry, or grant waypoint-clear authority.
+local coldPlayerAxis={}
+local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
+    local declared=rawget(info,"mapID")
+    if current~=map or finite(declared) and declared~=map then return nil,nil,"position_conflict" end
+    if not finite(declared) or (world~=0 and world~=1)
+        or safe(AT.IsKnownCrossingCapital,map)==true then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not clean(side) or side~="Alliance" and side~="Horde" then return end
+    local swim,fly,taxi=safe(IsSwimming),safe(IsFlying),safe(UnitOnTaxi,"player")
+    local falling,ghost=safe(IsFalling),safe(UnitIsDeadOrGhost,"player")
+    local vehicle=type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")
+    if not (clean(swim) and clean(fly) and clean(taxi) and clean(falling) and clean(ghost) and clean(vehicle)) then return end
+    if swim==true or fly==true or taxi==true or falling==true or ghost==true or vehicle==true then
+        return nil,nil,"not_walking"
+    end
+    if swim~=false or fly~=false or taxi~=false or falling~=false or ghost~=false
+        or (type(UnitInVehicle)=="function" and vehicle~=false) then return end
+
+    -- Recheck with pcall only on the cold path: a throw, hidden vector,
+    -- malformed sample, or newly readable value is not a clean blank.
+    local ok,sample=pcall(maps.GetPlayerMapPosition,map,"player")
+    if not ok or not clean(sample) then return end
+    if sample~=nil then
+        local a,b=safe(function()return sample:GetXY()end)
+        if not finite(a) or not finite(b) then return end
+        if a~=0 or b~=0 then
+            local w,back=safe(maps.GetWorldPosFromMapPos,map,sample)
+            local X,Y
+            if clean(back) and back then X,Y=safe(function()return back:GetXY()end) end
+            if finite(w) and finite(X) and finite(Y) and (w~=world or (X-wx)^2+(Y-wy)^2>5^2) then
+                return nil,nil,"position_conflict"
+            end
+            return
+        end
+    end
+
+    -- Independent native containment, not a matching chart rectangle:
+    -- the broad native inverse must describe this exact world point,
+    -- and native hit-testing there must still name our actual player Zone.
+    local continent=world==0 and 1415 or 1414
+    local id,location=safe(maps.GetMapPosFromWorldPos,world,point,continent)
+    if not finite(id) or not clean(location) or not location then return end
+    if id~=continent then return nil,nil,"position_conflict" end
+    local u,v=safe(function()return location:GetXY()end)
+    if not goodPlace({map=continent,x=u,y=v}) or (u==0 and v==0) then return end
+    local w,q=safe(maps.GetWorldPosFromMapPos,continent,location)
+    local X,Y
+    if clean(q) and q then X,Y=safe(function()return q:GetXY()end) end
+    if not finite(w) or not finite(X) or not finite(Y) then return end
+    if w~=world or (X-wx)^2+(Y-wy)^2>.10^2 then return nil,nil,"position_conflict" end
+    local hit=safe(maps.GetMapInfoAtPosition,continent,u,v)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not clean(hit) or type(hit)~="table" then return end
+    local hitMap,hitKind=rawget(hit,"mapID"),rawget(hit,"mapType")
+    if not finite(hitMap) or not finite(hitKind) then return end
+    if hitMap~=map or hitKind~=zone then return nil,nil,"position_conflict" end
+
+    local exact=safe(AT.ProjectExactColdWalkChart,world,point,map,coldPlayerAxis,false)
+    if exact then return exact.x,exact.y end
+end
+
 -- Shared by map-pin progress and near-pin arrival. A healthy map sample
 -- remains the default. UnitPosition is not a vote to choose between two
 -- plausible but contradictory positions; that state cannot advance a route.
@@ -755,21 +819,28 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
     if not finite(kind) or kind~=zone then return end
     local point=safe(CreateVector2D,wx,wy)
     if not clean(point) or not point then return end
-    local id,result=safe(maps.GetMapPosFromWorldPos,world,point,map)
-    if not finite(id) or id~=map then return end
+    local ok,id,result=pcall(maps.GetMapPosFromWorldPos,world,point,map)
+    if not ok or not clean(id) or not clean(result) then return end
     x,y=vectorXY(result)
+    local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
+    if blank then
+        local reason
+        x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
+        if not finite(x) or not finite(y) then return nil,nil,reason end
+    else
+        if not finite(id) or id~=map or not goodPlace({map=map,x=x,y=y}) or (x==0 and y==0) then return end
+        local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
+        local u,v=vectorXY(raw)
+        if not (finite(area) and area==world and finite(u) and finite(v)
+            and (u-wx)^2+(v-wy)^2<=.5^2) then return end
+    end
     local origin={map=map,x=x,y=y}
-    if not goodPlace(origin) or (x==0 and y==0) then return end
-    local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
-    local u,v=vectorXY(raw)
-    if not (finite(area) and area==world and finite(u) and finite(v)
-        and (u-wx)^2+(v-wy)^2<=.5^2) then return end
     -- A round trip gives a coordinate, not evidence of a ground floor
     -- under it. Require the admitted native atlas cell and current height.
     if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
         return nil,nil,"position_conflict"
     end
-    return x,y,nil,true
+    return x,y,nil,true,blank
 end
 
 local function waypointDistance(pin)

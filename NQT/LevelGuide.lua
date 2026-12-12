@@ -1438,6 +1438,28 @@ function AT.GetLiveLevelGuideLevel()
     local lv=safe(UnitLevel,"player")
     if positive(lv) and lv<=60 and lv%1==0 then return lv end
 end
+function AT.ReadLevelGuideRaceIdentity()
+    local _,_,race=safe(UnitRace,"player")
+    if positive(race) and race%1==0 and (race<=64 or race==95 or race==96) then return race end
+end
+-- A signed current offer can bridge an unread race, but cannot
+-- contradict an exact static mask entirely belonging to the other faction.
+function AT.LevelGuideRaceMaskConflicts(mask,side)
+    local opposite=side==1 and "aa2aaaaa4e0ab3b2" or side==2 and "55155555b1354c4d"
+    if not opposite or #mask~=16 then return false end
+    local saw=false
+    for i=1,16 do
+        local all,other=tonumber(mask:sub(i,i),16),tonumber(opposite:sub(i,i),16)
+        if not all then return false end
+        for bit=0,3 do
+            if floor(all/2^bit)%2==1 then
+                if floor(other/2^bit)%2~=1 then return false end
+                saw=true
+            end
+        end
+    end
+    return saw
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -1460,12 +1482,12 @@ function AT.BuildLevelGuide(playerLevel,size)
         if clientKnown and level==reported and native==false then return false end
         return positive(qLevel) and qLevel<level-greenRange
     end
-    local _,_,race=safe(UnitRace,"player")
+    local race=AT.ReadLevelGuideRaceIdentity()
     local _,_,class=safe(UnitClass,"player")
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-    local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and positive(race) and positive(class)
-        and safe(UnitGUID,"player")
+    local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
+    local awaitingRace
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
     local dungeonFaction={}
     for _,entry in pairs(type(journal)=="table" and journal or {}) do
@@ -1741,6 +1763,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local direct=opening and opening.owner==AT.char and opening.guid==safe(UnitGUID,"player")
             and opening.chart==rawCurrent and opening.actor==npcName
         if area and validName(npcName) then
+            local exactContact=not race and positive(entity) and safe(gossip.IsVisible,gossip)==true
             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
                 local id=field(entry,"questID")
@@ -1750,7 +1773,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 if readable and field(entry,"isIgnored")~=true and field(entry,"isTrivial")~=true then
                     pin(id,area,live,"gossip")
-                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,entity=entity,direct=direct==true}
+                    gossipOffers[id]={level=field(entry,"questLevel"),title=field(entry,"title"),name=npcName,entity=entity,
+                        direct=direct==true,raceContact=exactContact or nil}
                 end
             end
         end
@@ -1774,7 +1798,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                         pin(id,area,live,"greeting")
                         -- The client offer names the giver but does not verify a map point.
                         gossipOffers[id]=gossipOffers[id] or {title=safe(GetAvailableTitle,i),name=npcName,entity=entity}
-                        if gossipOffers[id].name==npcName then gossipOffers[id].direct=true end
+                        if gossipOffers[id].name==npcName then
+                            gossipOffers[id].direct=true
+                            if not race and positive(entity) and entity==gossipOffers[id].entity then gossipOffers[id].raceContact=true end
+                        end
                     end
                 end
             end
@@ -1796,7 +1823,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         if positive(id) and id==floor(id) and validName(npc) and not gossipOffers[id]
             and (area.kind=="zone" or positive(entity)) then
             pin(id,area,live,"detail")
-            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=entity,detail=true,direct=true}
+            gossipOffers[id]={title=safe(GetTitleText),name=npc,entity=entity,detail=true,direct=true,
+                raceContact=not race and positive(entity) or nil}
         end
     end
     for map,starts in pairs(AT.ObservedQuestStarts or {}) do
@@ -2370,6 +2398,24 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                 end
                 local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
+                if canConsider and not h and not race and p.kind=="zone" and d then
+                    local mask=d[5]
+                    -- Broad faction masks are already checked above. A
+                    -- race-specific start cannot borrow a missing race ID
+                    -- from a catalog giver, a background chart or a POI.
+                    local specific=type(mask)=="string" and mask~="ffffffffffffffff"
+                        and mask~="55155555b1354c4d" and mask~="aa2aaaaa4e0ab3b2" and mask:find("[^0]")
+                    if specific and (liveStart or plausible) then
+                        awaitingRace=level==reported or awaitingRace
+                        local exactLocal=gossipOffer and gossipOffer.raceContact and currentArea and currentArea.kind=="zone"
+                            and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                            and pickupOwner==AT.char and pickupGUID==safe(UnitGUID,"player")
+                            and faction==safe(UnitFactionGroup,"player") and currentMap==p.map and safe(IsInInstance)==false
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and not AT.LevelGuideRaceMaskConflicts(mask,side)
+                        canConsider=not not exactLocal
+                    end
+                end
                 -- Restrict extra history reads to exact candidate outdoor
                 -- starts at this character's range, and their precursors.
                 local projection=retainedCold and p.kind=="zone" and not h and canConsider and plausible
@@ -2826,7 +2872,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
-        pickupDialogue=pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
+        awaitingRace=awaitingRace or nil,
+        pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
 
@@ -12819,8 +12866,13 @@ function AT.FollowLevelingLocation(self)
     end
     if not changed and probe.left>0 and positive(snap.currentMap) then
         probe.left=probe.left-1
-        local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
-        changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
+        -- An eligible profile can hydrate after the arrival event. Reuse
+        -- the five initial probes; stationary complete profiles do no work.
+        changed=snap.awaitingRace and AT.ReadLevelGuideRaceIdentity()~=nil
+        if not changed then
+            local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
+            changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
+        end
     end
     if changed then
         if self:RefreshJourneyEvidence() then render() end
