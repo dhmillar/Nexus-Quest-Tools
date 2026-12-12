@@ -1,11 +1,9 @@
 ## Level Guide
-- Verified courier quests show their later destination separately. Comparable nearby work can come first without hiding the delivery or inflating the XP total.
-- Follow shows how much you're short on an exact in-game hand-in fee instead of just saying to wait. It never pays the fee or turns in the quest for you.
+- Atlas and the Plan Board use the XP from the exact quest offer you've opened. Confirmed zero-XP rewards stay zero; missing data stays unknown instead of borrowing another quest's reward.
 
-## Rank Quest and dungeon guidance
-- Nineteen mount quests now show which previews still need inspecting and what to do once the game confirms they're finished.
-- Deadmines now distinguishes the two quest phases that share an item, using the game's exact current slot data, and shows the appropriate hand-off.
+## Rank Quest
+- Shows live reputation requirements and a verified shortfall on 61 held quests without changing whether they're ready.
+- Added verified exploration and contact directions for 20 quests, including the Jasperlode approach, Wetlands through Dun Algaz, and Sentry Point.
 
-## Routing
-- Added 30 independently checked short walk approaches to existing gateways across 12 map pairings. A path is only drawn when the current floor, pin and route proof agree and the bounded map projection completes; no new gateway, automatic pin removal or transport assumption.
-- In cloud timing tests, 26–30 of the 30 signed paths drew within the projection limit, depending on the client fixture. Paths exceeding the limit kept the prior no-line behavior. No live client testing.
+## Dungeons
+- Razorfen guidance now distinguishes the scroll, the exterior Ambassador Malcin objective, and the Oathstone, escort and Brazier steps. The exterior objective no longer recommends a dungeon run.
