@@ -8939,7 +8939,34 @@ end
 function AT.GetLevelingFieldGoal(qid)
     local locale=safe(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
-    local text=exactColdGoals[qid] or AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[qid]
+    local text=exactColdGoals[qid]
+    -- Authored decisions remain strongest. Supplement only the previously
+    -- generic summary, only for the exact audited native quest template.
+    local stage=not text and field(AT.ForeverNativeFieldDirections,qid)
+    if stage then
+        local version,reportedBuild=safe(GetBuildInfo)
+        local n=plain(reportedBuild) and (type(reportedBuild)=="string" or type(reportedBuild)=="number") and tonumber(reportedBuild)
+        local faction=safe(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        local _,_,race=safe(UnitRace,"player")
+        local _,_,class=safe(UnitClass,"player")
+        local def=field(AT.ForeverLevelGuideQuests,qid)
+        if plain(version) and version=="1.60.1" and (n==71139 or n==71346 or n==71309 and stage[5])
+            and side and positive(race) and positive(class) and race==floor(race) and class==floor(class)
+            and def and def[9]==stage[1] and def[3]==stage[2] and def[5]==stage[3] and def[8]==stage[4]
+            and AT.QuestCatalogRaceAllows(def[5],race,side) and maskHas(recordedClassMask[qid] or def[8],class)
+            and type(def[10])=="table" and #def[10]==#stage[6] then
+            local compatible=true
+            for i,row in ipairs(stage[6]) do
+                local current=def[10][i]
+                if type(current)~="table" or current[1]~=row[1] or current[2]~=row[2] or current[3]~=row[3] then
+                    compatible=false;break
+                end
+            end
+            if compatible then text=stage[7] end
+        end
+    end
+    text=text or AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[qid]
     if type(text)=="string" and text~="" and not text:find("[|$%c]") then return text end
 end
 

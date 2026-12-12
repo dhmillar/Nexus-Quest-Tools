@@ -5085,3 +5085,33 @@ AT.LevelGuideInteractionDetails={
 
 -- Efficient Games, CC BY 4.0: Forever 1.60.1.70790, 70862, 70938 (typed criteriaTree objective text).
 AT.LevelGuideInteractionDetails[96607]={{"Sit near the campfire",1},{"Gain the Boosted Rest buff",1}}
+
+-- Actionable stage notes based on matching native Forever objective and story records.
+-- Efficient Games (https://efficient.games), CC BY 4.0; pinned export 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- These are native-description paraphrases for Guide only. No eligibility, item use, locations for routing or progress.
+-- [quest] = {title, area category, race mask, class mask, has 71309 match, exact packaged objective vector, text}.
+AT.ForeverNativeFieldDirections={
+ [151]={"Poor Old Blanchy",40,"ffffffffffffffff",0,true,{{2,1528,8}},"Gather 8 Handfuls of Oats around the farms in Westfall. Start with the farms southwest of the broken wagon, then return to Verna Furlbrow."},
+ [591]={"The Mind's Eye",33,"ffffffffffffffff",0,true,{{2,3616,1}},"Go deep into the Mosh'Ogg ogre mound in eastern Stranglethorn. Defeat Mai'Zoth, recover the Mind's Eye, and bring it to Kin'weelay at Grom'gol Base Camp."},
+ [621]={"Zanzil's Secret",33,"ffffffffffffffff",0,true,{{2,4016,12}},"Look for Zanzil's followers in the Jubuwai and Aboraz ruins northeast of Booty Bay. Gather 12 samples of their mixture and return to Crank Fizzlebub."},
+ [4505]={"Well of Corruption",361,"ffffffffffffffff",0,true,{{2,12567,1}},"Find the Jadefire satyrs' moonwell at the Ruins of Constellas in Felwood, south of Bloodvenom Post. Collect a sample of its water for Winna Hazzard."},
+ [92959]={"The Dying Ancients",616,"ffffffffffffffff",0,true,{{1,268220,1}},"At the corrupted pool east of the quest giver, strike the corrupted tree to summon Sunderbark. Defeat him, then plant the provided seed in his remains."},
+ [93044]={"A Cleansing Cry",405,"ffffffffffffffff",0,true,{{1,254930,1},{2,255878,3}},"Keep your Gelkis standing. In Gelkis Village, look for Mulara inside the cave at the heart of the village. Ask her for the 3 Tears of Theradras, then take them to Uthek the Wise."},
+ [93406]={"Unfrozen Deliveries",616,"ffffffffffffffff",0,true,{{2,258323,4}},"Go to the hills north of Everlook in Winterspring. Recover 4 pieces of Missing Mail and bring them back to Innkeeper Vizzie. This leg is in Winterspring, before the return to Hyjal."},
+ [93430]={"Taking the Bait Back",8,"ffffffffffffffff",0,true,{{2,258530,1}},"Search the eastern riverbanks for the Lost One Fisherman who stole Pelluk's lure. Retrieve the lure and bring it back to Pelluk."},
+ [93510]={"Wake Memories",616,"0000000100000055",0,true,{{2,274795,1}},"The next stop is in Redridge, not Mount Hyjal. Look for the shoreline anchor at Lake Everstill, where the War Veteran and Tobin used to skip stones."},
+ [93827]={"Windswept Wards",616,"ffffffffffffffff",0,true,{{2,263028,16}},"Search the high crags in northeastern Mount Hyjal for harpies. Collect 16 Enchanted Harpy Amulets and return to Thobon Sapclaw."},
+ [94748]={"Break Their Chains",16591,"aa2aaaaa4e0ab3b2",0,true,{{3,0,5}},"Search the Twilight's Shroud fortress for the cages holding the Rog'mar Scouts. Free 5 scouts, then report to Da'grosh."},
+ [95322]={"Get the Goods",16591,"ffffffffffffffff",0,true,{{3,0,1}},"Examine the Bloodsail Trunk on a hill outside Booty Bay in Stranglethorn. The quest sends you out of the Riverglades to check the shipment."},
+ [95568]={"Seeds for a New Season",616,"ffffffffffffffff",0,true,{{2,260176,10}},"Look for small red or yellow flowers in the wilds east of Ketharas. Collect 10 Untainted Seeds and bring them back to him."},
+ [95951]={"Fetch 'n' Fletch",16591,"aa2aaaaa4e0ab3b2",0,true,{{2,271630,20}},"Collect Wood Bundles from Peasant Woodpiles at Turner's Logging Camp. Use the knife Tan'jani gives you to shape the wood into 20 Makeshift Stickin' Spears."},
+ [95982]={"Not My Circus",16591,"ffffffffffffffff",0,true,{{2,274971,10}},"Prepare or buy 10 bowls of Briny Seafood Stew. Jasper Geartoggle accepts either source; bring the stew to him in Powderfuse Port."},
+ [96063]={"Gaseous Gold",16591,"ffffffffffffffff",0,true,{{2,272004,8}},"Look for gas vents beside the marshy ponds southwest of Sleebo Fizzlespout. Collect 8 Marsh Gas Vials and return to him."},
+ [96108]={"Poison Tips",16591,"aa2aaaaa4e0ab3b2",0,true,{{2,271776,4}},"Look for Glade Vipers by the pools south of Rog'mar. Gather 4 samples of Glade Viper Venom and bring them to Neza Bloodsnout."},
+ [96252]={"Tarnished Treasures",616,"ffffffffffffffff",0,true,{{2,273164,8}},"Search Wormwing Harpy nests for 8 Tarnished Highfeather Bangles. The bangles are stashed with the unhatched eggs; the quest asks for the jewelry, not the eggs."},
+ [96303]={"Memory Mist",616,"ffffffffffffffff",0,true,{{1,264715,5},{2,273857,1}},"Go to Nordrassil's root canopy over the well. Use the Enchanted Branch to release 5 wisps, then return the branch as part of the hand-in."},
+ [96616]={"Herbs for the Bruised and Weary",616,"aa2aaaaa4e0ab3b2",0,true,{{2,274979,12}},"Look for blue-flowered Hyjal Silphium in the valley north of the quest giver. Gather 12 plants and return with them."},
+ [96971]={"To Outfox a Demon",616,"ffffffffffffffff",0,true,{{2,275958,8}},"Take the tuft of fur from the quest giver. Use it to distract demons near the abandoned supplies, then gather 8 supplies while they're distracted."},
+ [98386]={"Alther's Mill",44,"ffffffffffffffff",0,false,{{1,505,12},{1,271912,6}},"At Alther's Mill east of the quest giver, clear 12 Greater Tarantulas and destroy 6 separate Tarantula Eggs. Both objectives are required before returning to Foreman Oslow."},
+ [98389]={"A Light in the Darkness",154,"aa2aaaaa4e0ab3b2",0,true,{{3,0,6}},"Go northwest from Deathknell to Night's Web Hollow. Find 6 Webbed Victims and free them; killing the spiders is not the rescue objective. Report to Aramis Hammerhand."},
+}

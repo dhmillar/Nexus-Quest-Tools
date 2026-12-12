@@ -84,7 +84,7 @@ local function distance(a,b)
     if i==nil or i~=j then return end
     return math.sqrt((ax-bx)^2+(ay-by)^2)
 end
-local function discovered(map)
+local function discovered(map,wantNew)
     local faction=safe(UnitFactionGroup,"player")
     if not ordinary(faction) then return {} end
     local f=Enum and Enum.FlightPathFaction
@@ -92,8 +92,17 @@ local function discovered(map)
     local side=(faction=="Alliance" and f.Alliance) or (faction=="Horde" and f.Horde)
     local nodes=safe(C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap,map)
     local byID={}
+    local seen,duplicate
+    if wantNew then seen,duplicate={},{} end
     if ordinary(nodes) and type(nodes)=="table" then
         for _,node in ipairs(nodes) do
+            if seen then
+                local id=field(node,"nodeID")
+                if positiveID(id) then
+                    if seen[id] then duplicate[id]=true end
+                    seen[id]=true
+                end
+            end
             local who=field(node,"faction")
             if field(node,"isUndiscovered")==false and who~=nil and (who==f.Neutral or who==side) then
                 local point=location(map,node)
@@ -101,7 +110,7 @@ local function discovered(map)
             end
         end
     end
-    return byID
+    return byID,duplicate
 end
 local function capture()
     liveBoard=nil
@@ -121,13 +130,17 @@ local function capture()
         if not positiveID(map) or visited[map] then break end
         visited[map]=true
         local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
-        local count,current,land,contents,distinct=0,nil,{},{},{}
+        local mapInfo=safe(m.GetMapInfo,map)
+        local count,current,currentIsStop,land,contents,distinct=0,nil,false,{},{},{}
         if ordinary(rows) and type(rows)=="table" then
             for _,row in ipairs(rows) do
                 local info=field(row,"state")
                 local p=location(map,row)
                 if p then
-                    if info==state.Current then current=p; count=count+1 end
+                    if info==state.Current then
+                        current=p;count=count+1
+                        currentIsStop=field(row,"isMapLayerTransition")==false
+                    end
                     if info==state.Reachable and field(row,"isMapLayerTransition")==false and not distinct[p.id] and #contents<MAX_LANDS then
                         distinct[p.id]=true; contents[#contents+1]=p.id
                     end
@@ -135,11 +148,21 @@ local function capture()
             end
         end
         local gap=count==1 and current and distance(current,origin)
-        if gap and gap<=150 and (not result or #contents>#result.land) then
-            for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end
-            result={id=current.id,map=map,land=land}
+        -- Two empty samples are not equivalent if the native continent
+        -- carries other zones' rows that can arrive late. Prefer that
+        -- already queried chart on an exact same-master empty tie only.
+        local continent=Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+        local emptyTie
+        if gap and gap<=150 and currentIsStop and result and result.isStop
+            and #contents==0 and #result.land==0 and result.id==current.id
+            and field(mapInfo,"mapType")==continent and field(mapInfo,"mapID")==map then
+            local cross=distance(result.current,current)
+            emptyTie=cross and cross<=5
         end
-        local mapInfo=safe(m.GetMapInfo,map)
+        if gap and gap<=150 and (not result or #contents>#result.land or emptyTie) then
+            for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end
+            result={id=current.id,map=map,land=land,current=current,isStop=currentIsStop}
+        end
         map=field(mapInfo,"parentMapID")
     end
     if not result then return false end
@@ -150,7 +173,9 @@ local function capture()
     -- Replace, don't union: a fresh, explicitly opened map supersedes
     -- its prior availability. No player names or travel history are stored.
     cache[result.id]={map=result.map,land=result.land}
-    liveBoard={id=result.id,map=result.map,generation=openGeneration,
+    local known={}
+    for _,id in ipairs(result.land) do known[id]=true end
+    liveBoard={id=result.id,map=result.map,generation=openGeneration,known=known,
         faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch()}
     safe(AT.InvalidateTravelAdvice)
     return true
@@ -250,15 +275,24 @@ local function currentTaxiSnapshot()
     local approach=currentCount==1 and current and not duplicate[expected]
         and distance(current,{map=originMap,x=x,y=y})
     if not approach or approach>150 then return end
-    local slots={}
+    local slots,available={},nil
     for id,rec in pairs(ids) do
         if duplicate[id] then ids[id]=nil
         else
             local slot=field(rec,"slotIndex")
             if positiveID(slot) and not slotConflict[slot] then slots[id]=slot end
+            if id~=expected and not liveBoard.known[id] and field(rec,"state")==state.Reachable
+                and field(rec,"isMapLayerTransition")==false then
+                available=available or {}
+                available[#available+1]=id
+            end
         end
     end
-    return {board=expected,map=map,generation=openGeneration,nodes=ids,slots=slots,reachable=state.Reachable}
+    -- A normal eligible catalog already fits the comparison budget.
+    -- A larger one needs deterministic overflow without displacing
+    -- still-valid previously observed landings.
+    if available and #available>MAX_LANDS then table.sort(available) end
+    return {board=expected,map=map,generation=openGeneration,nodes=ids,slots=slots,reachable=state.Reachable,available=available}
 end
 
 local function liveTaxiReachable(snapshot,id)
@@ -297,6 +331,27 @@ local function unavailableTaxiState(kind)
     return kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE"
 end
 
+local function visibleFlightCandidates(learned,snapshot)
+    local selection,old,seen={},{},{}
+    for index,id in ipairs(learned) do
+        if index>MAX_LANDS then break end
+        if positiveID(id) and liveTaxiReachable(snapshot,id) and not seen[id] then
+            selection[#selection+1]=id;seen[id]=true;old[id]=true
+        end
+    end
+    for _,id in ipairs(snapshot.available) do
+        if #selection>=MAX_LANDS then break end
+        if not seen[id] then selection[#selection+1]=id;seen[id]=true end
+    end
+    return selection,old
+end
+local function freshLandingMatches(map,row,known)
+    local live=location(map,row)
+    -- A state change alone is not a new discovered destination. The
+    -- faction-filtered map directory must identify the same physical node.
+    return live and live.id==known.id and live.name==known.name
+        and math.abs(live.x-known.x)<=.00001 and math.abs(live.y-known.y)<=.00001
+end
 local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
@@ -306,18 +361,32 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not cache then return end
     local direct=distance(origin,goal)
     if not direct or direct<1200 then return end
-    local best, bestLive, lookup, approaches = nil, nil, {}, {}
+    local best,bestLive,lookup,approaches,directoryDuplicates=nil,nil,{},{},{}
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
         if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==snapshot.board) then
-            lookup[map]=lookup[map] or discovered(map)
+            if not lookup[map] then
+                local wantNew=snapshot and snapshot.map==map and snapshot.available~=nil
+                lookup[map],directoryDuplicates[map]=discovered(map,wantNew)
+            end
             approaches[map]=approaches[map] or {}
             local board=lookup[map][id]
             local departure=board and distance(origin,board)
             if departure then
-                for index,landID in ipairs(landing) do
+                local candidates,old=landing,nil
+                if snapshot and snapshot.available and snapshot.board==id and snapshot.map==map then
+                    -- Current observed reachability is enough to suggest
+                    -- a newly readable landing during this open screen.
+                    -- Neither this list nor its slots enter saved history.
+                    candidates,old=visibleFlightCandidates(landing,snapshot)
+                end
+                for index,landID in ipairs(candidates) do
                     if index>MAX_LANDS then break end
                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
+                    if land and old and not old[landID] and (not directoryDuplicates[map] or directoryDuplicates[map][landID]
+                        or not freshLandingMatches(map,snapshot.nodes[landID],land)) then
+                        land=nil
+                    end
                     local liveKind
                     if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
                         if not liveTaxiReachable(snapshot,landID) then land=nil
