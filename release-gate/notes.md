@@ -1,9 +1,10 @@
-## Level Guide
-- Twenty-six quests across the Scourge Cauldron, Jaedenar and Winterfall chains now wait for their verified prerequisite hand-ins before counting as available. A confirmed offer from the actual quest giver still takes precedence when completion history hasn't loaded.
-- If you accept the exact quest you've manually selected on the Atlas, **Follow accepted** opens its objectives when you choose it. The guide does not start tracking automatically or change your pin.
+## Level Guide and Rank Quest
+- Twenty Leatherworking offers now check the character's earned skill, verified prerequisite turn-ins, and current specialization where applicable.
+- Follow stops offering an old objective map when all verified objectives are complete but WoW hasn't confirmed the quest is ready to turn in.
+- Added verified collection and source instructions for 38 held quests, including distinct Kurzen tablets, the marked Wetlands barrels, and Hyjal harpy nests.
 
-## Dungeon guidance
-- Hall of Thanes now separates the two spirit counts, Faldrim's hand-in to the Ghostly Attendant, Durgen's head for Magni, and the heirlooms for Thom.
+## Dungeons
+- Blackfathom Deeps guidance now distinguishes the Fathom Stone, Damp Note, Aquanis Globe, and the faction-specific head turn-ins. The globe is only a confirmed offer when WoW reports the exact quest on the item.
 
 ## Routing
-- Overseas ferry and zeppelin suggestions now recover when the game temporarily omits your map position, if your live coordinates are independently verified on the current terrain. This does not add walking directions or travel-time estimates.
+- Eligible Skyborne characters on Zephras now see the appropriate outbound Skycutter option for supported mainland pins even when the destination isn't the landing dock. This is a transport suggestion, not walking guidance, a return route, or a schedule.
