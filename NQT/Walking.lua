@@ -273,6 +273,11 @@ end
 -- A pin placed while zoomed out can carry a world or continent chart instead of
 -- the outdoor zone. Resolve the same physical point through the client's own
 -- zone selection, never a guessed containing rectangle or another world.
+local coldAxis,forwardPinProof={},setmetatable({},{__mode="k"})
+function AT.IsNavigationColdForwardPin(point)
+    return forwardPinProof[point]==true
+end
+
 local function routingPin(point,source,arrival)
     if not point then lastRoutingPin=nil;return end
     local maps=C_Map
@@ -414,6 +419,7 @@ local function routingPin(point,source,arrival)
     if (missingDefault or id==point.map or continentOnly or leafHint) and verifiedOutdoors() then
         -- Rectangles can overlap; derive the destination zone from the
         -- native position lookup, not the player's chart or nearby bounds.
+        local overViewOnly=id==point.map
         local picked,blank=chartAt(point)
         -- With two explicitly empty lookups, keep the already witnessed
         -- destination briefly, only if its chart ancestry and exact
@@ -493,6 +499,19 @@ local function routingPin(point,source,arrival)
             and preserveExactChild(branch) then
             if arrival then return end
             return {map=cached.child.map,x=cached.child.x,y=cached.child.y}
+        end
+        if not arrival and inverseOK and missingLeafPosition and not exactPoint(childID,projected)
+            and (source=="native" or source=="openmap") and verifiedOutdoors()
+            and (missingDefault or leafHint==childID or agreeingContinent or overViewOnly)
+            and below(childID,point.map) and (not branch or below(childID,branch))
+            and not travelSuspension() then
+            local child=safe(AT.ProjectExactColdWalkChart,w,pos,childID,coldAxis)
+            if child and safe(AT.IsBundledColdOutdoorPin,child,w)==true then
+                -- This is per-read route proof only. Do not put it in the
+                -- last-good native inverse cache or authorize arrival from it.
+                forwardPinProof[child]=true
+                return child
+            end
         end
         if not leafOK or not finite(id) or id~=childID then return point end
         pickedAtPosition=true

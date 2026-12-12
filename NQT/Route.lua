@@ -27,14 +27,16 @@ local function call(fn,...)
     if ok then return a,b,c end
 end
 
-local function zoneChart(map,cache)
+local function zoneChart(map,cache,verifiedParent)
     local maps=C_Map
     if not (maps and CreateVector2D and finite(map)) then return end
     local a=cache.chart
     local now=not a and GetTime and GetTime() or 0
     if a==nil or a==false and cache.chartRetryAt and now>=cache.chartRetryAt then
         local info=call(maps.GetMapInfo,map)
-        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        local types=Enum and Enum.UIMapType
+        local zone=types and types.Zone or 3
+        local continent=types and types.Continent or 2
         local chartWorld
         local function sample(u,v)
             local w,p=call(maps.GetWorldPosFromMapPos,map,CreateVector2D(u,v))
@@ -44,7 +46,8 @@ local function zoneChart(map,cache)
                 if finite(x) and finite(y) then return x,y end
             end
         end
-        if ordinary(info) and type(info)=="table" and finite(info.mapType) and info.mapType==zone then
+        if ordinary(info) and type(info)=="table" and finite(info.mapType)
+            and (info.mapType==zone or verifiedParent and info.mapType==continent) then
             local x,y=sample(.25,.25)
             local rx,ry=sample(.75,.25)
             local sx,sy=sample(.25,.75)
@@ -79,6 +82,47 @@ function AT.ProjectRouteZoneBoundary(world,pos,map,cache)
     local du,dv=u-math.max(0,math.min(1,u)),v-math.max(0,math.min(1,v))
     local ox,oy=du*a[3]+dv*a[5],du*a[4]+dv*a[6]
     if ox*ox+oy*oy<=650^2 then return u,v end
+end
+
+-- Only a clean missing native inverse may ask for this projection.
+-- The caller still owns chart selection. Invert the same five witnessed
+-- forward samples, require in-chart coordinates, then check the actual
+-- point through the native forward API. Never extrapolate or snap a pin.
+function AT.ProjectExactColdWalkChart(world,pos,map,cache,verifiedParent)
+    local maps=C_Map
+    local types=Enum and Enum.UIMapType
+    local info=call(maps and maps.GetMapInfo,map)
+    local kind=ordinary(info) and type(info)=="table" and rawget(info,"mapType")
+    local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+    -- Some client builds use the same numeric kind for City. Never
+    -- infer a continental projection on a city with that enum value.
+    local parent=verifiedParent and kind==continent and
+        (world==0 and map==1415 or world==1 and map==1414)
+    if not (finite(world) and finite(map) and maps and ordinary(pos) and pos and finite(kind)
+        and (kind==zone or parent)) then return end
+    local wx,wy=call(pos.GetXY,pos)
+    if not finite(wx) or not finite(wy) or wx==0 and wy==0 then return end
+    local forward=maps.GetWorldPosFromMapPos
+    local now=call(GetTime)
+    if cache.source~=maps or cache.forward~=forward or cache.info~=maps.GetMapInfo
+        or cache.map~=map or cache.kind~=kind or not finite(now) or not finite(cache.at)
+        or now<cache.at or now-cache.at>.65 then
+        cache.chart,cache.chartRetryAt=nil,nil
+        cache.source,cache.forward,cache.info,cache.map,cache.kind,cache.at=maps,forward,maps.GetMapInfo,map,kind,now
+    end
+    local a=zoneChart(map,cache,parent)
+    if not a or a[8]~=world then return end
+    local dx,dy=wx-a[1],wy-a[2]
+    local u=.25+(dx*a[6]-dy*a[5])/a[7]
+    local v=.25+(dy*a[3]-dx*a[4])/a[7]
+    if not (finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1) or u==0 and v==0 then return end
+    local vector=call(CreateVector2D,u,v)
+    local w,p=call(forward,map,vector)
+    local x,y
+    if ordinary(p) and p then x,y=call(p.GetXY,p) end
+    if not (finite(w) and w==world and finite(x) and finite(y)
+        and (x-wx)^2+(y-wy)^2<=.10^2) then return end
+    return {map=map,x=u,y=v}
 end
 
 -- A native inverse can return a plausible point on the requested map

@@ -1177,6 +1177,18 @@ local function projectOut(world,x,y,hint)
     if w==world and (rx-x)^2+(ry-y)^2<=1 then return result end
     if w==nil then return nil,true end -- Forward transform is not ready either.
 end
+-- A restored chart coordinate does not establish a dry or reachable endpoint.
+-- Only allow the same supported packed ordinary endpoint/guard checks.
+function AT.IsBundledColdOutdoorPin(point,world)
+    if geometryEvidenceBuild()~="71139" or not finite(world) or world~=0 and world~=1 then return false end
+    local D=data(point)
+    if not D or D.world~=world or D.navigationBuild~=71139 or not D.endpointFlags2
+        or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
+    local X,Y=transform(D,point,false)
+    local h=factionHazards(world)
+    return X~=nil and Y~=nil and component(D,X,Y)~=nil and h~=nil and approachSafe(D,h,point,X,Y)
+end
+
 local function startCell(from)
     local D=data(from)
     local sx,sy,witness=transform(D,from,true,true)
@@ -1188,7 +1200,7 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy,witness
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint)
     -- The origin proof belongs to this request, not future player movement or a later objective.
     local witness
     if witnessOrigin then
@@ -1207,12 +1219,38 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local lastHint=candidates[1]
         local attempts,totalRetries=0,0
         local projectionWorld=D.world
+        local coldCaches=coldWaypoint and {} or nil
+        local function projectKnown(x,y,hint)
+            if not coldCaches or not hint then return projectOut(projectionWorld,x,y,hint) end
+            local vector=CreateVector2D(x,y)
+            local ok,map,p=pcall(C_Map.GetMapPosFromWorldPos,projectionWorld,vector,hint)
+            if not ok or issecretvalue and (issecretvalue(map) or issecretvalue(p)) then return end
+            if map==nil and p==nil or map==hint and p==nil then
+                local state=coldCaches[hint]
+                if not state then state={};coldCaches[hint]=state end
+                local cold=call(AT.ProjectExactColdWalkChart,projectionWorld,vector,hint,state,true)
+                return cold
+            end
+            if finite(map) and map==hint and p then
+                local u,v=call(p.GetXY,p)
+                if finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1 then
+                    local out={map=map,x=u,y=v}
+                    local world,X,Y=project(out)
+                    if world==projectionWorld and (X-x)^2+(Y-y)^2<=1 then return out end
+                    if u==0 and v==0 then
+                        local state=coldCaches[hint]
+                        if not state then state={};coldCaches[hint]=state end
+                        return call(AT.ProjectExactColdWalkChart,projectionWorld,vector,hint,state,true)
+                    end
+                end
+            end
+        end
         local function projectVertex(x,y,lastHint)
-            local point=projectOut(projectionWorld,x,y,lastHint)
+            local point=projectKnown(x,y,lastHint)
             if not point then
                 for _,hint in ipairs(candidates) do
                     if hint~=lastHint then
-                        point=projectOut(projectionWorld,x,y,hint)
+                        point=projectKnown(x,y,hint)
                         if point then return point,hint end
                     end
                 end
@@ -1263,7 +1301,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         end
                         points,cumulativeYards,yards=prefix,distances,yards+offset
                     end
-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=coldWaypoint and true or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
                 end
                 local k=keys[i]
@@ -4760,7 +4798,8 @@ function api.WalkPath(_,from,to,callback,onWork,pinTarget)
     if cutSeparated(D,sx,sy,tx,ty) then return nil,"hostile_settlement" end
     local ok,contours=exactConnection(D,sx,sy,tx,ty)
     if not ok then return nil,"unreachable" end
-    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness,nil,nil,pinTarget and not witness)
+    return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours,nil,witness,nil,nil,pinTarget and not witness,
+        pinTarget and not witness and not contours and call(AT.IsNavigationColdForwardPin,to)==true)
 end
 -- Direction is a search order, never a new terrain edge. Ordinary dry
 -- group adjacency, contours and faction cuts used here are reciprocal.
@@ -4823,7 +4862,7 @@ local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass,
             C_Timer.After(0,copy)
         end
         copy()
-    end,nil,onWork,nil,nil,nil,nil,profiled,profiled)
+    end,nil,onWork,nil,nil,nil,nil,profiled,profiled,profiled and call(AT.IsNavigationColdForwardPin,to)==true)
     return function() stopped=true;if job then job() end end
 end
 

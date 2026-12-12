@@ -862,11 +862,23 @@ local completionOwner,completionGUID,completionWitnesses
 local newGossipOffer
 local function observedGuideCompletions()
     local owner,guid=AT.char,safe(UnitGUID,"player")
-    if type(owner)~="table" or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$") then return end
-    if completionOwner~=owner or completionGUID~=guid then
-        completionOwner,completionGUID,completionWitnesses=owner,guid,{}
+    local faction=safe(UnitFactionGroup,"player")
+    if type(owner)~="table" or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
+        or faction~="Alliance" and faction~="Horde" then return end
+    if completionOwner~=owner or completionGUID~=guid or completionWitnesses.faction~=faction then
+        completionOwner,completionGUID,completionWitnesses=owner,guid,{faction=faction,live={},bulk={},extent=0}
     end
-    return completionWitnesses
+    return completionWitnesses.live,completionWitnesses
+end
+-- Neither imported history nor a previously completed cycle may survive
+-- an explicit native restart of that exact ID.
+function AT.ForgetLevelGuideColdCompletion(q)
+    if not positive(q) then return end
+    local _,witness=observedGuideCompletions()
+    if witness then
+        witness.bulk[q],witness.live[q]=nil,nil
+        if witness.checked then witness.checked[q]=nil end
+    end
 end
 local function completionFlag(q)
     local a=safe(Q and Q.IsQuestFlaggedCompleted,q)
@@ -1483,7 +1495,35 @@ function AT.BuildLevelGuide(playerLevel,size)
     local estimate=xpEstimator(data,db.GuideMeasuredQuestXP or {},db.GuideSameLevelObservedXP or {})
     local completed,historyLoaded=completedQuestIDs()
     local observedStarts,gossipOffers,blockedStarts={},{},{}
-    local priorComplete=observedGuideCompletions()
+    local priorComplete,historyWitness=observedGuideCompletions()
+    local retainedCold
+    if historyWitness and level==reported then
+        local extent,changed=0,false
+        if historyLoaded then
+            for q in pairs(completed) do
+                if data[q] then
+                    extent=extent+1
+                    changed=changed or not historyWitness.bulk[q]
+                end
+            end
+        end
+        if extent>0 and extent>=historyWitness.extent then
+            historyWitness.checked=nil
+            -- A fresh report of normal breadth replaces, never unions.
+            -- Keep the existing set on unchanged refreshes.
+            if changed or extent~=historyWitness.extent then
+                local evidence={}
+                for q in pairs(completed) do if data[q] then evidence[q]=true end end
+                historyWitness.bulk,historyWitness.extent=evidence,extent
+            end
+        elseif historyWitness.extent>0 then
+            -- Previously observed positive rows can bridge a partial or
+            -- empty read only as exact non-repeatable planning evidence.
+            -- Do not call an empty or truncated bulk read a known history.
+            retainedCold=historyWitness.bulk;historyLoaded=false
+            historyWitness.checked=historyWitness.checked or {}
+        end
+    end
     local relevantCompletion,repeatability={},{}
     local function nonrepeatable(q)
         if repeatability[q]==nil then
@@ -1507,6 +1547,24 @@ function AT.BuildLevelGuide(playerLevel,size)
         if result==nil and historyLoaded then result=false end
         completed[q]=result
         return result
+    end
+    local function planningDone(q)
+        local known=done(q)
+        if known==true then return true end
+        if retainedCold and retainedCold[q] and not (held[q] or gossipOffers[q])
+            and q~=WATER_POUCH_REPEAT and not pixDungeonWeekly[q] then
+            local current=live[q]
+            -- A repeated cold-only check can reuse the API's explicit
+            -- non-repeatable witness until the bulk history recovers.
+            -- Every new current offer rechecks both native exemptions.
+            local valid=not current and historyWitness.checked[q] or nonrepeatable(q)
+            if valid and not (current and safe(Q and Q.IsQuestReplayable,q)==true) then
+                historyWitness.checked[q]=true
+                completed[q]=true
+                return true
+            end
+        end
+        return known
     end
     local function pin(q,p,seen,source)
         if not positive(q) or not p then return end
@@ -1800,6 +1858,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
             end
         end
+    end
+    if retainedCold then
+        -- Fresh native held rows or direct offers are stronger than cached
+        -- planning history. A name-only map POI does not erase the cache.
+        for q in pairs(nativeHeld) do retainedCold[q]=nil end
+        for q,s in pairs(gossipOffers) do if s.direct then retainedCold[q]=nil end end
     end
     if priorComplete then
         -- Only live offers and their documented prerequisite checks need
@@ -2304,11 +2368,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                 end
                 local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
-                local strictReady=not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,done)
+                -- Restrict extra history reads to exact candidate outdoor
+                -- starts at this character's range, and their precursors.
+                local projection=retainedCold and p.kind=="zone" and not h and canConsider and plausible
+                    and positive(qLevel) and qLevel>=level-greenRange
+                    and (liveStart or field(AT.LevelGuideQuestGivers,q) or field(AT.LevelGuideMoreOffers,q) or field(db.Starts,q))
+                if projection and retainedCold[q] and isDone~=true then isDone=planningDone(q) end
+                local checkPrior=projection and planningDone or done
+                local strictReady=not AT.RecordedQuestPrerequisitesMet or AT.RecordedQuestPrerequisitesMet(q,checkPrior)
                 local documentedPrior=documentedChains[q]
                 local chain=strictChains[q]~=nil or documentedPrior~=nil
                 local priorDone=false
-                for _,prior in ipairs(documentedPrior or {}) do if done(prior)==true then priorDone=true;break end end
+                for _,prior in ipairs(documentedPrior or {}) do if checkPrior(prior)==true then priorDone=true;break end end
                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
@@ -13881,6 +13952,7 @@ local function buildWindow()
             end
         end
         if positive(acceptedID) and acceptedID==floor(acceptedID) then
+            AT.ForgetLevelGuideColdCompletion(acceptedID)
             characterAcceptances()[acceptedID]=true
             if batchView then
                 safe(batchView.ObserveLocalAcceptance,batchView,acceptedID,true,function()
@@ -13888,6 +13960,7 @@ local function buildWindow()
                 end)
             end
         elseif (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and positive(qid) then
+            if event=="QUEST_REMOVED" then AT.ForgetLevelGuideColdCompletion(qid) end
             if w.browseQuest and w.browseQuest.id==qid then w.browseQuest,w.selectedQuest=nil,nil end
             for mode,choice in pairs(browseTabs) do
                 if choice.id==qid then browseTabs[mode]=nil end
@@ -13944,9 +14017,14 @@ do
             if guide or not observedGuideCompletions() then return end
             if event=="QUEST_ACCEPTED" then
                 local accepted=acceptedEventQuestID(qid,second)
-                if accepted then characterAcceptances()[accepted]=true end
+                if accepted then
+                    AT.ForgetLevelGuideColdCompletion(accepted)
+                    characterAcceptances()[accepted]=true
+                end
             elseif positive(qid) and qid==floor(qid) then
-                if event=="QUEST_REMOVED" then characterAcceptances()[qid]=false
+                if event=="QUEST_REMOVED" then
+                    AT.ForgetLevelGuideColdCompletion(qid)
+                    characterAcceptances()[qid]=false
                 elseif event=="QUEST_TURNED_IN" then
                     local accepted=characterAcceptances()
                     if qid==WATER_POUCH_REPEAT or pixDungeonWeekly[qid] then accepted[qid]=false

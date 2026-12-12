@@ -186,10 +186,33 @@ local function project(src,x,y,dst,allowSibling,chart)
         local destinationWorld=AT.GetRouteProjectionWorld(dst,chart)
         if finite(destinationWorld) and world~=destinationWorld then return end
     end
-    local id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst)
+    local id,dstVec
+    local cold=chart and chart.coldForward
+    if cold then
+        local ok
+        ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
+        if not ok or not clean(id) or not clean(dstVec) then return end
+    else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
     local a,b
     if finite(id) and id==dst and clean(dstVec) and dstVec then
         a,b=call(dstVec.GetXY,dstVec)
+    end
+    if cold then
+        local blank=id==nil and dstVec==nil or id==dst and (dstVec==nil or a==0 and b==0)
+        if blank and (dstKind==2 or dstKind==3) then
+            chart.coldAxes=chart.coldAxes or {}
+            local exact=call(AT.ProjectExactColdWalkChart,world,vec,dst,chart.coldAxes,dstKind==2)
+            if exact then return exact.x,exact.y end
+        end
+        if not finite(a) or not finite(b) or a==0 and b==0 then return end
+        -- No cold-route fallback may hide a finite contrary location.
+        local w,p=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
+        local X,Y
+        if clean(p) and p then X,Y=call(p.GetXY,p) end
+        local wx,wy=call(vec.GetXY,vec)
+        if not (finite(w) and w==world and finite(X) and finite(Y) and finite(wx) and finite(wy)
+            and (X-wx)^2+(Y-wy)^2<=.10^2) then return end
+        return a,b
     end
     if not (finite(a) and finite(b)) or (a==0 and b==0) then
         -- A client loading sentinel must not paint a long false stroke to
@@ -804,7 +827,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if walk then
         local path=snapshot.path
         if path~=projectedPath or id~=projectedMap then
-            projectedPath,projectedMap,points=path,id,{}
+            projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true}
         end
         local first,last=snapshot.segment,#path.waypoints
         local now=GetTime and GetTime() or 0
