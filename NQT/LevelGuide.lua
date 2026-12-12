@@ -8822,6 +8822,64 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
+    if q.held and (q.id==900 or q.id==901 or q.id==902)
+        and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
+        and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+        and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
+        local id=q.id
+        local locale=safe(GetLocale)
+        local live=safe(Q and Q.GetQuestObjectives,id)
+        if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" then
+            local state,action,pending
+            if id==900 and #live==3 then
+                local labels={"Main Control Valve","Fuel Control Valve","Regulator Valve"}
+                local seen,remain={},{}
+                local exact=true
+                for _,o in ipairs(live) do
+                    local count,need,done,kind=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished"),field(o,"type")
+                    local text=field(o,"text")
+                    local which
+                    if (kind=="event" or kind=="object" or kind=="log") and (count==0 or count==1) and need==1 and done==(count==1) then
+                        for i,name in ipairs(labels) do
+                            local label="Shut off "..name
+                            if text==label or text==label..": "..count.."/1" then which=i;break end
+                        end
+                    end
+                    if not which or seen[which] then exact=false;break end
+                    seen[which]=true
+                    if not done then remain[#remain+1]=labels[which] end
+                end
+                if exact then
+                    state=#remain==0 and "done" or "pending"
+                    pending="Still to shut off: "..table.concat(remain,"; ").."."
+                    action="use the Control Console at the Venture Co. research site."
+                end
+            elseif id==901 and #live==1 then
+                state=verifiedMixedItem(live,5089,1,"Console Key")
+                pending="Console Key (0/1). Loot it from Tinkerer Sniggles."
+                action="bring the Console Key to the Control Console at the Venture Co. research site."
+            elseif id==902 and #live==1 then
+                state=verifiedMixedItem(live,5054,1,"Samophlange")
+                pending="Samophlange (0/1). Check the Control Console for the recovered device."
+                action="bring the Samophlange to Sputtervalve in Ratchet."
+            end
+            local ready=safe(Q and Q.ReadyForTurnIn,id)
+            if state=="pending" and q.status=="In log" and (ready==false or ready==0) then return pending end
+            if state=="done" then
+                local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
+                local r=type(refs)=="table" and #refs==1 and refs[1]
+                local actor=id==902 and "Sputtervalve" or "Control Console"
+                if r and r[1]==1413 and r[4]==(id==902 and 1 or 2) and r[5]==(id==902 and 3442 or 4141)
+                    and r[6]==0 and (id==902 and r[7]==actor or id~=902 and (r[7]=="" or r[7]==actor))
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
+                    and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
+                    and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
+                    if q.status=="Turn in" and (ready==true or ready==1) then return (action:gsub("^%l",string.upper)) end
+                    if q.status=="In log" and (ready==false or ready==0) then return "When the quest is ready, "..action end
+                end
+            end
+        end
+    end
     if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892 or q.id==893 or q.id==896 or q.id==899
             or q.id==889 or q.id==895)
         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
