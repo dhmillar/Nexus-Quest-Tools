@@ -943,7 +943,14 @@ local function run()
 
     best=best or areaFallback
     if best then
+        local first=best==focus and focusTurnIn and focusTurnIn.firstNativeReady
         if best==focus or acquire(best,bestTurnIn) then
+            -- A normal nearby scan can reconstruct the same ready point
+            -- before its first signed path has actually been published.
+            if first and first.owner==AT.char and first.db==db and bestTurnIn
+                and bestTurnIn[1]==first.map and bestTurnIn[2]==first.x and bestTurnIn[3]==first.y then
+                bestTurnIn.firstNativeReady,first.point=first,bestTurnIn
+            end
             focusTurnIn=bestTurnIn
             if bestTurnIn and (bestTurnIn[1] or bestTurnIn.awaitingNative or bestTurnIn.liveSight) then
                 -- A late event must not give a cached role to another character/settings owner.
@@ -1178,7 +1185,7 @@ function AT.GetLiveFinisherNativeHandoffToken(previous)
     end
 end
 
-local function readSightReadyPacket(t)
+local function readSightReadyPacket(t,firstReady)
     local points=call(Q.GetQuestsOnMap,t.map)
     if not isType(points,"table") or #points>256 then return false end
     local gx,gy
@@ -1188,6 +1195,10 @@ local function readSightReadyPacket(t)
         if ok then
             local hidden=rawget(row,"isHidden")
             if not ordinary(hidden) or hidden and hidden~=false or gx and (gx~=x or gy~=y) then return false end
+            if firstReady then
+                local indicator=rawget(row,"isMapIndicatorQuest")
+                if not ordinary(indicator) or (indicator~=nil and indicator~=false) then return false end
+            end
             gx,gy=x,y
         end
     end
@@ -1319,8 +1330,48 @@ function AT.WakeAwaitingNativeTurnInRoute(t)
     local actual,wx,wy=worldPosition(t.map,gx,gy)
     if known~=world or actual~=world or (wx-rx)^2+(wy-ry)^2>2^2 then return false end
     if not readyNativeGround(t,world,wx,wy) then return false end
-    focusTurnIn={t.map,gx,gy,autoRouteOwner=t.owner,autoRouteSettings=t.db}
+    local nextPoint={t.map,gx,gy,autoRouteOwner=t.owner,autoRouteSettings=t.db,firstNativeReady=t}
+    t.awaiting,t.point=t.point,nextPoint
+    t.x,t.y,t.world,t.wx,t.wy=gx,gy,world,wx,wy
+    t.poi,t.ready,t.tracked,t.chart=Q.GetQuestsOnMap,Q.ReadyForTurnIn,S.GetSuperTrackedQuestID,M.GetBestMapForUnit
+    focusTurnIn=nextPoint
     return true
+end
+
+-- A first native hand-in packet is evidence for a prospective solve,
+-- not for paint after the client has withdrawn it. Re-read only this
+-- tagged packet once at first publication, not on a new timer.
+function AT.ConfirmFirstNativeReadyRoute(t)
+    if not (t and focusTurnIn and rawequal(t.point,focusTurnIn)
+        and focusTurnIn.firstNativeReady==t) then return false end
+    if ownedSuper==t.quest and not focusFromOrder and not manualHUDQuest and movingReadyScope(t)
+        and t.poi==Q.GetQuestsOnMap and t.ready==Q.ReadyForTurnIn
+        and t.tracked==S.GetSuperTrackedQuestID and t.chart==M.GetBestMapForUnit
+        and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false then
+        local x,y=readSightReadyPacket(t,true)
+        if x==t.x and y==t.y then
+            local world,wx,wy=worldPosition(t.map,x,y)
+            if world==t.world and finite(wx) and finite(wy)
+                and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2 and readyNativeGround(t,world,wx,wy) then
+                focusTurnIn.firstNativeReady=nil
+                return true
+            end
+        end
+    end
+    if rawequal(t.point,focusTurnIn) and focusTurnIn.firstNativeReady==t then
+        -- Retire the rejected numeric point even if stock ownership
+        -- changed, so ordinary redraws cannot keep planning from it.
+        -- Only the same current ready role may resume waiting for a
+        -- fresh native marker. Do not restore it to a different owner.
+        if focus==t.quest and AT.char==t.owner and AT.db==t.db and autoFocusArea==t.map
+            and not focusFromOrder and not manualHUDQuest and call(M.GetBestMapForUnit,"player")==t.map
+            and call(Q.IsOnQuest,t.quest)==true and call(Q.ReadyForTurnIn,t.quest)==true then
+            focusTurnIn=t.awaiting
+            return false,true
+        end
+        focusTurnIn=nil
+    end
+    return false
 end
 
 local function inspectMovingReady(t,native)
@@ -2725,7 +2776,9 @@ function AT.GetFocusedQuestRouteTargets(mapID)
                 end
             end
         end
-        return id,targets,backups
+        local first=source=="nearby-turn-in" and focus==id and focusTurnIn and focusTurnIn.firstNativeReady
+        if first and (m~=first.map or x~=first.x or y~=first.y) then first=nil end
+        return id,targets,backups,nil,nil,first or nil
     end
     local retiredNative,retiredProof
     local function captureNative(x,y,m)

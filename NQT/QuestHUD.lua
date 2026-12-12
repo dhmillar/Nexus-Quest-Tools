@@ -4441,6 +4441,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         addObjectiveMobHit(f,name,indent,y,h,vendor)
         height=math.max(height,y+inlineMobSize+3)
     end
+    local starterRecipient
     if ready then
         local map,x,y,npc,npcOnly=call(AT.GetReadyQuestTurnInPoint,row.id)
         local area,coords
@@ -4462,6 +4463,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             end
         end
         if is(npc,"string") and npc~="" then
+            starterRecipient=npc
             local token=npcOnly==true and call(AT.GetRankQuestNPCMacro,npc)
             local label,lineTop,lineHeight=add(npc,0,.93,.74,.38)
             if npcOnly==true then
@@ -4476,6 +4478,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             end
         end
     end
+    local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)
+    if is(correspondence,"string") then add(correspondence,0,.56,.86,.83) end
     if b.feeText then
         local stockMoney
         for _,o in ipairs(is(list,"table") and list or {}) do

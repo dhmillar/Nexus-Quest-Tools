@@ -13961,6 +13961,66 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
         end
     end
 end
+-- The actual in-person hand-in also proves the next action when no
+-- quest-destination chart is supplied. It establishes neither a waypoint
+-- nor an inventory/XP forecast. Keep the current floor and exact role.
+do
+    local recipients={
+        [1098]=4444,[1144]=4508,[2398]=6906,[7044]=13716,[7046]=13716,
+        [7463]=14368,[7647]=14568,[7650]=14368,[7651]=14368,
+        [96395]=265002,[97185]=14568,
+    }
+    function AT.GetLevelGuideCurrentDungeonDialog(result,place,floor,rows)
+        local root,sheet=_G.QuestFrame,_G.QuestInfoFrame
+        if safe(root and root.IsVisible,root)~=true then return end
+        local quest,actor,stage=nativeTurnInDialog()
+        local entity=quest and recipients[quest]
+        if not entity or not validName(actor) then return end
+        local other=stage=="reward" and _G.QuestFrameProgressPanel or _G.QuestFrameRewardPanel
+        if safe(other and other.IsVisible,other)~=false then return end
+        local button=stage=="reward" and _G.QuestFrameCompleteQuestButton or _G.QuestFrameCompleteButton
+        if safe(button and button.IsEnabled,button)~=true then return end
+        if stage=="reward" and (not sheet or not plain(sheet.questLog) or not plain(sheet.mapView)
+            or sheet.questLog==true or sheet.mapView==true or field(sheet,"acceptButton")~=button) then return end
+        local who=safe(UnitGUID,"questnpc")
+        if not (validName(who) and #who<=128
+            and tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==entity) then return end
+        local recipient=safe(AT.GetDungeonRecipientEvidence,quest,place.name)
+        if field(recipient,"placement")~="dungeon" or field(recipient,"scope")~=place.name
+            or field(recipient,"npc")~=true or field(recipient,"actor")~=actor then return end
+        local active,_,row=safe(AT.GetDungeonGuideNativeLogEvidence,quest,true)
+        local ready=safe(Q and Q.ReadyForTurnIn,quest)
+        local destination=safe(_G.GetQuestUiMapID,quest,true)
+        if active~=true or field(row,"questID")~=quest or (ready~=true and ready~=1)
+            or safe(Q and Q.IsOnQuest,quest)~=true or destination~=nil and destination~=floor
+            or safe(Q and Q.IsQuestDisabledForSession,quest)~=false
+            or safe(Q and Q.IsFailed,quest)==true or safe(Q and Q.IsQuestFlaggedCompleted,quest)~=false
+            or characterAcceptances()[quest]==false
+            or field(field(result,"hiddenQuestIDs"),quest) or field(field(result,"retiredPending"),quest)
+            or field(field(result,"completed"),quest)==true then return end
+        local record=field(AT.ForeverLevelGuideQuests,quest)
+        local name=safe(GetTitleText)
+        if not validName(name) or field(record,9)~=name then return end
+        local requirements=safe(Q and Q.GetQuestObjectives,quest)
+        if type(requirements)~="table" or #requirements>32 or #requirements<#(field(record,10) or {}) then return end
+        for i=1,#requirements do
+            local objective=field(requirements,i)
+            local need,have=field(objective,"numRequired"),field(objective,"numFulfilled")
+            if field(objective,"finished")~=true or not (number(need) and number(have) and have>=need) then return end
+        end
+        for _,q in ipairs(rows) do
+            if q.id==quest and q.name==name and q.held and q.confirmed and q.status=="Turn in"
+                and not (q.journeyFailed or q.journeyUnavailable or q.journeyLiveIncomplete or q.levelingPayoutDelay
+                    or q.levelingCentaurPayout or q.waitingForWool or q.waitingForSilk or q.journeyWingMap==false
+                    or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
+                local members=safe(AT.ForeverDungeonsForQuest,quest)
+                if type(members)=="table" and #members==1 and members[1]==place.name then
+                    return "Review the open hand-in for "..name..(actor~=name and " with "..actor or "").."."
+                end
+            end
+        end
+    end
+end
 -- A ready journal entry and an in-dungeon recipient are distinct.
 -- Require both, the true destination floor (not a waypoint), and the
 -- already supported phase-specific provider before suggesting a hand-in.
@@ -14242,7 +14302,8 @@ render=function()
         elseif visitRaid~=false then
             hereAction="Group type unavailable. Verify quest credit before continuing."
         else
-            hereAction=not w.hideHeld and (AT.GetLevelGuideCurrentDungeonHandoff(result,chosen,visitFloor,list)
+            hereAction=not w.hideHeld and (AT.GetLevelGuideCurrentDungeonDialog(result,chosen,visitFloor,list)
+                    or AT.GetLevelGuideCurrentDungeonHandoff(result,chosen,visitFloor,list)
                     or AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list))
                 or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")

@@ -2779,8 +2779,8 @@ currentTargets = function(quest, map, force, warm)
     -- while a path is being calculated. Never show the old objective route.
     if not force and candidateCache and not candidateCache.liveUnit and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
-    local ok,id,points,backup,authority,split = pcall(AT.GetFocusedQuestRouteTargets,map)
-    if not ok or id~=quest or type(points)~="table" then points,backup,authority={},nil,nil end
+    local ok,id,points,backup,authority,split,firstReady = pcall(AT.GetFocusedQuestRouteTargets,map)
+    if not ok or id~=quest or type(points)~="table" then points,backup,authority,firstReady={},nil,nil,nil end
     local list,signature,backups={},{turnIn and "turn-in" or "objective"},{}
     for _, point in ipairs(points) do
         if goodPlace(point) then
@@ -2814,7 +2814,8 @@ currentTargets = function(quest, map, force, warm)
         end
     end
     candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
-        autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil}
+        autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil,
+        firstNativeReady=turnIn and #list==1 and firstReady or nil}
     if candidateCache.autoAuthority then
         candidateCache.warmNative={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,
             maps=C_Map,stock=C_SuperTrack,log=C_QuestLog,side=safe(UnitFactionGroup,"player")}
@@ -3419,7 +3420,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
-            firstSwitchPOI=cache.firstSwitchPOI}
+            firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
         local prior=providerBackoff[api]
         if prior and now<prior.untilTime and not road and #cache.points==1 and prior.quest==quest
             and prior.key==cache.key and retriesAutoProjection(prior,from,cache.points[1],cache,true) then
@@ -3465,6 +3466,19 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                 fail(state,"offmesh")
                 return nil,nil,"offmesh"
             end
+        end
+        local firstReady=state.firstNativeReady
+        if firstReady then
+            local confirmed,awaiting=safe(AT.ConfirmFirstNativeReadyRoute,firstReady)
+            if confirmed~=true then
+                clear()
+                candidateCache,lastGoodTargets=nil,nil
+                return nil,nil,awaiting==true and "turnin_missing" or "replan"
+            end
+            -- Ordinary same-route redraws no longer need this first-paint proof.
+            state.firstNativeReady=nil
+            if candidateCache and candidateCache.firstNativeReady==firstReady then candidateCache.firstNativeReady=nil end
+            if lastGoodTargets and lastGoodTargets.firstNativeReady==firstReady then lastGoodTargets.firstNativeReady=nil end
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,

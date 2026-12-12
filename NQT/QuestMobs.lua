@@ -1991,6 +1991,115 @@ function AT.GetRankQuestHeldItemStep(qid,list)
     end
 end
 
+-- Starter correspondence combines a possession counter with two pieces of
+-- quest prose missing from the tracker: read the letter, then visit its
+-- specific class trainer. The read is not a verified requirement or flag.
+-- Matched English native profiles (Efficient Games, CC BY 4.0); no new pins.
+do
+local openingLetters={
+ [3065]={"Simple Tablet","0000000000000080","Horde",1,382561,6488,"Simple Tablet","Frang","in the Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [3083]={"Encrypted Tablet","0000000000000080","Horde",4,381709,9554,"Encrypted Tablet","Rwag","in the Valley of Trials",{[71139]=true,[71346]=true}},
+ [3085]={"Hallowed Tablet","0000000000000080","Horde",5,381938,9561,"Hallowed Tablet","Ken'jai","outside the Den, Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [3086]={"Glyphic Tablet","0000000000000080","Horde",8,382232,9575,"Glyphic Tablet","Mai'ah","near the Den entrance, Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [3087]={"Etched Parchment","0000000000000002","Horde",3,381972,9553,"Etched Parchment","Jen'shan","in the Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [3088]={"Encrypted Parchment","0000000000000002","Horde",4,381828,9560,"Encrypted Parchment","Rwag","in the Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [3090]={"Tainted Parchment","0000000000000002","Horde",9,381864,9579,"Tainted Parchment","Nartok","inside the Den, Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [3091]={"Simple Note","0000000000000020","Horde",1,382154,9547,"Simple Note","Harutt Thunderhorn","in Camp Narache",{[71139]=true,[71346]=true}},
+ [3093]={"Rune-Inscribed Note","0000000000000020","Horde",7,382122,9552,"Rune-Inscribed Note","Meela Dawnstrider","in Camp Narache",{[71139]=true,[71309]=true,[71346]=true}},
+ [3094]={"Verdant Note","0000000000000020","Horde",11,382269,9581,"Verdant Note","Gart Mistrunner","in Camp Narache",{[71139]=true,[71309]=true,[71346]=true}},
+ [3095]={"Simple Scroll","0000000000000010","Horde",1,381978,9546,"Simple Scroll","Dannal Stern","in Deathknell",{[71139]=true,[71309]=true,[71346]=true}},
+ [3096]={"Encrypted Scroll","0000000000000010","Horde",4,381906,9559,"Encrypted Scroll","David Trias","in Deathknell",{[71139]=true,[71309]=true,[71346]=true}},
+ [3097]={"Hallowed Scroll","0000000000000010","Horde",5,381997,9569,"Hallowed Scroll","Dark Cleric Duesten","in Deathknell’s church",{[71139]=true,[71346]=true}},
+ [3098]={"Glyphic Scroll","0000000000000010","Horde",8,382267,9574,"Glyphic Scroll","Isabella","in Deathknell’s church",{[71139]=true,[71309]=true,[71346]=true}},
+ [3099]={"Tainted Scroll","0000000000000010","Horde",9,381896,9578,"Tainted Scroll","Maximillion","in Deathknell",{[71139]=true,[71309]=true,[71346]=true}},
+ [3100]={"Simple Letter","0000000000000001","Alliance",1,381848,9542,"Simple Letter","Llane Beshere","in Northshire Abbey",{[71139]=true,[71309]=true,[71346]=true}},
+ [3101]={"Consecrated Letter","0000000000000001","Alliance",2,382029,9570,"Consecrated Letter","Brother Sammuel","in Northshire Abbey",{[71139]=true,[71309]=true,[71346]=true}},
+ [3102]={"Encrypted Letter","0000000000000001","Alliance",4,382396,9555,"Encrypted Letter","Jorik Kerridan","in the stable behind Northshire Abbey",{[71139]=true,[71309]=true,[71346]=true}},
+ [3103]={"Hallowed Letter","0000000000000001","Alliance",5,382171,9548,"Hallowed Letter","Priestess Anetta","in Northshire Abbey",{[71139]=true,[71309]=true,[71346]=true}},
+ [3104]={"Glyphic Letter","0000000000000001","Alliance",8,382104,9571,"Glyphic Letter","Khelden Bremen","in Northshire Abbey",{[71139]=true,[71346]=true}},
+ [3105]={"Tainted Letter","0000000000000001","Alliance",9,381980,9576,"Tainted Letter","Drusilla La Salle","outside Northshire Abbey",{[71139]=true,[71309]=true,[71346]=true}},
+ [3106]={"Simple Rune","0000000000000004","Alliance",1,382021,9543,"Simple Rune","Thran Khorman","in Coldridge Valley",{[71139]=true,[71346]=true}},
+ [3107]={"Consecrated Rune","0000000000000004","Alliance",2,382003,9563,"Consecrated Rune","Bromos Grummner","in Coldridge Valley",{[71139]=true,[71309]=true,[71346]=true}},
+ [3108]={"Etched Rune","0000000000000004","Alliance",3,381838,9566,"Etched Rune","Thorgas Grimson","in Coldridge Valley",{[71139]=true,[71309]=true,[71346]=true}},
+ [3109]={"Encrypted Rune","0000000000000004","Alliance",4,382200,9550,"Encrypted Rune","Solm Hargrin","in Coldridge Valley",{[71139]=true,[71309]=true,[71346]=true}},
+ [3110]={"Hallowed Rune","0000000000000004","Alliance",5,382068,9556,"Hallowed Rune","Branstock Khalder","in Anvilmar",{[71139]=true,[71309]=true,[71346]=true}},
+ [3112]={"Simple Memorandum","0000000000000040","Alliance",1,382177,9544,"Simple Memorandum","Thran Khorman","in Coldridge Valley",{[71139]=true,[71309]=true,[71346]=true}},
+ [3113]={"Encrypted Memorandum","0000000000000040","Alliance",4,381861,9558,"Encrypted Memorandum","Solm Hargrin","in Coldridge Valley",{[71139]=true,[71309]=true,[71346]=true}},
+ [3115]={"Tainted Memorandum","0000000000000040","Alliance",9,381876,9577,"Tainted Memorandum","Alamar Grimm","inside Anvilmar, above Coldridge Valley",{[71139]=true,[71309]=true,[71346]=true}},
+ [3116]={"Simple Sigil","0000000000000008","Alliance",1,382161,9545,"Simple Sigil","Alyissia","in Shadowglen",{[71139]=true,[71309]=true,[71346]=true}},
+ [3117]={"Etched Sigil","0000000000000008","Alliance",3,382329,9567,"Etched Sigil","Ayanna Everstride","at the top of Aldrassil, Shadowglen",{[71139]=true,[71309]=true,[71346]=true}},
+ [3118]={"Encrypted Sigil","0000000000000008","Alliance",4,382005,9551,"Encrypted Sigil","Frahun Shadewhisper","in Shadowglen",{[71139]=true,[71309]=true,[71346]=true}},
+ [3119]={"Hallowed Sigil","0000000000000008","Alliance",5,382079,9557,"Hallowed Sigil","Shanda","inside Aldrassil, Shadowglen",{[71139]=true,[71309]=true,[71346]=true}},
+ [3120]={"Verdant Sigil","0000000000000008","Alliance",11,382221,9580,"Verdant Sigil","Mardant Strongoak","inside Aldrassil, Shadowglen",{[71139]=true,[71309]=true,[71346]=true}},
+ [92482]={"The Way of the Hunter","ffffffffffffffff","",3,478267,282421,"Scribbled Note","Tai'ree Farsight","near the village center, Thendal Grove",{[71139]=true,[71309]=true,[71346]=true}},
+ [92483]={"At Home in the Shadows","ffffffffffffffff","",4,478268,282422,"Simple Note","Akeri Duskblade","inside the watchtower, Thendal Grove",{[71139]=true,[71309]=true,[71346]=true}},
+ [92485]={"A Student of Nature","ffffffffffffffff","",11,478266,282420,"Folded Parchment","Xyton Silverwind","on the great tree’s ground floor, Thendal Grove",{[71139]=true,[71309]=true,[71346]=true}},
+ [92532]={"The Warrior's Path","ffffffffffffffff","",1,478264,282419,"Crumpled Note","Blademaster Ren","inside the watchtower, Thendal Grove",{[71139]=true,[71346]=true}},
+ [98574]={"Hallowed Memorandum","0000000000000040","Alliance",5,478227,282338,"Hallowed Memorandum","Branstock Khalder","in Anvilmar",{[71139]=true,[71309]=true,[71346]=true}},
+ [98575]={"Tainted Tablet","0000000000000080","Horde",9,478230,282346,"Tainted Tablet","Nartok","inside the Den, Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [98576]={"Glyphic Parchment","0000000000000002","Horde",8,478240,282380,"Glyphic Parchment","Mai'ah","near the Den entrance, Valley of Trials",{[71139]=true,[71309]=true,[71346]=true}},
+ [98581]={"Archaic Rune","0000000000000004","Alliance",7,478247,282400,"Archaic Rune","Teo Hammerstorm","in Anvilmar",{[71139]=true,[71309]=true,[71346]=true}},
+ [98601]={"A Difficult Path","0000000000000010","Horde",2,478271,282423,"Consecrated Scroll","Aramis Hammerhand","in Deathknell’s church",{[71139]=true,[71309]=true,[71346]=true}},
+}
+function AT.GetRankQuestOpeningLetterHint(qid,list,ready,recipient)
+    local p=pos(qid) and openingLetters[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if version~="1.60.1" or not build or not p[10][build] then return end
+    if not public(recipient,"nil") and (not public(recipient,"string") or recipient~=p[8]) then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local known=def and def[10]
+    if not def or def[9]~=p[1] or def[5]~=p[2] or not (known and #known==1 and known[1][1]==2
+        and known[1][2]==p[6] and known[1][3]==1)
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.GetTitleForQuestID,qid)~=p[1] then return end
+    for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+        local fn=Q and Q[check]
+        if type(fn)~="function" then return end
+        local ok,v=pcall(fn,qid)
+        if not ok or not (public(v,"boolean") and v==false or public(v,"number") and v==0) then return end
+    end
+    if type(Q.ReadyForTurnIn)~="function" then return end
+    local readReady,nativeReady=pcall(Q.ReadyForTurnIn,qid)
+    if not readReady or not (public(nativeReady,"boolean") or public(nativeReady,"number")
+        and (nativeReady==0 or nativeReady==1)) or (nativeReady==true or nativeReady==1)~=ready then return end
+    local side=value(UnitFactionGroup,"player")
+    if (side~="Alliance" and side~="Horde") or p[3]~="" and p[3]~=side then return end
+    if type(UnitClass)~="function" or type(UnitRace)~="function" then return end
+    local _,_,_,class=pcall(UnitClass,"player")
+    local _,_,_,race=pcall(UnitRace,"player")
+    if not pos(class) or class~=p[4] or not pos(race) or (race>64 and race~=95 and race~=96)
+        or value(AT.QuestCatalogRaceAllows,p[2],race,side=="Alliance" and 1 or 2)~=true then return end
+
+    -- Ready rows deliberately skip the ordinary objective rendering; only
+    -- re-read this one verified intro quest's item when its proof is needed.
+    if ready then list=value(Q and Q.GetQuestObjectives,qid) end
+    if not public(list,"table") or #list~=1 then return end
+    local o=list[1]
+    if not public(o,"table") or not public(o.type,"string") or o.type~="item"
+        or not nativeActionIdentity(o,nativeActionRecords,p[5])
+        or not nativeActionIdentity(o,{"itemID","itemId","objectID","objectId"},p[6])
+        or not nativeActionIdentity(o,{"objectiveType","typeId","typeID"},1)
+        or not public(o.numRequired,"number") or o.numRequired~=1
+        or not public(o.numFulfilled,"number") or (o.numFulfilled~=0 and o.numFulfilled~=1)
+        or not public(o.finished,"boolean") or o.finished~=(o.numFulfilled==1)
+        or ready and not o.finished then return end
+    local itemName=cleanObjective(o.text)
+    if itemName~=normalize(p[7]) then return end
+    local got,need=o.text:match("(%d+)%s*/%s*(%d+)")
+    if got and (tonumber(got)~=o.numFulfilled or tonumber(need)~=1) then return end
+    for _,k in ipairs({"npcID","npcId","creatureID","creatureId","spellID","spellId",
+        "gameObjectID","gameObjectId","areaTriggerID","areaTriggerId"}) do
+        if not public(o[k],"nil") then return end
+    end
+    local carried=value(C_Item and C_Item.GetItemCount or GetItemCount,p[6],false,false,false,false)
+    if not pos(carried) then return end
+    local readNote="Read the "..p[7].." if you haven't."
+    if recipient then return readNote.." Your trainer is "..p[9].."." end
+    return readNote.." Then see "..p[8].." "..p[9].."."
+end
+end
+
 -- Native Forever b71139/b71309/b71346 quest text and objective identifiers,
 -- cross-checked with Efficient Games item-use observations and NQT's native
 -- item/spell facts. See README.md (CC BY 4.0 native-cache data).
