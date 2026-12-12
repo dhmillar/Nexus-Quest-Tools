@@ -1,333 +1,291 @@
+--- a/NQT/EnemyThreatPercent.lua
++++ b/NQT/EnemyThreatPercent.lua
+@@ -1,6 +1,6 @@
+ local _, AT = ...
+ local active, driver
+-local tracked, drawn, ownerByPlate = {}, {}, {}
++local tracked, drawn = {}, {}
+ local widgets = setmetatable({}, {__mode = "k"})
+ local events = {
+     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
+@@ -34,14 +34,39 @@
+ end
+ 
+ local function plateFor(unit)
+-    return read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, unit)
+-end
+-
+-local function readable(plate)
+-    return method(plate, "IsForbidden") == false
+-        and (not field(plate, "CanBeAccessedInContext") or method(plate, "CanBeAccessedInContext") == true)
+-        and (not field(plate, "IsAnchoringRestricted") or method(plate, "IsAnchoringRestricted") == false)
+-        and (not field(plate, "IsVisible") or method(plate, "IsVisible") == true)
++    return read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, unit, false)
++end
++
++local function boundUnit(plate)
++    return method(plate, "GetUnit") or field(plate, "unitToken")
++        or field(plate, "namePlateUnitToken") or field(field(plate, "UnitFrame"), "unit")
++end
++
++local function readable(frame)
++    return method(frame, "IsForbidden") == false
++        and (not field(frame, "CanBeAccessedInContext") or method(frame, "CanBeAccessedInContext") == true)
++        and (not field(frame, "IsVisible") or method(frame, "IsVisible") == true)
++end
++
++local function anchorable(frame)
++    return readable(frame) and (not field(frame, "IsAnchoringRestricted")
++        or method(frame, "IsAnchoringRestricted") == false)
++end
++
++local function leftAnchors(plate)
++    -- Forever's stock unit frame is pooled and the displayed bar isn't the
++    -- outer click rectangle. Prefer the current stock bar, never an old one.
++    local unitFrame = field(plate, "UnitFrame")
++    local bars = field(unitFrame, "HealthBarsContainer")
++    local hp = field(bars, "healthBar") or field(unitFrame, "healthBar")
++    return anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
++        anchorable(plate) and plate or nil
++end
++
++local function labelWrite(label, setter, ...)
++    local fn = field(label, setter)
++    if type(fn) ~= "function" then return false end
++    return pcall(fn, label, ...)
+ end
+ 
+ local function hide(unit)
+@@ -61,61 +86,135 @@
+     local fn = UnitDetailedThreatSituation
+     if not plain(fn) or type(fn) ~= "function" then return end
+     local ok, tanking, status, scaled = pcall(fn, "player", unit)
+-    -- The client may withhold these in restricted encounters. Do not turn missing
+-    -- threat into 0%, read another actor's threat, or infer it from plate colors.
+-    if not ok or not plain(tanking) or not plain(status) or not plain(scaled)
+-        or tanking ~= false or type(status) ~= "number" or (status ~= 0 and status ~= 1)
+-        or type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge then return end
+-    return math.floor(math.min(100, scaled) + 0.5)
++    if not ok then return end
++    local secretTanking, secretScaled = not plain(tanking), not plain(scaled)
++    if not secretTanking and tanking ~= false then return end
++    if plain(status) and (type(status) ~= "number" or (status ~= 0 and status ~= 1)) then return end
++    if not secretScaled and (type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge) then return end
++    if secretTanking or secretScaled then
++        -- These values travel only to Blizzard's native AllowedWhenTainted
++        -- widget sinks. Never read them back, store them, format in Lua, use
++        -- them for decisions, or query an alias to obtain a plain value.
++        return "native", tanking, scaled
++    end
++    return "plain", math.floor(math.min(100, scaled) + 0.5)
+ end
+ 
+ local function makeWidget(plate)
+-    -- Draw only our own text on supported visible enemy plates, never restyle
+-    -- the stock bar, change nameplate CVars, or set protected attributes.
+-    local label = method(plate, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
++    -- An NQT-only layer is above the stock unit frame instead of sharing the
++    -- outer nameplate level. The same plate still owns movement and visibility.
++    local holder = read(CreateFrame, "Frame", nil, plate)
++    if holder and (method(holder, "IsForbidden") == true
++        or (field(holder, "CanBeAccessedInContext") and method(holder, "CanBeAccessedInContext") ~= true)) then return end
++    local label = method(holder or plate, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
+     if not label then return end
+     local font = read(function() return STANDARD_TEXT_FONT end)
+     if type(font) == "string" then method(label, "SetFont", font, 12, "OUTLINE") end
+     method(label, "SetJustifyH", "RIGHT")
+     method(label, "Hide")
+-    local setPoint = field(label, "SetPoint")
+-    if type(setPoint) ~= "function" or not pcall(setPoint, label, "RIGHT", plate, "LEFT", -5, 0) then return end
+-    local widget = {label = label}
++    local widget = {label = label, holder = holder}
+     widgets[plate] = widget
+     return widget
+ end
+ 
++local function dock(widget, anchor, plate)
++    if widget.anchor == anchor then return true end
++    local label, holder = widget.label, widget.holder
++    if holder then
++        local rootLevel = method(plate, "GetFrameLevel")
++        local barLevel = method(anchor, "GetFrameLevel")
++        if type(rootLevel) == "number" and type(barLevel) == "number" then
++            method(holder, "SetFrameLevel", math.max(rootLevel, barLevel) + 4)
++        end
++    end
++    widget.anchor = nil
++    method(label, "ClearAllPoints")
++    if not labelWrite(label, "SetPoint", "RIGHT", anchor, "LEFT", -5, 0) then return false end
++    widget.anchor = anchor
++    return true
++end
++
++local function tryDock(widget, plate, anchor, rejected)
++    if not anchor then widget[rejected] = nil; return false end
++    if widget[rejected] == anchor then return false end
++    widget[rejected] = nil
++    if dock(widget, anchor, plate) then return true end
++    -- The setter can refuse even an apparently accessible stock child.
++    -- Don't retry that refused anchor on every threat event.
++    widget[rejected] = anchor
++    return false
++end
++
+ local function update(unit)
+     if not active or not token(unit) or not tracked[unit] then return end
+-    local previous, plate = tracked[unit], plateFor(unit)
+-    if previous ~= plate and ownerByPlate[previous] == unit then ownerByPlate[previous] = nil end
+-    tracked[unit] = plate or true
+-    if plate then ownerByPlate[plate] = unit end
+-    local value = readable(plate) and percent(unit)
+-    if value == nil or value == false then hide(unit); return end
++    local plate = plateFor(unit)
++    if not readable(plate) then hide(unit); return end
++    local actual = boundUnit(plate)
++    if token(actual) and actual ~= unit then hide(unit); return end
++    local hp, bars, outer = leftAnchors(plate)
++    if not hp and not bars and not outer then hide(unit); return end
++    local mode, value, rawScaled = percent(unit)
++    if not mode then hide(unit); return end
+     local widget = widgets[plate] or makeWidget(plate)
+-    if not widget then hide(unit); return end
++    if not widget or not (tryDock(widget, plate, hp, "refusedHP")
++        or tryDock(widget, plate, bars, "refusedBars")
++        or tryDock(widget, plate, outer, "refusedOuter")) then hide(unit); return end
+     if drawn[unit] and drawn[unit] ~= widget then hide(unit) end
+     if widget.owner ~= unit then
+         if widget.owner then drawn[widget.owner] = nil end
+         widget.owner, widget.value = unit, nil
+     end
++    local label = widget.label
+     drawn[unit] = widget
+-    if value ~= widget.value then
+-        widget.value = value
+-        method(widget.label, "SetText", value .. "%")
+-        if value >= 90 then
+-            method(widget.label, "SetTextColor", 1, 0.73, 0.34)
+-        else
+-            method(widget.label, "SetTextColor", 1, 0.96, 0.88)
+-        end
+-    end
+-    if method(widget.label, "IsShown") ~= true then method(widget.label, "Show") end
++    if mode == "native" then
++        if not widget.native then method(label, "SetTextColor", 1, 0.96, 0.88) end
++        widget.value, widget.native = nil, true
++        if type(field(label, "SetAlphaFromBoolean")) ~= "function"
++            or not labelWrite(label, "SetFormattedText", "%.0f%%", rawScaled)
++            or not labelWrite(label, "SetAlphaFromBoolean", value, 0, 1) then
++            hide(unit); return
++        end
++    else
++        if widget.native then
++            if not labelWrite(label, "SetAlpha", 1) then hide(unit); return end
++            widget.native = nil
++        end
++        if value ~= widget.value then
++            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return end
++            widget.value = value
++            if value >= 90 then
++                method(label, "SetTextColor", 1, 0.73, 0.34)
++            else
++                method(label, "SetTextColor", 1, 0.96, 0.88)
++            end
++        end
++    end
++    if method(label, "IsShown") ~= true then method(label, "Show") end
++end
++
++local function updateTracked()
++    for unit in pairs(tracked) do update(unit) end
++end
++
++local function updateAlias(alias)
++    -- C_NamePlate.GetNamePlateForUnit takes a nameplate token. Event aliases
++    -- only identify the mob; they never change the native threat query.
++    for unit in pairs(tracked) do
++        if read(UnitIsUnit, alias, unit) == true then update(unit); return end
++    end
++    -- Nil/secret/unavailable identity is not a negative observation; refresh
++    -- only the established visible candidates on this actual threat event.
++    updateTracked()
++end
++
++local function resetDocks(widget)
++    if widget then widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil end
+ end
+ 
+ local function clear()
+     for unit in pairs(drawn) do hide(unit) end
+-    tracked, ownerByPlate = {}, {}
++    for _, widget in pairs(widgets) do resetDocks(widget) end
++    tracked = {}
+ end
+ 
+ local function seedVisible()
+@@ -123,7 +222,7 @@
+     local fallback = type(listing) ~= "table"
+     if not fallback then
+         for _, plate in ipairs(listing) do
+-            local unit = field(plate, "namePlateUnitToken") or field(field(plate, "UnitFrame"), "unit")
++            local unit = boundUnit(plate)
+             if token(unit) and plateFor(unit) == plate then tracked[unit] = true
+             else fallback = true end
+         end
+@@ -136,18 +235,21 @@
+             if not tracked[unit] and plateFor(unit) then tracked[unit] = true end
+         end
+     end
+-    for unit in pairs(tracked) do update(unit) end
++    updateTracked()
+ end
+ 
+ local function process(_, event, unit)
+     if not active then return end
+     if event == "NAME_PLATE_UNIT_ADDED" then
+-        if token(unit) then hide(unit); tracked[unit] = true; update(unit) end
++        if token(unit) then
++            hide(unit)
++            resetDocks(widgets[plateFor(unit)])
++            tracked[unit] = true
++            update(unit)
++        end
+     elseif event == "NAME_PLATE_UNIT_REMOVED" then
+         if token(unit) then
+             hide(unit)
+-            local p = tracked[unit]
+-            if p and ownerByPlate[p] == unit then ownerByPlate[p] = nil end
+             tracked[unit] = nil
+         end
+     elseif event == "PLAYER_LEAVING_WORLD" then
+@@ -156,14 +258,12 @@
+         clear(); seedVisible()
+     elseif token(unit) then
+         update(unit)
+-    elseif plain(unit) and unit == "player" then
+-        -- Aggregate player/alias threat events carry no per-mob token.
+-        -- Update only plates we already track, with no per-frame ticker.
+-        for seen in pairs(tracked) do update(seen) end
+-    elseif event == "PLAYER_TARGET_CHANGED" or (plain(unit) and type(unit) == "string") then
+-        local plate = plateFor(event == "PLAYER_TARGET_CHANGED" and "target" or unit)
+-        local owner = plate and ownerByPlate[plate]
+-        if owner then update(owner) end
++    elseif event == "PLAYER_TARGET_CHANGED" then
++        updateAlias("target")
++    elseif plain(unit) and type(unit) == "string" and unit ~= "player" then
++        updateAlias(unit)
++    elseif event == "UNIT_THREAT_LIST_UPDATE" or event == "UNIT_THREAT_SITUATION_UPDATE" then
++        updateTracked()
+     end
+ end
+ 
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1747
-+## Version: 1.5.1748
+-## Version: 1.5.1748
++## Version: 1.5.1749
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -10368,19 +10368,108 @@
-             and finite(b.map) and finite(b.x) and finite(b.y)
-             and a.map==b.map and a.x==b.x and a.y==b.y
-     end
-+    -- A real stock continent pin can own the identical signed outdoor
-+    -- target. Independent current hit, two scoped inverses and the default
-+    -- inverse must agree; do not grant a new chart/floor or arrival proof.
-+    local continent=world==0 and 1415 or 1414
-+    local overview,overviewStarted,overviewStillOwns
-+    local function overviewProof(raw)
-+        if from.map==to.map or witness.reverseScope or witness.follow
-+            or witness.reentry or witness.requiresReentry then return end
-+        local epoch,db=AT.GetSignedOverviewPinEpoch,AT.db
-+        local ownerToken,revision=call(epoch)
-+        if not ownerToken or not finite(revision) or not clean(db) or type(db)~="table" then return end
-+        local get,has,info,best,hit,city,inverse,forward,vector,body,pose,selected,native=
-+            apiMap.GetUserWaypoint,apiMap.HasUserWaypoint,apiMap.GetMapInfo,apiMap.GetBestMapForUnit,
-+            apiMap.GetMapInfoAtPosition,apiMap.IsCityMap,apiMap.GetMapPosFromWorldPos,
-+            apiMap.GetWorldPosFromMapPos,CreateVector2D,UnitPosition,apiMap.GetPlayerMapPosition,
-+            AT.GetSelectedUserWaypoint,AT.GetNativeUserWaypoint
-+        local origin,goal={map=from.map,x=from.x,y=from.y},{map=to.map,x=to.x,y=to.y}
-+        local source={map=raw.map,x=raw.x,y=raw.y}
-+        local signed=AT.NQTDB
-+        local tiles,components=D.tiles,signed.DryComponents
-+        local service=AT.IsActiveTownServiceWaypoint
-+        local types=Enum and Enum.UIMapType
-+        local zone,root=types and types.Zone or 3,types and types.Continent or 2
-+        local function typed(row,id,kind,parent)
-+            if not clean(row) or type(row)~="table" then return false end
-+            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
-+            return finite(a) and a==id and finite(b) and b==kind
-+                and (not parent or finite(c) and c==parent)
-+        end
-+        local function live()
-+            local token,n=call(epoch)
-+            return rawequal(token,ownerToken) and finite(n) and n==revision and rawequal(AT.GetSignedOverviewPinEpoch,epoch)
-+                and rawequal(C_Map,apiMap) and rawequal(AT.char,owner) and rawequal(AT.db,db)
-+                and db.enabled~=false and db.showQuestRoute~=false
-+                and rawequal(apiMap.GetUserWaypoint,get) and rawequal(apiMap.HasUserWaypoint,has)
-+                and rawequal(apiMap.GetMapInfo,info) and rawequal(apiMap.GetBestMapForUnit,best)
-+                and rawequal(apiMap.GetMapInfoAtPosition,hit) and rawequal(apiMap.IsCityMap,city)
-+                and rawequal(apiMap.GetMapPosFromWorldPos,inverse) and rawequal(apiMap.GetWorldPosFromMapPos,forward)
-+                and rawequal(CreateVector2D,vector) and rawequal(UnitPosition,body)
-+                and rawequal(apiMap.GetPlayerMapPosition,pose) and rawequal(AT.GetSelectedUserWaypoint,selected)
-+                and rawequal(AT.GetNativeUserWaypoint,native) and rawequal(D.tiles,tiles)
-+                and rawequal(AT.NQTDB,signed) and rawequal(signed.DryComponents,components)
-+                and rawequal(AT.IsActiveTownServiceWaypoint,service) and D.topologyProof==dryFeederTopology[world]
-+                and not witness.reverseScope and not witness.follow and not witness.reentry and not witness.requiresReentry
-+                and same(from,origin) and same(to,goal)
-+        end
-+        local function matches(point,id,v)
-+            if not finite(id) or id~=point.map or not clean(v) or not v then return false end
-+            local a,b=call(v.GetXY,v)
-+            return finite(a) and finite(b) and (a~=0 or b~=0)
-+                and a>=0 and a<=1 and b>=0 and b<=1 and abs(a-point.x)<=1e-7 and abs(b-point.y)<=1e-7
-+        end
-+        local function present()
-+            local yes=call(has)
-+            return clean(yes) and yes==true
-+        end
-+        local function owns()
-+            local activeService=call(service,source)
-+            local id,kind=call(AT.GetWalkingNavigationID)
-+            return clean(activeService) and activeService~=true and finite(id) and id==-1
-+                and clean(kind) and kind=="waypoint" and same(source,call(native))
-+                and present() and live()
-+        end
-+        return function(actual)
-+            if not same(actual,source) or not live() or not outside(InCombatLockdown)
-+                or not outside(city,continent) or not outside(city,goal.map) or not outside(city,origin.map)
-+                or not present() or not typed(call(info,continent),continent,root,947)
-+                or not typed(call(info,goal.map),goal.map,zone,continent)
-+                or not typed(call(info,origin.map),origin.map,zone,continent)
-+                or not typed(call(hit,continent,source.x,source.y),goal.map,zone) then return false end
-+            local w,a,b=project(source)
-+            local W,u,v=project(goal)
-+            if w~=world or W~=world or not exact(a,b,u,v) then return false end
-+            local V=call(vector,a,b)
-+            if not clean(V) or not V or not matches(goal,call(inverse,world,V))
-+                or not matches(goal,call(inverse,world,V,goal.map))
-+                or not matches(source,call(inverse,world,V,continent)) then return false end
-+            return owns()
-+        end,owns
-+    end
-     local function pin(confirmSource)
-         if confirmSource then
-             local id,source=call(AT.GetWalkingNavigationID)
-             if not finite(id) or id~=-1 or not clean(source) or source~="waypoint" then return end
-         end
--        local active,open,raw=call(AT.GetSelectedUserWaypoint)
--        if not same(active,to) then return end
-+        local ok,active,open,raw,gap,rawPoint=pcall(AT.GetSelectedUserWaypoint)
-+        if not ok or not same(active,to) then return end
-         if finite(raw) then
--            if raw~=to.map or call(apiMap.HasUserWaypoint)~=true then return end
-+            if call(apiMap.HasUserWaypoint)~=true then return end
-             local native=call(AT.GetNativeUserWaypoint)
--            if not same(native,to) then return end
-+            if raw==to.map then
-+                if not same(native,to) or overview then return end
-+            elseif raw==continent and clean(open) and open==nil and clean(gap) and gap==nil
-+                and same(native,rawPoint) and native.map==continent then
-+                if not overview then
-+                    overviewStarted=call(debugprofilestop)
-+                    overview,overviewStillOwns=overviewProof(native)
-+                end
-+                if not overview or not overview(native) then return end
-+            else return end
-             return true,nil,native
--        elseif clean(open) and type(open)=="table" then return true,open end
-+        elseif not overview and clean(open) and type(open)=="table" then return true,open end
-     end
-     if not unblocked() then return end
-     local owned,open,native=pin(true)
-@@ -10546,7 +10635,7 @@
-     -- The prelude is bounded by 12 dry steps and 32 signed witnesses.
-     -- Like the existing solver, time the native projection work itself.
-     -- No extra callbacks and no partial path on a failure.
--    local begin=call(debugprofilestop)
-+    local begin=overviewStarted or call(debugprofilestop)
-     local function inBudget()
-         if not finite(begin) then return true end
-         local now=call(debugprofilestop)
-@@ -10584,6 +10673,16 @@
-         or not checkedDryContinuationCell(D,more[1],more[2],more[5],follow.heights[3])
-         or not matchesDryContinuationHash(rows,firstRev,meta[8])
-         or not matchesDryContinuationHash(secondRows,secondRev,more[8])) then return end
-+    if overview then
-+        -- The foreground projection callbacks can invalidate even an
-+        -- identical re-pin. Recheck the original surveyed row, proof and
-+        -- live footing after those callbacks and before returning geometry.
-+        if not unblocked() or not liveGround(h) or not outside(InCombatLockdown)
-+            or not AT.NQTDB or AT.NQTDB.MapPinDryLinks~=all or not all or all[world]~=domain
-+            or domain.rows[witness.row]~=bridge or bridge[5]~=rows
-+            or not matchesDryContinuationHash(rows,false,meta[8])
-+            or not inBudget() or not overviewStillOwns() then return end
-+    end
-     return {waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
-         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
- end
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -4729,6 +4729,12 @@
-                 local direction=not row.partyOnly and (call(AT.GetRankQuestExplorationHint,row.id,o,list)
-                     or call(AT.GetRankQuestExactObjectWork,row.id,o))
-                 if is(direction,"string") then add(direction,0,.56,.86,.83) end
-+                if not row.partyOnly and not ready then
-+                    local name,have,need=call(AT.GetRankQuestHeldObjectName,row.id,o,list)
-+                    if is(name,"string") then
-+                        add(("Object: %s (%d/%d)"):format(name,have,need),0,.62,.85,.82)
-+                    end
-+                end
-             elseif is(label,"string") then
-                 local done=field(o,"finished")==true
-                 local kill,killNpc
-@@ -4865,6 +4871,13 @@
-                 end
-                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
-                 if not done and not ready and not row.partyOnly and not item
-+                    and (field(o,"type")=="gameObject" or field(o,"type")=="object") then
-+                    local name=call(AT.GetRankQuestHeldObjectName,row.id,o,list)
-+                    if is(name,"string") and not label:lower():find(name:lower(),1,true) then
-+                        add("Object: "..name,0,.62,.85,.82)
-+                    end
-+                end
-+                if not done and not ready and not row.partyOnly and not item
-                     and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then
-                     local where=call(AT.GetRankQuestVerifiedHuntLandmark,row.id,o)
-                     if is(where,"string") and not (shownHuntLandmarks and shownHuntLandmarks[where]) then
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -1747,6 +1747,119 @@
- function AT.GetRankQuestExactObjectWork(qid,o)
-     local match=exactRankObjectWork(rankExactObjectWork,qid,o)
-     return match and match[5]
-+end
-+
-+-- Actual English object labels from the current Forever client, not
-+-- target names or coordinates. Efficient Games (CC BY 4.0) pinned
-+-- d74e924305bd6b602a99ee6973e0d3b0c6b6ea89. Quest 6870e125d9e7f0b19f3a300e18d5bc9f1edea639;
-+-- object details f2475bfc6558e81be3cfeba45141fd8eaa6c8710.
-+local exactRankObjectNames={
-+    [1043]={"The Scythe of Elune","ffffffffffffffff","A",
-+        {381080,19030,1,"find evidence of the scythe of elune","Mound of Dirt"},
-+    },
-+    [3463]={"Set Them Ablaze!","ffffffffffffffff","",
-+        {382262,149025,1,"western tower ablaze","Sentry Brazier"},
-+        {382263,149030,1,"southern tower ablaze","Sentry Brazier"},
-+        {382264,149031,1,"eastern tower ablaze","Sentry Brazier"},
-+        {382265,149032,1,"northern tower ablaze","Sentry Brazier"},
-+    },
-+    [6381]={"New Life","ffffffffffffffff","H",
-+        {383476,177929,10,"gaea seed planted","Gaea Dirt Mound"},
-+    },
-+    [93547]={"A Thorny Solution","ffffffffffffffff","",
-+        {466733,613773,1,"thorn seed planted near inn","Ashen Soil"},
-+        {475072,659199,1,"thorn seed planted near storage tower","Ashen Soil"},
-+        {475073,659200,1,"thorn seed planted near group of trees","Ashen Soil"},
-+    },
-+    [96296]={"Fetid Corruption","ffffffffffffffff","",
-+        {472745,651430,6,"","Corrupted Growth"},
-+    },
-+    [97663]={"Supplies and Studies","ffffffffffffffff","H",
-+        {476288,668003,1,"small rock rubbing","Etched Stone"},
-+        {476289,668004,1,"large rock rubbing","Etched Stone"},
-+    },
-+}
-+function AT.GetRankQuestHeldObjectName(qid,o,list)
-+    local p=pos(qid) and exactRankObjectNames[qid]
-+    if not p or not public(list,"table") or #list>32
-+        or not public(o,"table") or not public(o.type,"string")
-+        or (o.type~="gameObject" and o.type~="object")
-+        or not public(o.finished,"boolean") or o.finished or not english() then return end
-+    local b,v=cohortClientBuild()
-+    if not public(v,"string") or v~="1.60.1" or b~=71346 then return end
-+    local have,need=o.numFulfilled,o.numRequired
-+    if not public(have,"number") or have<0 or have%1~=0 or not pos(need) or have>=need then return end
-+    local label=o.text
-+    if not public(label,"nil") and (not public(label,"string") or #label>180) then return end
-+    local s=public(label,"string") and cleanObjective(label) or ""
-+    if not s then return end
-+    s=s:gsub("[%.!]+$","")
-+    if public(label,"string") then
-+        local a,n=label:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
-+        if not a then a,n=label:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
-+        if a and (tonumber(a)~=have or tonumber(n)~=need) then return end
-+    end
-+    for _,k in ipairs(nativeActionNotObjects) do
-+        if not public(o[k],"nil") then return end
-+    end
-+    for _,k in ipairs({"objectiveType","typeId","typeID","questID","questId"}) do
-+        local raw=o[k]
-+        local want=(k=="questID" or k=="questId") and qid or 2
-+        if not public(raw,"nil") and (not public(raw,"number") or raw~=want) then return end
-+    end
-+    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
-+        local val=o[k]
-+        if not public(val,"nil") and (not public(val,"boolean") or val==(k~="isAvailable")) then return end
-+    end
-+    local found
-+    for i=4,#p do
-+        local rule=p[i]
-+        if rule[3]==need and rule[4]==s then
-+            local r,record=nativeActionIdentity(o,nativeActionRecords,rule[1])
-+            local a,object=nativeActionIdentity(o,nativeActionSubjects,rule[2])
-+            if r and a and (s~="" or record and object) then
-+                if found then return end
-+                found=rule
-+            end
-+        end
-+    end
-+    if not found then return end
-+    local instance=0
-+    for _,sibling in ipairs(list) do
-+        if not public(sibling,"table") then return end
-+        if sibling==o then
-+            instance=instance+1
-+        else
-+            for _,k in ipairs(nativeActionRecords) do
-+                if public(sibling[k],"number") and sibling[k]==found[1] then return end
-+            end
-+            if s~="" and public(sibling.type,"string")
-+                and (sibling.type=="gameObject" or sibling.type=="object") then
-+                local other=cleanObjective(sibling.text)
-+                if other and other:gsub("[%.!]+$","")==s then return end
-+            end
-+        end
-+    end
-+    if instance~=1 then return end
-+    local Q=C_QuestLog
-+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.GetTitleForQuestID,qid)~=p[1] then return end
-+    local catalog=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    if not catalog or catalog[9]~=p[1] or catalog[5]~=p[2] then return end
-+    for _,k in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
-+        local fn=Q[k]
-+        if type(fn)=="function" then
-+            local ok,state=pcall(fn,qid)
-+            if not ok or not public(state,"nil") and not (public(state,"boolean") and not state
-+                or public(state,"number") and state==0) then return end
-+        elseif fn~=nil then return end
-+    end
-+    local faction=value(UnitFactionGroup,"player")
-+    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
-+    if not side or p[3]~="" and side~=p[3] or type(UnitRace)~="function" then return end
-+    local ok,_,_,race=pcall(UnitRace,"player")
-+    if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-+        or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
-+    return found[5],have,need
- end
- 
- function AT.GetRankQuestObjectItemState(qid,o)
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -509,6 +509,8 @@
- 
- The Rank Quest quest-item button hover shows the exact use context when a recorded tool is carried and the corresponding snapshotted objective is still active. For verified finished uses, supplementary buttons are removed without overriding Blizzard’s active quest-item slot. Instructions and their exact item/quest records adapt the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No automatic quest item use or target selection.
- 
-+Rank Quest can show the exact name to look for on certain held Forever world-object objectives, such as **Mound of Dirt** for the Scythe of Elune or **Ashen Soil** in the loyalist camp. The existing directions identify the correct location when several objects share that name. These notes do not add a target or waypoint. Source: [Efficient Games Forever 71346](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
-+
- ### Rank Quest additional loot sources
- 
- Current **Recorded material sources** also lists positively observed sources for supported ordinary ingredients and cloth objectives. Cloth donation variants can share the same observed source records; they are not fresh samples. The exact client build, capture dates, creature, observed zone and solo or party count are shown, with no estimates of drop chances or changes to manual target options. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -2292,7 +2292,15 @@
-         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
- end
- 
-+-- A solve-time stock overview proof cannot survive even a same-point
-+-- USER_WAYPOINT_UPDATED. Keep the token separate from arrival and paint.
-+local nativePinPlacementRevision=0
-+function AT.GetSignedOverviewPinEpoch()
-+    return nativeRoutingOwner,nativePinPlacementRevision
-+end
-+
- function AT.RevokeStationaryNativePinHold()
-+    nativePinPlacementRevision=nativePinPlacementRevision+1
-     if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end
- end
- 
