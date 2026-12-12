@@ -1,7 +1,7 @@
 ## Routing
-- Replace an automatic quest's temporary fallback route when the game reports the new verified objective. Keep the fallback when there is still no verified replacement.
-- Recover 15 verified Hinterlands-to-Arathi open-world pin routes near three known endpoints without changing the crossing or the pin.
+- Update both maps when a verified ready-to-turn-in NPC moves to a newly reported position, without returning to the stale point.
+- Restore the return direction for 15 verified Arathi-to-Hinterlands pin routes without changing the original pins or expanding terrain coverage.
 ## Level Guide
-- Refresh Top 10 automatically when a verified local follow-up quest appears shortly after a turn-in. There is no new background polling.
+- Let players review Dungeon Prep for 22 quests when the correct NPC's Accept panel is already open, even without a map marker. No automatic acceptance or routing.
 ## Rank Quest
-- Show 36 updated creature-loot observations for 23 quests from the December 12 capture on the supported client build. Counts are observations, not estimated drop rates.
+- Add verified collection instructions to 17 objectives across 15 quests.
