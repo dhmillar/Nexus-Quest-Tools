@@ -10,6 +10,7 @@ local movingReadyHold
 local runtime={}
 local exactAutomaticObjective, liveMovingHandIn, readPairedOutdoorObjective, combatResumeScope
 local crossArrivalScene, earlyCensusScope, crossArrivalRoundTrip
+local payoutCensusScope, readPaidSuccessorPoint
 
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
@@ -756,7 +757,9 @@ local function retireCrossWalkForManual(id)
     runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
     if pending and pending.quest==id and pending.char==AT.char and pending.db==AT.db then
         local ok,status,q,_,source=pcall(AT.GetQuestRouteStatus)
-        if ok and ordinary(status) and status=="planning" and validID(q) and q==id and ordinary(source) and source=="nearby" then
+        if ok and ordinary(status) and status=="planning" and validID(q) and q==id and ordinary(source)
+            and source==(pending.first and "nearby-turn-in" or "nearby")
+            and (not pending.first or focusTurnIn and rawequal(pending.first,focusTurnIn.firstNativeReady)) then
             -- A not-yet-painted accelerated automatic job cannot become
             -- the path object published for this explicit same-ID choice.
             call(AT.CancelQuestWalking)
@@ -996,17 +999,37 @@ local function run(early)
     end
 
     best=best or areaFallback
+    local payoutPoint
     if early then
-        -- Advance only the same ordinary winner and verify its exact native
-        -- pending objective before any focus/watch cleanup or acquisition.
-        if not (best and best~=(early.cross and early.old.quest or focus) and not bestTurnIn and finite(bestDist)
-            and call(Q.ReadyForTurnIn,best)==false) then return false end
-        local target=readPairedOutdoorObjective(best,currentZone,ctx.points)
-        if not (target and call(AT.IsBundledColdOutdoorPin,target,resumeWorld)==true
-            and earlyCensusScope(early)) then return false end
-        if early.cross then
-            local w,x,y=worldPosition(target.map,target.x,target.y)
-            if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
+        if early.paid then
+            -- A payout may only bring forward the ordinary winning ready
+            -- route, never an alternate, new pickup or approximate hand-in.
+            if not (best and best~=early.quest and bestTurnIn and bestTurnIn[1]==currentZone
+                and finite(bestDist) and not bestTurnIn.liveSight) then return false end
+            local gx,gy=readPaidSuccessorPoint(early,best,ctx.points)
+            if not (gx and gx==bestTurnIn[2] and gy==bestTurnIn[3]) then return false end
+            local w,wx,wy=worldPosition(currentZone,gx,gy)
+            local _,x,y=getPlayerWorld(ctx)
+            local _,ox,oy=worldPosition(currentZone,early.point[2],early.point[3])
+            if w~=resumeWorld or (ox-x)^2+(oy-y)^2>8^2
+                or not crossArrivalRoundTrip(early,w,currentZone,wx,wy,gx,gy)
+                or not call(AT.IsBundledColdOutdoorPin,{map=currentZone,x=gx,y=gy},w)
+                or not earlyCensusScope(early) then return false end
+            payoutPoint={quest=best,map=currentZone,side=early.side,build=early.build,owner=early.owner,db=db,
+                paid=early,poi=Q.GetQuestsOnMap,ready=Q.ReadyForTurnIn,tracked=S.GetSuperTrackedQuestID,
+                chart=M.GetBestMapForUnit,point=bestTurnIn,x=gx,y=gy,world=w,wx=wx,wy=wy}
+        else
+            -- Advance only the same ordinary winner and verify its exact native
+            -- pending objective before any focus/watch cleanup or acquisition.
+            if not (best and best~=(early.cross and early.old.quest or focus) and not bestTurnIn and finite(bestDist)
+                and call(Q.ReadyForTurnIn,best)==false) then return false end
+            local target=readPairedOutdoorObjective(best,currentZone,ctx.points)
+            if not (target and call(AT.IsBundledColdOutdoorPin,target,resumeWorld)==true
+                and earlyCensusScope(early)) then return false end
+            if early.cross then
+                local w,x,y=worldPosition(target.map,target.x,target.y)
+                if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
+            end
         end
         runtime.autoAlternate=nil
         cleanFocusBeforeRanking(db,ids,watchedIDs)
@@ -1017,7 +1040,9 @@ local function run(early)
         if best==focus or acquire(best,bestTurnIn) then
             -- A normal nearby scan can reconstruct the same ready point
             -- before its first signed path has actually been published.
+            local now=first and first.paid and call(GetTime)
             if first and first.owner==AT.char and first.db==db and bestTurnIn
+                and (not first.paid or finite(now) and now>=first.paid.at and now-first.paid.at<=.35)
                 and bestTurnIn[1]==first.map and bestTurnIn[2]==first.x and bestTurnIn[3]==first.y then
                 bestTurnIn.firstNativeReady,first.point=first,bestTurnIn
             end
@@ -1025,6 +1050,10 @@ local function run(early)
             if bestTurnIn and (bestTurnIn[1] or bestTurnIn.awaitingNative or bestTurnIn.liveSight) then
                 -- A late event must not give a cached role to another character/settings owner.
                 bestTurnIn.autoRouteOwner,bestTurnIn.autoRouteSettings=AT.char,db
+            end
+            if payoutPoint then
+                bestTurnIn.firstNativeReady=payoutPoint
+                early.next=payoutPoint
             end
             autoFocusArea=currentZone or ctx and ctx.id
             noteNear(best,ctx,bestDist)
@@ -1342,6 +1371,53 @@ local function readSightReadyPacket(t,firstReady)
     return gx,gy
 end
 
+-- A paid transition needs agreeing stock readers and one actual named
+-- same-zone receiver. The recorded NPC only corroborates, never supplies XY.
+readPaidSuccessorPoint=function(t,id,points)
+    local log,map=C_QuestLog,t.map
+    if log~=Q or call(log.IsOnQuest,id)~=true or call(log.ReadyForTurnIn,id)~=true
+        or call(log.IsFailed,id)~=false or call(log.IsQuestDisabledForSession,id)~=false
+        or AT.IsQuestExcluded(id) then return end
+    local x,y=call(log.GetNextWaypointForMap,id,map)
+    local native,u,v=call(log.GetNextWaypoint,id)
+    if native~=map or not xyValid(x,y) or x~=u or y~=v then return end
+    points=points or call(log.GetQuestsOnMap,map)
+    if not isType(points,"table") or #points>256 then return end
+    local found
+    for _,row in ipairs(points) do
+        if not isType(row,"table") then return end
+        local quest=rawget(row,"questID")
+        if not ordinary(quest) then return end
+        if quest==id then
+            if found then return end
+            local ok,px,py=readableMovingNative(row,{quest=id,map=map})
+            local hidden,indicator=rawget(row,"isHidden"),rawget(row,"isMapIndicatorQuest")
+            if not (ok and px==x and py==y and ordinary(hidden) and (hidden==nil or hidden==false)
+                and ordinary(indicator) and (indicator==nil or indicator==false)) then return end
+            found=true
+        end
+    end
+    if not found or not matchesTurnInReference(id,map,x,y) then return end
+    local side=t.side=="Alliance" and 1 or 2
+    local refs=(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
+        or (AT.ForeverQuestNPCReferences and AT.ForeverQuestNPCReferences[id])
+        or (AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
+        or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
+    if not isType(refs,"table") or #refs>16 then return end
+    local world,wx,wy=worldPosition(map,x,y)
+    local actor
+    for _,ref in ipairs(refs) do
+        if ref[6]==0 or ref[6]==side then
+            if ref[1]~=map or ref[4]~=1 or not validID(ref[5]) or (actor and actor~=ref[5])
+                or not isType(ref[7],"string") or ref[7]=="" or not xyValid(ref[2],ref[3]) then return end
+            local w,rx,ry=worldPosition(map,ref[2],ref[3])
+            if not world or w~=world or (rx-wx)^2+(ry-wy)^2>2^2 then return end
+            actor=ref[5]
+        end
+    end
+    if actor then return x,y end
+end
+
 function AT.GetFirstNativeReadyBodyOrigin(t)
     if not (t and t.body and rawequal(t.point,focusTurnIn)
         and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false) then return end
@@ -1490,18 +1566,34 @@ function AT.ConfirmFirstNativeReadyRoute(t)
         and t.poi==Q.GetQuestsOnMap and t.ready==Q.ReadyForTurnIn
         and t.tracked==S.GetSuperTrackedQuestID and t.chart==M.GetBestMapForUnit
         and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false then
-        local x,y=readSightReadyPacket(t,true)
+        local x,y
+        if t.paid then
+            local now=call(GetTime)
+            local old=t.paid
+            if finite(now) and now>=old.at and now-old.at<=.35
+                and call(Q.IsQuestFlaggedCompleted,old.quest)==true and call(Q.IsOnQuest,old.quest)==false
+                and call(M.HasUserWaypoint)==false and call(AT.HasPriorityWaypoint)==false
+                and not call(AT.GetLevelGuideRoutePoint) then
+                x,y=readPaidSuccessorPoint(old,t.quest)
+            end
+        else x,y=readSightReadyPacket(t,true) end
         if x==t.x and y==t.y then
             local world,wx,wy=worldPosition(t.map,x,y)
             if world==t.world and finite(wx) and finite(wy)
                 and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2
                 and readyNativeGround(t,world,wx,wy,t.body,true) then
                 focusTurnIn.firstNativeReady=nil
+                if t.paid and runtime.zoneFirstWalk and rawequal(runtime.zoneFirstWalk.first,t) then
+                    runtime.zoneFirstWalk=nil
+                end
                 return true
             end
         end
     end
     if rawequal(t.point,focusTurnIn) and focusTurnIn.firstNativeReady==t then
+        if t.paid and runtime.zoneFirstWalk and rawequal(runtime.zoneFirstWalk.first,t) then
+            runtime.zoneFirstWalk=nil
+        end
         -- Retire the rejected numeric point even if stock ownership
         -- changed, so ordinary redraws cannot keep planning from it.
         -- Only the same current ready role may resume waiting for a
@@ -2973,7 +3065,11 @@ function AT.GetFocusedQuestRouteTargets(mapID)
             end
         end
         local first=source=="nearby-turn-in" and focus==id and focusTurnIn and focusTurnIn.firstNativeReady
-        if first and (m~=first.map or x~=first.x or y~=first.y) then first=nil end
+        if first and (m~=first.map or x~=first.x or y~=first.y) then
+            if first.paid then return id,{},nil end
+            first=nil
+        end
+        if first and first.paid then backups=nil end
         return id,targets,backups,nil,nil,first or nil
     end
     local retiredNative,retiredProof
@@ -3263,7 +3359,47 @@ crossArrivalRoundTrip=function(t,world,map,x,y,u,v)
     return id==map and xyValid(a,b) and math.abs(a-u)<=.000001 and math.abs(b-v)<=.000001
 end
 
+-- Only the already scheduled regular census can be promoted, and only
+-- when the paid ready quest is provably no longer held by this character.
+payoutCensusScope=function(t)
+    local old,db=t.point,AT.db
+    local order=AT.char and AT.char.trackingOrder
+    local now=call(GetTime)
+    if not (Q and M and S and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+        and t.owner==AT.char and t.db==db and db and db.enabled==true
+        and db.autoFocus==true and db.showQuestRoute~=false and queued==t.waiting
+        and rawequal(old,focusTurnIn) and old.autoRouteOwner==t.owner and old.autoRouteSettings==db
+        and autoFocusArea==t.map and focus==t.quest and ownedSuper==t.quest
+        and not focusFromOrder and not manualHUDQuest and not retiringManual and not runtime.autoFallback
+        and (order==nil or type(order)=="table" and next(order)==nil)
+        and call(M.GetBestMapForUnit,"player")==t.map and call(UnitFactionGroup,"player")==t.side
+        and call(Q.IsOnQuest,t.quest)==false and call(Q.IsQuestFlaggedCompleted,t.quest)==true
+        and not AT.IsQuestExcluded(t.quest)
+        and finite(now) and now>=t.at and now-t.at<=.035) then return end
+    local _,build=call(GetBuildInfo)
+    if build~=t.build then return end
+    -- Do not pull forward a clear/re-watch while stock still owns A.
+    -- Waiting for its ordinary update avoids resetting a new owner.
+    local ok,watch=pcall(Q.GetQuestWatchType,t.quest)
+    if not (ok and ordinary(watch) and watch==nil and getSuper()==0
+        and call(S.IsSuperTrackingQuest)==false) then return end
+    for _,name in ipairs(splitTrackingElsewhere) do
+        local f=rawget(S,name)
+        if not ordinary(f) or type(f)=="function" and call(f)~=false then return end
+    end
+    local info=call(M.GetMapInfo,t.map)
+    if field(info,"mapID")~=t.map or field(info,"mapType")~=((Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3)
+        or (field(info,"parentMapID")~=1414 and field(info,"parentMapID")~=1415) then return end
+    local function off(fn,...)return call(fn,...)==false end
+    return off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+        and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+        and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+        and off(M.IsCityMap,t.map) and off(M.HasUserWaypoint) and off(AT.HasPriorityWaypoint)
+        and not call(AT.GetLevelGuideRoutePoint)
+end
+
 earlyCensusScope=function(t)
+    if t.paid then return payoutCensusScope(t) end
     if t.cross then return t.empty and crossArrivalScene(t,true) end
     return combatResumeScope(t,false)
 end
@@ -3322,6 +3458,35 @@ local function resumeCrossArrival(id)
     return false
 end
 
+local function resumePaidCensus(id,xp,money)
+    local waiting,old=queued,focusTurnIn
+    if not (waiting and waiting.routine and not waiting.paid and old and validID(id) and id==focus
+        and validID(autoFocusArea) and old[1]==autoFocusArea and xyValid(old[2],old[3])
+        and finite(xp) and xp>=0 and finite(money) and money>=0
+        and Q and M and S and call(Q.IsOnQuest,id)==false and call(Q.IsQuestFlaggedCompleted,id)==true) then return end
+    local ok,status,quest,__,mode=pcall(AT.GetQuestRouteStatus)
+    if not (ok and ordinary(status) and (status=="routed" or status=="arrival") and validID(quest) and quest==id
+        and ordinary(mode) and mode=="nearby-turn-in") then return end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if not ((build=="71139" or build=="71309" or build=="71346") and (side=="Alliance" or side=="Horde")) then return end
+    local t={paid=true,quest=id,map=autoFocusArea,side=side,build=build,waiting=waiting,point=old,
+        owner=AT.char,db=AT.db,old={inverse=M.GetMapPosFromWorldPos},at=call(GetTime)}
+    if not payoutCensusScope(t) then return end
+    waiting.paid=true
+    if refreshQuests(nil,t) then
+        if t.next and focusTurnIn and rawequal(focusTurnIn.firstNativeReady,t.next)
+            and select(1,AT.GetQuestRouteStatus())=="planning" then
+            runtime.zoneFirstWalk={quest=t.next.quest,map=t.map,char=t.owner,db=t.db,first=t.next}
+        end
+        -- The original timer is retained as the same debounce window.
+        -- It is a no-op unless independent native events ask for a fresh
+        -- scan; the tagged payout/removal duplicates cannot allocate one.
+        waiting.paid=t
+        return true
+    end
+end
+
 local function schedule(delay,playerChartEvent,readyHandoff)
     if not shouldReconcile() then return end
     if queued then
@@ -3344,7 +3509,7 @@ local function schedule(delay,playerChartEvent,readyHandoff)
         if queued~=token then return end
         if runtime.zoneArrival and runtime.zoneArrival.waiting==token then runtime.zoneArrival=nil end
         queued,runtime.timer=nil,nil
-        AT.RefreshQuests()
+        if not (type(token.paid)=="table" and not token.followup) then AT.RefreshQuests() end
     end
     if C_Timer and C_Timer.NewTimer then runtime.timer=C_Timer.NewTimer(delay or 0,apply)
     elseif C_Timer and C_Timer.After then C_Timer.After(delay or 0,apply)
@@ -3428,10 +3593,25 @@ function AT.InitQuests()
     runtime.frame=CreateFrame("Frame")
     local targetEvents={QUEST_POI_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
         QUEST_COMPLETE=true,QUEST_FINISHED=true,QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true}
-    runtime.frame:SetScript("OnEvent",function(_,event,id,newMap)
+    runtime.frame:SetScript("OnEvent",function(_,event,id,newMap,third)
         if not shouldReconcile() then return end
         local db=AT.db
         local autoRoute=db and db.enabled~=false and db.autoFocus==true and db.showQuestRoute~=false
+        local paid=queued and queued.paid
+        if autoRoute and type(paid)=="table" then
+            local order=AT.char and AT.char.trackingOrder
+            if validID(id) and id==paid.quest and paid.owner==AT.char and paid.db==db
+                and manualHUDQuest~=id and (order==nil or type(order)=="table" and next(order)==nil)
+                and (event=="QUEST_REMOVED" and ordinary(newMap) and newMap==false
+                    or event=="QUEST_TURNED_IN" and finite(newMap) and newMap>=0 and finite(third) and third>=0)
+                and call(Q.IsOnQuest,id)==false and call(Q.IsQuestFlaggedCompleted,id)==true then
+                forgetTurnInMap(id)
+                return
+            end
+            -- An untagged log/POI may mean different quest work. Do not
+            -- discard it as a duplicate of this one specific payout.
+            queued.followup=true
+        end
         if event=="USER_WAYPOINT_UPDATED" or event=="PLAYER_REGEN_ENABLED"
             or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_INDOORS" and call(IsIndoors)==true or not autoRoute then
             runtime.zoneArrival=nil
@@ -3457,7 +3637,12 @@ function AT.InitQuests()
             runtime.routeProjectionDirty=true
             if resumeCrossArrival(id) then return end
         end
-        if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
+        if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
+            if autoRoute and event=="QUEST_TURNED_IN" and resumePaidCensus(id,newMap,third) then
+                -- The ordinary census already reconciled this auto-only
+                -- completed departure. Do not enqueue a second scan.
+                forgetTurnInMap(id)
+            else AT.ForgetRemovedQuest(id) end
         else
             if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
             -- The native log can emit a burst of updates per combat or loot

@@ -4,7 +4,7 @@ local open, openGeneration = false, 0
 local liveBoard, taxiCue, taxiText, taxiMark
 local manualCueGeneration,manualCueBoard,manualCueLanding,manualCuePending
 local manualBoardOpening
-local refreshTaxiCue, liveFlightChain
+local refreshTaxiCue, liveFlightChain, liveLandingButton
 local MAX_BOARDS, MAX_LANDS = 64, 320
 local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
 local function transitEnabled()
@@ -615,6 +615,34 @@ local function sameManualFlightWitness(a,b)
         and rawequal(a.stockType,b.stockType) and rawequal(a.stockName,b.stockName)
         and rawequal(a.stockHops,b.stockHops) and rawequal(a.stockSlot,b.stockSlot)
 end
+-- R94 already covers a competing master. At the same master the
+-- world card must not favor an unconfirmed slot over the selected native
+-- overlay winner. Verify that particular stock button and directed
+-- chain under the same open board and exact stock pin.
+local function confirmedSameBoardChoice(origin,goal,incumbent,choice,snapshot)
+    local proof=manualFlightWitness(origin,goal,snapshot)
+    local button=proof and safe(liveLandingButton,choice.land,snapshot)
+    if not ordinary(button) or not button then return end
+    local board,land=choice.board.id,choice.land.id
+    local chain=liveFlightChain(board,land,snapshot)
+    if not chain then return end
+    local latest=currentTaxiSnapshot()
+    if not latest or latest.board~=board or latest.generation~=snapshot.generation
+        or latest.map~=snapshot.map or latest.slots[board]~=snapshot.slots[board]
+        or latest.slots[land]~=snapshot.slots[land]
+        or not freshLandingMatches(latest.map,latest.nodes[board],choice.board)
+        or not freshLandingMatches(latest.map,latest.nodes[land],choice.land) then return end
+    local _,nowSelectable=liveTaxiSlot(latest,incumbent.land.id)
+    if nowSelectable=="REACHABLE" or not rawequal(safe(liveLandingButton,choice.land,latest),button) then return end
+    local current=liveFlightChain(board,land,latest)
+    if not current or #current~=#chain then return end
+    for i=1,#chain do if chain[i]~=current[i] then return end end
+    if not rawequal(safe(liveLandingButton,choice.land,latest),button)
+        or not sameManualFlightWitness(proof,manualFlightWitness(origin,goal,latest)) then return end
+    if open and openGeneration==proof.generation and rawequal(liveBoard,proof.board)
+        and transitEnabled() then return current end
+end
+
 local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
@@ -625,6 +653,7 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     local direct=distance(origin,goal)
     if not direct or direct<1200 then return end
     local best,bestLive,bestActionable,lookup,approaches,directoryDuplicates=nil,nil,nil,{},{},{}
+    local bestSelectable,overlayLanding,overlayYards
     local allowPreference=not currentOnly and snapshot~=nil
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
@@ -687,6 +716,11 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                             local oldWinner=(live and not bestLive) or not better or yards<better.groundYards
                                 or yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)
                             local duplicates=allowPreference and directoryDuplicates[map]
+                            if allowPreference and snapshot.board==id and snapshot.map==map and liveKind=="REACHABLE"
+                                and (not overlayYards or yards<overlayYards
+                                    or yards==overlayYards and landID<overlayLanding) then
+                                overlayLanding,overlayYards=landID,yards
+                            end
                             local actionWinner=duplicates and snapshot.board==id and snapshot.map==map
                                 and liveKind=="REACHABLE" and not duplicates[id] and not duplicates[landID]
                                 and (not bestActionable or yards<bestActionable.groundYards
@@ -697,7 +731,10 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                                 local option={board=board,land=land,groundYards=yards,improvement=improvement,
                                     metric="straight-line ground access",alternate=alternate==true or nil,
                                     detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
-                                if oldWinner then if live then bestLive=option else best=option end end
+                                if oldWinner then
+                                    if live then bestLive=option
+                                    else best,bestSelectable=option,liveKind=="REACHABLE" end
+                                end
                                 if actionWinner then bestActionable=option end
                             end
                         end
@@ -714,6 +751,10 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
         if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
             best=bestActionable;best.liveChain=chain
         end
+    elseif bestActionable and not bestSelectable and best.land.id~=bestActionable.land.id
+        and bestActionable.land.id==overlayLanding then
+        local chain=confirmedSameBoardChoice(origin,goal,best,bestActionable,snapshot)
+        if chain then best=bestActionable;best.liveChain=chain end
     end
     -- A recovered screen must expose the actual ordered stock route.
     -- Never backfill missing hops from local or previously learned topology.
@@ -2084,7 +2125,7 @@ end
 
 -- By design these are our own noninteractive regions, not hooks to stock
 -- buttons. Name or raw coordinate matching is unsafe on the legacy taxi map.
-local function liveLandingButton(land,snapshot)
+liveLandingButton=function(land,snapshot)
     local slot,kind,conflict=liveTaxiSlot(snapshot,land.id)
     if conflict or unavailableTaxiState(kind) then return nil,true end
     if not slot or kind~="REACHABLE" then return end

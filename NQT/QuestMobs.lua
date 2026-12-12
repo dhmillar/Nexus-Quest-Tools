@@ -2957,6 +2957,21 @@ local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,
 -- Exact English Forever MinReputation counters (not rewards, War toggles, or
 -- addon gates); extracted from pinned native 71139/71309/71346, CC BY 4.0.
 local rankReputationRequirements={
+    -- Current exact minimum-standing counters missing from the earlier carryover.
+    -- Efficient Games, CC BY 4.0, native quest blobs 67ff21f8 / 514a138d / 6870e125.
+    -- Eligibility says nothing about current raid access or unaccepted offers.
+    [1367]={"Magram Alliance",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381144,93,5,exact=true},
+    [1369]={"Broken Tears",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381562,93,5,exact=true},
+    [8059]={"Paragons of Power: The Demoniac's Wraps",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382925,270,5,exact=true,class=9},
+    [8062]={"Paragons of Power: The Predator's Bracers",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383023,270,5,exact=true,class=3},
+    [8064]={"Paragons of Power: The Haruspex's Belt",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383135,270,6,exact=true,class=11},
+    [8074]={"Paragons of Power: The Augur's Belt",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382980,270,6,exact=true,class=7},
+    [8265]={"Defiler's Advanced Care Package",3358,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},384717,510,5,exact=true},
+    [8485]={"The Brokering of Peace",1769,"aa2aaaaa4e0ab3b2","Horde",{[71139]=true,[71309]=true,[71346]=true},382143,576,8,exact=true},
+    [9122]={"The Dread Citadel - Naxxramas",139,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382874,529,7,exact=true},
+    [92841]={"Valley of Bones",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465669,93,6,exact=true},
+    [92894]={"Bone Raising",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465788,93,6,exact=true},
+    [93125]={"Going Home",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466183,92,6,exact=true},
     [1368]={"Gelkis Alliance",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381185,92,5},
     [1370]={"Stealing Supplies",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381629,92,5},
     [1371]={"Gizmo for Warug",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381762,93,5},
@@ -3040,7 +3055,7 @@ function AT.ReadRankQuestFactionStanding(factionID)
 end
 local rankFactionFields={"factionID","factionId","reputationFactionID","reputationFactionId","objectID","objectId"}
 local rankStandingAliases={reputation=true,minReputation=true,minimumReputation=true,maxReputation=true,maximumReputation=true}
-local function rankStandingLiveCompatible(list,p)
+local function rankStandingLiveCompatible(list,p,qid)
     if public(list,"nil") then return true end
     if not public(list,"table") or #list>25 then return false end
     local seen
@@ -3049,6 +3064,21 @@ local function rankStandingLiveCompatible(list,p)
         local typ,kind=o.objectiveType,o.type
         if not (public(typ,"nil") or public(typ,"number")) or not (public(kind,"nil") or public(kind,"string")) then return false end
         if typ==6 or typ==7 or rankStandingAliases[kind] then
+            if p.exact then
+                if not rankStandingAliases[kind] and not public(kind,"nil") then return false end
+                for _,key in ipairs({"typeId","typeID"}) do
+                    local field=o[key]
+                    if not public(field,"nil") and (not public(field,"number") or field~=6) then return false end
+                end
+                for _,key in ipairs({"questID","questId"}) do
+                    local raw=o[key]
+                    if not public(raw,"nil") and (not pos(raw) or raw~=qid) then return false end
+                end
+                for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+                    local bit=o[key]
+                    if not public(bit,"nil") and (not public(bit,"boolean") or bit==(key~="isAvailable")) then return false end
+                end
+            end
             if seen or typ==7 or kind=="maxReputation" or kind=="maximumReputation"
                 or typ~=nil and typ~=6
                 or not nativeActionIdentity(o,fieldRecordFields,p[6])
@@ -3079,8 +3109,32 @@ function AT.GetRankQuestStandingGate(qid,list,ready,batch)
         if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
             or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
     end
+    if p.exact then
+        -- A parent quest and its mode must be genuinely current. Fall back
+        -- without new standing claims if this native state is masked.
+        if not public(title,"string") or title~=p[1] then return end
+        for _,status in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+            local read=Q and Q[status]
+            if type(read)=="function" then
+                local ok,flag=pcall(read,qid)
+                if not ok or not public(flag,"nil") and not (public(flag,"boolean") and not flag
+                    or public(flag,"number") and flag==0) then return end
+            elseif read~=nil then return end
+        end
+        local readiness=Q and Q.ReadyForTurnIn
+        if type(readiness)=="function" then
+            local ok,state=pcall(readiness,qid)
+            if not ok or not (public(state,"nil") or public(state,"boolean")
+                or public(state,"number") and (state==0 or state==1)) then return end
+        elseif readiness~=nil then return end
+        if p.class then
+            if type(UnitClass)~="function" then return end
+            local ok,_,_,cls=pcall(UnitClass,"player")
+            if not ok or not pos(cls) or cls~=p.class then return end
+        end
+    end
     if ready then list=value(Q and Q.GetQuestObjectives,qid) end
-    if not rankStandingLiveCompatible(list,p) then return end
+    if not rankStandingLiveCompatible(list,p,qid) then return end
     local faction,goal=p[7],p[8]
     if batch.snapshot[faction]==nil then batch.snapshot[faction]=AT.ReadRankQuestFactionStanding(faction) end
     local standing=batch.snapshot[faction]
