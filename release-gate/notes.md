@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1732
+## Nexus Quest Tools 1.5.1733
 
-- Auto Focus: Withdrawn or superseded first turn-in markers no longer paint a stale route. Both maps recover when a fresh valid waypoint arrives.
-- Map pins: Restored 80 previously blank surveyed walking routes across the Thousand Needles–Barrens, Winterspring–Felwood, and Winterspring–Moonglade crossings.
-- Dungeon Guide: Prioritizes the verified open hand-in for 11 quests across seven dungeons.
-- Rank Quest: Adds carried-letter and trainer directions for 43 class introduction quests.
+- Auto Focus redraws both maps as soon as the verified new quest objective and your position become available after a brief simultaneous dropout.
+- Restored 213 previously blank walking routes to map pins in eight zones: Duskwood, Teldrassil, Ashenvale, Elwynn Forest, Darkshore, Durotar, Westfall and Redridge.
+- When Auto Leveling has no plan inside a verified dungeon, Review current dungeon opens a confirmed unfinished local objective without replacing a manually chosen plan.
+- Rank Quest shows separately labeled observed loot samples from another group mode when there is no matching sample for your current mode. These are opened-loot observations, not inferred drop rates.
 
-Verified with offline replays on supported Forever builds. The tested cases do not establish complete route coverage or live-client performance.
+Verified with exact-package offline replays across supported Forever builds; full routing coverage is not implied.
