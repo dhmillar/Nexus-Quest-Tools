@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1733
+## Nexus Quest Tools 1.5.1734
 
-- Auto Focus redraws both maps as soon as the verified new quest objective and your position become available after a brief simultaneous dropout.
-- Restored 213 previously blank walking routes to map pins in eight zones: Duskwood, Teldrassil, Ashenvale, Elwynn Forest, Darkshore, Durotar, Westfall and Redridge.
-- When Auto Leveling has no plan inside a verified dungeon, Review current dungeon opens a confirmed unfinished local objective without replacing a manually chosen plan.
-- Rank Quest shows separately labeled observed loot samples from another group mode when there is no matching sample for your current mode. These are opened-loot observations, not inferred drop rates.
+- Auto Focus redraws verified routes on both maps when the player's world position returns before the map position.
+- Restored 21 previously blank map-pin routes across two surveyed Un'Goro–Silithus dry crossings; nothing changes where the destination pin is placed.
+- Level Guide checks required earlier steps for 39 outdoor quests across eight zones. Blocked quests no longer inflate available XP; verified pickups return when you meet the prerequisite.
+- Rank Quest adds 17 verified object directions across five quests, including Midsummer bonfire landmarks and the Wyrmbog.
 
-Verified with exact-package offline replays across supported Forever builds; full routing coverage is not implied.
+Verified in offline replays. This does not establish full routing coverage or live-client performance.
