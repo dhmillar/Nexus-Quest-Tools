@@ -3778,11 +3778,15 @@ function AT.GetLevelGuideLoreTravelChart(q)
         local state=safe(Q and Q.ReadyForTurnIn,id)
         if state~=true and state~=1 then
             if id==1159 or id==6628 then
-                if field(mapInfo(1458),"mapType")==2 then return 1458 end
+                if field(mapInfo(1458),"mapType")==2 then
+                    return 1458,id==1159 and "Find Parqual Fintallas in Undercity."
+                        or "Answer Parqual Fintallas's question about the Beginnings of the Undead Threat, then speak to him again in Undercity."
+                end
             elseif id==1394 then
-                if outdoor(1441)==1441 then return 1441 end
+                if outdoor(1441)==1441 then return 1441,"Speak to Dorn Plainstalker in Thousand Needles." end
             elseif outdoor(1442)==1442 then
-                return 1442
+                return 1442,id==6627 and "Answer Braug Dimspirit's question about Legacy of the Aspects, then speak to him again in Stonetalon Mountains."
+                    or "Find Braug Dimspirit near Talondeep Path on the Stonetalon Mountains side of the tunnel to Ashenvale."
             end
         end
     end
@@ -4142,6 +4146,28 @@ function AT.GetLevelingFollowTerrainStep(q,phase,snapshot)
         -- no new map marker, pin, inferred cave floor, or route coordinates.
         preview=verified and {id=10,phase="objectives",map=1446,zone=zone,x=x,y=y,
             terrain=onStaging and "staging" or "outside"} or nil}
+end
+
+-- The existing Lore proof also supports a passive Guide card crossing
+-- the outdoor/Undercity boundary. Do not loosen any ordinary objective,
+-- route, pin, or hand-in resolver to accept capitals as outdoor geometry.
+function AT.GetLevelGuideFollowLoreStep(q,phase,snapshot)
+    local id=field(q,"id")
+    if (id~=1159 and id~=1394) or phase~="objectives" or not q.confirmed or not snapshot
+        or q.journeyUnavailable or q.journeyFailed or safe(IsInInstance)~=false then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local here=AT.GetLevelGuidePlayerZoneChart(safe(M and M.GetBestMapForUnit,"player"))
+    if not (here and here==snapshot.currentMap and (here==1458 or outdoor(here)==here and safe(IsIndoors)~=true)) then return end
+    local chart,instruction=AT.GetLevelGuideLoreTravelChart(q)
+    local zone=field(mapInfo(chart),"name")
+    if not validName(instruction) or not validName(zone) or #zone>84 or zone:find("[|%c]") then return end
+    local arrived=here==chart
+    return {title=arrived and "Speak to the recipient" or "Travel to "..zone,
+        text=instruction,
+        note=arrived and ("You're in "..zone.." / Area map only.") or "Area map only. No verified walking route.",
+        button="Area map",
+        preview={id=id,phase=phase,map=chart,zone=zone,terrain=arrived and "lore_arrived" or "lore_travel"}}
 end
 
 function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
@@ -4726,7 +4752,7 @@ end
 
 -- A complete set of exact rows is needed to summarize who remains; never
 -- demote a newer native instruction to a generic route or inferred target.
-function AT.GetHeldDiscoveryGroupAction(qid,list)
+function AT.GetHeldDiscoveryGroupProgress(qid,list)
     local group=AT.GetNativeDiscoveryGroup(qid)
     if not group or not plain(list) or type(list)~="table" or #list~=#group[4] then return end
     local rows={}
@@ -4749,8 +4775,12 @@ function AT.GetHeldDiscoveryGroupAction(qid,list)
             pending[#pending+1]=r[3]
         end
     end
-    if #pending>0 then
-        return ("Speak with %s in %s (%d/%d)."):format(table.concat(pending," and "),group[3],#group[4]-#pending,#group[4])
+    return {remaining=pending,area=group[3],done=#group[4]-#pending,total=#group[4]}
+end
+function AT.GetHeldDiscoveryGroupAction(qid,list)
+    local p=AT.GetHeldDiscoveryGroupProgress(qid,list)
+    if p and #p.remaining>0 then
+        return ("Speak with %s in %s (%d/%d)."):format(table.concat(p.remaining," and "),p.area,p.done,p.total)
     end
 end
 
@@ -10826,18 +10856,8 @@ function AT.GetLevelGuideActionText(q)
                 end
             end
         end
-        if AT.GetLevelGuideLoreTravelChart(q) then
-            if q.id==1159 then
-                return "Find Parqual Fintallas in Undercity."
-            elseif q.id==6628 then
-                return "Answer Parqual Fintallas's question about the Beginnings of the Undead Threat, then speak to him again in Undercity."
-            elseif q.id==1394 then
-                return "Speak to Dorn Plainstalker in Thousand Needles."
-            elseif q.id==6627 then
-                return "Answer Braug Dimspirit's question about Legacy of the Aspects, then speak to him again in Stonetalon Mountains."
-            end
-            return "Find Braug Dimspirit near Talondeep Path on the Stonetalon Mountains side of the tunnel to Ashenvale."
-        end
+        local loreChart,loreInstruction=AT.GetLevelGuideLoreTravelChart(q)
+        if loreChart then return loreInstruction end
         -- The catalog area and hand-in are not where the book is found.
         if q.id==1154 and exactVisibleProgressHold(1154)
             and safe(IsInInstance)==false and safe(Q and Q.IsFailed,1154)~=true
@@ -14357,6 +14377,12 @@ local function buildWindow()
                 if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:dire maul" and dire and dire.questWing=="north"
                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckDireMaulNorthBagChange,result)==true then
                     queueRefresh(false,true) -- selected North quest's carried materials only, no recensus
+                end
+                local charger=w.dungeonPlan and w.dungeonPlan.paladinCharger
+                if w.mode=="dungeons" and charger and w.selectedQuest==charger.questID
+                    and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.CheckPaladinChargerBagChange,result,charger.questID)==true then
+                    queueRefresh(false,true) -- visible mount quest, exact carried items only
                 end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"

@@ -3367,7 +3367,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         else add(line,indent,.12,.35,.32) end
     end
     if is(list,"table") then
-        local shownFieldHint
+        local shownFieldHint,shownCreditHints
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"string") and label~="" then
@@ -3389,6 +3389,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     shownFieldHint=fieldHint
                     if findNpc then label=label.."  |cff9bd6d4"..fieldHint.."|r"
                     else acquisition=fieldHint end
+                end
+                local creditHint=not row.partyOnly and not done and not acquisition and not fieldHint
+                    and call(AT.GetRankQuestCreditActionHint,row.id,o)
+                if is(creditHint,"string") and not (shownCreditHints and shownCreditHints[creditHint]) then
+                    shownCreditHints=shownCreditHints or {}
+                    shownCreditHints[creditHint]=true
+                    label=label.."  |cff9bd6d4"..creditHint.."|r"
                 end
                 if not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)

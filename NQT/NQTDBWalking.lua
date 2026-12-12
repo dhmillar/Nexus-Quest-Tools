@@ -4982,6 +4982,106 @@ end
 
 
 
+-- Admit an in-motion start only on the first reciprocal ordinary edge
+-- of an opt-in signed feeder. This is a line segment, not a cell or a radius.
+local dryFeederTopology={
+    [0]="82b91bc86c642615a686c338150cfb2d57a878ea578b20e24cfbdd532ff885f4",
+    [1]="709e75820390ed725deb8c41be51b9042ec78ba3b7a3ce0c290f4cbbec0a6b6b",
+}
+local function dryFeederPrefix(D,r,pair,from,to,x,y,side)
+    local k=pair.originEdge
+    if not (finite(k) and dx[k] and r[6]==side and (side==1 or side==2)
+        and D.topologyProof==dryFeederTopology[D.world]
+        and pair.exactChartRoundTrip and type(pair.originFloors)=="table") then return end
+    local a,b=pair[1],pair[2]
+    local z=pair.originFloors[1]
+    if not finite(z) then return end
+    local step=TILE/D.cells
+    local vx,vy=dx[k]*step,dy[k]*step
+    local l=vx*vx+vy*vy
+    local function t(u,v)
+        u,v=u-a,v-b
+        local q=(u*vx+v*vy)/l
+        -- Stop short of the half-edge/cell boundary. Numerical tolerance
+        -- covers only rounding of stock float vectors (1.5 mm in world yards).
+        if q>.004 and q<.449999 and (u-q*vx)^2+(v-q*vy)^2<=.0015^2 then return q end
+    end
+    if not t(x,y) then return end
+    local world,map=D.world,from.map
+    local i,j=floor(a/step-D.tx*D.cells),floor(b/step-D.ty*D.cells)
+    local X,Y=cellCenter(D,i,j)
+    if (X-a)^2+(Y-b)^2>1e-10 then return end
+    local I,J=i+dx[k],j+dy[k]
+    local opposite=k<=4 and (k%2==1 and k+1 or k-1) or 13-k
+    local chartAPI=C_Map
+    local function zone(point)
+        local chart=call(chartAPI.GetMapInfo,point.map)
+        local kind=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        if not chart or issecretvalue and issecretvalue(chart) or type(chart)~="table" then return false end
+        local dataID,typeID,parent=rawget(chart,"mapID"),rawget(chart,"mapType"),rawget(chart,"parentMapID")
+        return finite(dataID) and dataID==point.map and finite(typeID) and typeID==kind
+            and finite(parent) and parent==(world==0 and 1415 or 1414)
+    end
+    local function inverse(p,x,y)
+        local restored=projectOut(world,x,y,p.map)
+        if not restored or abs(restored.x-p.x)>.000001 or abs(restored.y-p.y)>.000001 then return false end
+        local w,X,Y=project(restored)
+        return w==world and (X-x)^2+(Y-y)^2<=.002^2
+    end
+    local function proof(completing)
+        if not (rawequal(C_Map,chartAPI) and geometryEvidenceBuild()=="71139"
+            and data(from)==D and playerSide()==side and zone(from) and zone(to)) then return end
+        local indoors,instance=call(IsIndoors),call(IsInInstance)
+        if issecretvalue and (issecretvalue(indoors) or issecretvalue(instance)) then return end
+        if indoors~=false or instance~=false then return end
+        local best=call(chartAPI.GetBestMapForUnit,"player")
+        if not finite(best) or best~=map then return end
+        local mask,h,layer,narrow=bits(D,i,j)
+        local other,H,stacked,hard=bits(D,I,J)
+        if not mask or not other or h~=z or H~=z or layer or stacked or narrow or hard
+            or floor(mask/2^(k-1))%2~=1 or floor(other/2^(opposite-1))%2~=1
+            or component(D,i,j)~=r[7][1] or component(D,I,J)~=r[7][1] or cutSeparated(D,i,j,I,J) then return end
+        local hazards=factionHazards(world)
+        if not hazards or intersects(hazards.rows,a,b,a+vx,b+vy) then return end
+        local native=call(chartAPI.GetPlayerMapPosition,map,"player")
+        if not native or issecretvalue and issecretvalue(native) then return end
+        local u,v=call(native.GetXY,native)
+        if not (finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1) then return end
+        local p={map=map,x=u,y=v}
+        local w,rx,ry=project(p)
+        if w~=world then return end
+        local px,py,pz,pw=call(UnitPosition,"player")
+        if not finite(px) or not finite(py) or not finite(pz) or not finite(pw)
+            or pw~=world or abs(pz-z)>.8 or (px-rx)^2+(py-ry)^2>.002^2
+            or not t(px,py) then return end
+        local q=t(rx,ry)
+        if not q or not inverse(p,rx,ry) then return end
+        if completing then
+            local tw,tx,ty=project(to)
+            if tw~=world or (tx-pair[3])^2+(ty-pair[4])^2>=.02^2 or not inverse(to,tx,ty) then return end
+        end
+        return p,q,rx,ry
+    end
+    local _,q,rx,ry=proof()
+    if not q or (rx-x)^2+(ry-y)^2>.002^2 then return end
+    return function(points,cumulative)
+        -- If the underlying ordinary solve selected a different first edge,
+        -- do not walk back to the old witness. Retain no stale partial path.
+        if #points<2 or #points>256 or points[1].map~=map or points[2].map~=map then return false end
+        local w,x,y=project(points[1])
+        local W,X,Y=project(points[2])
+        local cost=costs[k]*step/UNIT
+        if w~=world or W~=world or (x-a)^2+(y-b)^2>.002^2
+            or (X-a-vx)^2+(Y-b-vy)^2>.002^2 or abs(cumulative[2]-cost)>1e-7 then return false end
+        local live,q=proof(true)
+        if not q then return false end
+        local trim=q*cost
+        points[1]=live
+        for n=2,#cumulative do cumulative[n]=cumulative[n]-trim end
+        return true
+    end
+end
+
 -- A signed exact pin scope uses either one chart or an ordered chart pair.
 -- Coordinates remain bound to their corresponding chart when reversed.
 local function matchesPinWitness(r,D,from,to,side)
@@ -5004,6 +5104,11 @@ local function matchesPinWitness(r,D,from,to,side)
             if finite(u) and finite(v) and finite(U) and finite(V) then
                 local f=forward and exact(x,y,u,v) and exact(X,Y,U,V)
                 local b=reverse and exact(x,y,U,V) and exact(X,Y,u,v)
+                local prefix
+                if not (f or b) and forward and pair.originEdge and exact(X,Y,U,V) then
+                    prefix=dryFeederPrefix(D,r,pair,from,to,x,y,side)
+                    f=prefix~=nil
+                end
                 if f or b then
                     if pair.exactChartRoundTrip then
                         local function observedZone(p,u,v)
@@ -5020,14 +5125,14 @@ local function matchesPinWitness(r,D,from,to,side)
                     -- Optional live-floor witnesses bind a surveyed two-leg
                     -- composition to the exact outdoor origin in either direction.
                     local floors=pair.originFloors
-                    if floors~=nil then
+                    if floors~=nil and not prefix then
                         local z=type(floors)=="table" and floors[f and 1 or 2]
                         local px,py,pz,pw=call(UnitPosition,"player")
                         if not finite(z) or not finite(px) or not finite(py) or not finite(pz)
                             or not finite(pw) or pw~=w or not exact(px,py,x,y) or abs(pz-z)>.8
                             or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
                     end
-                    return true
+                    return true,prefix
                 end
             end
         end
@@ -5367,7 +5472,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     local worldProof=domain and type(domain.charts)=="table" and from and to and domain.build==build
         and D.navigationBuild==tonumber(build) and D.cells==67 and D.endpointFlags2
     local domainOK=worldProof and domain.charts[from.map] and domain.charts[to.map]
-    local scopedDomainRow
+    local scopedDomainRow,scopedPrefix
     if coastObjective then
         if not domainOK or D.world~=1 or from.map~=1446 or to.map~=1446 then return nil,"unreachable" end
         for _,r in ipairs(domain.rows or {}) do
@@ -5385,11 +5490,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         local side=playerSide()
         for _,r in ipairs(domain.rows or {}) do
             local scope=r[11]
-            if (not sameUnlisted or type(scope)=="table" and scope[1]==from.map and scope[3]=="same-chart-witness")
-                and matchesPinWitness(r,D,from,to,side) then
-                scopedDomainRow=r
-                domainOK=true
-                break
+            if not sameUnlisted or type(scope)=="table" and scope[1]==from.map and scope[3]=="same-chart-witness" then
+                local matches,prefix=matchesPinWitness(r,D,from,to,side)
+                if matches then scopedDomainRow,scopedPrefix,domainOK=r,prefix,true;break end
             end
         end
     end
@@ -5525,7 +5628,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         local mask,_,layer,narrow=bits(D,x,y)
         return mask and not layer and not narrow and component(D,x,y)==g
     end
-    local function edge(src,dst,A,B,X,Y,raw,reverse)
+    local function edge(src,dst,A,B,X,Y,raw,reverse,prefix)
         local x,y=cellCenter(D,A,B)
         local u,v=cellCenter(D,X,Y)
         local path={{x,y,0}}
@@ -5546,7 +5649,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         end
         if not vertex(u,v) then return end
         graph[src]=graph[src] or {}
-        graph[src][#graph[src]+1]={dst,A,B,X,Y,path}
+        graph[src][#graph[src]+1]={dst,A,B,X,Y,path,prefix}
     end
     local function inScope(box,x,y)
         return type(box)=="table" and finite(box[1]) and finite(box[2]) and finite(box[3]) and finite(box[4])
@@ -5582,7 +5685,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
                 and (px-wx)^2+(py-wy)^2<.05^2 and abs(pz-origin[6])<=.8
             if extension then extension=e[3] end
         end
-        local matchesPinScope=r[11]==nil or matchesPinWitness(r,D,from,to,side)
+        local matchesPinScope,prefix=r[11]==nil,nil
+        if r==scopedDomainRow and scopedPrefix then matchesPinScope,prefix=true,scopedPrefix
+        elseif r[11] and (not scopedDomainRow or r==scopedDomainRow) then matchesPinScope,prefix=matchesPinWitness(r,D,from,to,side) end
         local region=r[8]
         local function applies(box,a,b,group)
             return inScope(box,a,b) and (startGroup~=group or inScope(box,sx,sy) or extension==group)
@@ -5593,7 +5698,7 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
             and (not region or type(region)=="table" and applies(region[1],x,y,g[1]) and applies(region[2],X,Y,g[2]))
             and proofCell(x,y,g[1]) and proofCell(X,Y,g[2])
             and not cutSeparated(D,x,y,X,Y) then
-            edge(g[1],g[2],x,y,X,Y,r[5],false)
+            edge(g[1],g[2],x,y,X,Y,r[5],false,prefix)
             edge(g[2],g[1],X,Y,x,y,r[5],true)
         end
     end
@@ -5648,6 +5753,8 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
                 if path.waypoints[p] then C_Timer.After(0,copy);return end
                 distance=offset+path.yards
                 if not r then
+                    local prefix=chain[1] and chain[1][7]
+                    if prefix and not prefix(points,cumulative) then fail("offmesh");return end
                     callback({waypoints=points,cumulativeYards=cumulative,yards=cumulative[#cumulative],
                         navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
                     return

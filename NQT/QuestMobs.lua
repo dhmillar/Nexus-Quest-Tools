@@ -2146,12 +2146,13 @@ local function nativeFieldMatch(o,rule,caption)
     if caption~=rule[1] or not public(o.type,"string") then return false end
     local kind,want=o.type,rule[4]
     local area=want=="areaTriggerEnter"
+    local counter=want=="monster"
     if kind~=want and not (want=="talkTo" and kind=="talk")
         and not (area and (kind=="event" or kind=="areatrigger" or kind=="areaTrigger")) then return false end
     local typ=o.objectiveType
     if not public(typ,"nil") and not (public(typ,"number") and typ==rule[5]) then return false end
     if not nativeActionIdentity(o,fieldRecordFields,rule[2]) or not nativeActionIdentity(o,fieldGenericSubject,rule[3]) then return false end
-    local fields=area and fieldAreaSubject or (want=="talkTo" and fieldNPCSubject or fieldCriteriaSubject)
+    local fields=area and fieldAreaSubject or ((want=="talkTo" or counter) and fieldNPCSubject or fieldCriteriaSubject)
     if not nativeActionIdentity(o,fields,rule[3]) then return false end
     for _,family in ipairs(fieldTypedSubjects) do
         if family~=fields then
@@ -2164,10 +2165,14 @@ local function nativeFieldMatch(o,rule,caption)
         -- tracker may represent the same event as a binary counter.
         return public(v,"number") and (v==rule[6] or area and rule[6]==0 and v==1)
     end
-    if not public(n,"nil") and not needs(n) then return false end
-    if not public(got,"nil") and not (public(got,"number") and got==0) then return false end
+    if counter then
+        if not needs(n) or not public(got,"number") or got%1~=0 or got<0 or got>=n then return false end
+    else
+        if not public(n,"nil") and not needs(n) then return false end
+        if not public(got,"nil") and not (public(got,"number") and got==0) then return false end
+    end
     local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
-    if a and (tonumber(a)~=0 or not needs(tonumber(b)) or n~=nil and tonumber(b)~=n) then return false end
+    if a and (tonumber(a)~=(counter and got or 0) or not needs(tonumber(b)) or n~=nil and tonumber(b)~=n) then return false end
     return true
 end
 function AT.GetRankQuestNativeFieldHint(qid,o)
@@ -2202,6 +2207,100 @@ function AT.GetRankQuestNativeFieldHint(qid,o)
         local ok,_,_,race=pcall(UnitRace,"player")
         if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
             value(AT.QuestCatalogRaceAllows,p[2],race,faction=="Horde" and 2 or 1)~=true then return end
+    end
+    return rule[8]
+end
+
+-- Field actions on native monster-shaped credit rows. This table never supplies
+-- NPC targets, combat macros, loot odds, coordinates, or substituted progress.
+-- Source: Efficient Games Forever enUS quest cache (CC BY 4.0; see README).
+local fieldCreditActions={
+    [2078]={"Gyromast's Revenge","ffffffffffffffff","A",{"gelkak's first mate",382065,6669,"monster",0,1,71139,"Use Gelkak's key on the Threshwackonator 4100, then lead it back to Gelkak."}},
+    [2118]={"Plagued Lands","ffffffffffffffff","A",{"rabid thistle bear captured",381874,11836,"monster",0,1,71139,"Set Tharnariun's trap in the forest. Lure a living Rabid Thistle Bear through it and lead the docile bear back. Do not kill it."}},
+    [2681]={"The Stones That Bind Us","ffffffffffffffff","",{"servants of razelikh freed",382016,7668,"monster",0,9,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."},{"servants of grol freed",382017,7669,"monster",0,3,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."},{"servants of allistarj freed",382018,7670,"monster",0,3,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."},{"servants of sevine freed",382019,7671,"monster",0,3,71139,"Shatter the stones binding the servants and stay close to each stone until the servant is freed."}},
+    [3520]={"Screecher Spirits","ffffffffffffffff","",{"screecher spirits collected",382468,8612,"monster",0,3,71139,"Defeat a vale screecher in central or southern Feralas. Use Yeh'kinya's bramble on the corpse, then touch the spirit."}},
+    [3912]={"Meet at the Grave","ffffffffffffffff","",{"videre elixir used at gravestone",477491,271897,"monster",0,1,71139,"Drink the Videre Elixir at the graveyard outside Gadgetzan. In your other form, go north to Gaeriyan in the rocky crevices."}},
+    [5098]={"All Along the Watchtowers","ffffffffffffffff","H",{"tower one marked",382816,10902,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."},{"tower two marked",382817,10903,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."},{"tower three marked",382818,10904,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."},{"tower four marked",382819,10905,"monster",0,1,71139,"Stand in each Andorhal tower doorway to use the Beacon Torch. It only has five charges."}},
+    [5211]={"Defenders of Darrowshire","ffffffffffffffff","",{"darrowshire spirits freed",382881,11064,"monster",0,15,71139,"Hunt Cannibal Ghouls, Gibbering Ghouls or Diseased Flayers around Plaguewood and Corin's Crossing to release the spirits."}},
+    [5441]={"Lazy Peons","ffffffffffffffff","H",{"peons awoken",383344,10556,"monster",0,5,71139,"Use the Foreman's Blackjack on sleeping Lazy Peons in the Valley of Trials."}},
+    [5561]={"Kodo Roundup","ffffffffffffffff","",{"kodos tamed",383304,11627,"monster",0,5,71139,"Use the Kodo Kombobulator on an ancient, aged or dying kodo. Lead each tamed kodo back to Smeed."}},
+    [5581]={"Portals of the Legion","ffffffffffffffff","",{"portals banished",383165,11937,"monster",0,6,71139,"Carry the Hand of Iruxos to Mannoroc Coven and banish its portals. Watch for their guardians."}},
+    [5721]={"The Battle of Darrowshire","ffffffffffffffff","",{"accept redpath's forgiveness",383871,10936,"monster",0,1,71139,"Place the Relic Bundle in Darrowshire's square. Keep Davil alive until Horgus falls and Redpath alive until he turns. Defeat him, then speak to his spirit."}},
+    [6041]={"When Smokey Sings, I Get Violent","ffffffffffffffff","",{"scourge structures destroyed",381965,12247,"monster",0,8,71139,"Look for the Mark of Detonation inside ziggurats and slaughterhouses in Plaguewood. Plant Smokey's compound there and get outside."}},
+    [8304]={"Dearest Natalia","ffffffffffffffff","",{"frankal questioned",382569,15221,"monster",0,1,71139,"Question Frankal and Rutgar at Bronzebeard's Encampment, south of Cenarion Hold."},{"rutgar questioned",382570,15222,"monster",0,1,71139,"Question Frankal and Rutgar at Bronzebeard's Encampment, south of Cenarion Hold."}},
+    [92015]={"Area Denial Skunks","55155555b1354c4d","A",{"skunks repelled",463938,249845,"monster",0,6,71139,"Drive the skunks away from Johun's equipment crates without attacking. Attacking makes them spray."}},
+    [92064]={"Tree Free","55155555b1354c4d","A",{"tree branch destroyed",464114,254501,"monster",0,1,71139,"Stand back and break the tree branch overhead to free Fenwick Togglespring."}},
+    [92328]={"Siegecraft","ffffffffffffffff","",{"battery cables connected",464410,251340,"monster",0,1,71139,"Connect the battery terminals on both sides of Kaylaena's Glaive Thrower."},{"left and right gears adjusted",475063,267917,"monster",0,1,71139,"Adjust the two gears, one on each side of Kaylaena's Glaive Thrower."}},
+    [92329]={"Drum Up Trouble","ffffffffffffffff","",{"ghansurok drawn towards the glaive thrower",464808,251488,"monster",0,1,71139,"Use the drum by the cliff south of Kaylaena's workshop to draw Ghansurok in. Take cover while Kaylaena fires."}},
+    [92646]={"Confront Lorthuna","aa2aaaaa4e0ab3b2","H",{"confront lorthuna",466100,256634,"monster",0,1,71139,"Take the portal up to the Rohashi Spires and find Ayessa Dawnsinger to confront Lorthuna."}},
+    [92840]={"Catching Wind","55155555b1354c4d","A",{"gather data on elemental currents",465667,253306,"monster",0,6,71139,"Use the Index Esoteria on windstone formations at the Overlook Standing Stones in the Shen'dar Highlands."}},
+    [92849]={"The Missing Scholar","55155555b1354c4d","A",{"carry fillion flamebreeze to safety while avoiding enemies",465687,253281,"monster",0,1,71139,"Carry Fillion Flamebreeze out of the cave to safety. Avoid enemies while carrying him."}},
+    [92959]={"The Dying Ancients","ffffffffffffffff","",{"seed planted in sunderbark's remains",475157,268220,"monster",0,1,71139,"Strike the corrupted tree at the pool to summon Sunderbark. After defeating him, plant the seed in his remains."}},
+    [93045]={"Test Your Theory","ffffffffffffffff","",{"dispel the accursed skull",465999,253754,"monster",0,1,71139,"Dispel the Accursed Skull with Uthek's Draenethyst Staff at the ritual site by the pond east of Gelkis Village."}},
+    [93058]={"Saving Our Own","ffffffffffffffff","",{"gelkis captive rescued",466020,254825,"monster",0,5,71346,"Find and free the Gelkis Captives farther inside the Valley of Bones. Maintain your Gelkis reputation."}},
+    [93196]={"Khan Jehn","ffffffffffffffff","",{"khan jehn resurrected",466302,254362,"monster",0,1,71139,"Perform the resurrection ritual in the tent by Magram Village's central lake, keeping your Magram reputation."}},
+    [93383]={"Contents Under Pressure","55155555b1354c4d","A",{"personal survival pack safely discharged",466461,254777,"monster",0,1,71139,"Wait for the Personal Survival Pack's security mechanism to discharge safely before trying to open it."}},
+    [93444]={"Bait the Beast","ffffffffffffffff","",{"ghansurok baited with nightsaber meat",472989,264867,"monster",0,1,71139,"Collect a Nightsaber Guardian haunch, then place it on the northern ridge of Hyjal Summit to bait out Ghansurok."}},
+    [93835]={"Confront Lorthuna","55155555b1354c4d","A",{"confront lorthuna",467563,256634,"monster",0,1,71139,"Take the portal up to the Rohashi Spires and find Elaadrin Evengale to confront Lorthuna."}},
+    [93949]={"Bugged","ffffffffffffffff","",{"enchanted skyhopper exterminated",468000,257066,"monster",0,8,71139,"Kill Skyhoppers around Valanaar. The hidden enchantment is not visible before you attack."}},
+    [94481]={"A Serving of Strength","aa2aaaaa4e0ab3b2","H",{"rog'mar trainee fed",468777,256749,"monster",0,8,71139,"Use the supplied stew on Rog'mar Trainees at the training grounds west of the quest giver."}},
+    [94489]={"The Wounds of Betrayal","ffffffffffffffff","",{"injured druids healed",468886,257964,"monster",0,7,71139,"Use the poultices on Injured Druids in Nightfang Den, across the clearing to the north."},{"find jorel windsinger",468803,258130,"monster",0,1,71139,"Look for Jorel Windsinger in Shadowgale Forest while helping the injured druids."}},
+    [94907]={"A Small Favor","55155555b1354c4d","A",{"twilight thrall captured",470203,271293,"monster",0,1,71139,"Summon a Twilight Thrall at a conduit in Twilight's Shroud, then capture it with Amberhall's Soulstone."}},
+    [95163]={"Drive Them Back","aa2aaaaa4e0ab3b2","H",{"young paletusk returned",470096,266883,"monster",0,10,71139,"Use the supplied stick on Young Paletusks across the river. Drive them back to Na'zok's farm near Bolder'ok."}},
+    [95198]={"The Return of the King?","55155555b1354c4d","A",{"relieve jaina's guard and eavesdrop",470485,260146,"monster",0,1,71139,"Wear the SI:7 disguise in Theramore's Mage Tower. Stay clear of Jaina; she can see through it."}},
+    [95273]={"Water of Hyjal","ffffffffffffffff","",{"secrets of the depths discovered",470217,265026,"monster",0,1,71139,"Pour the Barkskin Purification Tonic into the deep pool at the bottom of Deadwood Den."}},
+    [95316]={"The Experimental Method","ffffffffffffffff","",{"vessel workstation disrupted",472684,263806,"monster",0,1,71139,"Use the supplied pinecones on the workstations in the nearby Ashen Reign warlock encampment."},{"disease workstation disrupted",472685,263808,"monster",0,1,71139,"Use the supplied pinecones on the workstations in the nearby Ashen Reign warlock encampment."},{"alchemy workstation disrupted",472686,263807,"monster",0,1,71139,"Use the supplied pinecones on the workstations in the nearby Ashen Reign warlock encampment."},{"slime workstation disrupted",472687,264352,"monster",0,1,71139,"Use the supplied pinecones on the workstations in the nearby Ashen Reign warlock encampment."}},
+    [95508]={"Unwelcome Guests","aa2aaaaa4e0ab3b2","H",{"assist walton",470749,261367,"monster",0,1,71139,"Keep Walton alive when Terry Longdrink and the Kul Tiras marines come up the ridge."}},
+    [95611]={"Rites of Respect","ffffffffffffffff","",{"remains buried",471046,262049,"monster",0,1,71139,"Carry the remains west to Ketharas' shrine, a pair of standing stones, and bury them there."}},
+    [95642]={"Abominable Magics","55155555b1354c4d","A",{"crystal catalyst filled",471122,262006,"monster",0,25,71139,"Use the Crystal Catalyst on cultists or ritual circles in the cave under Sunnyglade. Both sources count."}},
+    [95955]={"Stick 'Em","aa2aaaaa4e0ab3b2","H",{"freshwater crocolisk impaled",471711,263190,"monster",0,10,71309,"Throw the supplied spears at Freshwater Crocolisks in the Riverglades."}},
+    [96003]={"Drawing Down the Malevolent","ffffffffffffffff","",{"bethra'zel slain",471800,263427,"monster",0,1,71139,"Use the Eye of Endless Influence on Bethra'zel before delivering the killing blow."},{"mazzogore slain",471805,263426,"monster",0,1,71139,"Use the Eye of Endless Influence on Mazzogore before delivering the killing blow."}},
+    [96302]={"Arch Absolution","ffffffffffffffff","",{"warding ritual performed",472782,264528,"monster",0,1,71139,"Use Marn's incense in front of Archimonde's remains and speak the incantation as the smoke rises."}},
+    [96303]={"Memory Mist","ffffffffffffffff","",{"wisp released",472842,264715,"monster",0,5,71139,"Use the Enchanted Branch on wisps beneath Nordrassil's root canopy over the well."}},
+    [96550]={"Battle Recall","ffffffffffffffff","",{"war veteran's story told",473552,255038,"monster",0,1,71139,"Use the Embroidered Scabbard at the overlook in Elderwild, then listen to the war veteran's story."}},
+    [96622]={"A Rest Without Pain","aa2aaaaa4e0ab3b2","H",{"poultice delivered to enho",473759,265899,"monster",0,1,71139,"Deliver the Hyjal Silphium Poultice to Enho in the camp infirmary."},{"poultice delivered to maruke",473760,265900,"monster",0,1,71139,"Deliver the Hyjal Silphium Poultice to Maruke at the mounts north of camp."}},
+    [97010]={"Blind Vengeance","ffffffffffffffff","",{"explosive runeshards detonated",474771,267462,"monster",0,1,71139,"Climb to the top of the Horde Mage Tower. Throw the first Explosive Runeshard from there to signal Maerion."}},
+    [97485]={"Traditions of the Bluff","aa2aaaaa4e0ab3b2","H",{"spread incense",476016,269255,"monster",0,1,71139,"After combining the incense, scatter it from the south-facing cliff on Hunter's Rise. Look for the ceremonial mat."}},
+    [97536]={"Gnomish Garbage","55155555b1354c4d","A",{"experimental refuse discarded",476060,269319,"monster",0,5,71139,"Empty the Crate of Radioactive Refuse in the Tanaris sand, well away from Gadgetzan and other trash."}},
+    [98071]={"Brewer's Trade","55155555b1354c4d","A",{"fallrook varietal delivered to dun garok",476846,270426,"monster",0,1,71346,"Leave the Fallrook Varietal by the fireplace at the bottom of Dun Garok and bring back Homebrew Hops."}},
+    [98095]={"Valuable Vantages","aa2aaaaa4e0ab3b2","H",{"western vial placed",476860,270575,"monster",0,1,71139,"Look for crushed vials by Dun Garok, above Durnholde Keep and on the Headland ridge above Hillsbrad. Uncork the new vials there."},{"northern vial placed",476861,270574,"monster",0,1,71139,"Look for crushed vials by Dun Garok, above Durnholde Keep and on the Headland ridge above Hillsbrad. Uncork the new vials there."},{"southern vial placed",476862,270573,"monster",0,1,71139,"Look for crushed vials by Dun Garok, above Durnholde Keep and on the Headland ridge above Hillsbrad. Uncork the new vials there."}},
+    [98252]={"A Void Path","aa2aaaaa4e0ab3b2","H",{"eye of kilrogg guided to the road",477150,271182,"monster",0,1,71139,"Guide the Eye of Kilrogg out of the ravine to the Ashenvale road. Va'xug can hold the channel for four minutes."}},
+    [98389]={"A Light in the Darkness","aa2aaaaa4e0ab3b2","H",{"webbed forsaken freed",477518,271961,"monster",0,6,71139,"Find and free the Webbed Victims inside Night's Web Hollow, northwest of Deathknell."}},
+    [99411]={"Kyle's Gone Missing!","aa2aaaaa4e0ab3b2","H",{"kyle fed",480147,277154,"monster",0,1,71139,"Get Tender Strider Meat east of Bloodhoof Village. Put it down when you see Kyle in the village so he comes to eat."}},
+}
+function AT.GetRankQuestCreditActionHint(qid,o)
+    local p=pos(qid) and fieldCreditActions[qid]
+    if not p or not public(o,"table") or not public(o.finished,"boolean") or o.finished
+        or not public(o.text,"string") or #o.text>190 or not english() then return end
+    local caption=cleanObjective(o.text)
+    if not caption then return end
+    caption=caption:gsub("[%.!]+$","")
+    local rule
+    for i=4,#p do
+        if nativeFieldMatch(o,p[i],caption) then
+            if rule then return end
+            rule=p[i]
+        end
+    end
+    if not rule then return end
+    local build,version=cohortClientBuild()
+    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[1] or title~=nil and title~=p[1]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if ready==true or ready==1 then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
+    if not side or p[3]~="" and p[3]~=side then return end
+    if p[2]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
     end
     return rule[8]
 end

@@ -2635,6 +2635,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         -- or landmark resolver. Their optional item/spell outputs are for
         -- Rank Quest and are never carried into this passive Guide drawer.
         if q.status=="In log" and ready~=true and ready~=1 and type(rows)=="table" then
+            local conversations=read(AT.GetHeldDiscoveryGroupProgress,qid,rows)
+            if conversations then
+                local count=("%d of %d conversations complete"):format(conversations.done,conversations.total)
+                if #conversations.remaining==0 then
+                    -- No active conversation or objective map remains,
+                    -- but only the game may confirm readiness or payment.
+                    return "Conversations complete",count..". Waiting for the game to confirm the hand-in.",nil,q,true
+                end
+                return "Speak to these contacts",("In %s  /  %s\n\n%s"):format(conversations.area,count,
+                    table.concat(conversations.remaining,"\n")),"objectives",q,true
+            end
             local action=safeTitle(read(AT.GetRankQuestHeldItemStep,qid,rows))
             local landmark=not action and safeTitle(read(AT.GetRankQuestHeldLandmark,qid,rows))
             if action or landmark then
@@ -2648,6 +2659,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function mapProof(q,phase)
         if q and phase then
             local terrain=read(AT.GetLevelingFollowTerrainStep,q,phase,w.result)
+                or read(AT.GetLevelGuideFollowLoreStep,q,phase,w.result)
             if terrain then return terrain.preview,terrain end
             return read(AT.GetLevelGuideFollowHeldMapProof,q,phase,w.result)
         end

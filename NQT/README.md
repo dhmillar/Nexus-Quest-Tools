@@ -422,3 +422,7 @@ Left-click an overhead vendor or trainer icon out of combat to target the matchi
 **Routing Engine** in Rank Quest settings is separate from **Automatically focus the closest quest**. Turning the engine off cancels walking calculations and route polling and releases decoded route and projection caches without changing quest selection. Leave the engine on for manual pins or quests, even with automatic focus disabled. The stock waypoint control remains available when the map supports it. Optional HUDs and nameplate settings no longer keep their high-frequency callbacks active while disabled.
 
 To diagnose a visible stutter, use `/nqt perf start`, play the same route or move through the same area, then use `/nqt perf stop`. Peak module time and call counts are local to your game. Compare the same situation with the feature off and on; total frame rate also depends on WoW and any other addons.
+
+### Rank Quest field action credits
+
+Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.

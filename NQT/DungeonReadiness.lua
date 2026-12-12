@@ -293,6 +293,15 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local upperWing=inspectScene and spec[2]==229
         and safe(AT.GetBlackrockSpireReadiness,result,place,selected and r.quest or nil,status,plan.arrival)
     plan.upperWing=upperWing or nil
+    if inspectScene and intents and selected and (spec[2]==429 or spec[2]==289) then
+        local charger=safe(AT.GetPaladinChargerEvidence,result,place,r.quest,status,plan.arrival)
+        if charger then
+            plan.paladinCharger=charger
+            plan.preparation={note=charger.note}
+            plan.next=charger.next
+            return plan
+        end
+    end
     local landmark
     if selected and opts.passive~=true and spec[2]==3001 and r.questID==95925 then
         landmark=safe(AT.GetShaperLandmarkEvidence,result,place,r.quest,status,plan.arrival)
