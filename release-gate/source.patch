@@ -1,521 +1,198 @@
---- a/NQT/ForeverQuestFacts.lua
-+++ b/NQT/ForeverQuestFacts.lua
-@@ -9905,7 +9905,7 @@
-  [6129]={{15826,19512}},
-  [6381]={{16208,20269}},
-  [6395]={{16333,20364}},
-- [6504]={{16645,20529},{16649,20530},{16655,20531}},
-+ -- #6504 binding buttons require fully carried exact chapter sets. See GetRankQuestShredderChapters.
-  [6622]={{16991,20804}},
-  [7029]={{17693,21884}},
-  [7067]={{17765,21957}},
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -4474,10 +4474,11 @@
-         if not cached or cached.snapshot~=w.result or not c.guid or cached.owner~=c.owner or cached.guid~=c.guid
-             or cached.mapID~=c.mapID or cached.level~=c.level or cached.rawMapID~=c.rawMapID
-             or cached.faction~=c.faction or cached.slots~=c.slots or cached.partyCount~=c.partyCount or cached.raid~=c.raid
--            or cached.inInstance~=c.inInstance then
-+            or cached.inInstance~=c.inInstance or cached.onTaxi~=c.onTaxi or cached.bagFlavor~=c.bagFlavor then
-             c.snapshot=w.result
-             c.dungeon=id(c.level) and c.level<60 and id(c.mapID) and c.guid and type(AT.CollectLevelingDungeonActivities)=="function"
-                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
-+            c.bag=read(AT.CollectLevelingBagActivities,w.result,c) or {}
-             self.activityCache,cached=c,c
+@@ -1441,7 +1441,8 @@
+             if desk.roadbook and not desk.preview and not desk.followHere
+                 and (not desk.chosen or desk.chosen.id~=desk.roadbook.area) then desk.preview=desk.roadbook.area end
+             desk.pickupHandoff,desk.roadbook=nil,nil
+-            desk.focus=e~=desk.plan.entries[1] and e.item.id or nil
++            desk.focus=(e~=desk.plan.entries[1] or desk.chosen and desk.chosen.scope=="quick_level"
++                and e.item.id~=desk.chosen.questID) and e.item.id or nil
+             desk.reading=nil;clearNotice();frame:Update()
          end
-         local zones=self.activityBoardZones
-@@ -4503,7 +4504,7 @@
-             end
-             c.outdoorOptions=memo.choices
-         else cached.outdoors=nil end
--        self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon)
-+        self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
-         return self.activityDecision
      end
-     function frame:UpdateAreaProgress()
-@@ -4899,6 +4900,19 @@
-         planBoard=AT.CreateLevelGuidePlanBoard(areaPicker,theme,{
-             allowed=function() return w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling" end,
-             refresh=function() frame:Update() end,
-+            inspectBag=function(before)
-+                local owner,character=AT.char,characterKey()
-+                if not character or not refreshEvidence() or owner~=AT.char or character~=characterKey() then return end
-+                local decision=frame:RefreshLevelingActivity(true)
-+                for _,after in ipairs(decision and decision.bags or {}) do
-+                    if read(AT.SameLevelingActivityChoice,before,after)==true then return after end
-+                end
-+            end,
-+            refreshBag=function()
-+                local starts=w.result and w.result.carriedStarts
-+                -- A board open with no bag evidence needs no extra census.
-+                if type(starts)=="table" and next(starts) and refreshEvidence() then frame:RefreshLevelingActivity(true) end
-+            end,
-             close=function() if planBoard then planBoard.notice,planBoard.owner,planBoard.character=nil,nil,nil end end,
-             dungeons=function()
-                 local b=w.tabs and w.tabs.dungeons
-@@ -4906,6 +4920,7 @@
-                 if fn and b:IsShown() then fn(b,"LeftButton") end
-             end,
-             use=function(p)
-+                if p.kind=="bag" then return end -- informational; use the item yourself in the native bags
-                 local t=p.token
-                 if p.kind=="dungeon" then
-                     -- Use chooses the exact local preparation step, not an
-@@ -5099,6 +5114,16 @@
-         if not d.reason and not dungeonPlan and r and d.winner and id(r.confirmed)
-             and type(r.comparedConfirmed)=="number" and safeTitle(r.otherName) then
-             d.reason=("%d confirmed offers vs %d in %s. Unknown XP stays separate."):format(r.confirmed,r.comparedConfirmed,r.otherName)
-+        end
-+        d.bagPlans=activity and activity.bags
-+        local bag=d.bagPlans and d.bagPlans[1]
-+        if bag and not d.winner then
-+            if bag.disposition=="actionable" then
-+                d.winner=bag
-+                d.reason="This quest starts from an item in your bags. No travel is needed to start."
-+            elseif not dungeonPlan then
-+                table.insert(d.alternatives,1,bag)
-+            end
-         end
-         planBoard:Paint(d,{width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
-             height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),
-@@ -5252,13 +5277,25 @@
-             -- Keep the wider Top 10 back control and pane outside one another.
-             if top then areaBack:Hide() end
-             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
--            local dungeonPlan=planner and knownLocation and not capped and nextDungeonAlternatives(frame.activityDecision)
--            if dungeonPlan and emptyPane.compare then
-+            local live=planner and knownLocation and not capped and frame.activityDecision
-+            local bag=live and live.bags and live.bags[1]
-+            local dungeonPlan=live and nextDungeonAlternatives(live)
-+            if bag and emptyPane.compare and (not dungeonPlan or bag.disposition=="actionable" and not live.winner) then
-+                local ready=bag.disposition=="actionable"
-+                emptyPane.title:SetText(ready and "Quest starter in your bags" or "Bag quest not ready")
-+                emptyPane.summary:SetText(ready and ("Open "..bag.steps[1].title.." in your bags to start "..bag.title..".")
-+                    or (bag.title.." can be started from an item in your bags."))
-+                if ready then emptyPane.next:SetText("No travel is needed to open it. Complete the quest before collecting XP.")
-+                else emptyPane.next:SetText(bag.blockers[1] or "Quest availability needs to be checked.") end
-+                emptyPane.compare.caption:SetText("Inspect bag quest")
-+                emptyPane.compare:Show()
-+            elseif dungeonPlan and emptyPane.compare then
-                 -- This is not an outdoor quest start. A dungeon quest
-                 -- plan can be assessed without claiming an instance route.
-                 emptyPane.title:SetText("Dungeon preparation available")
-                 emptyPane.summary:SetText("No confirmed outdoor start is shown. Review the next pickup for "..dungeonPlan.title..".")
-                 emptyPane.next:SetText("Requirements, entrance and the route still need to be checked.")
-+                emptyPane.compare.caption:SetText("Inspect plans")
-                 emptyPane.compare:Show()
+@@ -1562,10 +1563,22 @@
              end
          end
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -12,9 +12,9 @@
- local function numbers(n)
-     return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
- end
--local verbs={pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
-+local verbs={open_item="Open from your bags",pickup="Pick up",travel="Travel",enter="Enter",objectives="Objectives",turnin="Hand in",scout="Check with",inspect="Review"}
- local route={verified="Travel connection verified",scene="Map location known, route not checked",unknown="Travel path not verified"}
--local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN"}
-+local kinds={outdoor="OUTDOOR EXPEDITION",dungeon="DUNGEON PLAN",bag="IN YOUR BAGS"}
- local function box(o,target,x,y,w,h)
-     o:ClearAllPoints();o:SetPoint("TOPLEFT",target,"TOPLEFT",x,-y);o:SetSize(math.max(1,w),math.max(1,h))
- end
-@@ -41,13 +41,13 @@
-     local p,q=a.token,b.token
-     if p or q then
-         if type(p)~="table" or type(q)~="table" then return false end
--        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","mapID","placeID"}) do
-+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID"}) do
-             if p[k]~=q[k] then return false end
-         end
-     end
-     local x,y=a.steps[1],b.steps[1]
-     return x and y and x.kind==y.kind and x.questID==y.questID and x.actor==y.actor
--        and x.mapID==y.mapID and x.x==y.x and x.y==y.y
-+        and x.itemID==y.itemID and x.mapID==y.mapID and x.x==y.x and x.y==y.y
- end
- local function brief(value,cap)
-     if not text(value) or #value<=cap then return value end
-@@ -97,9 +97,24 @@
-         end)
-     end
-     sheet.close=button(sheet,"Back",82,function()
--        if sheet.preview then sheet.preview=nil;handlers.refresh() else sheet:Close() end
-+        if sheet.preview then sheet.preview=nil;handlers.refresh()
-+        elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
-+        else sheet:Close() end
-     end)
-     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
-+    sheet.bags=button(sheet,"Bag quests",113,function()
-+        sheet.preview=nil
-+        sheet.bagOnly,sheet.bagOffset=not sheet.bagOnly or nil,1
-+        if sheet.bagOnly and handlers.refreshBag then handlers.refreshBag() end
-+        handlers.refresh()
-+    end)
-+    sheet.bagMore=button(sheet,"More bag quests",145,function()
-+        if sheet.bagOnly then
-+            sheet.bagOffset=sheet.bagOffset+2
-+            handlers.refresh()
-+        end
-+    end)
-+    sheet.bags:Hide();sheet.bagMore:Hide()
-     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
-         if not sheet.preview then
-             sheet.compareOutdoor=not sheet.compareOutdoor or nil
-@@ -121,37 +136,59 @@
-             c.steps[i]=s
-         end
-         c.preview=button(c,"Preview",82,function()
--            if c.plan then sheet.preview=c.plan;handlers.refresh() end
-+            if not c.plan then return end
-+            if c.plan.kind=="bag" then
-+                sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
-+                if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
-+            else sheet.preview=c.plan end
-+            handlers.refresh()
-         end)
-         c.use=button(c,"Use this plan",112,function()
--            if not c.plan or c.plan.disposition~="actionable" then return end
-+            if not c.plan or c.plan.kind=="bag" or c.plan.disposition~="actionable" then return end
-             handlers.use(c.plan)
-         end)
-         return c
-     end
-     sheet.cards={card(),card()}
-     function sheet:Close()
--        self.preview,self.compareOutdoor=nil,nil;self:Hide()
-+        self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset=nil,nil,nil,nil;self:Hide()
-         if handlers.close then handlers.close() end
-     end
-     function sheet:Open()
--        if handlers.allowed() then self.preview,self.compareOutdoor=nil,nil;self:Show();handlers.refresh() end
-+        if handlers.allowed() then
-+            self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset=nil,nil,nil,nil;self:Show()
-+            if handlers.refreshBag then handlers.refreshBag() end
-+            handlers.refresh()
-+        end
-     end
-     function sheet:Paint(decision,context)
-         if not self:IsShown() then return end
-         local w,h=context.width,context.height
-         local choices=sortedDecision(decision)
-+        local bagPlans=type(decision.bagPlans)=="table" and decision.bagPlans or {}
-+        if #bagPlans==0 then self.bagOnly,self.bagOffset=nil,nil end
-+        if self.bagOnly then
-+            if not self.bagOffset or self.bagOffset>#bagPlans then self.bagOffset=1 end
-+            choices={bagPlans[self.bagOffset],bagPlans[self.bagOffset+1]}
-+        end
-         local preview
-         if self.preview then
--            for _,p in ipairs(choices) do if samePreview(self.preview,p) then preview=p;break end end
-+            for _,p in ipairs(self.preview.kind=="bag" and bagPlans or choices) do
-+                if samePreview(self.preview,p) then preview=p;break end
-+            end
-             self.preview=preview
-         end
-         local empty=#choices==0
--        local heading=preview and "Review before you go" or "Choose your next plan"
-+        local heading=preview and (preview.kind=="bag" and "Review a bag quest" or "Review before you go")
-+            or self.bagOnly and "Quest starters in your bags" or "Choose your next plan"
-         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
-         fieldText(self.title,self,14,25,w-120,27,heading)
-         box(self.close,self,w-94,11,82,24)
--        local hint=text(context.notice) or text(decision.reason)
-+        box(self.bags,self,w-215,11,113,24)
-+        self.bags.caption:SetText(self.bagOnly and "World plans" or ("Bag quests (%d)"):format(#bagPlans))
-+        self.bags:SetShown(#bagPlans>0 and not preview)
-+        local hint=text(context.notice) or self.bagOnly and "Open a quest-starting item yourself. An item is not an entrance, route or XP payout."
-+            or text(decision.reason)
-             or "Compare the next steps before committing. Preview does not change your current guide or pin."
-         fieldText(self.caption,self,14,53,w-28,32,hint)
-         box(self.line,self,14,79,w-28,1)
-@@ -160,7 +197,7 @@
-         local cardW=math.floor((w-38)/2)
-         local mode=context.mode
-         local outdoor,dungeon
--        if decision.compareAlternatives and choices[1] and choices[1].kind=="outdoor" then
-+        if not self.bagOnly and decision.compareAlternatives and choices[1] and choices[1].kind=="outdoor" then
-             for i=2,#choices do
-                 local a=choices[i]
-                 if a.disposition=="actionable" and a.kind=="outdoor" and not outdoor then outdoor=a
-@@ -181,6 +218,7 @@
-                 box(c.accent,c,9,4,33,2)
-                 local fieldW=width-24
-                 local dungeon=p and p.kind=="dungeon"
-+                local bag=p and p.kind=="bag"
-                 local h=p and p.horizon
-                 local short=h and h.kind=="quick_level"
-                 local steady=h and h.kind=="sustained"
-@@ -201,6 +239,10 @@
-                 elseif short then
-                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
-                 elseif steady then risk="Compare the full zone's confirmed opportunities" end
-+                if bag then
-+                    avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
-+                    risk="Payout only after completing the quest"
+         if not desired and self.chosen then
++            local held=self.chosen.scope=="quick_level" and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true
+             for _,a in ipairs(areas) do
+-                if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then desired=a.id;break end
+-            end
+-            if not desired then self.chosen=nil end
++                if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then
++                    if self.chosen.scope~="quick_level" or held then desired=a.id;break end
++                    for _,row in ipairs(a.rows) do
++                        if row.id==self.chosen.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred then
++                            desired=a.id;break
++                        end
++                    end
++                    break
 +                end
-                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
-                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
-                 fieldText(c.risk,c,12,89,fieldW,16,p and risk or "")
-@@ -214,6 +256,7 @@
-                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                     note=party..". Entry and travel not verified."
++            end
++            -- The accepted quest is no longer a forecast row. If the
++            -- area has no other offers, its owned Follow drawer can still
++            -- show objectives without forcing an empty Atlas itinerary.
++            if not desired and not held then self.chosen=nil end
+         end
+         if desired then
+             for i,a in ipairs(zones) do if a.id==desired then return a,i end end
+@@ -1967,6 +1980,10 @@
+         end
+         local plan=self.plan
+         local selected=plan.byID[self.focus]
++        local booked=self.chosen
++        local exact=not selected and not self.preview and not self.followHere and booked and booked.scope=="quick_level"
++            and booked.id==a.id and plan.byID[booked.questID]
++        if exact and exact.item.actionable and exact.item.action=="pick_up" and not exact.item.partyDeferred then selected=exact end
+         if self.roadbook then
+             local leg=plan.byID[self.roadbook.id]
+             if self.roadbook.area==a.id and leg and sameContact(self.roadbook.contact,leg.contact) then
+@@ -1974,7 +1991,8 @@
+             else
+                 self.roadbook,self.focus,selected=nil,nil,nil
+             end
+-        elseif not selected or selected==plan.entries[1] and not (contacts and contacts[self.focus]) then
++        elseif not selected or selected==plan.entries[1] and not (contacts and contacts[self.focus])
++            and not (self.focus and booked and booked.scope=="quick_level" and self.focus~=booked.questID) then
+             self.focus=nil
+         end
+         local e=selected or plan.entries[1]
+@@ -2263,17 +2281,18 @@
+             and (travelling or not (w.result and id(w.result.currentMap))
+                 or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+     end
+-    local function option(area,item)
++    local function option(area,item,forecast)
+         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
+         local src=area.sources[item.id]
+         local q=src and src.quest
+         local method=q and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
+         local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+-        if not (src and id(src.offerMap) and src.offerMap==w.result.currentMap and read(IsInInstance)==false) then return end
++        if not (src and id(src.offerMap) and (forecast or src.offerMap==w.result.currentMap)
++            and read(IsInInstance)==false) then return end
+         if method=="map_offer" and item.giver and type(p)=="table" and p.map==src.offerMap
+             and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
+             and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1 then return src end
+-        if (method=="gossip" or method=="greeting" or method=="detail")
++        if src.offerMap==w.result.currentMap and (method=="gossip" or method=="greeting" or method=="detail")
+             and safeTitle(q.journeyLiveOfferActor) then return src end
+     end
+     local function position(obj,parent,x,y,ww,hh)
+@@ -2612,7 +2631,8 @@
+             GameTooltip:SetOwner(self,"ANCHOR_TOP")
+             GameTooltip:SetText(self.caption:GetText())
+             local group=batchHere()
+-            local msg=run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
++            local msg=run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
++                or run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
+                 or group and ("Follow %d confirmed quests at this contact after you accept them in game."):format(math.min(4,1+#group))
+                 or "Follow this one expedition quest after you accept it in game."
+             GameTooltip:AddLine(msg.." Does not change tracking.",1,1,1,true)
+@@ -2627,6 +2647,23 @@
+     end
+     function follow:ReplaceStop(qid)
+         if run and not run.members and run.phase=="armed" and run.item.id~=qid then clear() end
++    end
++    function follow:ArmQuick(choice,area,item)
++        -- The explicit Use next level action, not Preview or a rank-first
++        -- area, consents only to a passive handoff for this exact pickup.
++        local source=choice and choice.scope=="quick_level" and choice.questID==item.id
++            and choice.owner==AT.char and choice.character==characterKey() and choice.character
++            and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
++            and frame.areaMode=="leveling" and w.result and not onTaxi() and not item.partyDeferred
++            and option(area,item,true)
++        local side=source and faction()
++        if source and side then
++            run={owner=choice.owner,guid=choice.character,faction=side,map=source.offerMap,
++                area=area,item=item,phase="armed",quick=choice}
++        end
++    end
++    local function pendingQuick()
++        return run and run.quick and run.phase=="armed" and run.quick==desk.chosen and ownsSession()
+     end
+     function follow:Observe(qid,accepted,liveMap,event)
+         if run and run.members then
+@@ -2643,8 +2680,8 @@
+         end
+         -- Payout/withdrawal receipts remain authoritative even while an
+         -- already accepted quest is crossing an unavailable native chart.
+-        if run and not owns() and not pauseSingle(true) then clear() end
+-        if not run or qid~=run.item.id then return end
++        if run and not owns() and not pauseSingle(true) and not pendingQuick() then clear() end
++        if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen then return end
+         if accepted then
+             if not showable() then return end
+             if run.phase=="withdrawn" then clear();return end
+@@ -2652,8 +2689,10 @@
+             local active=desk:IsShown() and desk.item
+             local stillSelected=active and active.id==qid and desk.area.id==run.area.id
+             local lateReceipt=run.awaitingNativeEvent and read(C_QuestLog and C_QuestLog.IsOnQuest,qid)==true
+-            if (not stillSelected and not lateReceipt) or read(liveMap)~=run.map then clear();return end
++            if read(liveMap)~=run.map or (not stillSelected and not lateReceipt and not (run.quick and run.quickReady))
++                or run.quick and not run.quickReady then clear();return end
+             run.phase="held"
++            if run.quick then opened=run end
+             watchControls(true)
+         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
+             run.phase="complete";mapNote=nil
+@@ -2687,6 +2726,7 @@
+         self.lastText=text
+     end
+     function follow:Render()
++        if run and run.quick and (not ownsSession() or run.quick~=desk.chosen) then clear() end
+         if not showable() then
+             if pauseSingle() then
+                 run.travelPaused=true
+@@ -2713,7 +2753,8 @@
+                     body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
+                         or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
                  end
-+                if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
-                 if short then note="Returns to Auto after the quest closes or you level." end
-                 if steady then note="Stays selected until you switch or run out of eligible starts." end
-                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
-@@ -238,10 +281,10 @@
-                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
-                 box(c.preview,c,12,actionY,82,24)
-                 box(c.use,c,width-124,actionY,112,24)
--                c.preview:SetShown(not not p and not preview)
-+                c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
-                 c.use.caption:SetText(dungeon and "Use prep plan" or short and "Use next level"
-                     or steady and "Use zone plan" or "Use this plan")
--                c.use:SetShown(not not p and p.disposition=="actionable" and mode~="unknownLocation")
-+                c.use:SetShown(not not p and not bag and p.disposition=="actionable" and mode~="unknownLocation")
-             end
-         end
-         box(self.dungeons,self,w-102,h-33,88,24)
-@@ -251,9 +294,16 @@
-             box(self.compareAlternative,self,14,h-33,145,24)
-             self.compareAlternative.caption:SetText(self.compareOutdoor and "Compare dungeon" or "Compare zone plan")
-         end
--        local x=showSwitch and 170 or 14
-+        local showMore=self.bagOnly and #bagPlans>2 and not preview
-+        self.bagMore:SetShown(not not showMore)
-+        if showMore then
-+            box(self.bagMore,self,14,h-33,145,24)
-+            self.bagMore.caption:SetText(self.bagOffset+1>=#bagPlans and "First bag quests" or "More bag quests")
-+        end
-+        local x=(showSwitch or showMore) and 170 or 14
-         fieldText(self.foot,self,x,h-31,w-x-112,24,
--            showSwitch and "Preview keeps your guide and pin unchanged."
-+            (self.bagOnly or preview and preview.kind=="bag") and "Bag quests never change your map pin, route or tracking."
-+                or showSwitch and "Preview keeps your guide and pin unchanged."
-                 or "Use a plan to open its next step. Track is separate and never runs from Preview.")
-     end
-     return sheet
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -25,9 +25,9 @@
-     return type(c)=="table" and id(c.level) and c.level<60 and id(c.mapID)
-         and type(c.owner)=="table" and guid(c.guid) and officialSide(c.faction)
- end
--local kinds={pickup=true,travel=true,enter=true,objectives=true,turnin=true,scout=true}
--local routes={verified=true,scene=true,unknown=true,blocked=true}
--local stages={expedition=true,prep=true,run=true}
-+local kinds={open_item=true,pickup=true,travel=true,enter=true,objectives=true,turnin=true,scout=true}
-+local routes={verified=true,scene=true,unknown=true,blocked=true,none=true}
-+local stages={expedition=true,prep=true,run=true,bag_start=true}
- local states={actionable=true,blocked=true,preview=true}
- local function publishedPayout(step)
-     return step=="after_outdoor_quest" or step=="after_dungeon_quest" or step=="observed_ready_turnin"
-@@ -62,15 +62,16 @@
-     return t.seconds
- end
- local function normalize(context,p)
--    if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon") or not stages[p.stage]
-+    if type(p)~="table" or not (p.kind=="outdoor" or p.kind=="dungeon" or p.kind=="bag") or not stages[p.stage]
-         or not text(p.id) or not text(p.title) or type(p.steps)~="table" or type(p.evidence)~="table"
--        or not states[p.disposition] or not (p.kind=="outdoor" and p.stage=="expedition" or p.kind=="dungeon" and p.stage~="expedition") then return end
-+        or not states[p.disposition] or not (p.kind=="outdoor" and p.stage=="expedition"
-+            or p.kind=="dungeon" and (p.stage=="prep" or p.stage=="run") or p.kind=="bag" and p.stage=="bag_start") then return end
-     local steps={}
-     for i=1,min(8,#p.steps) do
-         local s=p.steps[i]
-         if type(s)~="table" or not kinds[s.kind] or not text(s.title) then return end
-         local copy={kind=s.kind,title=s.title,detail=text(s.detail),actor=text(s.actor),questID=id(s.questID) and s.questID or nil,
--            mapID=id(s.mapID) and s.mapID or nil,routeEvidence=routes[s.routeEvidence] and s.routeEvidence or "unknown",
-+            mapID=id(s.mapID) and s.mapID or nil,itemID=id(s.itemID) and s.itemID or nil,routeEvidence=routes[s.routeEvidence] and s.routeEvidence or "unknown",
-             actionable=s.actionable==true and not s.prerequisiteUnknown}
-         if copy.mapID and (copy.routeEvidence=="scene" or copy.routeEvidence=="verified")
-             and ordinary(s.x) and type(s.x)=="number" and s.x>0 and s.x<1
-@@ -89,11 +90,19 @@
-         travel=(r.travel=="here" or r.travel=="accessible" or r.travel=="blocked") and r.travel or "unknown"}
-     local first=steps[1]
-     local action=p.disposition=="actionable" and first.actionable and e.available>0
--    if first.kind=="pickup" then
-+    if first.kind=="pickup" or first.kind=="open_item" then
-         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
-         elseif not id(context.slots) then action=false;blockers[#blockers+1]="Quest-log space is not readable." end
-     end
--    if p.stage=="prep" then
-+    if p.stage=="bag_start" then
-+        local t=p.token
-+        local exact=type(t)=="table" and t.method=="native_bag_item" and t.owner==context.owner
-+            and t.guid==context.guid and t.faction==context.faction and t.mapID==context.mapID and t.rawMapID==context.rawMapID
-+            and t.level==context.level and context.bagFlavor==true and t.itemID==first.itemID and t.questID==first.questID and first.routeEvidence=="none"
-+            and first.kind=="open_item" and first.itemID and first.questID and not first.mapID and not first.x
-+            and context.inInstance==false and context.onTaxi==false
-+        if not exact then return end
-+    elseif p.stage=="prep" then
-         -- C1 can offer a genuine current-chart pickup. A remote lead
-         -- is not an instruction to set out or proof of a passable route.
-         action=action and context.inInstance==false and first.kind=="pickup" and first.mapID==context.mapID and first.routeEvidence=="scene"
-@@ -128,7 +137,7 @@
- local function priority(p)
-     if p.disposition=="actionable" then
-         if p.stage=="run" then return 5 end
--        return p.kind=="outdoor" and 4 or 3
-+        return p.kind=="outdoor" and 4 or p.kind=="dungeon" and 3 or 2.5
-     end
-     return p.disposition=="preview" and 2 or 1
- end
-@@ -177,7 +186,7 @@
- -- Input is observation, not a capability. Decisions are stateless: the
- -- same inputs return the same reason and ordering without a saved plan.
- function AT.DecideLevelingActivity(context,candidates)
--    local out={alternatives={},ranked={},reasonCode="waiting",reason="Waiting for current character evidence."}
-+    local out={alternatives={},ranked={},bags={},reasonCode="waiting",reason="Waiting for current character evidence."}
-     if not validCharacter(context) then
-         if type(context)=="table" and context.level==60 then out.reasonCode,out.reason="capped","Level cap reached." end
-         return out
-@@ -202,6 +211,9 @@
-         return a.id<b.id
-     end)
-     out.comparison=chooseNextOutdoor(admitted)
-+    for _,p in ipairs(admitted) do
-+        if p.kind=="bag" and #out.bags<25 then out.bags[#out.bags+1]=p end
-+    end
-     for i=1,min(8,#admitted) do out.ranked[i]=admitted[i] end
-     local first=admitted[1]
-     if first and first.disposition=="actionable" then out.winner=first end
-@@ -215,6 +227,8 @@
-         else
-             out.reason=("Verified first pickup is closer in travel time. %s is the longer plan."):format(c.referenceTitle)
-         end
-+    elseif first.stage=="bag_start" then
-+        out.reasonCode,out.reason="bag_start","Open the verified quest-starting item in your bags. No travel is needed to start."
-     elseif first.stage=="prep" then
-         out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
-     elseif first.stage=="run" then
-@@ -226,17 +240,23 @@
-     -- one expedition would otherwise crowd out a real second choice.
-     if out.winner then
-         for _,p in ipairs(admitted) do
--            if p.kind~=out.winner.kind then out.alternatives[1]=p;break end
-+            if p.kind~=out.winner.kind and p.kind~="bag" then out.alternatives[1]=p;break end
-         end
-     end
-     for _,p in ipairs(admitted) do
--        if p~=out.winner and p~=out.alternatives[1] and #out.alternatives<2 then
-+        if p~=out.winner and p~=out.alternatives[1] and #out.alternatives<2 and p.kind~="bag" then
-             out.alternatives[#out.alternatives+1]=p
-         end
-     end
-     return out
- end
- 
-+local function foreverBagSchema()
-+    if type(GetBuildInfo)~="function" then return false end
-+    local ok,version,_,_,interface=pcall(GetBuildInfo)
-+    return ok and ordinary(version) and ordinary(interface) and type(version)=="string"
-+        and version:match("^1%.60%.%d+$")~=nil and id(interface) and interface>=16000 and interface<16100
-+end
- function AT.ReadLevelingActivityContext(snapshot)
-     if type(snapshot)~="table" then return {} end
-     local live=get(UnitLevel,"player")
-@@ -248,7 +268,7 @@
-     return {level=live,mapID=snapshot.currentMap,rawMapID=raw,guid=guid(get(UnitGUID,"player")),owner=AT.char,
-         faction=get(UnitFactionGroup,"player"),slots=get(AT.GetLevelGuideFreeSlots,C_QuestLog,snapshot),
-         xp=get(UnitXP,"player"),xpMax=get(UnitXPMax,"player"),partyCount=n(party) and party or nil,
--        raid=get(IsInRaid),inInstance=get(IsInInstance),dungeons=true}
-+        raid=get(IsInRaid),inInstance=get(IsInInstance),onTaxi=get(UnitOnTaxi,"player"),bagFlavor=foreverBagSchema(),dungeons=true}
- end
- local function outdoorActivity(c,a,item,sourceRank)
-     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
-@@ -292,9 +312,57 @@
-         blockers=blockers,token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=chart,
-             placeID=a.id,questID=item.id,actor=item.giver,method=observed}}
- end
-+-- Item starts offer a real action from the player's bags, not a route or
-+-- evidence about where its objectives, attunement, or eventual reward are.
-+-- Reuse the proven native bag census; never add these payouts to a zone.
-+function AT.CollectLevelingBagActivities(snapshot,c)
-+    local out={}
-+    local carried=snapshot and snapshot.carriedStarts
-+    local stamp=snapshot and snapshot.levelingOfferIdentity
-+    if not (validCharacter(c) and c.bagFlavor==true and c.inInstance==false and c.onTaxi==false and type(stamp)=="table"
-+        and stamp.owner==c.owner and stamp.guid==c.guid and stamp.faction==c.faction
-+        and stamp.rawMapID==c.rawMapID and stamp.level==c.level and type(carried)=="table" and next(carried)
-+        and snapshot.currentPlaceID=="zone:"..c.mapID) then return out end
-+    local seen={}
-+    for _,place in ipairs(snapshot.places or {}) do
-+        for _,q in ipairs(place.quests or {}) do
-+            local item=carried[q.id]
-+            local record=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-+            if not seen[q.id] and id(q.id) and id(item) and type(record)=="table" and id(record[1]) and c.level>=record[1]
-+                and q.journeyCarriedStartItem==item and not q.journeyUnlistedBag and q.held~=true
-+                and q.confirmed==true and q.status=="Pick up" and q.availableHere==true and q.eligible==true
-+                and not q.lowXP and not q.locked and not q.journeyUnavailable and not q.levelingReputationDelay
-+                and q.journeyOffers and q.journeyOffers[snapshot.currentPlaceID]=="carried_item"
-+                and text(q.name) and (place.kind=="zone" or place.kind=="dungeon") then
-+                seen[q.id]=true
-+                local itemName=text(get(C_Item and C_Item.GetItemNameByID,item)) or text(get(GetItemInfo,item))
-+                    or text(AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]) or ("item #"..item)
-+                local ready=id(c.slots)
-+                local reward=id(q.exactXP) and q.exactXP or 0
-+                local goal=text(get(AT.GetLevelingFieldGoal,q.id))
-+                local dungeon=place.kind=="dungeon"
-+                out[#out+1]={kind="bag",stage="bag_start",id="bag:"..q.id..":"..item,title=q.name,
-+                    disposition=ready and "actionable" or "blocked",sourceRank=q.id,
-+                    evidence={available=ready and 1 or 0,reportedXP=reward,unknownRewards=reward==0 and 1 or 0,
-+                        rewardScope=dungeon and "after_dungeon_quest" or "after_outdoor_quest"},
-+                    provenance={offer="native_bag_item",reward=reward>0 and "verified" or "unknown"},
-+                    steps={{kind="open_item",title=itemName,detail=ready and "Use this item in your bags to open the quest."
-+                        or "This item starts a quest once there is room in your quest log.",
-+                        questID=q.id,itemID=item,actionable=ready,routeEvidence="none"},
-+                        {kind="objectives",title="Review the objectives after accepting",detail=goal or "Read the quest in your quest log.",routeEvidence="unknown"},
-+                        {kind="turnin",title="Complete the quest before collecting XP",detail=dungeon
-+                            and "This is not a verification of dungeon entry or party readiness." or nil,routeEvidence="unknown"}},
-+                    token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=c.mapID,rawMapID=c.rawMapID,
-+                        placeID=snapshot.currentPlaceID,questID=q.id,itemID=item,method="native_bag_item"}}
+-            elseif pauseSingle(true) or run and run.members and ownsSession() then
++            elseif pendingQuick() or pauseSingle(true) or run and run.members and ownsSession() then
++                if pendingQuick() then run.quickReady=nil end
+                 -- Transient map hydration must hide actions without losing
+                 -- the in-session stop or marking a visit on stale coordinates.
+                 self.mapProof,self.mapMember,self.nextLeg,mapNote=nil,nil,nil,nil
+@@ -2726,7 +2767,19 @@
+         local detailsShown=desk:IsShown() and desk.details:IsShown()
+         local view=desk:IsShown() and not detailsShown
+         local armable=view and option(desk.area,desk.item)
+-        if run and not run.members and run.phase=="armed" and not detailsShown
++        if pendingQuick() then
++            if w.result.currentMap~=run.map then run.quickReady=nil
++            elseif armable and desk.item.id==run.item.id and desk.area.id==run.area.id then
++                -- Independently re-read the exact source at the actual
++                -- pickup chart. A nearby lookalike must not arm this plan.
++                if recheck(run.area,run.item,desk.area,desk.item)
++                    or sameContact(pickupContact(run.area,run.item,run.map),pickupContact(desk.area,desk.item,run.map)) then
++                    run.quickReady=true
++                else clear() end
++            elseif not (run.quickReady and trackedRecord(run.item.id)) then
++                if not detailsShown then clear() end
 +            end
-+        end
-+    end
-+    return out
-+end
-+
- -- Narrow adapter for the Leveling view. Existing outdoor rank and dungeon
- -- proof providers supply distinct, auditable cohorts; no new quest scan.
--function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates)
-+function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,dungeonCandidates,bagCandidates)
-     local c=context or AT.ReadLevelingActivityContext(snapshot)
-     if not validCharacter(c) then return AT.DecideLevelingActivity(c,{}) end
-     local candidates={}
-@@ -315,6 +383,8 @@
-         dungeonCandidates=AT.CollectLevelingDungeonActivities(snapshot,c)
-     end
-     for _,plan in ipairs(type(dungeonCandidates)=="table" and dungeonCandidates or {}) do candidates[#candidates+1]=plan end
-+    local bags=bagCandidates or AT.CollectLevelingBagActivities(snapshot,c)
-+    for _,plan in ipairs(bags) do candidates[#candidates+1]=plan end
-     return AT.DecideLevelingActivity(c,candidates)
- end
- -- Check the entire exact stage identity after the user explicitly clicks
-@@ -326,10 +396,10 @@
-     local a,b=before.token,after.token
-     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
-         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
--    for _,key in ipairs({"owner","guid","faction","level","mapID","placeID","questID","actor","entity","method","x","y"}) do
-+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y"}) do
-         if a[key]~=b[key] then return false end
-     end
-     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
-     return x and y and x.actionable==true and y.actionable==true and x.kind==y.kind
--        and x.questID==y.questID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
--end
-+        and x.questID==y.questID and x.itemID==y.itemID and x.mapID==y.mapID and x.actor==y.actor and x.x==y.x and x.y==y.y or false
-+end
++        elseif run and not run.members and run.phase=="armed" and not detailsShown
+             and (not armable or desk.item.id~=run.item.id or desk.area.id~=run.area.id
+                 or not recheck(run.area,run.item,desk.area,desk.item)) then
+             -- A log refresh can remove the exact pickup before the native
+@@ -4993,6 +5046,9 @@
+                 desk:Reset()
+                 desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
+                     scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
++                if scope=="quick_level" and areaPicker.expeditionFollow then
++                    areaPicker.expeditionFollow:ArmQuick(desk.chosen,fresh,first.item)
++                end
+                 planBoard:Close();frame:Update()
+             end,
+         })
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1638
-+## Version: 1.5.1639
+-## Version: 1.5.1639
++## Version: 1.5.1640
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
@@ -525,285 +202,173 @@
      return questBagActions
  end
  
--local function questItemList(qid,index)
-+local function questItemList(qid,index,chapterState)
+-local function questItemList(qid,index,chapterState)
++local function questItemList(qid,index,assemblyState)
      local results,seen={},{}
      if not Q then return results end
      local liveIndex=call(Q.GetLogIndexForQuestID,qid)
-@@ -1406,13 +1406,20 @@
+@@ -1381,10 +1381,13 @@
+     local confirmed=id(liveIndex) and field(call(Q.GetInfo,liveIndex),"questID")==qid
+     if not ordinary(active) then return results end
+     if (active~=true and (active==false or not confirmed)) or call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid)==true then return results end
++    local seaLion=qid==30 or qid==272
++    local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
++    local assemblyLast=qid==6504 and 16656 or seaLion and 15883
+     local function addVerifiedUses(pack)
+         for _,record in ipairs(pack and pack[qid] or {}) do
+             local item,expectedSpell=unpack(record)
+-            if not seen[item] then
++            if not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
+                 if id(count) then
+                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+@@ -1406,12 +1409,12 @@
              elseif id(count) and not id(actual) then requestRankQuestItemData(item) end
          end
      end
-+    if qid==6504 then
-+        if chapterState==nil then
-+            chapterState=call(AT.GetRankQuestShredderChapters,qid,call(Q.GetQuestObjectives,qid))
+-    if qid==6504 then
+-        if chapterState==nil then
+-            chapterState=call(AT.GetRankQuestShredderChapters,qid,call(Q.GetQuestObjectives,qid))
+-        end
+-        for _,item in ipairs(chapterState and chapterState.tiles or {}) do add("item:"..item,nil,1) end
+-        for _,item in ipairs(chapterState and chapterState.requests or {}) do requestRankQuestItemData(item) end
++    if qid==6504 or seaLion then
++        if assemblyState==nil then
++            assemblyState=call(AT.GetRankQuestHeldAssembly,qid,call(Q.GetQuestObjectives,qid))
 +        end
-+        for _,item in ipairs(chapterState and chapterState.tiles or {}) do add("item:"..item,nil,1) end
-+        for _,item in ipairs(chapterState and chapterState.requests or {}) do requestRankQuestItemData(item) end
-+    end
++        for _,item in ipairs(assemblyState and assemblyState.tiles or {}) do add("item:"..item,nil,1) end
++        for _,item in ipairs(assemblyState and assemblyState.requests or {}) do requestRankQuestItemData(item) end
+     end
      local held=liveQuestBagActions()[qid]
      if held then
-         local ids={}
+@@ -1419,7 +1422,7 @@
          for item in pairs(held) do ids[#ids+1]=item end
          table.sort(ids)
          for _,item in ipairs(ids) do
--            if not seen[item] then
-+            if not seen[item] and not (qid==6504 and item>=16645 and item<=16656) then
+-            if not seen[item] and not (qid==6504 and item>=16645 and item<=16656) then
++            if not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                  local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                  if id(count) then add(held[item],nil,count) end
              end
-@@ -1973,7 +1980,7 @@
+@@ -1980,7 +1983,7 @@
      end
  end
  
--local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
-+local function renderObjectives(b,row,width,theme,hasItem,hasDetail,chapterState)
+-local function renderObjectives(b,row,width,theme,hasItem,hasDetail,chapterState)
++local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState)
      local ready=row.complete and not row.partyOnly
      local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
      local offset=math.max(0,fontOffset())
-@@ -2219,6 +2226,7 @@
+@@ -2226,7 +2229,7 @@
          if is(nextAction,"string") and nextAction~="" then
              add("|cff9bd6d4Next: "..nextAction.."|r",0)
          end
-+        if chapterState and chapterState.hint then add("|cff9bd6d4"..chapterState.hint.."|r",0) end
+-        if chapterState and chapterState.hint then add("|cff9bd6d4"..chapterState.hint.."|r",0) end
++        if assemblyState and assemblyState.hint then add("|cff9bd6d4"..assemblyState.hint.."|r",0) end
          for _,part in ipairs(call(AT.GetMissingQuestVendorComponents,row.id,list) or {}) do
              addObjectiveWithNPC("Buy "..part.name,part.vendor,part.npc,part.display,part.item,false)
          end
-@@ -2969,7 +2977,9 @@
+@@ -2977,9 +2980,9 @@
              b.turnInLabel,b.turnInName=nil,nil
              b.npcHit:Hide()
              b:ClearAllPoints();b:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
--            local items=not q.partyOnly and questItemList(q.id,q.logIndex) or {}
-+            local chapterState=q.id==6504 and not q.partyOnly and not q.complete
-+                and (call(AT.GetRankQuestShredderChapters,q.id,call(Q.GetQuestObjectives,q.id)) or false)
-+            local items=not q.partyOnly and questItemList(q.id,q.logIndex,chapterState) or {}
+-            local chapterState=q.id==6504 and not q.partyOnly and not q.complete
+-                and (call(AT.GetRankQuestShredderChapters,q.id,call(Q.GetQuestObjectives,q.id)) or false)
+-            local items=not q.partyOnly and questItemList(q.id,q.logIndex,chapterState) or {}
++            local assemblyState=(q.id==6504 or q.id==30 or q.id==272) and not q.partyOnly and not q.complete
++                and (call(AT.GetRankQuestHeldAssembly,q.id,call(Q.GetQuestObjectives,q.id)) or false)
++            local items=not q.partyOnly and questItemList(q.id,q.logIndex,assemblyState) or {}
              for i=1,math.max(#items,#b.itemTiles) do
                  local tile=b.itemTiles[i] or makeQuestItemTile(b,i)
                  b.itemTiles[i]=tile
-@@ -3061,7 +3071,7 @@
+@@ -3071,7 +3074,7 @@
                  resetObjectiveMobButtons(b.objectiveMobHits)
                  for _,objective in ipairs(b.objectives) do objective:Hide();objective:SetText("") end
                  rowHeight=link and 66 or (detail and 49 or 30+offset)
--            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil) end
-+            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,chapterState) end
+-            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,chapterState) end
++            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,assemblyState) end
              if #items>0 then rowHeight=math.max(rowHeight,64+(#items-1)*33) end
              b:SetSize(width,rowHeight)
              yOffset=yOffset+rowHeight+3
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -1560,6 +1560,90 @@
-     end
+@@ -1644,6 +1644,79 @@
+     return result
  end
  
-+-- The Lost Pages has three output objectives, not twelve quest objectives.
-+-- Exact Forever item casts and spell/reagent records:
-+-- https://foreverdb.net/spell/20529, /20530 and /20531 (71139--71346 templates).
-+-- Bag-only readiness and display, never a recipe cast or a quest-start action.
-+function AT.GetRankQuestShredderChapters(qid,list)
-+    if not pos(qid) or qid~=6504 or not english() or not public(list,"table") or #list~=3 then return end
++-- Held faction variants only. The objective is the assembled pendant; the
++-- two exact carried halves are separate from the native progress counter.
++-- Native Forever templates and a witnessed cast: Efficient Games, CC BY 4.0,
++-- commit 4168be383450c5ffe20ee12fbcd751c2c7ba6c65. No GPS or range prediction.
++function AT.GetRankQuestSeaLionAssembly(qid,list)
++    if not pos(qid) or (qid~=30 and qid~=272) or not english()
++        or not public(list,"table") or #list~=1 then return end
 +    local build,version=cohortClientBuild()
-+    if not public(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346)
-+        or value(UnitFactionGroup,"player")~="Horde" then return end
++    if not public(version,"string") or version~="1.60.1"
++        or (build~=71139 and build~=71309 and build~=71346) then return end
++    local faction= qid==30 and "Horde" or "Alliance"
++    if value(UnitFactionGroup,"player")~=faction or type(UnitClass)~="function" or type(UnitRace)~="function" then return end
++    local classOK,_,_,class=pcall(UnitClass,"player")
++    local raceOK,_,_,race=pcall(UnitRace,"player")
++    if not classOK or not pos(class) or class~=11 or not raceOK or not pos(race) then return end
 +    local Q=C_QuestLog
 +    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
 +        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.ReadyForTurnIn,qid)==true
 +        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
 +    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    local catalog=def and def[10]
++    local expectedMask=qid==30 and "00000002000000a0" or "0000000100000008"
++    local target=def and def[10] and def[10][1]
 +    local title=value(Q and Q.GetTitleForQuestID,qid)
-+    if not def or def[9]~="The Lost Pages" or title~=nil and title~=def[9]
-+        or not public(catalog,"table") or #catalog~=3 then return end
-+    local count=C_Item and C_Item.GetItemCount or GetItemCount
-+    local spell=C_Item and C_Item.GetItemSpell or GetItemSpell
-+    if type(count)~="function" or type(spell)~="function" then return end
-+    local result={tiles={},requests={}}
-+    local parts, unfinished={},false
-+    for chapter=1,3 do
-+        local record,output,cast=383975+chapter,16641+chapter,20528+chapter
-+        local caption="shredder operating manual - chapter "..chapter
-+        local template=catalog[chapter]
-+        if not template or template[1]~=2 or template[2]~=output or template[3]~=1 then return end
-+        local complete
-+        for _,o in ipairs(list) do
-+            if not public(o,"table") then return end
-+            local oid=public(o.objectiveID,"nil") and o.objectiveId or o.objectiveID
-+            if pos(oid) and oid==record or cleanObjective(o.text)==caption then
-+                if complete~=nil or not nativeActionIdentity(o,nativeActionRecords,record)
-+                    or not public(o.type,"string") or o.type~="item"
-+                    or not nativeActionIdentity(o,{"itemID","itemId","objectID","objectId"},output) then return end
-+                for _,k in ipairs({"npcID","npcId","creatureID","monsterID","gameObjectID","areaTriggerID","spellID"}) do
-+                    if not public(o[k],"nil") then return end
-+                end
-+                local need,got=o.numRequired,o.numFulfilled
-+                if not pos(need) or need~=1 or not public(got,"number") or got~=math.floor(got) or got<0
-+                    or not public(o.finished,"boolean") or o.finished~=(got>=need) then return end
-+                if public(o.text,"string") then
-+                    local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
-+                    if left and (tonumber(left)~=got or tonumber(right)~=need) then return end
-+                end
-+                complete=o.finished
-+            end
-+        end
-+        if complete==nil then return end
-+        if not complete then
-+            local held=value(count,output,false,false,false,false)
-+            if not public(held,"number") or held<0 or held%1~=0 then return end
-+            complete=held>0
-+        end
-+        if complete then parts[#parts+1]="Ch. "..chapter.." bound"
-+        else
-+            unfinished=true
-+            local missing={}
-+            local first=(chapter-1)*4+1
-+            for page=first,first+3 do
-+                local held=value(count,16644+page,false,false,false,false)
-+                if not public(held,"number") or held<0 or held%1~=0 then return end
-+                if held==0 then missing[#missing+1]=page end
-+            end
-+            if #missing>0 then
-+                parts[#parts+1]="Ch. "..chapter.." needs "..table.concat(missing,", ")
-+            else
-+                local usable
-+                for page=first,first+3 do
-+                    local item=16644+page
-+                    local ok,_,castID=pcall(spell,item)
-+                    if ok and pos(castID) and castID==cast then usable=item;break end
-+                    if ok and public(castID,"nil") then result.requests[#result.requests+1]=item end
-+                end
-+                if usable then result.tiles[#result.tiles+1]=usable end
-+                parts[#parts+1]="Ch. "..chapter..(usable and " ready to bind" or " has all pages; binding unverified")
-+            end
-+        end
++    if not def or def[9]~="Trial of the Sea Lion" or title~=nil and title~=def[9] or def[5]~=expectedMask
++        or not target or #def[10]~=1 or target[1]~=2 or target[2]~=15885 or target[3]~=1
++        or value(AT.QuestCatalogRaceAllows,def[5],race,faction=="Horde" and 2 or 1)~=true then return end
++    local o=list[1]
++    if not public(o,"table") or not public(o.type,"string") or o.type~="item" then return end
++    local match,known=nativeActionIdentity(o,nativeActionRecords,qid==30 and 380090 or 380044)
++    if not match or not (known or cleanObjective(o.text)=="pendant of the sea lion")
++        or not nativeActionIdentity(o,{"itemID","itemId","objectID","objectId"},15885) then return end
++    for _,k in ipairs({"npcID","npcId","creatureID","monsterID","gameObjectID","areaTriggerID","spellID"}) do
++        if not public(o[k],"nil") then return end
 +    end
-+    if unfinished then result.hint="Manual pages in bags: "..table.concat(parts," / ") end
++    local need,got=o.numRequired,o.numFulfilled
++    if not pos(need) or need~=1 or not public(got,"number") or got~=math.floor(got) or got<0
++        or not public(o.finished,"boolean") or o.finished~=(got>=need) then return end
++    if public(o.text,"string") then
++        local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
++        if left and (tonumber(left)~=got or tonumber(right)~=need) then return end
++    end
++    local count=C_Item and C_Item.GetItemCount or GetItemCount
++    local function carried(item)
++        local n=value(count,item,false,false,false,false)
++        if public(n,"number") and n>=0 and n%1==0 then return n>0 end
++    end
++    local completed=carried(15885)
++    if completed or o.finished then
++        return {hint="Pendant assembled. Bring it to Dendrite Starblaze in Nighthaven, Moonglade."}
++    end
++    local endurance,agility=carried(15882),carried(15883)
++    if completed==nil or endurance==nil or agility==nil then return end
++    if not endurance and not agility then
++        return {hint="Both pendant halves are missing. Ask the residents of Moonglade for clues."}
++    elseif not endurance then return {hint="Aquatic Agility half in bags. Find the Half Pendant of Aquatic Endurance."}
++    elseif not agility then return {hint="Aquatic Endurance half in bags. Find the Half Pendant of Aquatic Agility."} end
++    local result={hint="Both halves are in your bags. Combine them at the Shrine of Remulos in Moonglade."}
++    -- Only a known Moonglade chart exposes the fallback tile. This does
++    -- not certify cast range: the native Shrine interaction still gates it.
++    if value(C_Map and C_Map.GetBestMapForUnit,"player")~=1450 then return result end
++    local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
++    if type(getSpell)~="function" then return result end
++    local ok,_,spell=pcall(getSpell,15883)
++    if ok and pos(spell) and spell==19720 then result.tiles={15883}
++    elseif ok and public(spell,"nil") then result.requests={15883} end
 +    return result
++end
++function AT.GetRankQuestHeldAssembly(qid,list)
++    if not pos(qid) then return end
++    if qid==6504 then return AT.GetRankQuestShredderChapters(qid,list) end
++    return AT.GetRankQuestSeaLionAssembly(qid,list)
 +end
 +
  function AT.GetNativeQuestObjectAction(qid,item,o)
      local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
      if not set or not english() or not public(item,"nil") or not public(o,"table")
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -334,7 +334,7 @@
- 
- Performance: coalesces routine quest-watch updates and native map pin refresh bursts, and avoids scanning unopened quest starter candidates or the full loot-item catalog during routine quest progress.
- 
--If the built-in tracker has no quest item button, Rank Quest can show a held item with an on-use spell when the game links the item to that exact active quest. Selected multi-stage item quests also show a **Next** instruction based on their exact unfinished objectives. The new totem button requires the matching item and on-use spell in your bags; it never casts for you. Objective and item-use evidence is from the pinned [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), CC BY 4.0.
-+If the built-in tracker has no quest item button, Rank Quest can show a held item with an on-use spell when the game links the item to that exact active quest. For The Lost Pages, the quest row lists missing manual pages by chapter and shows one manual bind button only for a complete set you carry. This excludes your bank and never binds anything automatically. The exact three recipes come from the [Forever client’s chapter spell records](https://foreverdb.net/spell/20529); matching [native quest and observed item-use data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) is attributed to Efficient Games (CC BY 4.0). Selected multi-stage item quests also show a **Next** instruction based on their exact unfinished objectives. The new totem button requires the matching item and on-use spell in your bags; it never casts for you. Objective and item-use evidence is from the pinned [Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), CC BY 4.0.
- 
- ### Classic drop-rate fallback
- 
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -690,6 +690,80 @@
-     return used > 0 and used or nil
- end
- 
-+-- Local retread paint, not a new route or a new arrival proof. The
-+-- current sample must fit one already signed earlier edge and be well
-+-- separated from the nearby forward run. This prevents a short off-side
-+-- line to the old high-water point from shortcutting a genuine bend.
-+local function minimapRetread(d,high,highFraction,knownSeg,knownFraction)
-+    if not high or high<=1 or not finite(highFraction) then return end
-+    local points=d.path.waypoints
-+    local function edge(i)
-+        local a,b=points[i],points[i+1]
-+        -- This local proof is intentionally same-chart. Never bridge a
-+        -- missing projection, chart boundary, or movement onto a new floor.
-+        if not a or not b or a.map~=d.origin.map or b.map~=d.origin.map then return end
-+        local ax,ay=offset(d,i)
-+        local bx,by=offset(d,i+1)
-+        if ax and bx then return ax,ay,bx-ax,by-ay end
-+    end
-+    local ax,ay,dx,dy=edge(high)
-+    if not ax then return end
-+    local hx,hy=ax+dx*highFraction,ay+dy*highFraction
-+    local gap=hx*hx+hy*hy
-+    if gap<6^2 or gap>50^2+.000001 then return end
-+    -- A parallel/self-intersecting forward branch wins against retreading.
-+    for j=high,math.min(high+4,#points-1) do
-+        local x,y,u,v=edge(j)
-+        if not x then return end
-+        local n=u*u+v*v
-+        if n>.001 then
-+            local floor=j==high and highFraction or 0
-+            local t=math.max(floor,math.min(1,-(x*u+y*v)/n))
-+            local a,b=x+t*u,y+t*v
-+            if a*a+b*b<6^2-.000001 then return end
-+        end
-+    end
-+
-+    local arc=0
-+    local best,bestFraction,bestDistance,bestBack,matches
-+    for j=high,math.max(high-12,1),-1 do
-+        local x,y,u,v=edge(j)
-+        if not x then break end
-+        local n=u*u+v*v
-+        if n>.001 then
-+            local length=math.sqrt(n)
-+            local ceil=j==high and highFraction or 1
-+            local t=math.max(0,math.min(ceil,-(x*u+y*v)/n))
-+            local a,b=x+t*u,y+t*v
-+            local distance=a*a+b*b
-+            local back=arc+(ceil-t)*length
-+            if distance<=2^2 and back>=8 and back<=46 then
-+                matches=matches or {}
-+                matches[j]=back
-+                -- A real bend, not a straight segment or heading jitter.
-+                -- The old chord has to disagree with the first signed edge.
-+                local gx,gy=hx-a,hy-b
-+                local chord=math.sqrt(gx*gx+gy*gy)
-+                if t<.999 and chord>=6 and (gx*u+gy*v)<.88*chord*length
-+                    and (not knownSeg or j==knownSeg and math.abs(t-knownFraction)<.02)
-+                    and (not bestDistance or distance<bestDistance-.000001) then
-+                    best,bestFraction,bestDistance,bestBack=j,t,distance,back
-+                end
-+            end
-+            arc=arc+ceil*length
-+            if arc>46 then break end
-+        end
-+    end
-+    if best and matches then
-+        for j,back in pairs(matches) do
-+            -- Compare competing fits to the best edge. Its two adjacent
-+            -- sampled corners (or short arcs) do not form another branch.
-+            if math.abs(j-best)>1 and math.abs(back-bestBack)>4.5 then return end
-+        end
-+    end
-+    return best,bestFraction,bestDistance
-+end
-+
- local function walk(d, scale, xLimit, yLimit, mask)
-     if d.path ~= currentPath then
-         currentPath,cursor,currentProjectionMap=d.path,1,nil
-@@ -809,6 +883,9 @@
-             local jx,jy=a+(c-a)*fraction,b+(e-b)*fraction
-             local limit=painted and painted.snapshot.path==d.path and painted.minimapRecovering and 12 or offPathYards
-             if jx*jx+jy*jy>limit^2+.000001 then
-+                candidate,fraction=liveSegment,liveFraction
-+                d.minimapRecovering=true
-+            elseif best<=2^2 and minimapRetread(d,candidate,fraction,liveSegment,liveFraction) then
-                 candidate,fraction=liveSegment,liveFraction
-                 d.minimapRecovering=true
-             end
-@@ -1493,9 +1570,20 @@
-         and math.sqrt(initialDistance)-math.sqrt(best)<=1 then
-         segment,pct,best=visualSegment,initialFraction,initialDistance
-     end
-+    local earlier,oldFraction,oldDistance
-+    -- Once back on a verified retread, use the unchanged world high-water
-+    -- point, not the last painted sub-edge, to keep following fine corners.
-+    -- The original same-chart, uniqueness and forward-fit checks still run.
-+    if p.minimapRecovering then
-+        earlier,oldFraction,oldDistance=minimapRetread(d,trimSegment,trimFraction)
-+    elseif best and best>=6^2-.000001 then
-+        earlier,oldFraction,oldDistance=minimapRetread(d,visualSegment,visualFraction)
-+    end
-+    if earlier then segment,pct,best=earlier,oldFraction,oldDistance end
-     if not best or best>offPathYards^2+.000001 then return false end
-     local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct,mask)
-     if not count then return false end
-+    if earlier then p.minimapRecovering=true end
-     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
-     p.minimapSegment,p.minimapFraction=segment,pct
-     clearLines(count+1)

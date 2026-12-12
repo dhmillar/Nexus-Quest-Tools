@@ -1,3 +1,2 @@
-- Compare Plans now shows eligible quests that start from items already in your bags, with 25 verified starter IDs. These do not inflate zone rewards, replace world choices, or use or accept anything automatically.
-- The Lost Pages shows what is missing from each chapter and offers a manual bind action only when you carry all four matching pages.
-- The minimap follows the signed route behind you when you backtrack around a bend, rather than pointing straight at your previous progress point. Verified in 48 offline bend replays; forward centering, pins, and route planning are unchanged.
+- **Use next level** now shows the selected quest's objectives after you accept the exact quest you chose. It ignores unrelated pickups, preserves the original pin, and returns to Auto after verified completion or level-up.
+- **Trial of the Sea Lion** now explains which pendant part is missing and where to combine the halves. The manual combine button requires both carried halves and a verified current item spell. Covers both factions.
