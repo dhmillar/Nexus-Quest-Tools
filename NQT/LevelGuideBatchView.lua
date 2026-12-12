@@ -4523,8 +4523,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local source=picked.steps[1]
         local first={}
         for k,v in pairs(source) do first[k]=v end
-        if safeTitle(first.actor) and type(first.x)=="number" and type(first.y)=="number" then
-            first.detail=("%s / %.1f, %.1f"):format(first.actor,first.x*100,first.y*100)
+        if safeTitle(first.actor) then
+            local suffix=" from "..first.actor
+            local at=first.title:find(suffix,1,true)
+            if at and (first.title:sub(at+#suffix)=="" or first.title:sub(at+#suffix)==".") then
+                first.title=first.title:sub(1,at-1)
+            end
+            if type(first.x)=="number" and type(first.y)=="number" then
+                first.detail=("%s / %.1f, %.1f"):format(first.actor,first.x*100,first.y*100)
+            end
         end
         -- The provider attests only an outdoor dungeon-quest pickup.
         -- The next steps are expressly conditional, not a verified path.

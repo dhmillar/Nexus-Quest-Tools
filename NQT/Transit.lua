@@ -121,22 +121,12 @@ local function capture()
         if not positiveID(map) or visited[map] then break end
         visited[map]=true
         local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
-        local count,current,land,contents,distinct,slots,owners,duplicates=0,nil,{},{},{},{},{},{}
+        local count,current,land,contents,distinct=0,nil,{},{},{}
         if ordinary(rows) and type(rows)=="table" then
             for _,row in ipairs(rows) do
                 local info=field(row,"state")
                 local p=location(map,row)
                 if p then
-                    local slot=field(row,"slotIndex")
-                    if positiveID(slot) then
-                        local prior=owners[slot]
-                        if prior and prior~=p.id then
-                            slots[prior]=nil; duplicates[prior]=true; duplicates[p.id]=true
-                        end
-                        if slots[p.id] and slots[p.id]~=slot then duplicates[p.id]=true end
-                        if duplicates[p.id] then slots[p.id]=nil else slots[p.id]=slot end
-                        owners[slot]=prior or p.id
-                    end
                     if info==state.Current then current=p; count=count+1 end
                     if info==state.Reachable and field(row,"isMapLayerTransition")==false and not distinct[p.id] and #contents<MAX_LANDS then
                         distinct[p.id]=true; contents[#contents+1]=p.id
@@ -147,7 +137,7 @@ local function capture()
         local gap=count==1 and current and distance(current,origin)
         if gap and gap<=150 and (not result or #contents>#result.land) then
             for _,id in ipairs(contents) do if id~=current.id then land[#land+1]=id end end
-            result={id=current.id,map=map,land=land,slots=slots}
+            result={id=current.id,map=map,land=land}
         end
         local mapInfo=safe(m.GetMapInfo,map)
         map=field(mapInfo,"parentMapID")
@@ -160,7 +150,8 @@ local function capture()
     -- Replace, don't union: a fresh, explicitly opened map supersedes
     -- its prior availability. No player names or travel history are stored.
     cache[result.id]={map=result.map,land=result.land}
-    liveBoard={id=result.id,generation=openGeneration,slots=result.slots}
+    liveBoard={id=result.id,map=result.map,generation=openGeneration,
+        faction=safe(UnitFactionGroup,"player"),character=AT.char,build=buildEpoch()}
     safe(AT.InvalidateTravelAdvice)
     return true
 end
@@ -220,24 +211,97 @@ end
 
 -- The exact slots captured for this open map can become unavailable
 -- before a fresh C_TaxiMap snapshot. Unknown legacy state remains advisory.
-local function liveTaxiSlot(id)
-    if not open or not liveBoard or liveBoard.generation~=openGeneration then return end
-    local slot=liveBoard.slots[id]
+-- Taxi button indices are reassigned when the screen's native nodes
+-- rebuild. The saved observation proves only directed reachability seen
+-- at the earlier opening; it cannot identify an on-screen control now.
+-- One positive native snapshot per cue refresh; never cache its slots.
+local function currentTaxiSnapshot()
+    if not open or not liveBoard or liveBoard.generation~=openGeneration
+        or safe(InCombatLockdown)==true or not rawequal(liveBoard.character,AT.char)
+        or not liveBoard.build or buildEpoch()~=liveBoard.build then return end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) or (side~="Alliance" and side~="Horde")
+        or not ordinary(liveBoard.faction) or side~=liveBoard.faction then return end
+    local map,state=liveBoard.map,Enum and Enum.FlightPathState
+    local m=C_Map
+    if not state or not num(state.Current) or not num(state.Reachable) or not m then return end
+    local originMap=safe(m.GetBestMapForUnit,"player")
+    if not positiveID(originMap) then return end
+    local x,y=coordinates(safe(m.GetPlayerMapPosition,originMap,"player"))
+    if not x then return end
+    local expected=liveBoard.id
+    local rows=safe(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes,map)
+    if not ordinary(rows) or type(rows)~="table" or #rows>1024 then return end
+    local current,currentCount,ids,reverse,duplicate,slotConflict=nil,0,{},{},{},{}
+    for _,row in ipairs(rows) do
+        local id,kind=field(row,"nodeID"),field(row,"state")
+        if kind==state.Current then
+            currentCount=currentCount+1
+            if id==expected and field(row,"isMapLayerTransition")==false then current=location(map,row) end
+        end
+        if positiveID(id) then
+            local slot=field(row,"slotIndex")
+            if ids[id] then duplicate[id]=true else ids[id]=row end
+            if positiveID(slot) then
+                if reverse[slot] then slotConflict[slot]=true else reverse[slot]=id end
+            end
+        end
+    end
+    local approach=currentCount==1 and current and not duplicate[expected]
+        and distance(current,{map=originMap,x=x,y=y})
+    if not approach or approach>150 then return end
+    local slots={}
+    for id,rec in pairs(ids) do
+        if duplicate[id] then ids[id]=nil
+        else
+            local slot=field(rec,"slotIndex")
+            if positiveID(slot) and not slotConflict[slot] then slots[id]=slot end
+        end
+    end
+    return {board=expected,map=map,generation=openGeneration,nodes=ids,slots=slots,reachable=state.Reachable}
+end
+
+local function liveTaxiReachable(snapshot,id)
+    local row=snapshot and snapshot.nodes[id]
+    return row and field(row,"state")==snapshot.reachable
+        and field(row,"isMapLayerTransition")==false
+end
+
+local function stockTaxiNodeData(button)
+    return button.taxiNodeData
+end
+
+local function liveTaxiSlot(snapshot,id)
+    if not snapshot or not open or snapshot.generation~=openGeneration then return end
+    local slot=snapshot.slots[id]
     local count=safe(NumTaxiNodes)
-    if not positiveID(slot) or not positiveID(count) or slot>count then return end
+    if not positiveID(slot) or not positiveID(count) or count>1024 or slot>count then return end
     local kind=safe(TaxiNodeGetType,slot)
-    return slot, ordinary(kind) and kind or nil
+    -- The stock controls may lag the fresh C_TaxiMap rows. Where the
+    -- legacy API exposes a positive name, it must corroborate this slot.
+    local expected=field(snapshot.nodes[id],"name")
+    local name=safe(TaxiNodeName,slot)
+    local conflict=type(name)=="string" and ordinary(name) and name~=""
+        and type(expected)=="string" and expected~=name
+    local button=_G["TaxiButton"..slot]
+    if ordinary(button) and button and safe(button.IsVisible,button)==true then
+        -- Some stock controls expose a native node token as well as the
+        -- reused button ID. A positively different token wins.
+        local token=field(safe(stockTaxiNodeData,button),"nodeID")
+        if positiveID(token) and token~=id then conflict=true end
+    end
+    return slot,ordinary(kind) and kind or nil,conflict
 end
 
 local function unavailableTaxiState(kind)
     return kind=="UNREACHABLE" or kind=="DISTANT" or kind=="CURRENT" or kind=="NONE"
 end
 
-function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
+local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not transitEnabled() then return end
     if not checkedPoint(origin) or not checkedPoint(goal) then return end
     currentOnly=currentOnly==true
-    if currentOnly and (not open or not liveBoard or liveBoard.generation~=openGeneration) then return end
+    if currentOnly and not snapshot then return end
     local cache=evidence(false)
     if not cache then return end
     local direct=distance(origin,goal)
@@ -245,7 +309,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
     local best, bestLive, lookup, approaches = nil, nil, {}, {}
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
-        if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==liveBoard.id) then
+        if positiveID(id) and positiveID(map) and type(landing)=="table" and (not currentOnly or id==snapshot.board) then
             lookup[map]=lookup[map] or discovered(map)
             approaches[map]=approaches[map] or {}
             local board=lookup[map][id]
@@ -256,9 +320,12 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
                     local land=positiveID(landID) and id~=landID and lookup[map][landID]
                     local liveKind
                     if land and open and liveBoard and liveBoard.id==id and liveBoard.generation==openGeneration then
-                        local _
-                        _,liveKind=liveTaxiSlot(landID)
-                        if unavailableTaxiState(liveKind) then land=nil end
+                        if not liveTaxiReachable(snapshot,landID) then land=nil
+                        else
+                            local _,kind,conflict=liveTaxiSlot(snapshot,landID)
+                            liveKind=kind
+                            if conflict or unavailableTaxiState(liveKind) then land=nil end
+                        end
                     end
                     local arrival=land and approaches[map][landID]
                     if land and arrival==nil then
@@ -291,8 +358,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
     best=bestLive or best
     if not best then return end
     local gap=distance(origin,best.board)
-    if open and liveBoard and liveBoard.generation==openGeneration
-        and liveBoard.id==best.board.id and gap and gap<=150 then
+    if snapshot and snapshot.board==best.board.id and gap and gap<=150 then
         best.instruction="Optional flight: select "..best.land.name.." on the flight map."
         best.stage="choose_flight"
     elseif gap and gap<=40 then
@@ -308,6 +374,11 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
         best.stage="approach"
     end
     return best
+end
+
+function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
+    if not transitEnabled() or not checkedPoint(origin) or not checkedPoint(goal) then return end
+    return flightAdvice(origin,goal,currentOnly,currentTaxiSnapshot())
 end
 
 -- Exact quest IDs and endpoints, never quest titles or a broad zone category.
@@ -1033,17 +1104,18 @@ function AT.UpdatePinnedFerryCard(status,quest)
 end
 
 
-local function liveFlightChain(boardID,landID)
-    if not open or not liveBoard or liveBoard.generation~=openGeneration
-        or boardID~=liveBoard.id or safe(InCombatLockdown)==true then return end
-    local slots=liveBoard.slots
+local function liveFlightChain(boardID,landID,snapshot)
+    if not open or not snapshot or snapshot.generation~=openGeneration
+        or boardID~=snapshot.board or safe(InCombatLockdown)==true then return end
+    if not liveTaxiReachable(snapshot,landID) then return end
+    local slots=snapshot.slots
     local boardSlot,landSlot=slots[boardID],slots[landID]
     local count=safe(NumTaxiNodes)
     if not positiveID(count) or count>1024 or not positiveID(boardSlot)
         or not positiveID(landSlot) or boardSlot>count or landSlot>count or boardSlot==landSlot then return end
-    local startType=safe(TaxiNodeGetType,boardSlot)
-    local endType=safe(TaxiNodeGetType,landSlot)
-    if not ordinary(startType) or not ordinary(endType) or startType~="CURRENT" or endType~="REACHABLE" then return end
+    local _,startType,startConflict=liveTaxiSlot(snapshot,boardID)
+    local _,endType,endConflict=liveTaxiSlot(snapshot,landID)
+    if startConflict or endConflict or startType~="CURRENT" or endType~="REACHABLE" then return end
     local hops=safe(GetNumRoutes,landSlot)
     if not positiveID(hops) or hops>math.min(count-1,64) then return end
     local ids={}
@@ -1057,8 +1129,8 @@ local function liveFlightChain(boardID,landID)
         local dst=safe(TaxiGetNodeSlot,landSlot,hop,false)
         if not positiveID(src) or not positiveID(dst) or src~=previous or dst>count
             or not ids[dst] or seen[dst] or (dst==landSlot)~=(hop==hops) then return end
-        local kind=safe(TaxiNodeGetType,dst)
-        if not ordinary(kind) or (kind~="DISTANT" and kind~="REACHABLE") then return end
+        local _,kind,conflict=liveTaxiSlot(snapshot,ids[dst])
+        if conflict or (kind~="DISTANT" and kind~="REACHABLE") then return end
         seen[dst]=true
         chain[#chain+1]=ids[dst]
         previous=dst
@@ -1071,15 +1143,15 @@ end
 function AT.GetLiveFlightRouteChain(boardID,landID)
     if not transitEnabled()
         or not positiveID(boardID) or not positiveID(landID) then return end
-    return liveFlightChain(boardID,landID)
+    return liveFlightChain(boardID,landID,currentTaxiSnapshot())
 end
 
 
 -- By design these are our own noninteractive regions, not hooks to stock
 -- buttons. Name or raw coordinate matching is unsafe on the legacy taxi map.
-local function liveLandingButton(land)
-    local slot,kind=liveTaxiSlot(land.id)
-    if unavailableTaxiState(kind) then return nil,true end
+local function liveLandingButton(land,snapshot)
+    local slot,kind,conflict=liveTaxiSlot(snapshot,land.id)
+    if conflict or unavailableTaxiState(kind) then return nil,true end
     if not slot or kind~="REACHABLE" then return end
     local button=_G["TaxiButton"..slot]
     if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
@@ -1088,17 +1160,18 @@ end
 local function updateTaxiCue()
     taxiText:SetText("")
     taxiMark:Hide()
-    if not open or not liveBoard or safe(InCombatLockdown)==true then return end
+    if not transitEnabled() or not open or not liveBoard or safe(InCombatLockdown)==true then return end
     local quest,kind=safe(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local origin,goal=safe(AT.GetTravelAdvicePoints,quest,kind)
     if not origin or not goal then return end
     if kind~="waypoint" and kind~="guide" and safe(AT.GetFerryRouteAdvice,origin,goal,quest) then return end
-    local flight=AT.GetFlightRouteAdvice(origin,goal,true)
+    local snapshot=currentTaxiSnapshot()
+    local flight=flightAdvice(origin,goal,true,snapshot)
     if not flight or flight.stage~="choose_flight" then return end
-    local button,unavailable=liveLandingButton(flight.land)
+    local button,unavailable=liveLandingButton(flight.land,snapshot)
     if unavailable then return end
     local title="NQT suggested landing: "..flight.land.name
-    local chain=AT.GetLiveFlightRouteChain(flight.board.id,flight.land.id)
+    local chain=liveFlightChain(flight.board.id,flight.land.id,snapshot)
     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
     taxiText:SetText(title)
     if button then

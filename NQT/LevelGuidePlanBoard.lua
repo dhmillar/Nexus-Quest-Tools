@@ -35,6 +35,16 @@ end
 local function samePlan(a,b)
     return a and b and a.id==b.id and a.kind==b.kind and a.stage==b.stage
 end
+local function brief(value,cap)
+    if not text(value) or #value<=cap then return value end
+    local boundary=cap+1
+    while boundary>1 do
+        local byte=value:byte(boundary)
+        if not byte or byte<128 or byte>191 then break end
+        boundary=boundary-1
+    end
+    return value:sub(1,boundary-1).."…"
+end
 local function labels(e,dungeon)
     local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
     return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
@@ -164,7 +174,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 end
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
-                local stepSize=preview and 41 or 34
+                local stepSize=preview and 47 or 50
                 local limit=math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
                 for j,row in ipairs(c.steps) do
                     local step=p and j<=limit and p.steps[j]
@@ -173,9 +183,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     local stepTitle=step and (text(step.title) or "Quest details")
                     local name=step and (dungeon and j==1 and stepTitle or
                         ((verbs[step.kind] or "Review")..": "..stepTitle))
+                    if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
                     fieldText(row.title,c,38,y,fieldW-26,17,name)
                     local detail=step and (text(step.detail) or text(step.actor) or route[step.routeEvidence])
-                    fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,detail)
+                    fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,
+                        brief(detail,preview and math.max(85,math.floor((fieldW-26)*.23)) or math.max(65,math.floor((fieldW-26)*.23))))
                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
                 end
                 local noteY=p and actionY-25 or 55

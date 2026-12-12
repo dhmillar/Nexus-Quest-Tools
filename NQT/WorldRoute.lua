@@ -604,7 +604,9 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     end
     -- A capital option needs a current two-source player position and
     -- positive pin/typed chart. Never reuse across a phase that loses one.
-    if not capital and current and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    -- A "select this flight" instruction belongs to the current live
+    -- taxi snapshot, never the ordinary off-board advice cache.
+    if not capital and current and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -664,6 +666,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
     if clean(advice) and type(advice)=="table" and clean(advice.instruction)
         and type(advice.instruction)=="string" and advice.instruction~="" then
         lastFlight.text=advice.instruction
+        lastFlight.liveFlight=clean(advice.stage) and advice.stage=="choose_flight"
         lastFlight.mode=clean(advice.mode) and advice.mode or nil
         lastFlight.ferry=lastFlight.mode=="ferry"
         if (lastFlight.ferry or lastFlight.mode=="zeppelin" or lastFlight.mode=="skycutter") and clean(advice.board) and type(advice.board)=="table"
