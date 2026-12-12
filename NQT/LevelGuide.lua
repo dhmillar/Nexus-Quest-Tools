@@ -8823,7 +8823,8 @@ function AT.GetLevelGuideActionText(q)
         end
     end
     if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021
-        or q.id==869 or q.id==903 or q.id==907 or q.id==913)
+        or q.id==869 or q.id==881 or q.id==882 or q.id==883 or q.id==884 or q.id==885
+        or q.id==903 or q.id==907 or q.id==913)
         and safe(UnitFactionGroup,"player")=="Horde"
         and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
         and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
@@ -8860,6 +8861,18 @@ function AT.GetLevelGuideActionText(q)
                 if id==869 then
                     item,need,label,goods,source=5062,12,"Raptor Head","Raptor Heads","Loot them from Barrens raptors."
                     actor,npc,place="Gazrog",3464,"at the Crossroads"
+                elseif id==881 then
+                    item,need,label,goods,source=5100,1,"Echeyakee's Hide","Echeyakee's Hide","Use the horn at the giant kodo bones northeast of the Crossroads. Defeat Echeyakee and loot the hide."
+                    actor,npc,place="Sergra Darkthorn",3338,"at the Crossroads"
+                elseif id==882 then
+                    item,need,label,goods,source=5101,1,"Ishamuhale's Fang","Ishamuhale's Fang","Bring a zhevra carcass to the dead tree northwest of Ratchet to lure Ishamuhale. Defeat him and loot the fang."
+                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
+                elseif id==883 or id==884 or id==885 then
+                    if id==883 then item,label,source=5099,"Hoof of Lakota'mani","Loot the hoof from Lakota'mani in the Barrens."
+                    elseif id==884 then item,label,source=5102,"Owatanka's Tailspike","Loot the tailspike from Owatanka in the Barrens."
+                    else item,label,source=5103,"Washte Pawne's Feather","Loot the feather from Washte Pawne in the Barrens." end
+                    need,goods=1,label
+                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
                 elseif id==903 then
                     item,need,label,goods,source=5096,7,"Prowler Claws","Prowler Claws","Loot them from Savannah Prowlers."
                     actor,npc,place="Sergra Darkthorn",3338,"at the Crossroads"
