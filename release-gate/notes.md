@@ -1,6 +1,6 @@
-## Routing
-- When WoW moves the waypoint for the same automatically focused quest, both maps now replace the outdated route without waiting for another quest-map event. No added polling or route guesses.
-- When a manual pin loses local map coordinates while you are standing on verified outdoor ground, NQT can recover the original route from corroborated continent coordinates. Unverified charts and destinations remain unchanged.
+## Dungeon Guide
+- Shows verified outdoor pickups for dungeon quests when the character meets the quest's actual minimum, even below the suggested dungeon level. Picking up a quest does not mean the character or group is ready to enter.
+- When you're inside a recognized dungeon with a verified unfinished quest, the Dungeons tab defaults to that dungeon and objective. An explicit selection or search still takes priority.
 
-## Level Guide
-- If a comparable local plan has verified quest rewards, it takes priority over a trip offering only timed quests with unverified completion time. Timed quests remain visible, and clearly stronger or mixed remote options still compete normally.
+## Rank Quest
+- Hides outdated add-on quest item buttons when the quest stops being actionable. Valid item tools and Blizzard's own quest item buttons remain unchanged.
