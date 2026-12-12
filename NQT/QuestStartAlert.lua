@@ -25,6 +25,13 @@ end
 -- An older Horde copy is not evidence that this quest can be offered.
 -- Both Deadmines phases name the same quest item in 71139 native records.
 local nativePhases={[254553]={[92752]=true,[92753]=true}}
+-- Uldaman expansion is guide-only. Opening/accepting items or alerts
+-- is unchanged. Item 7668 is shared; 7666 is a Horde objective instead.
+local guideNativePhases={
+    [254553]=nativePhases[254553],
+    [7668]={[2201]="Alliance",[2339]="Horde"},
+    [7666]={[2198]="Alliance"},
+}
 local function canOfferItemStarter(item)
     return (item~=11446 and not nativePhases[item]) or call(UnitFactionGroup,"player")=="Alliance"
 end
@@ -65,12 +72,14 @@ local function itemAt(bag,slot)
 end
 local function possibleGuideStarter(index)
     local count=C_Item and C_Item.GetItemCount
-    if type(count)~="function" then return next(index)~=nil end
+    if type(count)~="function" then return next(index)~=nil or next(guideNativePhases)~=nil end
+    local function mightCarry(item)
+        local n=call(count,item,false,false,false,false)
+        return not readable(n,"number") or n~=0
+    end
+    for item in pairs(guideNativePhases) do if mightCarry(item) then return true end end
     for item,q in pairs(index) do
-        if positive(q) or nativePhases[item] then
-            local n=call(count,item,false,false,false,false)
-            if not readable(n,"number") or n~=0 then return true end
-        end
+        if not guideNativePhases[item] and positive(q) and mightCarry(item) then return true end
     end
     return false
 end
@@ -80,18 +89,20 @@ local function currentNativeOffer(info,q)
         and call(quests.IsQuestDisabledForSession,q)==false
 end
 local function guideSlotOffer(r,index,wanted)
-    local phases=nativePhases[r.item]
+    local phases=guideNativePhases[r.item]
     if not canOfferItemStarter(r.item) or phases and guidePhaseCounts[r.item]~=1
         or itemAt(r.bag,r.slot)~=r.item then return end
     local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
     local q=phases and field(info,"questID") or index[r.item]
-    if (not wanted or q==wanted) and (not phases or positive(q) and phases[q]) and currentNativeOffer(info,q) then return q end
+    local phase=phases and positive(q) and phases[q]
+    if (not wanted or q==wanted) and (not phases or phase==true
+        or type(phase)=="string" and phase==call(UnitFactionGroup,"player")) and currentNativeOffer(info,q) then return q end
 end
 function AT.RecheckLevelGuideCarriedStarter(q,item)
     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" or not guideSlots
         or not positive(q) or not positive(item) or guideSlotOwner~=AT.char then return false end
     local index=witnessIndex()
-    local phases=nativePhases[item]
+    local phases=guideNativePhases[item]
     if guideSlotIndex~=index or (index[item]~=q and not (phases and phases[q])) then return false end
     for _,r in ipairs(guideSlots) do
         if r.item==item and guideSlotOffer(r,index,q)==q then return true end
@@ -109,9 +120,9 @@ function AT.GetLevelGuideCarriedStarts()
                 local size=call(bags.GetContainerNumSlots,bag)
                 for slot=1,positive(size) and math.min(100,size) or 0 do
                     local item=itemAt(bag,slot)
-                    if positive(item) and (positive(index[item]) or nativePhases[item]) then
+                    if positive(item) and (positive(index[item]) or guideNativePhases[item]) then
                         guideSlots[#guideSlots+1]={bag=bag,slot=slot,item=item}
-                        if nativePhases[item] then guidePhaseCounts[item]=(guidePhaseCounts[item] or 0)+1 end
+                        if guideNativePhases[item] then guidePhaseCounts[item]=(guidePhaseCounts[item] or 0)+1 end
                     end
                 end
             end

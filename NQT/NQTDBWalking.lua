@@ -1383,7 +1383,11 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 end
                 if allBlank and missing==true then
                     if decision==nil then
-                        decision,parentProof,parentChart=directProjectionOwner(D,from,to)
+                        local authority=type(directPin)=="table" and directPin or nil
+                        -- A reverse search uses swapped computational
+                        -- endpoints, not swapped native pin ownership.
+                        decision,parentProof,parentChart=directProjectionOwner(D,
+                            authority and authority.origin or from,authority and authority.goal or to)
                         decision=decision or false
                     end
                     if decision then
@@ -1448,6 +1452,14 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                     if originalProjectionOwner and not originalProjectionOwner()
                         or usedParent and not parentProof() then
                         callback(nil,"projection",winner);return
+                    end
+                    if originalProjectionOwner and type(directPin)=="table" then
+                        -- Reversal copies the route in scheduled batches,
+                        -- so the same original evidence must still hold
+                        -- after projection, not just when A* finished.
+                        directPin.stillCurrent=function()
+                            return originalProjectionOwner() and (not usedParent or parentProof())
+                        end
                     end
                     callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
@@ -4996,6 +5008,7 @@ end
 
 local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass,profiled)
     local stopped,job=false,nil
+    local authority=profiled and singlePass and {origin=from,goal=to} or nil
     job=beginPath(D,tx,ty,sx,sy,to,{from},function(path,why,winner,projectionReady)
         if stopped then return end
         if not path then
@@ -5009,9 +5022,15 @@ local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass,
         local points,costs={},{}
         local function copy()
             if stopped then return end
+            if authority and authority.stillCurrent and not authority.stillCurrent() then
+                callback(nil,"projection",winner);return
+            end
             if onWork then onWork() end
             for _=1,64 do
                 if n<1 then
+                    if authority and authority.stillCurrent and not authority.stillCurrent() then
+                        callback(nil,"projection",winner);return
+                    end
                     path.waypoints,path.cumulativeYards=points,costs
                     callback(path)
                     return
@@ -5023,7 +5042,7 @@ local function solveReversePin(D,from,to,sx,sy,tx,ty,callback,onWork,singlePass,
             C_Timer.After(0,copy)
         end
         copy()
-    end,nil,onWork,nil,nil,nil,nil,profiled,profiled,profiled and call(AT.IsNavigationColdForwardPin,to)==true)
+    end,nil,onWork,nil,nil,nil,nil,profiled,profiled,profiled and call(AT.IsNavigationColdForwardPin,to)==true,authority)
     return function() stopped=true;if job then job() end end
 end
 

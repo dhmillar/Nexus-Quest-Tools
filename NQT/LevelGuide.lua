@@ -13407,7 +13407,8 @@ render=function()
         or dungeonPlan.razorfenChain and dungeonPlan.razorfenChain.stage=="starter_unconfirmed"
         or dungeonPlan.wailingQuest and dungeonPlan.wailingQuest.stage=="starter_unconfirmed"
         or dungeonPlan.alcazQuest and dungeonPlan.alcazQuest.stage=="starter_unconfirmed"
-        or dungeonPlan.ragefireQuest and dungeonPlan.ragefireQuest.stage=="starter_unconfirmed")
+        or dungeonPlan.ragefireQuest and dungeonPlan.ragefireQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.uldamanNecklace and dungeonPlan.uldamanNecklace.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
@@ -13468,6 +13469,11 @@ render=function()
             pinKey=("%d:%s:%.3f:%.3f"):format(selectedQuest.id,dest.phase,dest.x,dest.y)
         end
     else w.heldBrowse=nil end
+    if dungeonPlan and dungeonPlan.uldamanNecklace and dungeonPlan.uldamanNecklace.noRecipientMap then
+        -- This is a remote conversation, not a trip to Talvash's city pin.
+        heldPreview,dest,pinKey=nil,nil,nil
+        location=dungeonPlan.next.label
+    end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(accessAction or dungeonPlan and dungeonPlan.next.kind~="scout" and dungeonPlan.next.label

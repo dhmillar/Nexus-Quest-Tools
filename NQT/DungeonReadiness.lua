@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381}
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
 local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -411,6 +411,29 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==70 and not selectedQuestID and plan.next.kind=="scout"
+        and not plan.belowBand and not plan.aboveBand and plan.readyPickupCount==0
+        and plan.readyToTurnIn==0 and plan.inLogCount==0 then
+        local follow=safe(AT.GetUldamanNecklaceFollowUp,result,place)
+        if follow then
+            plan.uldamanFollowUp=follow
+            plan.preparation={note=follow.note}
+            plan.next=follow.next
+        end
+    end
+    if inspectScene and spec[2]==70 and intents and selected then
+        local necklace=safe(AT.GetUldamanNecklaceEvidence,result,place,r.quest,status,plan.arrival)
+        if necklace then
+            plan.uldamanNecklace=necklace
+            plan.preparation={note=necklace.note}
+            if necklace.next then
+                local keepPoint=necklace.stage=="handoff" and plan.next.kind=="turn_in"
+                    and plan.next.actor==necklace.next.actor and plan.next.mapID==necklace.handoffMap
+                if keepPoint then plan.next.label=necklace.next.label
+                else plan.next=necklace.next end
+            end
+        end
+    end
     if inspectScene and spec[2]==389 and intents and selected then
         local ragefire=safe(AT.GetRagefireQuestEvidence,result,place,r.quest,status,plan.arrival)
         if ragefire then
