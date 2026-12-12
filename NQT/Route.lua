@@ -460,7 +460,14 @@ local function nearbyQuestPosition(maps,map,quest,source)
         local x,y,goal=coldNearbyQuestOrigin(maps,map,quest)
         return x,y,goal,true
     end
-    if source=="nearby-turn-in" and scopeTurnIn then return nil,nil,nil,true end
+    if source=="nearby-turn-in" and scopeTurnIn then
+        local r=newFocusPose
+        if r and r.usingBody and r.quest==quest and r.map==map then
+            local x,y,g=call(AT.GetFirstNativeReadyBodyOrigin,r.ready)
+            if g then return x,y,nil,true,nil,g end
+        end
+        return nil,nil,nil,true
+    end
 end
 
 local function sameColdQuestPath(path,selected,goal)
@@ -499,14 +506,14 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap
+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
-        px,py,coldGoal,gap,originReason=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+        px,py,coldGoal,gap,originReason,readyBody=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
         if originReason then return nil,originReason end
-        if coldGoal then recovered,coldGround=true,true end
+        if coldGoal or readyBody then recovered,coldGround=true,true end
     end
     if not frac(px,py) or px==0 and py==0 then
         if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
@@ -522,7 +529,7 @@ local function data(quest)
         if not finite(heading) then minimapProjection,heading=false,0 end
     end
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
-        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal}
+        surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody}
     local path, selected, why
     if staging and playerMap==1446 then
         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
@@ -533,7 +540,8 @@ local function data(quest)
         staging,original=nil,nil
     end
     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
-    if coldGoal and path and not sameColdQuestPath(path,selected,coldGoal) then path,selected,why=nil,nil,"position" end
+    local bodyGoal=coldGoal or readyBody
+    if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
     if staging and path then
         local endpoint=path.waypoints and path.waypoints[#path.waypoints]
         if not endpoint or endpoint.map~=1446 or not frac(endpoint.x,endpoint.y) or path.roadAware
@@ -543,6 +551,7 @@ local function data(quest)
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
+        readyBody=readyBody,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY}
 end
 
@@ -1794,7 +1803,7 @@ local function rememberNewReadyFocusPose(old,quest,map)
     local chart,tracking,id=call(maps.GetBestMapForUnit,"player"),call(stock.IsSuperTrackingQuest),call(stock.GetSuperTrackedQuestID)
     if not (finite(chart) and chart==map and ordinary(tracking) and tracking==true and finite(id) and id==quest) then return end
     newFocusPose={prior=old,quest=quest,map=map,at=now,ready=ready,maps=maps,stock=stock,log=log,
-        poseReader=maps.GetPlayerMapPosition,bodyReader=UnitPosition}
+        poseReader=maps.GetPlayerMapPosition,bodyReader=UnitPosition,body=call(AT.CaptureAwaitingReadyBody,ready,now)}
 end
 
 local function wakeNewReadyFocusPose(receipt)
@@ -1802,7 +1811,13 @@ local function wakeNewReadyFocusPose(receipt)
         and rawequal(receipt.log,C_QuestLog) and rawequal(receipt.poseReader,C_Map.GetPlayerMapPosition)
         and rawequal(receipt.bodyReader,UnitPosition)) then newFocusPose=nil;return false end
     local ok,pos=pcall(receipt.poseReader,receipt.map,"player")
-    if ok and ordinary(pos) and pos==nil then return false end
+    if ok and ordinary(pos) and pos==nil then
+        if not receipt.body or call(AT.WakeAwaitingNativeTurnInRoute,receipt.ready,receipt.body)~=true then return false end
+        receipt.usingBody=true
+        call(AT.CancelQuestWalking)
+        metadata=nil
+        return true
+    end
     local x,y
     if ok and ordinary(pos) and pos then x,y=call(function()return pos:GetXY()end) end
     if not pointOK(receipt.map,x,y) then newFocusPose=nil;return false end
@@ -1817,10 +1832,11 @@ local function wakeNewFocusPose(receipt)
     if newFocusPose~=receipt then return false end
     local now=call(GetTime)
     if not finite(now) or now<receipt.at or now-receipt.at>.8 or scopeQuest~=receipt.quest
-        or receipt.prior==scopeQuest or selectionSource~=(receipt.ready and "nearby-turn-in" or "nearby")
-        or routeStatus~="position" then
+        or receipt.prior==scopeQuest or selectionSource~=(receipt.ready and "nearby-turn-in" or "nearby") then
         newFocusPose=nil;return false
     end
+    if receipt.usingBody then return false end
+    if routeStatus~="position" then newFocusPose=nil;return false end
     if receipt.ready then return wakeNewReadyFocusPose(receipt) end
     local goal,empty,paired=readFocusPoseTarget(receipt)
     if receipt.empty and empty then return false end -- no new destination yet
@@ -1966,7 +1982,8 @@ local function draw()
         painted=nil
         hide(); return
     end
-    positionLost,newFocusPose=nil,nil
+    positionLost=nil
+    if not d.readyBody then newFocusPose=nil end
     if d.caveStagingAt then
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
@@ -2218,11 +2235,12 @@ local function fastMinimap()
         x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
         if originReason then return false end
     else
-        local ignored
-        x,y,coldGoal,ignored,originReason=nearbyQuestPosition(maps,map,nav,source)
+        local ignored,readyBody
+        x,y,coldGoal,ignored,originReason,readyBody=nearbyQuestPosition(maps,map,nav,source)
         if originReason then return false end
-        if coldGoal then
-            if not sameColdQuestPath(cached.path,p.snapshot.selected,coldGoal) then return false end
+        local bodyGoal=coldGoal or readyBody
+        if bodyGoal then
+            if not sameColdQuestPath(cached.path,p.snapshot.selected,bodyGoal) then return false end
             recovered,coldGround=true,true
         end
     end

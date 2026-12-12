@@ -1158,6 +1158,12 @@ function AT.BuildLevelingProspects(snapshot)
                                 a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
                                 a.projectedWork=a.projectedWork+order
                             end
+                            if proof and not actor then
+                                local object,entity=read(AT.GetLevelGuideCurrentObjectStart,q,offer.id,snapshot)
+                                if safeTitle(object) and id(entity) then
+                                    row.objectStarter,row.objectStarterID=object,entity
+                                end
+                            end
                             row.delivery=proof and read(AT.GetLevelingCrossChartDelivery,q,offer,snapshot) or nil
                             row.materialsReady=proof and read(AT.GetLevelingMaterialPrep,q,offer,snapshot,materialCounts) or nil
                             a.rows[#a.rows+1]=row
@@ -4071,6 +4077,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local recordedContact=source and safeTitle(read(AT.GetLevelGuideRecordedStockContact,source.quest,source.offerPlaceID))
         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
+        if item.objectStarter then actor="Interact with "..item.objectStarter end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,details)
         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
@@ -7972,7 +7979,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local old=area.sources[item.id]
         local new=fresh.sources[step.id]
         if not (old and new and old.offerMap==new.offerMap and old.offerPlaceID==new.offerPlaceID
-            and item.giver==step.giver and item.actorEvidence==step.actorEvidence) then return false end
+            and item.giver==step.giver and item.actorEvidence==step.actorEvidence
+            and item.objectStarter==step.objectStarter and item.objectStarterID==step.objectStarterID) then return false end
         local a,b=old.quest,new.quest
         if item.actionable and (a.journeyLiveOfferEntity~=b.journeyLiveOfferEntity
             or (a.journeyOffers or {})[old.offerPlaceID]~=(b.journeyOffers or {})[new.offerPlaceID]) then return false end
@@ -8475,6 +8483,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if first then
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
+                if e.item.objectStarter then detail="Interact with "..e.item.objectStarter.." / "..detail end
                 if names then
                     detail=names[1].."; "..names[2]..(#names>2 and ("; +%d more"):format(#names-2) or "")
                 elseif e.item.completionWindow then

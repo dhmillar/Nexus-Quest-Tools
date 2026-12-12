@@ -6,6 +6,8 @@ Level Guide can recommend verified quests on your current map before a comparabl
 
 Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
 
+Rank Quest adds exact held-item guidance and missing manual source choices for Forever build 71346. These notes use the native quest/item text and exact creature templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The two Ashenvale items have separate recorded actors; the dagger source is shown only in the observed solo mode. Existing sources, loot notes, and manually selected targets are preserved. No new rates or route points are implied.
+
 ## Rank Quest: Nightmare Incursion targets
 
 Rank Quest identifies 16 separately tracked defeat objectives on nine held Nightmare Incursion missions across Duskwood, Ashenvale, the Hinterlands, and Feralas. Same-count objectives stay separate (e.g. Lost Daughter vs. Vengeful Son and Dreamfire Hellcaller vs. Dreamfire Betrayer). Use the existing player-clicked target controls; when current verified portrait art is missing, the standard target icon is used. This does not predict when a mission is offered, identify an untargetable phase, create routes or drop rates, or turn rescue objectives into kills.

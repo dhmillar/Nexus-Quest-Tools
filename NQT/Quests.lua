@@ -535,6 +535,17 @@ local function turnInDistance(id,ctx,poi,parent,blocked,lookup,onlyZone)
         end
     end
     if onlyZone then
+        -- A debounced log scan must not drop the same already-committed
+        -- ready leg just because its direct chart vector is still nil.
+        -- Other quests and every unproved receiver keep normal ranking.
+        local t=id==focus and focusTurnIn and focusTurnIn.readyBody
+        if t and ctx and ctx.id==onlyZone and onlyZone==t.map and not blocked then
+            local px,py,goal=call(AT.GetFirstNativeReadyBodyOrigin,t)
+            if goal then
+                local w,pX,pY=worldPosition(t.map,px,py)
+                if w==t.world then return (pX-t.wx)^2+(pY-t.wy)^2,focusTurnIn end
+            end
+        end
         -- At the end of ordinary ready-point evidence, an actually visible
         -- current finisher can establish proximity. Use an empty, tagged
         -- role rather than persisting any of the actor's moving coordinates.
@@ -1149,12 +1160,69 @@ local function readableMovingNative(row,t)
     return true,x,y
 end
 
-local function readyNativeGround(t,world,wx,wy)
+-- Bind a literal-nil chart sample to the native body and the exact
+-- direct position used by the just-completed rank pass. The moved
+-- body is a prospective origin, never a destination or arrival.
+local function readyBodyReaders(b)
+    return b.body==UnitPosition and b.inverse==M.GetMapPosFromWorldPos
+        and b.forward==M.GetWorldPosFromMapPos and b.position==M.GetPlayerMapPosition
+        and b.poi==Q.GetQuestsOnMap and b.ready==Q.ReadyForTurnIn
+        and b.track==S.GetSuperTrackedQuestID and b.chart==M.GetBestMapForUnit
+end
+
+local function nativeReadyBody(t,b,initial)
+    local now=call(GetTime)
+    if not (b and finite(now) and now>=b.at and now-b.at<=.8 and ownedSuper==t.quest
+        and movingReadyScope(t) and call(M.IsCityMap,t.map)==false and readyBodyReaders(b)) then return end
+    local meta=call(M.GetMapInfo,t.map)
+    if field(meta,"parentMapID")~=(b.world==0 and 1415 or 1414) then return end
+    local blank,pos=pcall(b.position,t.map,"player")
+    if not blank or not ordinary(pos) or pos~=nil then return end
+    local ok,wx,wy,z,world=pcall(b.body,"player")
+    if not (ok and finite(wx) and finite(wy) and finite(z) and finite(world)
+        and (wx~=0 or wy~=0) and world==b.world) then return end
+    local d=(wx-b.wx)^2+(wy-b.wy)^2
+    if initial then
+        if d>.5^2 then return end
+    elseif d<=4^2 or d>24^2 or math.abs(z-b.z)>8 then return end
+    local map,vector=call(b.inverse,world,call(CreateVector2D,wx,wy),t.map)
+    local x,y=call(function()return vector:GetXY()end)
+    if not (finite(map) and map==t.map and xyValid(x,y) and (x~=0 or y~=0)) then return end
+    local w,x0,y0=worldPosition(map,x,y)
+    if w~=world or (wx-x0)^2+(wy-y0)^2>.1^2 then return end
+    local ground=AT.IsRecoveredWaypointOriginGround
+    local g=b.ground
+    if not (g and g.check==ground and g.x==x and g.y==y and g.z==z)
+        and call(ground,{map=map,x=x,y=y},world,wx,wy,z)~=true then return end
+    local good,cx,cy,cz,cw=pcall(b.body,"player")
+    local rechecked,recent=pcall(b.position,t.map,"player")
+    if not (good and finite(cx) and finite(cy) and finite(cz) and finite(cw) and cw==world
+        and cx==wx and cy==wy and cz==z and rechecked and ordinary(recent) and recent==nil
+        and movingReadyScope(t) and readyBodyReaders(b)) then return end
+    b.ground={check=ground,x=x,y=y,z=z}
+    return x,y,z
+end
+
+function AT.CaptureAwaitingReadyBody(t,at)
+    if not (t and finite(at) and lastNear and lastNear.id==t.quest and lastNear.zone==t.map
+        and (lastNear.world==0 or lastNear.world==1) and finite(lastNear.x) and finite(lastNear.y)) then return end
+    local b={at=at,world=lastNear.world,wx=lastNear.x,wy=lastNear.y,body=UnitPosition,
+        inverse=M.GetMapPosFromWorldPos,forward=M.GetWorldPosFromMapPos,position=M.GetPlayerMapPosition,
+        poi=Q.GetQuestsOnMap,ready=Q.ReadyForTurnIn,track=S.GetSuperTrackedQuestID,chart=M.GetBestMapForUnit}
+    local _,_,z=nativeReadyBody(t,b,true)
+    if finite(z) then b.z=z;return b end
+end
+
+local function readyNativeGround(t,world,wx,wy,body,allowNative)
     local back,vector=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,wx,wy),t.map)
     local ux,uy=call(function()return vector:GetXY()end)
     if back~=t.map or not xyValid(ux,uy) then return false end
     local inverse,X,Y=worldPosition(t.map,ux,uy)
     if inverse~=world or (X-wx)^2+(Y-wy)^2>.1^2 then return false end
+    if body then
+        local proven=body.world==world and nativeReadyBody(t,body)~=nil
+        if proven or not allowNative then return proven end
+    end
     local pos=call(M.GetPlayerMapPosition,t.map,"player")
     local px,py=call(function()return pos:GetXY()end)
     if not xyValid(px,py) or px==0 and py==0 then return false end
@@ -1203,6 +1271,15 @@ local function readSightReadyPacket(t,firstReady)
         end
     end
     return gx,gy
+end
+
+function AT.GetFirstNativeReadyBodyOrigin(t)
+    if not (t and t.body and rawequal(t.point,focusTurnIn)
+        and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false) then return end
+    local gx,gy=readSightReadyPacket(t,true)
+    if gx~=t.x or gy~=t.y then return end
+    local x,y=nativeReadyBody(t,t.body)
+    if x then return x,y,{map=t.map,x=gx,y=gy} end
 end
 
 local function sightReadyScope(t)
@@ -1291,7 +1368,7 @@ function AT.GetAwaitingNativeTurnInRouteToken()
     end
 end
 
-function AT.WakeAwaitingNativeTurnInRoute(t)
+function AT.WakeAwaitingNativeTurnInRoute(t,body)
     if not (t and rawequal(t.point,focusTurnIn) and t.point.awaitingNative and not t.point[1]
         and ownedSuper==t.quest and not focusFromOrder and not manualHUDQuest
         and movingReadyScope(t) and call(Q.IsFailed,t.quest)==false
@@ -1320,8 +1397,13 @@ function AT.WakeAwaitingNativeTurnInRoute(t)
     local known,rx,ry=worldPosition(t.map,ref[2],ref[3])
     local actual,wx,wy=worldPosition(t.map,gx,gy)
     if known~=world or actual~=world or (wx-rx)^2+(wy-ry)^2>2^2 then return false end
-    if not readyNativeGround(t,world,wx,wy) then return false end
+    -- A body-only first leg cannot use an off-mesh approach or
+    -- an observed proxy for the signed stock receiver.
+    if body and call(AT.IsBundledColdOutdoorPin,{map=t.map,x=gx,y=gy},world)~=true then return false end
+    if not readyNativeGround(t,world,wx,wy,body) then return false end
     local nextPoint={t.map,gx,gy,autoRouteOwner=t.owner,autoRouteSettings=t.db,firstNativeReady=t}
+    t.body=body
+    if body then nextPoint.readyBody=t end
     t.awaiting,t.point=t.point,nextPoint
     t.x,t.y,t.world,t.wx,t.wy=gx,gy,world,wx,wy
     t.poi,t.ready,t.tracked,t.chart=Q.GetQuestsOnMap,Q.ReadyForTurnIn,S.GetSuperTrackedQuestID,M.GetBestMapForUnit
@@ -1343,7 +1425,8 @@ function AT.ConfirmFirstNativeReadyRoute(t)
         if x==t.x and y==t.y then
             local world,wx,wy=worldPosition(t.map,x,y)
             if world==t.world and finite(wx) and finite(wy)
-                and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2 and readyNativeGround(t,world,wx,wy) then
+                and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2
+                and readyNativeGround(t,world,wx,wy,t.body,true) then
                 focusTurnIn.firstNativeReady=nil
                 return true
             end

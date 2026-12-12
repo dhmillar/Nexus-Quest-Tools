@@ -4531,6 +4531,20 @@ local questItemFieldHints={
     [96126]={"An Ogre's Captive","55155555b1354c4d","A",0,{"gronok's key",472370,272190,"item",1,1,71139,"Recover Gronok's Key from Gronok the Butcher to free Dunston.",{[71139]=true,[71309]=true,[71346]=true},true}},
     [98042]={"It's All Fun and Games Until...","ffffffffffffffff","A",0,{"peerless eye",476778,279279,"item",1,1,71139,"Twilight Disciples and Twilight Thugs at the Master's Glaive can supply this eye.",{[71139]=true,[71309]=true,[71346]=true},true}},
     [98403]={"Twisted Hatred","ffffffffffffffff","A",0,{"mature fel moss",477605,281023,"item",1,1,71139,"Recover the Mature Fel Moss from Xethorr the Wicked. Befouled Webwoods are the other objective.",{[71139]=true,[71346]=true},true}},
+    -- Current English native quest/item prose paired with named creature templates
+    -- or (Ashenvale only) exact same-quest opened loot observations.
+    -- Efficient Games, CC BY 4.0, d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
+    -- An authored hunt has no drop rate, spawn, or automatic action implied.
+    [133]={"Ghoulish Effigy","ffffffffffffffff","A",0,{"ghoul rib",380112,884,"item",1,7,71346,"For Ghoul Ribs, Brain Eaters and Rotted Ones count alongside the other ghouls.",nil,true,"authored-corpse"},{"ghoul ribs",380112,884,"item",1,7,71346,"For Ghoul Ribs, Brain Eaters and Rotted Ones count alongside the other ghouls.",nil,true,"authored-corpse"}},
+    [500]={"Crushridge Bounty","ffffffffffffffff","A",0,{"dirty knucklebones",380187,2843,"item",1,9,71346,"Look for Crushridge ogres around the ruined city of Alterac, north of Southshore.",nil,true,"authored-corpse"}},
+    [766]={"Mazzranache","ffffffffffffffff","H",0,{"swoop gizzard",381166,4807,"item",1,1,71346,"Get the gizzard from a Swoop in Mulgore. It is separate from the Plainstrider Scale.",nil,true,"authored-corpse"}},
+    [1138]={"Fruit of the Sea","ffffffffffffffff","A",0,{"fine crab chunks",381320,12237,"item",1,6,71346,"Encrusted Tide Crawlers and Reef Crawlers both supply the Fine Crab Chunks.",nil,true,"authored-corpse"},{"fine crab chunk",381320,12237,"item",1,6,71346,"Encrusted Tide Crawlers and Reef Crawlers both supply the Fine Crab Chunks.",nil,true,"authored-corpse"}},
+    [1476]={"Hearts of the Pure","ffffffffffffffff","H",9,{"dalin's heart",381371,6312,"item",1,1,71346,"Look for Dalin Forgewright by the Greymane Wall. His heart is separate from Corma's.",nil,true,"authored-corpse"},{"corma's heart",381372,6313,"item",1,1,71346,"Find Corma Villard in the Wetlands for Corma's Heart.",nil,true,"authored-corpse"}},
+    [3443]={"Forging the Shaft","ffffffffffffffff","",0,{"thorium plated dagger",382664,10551,"item",1,8,71346,"Look for Dark Iron Taskmasters or Slavers inside the Cauldron for the daggers.",nil,true,"authored-corpse"},{"thorium plated daggers",382664,10551,"item",1,8,71346,"Look for Dark Iron Taskmasters or Slavers inside the Cauldron for the daggers.",nil,true,"authored-corpse"}},
+    [65593]={"Hearts of the Lovers","ffffffffffffffff","H",9,{"avelina's heart",423131,190179,"item",1,1,71346,"Find Avelina Lilly at Ambermill in Silverpine Forest. Isaac is a separate stop.",nil,true,"authored-corpse"},{"isaac's heart",423132,190180,"item",1,1,71346,"Find Isaac Pearson at Ratchet in the Barrens. Avelina is a separate stop.",nil,true,"authored-corpse"}},
+    [86757]={"Slowing the Orc Advance","55155555b1354c4d","A",0,{"jagged orcish sword",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"jagged orc swords",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"jagged orc sword",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"jagged orcish swords",476916,279505,"item",1,6,71346,"Horde Grunts near the eastern Ashenvale camp were recorded with these swords.",nil,true,"authored-corpse"},{"curved orcish dagger",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0},{"curved orc daggers",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0},{"curved orc dagger",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0},{"curved orcish daggers",476917,279507,"item",1,4,71346,"Horde Scouts near the eastern Ashenvale camp were recorded with these daggers.",nil,true,"authored-corpse",0}},
+    [92014]={"Fox Hole","55155555b1354c4d","A",0,{"rustleaf fox tail",473383,274586,"item",1,9,71346,"Look for Rustleaf Foxes near the burrow under the boulders by Punchy's supplies.",nil,true,"authored-corpse"},{"rustleaf fox tails",473383,274586,"item",1,9,71346,"Look for Rustleaf Foxes near the burrow under the boulders by Punchy's supplies.",nil,true,"authored-corpse"}},
+    [97490]={"Halt the Hail","ffffffffffffffff","",0,{"hailspite frostmoss",476017,278091,"item",1,1,71346,"Look for Hailspite in the southern hills of Winterspring for the frostmoss.",nil,true,"authored-corpse"}},
     -- Eastern Kingdoms: typed native item counters plus exact successful object opens.
     [64]={"The Forgotten Heirloom","ffffffffffffffff","A",0,{"furlbrow's pocket watch",379995,841,"item",1,1,71139,"Open the wardrobe inside Furlbrow's farmhouse by the pumpkin field west of the wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
     [125]={"The Lost Tools","ffffffffffffffff","A",0,{"oslow's toolbox",380007,1309,"item",1,1,71309,"Dive to the bottom of Lake Everstill and open the Sunken Chest for Oslow's toolbox.",{[71309]=true,[71346]=true}}},
@@ -4719,10 +4733,14 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
         -- only; unknown quest/item state must not transform another objective.
         local complete=value(Q and Q.IsComplete,qid)
         if title~=p[1] or ready~=false or complete==true or complete==1 then return end
-        if rule[11]=="observed-object" then
+        if rule[11]=="observed-object" or rule[11]=="authored-corpse" then
             if not nativeActionIdentity(o,{"questID","questId"},qid) then return end
         end
-        if rule[11]=="collection" or rule[11]=="observed-object" then
+        if rule[11]=="authored-corpse" and rule[12]~=nil then
+            local grouped=value(IsInGroup)
+            if not public(grouped,"boolean") or (grouped and 1 or 0)~=rule[12] then return end
+        end
+        if rule[11]=="collection" or rule[11]=="observed-object" or rule[11]=="authored-corpse" then
             for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
                 local reader=Q[check]
                 if type(reader)=="function" then
@@ -4768,6 +4786,12 @@ end
 -- Efficient Games Forever quest data (CC BY 4.0); the paired native proof
 -- below reuses the same exact live identity as the existing item directions.
 local authoredRankQuestItemActors={
+    [133]={[884]={{570,"Brain Eater"}}},
+    [766]={[4807]={{2970,"Swoop"}}},
+    [1138]={[12237]={{2233,"Encrusted Tide Crawler"}}},
+    [1476]={[6313]={{5683,"Corma Villard"}}},
+    [86757]={[279505]={{11682,"Horde Grunt"}},[279507]={{11680,"Horde Scout"}}},
+    [97490]={[278091]={{269213,"Hailspite"}}},
     [3661]={[10819]={{2927,"Vicious Owlbeast"},{2928,"Primitive Owlbeast"},{2929,"Savage Owlbeast"}}},
     [78091]={[209778]={{4463,"Blackrock Summoner"}}},
     [86777]={[235334]={{6652,"Master Feardred"}}},

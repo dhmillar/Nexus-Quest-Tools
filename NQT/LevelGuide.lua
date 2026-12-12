@@ -1567,6 +1567,83 @@ function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
     consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
     if not conflict then return who,entity end
 end
+-- Separate scene evidence for object-starting offers. Original Forever
+-- ObjectTrace questStarts and the packed exact starter records corroborate
+-- these pairs. No NPC, guessed coordinate, eligibility or route authority.
+do
+local observedObjectStarts={
+    [79007]={[1413]=415106},
+    [79008]={[1436]=415107},
+    [79192]={[1413]=417072,[1436]=424010},
+    [79974]={[1442]=424012},
+    [79975]={[1432]=424007},
+    [79976]={[1417]=406918},
+    [79980]={[1442]=424005},
+    [93318]={[2521]=610954},
+    [93443]={[1434]=658116},
+    [93521]={[2482]=710894},
+    [94479]={[2482]=650234},
+    [94930]={[1441]=658117},
+    [95120]={[2548]=628948},
+    [95254]={[2548]=628948},
+    [95260]={[2548]=629761},
+    [95326]={[1434]=630887},
+    [95882]={[2548]=707249},
+    [95883]={[1421]=645153},
+    [95885]={[1421]=645153},
+    [95912]={[2548]=707245},
+    [95991]={[2548]=645166},
+    [95992]={[2548]=645164},
+    [95999]={[1433]=649051},
+    [96255]={[2482]=652449},
+    [96296]={[2482]=651409},
+    [96550]={[2482]=654121},
+    [96652]={[1411]=654925},
+    [96998]={[2482]=656786},
+    [97328]={[1434]=661516},
+}
+function AT.GetLevelGuideCurrentObjectStart(q,place,snapshot)
+    local starts=q and observedObjectStarts[q.id]
+    local map=snapshot and snapshot.currentMap
+    local entity=starts and map and starts[map]
+    local stamp=entity and snapshot.levelingOfferIdentity
+    if not (stamp and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
+        and stamp.level==snapshot.level and stamp.level==AT.GetLiveLevelGuideLevel()
+        and stamp.faction==safe(UnitFactionGroup,"player") and stamp.rawMapID==map and snapshot.rawPlayerMap==map
+        and place=="zone:"..map and map==safe(M and M.GetBestMapForUnit,"player")
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and field(mapInfo(map),"mapType")==3 and q.confirmed and q.status=="Pick up"
+        and not (q.held or q.locked or q.lowXP or q.journeyUnavailable or q.journeyCarriedStartItem
+            or field(snapshot.pendingAccepted,q.id) or field(snapshot.hiddenQuestIDs,q.id)
+            or field(snapshot.completed,q.id)==true)
+        and q.journeyOffers and q.journeyOffers[place]=="map_offer"
+        and safe(Q and Q.IsOnQuest,q.id)==false and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)==false) then return end
+    local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
+    if not (point and point.stockAnonymous and point.map==map and validPoint(point.x,point.y)
+        and not point.catalogActor and not point.catalogEntity) then return end
+    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
+    local locale=safe(GetLocale)
+    local version,rawBuild=safe(GetBuildInfo)
+    local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
+    if not (side and (locale=="enUS" or locale=="enGB") and version=="1.60.1"
+        and (build==71139 or build==71309 or build==71346)) then return end
+    local name,conflict
+    local function consider(rows)
+        for _,r in ipairs(rows or {}) do
+            if r[1]==map and validPoint(r[2],r[3]) and abs(r[2]-point.x)+abs(r[3]-point.y)<=.0025 then
+                if r[5]~=entity or r[7]~=1 or (r[4]~=0 and r[4]~=side)
+                    or not validName(r[6]) or not r[6]:find("%S") or name and r[6]~=name then
+                    conflict=true
+                else name=r[6] end
+            end
+        end
+    end
+    consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id])
+    consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q.id])
+    if name and not conflict then return name,entity end
+end
+end
 -- Level Guide art/Steps only: this contact never creates eligibility or enters
 -- the authenticated pickup, waypoint, ranking, chain or party/action records.
 function AT.GetLevelGuideRecordedStockContact(q,place)

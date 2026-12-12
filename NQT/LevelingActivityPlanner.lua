@@ -1044,7 +1044,8 @@ local function outdoorActivity(c,a,item,sourceRank)
         provenance={offer=observed or "recorded",reward=confidence or "unknown",history="leveling_census"},
         steps={{kind=observed and "pickup" or "scout",actionable=action,
             title=(observed and "Pick up " or "Check for ")..item.name,
-            detail=item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
+            detail=observed and item.objectStarter and ("Interact with "..item.objectStarter)
+                or item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
             {kind=delivery and "travel" or "objectives",title=delivery and AT.FormatLevelingCourierLeg(delivery)
