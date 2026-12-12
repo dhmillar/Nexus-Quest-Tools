@@ -8822,7 +8822,7 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
-    if q.held and (q.id==900 or q.id==901 or q.id==902)
+    if q.held and (q.id==900 or q.id==901 or q.id==902 or q.id==905 or q.id==906)
         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
         and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
@@ -8831,9 +8831,12 @@ function AT.GetLevelGuideActionText(q)
         local live=safe(Q and Q.GetQuestObjectives,id)
         if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" then
             local state,action,pending
-            if id==900 and #live==3 then
-                local labels={"Main Control Valve","Fuel Control Valve","Regulator Valve"}
-                local nativeIDs,objects={380816,380817,380818},{4072,61936,61935}
+            if (id==900 or id==905) and #live==3 then
+                local nest=id==905
+                local labels=nest and {"Blue Raptor Nest","Yellow Raptor Nest","Red Raptor Nest"}
+                    or {"Main Control Valve","Fuel Control Valve","Regulator Valve"}
+                local nativeIDs=nest and {380716,380717,380718} or {380816,380817,380818}
+                local objects=nest and {6907,6908,6906} or {4072,61936,61935}
                 local seen,remain={},{}
                 local exact=true
                 for _,o in ipairs(live) do
@@ -8846,7 +8849,7 @@ function AT.GetLevelGuideActionText(q)
                         local key,alias=field(o,"objectiveID"),field(o,"objectiveId")
                         local object,objectAlias=field(o,"objectID"),field(o,"objectId")
                         for i,name in ipairs(labels) do
-                            local label="Shut off "..name
+                            local label=(nest and "Visit " or "Shut off ")..name
                             local named=text==label or text==label..": "..count.."/1"
                             if (key==nil or key==nativeIDs[i]) and (alias==nil or alias==nativeIDs[i])
                                 and (object==nil or object==objects[i]) and (objectAlias==nil or objectAlias==objects[i])
@@ -8860,8 +8863,13 @@ function AT.GetLevelGuideActionText(q)
                 end
                 if exact then
                     state=#remain==0 and "done" or "pending"
-                    pending="Still to shut off: "..table.concat(remain,"; ").."."
-                    action="use the Control Console at the Venture Co. research site."
+                    if nest then
+                        pending="Still to mark: "..table.concat(remain,"; ")..". Use feathers from Sunscale raptors at those nests."
+                        action="report to Sergra Darkthorn at the Crossroads."
+                    else
+                        pending="Still to shut off: "..table.concat(remain,"; ").."."
+                        action="use the Control Console at the Venture Co. research site."
+                    end
                 end
             elseif id==901 and #live==1 then
                 state=verifiedMixedItem(live,5089,1,"Console Key")
@@ -8871,15 +8879,22 @@ function AT.GetLevelGuideActionText(q)
                 state=verifiedMixedItem(live,5054,1,"Samophlange")
                 pending="Samophlange (0/1). Check the Control Console for the recovered device."
                 action="bring the Samophlange to Sputtervalve in Ratchet."
+            elseif id==906 and #live==1 then
+                state=verifiedMixedItem(live,5072,1,"Lok's Skull")
+                pending="Lok's Skull (0/1). It comes from Lok Orcbane."
+                action="bring Lok's Skull to Thork at the Crossroads."
             end
             local ready=safe(Q and Q.ReadyForTurnIn,id)
             if state=="pending" and q.status=="In log" and (ready==false or ready==0) then return pending end
             if state=="done" then
                 local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
                 local r=type(refs)=="table" and #refs==1 and refs[1]
-                local actor=id==902 and "Sputtervalve" or "Control Console"
-                if r and r[1]==1413 and r[4]==(id==902 and 1 or 2) and r[5]==(id==902 and 3442 or 4141)
-                    and r[6]==0 and (id==902 and r[7]==actor or id~=902 and (r[7]=="" or r[7]==actor))
+                local actor,npc,kind,side="Control Console",4141,2,0
+                if id==902 then actor,npc,kind="Sputtervalve",3442,1 end
+                if id==905 then actor,npc,kind,side="Sergra Darkthorn",3338,1,2 end
+                if id==906 then actor,npc,kind,side="Thork",3429,1,2 end
+                if r and r[1]==1413 and r[4]==kind and r[5]==npc and r[6]==side
+                    and (r[7]==actor or kind==2 and r[7]=="")
                     and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
                     and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
                     and (not validName(q.journeyDialogActor) or q.journeyDialogActor==actor) then
