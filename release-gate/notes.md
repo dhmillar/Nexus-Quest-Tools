@@ -1,5 +1,9 @@
-## Level Guide and Rank Quest
-- Camping lessons no longer inflate recommendations unless the required profession rank is verified. The change covers 70 lessons without blocking normal introductions, genuine NPC offers, or quests already in your log.
-- Rank Quest displays Blizzard's live countdown beside XP for active timed quests. It stops updating when the quest is no longer visible or the countdown ends.
-- A manually selected Atlas stop stays selected as you move until you choose **Resume Auto** or its offer changes. A partly finished stop can preview the next verified contact without marking withdrawn quests complete.
-- Ruins of Lordaeron now gives the exact next step for seven quests, keeping Alliance and Horde crest items, objectives, and hand-ins separate.
+## Routing
+- Supported pins between the Riverglades and Tanaris, Un'Goro, or Thousand Needles now suggest the Steamwheedle–Powderfuse crossing while preserving other available options. This is a travel hint, not a verified walking route to the dock or a departure estimate.
+
+## Level Guide
+- Seven progression checkpoints now require every verified prerequisite hand-in, and 20 Scourge Cauldron quests stay with the correct faction's campaign.
+- If a quest changes while you're reviewing a plan, the guide offers to review the updated plan instead of swapping the preview silently. The preview does not change your map pin.
+
+## Dungeon guidance
+- Stratholme steps distinguish Galford's defeat from burning the archive, Ysida's rescue from defeating the Baron, and the two head turn-ins from each other.
