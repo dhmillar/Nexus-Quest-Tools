@@ -1,173 +1,235 @@
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -866,22 +866,40 @@
+     [676]={1424,1417,2770,"The Hammer May Fall",267,2562,8,2564,10},
+     [6548]={1413,1442,11857,"Avenge My Village",406,11910,8,11911,6},
+ }
+-local function workDestination(q,p,places,localArea,snapshot)
++-- Typed cross-chart requirements beyond the older same-pattern cohort.
++-- These are exact Forever objectives and contacts, not pickup predictions.
++-- Each row keeps the catalog signature and the complete required work:
++-- {offer chart, work chart, actor, title, area, tag, faction, {kind,id,count,minimum observations}}.
++local remoteFieldWork={
++    [450]={1458,1421,2055,"A Recipe For Death",130,1,2,{{2,3255,1,1}}},
++    [518]={1424,1416,2278,"The Crown of Will",267,1,2,{{1,2254,14,2}}},
++    [813]={1454,1411,3189,"Finding the Antidote",14,0,2,{{2,4886,4,2}}},
++    [1107]={1441,1434,4453,"Encrusted Tail Fins",400,1,0,{{2,5796,10,2}}},
++    [1131]={1456,1441,3441,"Steelsnap",1638,0,2,{{2,5837,1,1}}},
++    [1136]={1456,1416,3441,"Frostmaw",1638,0,2,{{2,5811,1,1}}},
++    [1154]={1442,1440,4489,"Test of Lore",400,0,2,{{2,5860,1,1}}},
++    [1187]={1441,1445,4706,"Razzeric's Tweaking",400,0,0,{{2,5862,1,1}}},
++    [2641]={1446,1425,7583,"Sprinkle's Secret Ingredient",440,0,0,{{2,8526,1,1}}},
++    [6629]={1413,1442,11857,"Kill Grundig Darkcloud",406,0,2,{{1,11858,1,1},{1,11912,6,2}}},
++    [97985]={1458,1441,270038,"Thundering Hearts",1497,1,2,{{2,279186,1,2}}},
++}
++local function workDestination(q,p,places,localArea,snapshot,materialCounts)
++    local exact=remoteFieldWork[q.id]
+     local multi=remoteMultiKillWork[q.id]
+-    local r=multi or remoteWorldWork[q.id]
++    local r=exact or multi or remoteWorldWork[q.id]
+     if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
+         and not q.held and q.fits and not q.lowXP and not q.locked and not q.journeyUnavailable
+         and not q.journeyCarriedStartItem and not q.levelingReputationDelay) then return end
+     local dest=places["zone:"..r[2]]
+     if not (dest and dest.kind=="zone" and dest.map==r[2] and dest.id~=p.id) then return end
+-    if multi then
++    if multi or exact then
+         local version,build=read(GetBuildInfo)
+         local info=read(C_Map and C_Map.GetMapInfo,r[2])
+         if version~="1.60.1" or not ordinary(build) or (tonumber(build)~=71139 and tonumber(build)~=71309
+             and tonumber(build)~=71346) or type(info)~="table" or not ordinary(info.mapType)
+             or info.mapType~=3 then return end
+     end
+-    local npc=multi and r[3] or r[4]
++    local npc=(multi or exact) and r[3] or r[4]
+     local turn=snapshot.completed and snapshot.completed[q.id]
+     local stamp=snapshot.levelingOfferIdentity
+     local faction=read(UnitFactionGroup,"player")
+@@ -890,6 +908,8 @@
+         or stamp.faction~=faction or stamp.level~=snapshot.level or read(UnitLevel,"player")~=snapshot.level
+         or stamp.rawMapID~=read(C_Map and C_Map.GetBestMapForUnit,"player")
+         or read(IsInInstance)~=false or turn==true then return end
++    if exact and (turn~=false or read(UnitOnTaxi,"player")~=false
++        or r[7]~=0 and r[7]~=side or read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)~=false) then return end
+     local offer=bestAreaOffer(q,p,places,localArea)
+     if not (offer==p and q.journeyOffers and q.journeyOffers[p.id]) then return end
+     local giver,xy=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id],q.levelingOfferPoints and q.levelingOfferPoints[p.id]
+@@ -910,28 +930,39 @@
+     else return end
+     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+     local tuple=type(def)=="table" and def[10]
+-    local n=multi and 2 or 1
+-    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==n
+-        and (not multi or def[9]==r[4] and def[3]==r[5])) then return end
++    local n=exact and #r[8] or multi and 2 or 1
++    if not (def and def[4]==(exact and r[6] or 0) and type(tuple)=="table" and #tuple==n
++        and (not (multi or exact) or def[9]==r[4] and def[3]==r[5])) then return end
+     local record=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
+     if type(record)~="table" then return end
+     for index in pairs(record) do
+-        if index~=1 and (not multi or index~=2) then return end
+-    end
++        if not id(index) or index>n then return end
++    end
++    local needsTravel=false
+     for i=1,n do
+-        local kind,id,count
+-        if multi then kind,id,count=1,r[4+2*i],r[5+2*i]
+-        else kind,id,count=r[3],r[5],r[6] end
++        local kind,objectiveID,count,observations
++        if exact then kind,objectiveID,count,observations=unpack(r[8][i])
++        elseif multi then kind,objectiveID,count=1,r[4+2*i],r[5+2*i]
++        else kind,objectiveID,count=r[3],r[5],r[6] end
+         local t,objective=tuple[i],record[i]
+-        if not (t and t[1]==kind and t[2]==id and t[3]==count
+-            and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==id
+-            and objective[3]==count and type(objective[4])=="table" and #objective[4]>=2) then return end
++        if not (t and t[1]==kind and t[2]==objectiveID and t[3]==count
++            and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==objectiveID
++            and objective[3]==count and type(objective[4])=="table" and #objective[4]>=(observations or 2)) then return end
++        if exact and kind==2 then
++            -- Already carrying the whole quest requirement can remove this
++            -- trip. Only bags, not bank/account stock, prove that shortcut.
++            local carried=read(C_Item and C_Item.GetItemCount,objectiveID,false,false,false,false)
++            if not (type(carried)=="number" and carried>=0 and carried<=2147483647 and carried%1==0) then carried=false end
++            materialCounts[objectiveID]=carried -- reuse the visible forecast's existing bag-event recheck
++            if carried==false then return end
++            if carried<count then needsTravel=true end
++        elseif exact then needsTravel=true end
+         for _,spot in ipairs(objective[4]) do
+             if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
+                 or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
+         end
+     end
+-    return dest
++    if not exact or needsTravel then return dest end
+ end
+ 
+ -- Keep the countdown from being treated as a projected time to complete
+@@ -990,8 +1021,8 @@
+     for _,p in ipairs(places) do
+         if p.kind=="zone" then
+             for _,q in ipairs(p.quests or {}) do
+-                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] then
+-                    local dest=workDestination(q,p,byID,playerPlace,snapshot)
++                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] then
++                    local dest=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
+                     if dest then
+                         outgoing[q]=dest
+                         local transfer=incoming[dest]
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1713
-+## Version: 1.5.1714
+-## Version: 1.5.1714
++## Version: 1.5.1715
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -6394,14 +6394,21 @@
-     if hash~=meta[8] then return end
-     px,py=meta[3]-D.tx*D.cells,meta[4]-D.ty*D.cells
-     if not vertex(cellCenter(D,px,py)) or not feeder(t,U,V,meta[6]) or #raw<2 or #raw>24 then return end
--    local function on(chart,a,b)
-+    local function on(chart,a,b,witnessOnly)
-         local id,p=call(apiMap.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),chart)
--        if not finite(id) or id~=chart or not clean(p) or not p then return end
-+        if not clean(id) or id~=chart or not clean(p) or not p then return end
-         local u,v=call(p.GetXY,p)
--        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 then return end
--        local out={map=id,x=u,y=v}
--        local w,x,y=project(out)
--        if w==world and (x-a)^2+(y-b)^2<=.10^2 then return out end
-+        if not finite(u) or not finite(v) or u<0 or u>1 or v<0 or v>1 or not(CreateVector2D and C_Map) then return end
-+        -- The admitted chart and captured finite UV are already checked.
-+        -- Keep the independent native forward observation from rebuilt UV;
-+        -- do not build a route-point table for an endpoint-only witness.
-+        local w,back=call(C_Map.GetWorldPosFromMapPos,chart,CreateVector2D(u,v))
-+        if not clean(w) or w~=world or not back or not clean(back) then return end
-+        local x,y=call(back.GetXY,back)
-+        if finite(x) and finite(y) and (x-a)^2+(y-b)^2<=.10^2 then
-+            if witnessOnly then return true end
-+            return {map=id,x=u,y=v}
-+        end
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3529,6 +3529,59 @@
      end
-     -- The prelude is bounded by 12 dry steps and 32 signed witnesses.
-     -- Like the existing solver, time the native projection work itself.
-@@ -6412,7 +6419,7 @@
-         local now=call(debugprofilestop)
-         return finite(now) and now>=begin and now-begin<=1.5
-     end
--    if not on(from.map,hx,hy) or not on(to.map,tx,ty) then return end
-+    if not on(from.map,hx,hy,true) or not on(to.map,tx,ty,true) then return end
-     local points,cumulative,yards={from},{0},0
-     for i=2,#raw do
-         if (i%4==0 or i==#raw) and not inBudget() then return end
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -892,9 +892,19 @@
- -- When the same admitted outdoor walk briefly leaves the minimap and
- -- curls back in, show its first returning interval too. It is a separate,
- -- muted preview along exact existing edges, not a new line over the gap.
--local function admitsMinimapReturn(d,exitEdge)
-+local function mayReturnForNearbyObjective(d)
-+    local path=d.path
-+    return selectionSource=="nearby" and not scopeTurnIn and not scopeWaypoint and not scopeGuide
-+        and not d.caveStaging and not d.recoveredOrigin and not d.minimapRecovering
-+        and path.roadAware==false and not path.measuredFloorOrigin and not path.signedAlternative
-+        and not path.nearbyApproach and not path.observedApproach and not path.verifiedTurnInApproach
-+        and not path.surveyedNarrowOrigin and not path.durotarFloorArc and not path.teldrassilFloorArc
-+        and not path.freewindApproach and not path.gromgolApproach
-+end
-+
-+local function admitsMinimapReturn(d,exitEdge,nearby)
-     local path,chart=d.path,d.origin.map
--    if not scopeWaypoint or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
-+    if not (scopeWaypoint or nearby) or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
-         or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return end
-     local points,cost=path.waypoints,path.cumulativeYards
-     if not ordinary(cost) or type(cost)~="table" or #cost~=#points or cost[1]~=0
-@@ -903,8 +913,28 @@
-     return true
  end
  
--local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned)
--    if not admitsMinimapReturn(d,exitEdge) then return used end
-+local function canPaintMinimapReturn(d,nearby)
-+    if not nearby then return true end
-+    -- The full/fast renderers already checked position and ownership.
-+    -- Recheck the held phase once, only if there is visible geometry to add.
-+    local log=C_QuestLog
-+    local held,inside,indoors=call(log and log.IsOnQuest,scopeQuest),call(IsInInstance),call(IsIndoors)
-+    if not ordinary(held) or held~=true or not ordinary(inside) or inside~=false
-+        or not ordinary(indoors) or indoors~=false then return end
-+    if d.path.questSurveyPhase then
-+        local phase=call(AT.IsQuestSurveyPhaseCurrent,d.path)
-+        if not ordinary(phase) or phase~=true then return end
++-- Exact current quest-objective landmarks from Efficient Games Forever
++-- templates (CC BY 4.0), fixed revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
++-- Only directions from the native Nightmare Incursion text; no coords, path,
++-- drop estimates, source actor IDs, or assumptions about layer entry.
++-- objective ID, item, required quantity, build mask (71139/71309/71346),
++-- exact stock caption, native quest title, paraphrased local directions.
++lifecycle.incursionLandmarkProfiles={
++    [81733]={448719,219776,1,3,"Intelligence Report: Vul'gol Ogre Mound","Duskwood Mission IV: Ogre Intelligence","Speak to Dreamwarden Thalinar deep inside the Vul'gol Ogre Mound."},
++    [81734]={448720,219778,1,3,"Intelligence Report: Rotting Orchard","Duskwood Mission V: Worgen Intelligence","Speak to Dreamwarden Dorilar in the Rotting Orchard barn."},
++    [81735]={448722,219803,1,3,"Intelligence Report: Yorgen Farmstead","Duskwood Mission VI: Dragon Intelligence","Speak to Dreamwarden Amalia in the Yorgen Farmstead farmhouse."},
++    [81736]={448723,219404,1,7,"Shadowscythe","Duskwood Mission VII: Recover Shadowscythe","Search upstairs in the Rotting Orchard farmhouse for the Shadowscythe."},
++    [81737]={448725,219405,1,7,"Ogre Magi Text","Duskwood Mission VIII: Recover Ogre Magi text","Search inside the Vul'gol Ogre Mound for the Ogre Magi Text."},
++    [81738]={448726,219406,1,7,"Unhatched Green Dragon Egg","Duskwood Mission IX: Recover Dragon Egg","Look by the large stump in the Yorgen Farmstead fields for the dragon egg."},
++    [81771]={448806,219924,1,1,"Intelligence Report: Forest Song","Ashenvale Mission IV: Dragon Intelligence","Meet Dreamwarden Ellodar on the bridge to Forest Song's ancient tower."},
++    [81772]={448807,219925,1,1,"Intelligence Report: Satyrnaar","Ashenvale Mission V: Satyr Intelligence","Meet Dreamwarden Mandoran at Satyrnaar's ritual circle."},
++    [81773]={448808,219926,1,7,"Intelligence Report: Warsong Lumber Camp","Ashenvale Mission VI: Treant Intelligence","Find Dreamwarden Lanaria inside Kargathia Keep at the Warsong Lumber Camp."},
++    [81774]={448809,219448,1,3,"Dreamengine","Ashenvale Mission VII: Recover Dreamengine","Recover the Dreamengine at the Warsong Lumber Camp forge."},
++    [81775]={448810,219449,1,3,"Azsharan Prophecy","Ashenvale Mission VIII: Recover Azsharan Prophecy","Look in the small tent at Satyrnaar for the Azsharan Prophecy."},
++    [81776]={448811,219447,1,3,"Dream-Touched Dragon Egg","Ashenvale Mission IX: Recover Dream-Touched Dragonegg","Look for the dragon egg at the central Forest Song ruin."},
++    [81789]={448825,219928,1,7,"Intelligence Report: Agol'watha","Hinterlands Mission IV: Dragon Intelligence","Meet Dreamwarden Laninar at the Agol'watha archway."},
++    [81817]={448855,219937,1,7,"Intelligence Report: Shaol'watha","Hinterlands Mission V: Turtle Intelligence","Find Dreamwarden Sanathel behind the drum in Shaol'watha."},
++    [81820]={448857,219938,1,7,"Intelligence Report: Skulk Rock","Hinterlands Mission VI: Moonkin Intelligence","Find Dreamwarden Valori by the underground lake inside Skulk Rock."},
++    [81826]={448864,219488,1,3,"Star-Touched Dragonegg","Hinterlands Mission VII: Recover Star-Touched Dragonegg","Look for the dragon egg in the central hut at Agol'wath."},
++    [81830]={448869,219490,1,3,"Elunar Relic","Hinterlands Mission VIII: Recover Elunar Relic","Search the high ledge inside Skulk Rock for the Elunar Relic."},
++    [81832]={448871,219491,1,3,"Dreampearl","Hinterlands Mission IX: Recover Dreampearl","Look for the Dreampearl at a snake fountain in Shaol'watha."},
++    [81858]={448907,219957,1,3,"Intelligence Report: Oneiros","Feralas Mission IV: Dragon Intelligence","Find Dreamwarden Sheldryn at the southernmost ruins in Oneiros."},
++    [81859]={448908,219958,1,7,"Intelligence Report: Twin Colossals","Feralas Mission V: Cenarion Intelligence","Meet Dreamwarden Gorlas near the Twin Colossals waterfall."},
++    [81860]={448914,219959,1,7,"Intelligence Report: Ruins of Ravenwind","Feralas Mission VI: Harpy Intelligence","Find Dreamwarden Anadelle at the broken gazebo in the Ruins of Ravenwind."},
++    [81861]={448916,219520,1,7,"Moonglow Dragonegg","Feralas Mission VII: Recover Moonglow Dragonegg","Look for the Moonglow Dragonegg at the Oneiros gazebo."},
++    [81863]={448920,219519,1,3,"Mad Keeper's Notes","Feralas Mission VIII: Recover Keeper's Notes","Find the notes on the east slope of the western Twin Colossal."},
++    [81864]={448923,219518,1,7,"Harpy Screed","Feralas Mission IX: Recover Harpy Screed","Search the southwestern gazebo in the Ruins of Ravenwind for the Harpy Screed."},
++}
++lifecycle.incursionLandmarkBuildBits={[71139]=1,[71309]=2,[71346]=4}
++function lifecycle.incursionItemLandmark(row,o,item,objectives)
++    local p=lifecycle.incursionLandmarkProfiles[row.id]
++    if not p or row.partyOnly or item and item~=p[2] or #objectives~=1 then return end
++    local locale=call(GetLocale)
++    if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
++    local version,build=call(GetBuildInfo)
++    local bit=(is(build,"string") or id(build)) and lifecycle.incursionLandmarkBuildBits[tonumber(build)]
++    if not is(version,"string") or version~="1.60.1" or not bit or math.floor(p[4]/bit)%2~=1 then return end
++    local title=call(Q and Q.GetTitleForQuestID,row.id)
++    if row.title~=p[6] or not is(title,"string") or title~=p[6] then return end
++    local caption,record,need=lifecycle.vendorObjectiveProof(row.id,o,p[2],p[5])
++    if not caption or need~=p[3] or record and record~=p[1] then return end
++    for _,key in ipairs({"typeID","typeId"}) do
++        local v=o[key]
++        if not ordinary(v) or v~=nil and v~=1 then return end
 +    end
-+    return true
++    if not lifecycle.currentVendorQuest(row.id) then return end
++    return "Nightmare Incursion · "..p[7]
 +end
 +
-+local function styleMinimapReturn(line,nearby)
-+    if nearby then line:SetColorTexture(1,.88,.19,.67)
-+    else line:SetColorTexture(.25,.65,1,.67) end
-+    line.autoTrackGlow:Hide()
-+end
-+
-+local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned,nearby)
-     local path,chart=d.path,d.origin.map
-     local points,cost=path.waypoints,path.cumulativeYards
-     local left=96-math.sqrt((ax-exitX)^2+(ay-exitY)^2)
-@@ -936,12 +966,11 @@
-         end
-         if x1 then
-             if returned and math.abs(x1-ax)+math.abs(y1-ay)>1e-6
--                or not returned and (x1-ax)^2+(y1-ay)^2>left*left then break end
-+                or not returned and ((x1-ax)^2+(y1-ay)^2>left*left or not canPaintMinimapReturn(d,nearby)) then break end
-             used=used+1
-             local line=lineFor(used)
-             place(line,x1*scale,y1*scale,x2*scale,y2*scale)
--            line:SetColorTexture(.25,.65,1,.67)
--            line.autoTrackGlow:Hide()
-+            styleMinimapReturn(line,nearby)
-             returned=true
-             if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
-         elseif returned then
-@@ -960,6 +989,7 @@
-     local ax,ay=offset(d,candidate)
-     local stop=math.min(count-1,candidate+minimapScanBudget-1)
-     local hasGap
-+    local nearby=mayReturnForNearbyObjective(d)
-     local margin=1.05/scale
-     local gx,gy=xLimit-margin,yLimit and yLimit-margin
-     local gr,pad=gy and math.min(gx,gy) or gx,2.05/scale
-@@ -989,7 +1019,7 @@
-                     end
+ function lifecycle.overflowSignature(objective)
+     if not is(objective,"table") or field(objective,"type")~="item" or field(objective,"finished")~=false then return end
+     local label=dropName(field(objective,"text"))
+@@ -4399,6 +4452,8 @@
+                 if not done and not ready and not row.partyOnly then
+                     local bankNote=lifecycle.bankTurnInHint(row,o,item)
+                     if bankNote then add(bankNote,0,.72,.86,1) end
++                    local landmark=lifecycle.incursionItemLandmark(row,o,item,list)
++                    if landmark then add(landmark,0,.56,.86,.83) end
                  end
-             end
--            local seekReturn=mask and not hasGap and scopeWaypoint
-+            local seekReturn=mask and not hasGap and (scopeWaypoint or nearby)
-             local x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
-             if x1 then
-                 used=used+1
-@@ -998,18 +1028,19 @@
-                 -- edge on an oblong mixed mask. Keep a single muted return,
-                 -- never color the intervening offscreen pixels.
-                 if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then
-+                    local admits=not hasGap and admitsMinimapReturn(d,i,nearby)
-                     if u1 then u1,v1=insetRimEntry(u1,v1,u2,v2,scale,math.min(xLimit,yLimit)) end
--                    if u1 and admitsMinimapReturn(d,i) and (u1-x2)^2+(v1-y2)^2<=96^2 then
-+                    if u1 and admits and (u1-x2)^2+(v1-y2)^2<=96^2 then
-+                        if not canPaintMinimapReturn(d,nearby) then break end
-                         used=used+1
-                         local line=lineFor(used)
-                         place(line,u1*scale,v1*scale,u2*scale,v2*scale)
--                        line:SetColorTexture(.25,.65,1,.67)
--                        line.autoTrackGlow:Hide()
-+                        styleMinimapReturn(line,nearby)
-                         if math.abs(u2-bx)<=1e-6 and math.abs(v2-by)<=1e-6 then
--                            used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true)
-+                            used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true,nearby)
-                         end
--                    elseif not hasGap then
--                        used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2)
-+                    elseif admits then
-+                        used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,false,nearby)
-                     end
-                     break
-                 end
-@@ -1952,7 +1983,8 @@
-         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
-     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
-     if not scale then return false end
--    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,recoveredOrigin=recovered==true or coldGround==true}
-+    local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
-+        recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
-     d.bodyX,d.bodyY=bodyX,bodyY
-     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
-     local segment,pct,best=visualSegment,visualFraction
+                 if not done and not row.partyOnly and id(item) then
+                     local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1738,17 +1738,28 @@
+         or not finite(now) or now<expected.at or now-expected.at>2 or not q then return false end
+     local tracking,selected=safe(stock and stock.IsSuperTrackingQuest),safe(stock and stock.GetSuperTrackedQuestID)
+     if not clean(tracking) or tracking~=true or not finite(selected) or selected~=id then return false end
+-    local mx,my=safe(q.GetNextWaypointForMap,id,expected.map)
++    local exposed,mx,my=pcall(q.GetNextWaypointForMap,id,expected.map)
++    if not exposed or not clean(mx) or not clean(my) then return false end
++    local globalOnly=mx==nil and my==nil
++    local m,x,y
++    if globalOnly then
++        -- The chart reader may return nothing while stock already names
++        -- the next waypoint on that same chart. Don't treat an error,
++        -- partial, hidden, sentinel or cross-chart sample as that gap.
++        m,x,y=safe(q.GetNextWaypoint,id)
++        if not finite(m) or m~=expected.map then return false end
++        mx,my=x,y
++    end
+     local old=expected.autoAuthority
+     if not finite(mx) or not finite(my) or mx<0 or my<0 or mx>1 or my>1 or mx==0 and my==0
+         or mx==old.x and my==old.y then return false end
+-    -- Unchanged notifications stop at the three lightweight native reads.
++    -- A stable chart point still stops before the global/candidate queries.
+     if not ownAutoQuest(id,"nearby") or travelSuspension() or safe(InCombatLockdown)~=false
+         or not verifiedOutdoors() or safe(C_Map.GetBestMapForUnit,"player")~=expected.map then return false end
+     local held,ready=safe(q.IsOnQuest,id),safe(AT.IsQuestReadyForTurnIn,id)
+     if not clean(held) or held~=true or not clean(ready) or ready~=false then return false end
+     local point={map=expected.map,x=mx,y=my}
+-    local m,x,y=safe(q.GetNextWaypoint,id)
++    if not globalOnly then m,x,y=safe(q.GetNextWaypoint,id) end
+     if not (clean(m) and clean(x) and clean(y)) or (m~=nil or x~=nil or y~=nil)
+         and not exactDryRetryGoal(point,{map=m,x=x,y=y}) then return false end
+     if safe(UnitFactionGroup,"player")~=scope.side or (scope.side~="Alliance" and scope.side~="Horde") then return false end
