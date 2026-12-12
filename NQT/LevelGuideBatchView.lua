@@ -7017,9 +7017,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif payout and emptyPane.compare then
                 emptyPane.title:SetText("A nearby hand-in can level you up")
-                emptyPane.summary:SetText(("Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
+                emptyPane.summary:SetText((payout.evidence.available>1 and "Complete %s with %s for %s XP."
+                    or "Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
                 emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
-                emptyPane.compare.caption:SetText("Review hand-in")
+                emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
                 emptyPane.compare:Show()
             elseif bag and emptyPane.compare and (not dungeonPlan or bag.disposition=="actionable" and not live.winner) then
                 local ready=bag.disposition=="actionable"

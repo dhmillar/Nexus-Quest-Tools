@@ -1383,6 +1383,62 @@ function AT.GetFeathermoonFerryOption(origin,goal)
         board.name,board.x*100,board.y*100,land.name)}
 end
 
+-- The canonical berth is deliberately not a dry-shore cell. When a
+-- precise stock pin is on the opposite audited berth, positive dry shore
+-- membership can name the ferry without claiming a walk or a landing.
+function AT.GetFeathermoonCanonicalPinOption(origin,goal,status)
+    local maps,character=C_Map,AT.char
+    if not (status=="unreachable" or status=="offmesh" or status=="provider_missing")
+        or not transitEnabled() or buildEpoch()~="71346" or not maps
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(IsIndoors)~=false
+        or safe(IsInInstance)~=false or safe(IsSwimming)~=false or safe(IsFlying)~=false
+        or safe(IsFalling)~=false or safe(UnitOnTaxi,"player")~=false or safe(InCombatLockdown)~=false
+        or type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")~=false
+        or type(UnitIsDeadOrGhost)=="function" and safe(UnitIsDeadOrGhost,"player")~=false
+        or not checkedPoint(origin) or not checkedPoint(goal) or origin.map~=1444 or goal.map~=1444
+        or safe(maps.GetBestMapForUnit,"player")~=1444 then return end
+    local info=safe(maps.GetMapInfo,1444)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if field(info,"mapID")~=1444 or field(info,"mapType")~=zone or field(info,"parentMapID")~=1414 then return end
+    local function owns()
+        if not rawequal(C_Map,maps) or not rawequal(AT.char,character)
+            or safe(maps.HasUserWaypoint)~=true then return false end
+        local nav,kind=safe(AT.GetWalkingNavigationID)
+        if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return false end
+        local raw=safe(AT.GetNativeUserWaypoint)
+        return checkedPoint(raw) and raw.map==1444 and raw.x==goal.x and raw.y==goal.y
+    end
+    if not owns() then return end
+    local world,X,Y=fromMap(1444,goal)
+    if world~=1 then return end
+    local from,to,required
+    -- A merely nearby sea pin is not the audited stop.
+    if (X-moonDock.wx)^2+(Y-moonDock.wy)^2<=.10^2 then
+        from,to,required=coastDock,moonDock,5422
+    elseif (X-coastDock.wx)^2+(Y-coastDock.wy)^2<=.10^2 then
+        from,to,required=moonDock,coastDock,6651
+    else return end
+    local w,x,y=fromMap(1444,origin)
+    local p=safe(maps.GetPlayerMapPosition,1444,"player")
+    local u,v=coordinates(p)
+    if w~=1 or not u or u~=origin.x or v~=origin.y then return end
+    local id,pos=safe(maps.GetMapPosFromWorldPos,w,safe(CreateVector2D,x,y),1444)
+    local a,b=coordinates(pos)
+    if not ordinary(id) or id~=1444 or not a then return end
+    local W,A,B=fromMap(1444,{x=a,y=b})
+    if W~=w or (A-x)^2+(B-y)^2>.10^2
+        or safe(AT.GetFeathermoonDryShore,origin,true)~=required then return end
+    local board,land=projectShipStop(from),projectShipStop(to)
+    if not board or not land then return end
+    local BW,BX,BY=fromMap(1444,board)
+    local LW,LX,LY=fromMap(1444,land)
+    if BW~=world or (BX-from.wx)^2+(BY-from.wy)^2>.10^2
+        or LW~=world or (LX-X)^2+(LY-Y)^2>.10^2 or not owns()
+        or safe(UnitFactionGroup,"player")~="Alliance" or safe(maps.GetBestMapForUnit,"player")~=1444 then return end
+    return {mode="ferry_option",stage="named_crossing_option",
+        instruction=("Ferry option: %s to %s. No verified walking line to the dock."):format(board.name,land.name)}
+end
+
 local pinCard,pinCardText,pinCardKey,pinCardDismissed,pinCardInstruction,pinCardVisible
 local pinCardTitle,pinCardTitleText,pinCardCharacter
 local pinCardDismissedNative,pinCardStock

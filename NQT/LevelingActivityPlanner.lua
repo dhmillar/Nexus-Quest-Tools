@@ -798,7 +798,7 @@ function AT.CollectLevelingBagActivities(snapshot,c)
     return out
 end
 
--- Optional one-quest hand-in, kept outside every area's prospect cohort.
+-- Optional current hand-in, kept outside every area's prospect cohort.
 -- A static quest endpoint is not proof of the live actor, route or payout.
 -- Require a stock ready marker, signed NPC identity and stable player chart.
 local function payoutField(row,k)
@@ -863,7 +863,7 @@ function AT.CollectLevelingPayoutSources(s,c)
                         seen[q.id]=true
                         out[#out+1]={questID=q.id,title=q.name,actor=actor,entity=entity,mapID=m,x=x,y=y,
                             owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,rawMapID=c.rawMapID,
-                            placeID=s.currentPlaceID,method="native_ready_point"}
+                            placeID=s.currentPlaceID,method="native_ready_point",outdoor=place.kind=="zone"}
                         if #out==8 then return out end
                     end
                 end
@@ -871,6 +871,119 @@ function AT.CollectLevelingPayoutSources(s,c)
         end
     end
     return out
+end
+-- Combined payouts need independent ordinary objective evidence. Two
+-- concurrent Ready flags can consume the same cloth, money or quest item.
+-- The full, unchanged stock objective shape and carried quantity must
+-- agree; we deliberately do not add same-item quests or any fee here.
+local function circuitRequirements(v)
+    if not v.outdoor then return end
+    local Q=C_QuestLog
+    local q=v.questID
+    local plan=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    local expected=plan and plan[10]
+    if not (plan and plan[4]==0 and plan[9]==v.title and type(expected)=="table"
+        and #expected>=1 and #expected<=8 and get(Q and Q.IsRepeatableQuest,q)==false
+        and get(Q and Q.GetRequiredMoney,q)==0
+        and not (AT.ForeverLevelingCompletionWindows and AT.ForeverLevelingCompletionWindows[q])) then return end
+    local timer=get(Q and Q.GetTimeAllowed,q)
+    if type(timer)=="number" and timer>0 then return end
+    local live=get(Q and Q.GetQuestObjectives,q)
+    if not (type(live)=="table" and #live==#expected) then return end
+    local items={}
+    for i,o in ipairs(expected) do
+        local r=live[i]
+        local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+        local count=o[3]
+        local got=payoutField(r,"numFulfilled")
+        if not (kind and id(o[2]) and id(count) and n(got) and got>=count
+            and payoutField(r,"type")==kind and payoutField(r,"finished")==true
+            and payoutField(r,"numRequired")==count) then return end
+        if kind=="item" then items[o[2]]=(items[o[2]] or 0)+count end
+    end
+    for item,needed in pairs(items) do
+        local amount=get(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+        if not (n(amount) and amount>=needed) then return end
+    end
+    return items
+end
+local function samePayoutContact(a,b)
+    return a.actor==b.actor and a.entity==b.entity and a.mapID==b.mapID and a.x==b.x and a.y==b.y
+end
+local function circuitCompatible(a,b)
+    if a.proof.questID==b.proof.questID or a.proof.title==b.proof.title then return end
+    for item in pairs(a.items) do if b.items[item] then return end end
+    -- Frozen authored dependencies may also expose two simultaneously
+    -- advertised versions of one payout while the client updates.
+    local db=AT.NQTDB
+    local function dependent(from,to)
+        local left,seen={from},{}
+        for i=1,24 do
+            if #left==0 then return false end
+            local q=table.remove(left)
+            if q==to then return true end
+            if not seen[q] then
+                seen[q]=true
+                local hard=db and db.RecordedStartPrerequisites
+                local soft=db and db.GuideChainPredecessors
+                for _,k in ipairs(hard and hard[q] or {}) do left[#left+1]=k end
+                for _,k in ipairs(soft and soft[q] or {}) do left[#left+1]=k end
+            end
+        end
+        return #left>0
+    end
+    return not dependent(a.proof.questID,b.proof.questID) and not dependent(b.proof.questID,a.proof.questID)
+end
+local function readyCircuit(eligible,gap)
+    local locale=get(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local groups={}
+    for _,e in ipairs(eligible) do
+        local match
+        for _,g in ipairs(groups) do
+            if samePayoutContact(g[1].proof,e.proof) then match=g;break end
+        end
+        if match then match[#match+1]=e else groups[#groups+1]={e} end
+    end
+    local selected
+    for _,g in ipairs(groups) do
+        if #g>=2 then
+            local proven={}
+            for _,e in ipairs(g) do
+                e.items=circuitRequirements(e.proof)
+                if e.items then proven[#proven+1]=e end
+            end
+            local best,bestXP
+            local function offer(total,a,b,c)
+                local length=c and 3 or 2
+                if total>=gap and (not best or length<#best or length==#best and total>bestXP) then
+                    best,bestXP=c and {a,b,c} or {a,b},total
+                end
+            end
+            for i,a in ipairs(proven) do
+                for j=i+1,#proven do
+                    local b=proven[j]
+                    if circuitCompatible(a,b) then
+                        local xp=a.xp+b.xp
+                        offer(xp,a,b)
+                        if not best or #best==3 then
+                            for k=j+1,#proven do
+                                local c=proven[k]
+                                if xp+c.xp>=gap and circuitCompatible(a,c) and circuitCompatible(b,c) then offer(xp+c.xp,a,b,c) end
+                            end
+                        end
+                    end
+                end
+            end
+            if best then
+                -- Separate NPCs/cards may each be feasible. Without
+                -- comparable routes, don't choose a multi-quest stop between them.
+                if selected then return end
+                selected={members=best,xp=bestXP}
+            end
+        end
+    end
+    return selected
 end
 function AT.ChooseLevelingPayout(s,c,sources)
     if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax)
@@ -883,7 +996,7 @@ function AT.ChooseLevelingPayout(s,c,sources)
     if not (ok and world and coordinate(px) and coordinate(py) and finite(w,1000000) and finite(h,1000000)
         and w>0 and h>0) then return end
     local gap=c.xpMax-c.xp
-    local eligible={}
+    local eligible,single={},{}
     for _,v in ipairs(sources) do
         local q=v.questID
         local d=((v.x-px)*w)^2+((v.y-py)*h)^2
@@ -895,32 +1008,62 @@ function AT.ChooseLevelingPayout(s,c,sources)
             and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q]) then
             local payout=get(Q and Q.GetQuestRewardXP,q)
             if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
-            if id(payout) and payout>=gap then eligible[#eligible+1]={proof=v,xp=payout,distance=math.sqrt(d)} end
+            if id(payout) then
+                local exact={proof=v,xp=payout,distance=math.sqrt(d)}
+                eligible[#eligible+1]=exact
+                if payout>=gap then single[#single+1]=exact end
+            end
         end
     end
     if #eligible==0 then return end
-    table.sort(eligible,function(a,b)
+    local function byDistance(a,b)
         if a.distance~=b.distance then return a.distance<b.distance end
         if a.xp~=b.xp then return a.xp>b.xp end
         return a.proof.questID<b.proof.questID
-    end)
-    local best=eligible[1]
-    for i=2,#eligible do
-        local alt=eligible[i]
-        if alt.distance-best.distance>5 then break end
-        if alt.proof.entity~=best.proof.entity or alt.proof.x~=best.proof.x or alt.proof.y~=best.proof.y then return end
     end
+    local best,bundle
+    if #single>0 then
+        table.sort(single,byDistance)
+        best=single[1]
+        for i=2,#single do
+            local alt=single[i]
+            if alt.distance-best.distance>5 then break end
+            if alt.proof.entity~=best.proof.entity or alt.proof.x~=best.proof.x or alt.proof.y~=best.proof.y then return end
+        end
+    elseif #eligible>=2 then
+        table.sort(eligible,byDistance)
+        bundle=readyCircuit(eligible,gap)
+        best=bundle and bundle.members[1]
+    end
+    if not best then return end
     local t=best.proof
-    return {id="payout:"..t.questID..":"..t.entity,kind="payout",stage="ready_turnin",title=t.title,mapID=t.mapID,
-        disposition="actionable",evidence={available=1,reportedXP=best.xp,estimatedXP=0,unknownRewards=0,scouts=0,
-            rewardScope="observed_ready_turnin",xpToLevel=gap,coversNextLevel=true},
-        steps={{kind="turnin",title=t.title,detail=("Speak with %s · %d yd direct"):format(t.actor,math.floor(best.distance+.5)),
-            questID=t.questID,mapID=t.mapID,x=t.x,y=t.y,actor=t.actor,routeEvidence="scene",actionable=true}},
-        blockers={"Hand in manually. No verified route; allow bag space if the reward needs it."},token=t}
+    local exact=bundle and bundle.members or {best}
+    local steps,ids={},{}
+    for i,e in ipairs(exact) do
+        local v=e.proof
+        ids[i]=v.questID
+        steps[i]={kind="turnin",title=v.title,
+            detail=bundle and ("Hand in to %s for %d reported XP"):format(v.actor,e.xp)
+                or ("Speak with %s · %d yd direct"):format(v.actor,math.floor(e.distance+.5)),
+            questID=v.questID,mapID=v.mapID,x=v.x,y=v.y,actor=v.actor,routeEvidence="scene",
+            actionable=i==1,reportedXP=e.xp}
+    end
+    return {id="payout:"..table.concat(ids,"+")..":"..t.entity,kind="payout",stage="ready_turnin",
+        title=bundle and ("%d ready hand-ins"):format(#steps) or t.title,mapID=t.mapID,
+        disposition="actionable",evidence={available=#steps,reportedXP=bundle and bundle.xp or best.xp,
+            estimatedXP=0,unknownRewards=0,scouts=0,rewardScope="observed_ready_turnin",xpToLevel=gap,coversNextLevel=true},
+        steps=steps,blockers={"Hand in manually. No verified route; allow bag space if the reward needs it."},token=t}
 end
 function AT.SameLevelingPayout(before,after)
-    return AT.SameLevelingActivityChoice(before,after) and before.kind=="payout"
+    if not (AT.SameLevelingActivityChoice(before,after) and before.kind=="payout"
         and before.evidence.reportedXP==after.evidence.reportedXP and before.evidence.xpToLevel==after.evidence.xpToLevel
+        and #before.steps==#after.steps) then return false end
+    for i,a in ipairs(before.steps) do
+        local b=after.steps[i]
+        if a.questID~=b.questID or a.mapID~=b.mapID or a.x~=b.x or a.y~=b.y
+            or a.actor~=b.actor or a.reportedXP~=b.reportedXP then return false end
+    end
+    return true
 end
 
 -- Narrow adapter for the Leveling view. Existing outdoor rank and dungeon

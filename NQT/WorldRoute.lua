@@ -898,6 +898,10 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
             end
         end
         if scopedZone and not advice then return end
+        if not advice and playerMap==1444 and target.map==1444
+            and (status=="unreachable" or status=="offmesh" or status=="provider_missing") then
+            advice=call(AT.GetFeathermoonCanonicalPinOption,origin,target,status)
+        end
         if not advice and (status=="unreachable" or status=="offmesh") then
             advice=call(AT.GetFeathermoonFerryOption,origin,target)
         end

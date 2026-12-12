@@ -339,9 +339,12 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             and not (choices[1] and choices[1].kind=="payout")
         self.handIn:SetShown(not not showPayout)
         if showPayout then
+            local multi=self.payout.evidence.available>1
+            self.handIn.caption:SetText(multi and "Review hand-ins" or "Review hand-in")
             box(self.handIn,self,w-142,51,128,23)
             if not context.notice then
-                hint=("Level up nearby: hand in %s to %s."):format(self.payout.title,self.payout.steps[1].actor)
+                hint=multi and ("Level up nearby: %d hand-ins with %s."):format(self.payout.evidence.available,self.payout.steps[1].actor)
+                    or ("Level up nearby: hand in %s to %s."):format(self.payout.title,self.payout.steps[1].actor)
             end
         end
         fieldText(self.caption,self,14,53,w-(showPayout and 162 or 28),32,hint)
