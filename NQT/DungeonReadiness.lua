@@ -145,6 +145,56 @@ function AT.GetDungeonGuideNativeLogEvidence(id,inspectIndex)
     end
     return held
 end
+-- The aggregate log marker can lag behind the current QuestLog result.
+-- This witness can only retract a stale Ready badge, never create a pickup
+-- or relocate the objective. Require a complete native combat counter set
+-- independently matched against the exact, indexed and currently held quest.
+function AT.HasVerifiedDungeonCombatRemaining(id,dungeon)
+    local Q=C_QuestLog
+    local locale=safe(GetLocale)
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    if not positive(id) or not title(dungeon) or (locale~="enUS" and locale~="enGB")
+        or version~="1.60.1" or not (build==71139 or build==71309 or build==71346) then return end
+    local membership=safe(AT.ForeverDungeonsForQuest,id)
+    local record=field(AT.ForeverLevelGuideQuests,id)
+    local objectives=field(record,10)
+    if not (usable(membership,"table") and #membership==1 and field(membership,1)==dungeon
+        and field(record,4)==81 and usable(objectives,"table") and #objectives>=1 and #objectives<=6
+        and positive(field(record,2)) and title(field(record,9))) then return end
+    local index=safe(Q and Q.GetLogIndexForQuestID,id)
+    local row=positive(index) and index<=512 and safe(Q and Q.GetInfo,index)
+    if field(row,"questID")~=id or field(row,"isHeader")~=false or field(row,"isHidden")~=false
+        or field(row,"isTask")~=false or field(row,"title")~=record[9] or field(row,"level")~=record[2]
+        or safe(Q and Q.GetQuestDifficultyLevel,id)~=record[2] or safe(Q and Q.IsOnQuest,id)~=true
+        or safe(Q and Q.IsQuestFlaggedCompleted,id)~=false or safe(Q and Q.IsRepeatableQuest,id)~=false
+        or safe(Q and Q.IsFailed,id)~=false or safe(Q and Q.IsQuestDisabledForSession,id)~=false
+        or safe(Q and Q.ReadyForTurnIn,id)~=false then return end
+    local live=safe(Q and Q.GetQuestObjectives,id)
+    if not (usable(live,"table") and #live==#objectives) then return end
+    local names=field(AT.QuestMobData,"creatures")
+    local checked,remaining={},false
+    for i,t in ipairs(objectives) do
+        local npc,goal=field(t,2),field(t,3)
+        local actor=field(field(names,npc),1)
+        if field(t,1)~=1 or not (positive(npc) and positive(goal) and title(actor))
+            or safe(AT.IsScriptedQuestObjective,id,{type="monster",npcID=npc},actor.." slain")~=false then return end
+        local matched
+        for j=1,#live do
+            local o=field(live,j)
+            local n,need,finish=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+            if field(o,"type")=="monster" and number(n) and n%1==0 and n<=goal and need==goal
+                and finish==(n==goal) and field(o,"text")==("%s slain: %d/%d"):format(actor,n,goal) then
+                if matched or checked[j] then return end
+                matched=j
+                if not finish then remaining=true end
+            end
+        end
+        if not matched then return end
+        checked[matched]=true
+    end
+    return remaining
+end
 function AT.GetUniqueDungeonQuestRows(place,includeLocked)
     local rows,seen,locks,rank={},{},{},{}
     local function append(source,locked)

@@ -3096,7 +3096,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local state=safe(Q and Q.ReadyForTurnIn,q)
         return state==true or state==1
     end
-    local function guidePhaseReady(q)
+    local function guidePhaseReady(q,dungeon)
         local state=safe(Q and Q.ReadyForTurnIn,q)
         if state==true or state==1 then return true end
         local legacy=ready[q] or safe(AT.IsQuestReadyForTurnIn,q)==true
@@ -3104,7 +3104,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- progress outweighs a stale ready bit. Unknown stays compatible.
         if legacy and (state==false or state==0) and (coherentIncompleteObjective(q,true)
             or AT.HasUnfinishedLevelGuideExploration(q)
-            or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))) then
+            or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))
+            or (dungeon and state==false and safe(AT.HasVerifiedDungeonCombatRemaining,q,dungeon)==true)) then
             return false,true
         end
         return legacy
@@ -3883,7 +3884,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                         dialogReady=false
                     end
                     local phaseReady,liveIncomplete
-                    if h and not failed and not dialogReady then phaseReady,liveIncomplete=guidePhaseReady(q) end
+                    if h and not failed and not dialogReady then
+                        local dungeon=p.kind=="dungeon" and canConsider and level==reported and pickupOwner==AT.char
+                            and validName(pickupGUID) and pickupGUID==safe(UnitGUID,"player") and p.name or nil
+                        phaseReady,liveIncomplete=guidePhaseReady(q,dungeon)
+                    end
                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
                     local qname=nativeRow and validName(nativeRow.title) and nativeRow.title
@@ -3958,6 +3963,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                     score.held=h~=nil
                     score.journeyLiveIncomplete=liveIncomplete or nil
+                    score.dungeonCombatPhaseCheck=status=="Turn in" and not dialogReady and p.kind=="dungeon" and canConsider
+                        and level==reported and pickupOwner==AT.char and validName(pickupGUID) and true or nil
                     score.journeyFailed=failed or nil
                     score.waitingForWool=woolTier==0 and woolPair and status=="Turn in"
                         and (q==woolPair[1] or q==woolPair[2]) or nil

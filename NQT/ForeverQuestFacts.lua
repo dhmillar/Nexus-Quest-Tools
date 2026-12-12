@@ -14533,6 +14533,8 @@ AT.RankQuestObjectOpenedEvidence={
   [258772]={record=466739,count=15,title="Harvesting Windstones",mask="ffffffffffffffff",side=0,[0]={{613286,7,7,2521,"Raw Windstone"}}},
  },
  [93737]={
+  [260881]={record=467281,count=1,title="The Broken Construct",mask="aa2aaaaa4e0ab3b2",side=2,after={467280,256083,"listen to what riaani nightwind has to say"},[0]={{616468,1,3,2521,"Construct Parts",12}},[1]={{616468,1,1,2521,"Construct Parts",12}}},
+  [260883]={record=467282,count=1,title="The Broken Construct",mask="aa2aaaaa4e0ab3b2",side=2,after={467280,256083,"listen to what riaani nightwind has to say"},[0]={{616466,1,2,2521,"Construct Parts",12}},[1]={{616466,1,1,2521,"Construct Parts",12}}},
   [260880]={record=467283,count=1,title="The Broken Construct",mask="aa2aaaaa4e0ab3b2",side=2,[1]={{616467,1,5,2521,"Construct Parts"}}},
  },
  [93927]={
@@ -14574,6 +14576,46 @@ AT.RankQuestObjectOpenedEvidence={
  },
  [99153]={
   [286269]={record=479471,count=1,title="The One That Got Away",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{694895,1,1,1420,"Glowing Crystal Fragment"}}},
+ },
+ -- Further exact previously missing named object/item contexts, Dec 9–12.
+ -- Efficient Games CC BY 4.0, Forever 71346 export d74e9243 (see README).
+ [70]={
+  [910]={record=379983,count=1,title="The Legend of Stalvan",mask="ffffffffffffffff",side=1,[1]={{1560,1,1,1429,"Storage Chest",12}}},
+ },
+ [815]={
+  [4890]={record=381247,count=3,title="Break a Few Eggs",mask="ffffffffffffffff",side=2,[0]={{3240,3,3,1411,"Taillasher Eggs",12}}},
+ },
+ [825]={
+  [4863]={record=380544,count=3,title="From The Wreckage....",mask="ffffffffffffffff",side=2,[0]={{3236,3,3,1411,"Gnomish Toolbox",12}}},
+ },
+ [834]={
+  [4918]={record=380769,count=5,title="Winds in the Desert",mask="ffffffffffffffff",side=2,[0]={{3290,5,5,1411,"Stolen Supply Sack",12}}},
+ },
+ [2609]={
+  [8431]={record=380268,count=1,title="The Touch of Zanzil",mask="ffffffffffffffff",side=1,class=4,[1]={{140911,1,1,1453,"Spool of Light Chartreuse Silk Thread",12}}},
+ },
+ [4402]={
+  [11583]={record=383296,count=10,title="Galgar's Cactus Apple Surprise",mask="ffffffffffffffff",side=2,[0]={{171938,10,10,1411,"Cactus Apple",12}}},
+ },
+ [6394]={
+  [16332]={record=383764,count=1,title="Thazz'ril's Pick",mask="ffffffffffffffff",side=2,[0]={{178087,1,1,1411,"Thazz'ril's Pick",12}}},
+ },
+ [96822]={
+  [275713]={record=474471,count=1,title="For Honor",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{656180,1,1,1411,"Raider's Bow",12}}},
+  [275716]={record=474472,count=1,title="For Honor",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{656181,1,1,1411,"Raider's Battleaxe",12}}},
+  [275717]={record=474473,count=1,title="For Honor",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{656182,1,1,1411,"Raider's Shield",12}}},
+ },
+ [97237]={
+  [277194]={record=475497,count=1,title="Shelf Picked",mask="ffffffffffffffff",side=1,[1]={{660730,1,1,1453,"Trollbane Conquests",12}}},
+  [277195]={record=475498,count=1,title="Shelf Picked",mask="ffffffffffffffff",side=1,[1]={{660729,1,1,1453,"The Forsaken Ally",12}}},
+  [277196]={record=475499,count=1,title="Shelf Picked",mask="ffffffffffffffff",side=1,[1]={{660731,1,1,1453,"Field Accounts of Horde Razings",12}}},
+  [277197]={record=475496,count=1,title="Shelf Picked",mask="ffffffffffffffff",side=1,[1]={{660732,1,1,1453,"Cycles of Morality",12}}},
+ },
+ [97279]={
+  [277653]={record=475713,count=6,title="Wayward Weapons",mask="ffffffffffffffff",side=2,[0]={{673476,6,6,1411,"Abandoned Training Weapon",12}}},
+ },
+ [97326]={
+  [277952]={record=475806,count=8,title="Rocks to Rests",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{661446,4,4,1454,"Smooth Boulder",12},{661448,2,2,1454,"Smooth Boulder",12},{661449,2,2,1454,"Smooth Boulder",12}}},
  },
 }
 

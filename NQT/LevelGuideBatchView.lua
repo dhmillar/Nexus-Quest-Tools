@@ -7511,6 +7511,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 if held and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil) then
                                     return true
                                 end
+                                -- A stale positive in the indexed row
+                                -- must not mask exact native missing kills.
+                                local scope=self.result and self.result.levelingOfferIdentity
+                                if held and ready==false and q.dungeonCombatPhaseCheck and scope and scope.owner==AT.char and scope.guid==characterKey()
+                                    and scope.level==read(UnitLevel,"player") and scope.faction==read(UnitFactionGroup,"player")
+                                    and scope.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                                    and read(AT.HasVerifiedDungeonCombatRemaining,q.id,p.name)==true then return true end
                             end
                         end
                         if (pickup or objective) and exactVisibleNativeHold(Q,q.id)

@@ -511,6 +511,9 @@ The Rank Quest quest-item button hover shows the exact use context when a record
 
 ### Rank Quest additional loot sources
 
+Rank Quest shows additional exact **Recorded object sources** for current held item objectives, with the named object and its observed solo or party opening sample. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The sample is not a drop chance, spawn promise or route. Existing receipts retain their dates and mode.
+
+
 An exact corpse observation with too few opened loots appears as a recorded source on the existing creature hover, not as an estimated drop rate. For a few objectives whose older observations cannot be represented by a unique target portrait, hover **More recorded loot sources** to see the named source and its original build/mode/counts separately. Neither display changes the target list or your route. Data adapts the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Some existing creature choices also show their exact observed item-slot and quest-conditioned opened-loot counts directly on hover, with the original build and party or solo context. These are current source observations, not per-kill rates or new target choices. Adapted from the [pinned Efficient Games Forever data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

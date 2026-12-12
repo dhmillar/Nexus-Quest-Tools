@@ -3823,7 +3823,7 @@ function lifecycle.overflowObjective(qid,item,signature,record)
             matched=o
         end
     end
-    return matched
+    return matched,objectives
 end
 
 -- Only the existing manual combat buttons depend on this snapshot. Inspect
@@ -3979,7 +3979,35 @@ end
 
 -- This is source evidence only. It deliberately does not alter the candidate
 -- list, mob identity mapping, click handler, or what World Routes may target.
-function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
+function lifecycle.objectReceiptPhase(qid,entry,rows)
+    if not entry.after then return true end
+    if not is(rows,"table") then return end
+    local want=entry.after
+    local found
+    for i=1,math.min(32,#rows) do
+        local o=rows[i]
+        local text=field(o,"text")
+        local caption=dropName(text)
+        caption=caption and caption:lower()
+        local rec,valid=lifecycle.overflowRecord(o)
+        if rec==want[1] or caption==want[3] then
+            if found or not valid or rec and rec~=want[1]
+                or field(o,"type")~="monster" or caption~=want[3]
+                or field(o,"finished")~=true then return end
+            for _,k in ipairs({"questID","questId","numRequired","numFulfilled"}) do
+                local expected=(k=="questID" or k=="questId") and qid or 1
+                if not ordinary(o[k]) or o[k]~=nil and o[k]~=expected then return end
+            end
+            for _,k in ipairs({"npcID","npcId","creatureID","creatureId","objectID","objectId"}) do
+                if not ordinary(o[k]) or o[k]~=nil and o[k]~=want[2] then return end
+            end
+            found=true
+        end
+    end
+    return found
+end
+
+function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
     local byItem=bucket and id(qid) and bucket[qid]
     local entry=byItem and id(item) and byItem[item]
     if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
@@ -4034,6 +4062,23 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
             local want=(key=="typeId" or key=="typeID") and 1 or qid
             if not ordinary(v) or v~=nil and v~=want then return end
         end
+    end
+    if recentKind=="object" then
+        if not lifecycle.currentVendorQuest(qid) then return end
+        for _,key in ipairs({"typeId","typeID","questId","questID"}) do
+            local v=o[key]
+            local want=(key=="typeId" or key=="typeID") and 1 or qid
+            if not ordinary(v) or v~=nil and v~=want then return end
+        end
+        for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+            local v=o[key]
+            if not ordinary(v) or v~=nil and (not is(v,"boolean") or v==(key~="isAvailable")) then return end
+        end
+        if entry.class then
+            local _,_,class=call(UnitClass,"player")
+            if not id(class) or class~=entry.class then return end
+        end
+        if not lifecycle.objectReceiptPhase(qid,entry,liveRows) then return end
     end
     local mode=group and 1 or 0
     local rows=entry[mode]
@@ -4110,12 +4155,12 @@ function lifecycle.hiddenEvidenceCount(qid,item,o)
     return count
 end
 
-function lifecycle.recentOpenedCount(qid,item,o,kind)
+function lifecycle.recentOpenedCount(qid,item,o,kind,liveRows)
     local bucket
     if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
     elseif kind=="material" then bucket=AT.RankQuestOrdinaryMaterialEvidence
     else bucket=AT.RankQuestRecentCreatureEvidence end
-    local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,kind)
+    local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,kind,liveRows)
     return rows and #rows or 0,mode,build
 end
 
@@ -4165,15 +4210,15 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
         a:SetScript("OnEnter",function(self)
             if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
             local kind=self.recentKind
-            if kind=="material" or kind=="creature" then lifecycle.closeOpenedReceipt(self) end
-            local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
+            if kind=="material" or kind=="creature" or kind=="object" then lifecycle.closeOpenedReceipt(self) end
+            local live,liveRows=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
             if not live then return end
             local bucket
             if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
             elseif kind=="material" then bucket=AT.RankQuestOrdinaryMaterialEvidence
             elseif kind=="creature" then bucket=AT.RankQuestRecentCreatureEvidence
             else bucket=AT.RankQuestHiddenOpenedEvidence end
-            local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,kind)
+            local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,kind,liveRows)
             if not rows or not kind and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
             if kind=="material" and (mode~=self.materialMode or build~=self.materialBuild) then return end
             stopQuestHover()
@@ -4181,8 +4226,12 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
             tip:SetOwner(self,"ANCHOR_RIGHT")
             if self.objectSample then
                 tip:SetText("Recorded object sources")
-                tip:AddLine(("Forever b%d · %s · Dec 9–11, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
+                local day=rows[1][6] or 11
+                for i=2,#rows do if (rows[i][6] or 11)~=day then day=nil;break end end
+                tip:AddLine(("Forever b%d · %s%s"):format(build,mode==1 and "party" or "solo",
+                    day and (" · Dec 9–%d, 2026"):format(day) or ""),.69,.82,.88,true)
                 for _,r in ipairs(rows) do
+                    if not day then tip:AddLine(("Recorded Dec 9–%d, 2026"):format(r[6] or 11),.69,.82,.88,true) end
                     local where=mapName(r[4])
                     if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
                     tip:AddLine(("%s (object %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
@@ -4776,7 +4825,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     if landmark then add(landmark,0,.56,.86,.83) end
                 end
                 if not omitLoot and not done and not row.partyOnly and id(item) then
-                    local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
+                    local count=lifecycle.recentOpenedCount(row.id,item,o,"object",list)
                     if count>0 then
                         local f,y,h=add(("Recorded object sources (%d)"):format(count),0,.58,.83,.87)
                         lootLinks=lootLinks+1
@@ -6697,7 +6746,7 @@ function AT.InitQuestHUD()
             hideObjectiveMobTip(tip.owner)
         end
         local material=lifecycle.openedReceiptOwner
-        if material and (material.recentKind=="material" or material.recentKind=="creature") and (event=="GROUP_ROSTER_UPDATE"
+        if material and (material.recentKind=="material" or material.recentKind=="creature" or material.recentKind=="object") and (event=="GROUP_ROSTER_UPDATE"
             or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
             lifecycle.closeOpenedReceipt(material)
         end
