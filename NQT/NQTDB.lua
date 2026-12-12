@@ -20,10 +20,21 @@ db.RoamingTurnInIdentities={
 -- https://foreverdb.net/quest/95775-the-drowned-city
 -- https://foreverdb.net/quest/95913-fit-for-a-princess
 -- https://foreverdb.net/quest/95961-stepped-out
--- Only filter catalog/recorded offers; do not veto a native start or a held quest.
+-- Require prior completion for recorded starts and map-only offers; not for a live NPC offer or a held quest.
 db.RecordedStartPrerequisites={
  -- Forever prerequisite confirmed by direct client observations: https://foreverdb.net/ko/quest/144-messenger-to-westfall
  [144]={143},
+ -- Corroborated Forever completion prerequisites (positive player observations).
+ -- Keep the remaining GuideChainPredecessors advisory: nextQuestId alone is not a requirement.
+ -- An exact live NPC dialogue may still supersede missing history.
+ -- https://foreverdb.net/fr/quest/191-panther-mastery  (#191 Complete first -> #192)
+ [192]={191},
+ -- https://foreverdb.net/ru/quest/916-webwood-venom  (#916 Complete first -> #917)
+ [917]={916},
+ -- https://foreverdb.net/zh/quest/1691-more-wastewander-justice  (#1690 Complete first -> #1691)
+ [1691]={1690},
+ -- https://foreverdb.net/de/quest/2863-alpha-strike  (#2862 Complete first -> #2863)
+ [2863]={2862},
  -- Forever build 71139: Fool Me Twice explicitly leads to The Talisman of Kazdor.
  [80411]={80526},
  [95613]={95603},
