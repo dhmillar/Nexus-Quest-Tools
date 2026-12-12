@@ -1644,6 +1644,79 @@ function AT.GetRankQuestShredderChapters(qid,list)
     return result
 end
 
+-- Held faction variants only. The objective is the assembled pendant; the
+-- two exact carried halves are separate from the native progress counter.
+-- Native Forever templates and a witnessed cast: Efficient Games, CC BY 4.0,
+-- commit 4168be383450c5ffe20ee12fbcd751c2c7ba6c65. No GPS or range prediction.
+function AT.GetRankQuestSeaLionAssembly(qid,list)
+    if not pos(qid) or (qid~=30 and qid~=272) or not english()
+        or not public(list,"table") or #list~=1 then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1"
+        or (build~=71139 and build~=71309 and build~=71346) then return end
+    local faction= qid==30 and "Horde" or "Alliance"
+    if value(UnitFactionGroup,"player")~=faction or type(UnitClass)~="function" or type(UnitRace)~="function" then return end
+    local classOK,_,_,class=pcall(UnitClass,"player")
+    local raceOK,_,_,race=pcall(UnitRace,"player")
+    if not classOK or not pos(class) or class~=11 or not raceOK or not pos(race) then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.ReadyForTurnIn,qid)==true
+        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local expectedMask=qid==30 and "00000002000000a0" or "0000000100000008"
+    local target=def and def[10] and def[10][1]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~="Trial of the Sea Lion" or title~=nil and title~=def[9] or def[5]~=expectedMask
+        or not target or #def[10]~=1 or target[1]~=2 or target[2]~=15885 or target[3]~=1
+        or value(AT.QuestCatalogRaceAllows,def[5],race,faction=="Horde" and 2 or 1)~=true then return end
+    local o=list[1]
+    if not public(o,"table") or not public(o.type,"string") or o.type~="item" then return end
+    local match,known=nativeActionIdentity(o,nativeActionRecords,qid==30 and 380090 or 380044)
+    if not match or not (known or cleanObjective(o.text)=="pendant of the sea lion")
+        or not nativeActionIdentity(o,{"itemID","itemId","objectID","objectId"},15885) then return end
+    for _,k in ipairs({"npcID","npcId","creatureID","monsterID","gameObjectID","areaTriggerID","spellID"}) do
+        if not public(o[k],"nil") then return end
+    end
+    local need,got=o.numRequired,o.numFulfilled
+    if not pos(need) or need~=1 or not public(got,"number") or got~=math.floor(got) or got<0
+        or not public(o.finished,"boolean") or o.finished~=(got>=need) then return end
+    if public(o.text,"string") then
+        local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
+        if left and (tonumber(left)~=got or tonumber(right)~=need) then return end
+    end
+    local count=C_Item and C_Item.GetItemCount or GetItemCount
+    local function carried(item)
+        local n=value(count,item,false,false,false,false)
+        if public(n,"number") and n>=0 and n%1==0 then return n>0 end
+    end
+    local completed=carried(15885)
+    if completed or o.finished then
+        return {hint="Pendant assembled. Bring it to Dendrite Starblaze in Nighthaven, Moonglade."}
+    end
+    local endurance,agility=carried(15882),carried(15883)
+    if completed==nil or endurance==nil or agility==nil then return end
+    if not endurance and not agility then
+        return {hint="Both pendant halves are missing. Ask the residents of Moonglade for clues."}
+    elseif not endurance then return {hint="Aquatic Agility half in bags. Find the Half Pendant of Aquatic Endurance."}
+    elseif not agility then return {hint="Aquatic Endurance half in bags. Find the Half Pendant of Aquatic Agility."} end
+    local result={hint="Both halves are in your bags. Combine them at the Shrine of Remulos in Moonglade."}
+    -- Only a known Moonglade chart exposes the fallback tile. This does
+    -- not certify cast range: the native Shrine interaction still gates it.
+    if value(C_Map and C_Map.GetBestMapForUnit,"player")~=1450 then return result end
+    local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if type(getSpell)~="function" then return result end
+    local ok,_,spell=pcall(getSpell,15883)
+    if ok and pos(spell) and spell==19720 then result.tiles={15883}
+    elseif ok and public(spell,"nil") then result.requests={15883} end
+    return result
+end
+function AT.GetRankQuestHeldAssembly(qid,list)
+    if not pos(qid) then return end
+    if qid==6504 then return AT.GetRankQuestShredderChapters(qid,list) end
+    return AT.GetRankQuestSeaLionAssembly(qid,list)
+end
+
 function AT.GetNativeQuestObjectAction(qid,item,o)
     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
     if not set or not english() or not public(item,"nil") or not public(o,"table")

@@ -1441,7 +1441,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if desk.roadbook and not desk.preview and not desk.followHere
                 and (not desk.chosen or desk.chosen.id~=desk.roadbook.area) then desk.preview=desk.roadbook.area end
             desk.pickupHandoff,desk.roadbook=nil,nil
-            desk.focus=e~=desk.plan.entries[1] and e.item.id or nil
+            desk.focus=(e~=desk.plan.entries[1] or desk.chosen and desk.chosen.scope=="quick_level"
+                and e.item.id~=desk.chosen.questID) and e.item.id or nil
             desk.reading=nil;clearNotice();frame:Update()
         end
     end
@@ -1562,10 +1563,22 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         end
         if not desired and self.chosen then
+            local held=self.chosen.scope=="quick_level" and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true
             for _,a in ipairs(areas) do
-                if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then desired=a.id;break end
+                if a.id==self.chosen.id and a.confirmed>0 and a.preferredCount>0 then
+                    if self.chosen.scope~="quick_level" or held then desired=a.id;break end
+                    for _,row in ipairs(a.rows) do
+                        if row.id==self.chosen.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred then
+                            desired=a.id;break
+                        end
+                    end
+                    break
+                end
             end
-            if not desired then self.chosen=nil end
+            -- The accepted quest is no longer a forecast row. If the
+            -- area has no other offers, its owned Follow drawer can still
+            -- show objectives without forcing an empty Atlas itinerary.
+            if not desired and not held then self.chosen=nil end
         end
         if desired then
             for i,a in ipairs(zones) do if a.id==desired then return a,i end end
@@ -1967,6 +1980,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local plan=self.plan
         local selected=plan.byID[self.focus]
+        local booked=self.chosen
+        local exact=not selected and not self.preview and not self.followHere and booked and booked.scope=="quick_level"
+            and booked.id==a.id and plan.byID[booked.questID]
+        if exact and exact.item.actionable and exact.item.action=="pick_up" and not exact.item.partyDeferred then selected=exact end
         if self.roadbook then
             local leg=plan.byID[self.roadbook.id]
             if self.roadbook.area==a.id and leg and sameContact(self.roadbook.contact,leg.contact) then
@@ -1974,7 +1991,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             else
                 self.roadbook,self.focus,selected=nil,nil,nil
             end
-        elseif not selected or selected==plan.entries[1] and not (contacts and contacts[self.focus]) then
+        elseif not selected or selected==plan.entries[1] and not (contacts and contacts[self.focus])
+            and not (self.focus and booked and booked.scope=="quick_level" and self.focus~=booked.questID) then
             self.focus=nil
         end
         local e=selected or plan.entries[1]
@@ -2263,17 +2281,18 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             and (travelling or not (w.result and id(w.result.currentMap))
                 or w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
     end
-    local function option(area,item)
+    local function option(area,item,forecast)
         if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
         local src=area.sources[item.id]
         local q=src and src.quest
         local method=q and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
         local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
-        if not (src and id(src.offerMap) and src.offerMap==w.result.currentMap and read(IsInInstance)==false) then return end
+        if not (src and id(src.offerMap) and (forecast or src.offerMap==w.result.currentMap)
+            and read(IsInInstance)==false) then return end
         if method=="map_offer" and item.giver and type(p)=="table" and p.map==src.offerMap
             and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
             and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1 then return src end
-        if (method=="gossip" or method=="greeting" or method=="detail")
+        if src.offerMap==w.result.currentMap and (method=="gossip" or method=="greeting" or method=="detail")
             and safeTitle(q.journeyLiveOfferActor) then return src end
     end
     local function position(obj,parent,x,y,ww,hh)
@@ -2612,7 +2631,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText(self.caption:GetText())
             local group=batchHere()
-            local msg=run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
+            local msg=run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
+                or run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
                 or group and ("Follow %d confirmed quests at this contact after you accept them in game."):format(math.min(4,1+#group))
                 or "Follow this one expedition quest after you accept it in game."
             GameTooltip:AddLine(msg.." Does not change tracking.",1,1,1,true)
@@ -2627,6 +2647,23 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     function follow:ReplaceStop(qid)
         if run and not run.members and run.phase=="armed" and run.item.id~=qid then clear() end
+    end
+    function follow:ArmQuick(choice,area,item)
+        -- The explicit Use next level action, not Preview or a rank-first
+        -- area, consents only to a passive handoff for this exact pickup.
+        local source=choice and choice.scope=="quick_level" and choice.questID==item.id
+            and choice.owner==AT.char and choice.character==characterKey() and choice.character
+            and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+            and frame.areaMode=="leveling" and w.result and not onTaxi() and not item.partyDeferred
+            and option(area,item,true)
+        local side=source and faction()
+        if source and side then
+            run={owner=choice.owner,guid=choice.character,faction=side,map=source.offerMap,
+                area=area,item=item,phase="armed",quick=choice}
+        end
+    end
+    local function pendingQuick()
+        return run and run.quick and run.phase=="armed" and run.quick==desk.chosen and ownsSession()
     end
     function follow:Observe(qid,accepted,liveMap,event)
         if run and run.members then
@@ -2643,8 +2680,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         -- Payout/withdrawal receipts remain authoritative even while an
         -- already accepted quest is crossing an unavailable native chart.
-        if run and not owns() and not pauseSingle(true) then clear() end
-        if not run or qid~=run.item.id then return end
+        if run and not owns() and not pauseSingle(true) and not pendingQuick() then clear() end
+        if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen then return end
         if accepted then
             if not showable() then return end
             if run.phase=="withdrawn" then clear();return end
@@ -2652,8 +2689,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             local active=desk:IsShown() and desk.item
             local stillSelected=active and active.id==qid and desk.area.id==run.area.id
             local lateReceipt=run.awaitingNativeEvent and read(C_QuestLog and C_QuestLog.IsOnQuest,qid)==true
-            if (not stillSelected and not lateReceipt) or read(liveMap)~=run.map then clear();return end
+            if read(liveMap)~=run.map or (not stillSelected and not lateReceipt and not (run.quick and run.quickReady))
+                or run.quick and not run.quickReady then clear();return end
             run.phase="held"
+            if run.quick then opened=run end
             watchControls(true)
         elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
             run.phase="complete";mapNote=nil
@@ -2687,6 +2726,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.lastText=text
     end
     function follow:Render()
+        if run and run.quick and (not ownsSession() or run.quick~=desk.chosen) then clear() end
         if not showable() then
             if pauseSingle() then
                 run.travelPaused=true
@@ -2713,7 +2753,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     body(self,run.phase=="complete" and "Turn-in confirmed. The guide will update when your location is ready."
                         or "Your quest is still followed. Its next step will appear when the game confirms your location.",sw,sh)
                 end
-            elseif pauseSingle(true) or run and run.members and ownsSession() then
+            elseif pendingQuick() or pauseSingle(true) or run and run.members and ownsSession() then
+                if pendingQuick() then run.quickReady=nil end
                 -- Transient map hydration must hide actions without losing
                 -- the in-session stop or marking a visit on stale coordinates.
                 self.mapProof,self.mapMember,self.nextLeg,mapNote=nil,nil,nil,nil
@@ -2726,7 +2767,19 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local detailsShown=desk:IsShown() and desk.details:IsShown()
         local view=desk:IsShown() and not detailsShown
         local armable=view and option(desk.area,desk.item)
-        if run and not run.members and run.phase=="armed" and not detailsShown
+        if pendingQuick() then
+            if w.result.currentMap~=run.map then run.quickReady=nil
+            elseif armable and desk.item.id==run.item.id and desk.area.id==run.area.id then
+                -- Independently re-read the exact source at the actual
+                -- pickup chart. A nearby lookalike must not arm this plan.
+                if recheck(run.area,run.item,desk.area,desk.item)
+                    or sameContact(pickupContact(run.area,run.item,run.map),pickupContact(desk.area,desk.item,run.map)) then
+                    run.quickReady=true
+                else clear() end
+            elseif not (run.quickReady and trackedRecord(run.item.id)) then
+                if not detailsShown then clear() end
+            end
+        elseif run and not run.members and run.phase=="armed" and not detailsShown
             and (not armable or desk.item.id~=run.item.id or desk.area.id~=run.area.id
                 or not recheck(run.area,run.item,desk.area,desk.item)) then
             -- A log refresh can remove the exact pickup before the native
@@ -4993,6 +5046,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 desk:Reset()
                 desk.chosen={id=fresh.id,owner=AT.char,character=characterKey(),
                     scope=scope,level=w.result.level,questID=first.item.id,firstPayoutXP=pay}
+                if scope=="quick_level" and areaPicker.expeditionFollow then
+                    areaPicker.expeditionFollow:ArmQuick(desk.chosen,fresh,first.item)
+                end
                 planBoard:Close();frame:Update()
             end,
         })
