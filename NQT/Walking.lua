@@ -1868,7 +1868,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             if pinChangedFloor(state) then clear() end
         end
     end
-    if saved and saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true then
+    if saved and (saved.path.freewindApproach and safe(AT.IsFreewindWalkStageCurrent,saved.path,from)~=true
+        or saved.path.gromgolApproach and safe(AT.IsGromgolWalkStageCurrent,saved.path,from)~=true) then
         AT.CancelQuestWalking()
         saved=nil
     end

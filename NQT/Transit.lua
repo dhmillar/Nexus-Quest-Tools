@@ -614,6 +614,32 @@ projectShipStop=function(dock)
     return actual
 end
 
+-- Exact native outbound path-285 witness for the separate Grom'gol
+-- ordinary ground stage. The berth points are not walking destinations.
+function AT.GetGromgolStagePinWitness(goal)
+    local maps,character=C_Map,AT.char
+    if not transitEnabled() or buildEpoch()~="71346" or not maps or not checkedPoint(goal)
+        or goal.map~=1411 or safe(UnitFactionGroup,"player")~="Horde" then return end
+    local function owns()
+        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or safe(maps.HasUserWaypoint)~=true then return end
+        local nav,kind=safe(AT.GetWalkingNavigationID)
+        if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
+        local raw=safe(AT.GetNativeUserWaypoint)
+        if checkedPoint(raw) and raw.map==1411 and raw.x==goal.x and raw.y==goal.y then return raw end
+    end
+    local original=owns()
+    if not original then return end
+    local bw,bx,by=fromMap(1411,goal)
+    if bw~=1 or (bx-orgrimmarFromGromgol.wx)^2+(by-orgrimmarFromGromgol.wy)^2>.10^2 then return end
+    local depart,land=projectShipStop(gromgolToOrgrimmar),projectShipStop(orgrimmarFromGromgol)
+    if not depart or not land then return end
+    local w,x,y=fromMap(1434,depart)
+    local W,X,Y=fromMap(1411,land)
+    if w~=0 or W~=1 or (x-gromgolToOrgrimmar.wx)^2+(y-gromgolToOrgrimmar.wy)^2>.10^2
+        or (X-bx)^2+(Y-by)^2>.10^2 then return end
+    return owns()
+end
+
 -- The verified neutral ferry can also advise a manual pin at the opposite
 -- dock. This does not infer any route onward from the dock or draw over water.
 -- Blizzard: https://news.blizzard.com/en-gb/article/24304071/world-of-warcraft-forever-found-photos-panel-recap

@@ -2945,6 +2945,25 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local priorDone=false
                 for _,prior in ipairs(documentedPrior or {}) do if checkPrior(prior)==true then priorDone=true;break end end
                 local pendingChain=chain and (not strictReady or documentedPrior and not priorDone)
+                -- Track only observed stale local *starter markers*, not the number
+                -- of completed quests in the zone. This receipt does not affect
+                -- eligibility, history authority, XP, or the ranking itself.
+                if p==currentArea and p.kind=="zone" and p.map==rawCurrent and pickupGUID
+                    and canConsider and (isDone==true or h)
+                    and offerEvidence[q] and offerEvidence[q][p.id]=="map_offer"
+                    and fieldPoints[q] and type(fieldPoints[q][p.id])=="table"
+                    and fieldPoints[q][p.id].stockAnonymous==true then
+                    local paid=isDone==true and nonrepeatable(q) and (historyLoaded
+                        or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true
+                        or completionFlag(q)==true)
+                    local active=not paid and h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
+                    if paid or active then
+                        local counts=p.levelingLocalExclusions
+                        if not counts then counts={paid=0,active=0};p.levelingLocalExclusions=counts end
+                        local k=paid and "paid" or "active"
+                        counts[k]=counts[k]+1
+                    end
+                end
                 local canOffer=canConsider and strictReady
                 -- An in-person offer can override incomplete local history; a map preview cannot.
                 local observedStart=nativeStarts[q]
@@ -3398,6 +3417,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end)
     return {level=level,size=size,places=places,currentMap=currentMap,currentPlaceID=currentArea and currentArea.id,
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
+        levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,

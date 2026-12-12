@@ -1084,6 +1084,99 @@ local function prospectEvidence(area)
     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
         area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
 end
+-- This receipt compares observations, not a second score. If the
+-- current zone has no recommended start, show "none confirmed", never
+-- "no quests exist" or "the character has completed the zone".
+function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
+    if not (winner and winner.prospects and snapshot and id(snapshot.level)
+        and snapshot.level==read(UnitLevel,"player") and id(snapshot.currentMap)
+        and snapshot.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
+    local stamp=snapshot.levelingOfferIdentity
+    local guid=characterKey()
+    if not (guid and stamp and stamp.guid==guid and stamp.owner==AT.char
+        and stamp.faction==read(UnitFactionGroup,"player")) then return end
+    local here
+    local physical=snapshot.currentPlaceID
+    for _,a in ipairs(areas or ranked or {}) do if a.id==physical then here=a;break end end
+    local compared,otherLocal
+    local exception=winner.offerComparison
+    if exception then
+        for _,a in ipairs(ranked or {}) do if a.id==exception.otherId then compared=a;break end end
+        otherLocal=compared and compared.id==physical
+    elseif winner.id~=physical and id(snapshot.currentMap) and physical=="zone:"..snapshot.currentMap
+        and safeTitle(snapshot.currentPlaceName) then
+        compared,otherLocal=here,true
+    else
+        for _,a in ipairs(ranked or {}) do if a.id~=winner.id then compared=a;break end end
+    end
+    local aName=safeTitle(winner.name)
+    local bName=compared and safeTitle(compared.name) or otherLocal and safeTitle(snapshot.currentPlaceName)
+    if not aName then return end
+    local function section(a,name,localComparison)
+        local announced=a and a.confirmed or 0
+        local exclusions=localComparison and snapshot.levelingLocalExclusions
+        return {name=name,confirmed=announced,group=a and announced-a.preferredCount or 0,
+            reported=a and a.verified or 0,estimated=a and a.pickupEstimated or 0,
+            unknown=a and a.pickupUnknown or 0,zero=a and a.pickupZero or 0,scouts=a and a.leads or 0,
+            paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
+    end
+    local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
+        compared=bName and section(compared,bName,otherLocal) or nil,historyIncomplete=snapshot.historyLoaded~=true,
+        incompleteComparison=not not exception,level=snapshot.level}
+    -- Scope and counts used by the true common-evidence override may be
+    -- smaller than total current offers (party-deferred/known-zero work).
+    if exception then
+        result.xpProspects=exception.confirmed
+        result.comparedXpProspects=exception.comparedConfirmed
+        result.excludesZero=exception.excludesZero
+    end
+    return result
+end
+local function receiptCounts(s)
+    local reported=(s.reported>0 or s.zero>0) and rewardNumber(s.reported).." XP reported" or "No XP reported"
+    local estimated=s.estimated>0 and rewardNumber(s.estimated).." XP estimated" or "no estimate"
+    return ("%s; %s; %d reward%s unknown."):format(reported,estimated,s.unknown,s.unknown==1 and "" or "s")
+end
+local function receiptScope(s)
+    local parts={("%d confirmed"):format(s.confirmed)}
+    if s.group>0 then parts[#parts+1]=("%d with group advice"):format(s.group) end
+    if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
+    if s.paid>0 then parts[#parts+1]=("%d already done"):format(s.paid) end
+    if s.active>0 then parts[#parts+1]=("%d already in your log"):format(s.active) end
+    return table.concat(parts," / ")
+end
+function AT.FormatLevelingDecisionLine(receipt)
+    if not receipt then return end
+    local a,b=receipt.recommended,receipt.compared
+    if not b then return a.name..": "..receiptScope(a).."." end
+    local tail=b.paid>0 and ("; %d already done"):format(b.paid)
+        or b.active>0 and ("; %d already in log"):format(b.active)
+        or b.scouts>0 and ("; %d scout only"):format(b.scouts) or ""
+    if receipt.incompleteComparison then
+        return ("%s: %d vs %d %s in %s. XP incomplete."):format(a.name,
+            receipt.xpProspects,receipt.comparedXpProspects,receipt.excludesZero and "XP prospects" or "confirmed",b.name)
+    end
+    return ("%s: %d confirmed; %s: %d confirmed%s."):format(a.name,a.confirmed,b.name,b.confirmed,tail)
+end
+local function showDecisionReceipt(button)
+    local decision=button.receipt
+    local tip=GameTooltip
+    if not (decision and tip) then return end
+    tip:SetOwner(button,"ANCHOR_TOP")
+    tip:SetText("Why "..decision.recommended.name)
+    local function line(s)
+        tip:AddLine(s.name..": "..receiptScope(s),1,.87,.67,true)
+        tip:AddLine(receiptCounts(s),.82,.90,.94,true)
+    end
+    line(decision.recommended)
+    if decision.compared then line(decision.compared) end
+    if decision.incompleteComparison then
+        tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
+    end
+    if decision.historyIncomplete then tip:AddLine("Full quest history isn't available.",.85,.84,.75,true) end
+    tip:AddLine("Scout leads and already completed markers aren't future XP. This comparison doesn't measure travel time.",.85,.84,.75,true)
+    tip:Show()
+end
 local function prospectProgress(area,level)
     if not id(level) or level>=60 then return end
     local _,reported,estimated,unknown=prospectEvidence(area)
@@ -2272,6 +2365,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         return b
     end
     desk.reason=panel(mint,function()selectEntry(desk.plan.entries[1])end)
+    desk.reason:SetScript("OnEnter",showDecisionReceipt)
+    local function hideReceipt(button)
+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,button)==true then GameTooltip:Hide() end
+    end
+    desk.reason:SetScript("OnLeave",hideReceipt)
+    desk.reason:SetScript("OnHide",hideReceipt)
     desk.partner=panel(gold,function()selectEntry(desk.companion,true)end)
     desk.option=panel(mint,function()selectArea(desk.alternate)end)
     local function card(b,x,y,width,title,main,body,active)
@@ -3023,7 +3122,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         elseif alt and alt.preferredCount==alt.confirmed and a.pickupUnknown==0 and alt.pickupUnknown==0 then
             local diff=(a.verified+a.pickupEstimated)-(alt.verified+alt.pickupEstimated)
             if diff>0 then
-                comparison="+"..fmt(diff)..(a.pickupEstimated+alt.pickupEstimated>0 and " est. XP" or " XP").." from offers"
+                comparison=a.pickupEstimated+alt.pickupEstimated>0
+                    and "Projected rewards differ" or "+"..fmt(diff).." reported XP from offers"
             elseif a.confirmed>alt.confirmed then comparison=(a.confirmed-alt.confirmed).." more confirmed offers" end
         end
         local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
@@ -3036,6 +3136,29 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
         end
         local reasonTitle="WHY THIS ZONE"
+        self.reason.receipt=nil
+        if self.preview or self.followHere then
+            reasonTitle=self.followHere and "LOCAL PREVIEW" or "AREA PREVIEW"
+            comparison="Viewing your selection"
+            upside="Resume Auto for a recommendation"
+        elseif rank==1 and not scope then
+            local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
+            self.reason.receipt=r
+            if r and r.compared and not r.incompleteComparison then
+                local here=r.compared
+                if here.paid>0 or here.active>0 or here.confirmed==0 and a.confirmed>0 then
+                    comparison=("%d vs %d confirmed"):format(a.confirmed,here.confirmed)
+                    local detail=here.paid>0 and ("%d already done"):format(here.paid)
+                        or here.active>0 and ("%d already in log"):format(here.active)
+                        or here.scouts>0 and ("%d scout only"):format(here.scouts)
+                        or "no starts confirmed"
+                    upside=here.name.." / "..detail
+                end
+            end
+        end
+        if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.reason)==true then
+            if self.reason.receipt then showDecisionReceipt(self.reason) else GameTooltip:Hide() end
+        end
         local finish=self.horizonFinish
         if not self.preview and not self.followHere then
             if scope=="quick_level" then
@@ -3129,7 +3252,15 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return fee and fee.short and fee.short>0
             and (phase=="turn_in" or phase=="at_hand_in" or phase=="objectives_settled")
     end
+    local previewPress={}
+    local function cancelPassivePreviewInput()
+        -- A queued release may outlive the visible drawer. Keep a
+        -- cancellation marker only, never the old quest or character.
+        if previewPress.map then previewPress.map=false end
+        if previewPress.next then previewPress.next=false end
+    end
     local function clear()
+        cancelPassivePreviewInput()
         run,opened,mapNote,reviewing,acceptedPreview=nil,nil,nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
@@ -3223,6 +3354,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do read(fn,sheet,event) end
     end
     sheet:SetScript("OnHide",function()
+        cancelPassivePreviewInput()
         watchBag(false);watchFee(nil);watchFocus(false)
         follow.focusProof,follow.focusMember,follow.focusPress=nil,nil,nil
         if follow.focus then follow.focus:Hide() end
@@ -3731,25 +3863,68 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if signedOffer(scope,leg,leg.contact) then return leg end
         end
     end
-    follow.next=theme.button(sheet,"Next contact",118,24,0,0,function(b)
+    local function rawPreviewChart()
+        local m=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        if id(m) then return m end
+    end
+    local function pressedPreview(action,b,button)
+        if button~="LeftButton" then return end
+        previewPress[action]=false
+        if not (run and opened==run and owns() and b:IsShown() and sheet:IsShown()) then return end
+        local proof=action=="map" and follow.mapProof or action=="next" and follow.nextLeg
+        local member=action=="map" and follow.mapMember or action=="next" and follow.nextState
+        if proof and member then
+            previewPress[action]={proof=proof,member=member,scope=run,chart=w.result.currentMap,raw=rawPreviewChart()}
+        end
+    end
+    local function releasedPreview(action)
+        local press=previewPress[action]
+        previewPress[action]=nil
+        return press
+    end
+    local function samePreviewScene(press,scope)
+        return press and press.scope==scope and press.chart==w.result.currentMap and press.raw==rawPreviewChart()
+    end
+    local function reviewChangedPreview(note)
+        if run and opened==run and owns() and sheet:IsShown() then
+            mapNote=note
+            follow:Render()
+        end
+    end
+    local mapChanged="The quest step changed. Click its updated map again."
+    local nextChanged="Next contact changed. Review it before clicking again."
+    follow.next=theme.button(sheet,"Next contact",118,24,0,0,function(b,mouse)
+        if mouse and mouse~="LeftButton" then return end
+        local press=releasedPreview("next")
         local shown,scope,state=follow.nextLeg,run,follow.nextState
         if not (shown and scope and opened==scope and b:IsShown() and sheet:IsShown() and owns()) then return end
+        -- The next contact may change between pointer-down and release
+        -- even when this same button has remained visible throughout.
+        if press~=nil and (not samePreviewScene(press,scope) or press.proof~=shown or press.member~=state) then
+            reviewChangedPreview(nextChanged);return
+        end
         local refreshed=read(w.RefreshJourneyEvidence,w)
         local now=refreshed==true and run==scope and opened==scope and owns() and advanceStatus(scope)
         local fresh=now and now==state and nextLeg(scope,now)
-        if not fresh or fresh~=shown then
-            if run==scope and opened==scope and owns() then mapNote="Next contact changed. Review the updated plan." end
+        if not fresh or fresh~=shown or press and not samePreviewScene(press,scope) then
+            if run==scope and opened==scope and owns() then mapNote=nextChanged end
             frame:Update();return
         end
         desk:PreviewRoadbookContact(scope,fresh)
         clear();frame:Update()
     end)
+    follow.next:SetScript("OnMouseDown",function(b,key) pressedPreview("next",b,key) end)
     if desk.StyleAction then desk.StyleAction(follow.next,true) end
     follow.next:Hide()
-    follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b)
+    follow.map=theme.button(sheet,"Objective map",118,24,0,0,function(b,mouse)
+        if mouse and mouse~="LeftButton" then return end
+        local press=releasedPreview("map")
         local shown,scope,member=follow.mapProof,run,follow.mapMember
         if not (shown and scope and member and opened==scope and b:IsShown() and sheet:IsShown() and owns()
             and member.phase=="held" and shown.id==member.item.id) then return end
+        if press~=nil and (not samePreviewScene(press,scope) or press.member~=member or not sameMap(press.proof,shown)) then
+            reviewChangedPreview(mapChanged);return
+        end
         local refreshed=read(w.RefreshJourneyEvidence,w)
         if not (refreshed==true and run==scope and opened==scope and owns() and member.phase=="held") then
             if run==scope and opened==scope and owns() then
@@ -3766,8 +3941,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             phase,q=onePhase,oneQuest
             fresh=mapProof(q,phase)
         end
-        if not sameMap(shown,fresh) then
-            mapNote="The quest step changed. Review the updated map option."
+        if not sameMap(shown,fresh) or press and not samePreviewScene(press,scope) then
+            mapNote=mapChanged
         elseif read(AT.ViewLevelGuideJourneyStep,q,phase,fresh.map,true)==true then
             mapNote=nil
         else
@@ -3775,6 +3950,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         frame:Update()
     end)
+    follow.map:SetScript("OnMouseDown",function(b,key) pressedPreview("map",b,key) end)
     if desk.StyleAction then desk.StyleAction(follow.map,false) end
     follow.map:Hide()
     local function exactLocalFocus(q,phase,proof,fee)
@@ -4156,6 +4332,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer,self.acceptedOffer=nil,nil
         if not showable() then
+            cancelPassivePreviewInput()
             hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
             self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
             local waiting,context=pauseRun()
@@ -4199,6 +4376,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return
         end
         if run and not owns() then clear() end
+        if previewPress.map and not samePreviewScene(previewPress.map,run)
+            or previewPress.next and not samePreviewScene(previewPress.next,run) then cancelPassivePreviewInput() end
         local detailsShown=desk:IsShown() and desk.details:IsShown()
         local view=desk:IsShown() and not detailsShown
         local armable=view and option(desk.area,desk.item)
@@ -4230,6 +4409,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
         if not presenting then
+            cancelPassivePreviewInput()
             hideSiblings();watchBag(false);watchFee(nil);watchReward(nil);watchFocus(false)
             self.focus:Hide();self.focusProof,self.focusMember,self.focusPress=nil,nil,nil
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
@@ -4340,6 +4520,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.nextLeg=ended and nextLeg(run,endState) or nil
         self.nextState=self.nextLeg and endState or nil
         self.next:SetShown(not not self.nextLeg)
+        if not self.nextLeg and previewPress.next then previewPress.next=false end
         if self.nextLeg then
             local c=self.nextLeg.contact
             local heading=("Next contact: %s  (%.1f, %.1f)\n%s\n\nPreview this stop without changing your pin or quest tracking.")
@@ -4348,6 +4529,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         self.mapProof,self.mapMember=proof or nil,proof and member or nil
         self.map:SetShown(not not proof)
+        if not proof and previewPress.map then previewPress.map=false end
         self.map.caption:SetText(terrain and terrain.button or mapPhase=="turn_in" and "Hand-in map" or "Objective map")
         local navigation=member and member.phase=="held" and exactLocalFocus(q,mapPhase,proof,fee)
         local offerFocus=navigation=="available" and ww>=468
@@ -6835,6 +7017,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or "%d confirmed offers vs %d in %s. Unknown XP stays separate.")
                 :format(r.confirmed,r.comparedConfirmed,r.otherName)
         end
+        if d.winner and d.winner.kind=="outdoor" and zones and zones[1] and d.winner.id==zones[1].id
+            and not comparison then
+            local r=AT.GetLevelingDecisionReceipt(zones[1],zones,self.levelingProspectAreas,snapshot)
+            d.reason=AT.FormatLevelingDecisionLine(r) or d.reason
+        end
         d.prepOptions=dungeonOptions
         d.payout=activity and activity.payout
         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
@@ -6928,6 +7115,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaPicker.planHereOwner=canPlan and characterKey() or nil
         planHere:SetShown(areaPicker.planHereOwner~=nil)
         focusedArea=selected
+        frame.levelingProspectAreas=planner and areas or nil
         frame.activityBestArea=planner and topZones and topZones[1] or nil
         frame.activityBoardZones=planner and topZones or nil
         if planner then frame:RefreshLevelingActivity()

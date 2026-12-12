@@ -807,6 +807,12 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         return
     end
     local playerMap=origin.map
+    if kind=="waypoint" and status=="zeppelin_staging" then
+        if call(AT.IsAtGromgolWalkStage,origin,target)==true then
+            return "Walk toward Grom'gol zeppelin tower for Orgrimmar. The verified walking line ends before the tower.",false,"zeppelin_option"
+        end
+        return
+    end
     local zephras=kind=="waypoint" and playerMap==2521
     local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
         or call(AT.IsKnownCrossingCapital,target.map)==true)
@@ -997,18 +1003,19 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
 
-    if walk and snapshot.path.freewindApproach then
-        local pos=call(C_Map.GetPlayerMapPosition,1441,"player")
+    if walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach) then
+        local map=snapshot.path.gromgolApproach and 1434 or 1441
+        local validate=snapshot.path.gromgolApproach and AT.IsGromgolWalkStageCurrent or AT.IsFreewindWalkStageCurrent
+        local pos=call(C_Map.GetPlayerMapPosition,map,"player")
         local x,y=travelXY(pos)
-        if not fraction(x,y)
-            or call(AT.IsFreewindWalkStageCurrent,snapshot.path,{map=1441,x=x,y=y})~=true then
-            AT.HideWorldQuestRoute("lift floor or pin changed")
+        if not fraction(x,y) or call(validate,snapshot.path,{map=map,x=x,y=y})~=true then
+            AT.HideWorldQuestRoute("transport floor or pin changed")
             return
         end
     end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
-    if not staging and not (walk and snapshot.path.freewindApproach) then
+    if not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
         flight=call(flightInstruction,status,quest,kind,snapshot)
     end
     local calculating=status=="planning" or status=="replan" or status=="loading"
@@ -1193,7 +1200,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
         flush()
         if used>0 then
-            text=(path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
+                or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end

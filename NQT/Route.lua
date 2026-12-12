@@ -754,7 +754,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 ax,ay=ax+(bx-ax)*fraction,ay+(by-ay)*fraction
                 -- This short return-to-route lead is visual guidance only:
                 -- it does not replace verified terrain or change the ETA.
-                if not d.path.freewindApproach and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                if not d.path.freewindApproach and not d.path.gromgolApproach and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
                     local x0,y0=projectedPoint(d,i)
                     local tx,ty=projectedPoint(d,i+1)
@@ -962,10 +962,17 @@ local function walk(d, scale, xLimit, yLimit, mask)
         targetX,targetY = projectedPoint(d,count)
     end
     local remaining = remainingWalkingYards(d,candidate,fraction,best,count)
+    if d.path.gromgolApproach and not d.recoveredOrigin then
+        local ox,oy=offset(d,count)
+        if ox and ox*ox+oy*oy<=6^2 then
+            arrival=nil
+            return 0,"zeppelin_staging"
+        end
+    end
     if d.recoveredOrigin then arrival=nil
-    elseif d.path.freewindApproach then
+    elseif d.path.freewindApproach or d.path.gromgolApproach then
         arrival=nil
-        if remaining<=6 then return 0,"lift_staging" end
+        if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
     if not targetX or not targetY or remaining==math.huge then arrival = nil end
     -- Geometry follows a one-way trim for this solved path, independent
@@ -1166,6 +1173,7 @@ end
 local function drawMeter(yards)
     if not meter then return end
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
+    if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
     if routeStatus=="lift_staging" then setHudLabel(meter.label,"LIFT APPROACH");meter:Show();return end
     if not finite(yards) then meter:Hide(); return end
     local ok,offset=pcall(meterOffset)
@@ -1176,7 +1184,8 @@ local function drawMeter(yards)
         meter.atOffset=offset
     end
     setHudLabel(meter.label,math.floor(yards+.5) .. (mapRoute and mapRoute.caveStaging and " yd  |  CAVE STAGING"
-        or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH" or " yd"))
+        or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH"
+        or mapRoute and mapRoute.path and mapRoute.path.gromgolApproach and " yd  |  ZEPPELIN APPROACH" or " yd"))
     meter:Show()
 end
 
@@ -1262,6 +1271,7 @@ end
 -- route also needs its original independent floor proof on fast redraws.
 local function routeFloorCurrent(path,from)
     if not path then return true end
+    if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
     if path.measuredFloorOrigin and (not from or call(AT.IsMeasuredFloorOriginCurrent,path,from)~=true) then return false end
@@ -1410,7 +1420,7 @@ local function draw()
     end
     if count==0 then
         painted,currentPath=nil,nil
-        routeStatus=steadyStatus(d.path.freewindApproach and "lift_staging" or d.caveStaging and "replan" or "arrival",d.origin.map)
+        routeStatus=steadyStatus(d.path.gromgolApproach and "zeppelin_staging" or d.path.freewindApproach and "lift_staging" or d.caveStaging and "replan" or "arrival",d.origin.map)
         hide(); return
     end
     if not mapRoute then
@@ -1449,7 +1459,7 @@ end
 function AT.GetWaypointWalkingDistance(point)
     if type(point)~="table" or not scopeWaypoint or not mapRoute or not travelDetail then return end
     local p=mapRoute.selected
-    if p and p.map==point.map and p.x==point.x and p.y==point.y and not mapRoute.path.freewindApproach then
+    if p and p.map==point.map and p.x==point.x and p.y==point.y and not mapRoute.path.freewindApproach and not mapRoute.path.gromgolApproach then
         return travelDetail.remain
     end
 end
@@ -1619,7 +1629,7 @@ local function fastMinimap()
         return holdFastMinimapWithoutPosition(p,cached,nav,now)
     end
     p.coldGround=coldGround==true
-    if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach)
+    if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
     if not ordinary(rotating) or type(rotating)~="boolean" then return heldMinimapProjectionMatches(p) end

@@ -6414,7 +6414,170 @@ function AT.GetFreewindWalkStageAt(from,goal)
     if (x-A)^2+(y-B)^2<=6^2 then return stage==1 and "lower" or "upper" end
 end
 
+local gromgolSignedStage={
+    [1959950]="5555333333",
+    [1964046]="3555333333",
+    [1964047]="555333333",
+    [1964048]="55533333",
+    [1964049]="5553333",
+    [1968141]="55333333333",
+    [1968144]="55333333",
+    [1968145]="5533333",
+    [1968146]="553333",
+    [1968147]="55333",
+    [1972237]="53333333333",
+    [1972238]="5333333333",
+    [1972240]="53333333",
+    [1972241]="5333333",
+    [1972242]="533333",
+    [1972243]="53333",
+    [1972244]="5333",
+    [1972245]="533",
+    [1972246]="53",
+    [1976333]="33333333333",
+    [1976334]="3333333333",
+    [1976335]="333333333",
+    [1976336]="33333333",
+    [1976337]="3333333",
+    [1976338]="333333",
+    [1976339]="33333",
+    [1976340]="3333",
+    [1976341]="333",
+    [1976342]="33",
+    [1976343]="3",
+    [1980431]="733333333",
+    [1980432]="73333333",
+    [1980433]="7333333",
+    [1980434]="733333",
+    [1980437]="733",
+    [1980438]="73",
+    [1980439]="7",
+    [1984527]="773333333",
+    [1984528]="77333333",
+    [1984530]="2733333",
+    [1984533]="773",
+    [1984534]="77",
+    [1988622]="7773333333",
+    [1976344]="",
+}
+
+-- Path 285's authored Grom'gol stop is off the ordinary ground mesh.
+-- This table ends at the independently admitted mainland cell; never
+-- continue to the berth, through the sea, or across the other continent.
+local function gromgolScope(from,goal)
+    if not (from and goal and from.map==1434 and goal.map==1411 and AT.db
+        and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
+        and C_Map and playerSide()==2) then return end
+    local _,build=call(GetBuildInfo)
+    local function plain(v) return not issecretvalue or not issecretvalue(v) end
+    local function no(fn,...)
+        local x=call(fn,...);return plain(x) and x==false
+    end
+    if not (plain(build) and build=="71346" and no(IsIndoors) and no(IsInInstance)
+         and no(IsSwimming) and no(IsFlying) and no(UnitOnTaxi,"player") and no(InCombatLockdown)
+         and no(IsFalling) and (type(UnitInVehicle)~="function" or no(UnitInVehicle,"player"))
+         and (type(UnitIsDeadOrGhost)~="function" or no(UnitIsDeadOrGhost,"player"))) then return end
+    local world,x,y=project(from)
+    if world~=0 or x< -12576 or x> -12393 or y<90 or y>350 then return end
+    local W,X,Y=project(goal)
+    if W~=1 or (X-1360.9)^2+(Y+4631.3)^2>.10^2 then return end
+    local active=call(C_Map.GetBestMapForUnit,"player")
+    if not finite(active) or active~=1434 then return end
+    local map=call(C_Map.GetMapInfo,1434)
+    local dest=call(C_Map.GetMapInfo,1411)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not plain(map) or type(map)~="table" or not plain(dest) or type(dest)~="table"
+        or not finite(rawget(map,"mapID")) or rawget(map,"mapID")~=1434
+        or not finite(rawget(dest,"mapID")) or rawget(dest,"mapID")~=1411
+        or not finite(rawget(map,"mapType")) or rawget(map,"mapType")~=zone
+        or not finite(rawget(dest,"mapType")) or rawget(dest,"mapType")~=zone
+        or not finite(rawget(map,"parentMapID")) or rawget(map,"parentMapID")~=1415
+        or not finite(rawget(dest,"parentMapID")) or rawget(dest,"parentMapID")~=1414 then return end
+    local D=data(from)
+    if not D or D.world~=0 or D.navigationBuild~=71139 or D.cells~=67
+        or D.topologyProof~=dryFeederTopology[0] or not D.endpointFlags2 then return end
+    local i,j=floor(x/TILE*D.cells),floor(y/TILE*D.cells)
+    local order=gromgolSignedStage[(i+2048)*4096+j+2048]
+    if order==nil or #order>12 then return end
+    local px,py,z,w=call(UnitPosition,"player")
+    if not (finite(px) and finite(py) and finite(z) and finite(w) and w==0 and (x-px)^2+(y-py)^2<=.10^2
+        and AT.IsRecoveredWaypointOriginGround(from,0,px,py,z)) then return end
+    local p=projectOut(0,x,y,1434)
+    if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
+    local raw=call(AT.GetGromgolStagePinWitness,goal)
+    if not plain(raw) or type(raw)~="table" then return end
+    return D,i,j,order,raw,x,y
+end
+
+local function gromgolStagePath(from,goal)
+    local maps,character=C_Map,AT.char
+    local D,A,B,order,raw=gromgolScope(from,goal)
+    if not D or #order==0 then return end
+    local h=factionHazards(0)
+    if not h then return end
+    local function exactPoint(x,y)
+        local p=projectOut(0,x,y,1434)
+        if not p then return end
+        local w,X,Y=project(p)
+        if w==0 and (x-X)^2+(y-Y)^2<=.10^2 then return p end
+    end
+    local i,j=A-D.tx*D.cells,B-D.ty*D.cells
+    local x,y=cellCenter(D,i,j)
+    local p,c,dist={exactPoint(x,y)},{0},0
+    if not p[1] then return end
+    for k=1,#order do
+        local d=order:byte(k)-48
+        if not dx[d] then return end
+        local I,J=i+dx[d],j+dy[d]
+        local F,_,A,B=bits(D,i,j)
+        local G,_,a,b=bits(D,I,J)
+        local rev=d<=4 and (d%2==1 and d+1 or d-1) or 13-d
+        if not (F and G and not A and not B and not a and not b and floor(F/2^(d-1))%2==1
+            and floor(G/2^(rev-1))%2==1) then return end
+        local X,Y=cellCenter(D,I,J)
+        local next=not intersects(h.rows,x,y,X,Y) and exactPoint(X,Y)
+        if not next then return end
+        dist=dist+costs[d]/UNIT*TILE/D.cells
+        p[#p+1],c[#c+1]=next,dist
+        i,j,x,y=I,J,X,Y
+    end
+    if i+D.tx*D.cells~=-1566 or j+D.ty*D.cells~=24 or dist>95
+        or not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
+    local d,a,b,again=gromgolScope(from,goal)
+    if d~=D or a~=A or b~=B or again~=order then return end
+    return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
+        gromgolApproach={goal=raw,maps=maps,character=character}}
+end
+
+function AT.IsGromgolWalkStageCurrent(path,from)
+    local mark=path.gromgolApproach
+    return mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)
+        and gromgolScope(from,mark.goal)~=nil
+end
+
+function AT.IsAtGromgolWalkStage(from,goal)
+    local d,_,_,_,_,x,y=gromgolScope(from,goal)
+    if not d then return false end
+    local A,B=(-1566+.5)*TILE/67,(24+.5)*TILE/67
+    return (x-A)^2+(y-B)^2<=6^2
+end
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    if from and to and from.map==1434 and to.map==1411 then
+        local function resolved(path,why,...)
+            if not path and why=="offmesh" then
+                local partial=gromgolStagePath(from,to)
+                if partial then return callback(partial) end
+            end
+            return callback(path,why,...)
+        end
+        local cancel,why=walkPinnedStock(owner,from,to,resolved,onWork)
+        if not cancel and why=="offmesh" then
+            local partial=gromgolStagePath(from,to)
+            if partial then callback(partial);return function()end end
+        end
+        return cancel,why
+    end
     if not (from and to and from.map==1441 and to.map==1441) then
         return walkPinnedStock(owner,from,to,callback,onWork)
     end
