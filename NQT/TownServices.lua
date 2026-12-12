@@ -118,10 +118,11 @@ local function dataset()
     local v,b=call(GetBuildInfo)
     b=(type(b)=="number" or type(b)=="string") and tonumber(b)
     local verifiedNative=v=="1.60.1" and db.ExactObservedTownTrainers and db.ExactObservedTownTrainers[b]
+    local repairs=v=="1.60.1" and db.ExactObservedTownRepairs and db.ExactObservedTownRepairs[b]
     for _,r in ipairs(AT.TownServiceData or {}) do
         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
     end
-    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild)
+    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild)
         if not byRole[role] or not point(map,x,y) then return end
         local native=verifiedNative and id and verifiedNative[id]
         local generic=clean(group)
@@ -145,7 +146,7 @@ local function dataset()
         local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
         if seen[k] then return end
         seen[k]=true
-        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild}
+        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild}
         list[#list+1]=row
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
@@ -154,6 +155,9 @@ local function dataset()
     end
     for id,r in pairs(verifiedNative or {}) do
         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
+    end
+    for _,r in ipairs(repairs or {}) do
+        add(r[3],r[1],r[2],"repair",r[4],r[5],r[6],nil,nil,nil,nil,b)
     end
     local towns=AT.ObservedTownPins or {}
     for map,rows in pairs(towns) do
@@ -308,7 +312,7 @@ local function queryServices()
         end
         if not capital and not x0 and (not d or d>1800) then return end
         if not capital and d and d>1800 then return end
-        local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge}
+        local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild}
         local function collect(kind)
             local rows=lists[kind] or {};lists[kind]=rows
             rows[#rows+1]=result
@@ -533,7 +537,7 @@ local function searchTownServices(role,group,single)
         -- recorded display spelling when it already names that specialty.
         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
-            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,specialty=specialty}
+            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,specialty=specialty}
         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
             -- Multiple data samples of the same NPC are not multiple people.
             -- Different IDs with the same name, and anonymous placements, are
@@ -1028,11 +1032,12 @@ local function renderResultRows()
                     if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
                 end
                 b:HookScript("OnEnter",function(self)
-                    local trainer=self.result
-                    if not trainer or not trainer.trainerBuild or not GameTooltip then return end
+                    local r=self.result
+                    local build=r and (r.trainerBuild or r.repairBuild)
+                    if not build or not GameTooltip then return end
                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-                    GameTooltip:SetText(trainer.name)
-                    GameTooltip:AddLine("Training menu observed on Forever "..trainer.trainerBuild..".",.78,.86,.94,true)
+                    GameTooltip:SetText(r.name)
+                    GameTooltip:AddLine((r.trainerBuild and "Training menu" or "Equipment repair").." observed on Forever "..build..".",.78,.86,.94,true)
                     GameTooltip:AddLine("Recorded location, not live tracking.",.68,.78,.85,true)
                     GameTooltip:Show()
                 end)
@@ -1044,7 +1049,7 @@ local function renderResultRows()
         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
         b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
-        if b.result~=r and b.result and b.result.trainerBuild and GameTooltip
+        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild) and GameTooltip
             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
         b.result=r
         b.title:SetText(r.name)

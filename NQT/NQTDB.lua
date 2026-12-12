@@ -6275,6 +6275,51 @@ db.ExactObservedTownTrainers={
  },
 }
 -- END NQTDB exact trainer services
+-- Positive same-build, exact NPC repair menu; no cross-build assumptions.
+-- Efficient Games Forever merchant+interaction observations, CC BY 4.0 (README).
+db.ExactObservedTownRepairs={
+ [71139]={
+  {1459,"Naela Trance",1437,0.1127,0.5843,1},
+  {1698,"Frast Dokner",1426,0.6891,0.559,1},
+  {3073,"Marjak Keenblade",1412,0.4379,0.7784,2},
+  {3080,"Harant Ironbrace",1412,0.4533,0.6219,2},
+  {3331,"Kareth",1454,0.4565,0.5596,2},
+  {4883,"Krak",1445,0.364,0.3085,2},
+  {5103,"Grenil Steelfury",1455,0.3598,0.6537,1},
+  {5170,"Hjoldir Stoneblade",1455,0.4532,0.0664,1},
+  {8131,"Blizrik Buckshot",1446,0.5078,0.2761,2},
+  {8176,"Gharash",1435,0.4547,0.5141,2},
+  {9544,"Yuka Screwspigot",1428,0.6596,0.2207,2},
+  {12029,"Narianna",1450,0.5323,0.4272,2},
+  {14624,"Master Smith Burninate",1427,0.388,0.285,1},
+  {14624,"Master Smith Burninate",1427,0.388,0.285,2},
+ },
+ [71309]={
+  {1309,"Wynne Larson",1453,0.5184,0.8351,1},
+  {1314,"Duncan Cullen",1453,0.5318,0.8204,1},
+  {1315,"Allan Hafgan",1453,0.5301,0.749,1},
+  {3359,"Kiro",1454,0.7326,0.4225,2},
+  {3361,"Shoma",1454,0.8158,0.1887,2},
+  {3410,"Jin'sora",1454,0.7809,0.3846,2},
+  {5102,"Dolman Steelfury",1455,0.358,0.6572,1},
+  {5107,"Mangorn Flinthammer",1455,0.3195,0.5793,1},
+  {8129,"Wrinkle Goodsteel",1446,0.5083,0.2764,2},
+  {9544,"Yuka Screwspigot",1428,0.66,0.2207,1},
+  {9544,"Yuka Screwspigot",1428,0.66,0.2207,2},
+  {12024,"Meliri",1450,0.5125,0.4252,2},
+  {14624,"Master Smith Burninate",1427,0.388,0.285,1},
+  {14624,"Master Smith Burninate",1427,0.388,0.285,2},
+ },
+ [71346]={
+  {3314,"Urtharo",1454,0.4756,0.6838,2},
+  {3331,"Kareth",1454,0.4565,0.5596,2},
+  {3361,"Shoma",1454,0.8158,0.1887,2},
+  {4184,"Geenia Sunshadow",1450,0.5187,0.3312,2},
+  {9544,"Yuka Screwspigot",1428,0.6599,0.2203,2},
+  {9551,"Starn",1441,0.4489,0.5068,2},
+  {11182,"Nixxrak",1452,0.6159,0.3796,2},
+ },
+}
 -- BEGIN NQTDB targeted item approaches (generated)
 -- Exact quest objective and successful targeted item casts: Efficient Games Forever, CC BY 4.0.
 -- https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf

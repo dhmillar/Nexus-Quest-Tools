@@ -24,6 +24,8 @@ In the Rank Quest toolbar, click the red Abandon Quests icon to review quests Wo
 
 To show Town Services, open **General** and turn on **Enable Nearby Services Window**. It no longer needs a toolbar button. Use its minus button to minimize it, or switch the setting off to hide it. Selecting an NPC still sets a waypoint; browsing does not.
 
+The **Repair** category includes equipment repair observed on supported Forever builds, using the exact merchant, observed location and verified faction context. Matching rows replace a classic-only reference; hover for the evidence label where shown. These are recorded service locations, not a live target or proof that a particular character has access. Sources: [Efficient Games’ pinned Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 The Nameplates settings tab has Vendor Icons, Friendly Names, Friendly Bars, and Enemy Player Names. Vendor Icons leave stock NPC names and quest markers untouched and use existing nameplates by default. Expand vendor icon coverage opts in to enabling additional native friendly NPC nameplates, which can change the game’s name positioning. Icon size is adjustable. Set Name size to 0 to hide NQT’s outdoor friendly player names without unchecking the setting. Dungeons and raids use the available native friendly player appearance settings instead. WoW controls the names and bars there, and custom sizes and pet styles do not apply.
 
 ## Class settings

@@ -120,13 +120,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end
     sheet.close=button(sheet,"Back",82,function()
         if sheet.reviewChange then sheet:Close()
-        elseif sheet.preview then sheet.preview,sheet.chapterOnly=nil,nil;handlers.refresh()
+        elseif sheet.preview then sheet.preview,sheet.chapterOnly,sheet.stepAnchor=nil,nil,nil;handlers.refresh()
         elseif sheet.bagOnly then sheet.bagOnly,sheet.bagOffset=nil,nil;handlers.refresh()
         else sheet:Close() end
     end)
     sheet.dungeons=button(sheet,"Dungeons",88,function() sheet:Close();handlers.dungeons() end)
     sheet.bags=button(sheet,"Bag quests",113,function()
-        sheet.preview,sheet.chapterOnly=nil,nil
+        sheet.preview,sheet.chapterOnly,sheet.stepAnchor=nil,nil,nil
         sheet.bagOnly,sheet.bagOffset=not sheet.bagOnly or nil,1
         if sheet.bagOnly and handlers.refreshBag then handlers.refreshBag() end
         handlers.refresh()
@@ -142,6 +142,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local before=sheet.payout
         if before then
             sheet.preview=handlers.inspectPayout and handlers.inspectPayout(before)
+            sheet.stepAnchor=nil
             if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
             handlers.refresh()
         end
@@ -171,6 +172,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         c.chapterToggle=button(c,"Chapter details",127,function()
             if sheet.preview and sheet.preview.chapter and #sheet.preview.chapter>0 then
                 sheet.chapterOnly=not sheet.chapterOnly or nil
+                sheet.stepAnchor=nil
                 handlers.refresh()
             end
         end)
@@ -180,6 +182,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             if sheet.preview and other then
                 if handlers.inspectDungeon and handlers.inspectDungeon(other) then sheet.preview=other
                 else sheet.preview=nil;sheet.notice="That pickup changed. Review the refreshed plans." end
+                sheet.stepAnchor=nil
                 handlers.refresh()
             end
         end)
@@ -190,14 +193,25 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         c.title=ink(theme,c,18,gold);c.available=ink(theme,c,13,mint)
         c.xp=ink(theme,c,12,blue);c.risk=ink(theme,c,11,muted)
         c.notice=ink(theme,c,11,muted,true)
+        c.stepRange=ink(theme,c,12,mint)
+        c.stepRange:SetJustifyH("CENTER")
+        local function page(direction)
+            if not sheet.preview or not c:IsShown() or not c.stepFirst then return end
+            local target=c.stepFirst+direction*c.stepPage
+            if target<1 or target>c.stepTotal then return end
+            sheet.stepAnchor=target
+            handlers.refresh()
+        end
+        c.prevStep=button(c,"‹ Earlier",80,function() page(-1) end)
+        c.nextStep=button(c,"Later ›",80,function() page(1) end)
         c.steps={}
         for i=1,4 do
             local s={no=ink(theme,c,14,mint),title=ink(theme,c,14,white),detail=ink(theme,c,11,muted,true)}
             c.steps[i]=s
         end
-        c.preview=button(c,"Preview",82,function()
+        c.preview=button(c,"Preview",116,function()
             if not c.plan then return end
-            sheet.chapterOnly=nil
+            sheet.chapterOnly,sheet.stepAnchor=nil,nil
             if c.plan.kind=="payout" then
                 sheet.preview=handlers.inspectPayout and handlers.inspectPayout(c.plan)
                 if not sheet.preview then sheet.notice="That hand-in changed. Review the refreshed plans." end
@@ -214,6 +228,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         return c
     end
     sheet.cards={card(),card()}
+    local function hideStepPager(c)
+        c.stepFirst,c.stepPage,c.stepTotal=nil,nil,nil
+        c.stepRange:Hide();c.prevStep:Hide();c.nextStep:Hide()
+    end
     local recovery=CreateFrame("Frame",nil,sheet)
     fill(theme,recovery,panel):SetAllPoints()
     recovery.accent=fill(theme,recovery,rule)
@@ -231,6 +249,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         for _,c in ipairs(self.cards) do
             c.plan,c.prepSibling=nil,nil
             for _,b in ipairs({c.preview,c.use,c.otherPickup,c.chapterToggle}) do b:Hide() end
+            hideStepPager(c)
             c:Hide()
         end
         for _,b in ipairs({self.handIn,self.compareAlternative,self.walks,self.dungeons,self.bags,self.bagMore}) do b:Hide() end
@@ -255,13 +274,16 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     end
     function sheet:Close()
         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
+        self.stepAnchor=nil
+        for _,c in ipairs(self.cards) do hideStepPager(c) end
         recovery:Hide();self.reviewPlans:Hide()
         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
         if handlers.close then handlers.close() end
     end
     function sheet:Open()
         if handlers.allowed() then
-            self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil;self:Show()
+            self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil
+            self.stepAnchor=nil;self:Show()
             if handlers.refreshBag then handlers.refreshBag() end
             handlers.refresh()
         end
@@ -293,7 +315,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local step=before.steps and before.steps[1]
                 local previous=before.kind=="outdoor" and text(step and step.title) or text(before.title)
                 self.reviewChange={title=previous or "Selected plan",reason=text(context.notice)}
-                self.preview,self.chapterOnly=nil,nil
+                self.preview,self.chapterOnly,self.stepAnchor=nil,nil,nil
                 paintRecovery(self,w,h)
                 return
             end
@@ -344,6 +366,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             local p=i==1 and first or i==2 and second
             c.plan,c.prepSibling=p or nil,nil
             c.otherPickup:Hide()
+            hideStepPager(c)
             c:SetShown(not not p or i==1 or not preview)
             if c:IsShown() then
                 local width=preview and w-28 or cardW
@@ -419,20 +442,37 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
                 local actionY=cardHeight-35
                 local stepSize=chapterVisible and 42 or preview and 47 or 50
-                local limit=chapterVisible and #chapter
-                    or math.min(preview and 4 or 3,math.max(1,math.floor((actionY-133)/stepSize)))
+                local stepY=chapterVisible and 77 or 106
+                local noteY=p and actionY-25 or 55
+                local limit=math.min(preview and #c.steps or 3,math.max(1,math.floor((noteY-2-stepY)/stepSize)))
+                local total=chapterVisible and #chapter or p and #p.steps or 0
+                local firstStep=1
+                if preview and total>limit then
+                    local anchor=math.min(total,self.stepAnchor or 1)
+                    firstStep=math.floor((anchor-1)/limit)*limit+1
+                    local lastStep=math.min(total,firstStep+limit-1)
+                    c.stepFirst,c.stepPage,c.stepTotal=firstStep,limit,total
+                    local x=math.floor((width-288)/2)
+                    box(c.prevStep,c,x,actionY,80,24)
+                    fieldText(c.stepRange,c,x+85,actionY+5,118,18,firstStep==lastStep
+                        and ("Step %d of %d"):format(firstStep,total)
+                        or ("Steps %d–%d of %d"):format(firstStep,lastStep,total))
+                    box(c.nextStep,c,x+208,actionY,80,24)
+                    c.prevStep:SetShown(firstStep>1);c.nextStep:SetShown(lastStep<total);c.stepRange:Show()
+                end
                 for j,row in ipairs(c.steps) do
-                    local step=p and j<=limit and p.steps[j]
+                    local index=firstStep+j-1
+                    local step=p and j<=limit and p.steps[index]
                     if chapterVisible then
-                        local edge=j<=limit and chapter[j]
+                        local edge=j<=limit and chapter[index]
                         step=edge and {kind="inspect",title=edge.title,
                             detail=("After the prior hand-in, check %s in %s%s."):format(edge.contact.actor,edge.contact.area,
                                 edge.dungeon and ("; dungeon: "..edge.dungeon) or "")} or nil
                     end
-                    local y=(chapterVisible and 77 or 106)+(j-1)*stepSize
-                    fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(j))
+                    local y=stepY+(j-1)*stepSize
+                    fieldText(row.no,c,12,y,21,18,step and ("%02d"):format(index))
                     local stepTitle=step and (text(step.title) or "Quest details")
-                    local name=step and (dungeon and j==1 and stepTitle or
+                    local name=step and (dungeon and index==1 and stepTitle or
                         ((verbs[step.kind] or "Review")..": "..stepTitle))
                     if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
                     fieldText(row.title,c,38,y,fieldW-26,17,name)
@@ -441,10 +481,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         brief(detail,preview and math.max(85,math.floor((fieldW-26)*.23)) or math.max(65,math.floor((fieldW-26)*.23))))
                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
                 end
-                local noteY=p and actionY-25 or 55
-                c.notice:SetShown(not chapterVisible or noteY>=77+#chapter*stepSize)
+                c.notice:SetShown(not chapterVisible or noteY>=stepY+math.min(limit,total)*stepSize)
                 fieldText(c.notice,c,12,noteY,fieldW,p and 24 or 65,note)
-                box(c.preview,c,12,actionY,82,24)
+                box(c.preview,c,12,actionY,116,24)
+                c.preview.caption:SetText(total>limit and ("Preview %d steps"):format(total) or "Preview")
                 c.chapterToggle:SetShown(not not (p and preview and chapter))
                 c.chapterToggle.caption:SetText(chapterVisible and "Current plan" or "Chapter details")
                 box(c.chapterToggle,c,12,actionY,127,24)
