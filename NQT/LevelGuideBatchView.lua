@@ -782,8 +782,50 @@ local fieldHubs={
         ["Stoley"]={.6706,.2398,"Steamwheedle Port"},
     },
 }
+-- Reviewed field pairs, not a proximity heuristic. Each pair is pinned to
+-- exact Forever quest/objective IDs and a shared observed corpse source.
+-- Elsewhere, even identical NPC names or nearby givers say nothing about
+-- shared field work. The observations support "can drop", not a rate.
+local fieldSweeps={
+    {map=1446,kill=8366,loot=8365,mob=7855,item=20519,
+        mobText="Southsea Pirate",itemText="Southsea Pirate Hats"},
+    {map=1434,kill=192,loot=570,mob=684,item=3838,
+        mobText="Shadowmaw Panther",itemText="Shadowmaw Claws"},
+    {map=1434,kill=196,loot=572,mob=687,item=3863,
+        mobText="Jungle Stalker",itemText="Jungle Stalker Feathers"},
+}
+local function hasSweepObjective(quest,kind,target)
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
+    local objectives=q and q[10]
+    for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
+        if o[1]==kind and o[2]==target and id(o[3]) then return true end
+    end
+end
+local function observedSweepDrop(item,mob)
+    local db=AT.ObservedQuestDrops and AT.ObservedQuestDrops.items
+    for _,o in ipairs(db and db[item] or {}) do
+        if o[1]==mob and o[6]==0 and id(o[2]) and id(o[3]) and o[2]<=o[3]
+            and id(o[4]) and o[4]>=3 then return true end
+    end
+end
+local function fieldPartner(area,active,byID,slots)
+    if not slots or slots<2 or not active.item.actionable or not active.x or active.map~=area.map then return end
+    local locale=read(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local quest=active.item.id
+    for _,s in ipairs(fieldSweeps) do
+        if s.map==area.map and (s.kill==quest or s.loot==quest) then
+            local partner=byID[s.kill==quest and s.loot or s.kill]
+            if partner and partner.item.actionable and partner.x and partner.map==area.map
+                and hasSweepObjective(s.kill,1,s.mob) and hasSweepObjective(s.loot,2,s.item)
+                and observedSweepDrop(s.item,s.mob) then
+                return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText)
+            end
+        end
+    end
+end
 local function expedition(area,snapshot)
-    local points,camps,entries,dimensions={},{},{},{}
+    local points,camps,entries,dimensions,byID={},{},{},{},{}
     local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
     local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
     local function distance(a,b)
@@ -867,10 +909,12 @@ local function expedition(area,snapshot)
         end
         local c=table.remove(camps,pick)
         stops[#stops+1]=c;c.number=#stops
-        for _,e in ipairs(c.group) do entries[#entries+1]=e;e.ordinal=#entries end
+        for _,e in ipairs(c.group) do
+            entries[#entries+1]=e;e.ordinal=#entries;byID[e.item.id]=e
+        end
         last=c.first
     end
-    return {stops=stops,entries=entries,origin=origin}
+    return {stops=stops,entries=entries,origin=origin,byID=byID}
 end
 
 local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,chartFor,clearNotice)
@@ -1206,7 +1250,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goal=read(AT.GetLevelingFieldGoal,item.id)
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON")
         local goalBottom=buttons-(noticeText and 36 or 7)
-        local nextEntry=plan.entries[e.ordinal+1]
+        local sweep,shared=fieldPartner(a,e,plan.byID,cap)
+        local nextEntry=sweep or plan.entries[e.ordinal+1]
         local same=nextEntry and nextEntry.camp==camp
         local extra=goalBottom-goalY
         local buddy=nextEntry and cap and cap>1 and extra>=150
@@ -1216,7 +1261,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local by=goalBottom-insetHeight
             local other=nextEntry.item
             box(inset,self,x,by,r,insetHeight);box(divider,self,x,by,2,insetHeight)
-            label(self.bundle,self,x+12,by+10,r-20,16,same and "BEFORE YOU LEAVE" or "NEXT STOP")
+            label(self.bundle,self,x+12,by+10,r-20,16,shared and "SHARED FIELD WORK"
+                or same and "BEFORE YOU LEAVE" or "NEXT STOP")
             label(self.buddy,self,x+12,by+30,r-20,20,(other.actionable and "Pick up " or "Check for ")..other.name)
             local contact=(other.giver or nextEntry.place)..(nextEntry.coords and ("  /  "..nextEntry.coords) or "")
             if nextEntry.map~=e.map then contact=nextEntry.place.."  /  "..contact end
@@ -1227,7 +1273,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(self.questHint,self,x,headline,r,buttons-headline-3)
         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
-        local inline=goalBottom-goalY>=42 and instruction or "Use Steps to read the details."
+        local full=shared and (instruction.."\n\n"..shared) or instruction
+        local inline=goalBottom-goalY>=42
+            and (shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
+            or "Use Steps to read the details."
         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
         self.goal:SetShown(goalBottom-goalY>=20)
         label(self.note,self,x,buttons-31,r,30,noticeText or "")
@@ -1238,7 +1287,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
         box(self.read,self,x+201,buttons,66,25);self.read:Show()
         box(self.first,self,x+r-96,buttons,96,25);self.first:SetShown(not not (self.focus or self.preview))
-        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,instruction,actor)
+        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor)
         local cw=math.floor((width-16)/3)
         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
         local alt=zones[rank==1 and 2 or 1]
@@ -1251,7 +1300,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
             ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
         self.companion=nextEntry
-        card(self.partner,cw+8,foot,cw,nextEntry and (same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
+        card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
             nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
         self.alternate=alt

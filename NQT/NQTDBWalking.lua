@@ -1060,6 +1060,34 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local candidates=mapCandidates(from,to)
         local lastHint=candidates[1]
         local attempts,totalRetries=0,0
+        local projectionWorld=D.world
+        local function projectVertex(x,y,lastHint)
+            local point=projectOut(projectionWorld,x,y,lastHint)
+            if not point then
+                for _,hint in ipairs(candidates) do
+                    if hint~=lastHint then
+                        point=projectOut(projectionWorld,x,y,hint)
+                        if point then return point,hint end
+                    end
+                end
+            end
+            local mayLoad
+            if not point then
+                -- A path may pass through an outdoor chart other than
+                -- the start, destination or an available parent. Ask
+                -- the client for that chart and verify its round trip.
+                local native,pending=projectOut(projectionWorld,x,y,nil)
+                local info=native and call(C_Map.GetMapInfo,native.map)
+                mayLoad=pending or native and (not issecretvalue or not issecretvalue(info)) and info==nil
+                if native and (not issecretvalue or not issecretvalue(info)) and type(info)=="table" then
+                    local kind=info.mapType
+                    if finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then
+                        return native,native.map
+                    end
+                end
+            end
+            return point,lastHint,mayLoad
+        end
         local function projectBatch()
             if stopped then return end
             if onWork then onWork() end
@@ -1105,30 +1133,8 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                 end
                 local x,y
                 if type(k)=="table" then x,y=k[1],k[2] else x,y=cellCenter(D,floor(k/W),k%W) end
-                local point=projectOut(D.world,x,y,lastHint)
-                if not point then
-                    for _,hint in ipairs(candidates) do
-                        if hint~=lastHint then
-                            point=projectOut(D.world,x,y,hint)
-                            if point then lastHint=hint;break end
-                        end
-                    end
-                end
-                local mayLoad
-                if not point then
-                    -- A path may pass through an outdoor chart other than
-                    -- the start, destination or an available parent. Ask
-                    -- the client for that chart and verify its round trip.
-                    local native,pending=projectOut(D.world,x,y,nil)
-                    local info=native and call(C_Map.GetMapInfo,native.map)
-                    mayLoad=pending or native and (not issecretvalue or not issecretvalue(info)) and info==nil
-                    if native and (not issecretvalue or not issecretvalue(info)) and type(info)=="table" then
-                        local kind=info.mapType
-                        if finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then
-                            point,lastHint=native,native.map
-                        end
-                    end
-                end
+                local point,hint,mayLoad=projectVertex(x,y,lastHint)
+                if point then lastHint=hint end
                 if not point then
                     -- A later chart may be populating. Preserve the verified
                     -- terrain and prefix while it settles; never paper over
@@ -1136,7 +1142,16 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                     if mayLoad and attempts<2 and totalRetries<8 then
                         attempts,totalRetries=attempts+1,totalRetries+1
                         C_Timer.After(.12*attempts,projectBatch)
-                    else callback(nil,"projection",winner) end
+                    else
+                        -- Capture only the one interrupted vertex. The
+                        -- caller can wait for a real, round-tripping chart
+                        -- instead of re-running A* while it is unavailable.
+                        local recordedHint=lastHint
+                        local function projectionReady()
+                            return projectVertex(x,y,recordedHint)~=nil
+                        end
+                        callback(nil,"projection",winner,projectionReady)
+                    end
                     return
                 end
                 attempts=0
@@ -5190,17 +5205,17 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         points[#points+1]=p
         cumulative[#cumulative+1]=cost
     end
-    local function fail(reason)
-        if not cancelled then callback(nil,reason) end
+    local function fail(reason,projectionReady)
+        if not cancelled then callback(nil,reason,nil,projectionReady) end
     end
     local function nextSection()
         if cancelled then return end
         local r=chain[section]
         local x,y=r and r[2] or tx,r and r[3] or ty
         if cutSeparated(D,sx,sy,x,y) then fail("hostile_settlement");return end
-        sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why)
+        sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why,_,projectionReady)
             if cancelled then return end
-            if not path then fail(why);return end
+            if not path then fail(why,projectionReady);return end
             local offset,p=distance,1
             local function copy()
                 if cancelled then return end

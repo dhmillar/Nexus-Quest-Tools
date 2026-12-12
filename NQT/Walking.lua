@@ -888,10 +888,28 @@ end
 -- A positively identified new waypoint source can recover from a stale
 -- coordinate projection once. It is not evidence of a new walking surface
 -- and does not bypass refusals such as unreachable, offmesh or budget.
-local function retriesProjection(failure,owner)
-    return failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
-        and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)
-        and (not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner))
+local function retriesProjection(failure,owner,now)
+    if not (failure and failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
+        and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)) then return false end
+    if not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner) then return true end
+    -- Same pin, same owner: release the cooldown once only after a
+    -- positive round trip at the exact failed vertex. No blind solve and
+    -- no repeated API scan while the client is still returning no chart.
+    if owner.nativeRawChart~=failure.nativeRawChart then return false end
+    local z,world=currentFloorSample()
+    if z==nil or failure.originZ==nil or world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS then
+        return false
+    end
+    if failure.probeReady then return true end
+    if type(failure.projectionReady)~="function" then return false end
+    local at=failure.probeAt
+    if not finite(now) or not finite(at) or now<at or now-at<.25 then return false end
+    failure.probeAt=now
+    if safe(failure.projectionReady)==true then
+        failure.probeReady,failure.projectionReady=true,nil
+        return true
+    end
+    return false
 end
 
 local function apiForWalking(from, quest, snapshot, key, targets, owner)
@@ -903,7 +921,7 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
             or type(api.NavVersion) ~= "function" then return end
         local failure=providerBackoff[api]
         if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
-            and not retriesProjection(failure,owner) then
+            and not retriesProjection(failure,owner,now) then
             lastFailure=lastFailure or failure.reason
             return
         end
@@ -981,7 +999,7 @@ local function valid(job)
     return true
 end
 
-local function fail(job, reason)
+local function fail(job, reason, projectionReady)
     job.cancel = nil
     job.failure = type(reason) == "string" and reason or "unavailable"
     local now=time()
@@ -991,10 +1009,12 @@ local function fail(job, reason)
     -- second refusal for the same start/goal keeps the regular cooldown.
     local retriedProjection=reason=="projection" and job.quest==WAYPOINT_ID and prior
         and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
-        and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job) or nil
+        and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job,now) or nil
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
         from=job.from,width=job.width,height=job.height,key=job.key,
-        nativeOwner=job.nativeOwner,openOwner=job.openOwner,retriedProjection=retriedProjection,
+        nativeOwner=job.nativeOwner,openOwner=job.openOwner,nativeRawChart=job.nativeRawChart,
+        retriedProjection=retriedProjection,probeAt=now,
+        projectionReady=reason=="projection" and not job.road and type(projectionReady)=="function" and projectionReady or nil,
         -- A provider refusal is evidence only for the settlement rules
         -- that were known when that solve began.
         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
@@ -1010,7 +1030,7 @@ local function request(job, method, target, callback, refused)
     job.phase = job.phase + 1
     local phase = job.phase
     job.cancel = NO_CANCEL
-    local function completed(result, why)
+    local function completed(result, why, _, projectionReady)
         if state~=job or job.phase~=phase then return end
         if not valid(job) then
             -- This solve actually completed but cannot be published. Do
@@ -1021,7 +1041,7 @@ local function request(job, method, target, callback, refused)
         end
         job.phase = job.phase + 1
         job.cancel = nil
-        callback(result, why)
+        callback(result, why, projectionReady)
     end
     local ok,cancel,reason
     if not job.road and job.api.progressCallbacks==true then
@@ -1087,7 +1107,7 @@ local function waypointMetadataGap(job,cache)
     return finite(now) and finite(seen) and now>=seen and now-seen<=1.25
 end
 
-local function acceptPath(job,path,why)
+local function acceptPath(job,path,why,projectionReady)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
             return
@@ -1103,7 +1123,7 @@ local function acceptPath(job,path,why)
         end
         if why or type(path) ~= "table" or type(path.waypoints) ~= "table"
             or #path.waypoints < 1 or not finite(path.yards) or path.yards < 0
-            or path.navVersion ~= job.nav then fail(job, why); return end
+            or path.navVersion ~= job.nav then fail(job, why, projectionReady); return end
         for _, point in ipairs(path.waypoints) do
             if not goodPlace(point) then fail(job, "invalid"); return end
         end
@@ -1212,8 +1232,10 @@ end
 local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
-    request(job,method,job.best,function(path,why)
-        if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then acceptPath(job,path,why) end
+    request(job,method,job.best,function(path,why,projectionReady)
+        if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then
+            acceptPath(job,path,why,projectionReady)
+        end
     end,function(why) return failDestination(job,why) end)
 end
 
@@ -1617,7 +1639,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             or (quest==WAYPOINT_ID and not sameWaypointOwner(state,cache))
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)
-            or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
+            or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api)
+                or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now))) then clear() end
     end
     if not state and not cache.stale then
         local turnIn=cache.turnIn
