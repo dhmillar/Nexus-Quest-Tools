@@ -1,3 +1,7 @@
-Level Guide now compares actual eligible work fairly when WoW reports XP for one zone but not another. It no longer treats unreported rewards as zero in materially unequal comparisons, and it does not invent payouts or treat scouting leads as confirmed quests. Known reported XP still drives comparable cases. Verified on a level 58 Alliance profile with a partially completed Mount Hyjal and four confirmed Felwood offers, plus Horde and unrelated zone checks. Felwood can still win when it really has better available work.
+### Level Guide: compare outdoor leveling and dungeon prep
+- Compare Plans shows available, unfinished outdoor work alongside verified dungeon-quest prep, with ordered first steps and game-reported, estimated, or unknown rewards kept separate.
+- Preview leaves the map, tracked quest and pin alone. Use Prep rechecks the pickup first and opens the matching dungeon quest. A party, entrance, or unverified walking route is never assumed ready.
+- Dungeons separates new pickups, active objectives, ready hand-ins and locked quests. Guidance follows supported pickup, preparation, entrance, floor, and turn-in stages.
 
-Top 10 and Auto now separate available quests, scouting leads, game-reported XP, estimated XP and quests whose rewards are unavailable. The comparison identifies the basis when missing XP changes the recommendation. Completed quests stay excluded. Map, manual previews, tracking, and Steps remain available.
+### Rank Quest
+- Added explicit instructions for 58 object objectives across 30 quests, including what to interact with and required items or step order where verified.
