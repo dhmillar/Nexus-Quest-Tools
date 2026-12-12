@@ -1,3 +1,3 @@
-- Follow Quest pauses during a flight or a brief location gap instead of dropping the followed quest. Verified objectives and hand-ins return once the game confirms where you are.
-- Added verified preparation and in-dungeon instructions for 24 quest profiles across six dungeons, including what to bring and which completed steps not to repeat. A quest requirement is not assumed to block dungeon access.
-- The Desolace forecast checks live clan standing for the four exact Totem Tote variants. Known below-Neutral and unreadable data are shown separately and don't inflate available quest XP.
+- The Scrimshank Redemption now distinguishes the Gaping Chasm surface approach, the manual search inside, and exiting for the Gadgetzan hand-in. No interior walking line is invented.
+- Mapping the Way Forward shows which Shaper's Terrace landmarks remain and the verified Ironforge turn-in once ready.
+- Rank Quest added seven phase-specific next steps. Admiral Lamora shows the key rather than the unrelated ship charge. Blazerunner's manual totem button appears only with the correct owned item and unfinished objective.
