@@ -8822,15 +8822,18 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
-    if q.held and (q.id==878 or q.id==879 or q.id==880)
+    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888)
         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
         and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
         local id=q.id
         local locale=safe(GetLocale)
         local live=safe(Q and Q.GetQuestObjectives,id)
+        local kills=id==878 or id==887
         local spec=id==878 and {{3260,6,"Bristleback Water Seeker"},{3261,12,"Bristleback Thornweaver"},{3263,12,"Bristleback Geomancer"}}
             or id==879 and {{5073,1,"Nak's Skull","Nak"},{5074,1,"Kuz's Skull","Kuz"},{5072,1,"Lok's Skull","Lok Orcbane"}}
+            or id==887 and {{3381,12,"Southsea Brigand"},{3382,6,"Southsea Cannoneer"}}
+            or id==888 and {{5076,1,"Shipment of Boots","Drizzlik's Emporium"},{5077,1,"Telescopic Lens","Fragile - Do Not Drop"}}
             or {{5098,8,"Altered Snapjaw Shell","Oasis Snapjaws"}}
         if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==#spec then
             local seen,remaining,valid={},{},true
@@ -8839,7 +8842,7 @@ function AT.GetLevelGuideActionText(q)
                 local index
                 if not (number(count) and count>=0 and count==floor(count)) then valid=false;break end
                 for i,r in ipairs(spec) do
-                    if id==878 then
+                    if kills then
                         local entity,alias=field(o,"npcID"),field(o,"npcId")
                         local line,kind=field(o,"text"),field(o,"type")
                         local named=validName(line) and (line==r[3]..": "..count.."/"..r[2]
@@ -8863,15 +8866,17 @@ function AT.GetLevelGuideActionText(q)
             end
             local ready=safe(Q and Q.ReadyForTurnIn,id)
             if valid and #remaining>0 and q.status=="In log" and (ready==false or ready==0) then
-                return (id==878 and "Still to defeat: " or "Still to collect: ")..table.concat(remaining,"; ").."."
+                return (kills and "Still to defeat: " or "Still to collect: ")..table.concat(remaining,"; ").."."
             end
             if valid and #remaining==0 then
                 local npc,actor,place=id==880 and 3448 or 3430,id==880 and "Tonga Runetotem" or "Mangletooth",
                     id==880 and "at the Crossroads" or "at Camp Taurajo"
+                local faction=2
+                if id==887 or id==888 then npc,actor,place,faction=3391,"Gazlowe","in Ratchet",0 end
                 local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
                 local exact=type(refs)=="table" and #refs>0
                 if exact then for _,r in ipairs(refs) do
-                    if r[1]~=1413 or r[4]~=1 or r[5]~=npc or r[6]~=2 or r[7]~=actor then exact=false;break end
+                    if r[1]~=1413 or r[4]~=1 or r[5]~=npc or r[6]~=faction or r[7]~=actor then exact=false;break end
                 end end
                 if exact and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==1413)
                     and (not validName(q.journeyTurnInActor) or q.journeyTurnInActor==actor)
