@@ -1,3 +1,5 @@
-## Routing
-- Auto Focus can now route to a verified nearby turn-in even when WoW does not provide a turn-in map marker. A compatible native marker still takes precedence, and the route is revalidated as the actor moves.
-- Restores 62 tested manual-pin routes across eight additional map pairings, using existing surveyed links and verified walks on either end. No new terrain, travel automation, or solver budget changes.
+## Level Guide
+- Leveling and Compare recheck the XP reward WoW reports for confirmed quest offers when you open those views. Rankings refresh when a verified reward changes. No new background scans or changes to manual choices and pins.
+
+## Rank Quest
+- Shows known bank stock for pending crafted Writ turn-ins and cloth donations. Closed-bank counts are marked last known, and shared stock is not reserved for any one quest. Banked items never count as ready to turn in. Unknown counts are left out.
