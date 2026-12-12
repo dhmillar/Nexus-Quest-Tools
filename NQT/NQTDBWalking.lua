@@ -6637,8 +6637,11 @@ local gromgolSignedStage={
 -- Path 285's authored Grom'gol stop is off the ordinary ground mesh.
 -- This table ends at the independently admitted mainland cell; never
 -- continue to the berth, through the sea, or across the other continent.
+-- Only typed outdoor charts of the northern ordinary mainland component.
+-- These are final pin chart candidates, not alternate transport stops.
+local gromgolGoalMaps={[1411]=true,[1440]=true,[1447]=true,[1448]=true,[1452]=true}
 local function gromgolScope(from,goal)
-    if not (from and goal and from.map==1434 and goal.map==1411 and AT.db
+    if not (from and goal and from.map==1434 and gromgolGoalMaps[goal.map] and AT.db
         and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
         and C_Map and playerSide()==2) then return end
     local _,build=call(GetBuildInfo)
@@ -6653,7 +6656,8 @@ local function gromgolScope(from,goal)
     local world,x,y=project(from)
     if world~=0 or x< -12576 or x> -12393 or y<90 or y>350 then return end
     local W,X,Y=project(goal)
-    if W~=1 or (X-1360.9)^2+(Y+4631.3)^2>.10^2 then return end
+    if W~=1 then return end
+    local inland=goal.map~=1411 or (X-1360.9)^2+(Y+4631.3)^2>.10^2
     local active=call(C_Map.GetBestMapForUnit,"player")
     if not finite(active) or active~=1434 then return end
     local map=call(C_Map.GetMapInfo,1434)
@@ -6677,7 +6681,20 @@ local function gromgolScope(from,goal)
         and AT.IsRecoveredWaypointOriginGround(from,0,px,py,z)) then return end
     local p=projectOut(0,x,y,1434)
     if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
-    local raw=call(AT.GetGromgolStagePinWitness,goal)
+    if inland then
+        -- A manual 2D pin does not supply a floor. Only allow ordinary,
+        -- non-layered/non-narrow endpoints on the already mapped northern
+        -- mainland, never islands, hostile sites, or inferred endpoints.
+        local target=AT.NQTDB and AT.NQTDB.RouteWorlds and AT.NQTDB.RouteWorlds[1]
+        if not target or target.navigationBuild~=71139 or target.cells~=67
+            or target.topologyProof~=dryFeederTopology[1] or not target.endpointFlags2 then return end
+        local a,b=floor(X/TILE*67-target.tx*67),floor(Y/TILE*67-target.ty*67)
+        local f,_,layered,narrow=bits(target,a,b)
+        local h=factionHazards(1)
+        if not f or layered or narrow or component(target,a,b)~=5422 or not h
+            or not approachSafe(target,h,goal,a,b) then return end
+    end
+    local raw=call(AT.GetGromgolStagePinWitness,goal,from,inland)
     if not plain(raw) or type(raw)~="table" then return end
     return D,i,j,order,raw,x,y
 end
@@ -7266,7 +7283,7 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         job=job or normal
         return function() stopped=true;if job then job() end end
     end
-    if from and to and from.map==1434 and to.map==1411 then
+    if from and to and from.map==1434 and gromgolGoalMaps[to.map] then
         local function resolved(path,why,...)
             if not path and why=="offmesh" then
                 local partial=gromgolStagePath(from,to)

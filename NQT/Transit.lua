@@ -616,27 +616,61 @@ end
 
 -- Exact native outbound path-285 witness for the separate Grom'gol
 -- ordinary ground stage. The berth points are not walking destinations.
-function AT.GetGromgolStagePinWitness(goal)
+function AT.GetGromgolStagePinWitness(goal,origin,inland)
     local maps,character=C_Map,AT.char
     if not transitEnabled() or buildEpoch()~="71346" or not maps or not checkedPoint(goal)
-        or goal.map~=1411 or safe(UnitFactionGroup,"player")~="Horde" then return end
+        or (not inland and goal.map~=1411) or safe(UnitFactionGroup,"player")~="Horde" then return end
     local function owns()
         if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or safe(maps.HasUserWaypoint)~=true then return end
         local nav,kind=safe(AT.GetWalkingNavigationID)
         if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
         local raw=safe(AT.GetNativeUserWaypoint)
-        if checkedPoint(raw) and raw.map==1411 and raw.x==goal.x and raw.y==goal.y then return raw end
+        if checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
+            and (not inland or safe(AT.IsActiveTownServiceWaypoint,raw)~=true) then return raw end
     end
     local original=owns()
     if not original then return end
-    local bw,bx,by=fromMap(1411,goal)
-    if bw~=1 or (bx-orgrimmarFromGromgol.wx)^2+(by-orgrimmarFromGromgol.wy)^2>.10^2 then return end
+    local bw,bx,by=fromMap(goal.map,goal)
+    if bw~=1 or (not inland and (bx-orgrimmarFromGromgol.wx)^2+(by-orgrimmarFromGromgol.wy)^2>.10^2) then return end
+    if inland then
+        -- The new case ends at the same signed pre-tower point, NOT the
+        -- inland destination. Withhold if the other local departure is
+        -- preferred by the existing coverage/ground-access ordering.
+        if not checkedPoint(origin) or origin.map~=1434 then return end
+        local a,b=coordinates(safe(maps.GetPlayerMapPosition,1434,"player"))
+        if not a or math.abs(a-origin.x)>1e-7 or math.abs(b-origin.y)>1e-7 then return end
+        local startWorld,px,py=fromMap(1434,origin)
+        if startWorld~=0 then return end
+        local info=safe(maps.GetMapInfo,goal.map)
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        if field(info,"mapID")~=goal.map or field(info,"mapType")~=zone
+            or field(info,"parentMapID")~=1414 then return end
+        if type(maps.IsCityMap)=="function" and safe(maps.IsCityMap,goal.map)~=false then return end
+        local id,position=safe(maps.GetMapPosFromWorldPos,bw,safe(CreateVector2D,bx,by),goal.map)
+        local u,v=coordinates(position)
+        if not positiveID(id) or id~=goal.map or not u
+            or math.abs(u-goal.x)>1e-7 or math.abs(v-goal.y)>1e-7 then return end
+        local w,X,Y=fromMap(id,{x=u,y=v})
+        if w~=bw or (X-bx)^2+(Y-by)^2>.10^2 then return end
+        -- Of the supported Horde crossings, only this zeppelin and
+        -- Booty Bay's boat originate in this zone. An exact Durotar
+        -- destination prefers the same-zone arrival; otherwise compare
+        -- the same geometric ground-access bound, not duration or ETA.
+        local function gap(a,b,p)
+            return math.sqrt((a-p.wx)^2+(b-p.wy)^2)
+        end
+        if goal.map==1413 or (goal.map~=1411 and gap(px,py,gromgolToOrgrimmar)+gap(bx,by,orgrimmarFromGromgol)
+            >=gap(px,py,bootyDock)+gap(bx,by,ratchetDock)) then return end
+    end
     local depart,land=projectShipStop(gromgolToOrgrimmar),projectShipStop(orgrimmarFromGromgol)
     if not depart or not land then return end
     local w,x,y=fromMap(1434,depart)
     local W,X,Y=fromMap(1411,land)
     if w~=0 or W~=1 or (x-gromgolToOrgrimmar.wx)^2+(y-gromgolToOrgrimmar.wy)^2>.10^2
-        or (X-bx)^2+(Y-by)^2>.10^2 then return end
+        or (X-orgrimmarFromGromgol.wx)^2+(Y-orgrimmarFromGromgol.wy)^2>.10^2
+        or (not inland and (X-bx)^2+(Y-by)^2>.10^2) then return end
+    if inland and (safe(maps.GetBestMapForUnit,"player")~=1434 or buildEpoch()~="71346"
+        or safe(UnitFactionGroup,"player")~="Horde") then return end
     return owns()
 end
 
