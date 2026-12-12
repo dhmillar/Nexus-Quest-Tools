@@ -273,7 +273,7 @@ end
 -- A pin placed while zoomed out can carry a world or continent chart instead of
 -- the outdoor zone. Resolve the same physical point through the client's own
 -- zone selection, never a guessed containing rectangle or another world.
-local coldAxis,forwardPinProof={},setmetatable({},{__mode="k"})
+local coldAxis,stockAxis,forwardPinProof={},{},setmetatable({},{__mode="k"})
 function AT.IsNavigationColdForwardPin(point)
     return forwardPinProof[point]==true
 end
@@ -505,7 +505,83 @@ local function routingPin(point,source,arrival)
             and (missingDefault or leafHint==childID or agreeingContinent or overViewOnly)
             and below(childID,point.map) and (not branch or below(childID,branch))
             and not travelSuspension() then
-            local child=safe(AT.ProjectExactColdWalkChart,w,pos,childID,coldAxis)
+            local useStock=source=="native" and (w==0 and point.map==1415 or w==1 and point.map==1414)
+                and not branch and (missingDefault or leafHint==childID)
+            local child,reason=safe(AT.ProjectExactColdWalkChart,w,pos,childID,useStock and stockAxis or coldAxis,nil,useStock)
+            if not child and useStock and reason=="stock_axis_blank" then
+                -- Validate a genuine stock position, not an estimated
+                -- replacement and not a partial/cached chart projection.
+                local owner,character,settings,side=nativeRoutingOwner,AT.char,AT.db,safe(UnitFactionGroup,"player")
+                local stock,best,reader,index=maps.GetUserWaypointPositionForMap,maps.GetBestMapForUnit,
+                    maps.GetUserWaypoint,maps.GetMapInfoAtPosition
+                local inverse,forward,meta,pose=maps.GetMapPosFromWorldPos,maps.GetWorldPosFromMapPos,
+                    maps.GetMapInfo,maps.GetPlayerMapPosition
+                local city,has,body=maps.IsCityMap,maps.HasUserWaypoint,UnitPosition
+                local from=safe(best,"player")
+                local function typed(row,key,t,parent)
+                    if not clean(row) or type(row)~="table" then return false end
+                    local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+                    return finite(a) and a==key and finite(b) and b==t and finite(c) and c==parent
+                end
+                local function off(fn,...)
+                    local v=safe(fn,...)
+                    return clean(v) and v==false
+                end
+                local function exactOwner()
+                    if not rawequal(C_Map,maps) or not rawequal(character,AT.char) or not rawequal(settings,AT.db)
+                        or not settings or settings.enabled==false or settings.showQuestRoute==false
+                        or not rawequal(nativeRoutingOwner,owner) or not rawequal(stock,maps.GetUserWaypointPositionForMap)
+                        or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(reader,maps.GetUserWaypoint)
+                        or not rawequal(index,maps.GetMapInfoAtPosition) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+                        or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(meta,maps.GetMapInfo)
+                        or not rawequal(pose,maps.GetPlayerMapPosition) or not rawequal(city,maps.IsCityMap)
+                        or not rawequal(has,maps.HasUserWaypoint) or not rawequal(body,UnitPosition)
+                        or safe(best,"player")~=from or safe(UnitFactionGroup,"player")~=side or not verifiedOutdoors()
+                        or not off(IsSwimming) or not off(IsFlying) or not off(UnitInVehicle,"player")
+                        or not off(UnitOnTaxi,"player") or not off(UnitIsDeadOrGhost,"player")
+                        or not off(InCombatLockdown) or not off(IsFalling) or safe(has)~=true then return false end
+                    local n,kind=safe(AT.GetWalkingNavigationID)
+                    if not finite(n) or n~=-1 or not clean(kind) or kind~="waypoint" then return false end
+                    local raw=rawNativeWaypoint()
+                    return goodPlace(raw) and raw.map==point.map and raw.x==point.x and raw.y==point.y
+                        and rawequal(nativeRoutingOwner,owner) and safe(AT.IsActiveTownServiceWaypoint,raw)~=true
+                end
+                if owner and finite(from) and clean(side) and (side=="Alliance" or side=="Horde") and exactOwner()
+                    and typed(safe(meta,point.map),point.map,continent,947)
+                    and typed(picked,childID,zone,point.map) and typed(safe(meta,childID),childID,zone,point.map)
+                    and typed(safe(meta,from),from,zone,point.map) and off(city,childID) and off(city,from) then
+                    local sample=safe(pose,from,"player")
+                    local u,v
+                    if clean(sample) and sample then u,v=safe(function()return sample:GetXY()end) end
+                    local origin={map=from,x=u,y=v}
+                    local pw,a,b
+                    if goodPlace(origin) and (u~=0 or v~=0) then pw,a,b=world(origin) end
+                    local X,Y,Z,W=safe(body,"player")
+                    if pw==w and finite(a) and finite(b) and finite(X) and finite(Y) and finite(Z)
+                        and finite(W) and W==w and (a-X)^2+(b-Y)^2<=.10^2
+                        and safe(AT.IsRecoveredWaypointOriginGround,origin,w,X,Y,Z)==true then
+                        local sourceVector=safe(CreateVector2D,X,Y)
+                        local sourceMap,sourcePosition=safe(inverse,w,sourceVector,from)
+                        local A,B
+                        if finite(sourceMap) and sourceMap==from and clean(sourcePosition) and sourcePosition then
+                            A,B=safe(function()return sourcePosition:GetXY()end)
+                        end
+                        local p=goodPlace({map=from,x=A,y=B}) and math.abs(u-A)<=1e-7 and math.abs(v-B)<=1e-7
+                            and exactPoint(childID,safe(stock,childID))
+                        if p and safe(AT.IsBundledRawStockWaypointCell,p,w,x,y)==true then
+                            local valid,id,raw=pcall(inverse,w,pos,childID)
+                            local q,r,h,area=safe(body,"player")
+                            if valid and clean(id) and (id==nil and raw==nil or finite(id) and id==childID and loadingProjection(raw))
+                                and finite(q) and finite(r) and finite(h) and finite(area) and area==w
+                                and (q-X)^2+(r-Y)^2<=.03^2 and math.abs(h-Z)<=.20
+                                and typed(safe(index,point.map,point.x,point.y),childID,zone,point.map)
+                                and typed(safe(meta,point.map),point.map,continent,947)
+                                and typed(safe(meta,from),from,zone,point.map) and typed(safe(meta,childID),childID,zone,point.map)
+                                and off(city,from) and off(city,childID) and exactOwner() then child=p end
+                        end
+                    end
+                end
+            end
             if child and safe(AT.IsBundledColdOutdoorPin,child,w)==true then
                 -- This is per-read route proof only. Do not put it in the
                 -- last-good native inverse cache or authorize arrival from it.

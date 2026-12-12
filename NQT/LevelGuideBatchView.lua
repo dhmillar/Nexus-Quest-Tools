@@ -5506,7 +5506,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if mouse=="LeftButton" then pane.workPress=pane.work or false end
     end)
     pane:HookScript("OnHide",function()
-        pane.work,pane.unlockGate=nil,nil
+        pane.work,pane.unlockGate,pane.shownPayout=nil,nil,nil
         if pane.unlock then pane.unlock:Hide() end
         if pane.workPress then pane.workPress=false end
         if pane.unlockPress then pane.unlockPress=false end
@@ -5532,7 +5532,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-        self.chapter,self.work,self.unlockGate=nil,nil,nil
+        self.chapter,self.work,self.unlockGate,self.shownPayout=nil,nil,nil,nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
@@ -5642,6 +5642,19 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.destination="rank"
         self.action.caption:SetText("Preview Top 10 Zones")
         self.action:SetShown(hasZones)
+    end
+    function pane:UpdatePayoutGap(payout)
+        self.next:SetText(("You need %s XP. Hand in manually; no walking path is verified.")
+            :format(rewardNumber(payout.evidence.xpToLevel)))
+        self.shownPayout=payout
+    end
+    function pane:PaintLevelingPayout(payout)
+        self.title:SetText("A nearby hand-in can level you up")
+        self.summary:SetText((payout.evidence.available>1 and "Complete %s with %s for %s XP."
+            or "Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
+        self:UpdatePayoutGap(payout)
+        self.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
+        self.compare:Show()
     end
     function pane:PaintChapter(chapter,hasZones)
         self:Paint(true,true,false,hasZones)
@@ -7294,6 +7307,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaMode=="leveling" and self.activityDecision then
             self:RefreshLevelingActivity(true)
             if self.RefreshPlanBoard then self:RefreshPlanBoard() end
+            if self.ReconcileRecoveryPayout then self:ReconcileRecoveryPayout() end
         end
         if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
             areaProgress:Hide();areaPicker.fieldGuide:Progress();return
@@ -8074,8 +8088,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         emptyPane.compare=theme.button(emptyPane,"Inspect plans",128,28,0,0,function(b)
             if not (b:IsShown() and emptyPane:IsShown() and frame.areaMode=="leveling" and w:IsShown()
                 and frame:IsShown() and areaPicker:IsShown()) then return end
+            local beforePayout=emptyPane.shownPayout
             local shown=emptyPane.autoPrep or emptyPane.autoBag
-            if shown then
+            if beforePayout then
+                if read(w.RefreshJourneyEvidence,w)~=true then return end
+                frame:Update()
+                if not (emptyPane:IsShown() and b:IsShown()
+                    and read(AT.SameLevelingPayout,beforePayout,emptyPane.shownPayout)==true) then return end
+            elseif shown then
                 if read(w.RefreshJourneyEvidence,w)~=true then return end
                 frame:Update()
                 local current=emptyPane.autoPrep or emptyPane.autoBag
@@ -8088,6 +8108,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end)
         emptyPane.compare:ClearAllPoints();emptyPane.compare:SetPoint("TOPLEFT",emptyPane,"TOPLEFT",15,-154)
         emptyPane.compare:Hide()
+    end
+    -- Fast XP-only events already refresh exact ready rewards. Make the
+    -- visible Auto fallback consume that result too, just like the Board.
+    -- Reuse the existing census: only a changed action needs an ordinary
+    -- frame repaint; an XP tick with the same action only updates its gap.
+    function frame:ReconcileRecoveryPayout()
+        if not (emptyPane and emptyPane.compare and emptyPane:IsShown() and not emptyPane.chapter
+            and emptyPane.mode=="leveling" and self.areaMode=="leveling"
+            and self:IsShown() and areaPicker:IsShown() and w:IsShown()
+            and emptyPane.census==w.result and emptyPane.owner==AT.char and emptyPane.character==characterKey()) then return end
+        local before,now=emptyPane.shownPayout,self.activityDecision and self.activityDecision.payout
+        if not (before or now) then return end
+        if before and now and read(AT.SameLevelingPayout,before,now,true)==true then
+            if before.evidence.xpToLevel~=now.evidence.xpToLevel then emptyPane:UpdatePayoutGap(now) end
+            return
+        end
+        if before and read(UnitLevel,"player")~=w.result.level then
+            -- The level edge can arrive before the queued quest snapshot.
+            -- Remove the stale claim now; the ordinary refresh will restore
+            -- any independently feasible action at the new level.
+            emptyPane:Paint(false,true,false,false)
+            emptyPane.title:SetText("Updating for your level")
+            emptyPane.summary:SetText("Checking ready hand-ins for your current level.")
+            emptyPane.compare:Hide()
+            return
+        end
+        self:Update()
     end
     -- Auto should not send a player scouting or show a vague fallback
     -- when the same census already has a concrete next pickup. This
@@ -8330,12 +8377,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare.caption:SetText("Review pickup")
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
-                emptyPane.title:SetText("A nearby hand-in can level you up")
-                emptyPane.summary:SetText((payout.evidence.available>1 and "Complete %s with %s for %s XP."
-                    or "Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
-                emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
-                emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
-                emptyPane.compare:Show()
+                emptyPane:PaintLevelingPayout(payout)
             elseif gate or scoutRecovery and not autoNext then
                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#topZones>0,areas,gate)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then

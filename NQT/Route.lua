@@ -28,7 +28,7 @@ local function call(fn,...)
     if ok then return a,b,c end
 end
 
-local function zoneChart(map,cache,verifiedParent)
+local function zoneChart(map,cache,verifiedParent,stockGapWorld)
     local maps=C_Map
     if not (maps and CreateVector2D and finite(map)) then return end
     local a=cache.chart
@@ -39,13 +39,27 @@ local function zoneChart(map,cache,verifiedParent)
         local zone=types and types.Zone or 3
         local continent=types and types.Continent or 2
         local chartWorld
+        local blanks,invalid,stockGap=0,false,false
         local function sample(u,v)
-            local w,p=call(maps.GetWorldPosFromMapPos,map,CreateVector2D(u,v))
+            local w,p
+            if stockGapWorld~=nil then
+                local ok
+                ok,w,p=pcall(maps.GetWorldPosFromMapPos,map,CreateVector2D(u,v))
+                if not ok or not ordinary(w) or not ordinary(p) then invalid=true;return end
+                if p==nil and (w==nil or finite(w) and w==stockGapWorld) then
+                    blanks=blanks+1
+                    return
+                end
+                if not finite(w) or w~=stockGapWorld then invalid=true;return end
+            else
+                w,p=call(maps.GetWorldPosFromMapPos,map,CreateVector2D(u,v))
+            end
             if finite(w) and (not chartWorld or chartWorld==w) and ordinary(p) and p then
                 chartWorld=w
                 local x,y=call(p.GetXY,p)
                 if finite(x) and finite(y) then return x,y end
             end
+            if stockGapWorld~=nil then invalid=true end
         end
         if ordinary(info) and type(info)=="table" and finite(info.mapType)
             and (info.mapType==zone or verifiedParent and info.mapType==continent) then
@@ -60,7 +74,22 @@ local function zoneChart(map,cache,verifiedParent)
                 local det=xx*yy-xy*yx
                 if finite(det) and math.abs(det)>1 then a={x,y,xx,xy,yx,yy,det,chartWorld,map} end
             end
+            if not a and stockGapWorld~=nil and not invalid and blanks==1 and chartWorld==stockGapWorld then
+                -- Only classify the missing measurement. These inferred
+                -- corners are used to reject contradictions, never to
+                -- produce or authorize a waypoint position.
+                if not x then x,y=rx+sx-tx,ry+sy-ty
+                elseif not rx then rx,ry=x+tx-sx,y+ty-sy
+                elseif not sx then sx,sy=x+tx-rx,y+ty-ry
+                elseif not tx then tx,ty=rx+sx-x,ry+sy-y end
+                if x and rx and sx and tx and math.abs(tx-rx-sx+x)<=.5 and math.abs(ty-ry-sy+y)<=.5
+                    and (not mx or math.abs(mx-(rx+sx)/2)<=.5 and math.abs(my-(ry+sy)/2)<=.5) then
+                    local det=4*((rx-x)*(sy-y)-(ry-y)*(sx-x))
+                    stockGap=finite(det) and math.abs(det)>1
+                end
+            end
         end
+        cache.chartGap=stockGap or nil
         cache.chart=a or false
         if not a then cache.chartRetryAt=now+2 end
     end
@@ -89,7 +118,7 @@ end
 -- The caller still owns chart selection. Invert the same five witnessed
 -- forward samples, require in-chart coordinates, then check the actual
 -- point through the native forward API. Never extrapolate or snap a pin.
-function AT.ProjectExactColdWalkChart(world,pos,map,cache,verifiedParent)
+function AT.ProjectExactColdWalkChart(world,pos,map,cache,verifiedParent,observeStockAxisGap)
     local maps=C_Map
     local types=Enum and Enum.UIMapType
     local info=call(maps and maps.GetMapInfo,map)
@@ -108,11 +137,14 @@ function AT.ProjectExactColdWalkChart(world,pos,map,cache,verifiedParent)
     if cache.source~=maps or cache.forward~=forward or cache.info~=maps.GetMapInfo
         or cache.map~=map or cache.kind~=kind or not finite(now) or not finite(cache.at)
         or now<cache.at or now-cache.at>.65 then
-        cache.chart,cache.chartRetryAt=nil,nil
+        cache.chart,cache.chartRetryAt,cache.chartGap=nil,nil,nil
         cache.source,cache.forward,cache.info,cache.map,cache.kind,cache.at=maps,forward,maps.GetMapInfo,map,kind,now
     end
-    local a=zoneChart(map,cache,parent)
-    if not a or a[8]~=world then return end
+    local a=zoneChart(map,cache,parent,observeStockAxisGap and not parent and world or nil)
+    if not a or a[8]~=world then
+        if observeStockAxisGap and not a and cache.chartGap then return nil,"stock_axis_blank" end
+        return
+    end
     local dx,dy=wx-a[1],wy-a[2]
     local u=.25+(dx*a[6]-dy*a[5])/a[7]
     local v=.25+(dy*a[3]-dx*a[4])/a[7]

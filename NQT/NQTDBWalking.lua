@@ -8113,6 +8113,17 @@ function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H)
     return false
 end
 
+-- Check that the independent stock point and its original raw overview
+-- really name the same signed ordinary cell; neither sample opens a floor.
+function AT.IsBundledRawStockWaypointCell(point,world,rawX,rawY)
+    local D=data(point)
+    if not D or D.world~=world or D.cells~=67 or D.topologyProof~=dryFeederTopology[world]
+        or not finite(rawX) or not finite(rawY) then return false end
+    local X,Y=transform(D,point,false)
+    return X==floor(rawX/TILE*D.cells-D.tx*D.cells) and Y==floor(rawY/TILE*D.cells-D.ty*D.cells)
+        and AT.IsBundledColdOutdoorPin(point,world)==true
+end
+
 -- A physically corroborated single-layer narrow stand can rejoin only
 -- its already surveyed, directional stock-pin route. This is never a
 -- general allowance for another platform, close-by destination, or floor.

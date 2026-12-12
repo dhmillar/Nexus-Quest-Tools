@@ -1281,9 +1281,10 @@ function AT.ChooseLevelingPayout(s,c,sources)
             estimatedXP=0,unknownRewards=0,scouts=0,rewardScope="observed_ready_turnin",xpToLevel=gap,coversNextLevel=true},
         steps=steps,blockers={"Hand in manually. No verified route; allow bag space if the reward needs it."},token=t}
 end
-function AT.SameLevelingPayout(before,after)
+function AT.SameLevelingPayout(before,after,sameOffer)
     if not (AT.SameLevelingActivityChoice(before,after) and before.kind=="payout"
-        and before.evidence.reportedXP==after.evidence.reportedXP and before.evidence.xpToLevel==after.evidence.xpToLevel
+        and before.evidence.reportedXP==after.evidence.reportedXP
+        and (sameOffer==true or before.evidence.xpToLevel==after.evidence.xpToLevel)
         and #before.steps==#after.steps) then return false end
     for i,a in ipairs(before.steps) do
         local b=after.steps[i]
