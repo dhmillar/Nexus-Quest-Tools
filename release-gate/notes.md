@@ -1,1 +1,1 @@
-- Kolkar Leaders, Centaur Bracers and Counterattack! show current counts, the correct collection source and the verified return to Regthar when ready. No new walking route or map pin is created.
+- Raptor Thieves, Prowlers of the Barrens, Enraged Thunder Lizards and Cry of the Thunderhawk now show live collection counts, the right creatures and the ready hand-in at the Crossroads or Camp Taurajo. No waypoint or walking-route behavior changed.

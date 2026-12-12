@@ -5,48 +5,42 @@ diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
              end
          end
      end
--    if q.held and (q.id==849 or q.id==851 or q.id==852) and safe(UnitFactionGroup,"player")=="Horde"
-+    if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021)
-+        and safe(UnitFactionGroup,"player")=="Horde"
+-    if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021)
++    if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021
++        or q.id==869 or q.id==903 or q.id==907 or q.id==913)
+         and safe(UnitFactionGroup,"player")=="Horde"
          and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
          and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
-         and outdoor(1413)==1413 then
-@@ -8854,11 +8855,30 @@
-                 step="Destroy the Flying Machine (0/1) at Bael Modan."
+@@ -8856,7 +8857,19 @@
                  actor,npc,place="Gann Stonespire",3341,"in the southern Barrens"
              else
--                local item,id851
--                id851=id==851
--                item,goods=id851 and 5023 or 5025,id851 and "Verog's Head" or "Hezrul's Head"
--                phase=verifiedMixedItem(live,item,1,goods)
--                step=("Loot %s (0/1) from %s."):format(goods,id851 and "Verog the Dervish" or "Hezrul Bloodmark")
-+                local item,need,label,source
-+                if id==850 then
-+                    item,need,label,goods,source=5022,1,"Barak's Head","Barak's Head","Loot it from Barak Kodobane near the Forgotten Pools."
-+                elseif id==851 then
-+                    item,need,label,goods,source=5023,1,"Verog's Head","Verog's Head","Loot it from Verog the Dervish."
-+                elseif id==852 then
-+                    item,need,label,goods,source=5025,1,"Hezrul's Head","Hezrul's Head","Loot it from Hezrul Bloodmark."
-+                elseif id==855 then
-+                    item,need,label,goods,source=5030,15,"Centaur Bracer","Centaur Bracers","Collect them from Kolkar centaur in the Barrens."
-+                else
-+                    item,need,label,goods,source=11227,1,"Piece of Krom'zar's Banner","Piece of Krom'zar's Banner","Recover the banner after defeating Warlord Krom'zar."
-+                end
-+                local counter=live[1]
-+                if plain(counter) and type(counter)=="table" and plain(counter.objectID) and plain(counter.objectId) then
-+                    local oa,ob=field(counter,"objectID"),field(counter,"objectId")
-+                    local allowed=id==4021 and 164690 or nil
-+                    if (oa==nil or oa==allowed) and (ob==nil or ob==allowed) then
-+                        phase=verifiedMixedItem(live,item,need,label,goods)
-+                        local have=field(counter,"numFulfilled")
-+                        if phase=="pending" and number(have) and have>=0 then
-+                            step=("%s (%d/%d). %s"):format(goods,have,need,source)
-+                        elseif phase=="pending" then phase=nil end
-+                    end
-+                end
-                 actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads"
+                 local item,need,label,source
+-                if id==850 then
++                if id==869 then
++                    item,need,label,goods,source=5062,12,"Raptor Head","Raptor Heads","Loot them from Barrens raptors."
++                    actor,npc,place="Gazrog",3464,"at the Crossroads"
++                elseif id==903 then
++                    item,need,label,goods,source=5096,7,"Prowler Claws","Prowler Claws","Loot them from Savannah Prowlers."
++                    actor,npc,place="Sergra Darkthorn",3338,"at the Crossroads"
++                elseif id==907 then
++                    item,need,label,goods,source=5143,3,"Thunder Lizard Blood","Thunder Lizard Blood","Collect it from Stormsnouts, Thunderheads or Stormhides."
++                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
++                elseif id==913 then
++                    item,need,label,goods,source=5164,1,"Thunderhawk Wings","Thunderhawk Wings","Loot them from Thunderhawks."
++                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
++                elseif id==850 then
+                     item,need,label,goods,source=5022,1,"Barak's Head","Barak's Head","Loot it from Barak Kodobane near the Forgotten Pools."
+                 elseif id==851 then
+                     item,need,label,goods,source=5023,1,"Verog's Head","Verog's Head","Loot it from Verog the Dervish."
+@@ -8879,7 +8892,7 @@
+                         elseif phase=="pending" then phase=nil end
+                     end
+                 end
+-                actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads"
++                if not actor then actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads" end
              end
              local ready=safe(Q and Q.ReadyForTurnIn,id)
+             if phase=="pending" and q.status=="In log" and (ready==false or ready==0) then return step end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -54,8 +48,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1584
-+## Version: 1.5.1585
+-## Version: 1.5.1585
++## Version: 1.5.1586
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
