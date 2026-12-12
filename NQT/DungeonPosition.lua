@@ -1840,7 +1840,7 @@ do
     local stockBatch=1
     local fallbackCount=0
     local visibleBossPlates={}
-    local krolCycle,krolRecover={},nil
+    local bossCycle,krolRecover={},nil
     local tokens={"target","mouseover","focus","targettarget","player","pet"}
     for i=1,5 do tokens[#tokens+1]="boss"..i end
     for i=1,4 do
@@ -1869,10 +1869,12 @@ do
     local function bossIDs(name,id)
         local j=_G.ForeverDungeonJournal_NS
         if type(j)~="table" then j={} end
-        local key=safe(j.CurrentDungeon) or (j.INSTANCE_ID_TO_DUNGEON and j.INSTANCE_ID_TO_DUNGEON[id])
-            or safe(j.DungeonFromInstanceName,name)
+        -- A Journal can still be displaying the previous dungeon or a
+        -- manually browsed wing. Never import that selection as live evidence.
+        local key=field(j.INSTANCE_ID_TO_DUNGEON,id) or safe(j.DungeonFromInstanceName,name)
+        if not key and #factRoster(id)==0 then key=safe(j.CurrentDungeon) end
         local data=key and type(j.DB)=="table" and j.DB[key]
-        local ids,names={},{}
+        local ids,names,byID={},{},{}
         local locale=safe(GetLocale)
         local english=not locale or locale=="enUS" or locale=="enGB"
         local fallback,unique={},{}
@@ -1885,11 +1887,18 @@ do
         end
         for _,entry in ipairs(factRoster(id)) do
             if mapID(entry[1]) then ids[entry[1]]=true end
-            if english then addLabel(entry[2])
-            else
-                local localized=safe(j.LocalizeBossName,entry[2])
-                if localized~=entry[2] then addLabel(localized) end
+            local label=entry[2]
+            -- Encounter titles are not /targetexact creature names. The
+            -- Forever creature cache identifies 6906 as Baelog. Keep the
+            -- Seven ID-only unless the client supplies an actual unit name.
+            if id==70 and entry[1]==6906 then label="Baelog"
+            elseif id==230 and entry[1]==9039 then label=nil end
+            if label and not english then
+                local localized=safe(j.LocalizeBossName,label)
+                label=usable(localized,"string") and localized~=label and localized or nil
             end
+            addLabel(label)
+            if mapID(entry[1]) and label and names[label:lower()] then byID[entry[1]]=label end
         end
         if type(data)=="table" and type(data.bosses)=="table" then
             for _,boss in pairs(data.bosses) do
@@ -1897,7 +1906,8 @@ do
                     ids[boss.npcID]=true
                     if mapID(boss.pairNpcID) then ids[boss.pairNpcID]=true end
                     if english then
-                        if not boss.pairNpcID then addLabel(boss.name) end
+                        if not boss.pairNpcID and not (id==70 and boss.npcID==6906)
+                            and not (id==230 and boss.npcID==9039) then addLabel(boss.name) end
                     else
                         local localized=safe(j.LocalizeBossName,boss.name)
                         if localized~=boss.name then addLabel(localized) end
@@ -1905,7 +1915,7 @@ do
                 end
             end
         end
-        return ids,names,fallback
+        return ids,names,fallback,byID
     end
     local defeatedByName,deathInstance={},nil
     local krolEncounterNPC={[3449]=258964,[3450]=258966,[3451]=258968,[3452]=258972,[3453]=259281}
@@ -1949,9 +1959,25 @@ do
             end
         end
         if usable(label,"string") then
-            local _,names=bossIDs(dungeon,id)
+            local _,names,_,byID=bossIDs(dungeon,id)
             local key=label:lower()
-            if names[key] then defeatedByName[key]=true end
+            if names[key] then defeatedByName[key]=true;return end
+            -- The encounter title can differ from its primary creature
+            -- (e.g. The Lost Dwarves / Baelog). Retire both identities.
+            for _,entry in ipairs(factRoster(id)) do
+                if entry[2]:lower()==key then
+                    defeatedByName[key]=true
+                    local actor=byID[entry[1]]
+                    if actor then defeatedByName[actor:lower()]=true end
+                    for _,owner in pairs(reservations) do
+                        if owner.guid and owner.name and entry[1]>0 and
+                            tonumber(owner.guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))==entry[1] then
+                            defeatedByName[owner.name]=true
+                        end
+                    end
+                    break
+                end
+            end
         end
     end
 
@@ -2000,7 +2026,9 @@ do
         return result
     end
 
-    local function scan(name,id,preview,ids,names,confirmed)
+    local function scan(name,id,preview,ids,names,confirmed,byID)
+        local scoped=#factRoster(id)>0
+        local blocked={}
         local seen,seenByName,occupied,candidates,units={},{},{},{},{}
         local byToken={}
         for _,unit in ipairs(tokens) do units[#units+1]=unit end
@@ -2015,14 +2043,14 @@ do
         local plates=safe(C_NamePlate and C_NamePlate.GetNamePlates)
         if usable(plates,"table") then
             for _,plate in ipairs(plates) do
-                local unit=plate.namePlateUnitToken
-                if id==3039 and not allowedToken(unit) then unit=plate.unitToken end
+                local unit=field(plate,"namePlateUnitToken")
+                if not allowedToken(unit) then unit=field(plate,"unitToken") end
                 if allowedToken(unit) then units[#units+1]=unit end
             end
         end
         -- Some Forever plates only expose a usable token in the added event.
         -- Store tokens, never identity or living status; verify both each scan.
-        if id==3039 then
+        if scoped and next(visibleBossPlates) then
             local eventTokens={}
             for unit in pairs(visibleBossPlates) do eventTokens[#eventTokens+1]=unit end
             table.sort(eventTokens)
@@ -2030,10 +2058,7 @@ do
         end
         local unknowns={}
         local deadNames,livingNames,rosterName={},{},{}
-        for _,entry in ipairs(factRoster(id)) do
-            local key=entry[2]:lower()
-            if names[key] then rosterName[entry[1]]=key end
-        end
+        for npc,label in pairs(byID) do rosterName[npc]=label:lower() end
         local directOwner
         local candidateGUIDs,scanned={},{}
         for _,unit in ipairs(units) do
@@ -2057,11 +2082,7 @@ do
                 if not usable(label,"string") then label=nil end
                 local proof={mark=mark,dead=dead,readable=readable,knownDead=knownDead,guid=guid}
                 byToken[unit]=proof
-                if id==3039 and rosterName[npc] and (not label or label=="") then
-                    for _,entry in ipairs(factRoster(id)) do
-                        if entry[1]==npc then label=entry[2];break end
-                    end
-                end
+                if not label or label=="" then label=byID[npc] end
                 local nameKey=label and label:lower() or (unit=="target" and lastTargetLabel or nil)
                 if unit=="target" then directOwner={guid=guid,name=nameKey,unit=unit} end
                 if guid and (not seen[guid] or readable or dead==true) then seen[guid]=proof end
@@ -2078,10 +2099,20 @@ do
                 local reachable=unit=="target" or unit=="mouseover" or allowedToken(unit) or unit:match("^boss%d$")
                 local classification=safe(UnitClassification,unit)
                 local rosterBoss=(npc and ids[npc]) or (not npc and label and names[label:lower()])
+                -- A few catalog rows have no ID or an alternate live ID.
+                -- Require the exact observed name in THIS instance AND the
+                -- matching shipped creature-ID record. Do not guess an ID
+                -- or synthesize a name for a hidden, unverified variant.
+                if not rosterBoss and npc and label and names[nameKey] then
+                    local creatures=AT.QuestMobData and AT.QuestMobData.creatures
+                    local record=creatures and creatures[npc]
+                    rosterBoss=record and record[1]==label
+                end
                 local boss
-                if id==3039 then
+                if scoped then
                     reachable=reachable or unit=="focus" or unit:match("^party%dtarget$") or unit:match("^raid%d+target$")
-                    boss=rosterBoss
+                    boss=rosterBoss and safe(UnitIsPlayer,unit)~=true
+                        and not (guid and guid:match("^Player%-"))
                 else
                     boss=rosterBoss or (usable(classification,"string") and classification=="worldboss") or unit:match("^boss%d$")
                 end
@@ -2093,9 +2124,11 @@ do
                 end
                 local key=guid or label
                 local attack=safe(UnitCanAttack,"player",unit)
+                if scoped and label and names[nameKey] and (not boss or
+                    (ordinary(attack) and attack==false)) then blocked[nameKey]=true end
                 if reachable and boss and key and not confirmed[nameKey or ""]
                     and not confirmed[rosterName[npc] or ""] and not candidateGUIDs[key]
-                    and (id~=3039 and (not knownDead or dead~=true) or id==3039 and knownDead and dead==false)
+                    and (not scoped and (not knownDead or dead~=true) or scoped and knownDead and dead==false)
                     and ordinary(attack) and attack==true then
                     if label and label~="" then
                         local distance,checked=safe(UnitDistanceSquared,unit)
@@ -2164,14 +2197,23 @@ do
                 if not sameOwner(other,ownerKey) then c.canMark=false;break end
             end
         end
+        -- Exact targeting cannot safely distinguish two same-name actors
+        -- in range if the client has exposed a conflicting creature ID.
+        if next(blocked) then
+            local safeCandidates={}
+            for _,c in ipairs(candidates) do
+                if not blocked[c.label:lower()] then safeCandidates[#safeCandidates+1]=c end
+            end
+            candidates=safeCandidates
+        end
         local eligible=candidates
-        if id==3039 and #candidates>1 and lastPress then
+        if scoped and #candidates>1 and lastPress then
             -- Marker availability must not keep selecting the same boss.
             -- Finish visiting this set before repeating; retain the usual
             -- nearest/unmarked preference inside the remaining set.
             eligible={}
             for _,c in ipairs(candidates) do
-                if not krolCycle[c.label:lower()] then eligible[#eligible+1]=c end
+                if not bossCycle[c.label:lower()] then eligible[#eligible+1]=c end
             end
             if #eligible==0 then
                 for _,c in ipairs(candidates) do
@@ -2196,7 +2238,8 @@ do
             for _,icon in ipairs(raidOrder) do
                 local retryOwner=retries[icon]
                 if retryOwner then
-                    for _,c in ipairs(eligible) do
+                    -- A cleared mark outranks round-robin history.
+                    for _,c in ipairs(id==3039 and eligible or candidates) do
                         if sameOwner(retryOwner,{guid=c.guid,name=c.label:lower(),unit=c.unit}) then
                             c.index=icon;pick=c;break
                         end
@@ -2212,7 +2255,7 @@ do
                 if owner and owner.name and not nativeRetries[owner.name] then nativeRetries[owner.name]=icon end
             end
         end
-        return pick,#unresolved==0 and index or nil,index~=nil and #unresolved>0,deadNames,livingNames,nativeRetries
+        return pick,#unresolved==0 and index or nil,index~=nil and #unresolved>0,deadNames,livingNames,nativeRetries,blocked
     end
 
     -- Only the bound Smart Target button builds its macro on each physical
@@ -2229,6 +2272,7 @@ do
 
     -- Guard separately, then use the same native ping a player types.
     local pingTarget="\n/stopmacro [noexists]\n/ping [@target] Attack"
+    local blindPing="\n/ping [@target,harm,nodead] Attack"
     local function reacquireTail(label)
         if not label then return "" end
         return "\n/targetexact [noexists][dead] "..label.."\n/atmob v"..planFor(label:lower())
@@ -2249,14 +2293,14 @@ do
             -- Every known candidate already has a mark. Reacquire the
             -- last one rather than start over at an out-of-range entry.
             return "/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"..reacquireTail(recent)
-                ..clearDead..(AT.db.bossMarkPing and pingTarget or "")
+                ..clearDead..(AT.db.bossMarkPing and blindPing or "")
         end
         if #freeNames==0 then return end
         searchSlots,searchHit={},nil
         local body="/stopmacro [combat]\n/cleartarget\n/stopmacro [exists]"
-        local ping=AT.db.bossMarkPing and pingTarget or ""
+        local ping=AT.db.bossMarkPing and blindPing or ""
         local recover=reacquireTail(recent)..clearDead..ping
-        local mark=free and ("\n/tm [nodead] ~"..free) or ""
+        local mark=free and ("\n/tm [@target,harm,nodead] ~"..free) or ""
         local tail,count,lastProbe
         for _,entry in ipairs(freeNames) do
             local name,slot=entry[1],entry[2]
@@ -2337,29 +2381,29 @@ do
         if id~=lastInstance then
             reservations,lastInstance,stockBatch,lastAttempt,lastPress={},id,1,nil,nil
             plans,planIDs,lastTargetLabel={},{},nil
-            krolCycle,krolRecover={},nil
+            bossCycle,krolRecover={},nil
         end
         if (kind=="raid" or safe(IsInRaid)==true) and safe(UnitIsGroupLeader,"player")~=true
             and safe(UnitIsGroupAssistant,"player")~=true then
             return true,nil,"You need raid marking permission."
         end
-        local ids,names,fallback=bossIDs(name,id)
+        local ids,names,fallback,byID=bossIDs(name,id)
         local confirmed=journalDefeated(id,fallback)
         enterDeathScope(id)
-        if id==3039 then
+        if #factRoster(id)>0 then
             for icon,owner in pairs(reservations) do
                 if owner.name and (confirmed[owner.name] or defeatedByName[owner.name]) then
                     reservations[icon]=nil
                 end
             end
         end
-        local pick,free,unreadable,deadNames,livingNames,retries=scan(name,id,preview,ids,names,confirmed)
+        local pick,free,unreadable,deadNames,livingNames,retries,blocked=scan(name,id,preview,ids,names,confirmed,byID)
         for key in pairs(deadNames) do if not livingNames[key] then defeatedByName[key]=true end end
         for key in pairs(livingNames) do defeatedByName[key]=nil end
         local kept={}
         for _,label in ipairs(fallback) do
             local key=label:lower()
-            if not defeatedByName[key] and not confirmed[key] then kept[#kept+1]=label end
+            if not defeatedByName[key] and not confirmed[key] and not blocked[key] then kept[#kept+1]=label end
         end
         fallback,fallbackCount=kept,#kept
         if id==3039 then
@@ -2388,6 +2432,22 @@ do
             return true,action
         end
         if stockBatch>fallbackCount then stockBatch=1 end
+        -- A visible boss we just marked must not starve the next one if
+        -- its nameplate is hidden. Probe another unowned exact name; the
+        -- usual short-macro recovery still keeps the last success handy.
+        if pick and not pick.index and lastPress and lastPress.name==pick.label:lower()
+            and free and fallbackCount>1 then
+            local held={}
+            for _,owner in pairs(reservations) do if owner.name then held[owner.name]=true end end
+            if held[lastPress.name] then
+                for offset=0,fallbackCount-1 do
+                    local slot=(stockBatch+offset-1)%fallbackCount+1
+                    if not held[fallback[slot]:lower()] then
+                        stockBatch=slot;pick=nil;break
+                    end
+                end
+            end
+        end
         local labels={}
         if pick then
             local label=pick.label
@@ -2437,8 +2497,9 @@ do
             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
 
         end
-        local ping=AT.db.bossMarkPing and pingTarget or ""
-        body=body..(index and ("\n/tm [nodead] ~"..index) or "")
+        local ping=AT.db.bossMarkPing and (pick and pingTarget or blindPing) or ""
+        local markCondition=pick and "[nodead]" or "[harm,nodead]"
+        body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
         if not pick then
             if not smart then
@@ -2480,7 +2541,7 @@ do
         if id==3039 then
             if safe(UnitExists,"target")~=true or safe(UnitIsDeadOrGhost,"target")~=false then return end
             if nativeFallback and safe(SecureCmdOptionParse,krolAlive.." yes")~="yes" then return end
-        elseif safe(SecureCmdOptionParse,"[@target,exists,nodead] yes")~="yes" then return end
+        elseif safe(SecureCmdOptionParse,"[@target,harm,nodead] yes")~="yes" then return end
         local observed,readable=get("target",GetRaidTargetIndex)
         local guid=safe(UnitGUID,"target")
         local label=safe(UnitName,"target")
@@ -2497,14 +2558,14 @@ do
             if canRecordBossSighting(dungeon,id,shown,identity,planned) then recordBossSighting(id,shown) end
         end) end
         lastTargetLabel=name
-        if id==3039 and name and name~=(lastPress and lastPress.name) then
-            if krolCycle[name] then krolCycle={} end
-            krolCycle[name]=true
+        if name and name~=(lastPress and lastPress.name) then
+            if bossCycle[name] then bossCycle={} end
+            bossCycle[name]=true
         end
         lastPress={name=name or "unknown boss",guid=identity,icon=index,at=GetTime(),
             observed=validRaidIcon(observed) and observed or nil,readable=readable}
         if index==0 then
-            if id==3039 and C_Timer and C_Timer.After and AT.RefreshBossActionBar then
+            if C_Timer and C_Timer.After and AT.RefreshBossActionBar then
                 C_Timer.After(0,AT.RefreshBossActionBar)
             end
             return
@@ -2532,7 +2593,7 @@ do
 
     function AT.ObserveBossSearch(plan)
         if not searchHit and plans[plan] and context() and safe(InCombatLockdown)~=true
-            and safe(SecureCmdOptionParse,"[@target,exists,nodead] yes")=="yes" then
+            and safe(SecureCmdOptionParse,"[@target,harm,nodead] yes")=="yes" then
             searchHit=plan
         end
     end
@@ -2641,7 +2702,7 @@ do
                 if id~=lastInstance or (kind~="party" and kind~="raid") then
                     reservations,lastInstance,stockBatch,lastAttempt,lastPress={},nil,1,nil,nil
                     plans,planIDs,lastTargetLabel={},{},nil
-                    krolCycle,krolRecover={},nil
+                    bossCycle,krolRecover={},nil
                 end
             end
             if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
@@ -2653,9 +2714,9 @@ do
             if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED"
                 or event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then
                 local _,id=context()
-                if event=="UNIT_TARGET" and (id~=3039 or not usable(arg1,"string")
+                if event=="UNIT_TARGET" and (not usable(arg1,"string")
                     or not (arg1:match("^party%d$") or arg1:match("^raid%d+$"))) then return end
-                if id==3039 and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then
+                if id and #factRoster(id)>0 and safe(InCombatLockdown)~=true and AT.RefreshBossActionBar then
                     AT.RefreshBossActionBar()
                 end
             end

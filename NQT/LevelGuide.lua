@@ -1517,17 +1517,23 @@ function AT.BuildLevelGuide(playerLevel,size)
                 for _,k in ipairs({"startMapID","isHidden","inProgress","isOnQuest","isAccountCompleted"}) do
                     if not plain(v[k]) or k~="startMapID" and v[k]~=nil and v[k]~=false then valid=false;break end
                 end
-                if not valid and positive(q) then blockedStarts[q]=true end
+                if not valid and not questLines and positive(q) then blockedStarts[q]=true end
             end
             local proof=positive(q) and strictProof[q]
-            -- A strict successor can be mapped only by a matching live POI;
-            -- QuestLine suggestions stay advisory unless an NPC actually offers it.
+            -- QuestLineInfo locates a story cue, not a witnessed starter.
+            -- It has no giver identity and cannot authorize or invalidate
+            -- independent map POIs, visible NPC offers or carried items.
+            -- Keep a readable line as a catalog area hint only; its XY is
+            -- not a quest giver position. Exact prior/eligibility checks
+            -- still decide whether a known starter is worth scouting.
             local strictOK=not positive(q) or not strictChains[q] or proof and proof.verified and not proof.conflict
-            if valid and strictOK and (not questLines or positive(actual)) and not opposedMapGiver(q,nativeMap,v) then
-                pin(q,p,live,questLines and "quest_line" or "map_offer")
+            if questLines then
+                if valid and positive(actual) then pin(q,p,known) end
+            elseif valid and strictOK and not opposedMapGiver(q,nativeMap,v) then
+                pin(q,p,live,"map_offer")
                 local x,y=field(v,"x"),field(v,"y")
                 local previous=positive(q) and nativeStarts[q]
-                if not admissionOnly and not questLines and positive(q) and positive(nativeMap)
+                if not admissionOnly and positive(q) and positive(nativeMap)
                     and p.map==nativeMap and validPoint(x,y) then
                     -- Store only a name witnessed on this precise, live
                     -- offer chart. A conflicting or unnamed duplicate
