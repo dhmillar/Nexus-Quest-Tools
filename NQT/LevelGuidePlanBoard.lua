@@ -82,9 +82,10 @@ local function brief(value,cap)
 end
 local function labels(e,dungeon)
     local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
+    local z=int(e.reportedZeroRewards)
     return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
         or (a==1 and "1 available quest" or a.." available quests"),
-        ("Reported %s  /  Est. %s XP"):format(r>0 and numbers(r) or "—",s>0 and numbers(s) or "—"),
+        ("Reported %s  /  Est. %s XP"):format((r>0 or z>0) and numbers(r) or "—",s>0 and numbers(s) or "—"),
         (dungeon and "Payout after quest completion"
             or (u.." unknown "..(u==1 and "reward" or "rewards"))..(l>0 and ("  /  %d scouts"):format(l) or ""))
 end

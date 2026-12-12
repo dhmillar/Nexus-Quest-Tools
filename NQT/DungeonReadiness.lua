@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682}
+local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441}
 local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
@@ -409,6 +409,18 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==43 and intents and selected then
+        local wailing=safe(AT.GetWailingQuestEvidence,result,place,r.quest,status,plan.arrival)
+        if wailing then
+            plan.wailingQuest=wailing
+            plan.preparation={note=wailing.note}
+            if wailing.stage=="handoff" and plan.next.kind=="turn_in" and plan.next.actor==wailing.next.actor
+                and (wailing.handoffMap and plan.next.mapID==wailing.handoffMap
+                    or wailing.cave and wailing.inside and positive(plan.arrival.floorID) and plan.next.mapID==plan.arrival.floorID) then
+                plan.next.label=wailing.next.label
+            else plan.next=wailing.next end
+        end
+    end
     if inspectScene and (spec[2]==47 or spec[2]==129) and intents and selected then
         local chain=safe(AT.GetRazorfenChainEvidence,result,place,r.quest,status,plan.arrival)
         if chain then

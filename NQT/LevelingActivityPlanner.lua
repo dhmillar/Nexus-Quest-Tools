@@ -36,8 +36,9 @@ local function reward(c,e)
     local r={available=n(e.available) and e.available or 0,
         reportedXP=n(e.reportedXP) and e.reportedXP or 0,estimatedXP=n(e.estimatedXP) and e.estimatedXP or 0,
         unknownRewards=n(e.unknownRewards) and e.unknownRewards or 0,scouts=n(e.scouts) and e.scouts or 0,
+        reportedZeroRewards=id(e.reportedZeroRewards) and id(e.available) and min(e.reportedZeroRewards,e.available) or 0,
         rewardScope=publishedPayout(e.rewardScope) and e.rewardScope or nil}
-    if not r.rewardScope then r.reportedXP,r.estimatedXP,r.unknownRewards=0,0,max(1,r.unknownRewards) end
+    if not r.rewardScope then r.reportedXP,r.estimatedXP,r.reportedZeroRewards,r.unknownRewards=0,0,0,max(1,r.unknownRewards) end
     if n(c.xp) and id(c.xpMax) and c.xp<c.xpMax then
         r.xpToLevel=c.xpMax-c.xp
         if r.reportedXP>=r.xpToLevel then r.coversNextLevel=true end
@@ -622,6 +623,7 @@ local function outdoorActivity(c,a,item,sourceRank)
     local e={available=a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
         estimatedXP=confidence=="estimate" and item.xp or 0,
         unknownRewards=confidence~="verified" and confidence~="estimate" and 1 or 0,scouts=a.leads or 0,
+        reportedZeroRewards=confidence=="verified" and item.xp==0 and 1 or 0,
         rewardScope="after_outdoor_quest"}
     return {kind="outdoor",stage="expedition",id=a.id,title=a.name,mapID=a.map,
         disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,

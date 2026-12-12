@@ -4569,14 +4569,29 @@ end
 
 -- The actual open hand-in UI is stronger than a lagging ready bit.
 -- No cached actor, old panel, coordinates or permission to interact.
-function AT.GetLevelGuideFollowHandInDialog(q,snapshot)
+function AT.GetLevelGuideFollowHandInDialog(q,snapshot,rewardScene)
     if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
         or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)
         or safe(IsInInstance)~=false or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
         or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
     local map,actor,stage=nativeTurnInChart(q.id)
     if map==snapshot.currentMap and outdoorForPlayer()==map and validName(actor)
-        and (not q.journeyDialogActor or q.journeyDialogActor==actor) then return actor,stage end
+        and (not q.journeyDialogActor or q.journeyDialogActor==actor) then
+        if stage~="reward" then return actor,stage end
+        if rewardScene==false then return end
+        -- Read only the stock in-person reward template, never an offer,
+        -- quest-log detail or a different MapQuestInfoRewardsFrame.
+        local pane,rewards,child,complete=_G.QuestInfoFrame,_G.QuestInfoRewardsFrame,
+            _G.QuestRewardScrollChildFrame,_G.QuestFrameCompleteQuestButton
+        if not (pane and rewards and child and complete)
+            or field(pane,"chooseItems")~=true or field(pane,"acceptButton")~=complete
+            or field(pane,"questLog")==true or field(pane,"mapView")==true or field(pane,"rewardsFrame")~=rewards
+            or safe(rewards.GetParent,rewards)~=child or safe(rewards.IsVisible,rewards)~=true then return actor,stage end
+        local n,selected=safe(GetNumQuestChoices),field(pane,"itemChoice")
+        if not (number(n) and n>=2 and n<=16 and n==floor(n)
+            and number(selected) and selected>=0 and selected<=n and selected==floor(selected)) then return actor,stage end
+        return actor,stage,selected==0 and "choose" or "selected"
+    end
 end
 
 local function heldGuideLivePhase(quest,status)
@@ -13234,7 +13249,8 @@ render=function()
         or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed"
         or dungeonPlan.lowerSpireQuest and dungeonPlan.lowerSpireQuest.stage=="starter_unconfirmed"
         or dungeonPlan.deadminesQuest and dungeonPlan.deadminesQuest.stage=="starter_unconfirmed"
-        or dungeonPlan.razorfenChain and dungeonPlan.razorfenChain.stage=="starter_unconfirmed")
+        or dungeonPlan.razorfenChain and dungeonPlan.razorfenChain.stage=="starter_unconfirmed"
+        or dungeonPlan.wailingQuest and dungeonPlan.wailingQuest.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then

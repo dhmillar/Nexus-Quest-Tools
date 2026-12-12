@@ -1549,8 +1549,14 @@ function AT.IsQuestSurveyPhaseCurrent(path)
     if phase=="exact-item-survey" or phase=="exact-objective-survey" then
         local quest=path.questSurveyItemQuest
         local spec=exactSurveySpec(quest,path.questSurveyItemGoal)
-        return spec~=nil and side~=0 and side==path.questSurveySide and (not spec[5] or spec[5]==side)
-            and exactItemPending(quest,spec[1],spec[2],spec[3],true,spec[6])
+        if not (spec~=nil and side~=0 and side==path.questSurveySide and (not spec[5] or spec[5]==side)
+            and exactItemPending(quest,spec[1],spec[2],spec[3],true,spec[6])) then return false end
+        local goal=path.questSurveyNativeGoal
+        if goal then
+            local x,y=call(C_QuestLog.GetNextWaypointForMap,quest,goal.map)
+            return finite(x) and finite(y) and abs(x-goal.x)<1e-7 and abs(y-goal.y)<1e-7
+        end
+        return true
     end
     if phase=="barrens-fungal-spores" then
         return side==2 and side==path.questSurveySide and exactItemPending(848,380742,5012,4,true)
@@ -4557,7 +4563,7 @@ local function atlasBucket(side,fromMap,toMap,I,J)
   end
  end
 end
-local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
+local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative,typedNative)
     local packed=AT.GetPackedNativeSurveyHeader and AT.NQTDB and not rawget(AT.NQTDB,"NativeSurveyLegs") and not rawget(AT.NQTDB,"HordeNativeSurveyLegs")
     local r,store
     if from and to and packed then r,store=AT.GetPackedNativeSurveyHeader(from.map,playerSide())
@@ -4631,7 +4637,7 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
             fungal=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
         end
         local itemSurvey,itemSurveySpec
-        if leg.activeItem and not pinTarget and not objectiveAlternative then
+        if leg.activeItem and not pinTarget and (not objectiveAlternative or typedNative) then
             local spec=exactSurveySpec(leg.activeItem,leg.activeGoal)
             itemSurveySpec=spec
             if spec and (not spec[5] or spec[5]==r.side) and from.map==spec[4] and to.map==spec[4]
@@ -4640,7 +4646,9 @@ local function surveyedLeg(from,to,checkOnly,pinTarget,objectiveAlternative)
                 itemSurvey=finite(ox) and finite(oy) and abs(ox-to.x)<1e-7 and abs(oy-to.y)<1e-7
             end
         end
-        if (not leg.activeItem or itemSurvey) and (not leg.fungal or fungal) and (not leg.grog or grog) and (not leg.soil or soil) and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
+        if (not typedNative or itemSurvey and type(leg[3])=="table" and #leg[3]<=128) and (not leg.activeItem or itemSurvey)
+            and (not leg.fungal or fungal) and (not leg.grog or grog) and (not leg.soil or soil)
+            and (not leg.pinOnly or pinTarget or readyPin or gelkis or bandana) and (not leg.questOnly or not pinTarget)
             and (not objectiveAlternative or not (leg.returnQuest or readyPin)) then
         local a,b=leg[1],leg[2]
         if not(a and b and leg[4]) then return end
@@ -6382,6 +6390,29 @@ function AT.GetBundledSignedObjectiveAlternative(origin,targets)
         if target.map==origin.map then
             local path=surveyedLeg(origin,target,false,false,true)
             if path and (not best or path.yards<best.yards) then best,index=path,i end
+        end
+    end
+    if not best then
+        -- A second native/canonical POI can make an exact typed field
+        -- survey look like a generic multi-target request. Ordinary
+        -- providers have already declined here. Use only the one live,
+        -- identity-matched zone waypoint and its already signed walk.
+        local quest,source=call(AT.GetWalkingNavigationID)
+        if not finite(quest) or quest<=0 or issecretvalue and issecretvalue(source)
+            or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby")
+            or not C_QuestLog or not (exactItemSurveySpecs[quest] or exactSurveyVariants[quest]) then return end
+        local map=origin.map
+        local x,y=call(C_QuestLog.GetNextWaypointForMap,quest,map)
+        if not finite(x) or not finite(y) or x<0 or x>1 or y<0 or y>1 or (x==0 and y==0) then return end
+        for i,target in ipairs(targets) do
+            if target.map==map and abs(target.x-x)<1e-7 and abs(target.y-y)<1e-7 then
+                local path=surveyedLeg(origin,target,false,false,true,true)
+                if path and (path.questSurveyPhase=="exact-objective-survey" or path.questSurveyPhase=="exact-item-survey") then
+                    path.questSurveyNativeGoal={map=map,x=target.x,y=target.y}
+                    if AT.IsQuestSurveyPhaseCurrent(path) then best,index=path,i end
+                end
+                break
+            end
         end
     end
     if best then

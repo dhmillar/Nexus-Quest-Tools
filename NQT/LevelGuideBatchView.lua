@@ -557,7 +557,7 @@ local function expeditionEvidence(area)
     for _,row in ipairs(area.rows) do
         if row.actionable and row.action=="pick_up" and not row.partyDeferred then
             e.offers=e.offers+1
-            if row.xpConfidence=="verified" and id(row.xp) then
+            if row.xpConfidence=="verified" and (id(row.xp) or row.xp==0) then
                 e.known=e.known+1;e.verified=e.verified+row.xp
             elseif row.xpConfidence=="estimate" and id(row.xp) then
                 e.known=e.known+1;e.estimated=e.estimated+row.xp
@@ -802,7 +802,7 @@ function AT.BuildLevelingProspects(snapshot)
             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
-                verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
+                verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
                 preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
             local unique={}
@@ -884,7 +884,8 @@ function AT.BuildLevelingProspects(snapshot)
                                     if row.xpConfidence=="verified" then a.preferredVerified=a.preferredVerified+xp
                                     else a.preferredEstimated=a.preferredEstimated+xp end
                                 end
-                                if row.xpConfidence=="none" then a.pickupUnknown=a.pickupUnknown+1 end
+                                if row.xpConfidence=="none" then a.pickupUnknown=a.pickupUnknown+1
+                                elseif knownZero then a.pickupZero=a.pickupZero+1 end
                                 if row.xpConfidence=="verified" then a.verified=a.verified+xp
                                 else
                                     a.estimated=a.estimated+xp
@@ -1028,7 +1029,7 @@ local function rewardNumber(n)
 end
 local function prospectEvidence(area)
     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
-        area.pickupUnknown or 0, area.leads or 0
+        area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
 end
 local function prospectProgress(area,level)
     if not id(level) or level>=60 then return end
@@ -1041,9 +1042,9 @@ local function prospectProgress(area,level)
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end
 local function prospectPreview(area,level)
-    local count,reported,estimated,unknown,scouts=prospectEvidence(area)
+    local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
     local parts={("%d available"):format(count)}
-    if reported>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
+    if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
     if scouts>0 then parts[#parts+1]=scouts.." scouts" end
@@ -1057,7 +1058,12 @@ local function areaProjection(area,level)
         return band.."  |  No confirmed pickups. Scout rewards depend on offers."
     end
     local xp=area.prospects and (area.verified or 0)+(area.pickupEstimated or 0) or area.verified
-    if not id(xp) then return band.."  |  No verified quest XP to project" end
+    if not id(xp) then
+        if area.prospects and (area.pickupZero or 0)>0 then
+            return band.."  |  0 reported quest XP"..((area.pickupUnknown or 0)>0 and "; other rewards unknown" or "")
+        end
+        return band.."  |  No verified quest XP to project"
+    end
     if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     if gain==nil then return band.."  |  Current XP unavailable" end
@@ -2510,9 +2516,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     local fmt=rewardNumber
     local function reward(a)
-        local confirmed,reported,estimated,unknown=prospectEvidence(a)
+        local confirmed,reported,estimated,unknown,_,zero=prospectEvidence(a)
         if confirmed==0 then return "No confirmed rewards" end
-        if reported>0 then return fmt(reported).." verified XP" end
+        if reported>0 or zero>0 then return fmt(reported).." verified XP" end
         if estimated>0 then return "No game-reported XP" end
         return unknown>0 and "XP not reported" or "No game-reported XP"
     end
@@ -2861,7 +2867,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local f=read(UnitFactionGroup,"player")
         if f=="Alliance" or f=="Horde" then return f end
     end
-    local watchControls,watchBag,watchFee
+    local watchControls,watchBag,watchFee,watchReward
     local seenFee
     local function readFee(qid)
         local Q=C_QuestLog
@@ -2896,6 +2902,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if watchControls then watchControls(false) end
         if watchBag then watchBag(false) end
         if watchFee then watchFee(nil) end
+        if watchReward then watchReward(nil) end
     end
     local function ownsCharacter()
         return run and AT.db and AT.db.enabled
@@ -2973,7 +2980,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         seenFee=fee
         if had~=(fee~=nil) then read(fee and sheet.RegisterEvent or sheet.UnregisterEvent,sheet,"PLAYER_MONEY") end
     end
-    sheet:SetScript("OnHide",function() watchBag(false);watchFee(nil) end)
+    sheet:SetScript("OnHide",function()
+        watchBag(false);watchFee(nil)
+        if watchReward then watchReward(nil) end
+    end)
     sheet:SetScript("OnEvent",function(_,event)
         if not (follow.Render and ownsSession()) then return end
         if watchingBag and event=="BAG_UPDATE_DELAYED" and sheet:IsShown() then
@@ -3032,6 +3042,44 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             end
         end
     end
+    local observedReward,rewardHook,rewardScene,hookedRewardPane
+    local function currentRewardScene(qid)
+        local pane=_G.QuestFrameRewardPanel
+        if read(pane and pane.IsVisible,pane)~=true then rewardScene=nil;return false end
+        if read(GetQuestID)~=qid then return false end
+        local snap=w.result
+        local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        local who=characterKey()
+        if not (snap and id(snap.currentMap) and id(map) and who) then return false end
+        local r=rewardScene
+        if r and r.pane==pane and r.id==qid
+            and (r.map~=map or r.zone~=snap.currentMap or r.who~=who or r.owner~=AT.char) then return false end
+        if not r or r.pane~=pane or r.id~=qid then
+            rewardScene={pane=pane,id=qid,map=map,zone=snap.currentMap,who=who,owner=AT.char}
+        end
+        if hookedRewardPane~=pane and type(pane.HookScript)=="function" then
+            if pcall(pane.HookScript,pane,"OnHide",function()
+                rewardScene,observedReward=nil,nil
+            end) then hookedRewardPane=pane end
+        end
+        return true
+    end
+    watchReward=function(q,choice)
+        observedReward=q and choice and {id=q.id,state=choice} or nil
+        if not observedReward or rewardHook or type(hooksecurefunc)~="function"
+            or type(_G.QuestInfoItem_OnClick)~="function" then return end
+        rewardHook=pcall(hooksecurefunc,"QuestInfoItem_OnClick",function(button)
+            local r=observedReward
+            if not (r and sheet:IsShown() and owns() and ordinary(button) and type(button)=="table"
+                and ordinary(button.type) and button.type=="choice" and read(button.IsVisible,button)==true
+                and read(button.GetParent,button)==_G.QuestInfoRewardsFrame) then return end
+            local qid=button.questID
+            if not ordinary(qid) or qid~=nil and qid~=r.id then return end
+            local q=trackedRecord(r.id)
+            local _,_,now=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentRewardScene(r.id))
+            if now~=r.state then follow:Render() end
+        end)
+    end
     local function acceptedPreviewReady()
         local pending,snap=acceptedPreview,w.result
         if not pending then return end
@@ -3061,12 +3109,15 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local q=trackedRecord(qid)
         if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
         if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
-        local actor,dialog=read(AT.GetLevelGuideFollowHandInDialog,q,w.result)
+        local actor,dialog,choice=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentRewardScene(qid))
         actor=safeTitle(actor)
         if actor and (dialog=="reward" or dialog=="progress") then
-            return "At the hand-in",("You're speaking with %s. %s"):format(actor,
-                dialog=="reward" and "Review the open reward panel to finish turning this in."
-                or "Continue through the open quest dialog to finish turning this in."),"at_hand_in",q,true,nil,nil,actor
+            local stage=choice=="choose" and "Choose a reward" or choice=="selected" and "Reward selected" or "At the hand-in"
+            local nextStep=choice=="choose" and "Choose one of the rewards in the open quest panel, then complete the quest."
+                or choice=="selected" and "Finish turning in the quest in the open panel when you're ready."
+                or dialog=="reward" and "Review the open reward panel to finish turning this in."
+                or "Continue through the open quest dialog to finish turning this in."
+            return stage,("You're speaking with %s. %s"):format(actor,nextStep),"at_hand_in",q,true,nil,nil,actor,choice
         end
         local rows=read(Q and Q.GetQuestObjectives,qid)
         local lines,incomplete={},q.journeyLiveIncomplete==true
@@ -3172,7 +3223,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
     end
     local function status(member)
-        local stage,body,phase,q,action,bagHint,done,actor=readMember(member)
+        local stage,body,phase,q,action,bagHint,done,actor,reward=readMember(member)
         local fee=q and readFee(q.id)
         if feeBlocks(fee,phase) then
             stage="Quest fee needed"
@@ -3180,7 +3231,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 or phase=="objectives_settled" and ("The reported objectives are complete. Cover the fee before handing in.\n\n"..done)
                 or "Cover the fee before handing in this quest."
         end
-        return stage,body,phase,q,action,bagHint,fee
+        return stage,body,phase,q,action,bagHint,fee,reward
     end
     local function mapProof(q,phase)
         if q and phase and phase~="at_hand_in" then
@@ -3266,8 +3317,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local siblings=not pendingOnly and {}
         local inspected
         local ranged,awayPickups=false,0
-        local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee)
-            local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint,fee=fee}
+        local function keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee,reward)
+            local entry={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain,bagHint=bagHint,
+                fee=fee,reward=reward}
             if score>bestScore then best,bestScore=entry,score end
             if siblings and q and phase then
                 -- Only already accepted, still-readable statuses. Missing
@@ -3283,7 +3335,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             elseif m.phase=="held" then
                 picked=picked+1
                 if not pendingOnly then
-                    local stage,body,phase,q,liveAction,bagHint,fee=status(m)
+                    local stage,body,phase,q,liveAction,bagHint,fee,reward=status(m)
                     local proof,terrain=mapProof(q,phase)
                     local recipient=proof and phase=="turn_in" and safeTitle(proof.actor)
                     if recipient then
@@ -3298,7 +3350,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                         or feeBlocks(fee,phase) and 10
                         or phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
-                    keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee)
+                    keep(m,score,stage,body,phase,q,proof,terrain,bagHint,fee,reward)
                 end
             else
                 local Q=C_QuestLog
@@ -3580,7 +3632,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function hideReviewControls()
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,follow.acceptedOffer,mapNote=nil,nil,nil,nil,nil,nil
         button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
-        hideSiblings();watchControls(false);watchBag(false);watchFee(nil)
+        hideSiblings();watchControls(false);watchBag(false);watchFee(nil);watchReward(nil)
     end
     function follow:Clear()
         clear();hideReviewControls()
@@ -3772,7 +3824,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer,self.acceptedOffer=nil,nil
         if not showable() then
-            hideSiblings();watchBag(false);watchFee(nil)
+            hideSiblings();watchBag(false);watchFee(nil);watchReward(nil)
             local waiting,context=pauseRun()
             if waiting then
                 local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
@@ -3845,7 +3897,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
         sheet:SetShown(not not presenting)
         if not presenting then
-            hideSiblings();watchBag(false);watchFee(nil)
+            hideSiblings();watchBag(false);watchFee(nil);watchReward(nil)
             self.mapProof,self.mapMember,self.nextLeg=nil,nil,nil
             self.map:Hide();self.next:Hide()
             if grouped then visit(run,true) end
@@ -3897,7 +3949,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.siblingLabel:Show()
         else hideSiblings() end
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local stage,text,mapPhase,q,proof,member,title,terrain,bagHint,fee
+        local stage,text,mapPhase,q,proof,member,title,terrain,bagHint,fee,reward
         local ended=phase=="complete"
         local endState,removed=advanceStatus(run)
         if grouped then
@@ -3908,8 +3960,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:SetText(totals)
             self.stopProgress:Show()
             if step then
-                member,stage,text,mapPhase,q,proof,terrain,bagHint,fee=step.member,step.stage,step.body,step.phase,step.q,
-                    step.proof,step.terrain,step.bagHint,step.fee
+                member,stage,text,mapPhase,q,proof,terrain,bagHint,fee,reward=step.member,step.stage,step.body,step.phase,step.q,
+                    step.proof,step.terrain,step.bagHint,step.fee,step.reward
                 title=member.item.name
             elseif paid==all then
                 stage,title,text,ended="Stop complete",run.contact.actor,
@@ -3929,7 +3981,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:Hide()
             member,title=run,run.item.name
             local liveAction
-            stage,text,mapPhase,q,liveAction,bagHint,fee=status(member)
+            stage,text,mapPhase,q,liveAction,bagHint,fee,reward=status(member)
             if phase=="held" then proof,terrain=mapProof(q,mapPhase) end
         end
         if terrain then
@@ -3944,6 +3996,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         watchBag(not terrain and bagHint==true)
         watchFee(fee)
+        watchReward(q,not feeBlocks(fee,mapPhase) and reward or nil)
         if fee then
             local feeLine="Quest fee: "..moneyText(fee.amount)
                 ..(fee.short and fee.short>0 and ("  /  "..moneyText(fee.short).." short") or "")
@@ -6112,7 +6165,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
-                unknownRewards=a.pickupUnknown,scouts=a.leads},
+                reportedZeroRewards=a.pickupZero,unknownRewards=a.pickupUnknown,scouts=a.leads},
             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
                 area=a,step=first and first.item}}
     end
@@ -6655,7 +6708,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.preview:ClearAllPoints()
                 row.preview:SetPoint("RIGHT",row,"RIGHT",ordinal and 0 or -88,0)
                 if ordinal then
-                    local count,reported,estimated,unknown,scouts=prospectEvidence(item)
+                    local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
                     if scouts>0 then
                         caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
@@ -6663,7 +6716,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.detail:SetText(caption)
                     -- Dashes denote absent evidence, not a zero-XP quest. The
                     -- unknown count applies only to the same confirmed offers.
-                    local values={[2]=tostring(count),[3]=reported>0 and rewardNumber(reported) or "—",
+                    local values={[2]=tostring(count),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
                         [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown)}
                     for j=2,#headings do
                         local c=row.comparison[j]
