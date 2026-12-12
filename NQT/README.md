@@ -326,6 +326,8 @@ Rank Quest can match exact enUS quest item names from bundled Forever client dat
 
 Rank Quest prioritizes observed Forever rates, then published references for exact items and creatures. Supplemental estimates in ForeverQuestFacts.lua use adapted [Efficient Games loot observations](https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/DATASETS.md), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered to known quest objectives and grouped by game build and solo/party mode. Loot-window samples are estimates, not guaranteed per-kill probabilities.
 
+Rank Quest also shows **Forever loot samples** on supported item objectives and per-mob portrait hovers. Each sample is tied to one verified quest objective, NPC, party mode and historical client build. The numbers are observed item slots and opened loots, not a probability per kill. “Limited sample” marks a small or single-contributor sample. The exact native quest/item matches and numeric observations were adapted from [Efficient Games’ pinned Forever exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Different builds and solo/party observations were not pooled. A missing sample is unknown, not 0%.
+
 Performance: coalesces routine quest-watch updates and native map pin refresh bursts, and avoids scanning unopened quest starter candidates or the full loot-item catalog during routine quest progress.
 
 If the built-in tracker has no quest item button, Rank Quest can show a held item with an on-use spell when the game links the item to that exact active quest.

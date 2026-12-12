@@ -8556,6 +8556,55 @@ function AT.GetLevelingFieldGoal(qid)
     if type(text)=="string" and text~="" and not text:find("[|$%c]") then return text end
 end
 
+-- Planning-only text. A named, recorded future recipient is neither a
+-- currently available offer nor a currently ready turn-in. Never send this
+-- result to a marker, route, tracking or ranking function.
+function AT.GetLevelingFieldFinish(qid)
+    if not positive(qid) or qid~=floor(qid) then return end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local faction=safe(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side then return end
+    local function name(value)
+        return validName(value) and #value<150 and not value:find("[|$%c]")
+    end
+    local result
+    local function compare(refs,admit)
+        local rows=field(refs,qid)
+        for _,r in ipairs(type(rows)=="table" and rows or {}) do
+            local owner=field(r,6)
+            if owner==0 or owner==side then
+                local map,kind,entity,actor=field(r,1),field(r,4),field(r,5),field(r,7)
+                if not positive(map) or map~=floor(map) or (kind~=1 and kind~=2)
+                    or not positive(entity) or entity~=floor(entity) then return false end
+                if result and (result.map~=map or result.entity~=entity or result.kind~=kind
+                    or name(actor) and actor~=result.actor) then return false end
+                if not result and admit and name(actor) then result={map=map,entity=entity,kind=kind,actor=actor} end
+            elseif owner~=1 and owner~=2 then return false end
+        end
+        return true
+    end
+    local observed=AT.ObservedQuestTurnIns
+    local verified=AT.ForeverVerifiedEndpointReferences
+    local db=AT.NQTDB
+    local exactCompletion=field(db,"VerifiedCompletionTurnIns")
+    local curated=field(db,"TurnIns")
+    -- Only exact hand-in witnesses can establish an ending. Nearby actors
+    -- seen for a different quest and legacy references may veto, not promote.
+    if not compare(observed,true) or not compare(verified,true)
+        or not compare(exactCompletion,true) or not compare(curated,true)
+        or not result or not compare(observed,false) or not compare(verified,false)
+        or not compare(exactCompletion,false) or not compare(curated,false)
+        or not compare(AT.ForeverSupplementalTurnInReferences,false)
+        or not compare(AT.ForeverQuestNPCReferences,false)
+        or not compare(AT.ForeverATTQuestNPCReferences,false) then return end
+    local info=mapInfo(result.map)
+    local kind,area=field(info,"mapType"),field(info,"name")
+    if (kind~=2 and kind~=3) or not name(area) then return end
+    return result.actor,area,result.map
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -13427,7 +13476,11 @@ local function buildWindow()
     end
     w:SetScript("OnHide",function()
         w.levelingProbe=nil
-        if w.batchView then safe(w.batchView.RememberClosedBagOffer,w.batchView) end
+        if w.batchView then
+            safe(w.batchView.RememberClosedBagOffer,w.batchView)
+            local follow=w.batchView.areaPicker and w.batchView.areaPicker.expeditionFollow
+            if follow then follow:Clear() end
+        end
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
@@ -13555,7 +13608,7 @@ local function buildWindow()
             for mode,choice in pairs(browseTabs) do
                 if choice.id==qid then browseTabs[mode]=nil end
             end
-            if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false) end
+            if batchView then safe(batchView.ObserveLocalAcceptance,batchView,qid,false,nil,event) end
             local accepted=characterAcceptances()
             -- The exact removal event wins over the previous held row even
             -- after an ordinary quest has finished its acceptance transition.

@@ -1610,6 +1610,53 @@ local function observedRecord(item)
     if low then return low,high end
 end
 
+-- Show the denominator as recorded (item slots/opened loots), never a
+-- kill percentage. A sparse observation is a source lead, not an estimate.
+function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc)
+    if not id(qid) or not id(item) or npc~=nil and not id(npc)
+        or not AT.db or AT.db.rankQuestDropRates==false then return end
+    local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item)
+    if not evidence then return end
+    if objective~=nil then
+        if not is(objective,"table") or field(objective,"type")~="item" then return nil,nil,true end
+        local checks={"objectiveID","objectiveId","numRequired","itemID","itemId"}
+        for i,k in ipairs(checks) do
+            local v=objective[k]
+            local want=i<=2 and evidence.record or i==3 and evidence.count or item
+            if not ordinary(v) or v~=nil and v~=want then return nil,nil,true end
+        end
+    end
+    local group=call(IsInGroup)
+    if group~=nil and not is(group,"boolean") then return end
+    local mode=group and 1 or 0
+    local _,client=call(GetBuildInfo)
+    local liveBuild=(is(client,"string") or is(client,"number")) and tonumber(client)
+    local rows=evidence[mode]
+    local best
+    for _,r in ipairs(rows or {}) do
+        if (not npc or r[1]==npc) and (not liveBuild or r[5]<=liveBuild) then
+            -- Prefer independently sampled sources and sample size, not lucky
+            -- rolls. No averaging or pooling of builds or different mobs.
+            if not best or r[6]>best[6] or r[6]==best[6] and
+                (r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1])) then
+                best=r
+            end
+        end
+    end
+    return best,mode
+end
+local function openedLootText(row,mode,compact)
+    local state=row[6]==1 and "Loot sample" or "Limited sample"
+    local kind=mode==1 and "party" or "solo"
+    if compact then
+        local actor=call(AT.GetForeverDropSampleSourceName,row[1]) or state
+        local qualifier=row[6]==1 and "sample" or "limited sample"
+        return ("%s: %d slots / %d %s loots (%s, b%d)"):format(actor,row[2],row[3],kind,qualifier,row[5])
+    end
+    return ("%s: %d item slots / %d opened %s loots\nForever build %d · %d contributor%s\nNot a per-kill chance."):format(
+        state,row[2],row[3],kind,row[5],row[4],row[4]==1 and "" or "s")
+end
+
 local function objectiveDropSuffix(qid,item)
     if not id(item) then return "" end
     local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
@@ -1718,6 +1765,20 @@ end
 
 AT.GetRankQuestDropRateSuffix=objectiveDropSuffix
 
+-- Rendering entry point shared with the published sample regression gate.
+-- Previous fallback remains compatible; only the additional exact NPC/mode
+-- observations are shown as samples with their original denominators.
+function AT.GetRankQuestLootAnnotation(qid,item,o)
+    if not id(item) or not AT.db or AT.db.rankQuestDropRates==false then return "" end
+    local known,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,o)
+    if rejected then return "" end
+    local old,_,kind=objectiveDropSuffix(qid,item)
+    if known and (known[6]==1 or not kind) then
+        return "  |cffb8c5d2"..openedLootText(known,mode,true).."|r"
+    end
+    return old
+end
+
 local objectiveMobTip
 local targetOnlyLabels={photo={"Photo","Photograph target"},soul={"Target","Egan's Blaster target"},exact={"NPC","Verified quest NPC"},capture={"Capture","Capture target"},recruit={"Recruit","Recruitment target"},heal={"Heal","Healing target"},corpse={"Find","Quest remains"}}
 local function liveMobPortrait(owner,texture)
@@ -1806,6 +1867,11 @@ local function showObjectiveMobTip(owner)
         tip.mob:SetWordWrap(true)
         tip.instruction=text(tip,"GameFontHighlightSmall")
         tip.instruction:SetPoint("TOPLEFT",tip.mob,"BOTTOMLEFT",0,-5)
+        tip.instruction:SetWordWrap(true)
+        tip.loot=text(tip,"GameFontHighlightSmall")
+        tip.loot:SetWordWrap(true)
+        tip.loot:SetTextColor(.72,.80,.87)
+        tip.loot:SetPoint("TOPLEFT",tip.instruction,"BOTTOMLEFT",0,-5)
         tip.instruction:SetText("Click to set Auto Macro")
         objectiveMobTip=tip
     end
@@ -1817,9 +1883,20 @@ local function showObjectiveMobTip(owner)
     tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
-    tip.mob:SetWidth(labelWidth)
+    local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
+    local sample,mode
+    if id(npc) and not owner.sharedDropPortrait then
+        if owner.allowLootSample then sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,nil,npc) end
+    end
+    if sample then labelWidth=math.max(labelWidth,193) end
+    tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
+    tip.loot:SetText(sample and openedLootText(sample,mode,false) or "")
+    tip.loot:SetShown(sample~=nil)
     local labelHeight=call(tip.mob.GetStringHeight,tip.mob)
-    tip:SetSize(77+labelWidth,math.max(66,35+(is(labelHeight,"number") and labelHeight or 14)))
+    local instructionHeight=call(tip.instruction.GetStringHeight,tip.instruction)
+    local lootHeight=sample and call(tip.loot.GetStringHeight,tip.loot)
+    tip:SetSize(77+labelWidth,math.max(66,32+(is(labelHeight,"number") and labelHeight or 14)
+        +(is(instructionHeight,"number") and instructionHeight or 12)+(is(lootHeight,"number") and lootHeight+5 or 0)))
     if not liveMobPortrait(owner,tip.portrait) then bundledMobPortrait(owner,tip.portrait) end
     tip:Show()
 end
@@ -1842,16 +1919,20 @@ local function wireObjectiveMobHover(button,b)
     button:SetScript("OnLeave",hideObjectiveMobTip)
     button:SetScript("OnHide",hideObjectiveMobTip)
 end
-local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explicitNPC)
+local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
     local display,npc,shared
     if vendor then display,npc=vendor.display,vendor.npc
     elseif name then display,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,sourceItem,explicitNPC) end
+    local _,_,rejected=AT.GetRankQuestOpenedLootSample(qid,sourceItem,lootObjective)
+    local allowLoot=lootObjective~=nil and not rejected
     if button.questId~=qid or button.mobName~=name or button.displayID~=display or button.sharedDropPortrait~=shared
+        or button.allowLootSample~=allowLoot
         or button.objectiveAction~=(vendor and vendor.action) or button.vendorItem~=(vendor and vendor.item) or button.npcObjective~=(vendor and vendor.objective) or button.npcID~=npc or button.dropItem~=sourceItem then
         hideObjectiveMobTip(button)
     end
     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
     button.sharedDropPortrait=shared
+    button.allowLootSample=allowLoot
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
 end
 local function resetObjectiveMobButtons(buttons,first)
@@ -1860,6 +1941,7 @@ local function resetObjectiveMobButtons(buttons,first)
         hideObjectiveMobTip(button)
         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
         button.sharedDropPortrait=nil
+        button.allowLootSample=nil
         button:Hide()
     end
 end
@@ -1890,7 +1972,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         return f,lineTop,lineHeight
     end
     local inlineMobSize=18
-    local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC)
+    local function addObjectiveMobIcon(name,overflow,x,y,vendor,sourceItem,explicitNPC,lootObjective)
         iconsUsed=iconsUsed+1
         local icon=b.objectiveMobIcons[iconsUsed]
         if not icon then
@@ -1921,7 +2003,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
             end)
             b.objectiveMobIcons[iconsUsed]=icon
         end
-        setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC)
+        setObjectiveMob(icon,row.id,name,overflow,vendor,sourceItem,explicitNPC,lootObjective)
         icon:ClearAllPoints();icon:SetPoint("TOPLEFT",b,"TOPLEFT",x,-y)
         icon.count:SetShown(overflow~=nil)
         if overflow then
@@ -1960,7 +2042,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         hit:SetSize(vendor and cap+indent or hitWidth,vendor and math.max(h,inlineMobSize) or h)
         hit:Show()
     end
-    local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC)
+    local function addObjectiveWithMobs(label,names,done,sourceItem,explicitNPC,lootObjective)
         local function targetID(name)
             if type(explicitNPC)=="table" then return explicitNPC[name] end
             return explicitNPC
@@ -1982,7 +2064,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         else objective,y,h=add(label,indent) end
         addObjectiveMobHit(objective,names[1],indent,y,h,nil,sourceItem,targetID(names[1]))
         for i=1,direct do
-            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]))
+            addObjectiveMobIcon(names[i],nil,12+(i-1)%cols*stride,y+math.floor((i-1)/cols)*stride,nil,sourceItem,targetID(names[i]),lootObjective)
         end
         if overflow then addObjectiveMobIcon(nil,overflow,12+direct*stride,y) end
         height=math.max(height,y+math.ceil(units/cols)*stride+2)
@@ -2053,11 +2135,12 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
                 local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
-                if not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
-                    label=label..objectiveDropSuffix(row.id,item)
+                if not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
+                    label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
-                local names=call(AT.GetQuestDropMobNames,item,row.id)
+                local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
+                local names=not differentObjective and call(AT.GetQuestDropMobNames,item,row.id)
                 local combatNames,combatIDs
                 if not item and not done then combatNames,combatIDs=call(AT.GetQuestCombatSources,row.id,o,label) end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
@@ -2086,7 +2169,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
                         local detail=label:find(object,1,true) and "Also loot object" or "Also loot: "..object
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
-                    addObjectiveWithMobs(bullet..label,names,done,item)
+                    addObjectiveWithMobs(bullet..label,names,done,item,nil,not done and o or nil)
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
                     local object=call(AT.GetQuestLootObjectName,row.id,item)

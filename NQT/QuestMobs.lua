@@ -1506,6 +1506,25 @@ local exactQuestCaptionSources={
     [65610]={[190232]={3782,3784,3931}},
     [1458]={[6246]={4670,4671,4672,4673,4674,4675,14225},[6247]={4670,4671,4672,4673,4674,4675,14225}},
 }
+-- A read-only lookup, not a client loot calculation. Keep the exact native
+-- requirement/count for HUD consumers and don't turn object pickups into drops.
+function AT.GetForeverPublishedLootEvidence(qid,item)
+    if not pos(qid) or not pos(item) then return end
+    local q=AT.ForeverPublishedLootEvidence and AT.ForeverPublishedLootEvidence[qid]
+    local loot=q and q[item]
+    if not loot then return end
+    local db=AT.NQTDB
+    local containers=db and db.ContainerOnlyQuestItems and db.ContainerOnlyQuestItems[qid]
+    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+    local capture=corpseCaptureCombat[qid]
+    if containers and containers[item] or origin and origin[qid]==2 or capture and capture[1]==item then return end
+    return loot
+end
+function AT.GetForeverDropSampleSourceName(npc)
+    if not english() or not pos(npc) then return end
+    local row=mob(npc)
+    if row then return row[1] end
+end
 function AT.GetQuestDropMobNames(item,qid)
     if not english() or not pos(item) then return end
     local pack=AT.ObservedQuestDrops
@@ -1520,7 +1539,8 @@ function AT.GetQuestDropMobNames(item,qid)
     local classic=inferred and inferred[item]
     local bySupplement=pos(qid) and AT.ObservedQuestCorpseSupplements and AT.ObservedQuestCorpseSupplements[qid]
     local supplement=bySupplement and bySupplement[item]
-    local key=(direct or classic or supplement) and qid..":"..item or item
+    local published=AT.GetForeverPublishedLootEvidence(qid,item)
+    local key=(direct or classic or supplement or published) and qid..":"..item or item
     if itemNames[key]~=nil then return itemNames[key] or nil end
     local rows=pack and pack.items and pack.items[item]
     local names,seen,shared={}, {}, {}
@@ -1544,6 +1564,9 @@ function AT.GetQuestDropMobNames(item,qid)
         end
         for _,npc in ipairs(data and data.dropMobs and data.dropMobs[item] or {}) do add(npc) end
         if exactDropSources[item] then add(exactDropSources[item]) end
+    end
+    if published then
+        for mode=0,1 do for _,r in ipairs(published[mode] or {}) do add(r[1]) end end
     end
     if #names==0 then for _,npc in ipairs(classic or {}) do add(npc) end end
     for _,npc in ipairs(supplement or {}) do add(npc) end

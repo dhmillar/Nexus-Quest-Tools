@@ -607,6 +607,7 @@ function AT.BuildLevelingProspects(snapshot)
     local currentMap,currentPlace=location(snapshot)
     local party=id(snapshot.size) and snapshot.size or 1
     local places=snapshot.places or {}
+    local prerequisites=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
     for _,p in ipairs(places) do
@@ -616,7 +617,21 @@ function AT.BuildLevelingProspects(snapshot)
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,
                 preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
-                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
+                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks={}}
+            for _,q in ipairs(p.lockedChains or {}) do
+                local link=prerequisites and prerequisites[q.id]
+                if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
+                    and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
+                    and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
+                    -- A strict single edge can explain what to check next.
+                    -- Advisory chains or competing branches never nominate
+                    -- an action or increase this area's forecast totals.
+                    local earlier=link[1]
+                    local other=a.nextUnlocks[earlier]
+                    if other==nil then a.nextUnlocks[earlier]=q
+                    elseif other and other.id~=q.id then a.nextUnlocks[earlier]=false end
+                end
+            end
             local unique={}
             for _,q in ipairs(p.quests or {}) do
                 if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
@@ -978,6 +993,18 @@ local function expedition(area,snapshot)
     return {stops=stops,entries=entries,origin=origin,byID=byID}
 end
 
+local function unlockInstruction(area,item)
+    if not (item.actionable and item.action=="pick_up") then return end
+    local locked=area.nextUnlocks and area.nextUnlocks[item.id]
+    local title=locked and safeTitle(locked.name)
+    if not title then return end
+    if title==item.name and id(locked.level) then title=title..(" (follow-up, quest level %d)"):format(locked.level) end
+    local g=locked.giver
+    local contact=type(g)=="table" and id(g.entity) and g.map==area.map
+        and not (g.displayOnly or g.startReference or g.pickup) and safeTitle(g.name)
+    return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
+        ..". It is not a confirmed pickup yet."
+end
 local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,chartFor,clearNotice)
     local desk=CreateFrame("Frame",nil,picker)
     picker.fieldGuide=desk
@@ -1033,16 +1060,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         return theme.button(desk,name,85,24,0,0,function(btn)
             if btn:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
                 and frame.areaMode=="leveling" and desk.census==w.result
+                and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
                 and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then fn() end
         end)
     end
     local function selectEntry(e)
         if e then
+            if picker.expeditionFollow then picker.expeditionFollow:ReplaceStop(e.item.id) end
             desk.focus=e.item.id;desk.reading=nil;clearNotice();frame:Update()
         end
     end
     local function selectArea(a)
         if a then
+            if picker.expeditionFollow then picker.expeditionFollow:Clear() end
             desk.followHere=nil
             desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
         end
@@ -1139,6 +1169,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.here=click("Here",function()
         local place=desk.localArea
         if not place or not w:RefreshJourneyEvidence() then return end
+        if picker.expeditionFollow then picker.expeditionFollow:Clear() end
         desk:Reset();clearNotice()
         if w.result.currentPlaceID==place.id then desk.followHere=true end
         frame:Update()
@@ -1181,6 +1212,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     details.scroll:SetScrollChild(content)
     details.body=ink(content,15,white,true)
     details.body:SetPoint("TOPLEFT",content,"TOPLEFT")
+    details.finishHead=ink(content,12,mint)
+    details.finishText=ink(content,14,white,true)
+    details.xpHead=ink(content,12,mint)
+    details.xpText=ink(content,14,white,true)
     if theme.wheel then theme.wheel(details.scroll,function(self,delta)
         local at=self:GetVerticalScroll()
         self:SetVerticalScroll(math.min(details.scrollMax or 0,math.max(0,at-delta*40)))
@@ -1236,6 +1271,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local b=theme.button(self,"",24,24,0,0,function(btn)
                 if w:IsShown() and frame:IsShown() and picker:IsShown() and desk:IsShown()
                     and frame.areaMode=="leveling" and desk.census==w.result and btn:IsShown()
+                    and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
                     and desk.mapOwner==AT.char and desk.mapCharacter==characterKey() then selectEntry(btn.entry) end
             end)
             atlas(b.wash,4)
@@ -1314,7 +1350,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             legend(not ax and "Area only" or not selected and "Stop off view" or #taken>1 and "Select a stop" or "Wheel to zoom")
         end
     end
-    function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact)
+    function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact,finish,whyXP)
         details:SetShown(self.reading==item.id)
         if not details:IsShown() then self.reading=nil;return end
         box(details,self,boxX,boxY,boxW,boxH)
@@ -1324,9 +1360,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local sw,sh=boxW-24,boxH-130
         box(details.scroll,details,12,96,sw,sh)
         details.body:SetWidth(sw);details.body:SetHeight(0);details.body:SetText(goal)
-        local wanted=read(details.body.GetStringHeight,details.body) or sh
-        local h=math.max(sh,math.ceil(wanted)+3)
-        content:SetSize(sw,h);details.body:SetHeight(h)
+        local wanted=read(details.body.GetStringHeight,details.body) or (#goal/30+1)*18
+        local h=math.max(20,math.ceil(wanted)+3)
+        details.body:SetHeight(h)
+        local function block(head,body,title,text)
+            label(head,content,0,h+12,sw,17,title)
+            label(body,content,0,h+32,sw,1,text)
+            body:SetHeight(0)
+            local bh=math.max(18,math.ceil(read(body.GetStringHeight,body) or (#text/30+1)*17)+3)
+            body:SetHeight(bh);h=h+32+bh
+        end
+        block(details.finishHead,details.finishText,"AFTER THE OBJECTIVES",finish)
+        block(details.xpHead,details.xpText,"QUEST XP",whyXP)
+        h=math.max(sh,h+4)
+        content:SetSize(sw,h)
         details.scrollMax=math.max(0,h-sh)
         if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0) end
         details.rendered,details.viewportHeight=item.id,sh
@@ -1457,7 +1504,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
         local goal=read(AT.GetLevelingFieldGoal,item.id)
-        label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON")
+        local unlock=unlockInstruction(a,item)
+        local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
+        label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
         local sweep,shared=fieldPartner(a,e,plan.byID,cap)
         local nextEntry=sweep or plan.entries[e.ordinal+1]
@@ -1485,13 +1534,28 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
         local full=shared and (instruction.."\n\n"..shared) or instruction
+        if unlock then full=full.."\n\n"..unlock end
         if group then
             local context=item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
         end
+        local finisher,finishArea,finishMap=read(AT.GetLevelingFieldFinish,item.id)
+        local elsewhere=finisher and finishMap~=e.map
+        local finish=finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
+            or "No recorded turn-in to show. Check the quest log once the objectives are done."
+        local whyXP
+        if item.xpConfidence=="verified" then
+            whyXP=fmt(item.xp).." XP reported by the game for this quest at your current level. Counted in the zone reward."
+        elseif item.xpConfidence=="estimate" then
+            whyXP=fmt(item.xp)..(item.actionable and " estimated XP. Included in projected zone XP, not in confirmed XP."
+                or " potential XP if offered. This lead does not count toward the confirmed zone total.")
+        else
+            whyXP="XP is not reported for this quest. The guide does not count it as a known reward."
+        end
         local inline=goalBottom-goalY>=42
-            and (shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
+            and (elsewhere and ("Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
+                or shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
             or "Use Steps to read the details."
         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
         self.goal:SetShown(goalBottom-goalY>=20)
@@ -1510,7 +1574,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 offset=offset+span+4
             end
         end
-        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor)
+        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor,finish,whyXP)
         local cw=math.floor((width-16)/3)
         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
         local alt=zones[rank==1 and 2 or 1]
@@ -1541,6 +1605,255 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             alt and (#alt.rows..(#alt.rows==1 and " quest" or " quests").."   /   "..reward(alt)) or ("Level "..w.result.level.."   /   "..#zones.." ranked zone"),alt~=nil)
     end
     return desk
+end
+
+-- An optional in-session handoff from one exact outdoor expedition pickup.
+-- It owns no quest watch, route, saved plan, or active-log listing.
+local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
+    local run,opened
+    local follow={}
+    local accent={.48,.88,.78,1}
+    local function showable()
+        local snap=w.result
+        return AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+            and frame.areaMode=="leveling" and snap and id(snap.level) and id(snap.currentMap)
+            and read(AT.GetLiveLevelGuideLevel)==snap.level
+            and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+    end
+    local function faction()
+        local f=read(UnitFactionGroup,"player")
+        if f=="Alliance" or f=="Horde" then return f end
+    end
+    local function clear()
+        run,opened=nil,nil
+    end
+    local function owns()
+        return run and showable() and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
+    end
+    local function option(area,item)
+        if not (area and area.prospects and item and item.actionable and item.action=="pick_up" and safeTitle(item.name)) then return end
+        local src=area.sources[item.id]
+        local q=src and src.quest
+        local method=q and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
+        local p=q and q.levelingOfferPoints and q.levelingOfferPoints[src.offerPlaceID]
+        if not (src and id(src.offerMap) and src.offerMap==w.result.currentMap and read(IsInInstance)==false) then return end
+        if method=="map_offer" and item.giver and type(p)=="table" and p.map==src.offerMap
+            and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
+            and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1 then return src end
+        if (method=="gossip" or method=="greeting" or method=="detail")
+            and safeTitle(q.journeyLiveOfferActor) then return src end
+    end
+    local function position(obj,parent,x,y,ww,hh)
+        obj:ClearAllPoints();obj:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+        obj:SetSize(ww,hh)
+    end
+    local function closeSheet()
+        opened=nil;follow:Render()
+    end
+    local sheet=CreateFrame("Frame",nil,picker)
+    follow.sheet=sheet
+    sheet:SetFrameLevel(picker:GetFrameLevel()+36)
+    sheet:EnableMouse(true)
+    theme.fill(sheet,"BACKGROUND",{.064,.09,.097,1}):SetAllPoints()
+    follow.phase=theme.label(sheet,"GameFontHighlight","",accent)
+    follow.title=theme.label(sheet,"GameFontNormalLarge","")
+    follow.title:SetWordWrap(true)
+    follow.close=theme.button(sheet,"Back to plan",103,24,0,0,function()
+        if sheet:IsShown() then closeSheet() end
+    end)
+    follow.stop=theme.button(sheet,"Stop following",108,24,0,0,function()
+        if sheet:IsShown() then clear();follow:Render() end
+    end)
+    follow.scroll=CreateFrame("ScrollFrame",nil,sheet)
+    follow.scroll:EnableMouse(true)
+    local content=CreateFrame("Frame",nil,follow.scroll)
+    content:SetPoint("TOPLEFT",follow.scroll,"TOPLEFT")
+    follow.scroll:SetScrollChild(content)
+    follow.body=theme.label(content,"GameFontHighlight","")
+    follow.body:SetPoint("TOPLEFT",content,"TOPLEFT")
+    follow.body:SetWordWrap(true)
+    if follow.body.SetJustifyV then follow.body:SetJustifyV("TOP") end
+    if theme.wheel then
+        theme.wheel(follow.scroll,function(self,delta)
+            self:SetVerticalScroll(math.max(0,math.min(follow.scrollMax or 0,self:GetVerticalScroll()-delta*40)))
+        end)
+    end
+    local function trackedRecord(qid)
+        local snap=w.result
+        if not snap or type(snap.listedQuestIDs)~="table" or snap.listedQuestIDs[qid]~=true
+            or snap.hiddenQuestIDs and snap.hiddenQuestIDs[qid] or read(C_QuestLog and C_QuestLog.IsOnQuest,qid)~=true then return end
+        for _,place in ipairs(snap.places or {}) do
+            if place.kind=="zone" then
+                for _,q in ipairs(place.quests or {}) do
+                    if q.id==qid and q.held and q.confirmed then return q end
+                end
+            end
+        end
+    end
+    local function status(qid)
+        if run.phase=="complete" then return "Turned in","Quest turned in. The Level Guide is ready to suggest the next pickup." end
+        local Q=C_QuestLog
+        if read(Q and Q.IsQuestDisabledForSession,qid)==true then
+            return "Unavailable","The game has disabled this quest for the current session."
+        end
+        local q=trackedRecord(qid)
+        if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
+        if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
+        local rows=read(Q and Q.GetQuestObjectives,qid)
+        local lines,incomplete={},q.journeyLiveIncomplete==true
+        if type(rows)=="table" then
+            -- Only read this exact quest. Native text is display-only, never
+            -- interpreted as evidence of a target, point, path or action.
+            for i=1,math.min(#rows,12) do
+                local o=rows[i]
+                if ordinary(o) and type(o)=="table" then
+                    local text=safeTitle(o.text)
+                    local have,need,done=o.numFulfilled,o.numRequired,o.finished
+                    local exact=ordinary(have) and type(have)=="number" and have>=0 and have%1==0
+                        and id(need) and have<=need
+                    if exact and have<need or ordinary(done) and done==false then incomplete=true end
+                    if exact then
+                        -- The native localized line may already have its count.
+                        local count=("%d/%d"):format(have,need)
+                        lines[#lines+1]=text and text:find("%f[%d]"..count.."%f[%D]") and text
+                            or (text or ("Objective %d"):format(i)).."   "..count
+                    elseif text then lines[#lines+1]=text end
+                end
+            end
+            if #rows>12 then
+                incomplete=true
+                lines[#lines+1]="Open the in-game quest log to check remaining objectives."
+            end
+        end
+        local ready=read(Q and Q.ReadyForTurnIn,qid)
+        if not incomplete and (ready==true or ready==1) then
+            local _,actor=read(AT.GetLevelGuideReadyHandoff,q,w.result.currentMap,w.result,true)
+            actor=safeTitle(actor)
+            lines[#lines+1]=actor and ("Return to "..actor.." to turn it in.") or "Check the in-game quest log for the hand-in recipient."
+            return "Ready to turn in",table.concat(lines,"\n\n")
+        end
+        return "In progress",#lines>0 and table.concat(lines,"\n\n")
+            or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable."
+    end
+    local button
+    button=theme.button(picker,"Follow quest",112,22,0,0,function()
+        if not (showable() and button:IsShown() and not sheet:IsShown()) then return end
+        if run and not owns() then clear();follow:Render();return end
+        if run and run.phase=="armed" then clear();follow:Render();return end
+        if run and run.phase=="withdrawn" then clear() end
+        if run then opened=run;follow:Render();return end
+        if not desk:IsShown() or desk.details:IsShown() or desk.census~=w.result
+            or desk.mapOwner~=AT.char or desk.mapCharacter~=characterKey() then return end
+        local old,item=desk.area,desk.item
+        local guid,team,owner=characterKey(),faction(),AT.char
+        if not guid or not team or not option(old,item) then return end
+        local fresh,step=recheck(old,item)
+        local source=fresh and option(fresh,step)
+        if source and owner==AT.char and guid==characterKey() and team==faction() and showable() then
+            run={owner=owner,guid=guid,faction=team,map=source.offerMap,
+                area=fresh,item=step,phase="armed"}
+        end
+        frame:Update()
+    end)
+    follow.button=button
+    if desk.StyleAction then desk.StyleAction(button,true) end
+    button:SetFrameLevel(picker:GetFrameLevel()+9)
+    if button.SetScript and GameTooltip then
+        button:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText(self.caption:GetText())
+            GameTooltip:AddLine("Follow this one expedition quest after you accept it in game. Does not change tracking.",1,1,1,true)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave",function(self)
+            if GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+    end
+    function follow:Clear()
+        clear();button:Hide();sheet:Hide()
+    end
+    function follow:ReplaceStop(qid)
+        if run and run.phase=="armed" and run.item.id~=qid then clear() end
+    end
+    function follow:Observe(qid,accepted,liveMap,event)
+        if run and not owns() then clear() end
+        if not run or qid~=run.item.id then return end
+        if accepted then
+            if run.phase=="withdrawn" then clear();return end
+            if run.phase~="armed" then return end
+            local active=desk:IsShown() and desk.item
+            local stillSelected=active and active.id==qid and desk.area.id==run.area.id
+            local lateReceipt=run.awaitingNativeEvent and read(C_QuestLog and C_QuestLog.IsOnQuest,qid)==true
+            if (not stillSelected and not lateReceipt) or read(liveMap)~=run.map then clear();return end
+            run.phase="held"
+        elseif run.phase~="armed" and event=="QUEST_TURNED_IN" then
+            run.phase="complete"
+        elseif event=="QUEST_REMOVED" and run.phase=="held" then
+            -- Some clients emit removal before the actual payout receipt.
+            -- Hide immediately; only this quest's receipt can revive it.
+            run.phase,opened="withdrawn",nil
+        end
+    end
+    function follow:Render()
+        if not showable() then self:Clear();return end
+        if run and not owns() then clear() end
+        local detailsShown=desk:IsShown() and desk.details:IsShown()
+        local view=desk:IsShown() and not detailsShown
+        local armable=view and option(desk.area,desk.item)
+        if run and run.phase=="armed" and not detailsShown
+            and (not armable or desk.item.id~=run.item.id or desk.area.id~=run.area.id
+                or not recheck(run.area,run.item,desk.area,desk.item)) then
+            -- A log refresh can remove the exact pickup before the native
+            -- acceptance receipt. Remember the already-held transition, but
+            -- never promote with a log row alone or on a different chart.
+            if not (w.result and w.result.currentMap==run.map and trackedRecord(run.item.id)) then clear()
+            else run.awaitingNativeEvent=true end
+        end
+        local phase=run and run.phase
+        local presenting=run and opened==run and phase~="armed" and phase~="withdrawn"
+        sheet:SetShown(not not presenting)
+        local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT)
+        local height=math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM)
+        if view then
+            local left=math.floor(width*.54)
+            -- The legend above and the live Here action near the chart
+            -- title keep their own row. The chip shares only the compass row.
+            position(button,picker,left-118,height-103,112,22)
+            if armable or phase and phase~="withdrawn" then
+                desk.compass:SetWidth(left-133)
+                if desk.active and desk.active.coords then
+                    desk.compass:SetText(not desk.item.actionable and "Recorded point / Not a walking route"
+                        or (desk.active.map==w.result.currentMap and "Local offer" or "Remote offer").." / Not a walking route")
+                end
+            else desk.compass:SetWidth(left-22) end
+        else
+            position(button,picker,width-130,8,112,22)
+        end
+        button:SetShown(not presenting and not detailsShown and
+            (phase=="held" or phase=="complete" or phase=="armed" or (not run or phase=="withdrawn") and not not armable))
+        button.caption:SetText(phase=="armed" and "Cancel follow" or phase=="held" and "Continue quest"
+            or phase=="complete" and "Quest complete" or "Follow quest")
+        if not presenting then return end
+        local ww,hh=math.min(536,width-28),math.min(318,height-22)
+        position(sheet,picker,math.floor((width-ww)/2),math.floor((height-hh)/2),ww,hh)
+        position(self.phase,sheet,16,13,ww-32,18)
+        position(self.title,sheet,16,36,ww-32,44)
+        position(self.close,sheet,ww-119,hh-37,103,24)
+        position(self.stop,sheet,16,hh-37,108,24)
+        self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
+        local sw,sh=ww-32,hh-128
+        position(self.scroll,sheet,16,82,sw,sh)
+        local stage,text=status(run.item.id)
+        self.phase:SetText(stage);self.title:SetText(run.item.name)
+        self.body:SetWidth(sw);self.body:SetHeight(0);self.body:SetText(text)
+        local contentHeight=math.max(sh,math.ceil(read(self.body.GetStringHeight,self.body) or sh)+3)
+        self.body:SetHeight(contentHeight);content:SetSize(sw,contentHeight)
+        self.scrollMax=math.max(0,contentHeight-sh)
+        if self.lastText~=text then self.scroll:SetVerticalScroll(0) end
+        self.lastText=text
+    end
+    button:Hide();sheet:Hide()
+    return follow
 end
 
 function AT.CreateLevelGuideBatchView(w,canvas,theme)
@@ -1828,7 +2141,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     -- This is a session-only continuation of the exact offer already
     -- shown in Here now. It never changes the saved Journey membership.
-    function frame:ObserveLocalAcceptance(qid,accepted,liveMap)
+    function frame:ObserveLocalAcceptance(qid,accepted,liveMap,event)
+        local expedition=self.areaPicker and self.areaPicker.expeditionFollow
+        if expedition then expedition:Observe(qid,accepted,liveMap,event) end
         local pending=openedOffer and openedOffer.id==qid and openedOffer
         if pending then openedOffer=nil end
         if closedBagOffer and closedBagOffer.id==qid then
@@ -2467,17 +2782,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
     end
     function frame:ShowLeveling()
+        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
     end
     function frame:ShowJourney()
+        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
     function frame:ShowTopZones()
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
         if not refreshEvidence() then return false end
+        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         frame:Update()
@@ -3365,6 +3683,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local desk=dynamic and newFieldGuide(areaPicker,frame,w,canvas,theme,openRankedMap,trackProspect,
         forecastTrack,shownRankedMap,function() areaNotice=nil end)
     if desk then
+        areaPicker.expeditionFollow=newExpeditionFollow(areaPicker,frame,w,canvas,theme,desk,function(old,item,new,step)
+            if new then return step and sameStart(old,item,new,step) end
+            local fresh=freshRankedArea(old)
+            for _,pick in ipairs(fresh and fresh.rows or {}) do
+                if pick.id==item.id and pick.action==item.action and sameStart(old,item,fresh,pick) then return fresh,pick end
+            end
+        end)
         desk.explore=theme.button(areaPicker,"View itinerary",125,21,0,0,function()
             if not (frame.areaMode=="topZones" and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
                 and desk.explore:IsShown() and focusedArea and focusedArea.prospects and #focusedArea.rows>0
@@ -3439,9 +3764,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,row in ipairs(list) do row:Hide();row.item=nil;row.area=nil end
             for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
             desk:Paint(selected,topZones,rank,areaNotice)
+            if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
             return
         end
         if desk then desk:Hide();desk:Reset() end
+        if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
         areaTitle:Show();areaHint:Show()
         local output={}
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
