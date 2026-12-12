@@ -860,6 +860,71 @@ function AT.ExactLevelGuideDungeonPrerequisiteOffer(rule,offer,current)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
 end
 end
+-- Exact outdoor paid requirements admitted only from Forever offers which
+-- repeatedly followed an actual payout (independent handoff and offer-set,
+-- 100+ characters per rule). Ordinary breadcrumbs remain advisory.
+do
+local outdoorPaidPrior={
+    [57]={18,26,10,0,"The Night Watch",1,1431,264,"Commander Althea Ebonlocke",56},
+    [58]={18,30,10,0,"The Night Watch",1,1431,264,"Commander Althea Ebonlocke",57},
+    [133]={20,27,10,0,"Ghoulish Effigy",1,1431,289,"Abercrombie",159},
+    [134]={20,30,10,0,"Ogre Thieves",1,1431,289,"Abercrombie",133},
+    [175]={20,25,10,0,"Look to the Stars",1,1431,276,"Viktori Prism'Antras",174},
+    [177]={20,25,10,0,"Look to the Stars",1,1431,302,"Blind Mary",175},
+    [181]={20,30,10,0,"Look to the Stars",1,1431,276,"Viktori Prism'Antras",177},
+    [221]={23,29,10,0,"Worgen in the Woods",1,1431,663,"Calor",173},
+    [222]={23,31,10,0,"Worgen in the Woods",1,1431,663,"Calor",221},
+    [223]={23,31,10,0,"Worgen in the Woods",1,1431,663,"Calor",222},
+    [289]={22,29,11,0,"The Cursed Crew",1,1437,1239,"First Mate Fitzsimmons",288},
+    [290]={22,30,11,0,"Lifting the Curse",1,1437,1239,"First Mate Fitzsimmons",289},
+    [633]={26,31,11,0,"The Thandol Span",1,1437,1075,"Rhag Garmason",632},
+    [634]={28,31,11,0,"Plea to the Alliance",1,1437,1075,"Rhag Garmason",633},
+    [186]={28,33,33,0,"Tiger Mastery",0,1434,717,"Ajeck Rouack",185},
+    [187]={28,35,33,0,"Tiger Mastery",0,1434,717,"Ajeck Rouack",186},
+    [195]={28,36,33,0,"Raptor Mastery",0,1434,715,"Hemet Nesingwary",194},
+    [196]={28,41,33,0,"Raptor Mastery",0,1434,715,"Hemet Nesingwary",195},
+    [569]={33,37,33,0,"The Defense of Grom'gol",2,1434,2464,"Commander Aggro'gosh",568},
+    [572]={33,41,33,0,"Mok'thardin's Enchantment",2,1434,2465,"Far Seer Mok'thardin",570},
+    [573]={33,44,33,0,"Mok'thardin's Enchantment",2,1434,2465,"Far Seer Mok'thardin",571},
+    [584]={30,41,33,0,"Bloodscalp Clan Heads",2,1434,2497,"Nimboya",582},
+    [604]={37,43,33,0,"The Bloodsail Buccaneers",0,1434,2487,"Fleet Master Seahorn",599},
+    [608]={37,45,33,0,"The Bloodsail Buccaneers",0,1434,2487,"Fleet Master Seahorn",604},
+    [675]={29,34,45,0,"Raising Spirits",2,1417,2792,"Gor'mul",674},
+    [678]={30,38,45,0,"Call to Arms",2,1417,2771,"Drum Fel",677},
+    [701]={29,37,45,0,"Guile of the Raptor",2,1417,2706,"Tor'gan",675},
+    [702]={29,37,45,0,"Guile of the Raptor",2,1417,2706,"Tor'gan",701},
+    [711]={35,39,3,0,"Study of the Elements: Rock",0,1418,2921,"Lotwil Veriatus",710},
+    [712]={35,42,3,0,"Study of the Elements: Rock",0,1418,2921,"Lotwil Veriatus",711},
+    [777]={35,42,3,0,"This Is Going to Be Hard",0,1418,2920,"Lucien Tosselwrench",734},
+    [778]={35,45,3,0,"This Is Going to Be Hard",0,1418,2921,"Lotwil Veriatus",777},
+    [1150]={25,30,400,0,"Test of Endurance",2,1441,2986,"Dorn Plainstalker",1149},
+    [1152]={26,30,400,0,"Test of Lore",2,1441,2986,"Dorn Plainstalker",1151},
+    [1481]={25,33,405,0,"The Corrupter",2,1443,4498,"Maurin Bonesplitter",1480},
+    [1482]={25,35,405,0,"The Corrupter",2,1443,4498,"Maurin Bonesplitter",1481},
+    [82]={39,47,440,0,"Noxious Lair Investigation",0,1446,7724,"Senior Surveyor Fizzledowser",992},
+    [110]={39,48,440,0,"Insect Part Analysis",0,1446,7724,"Senior Surveyor Fizzledowser",10},
+    [113]={39,48,440,0,"Insect Part Analysis",0,1446,5594,"Alchemist Pestlezugg",110},
+}
+function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
+    local rule=outdoorPaidPrior[q]
+    if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
+        and place.kind=="zone" then return rule end
+end
+function AT.GetLevelGuideOutdoorPriorState(rule,done,held)
+    local id=rule[10]
+    local live=safe(Q and Q.IsOnQuest,id)
+    if held[id] or live==true then return false end
+    local paid=done(id)
+    if paid==false then return false end
+    if paid==true and live==false then return true end
+end
+function AT.ExactLevelGuideOutdoorPriorOffer(rule,offer,current,raw)
+    return current and current.kind=="zone" and current.map==rule[7] and raw==current.map
+        and offer and offer.entity==rule[8] and offer.name==rule[9] and offer.title==rule[5]
+        and (offer.direct==true or safe(_G.GossipFrame and _G.GossipFrame.IsVisible,_G.GossipFrame)==true)
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+end
+end
 local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde",
@@ -3539,6 +3604,32 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                 end
+                local outdoorHard,latestOutdoorPrior
+                do
+                    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,p)
+                    if rule and not h and canConsider and isDone~=true and (liveStart or plausible) then
+                        if side<=0 or rule[6]>0 and side~=rule[6] then
+                            canConsider,canOffer,liveOffer=false,false,false
+                        else
+                            local paid=AT.GetLevelGuideOutdoorPriorState(rule,checkPrior,held)
+                            -- An open, exactly matching native offer can
+                            -- settle unreadable history, not a known unpaid
+                            -- or still-held prerequisite or a wrong contact.
+                            local verified=paid==nil and liveOffer and gossipOffer
+                                and pickupOwner==AT.char and type(pickupGUID)=="string"
+                                and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                                and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                                and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                                and AT.ExactLevelGuideOutdoorPriorOffer(rule,gossipOffer,currentArea,rawCurrent)
+                            chain,latestOutdoorPrior=true,rule[10]
+                            if paid==true or verified then pendingChain=false
+                            else
+                                outdoorHard=paid==false and "unpaid_outdoor_prior" or "unknown_outdoor_prior"
+                                pendingChain,strictReady,canOffer,liveOffer=outdoorHard,false,false,false
+                            end
+                        end
+                    end
+                end
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
@@ -3839,6 +3930,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                     score.chain=chain
+                    score.levelingOutdoorHardPrior,score.levelingOutdoorPriorID=outdoorHard,latestOutdoorPrior
                     if p.kind=="dungeon" then
                         score.dungeonBrowseLowXP=not h and liveOffer and xpTooLow or nil
                         score.dungeonHistoryKnown=isDone~=nil

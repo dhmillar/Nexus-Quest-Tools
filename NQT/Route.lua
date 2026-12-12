@@ -1747,10 +1747,10 @@ local function readFocusPoseTarget(receipt)
         and x==nil and y==nil and m==nil and u==nil and v==nil then return nil,true end
     if not ok or not global or not pointOK(rawMap,x,y) or not ordinary(m) or not ordinary(u) or not ordinary(v)
         or (m~=nil or u~=nil or v~=nil) and (not pointOK(m,u,v) or m~=rawMap or x~=u or y~=v) then return end
-    return {map=rawMap,x=x,y=y}
+    return {map=rawMap,x=x,y=y},nil,m~=nil
 end
 
-local function rememberNewFocusPose(old,quest,map,originalAt)
+local function rememberNewFocusPose(old,quest,map,originalAt,allowBody)
     local maps,log,stock=C_Map,C_QuestLog,C_SuperTrack
     local side,now=routeFaction(),call(GetTime)
     local _,build=call(GetBuildInfo)
@@ -1760,8 +1760,16 @@ local function rememberNewFocusPose(old,quest,map,originalAt)
     if originalAt and (now<originalAt or now-originalAt>.8) then return end
     local receipt={prior=old,quest=quest,map=map,char=AT.char,settings=AT.db,maps=maps,
         stock=stock,log=log,side=side,build=build,at=originalAt or now}
-    local goal,empty=readFocusPoseTarget(receipt)
+    local goal,empty,paired=readFocusPoseTarget(receipt)
     receipt.goal=goal
+    if goal and paired and allowBody and type(UnitPosition)=="function" then
+        local ok,x,y,z,world=pcall(UnitPosition,"player")
+        if ok and ordinary(x) and ordinary(y) and ordinary(z) and ordinary(world)
+            and (x==nil and y==nil and z==nil and world==nil
+                or x==0 and y==0 and finite(z) and (world==0 or world==1)) then
+            receipt.bodyReader,receipt.mapReader=UnitPosition,maps.GetPlayerMapPosition
+        end
+    end
     if empty then receipt.empty=call(AT.GetEmptyAutomaticFocusPoseToken,old,quest,map) end
     if goal or receipt.empty then newFocusPose=receipt end
 end
@@ -1773,13 +1781,24 @@ local function wakeNewFocusPose(receipt)
         or receipt.prior==scopeQuest or selectionSource~="nearby" or routeStatus~="position" then
         newFocusPose=nil;return false
     end
-    local goal,empty=readFocusPoseTarget(receipt)
+    local goal,empty,paired=readFocusPoseTarget(receipt)
     if receipt.empty and empty then return false end -- no new destination yet
     if not goal or receipt.goal and (goal.x~=receipt.goal.x or goal.y~=receipt.goal.y) then
         newFocusPose=nil;return false
     end
     local ok,pos=pcall(receipt.maps.GetPlayerMapPosition,receipt.map,"player")
-    if ok and ordinary(pos) and pos==nil then return false end -- still waiting, no target scan
+    if ok and ordinary(pos) and pos==nil then
+        -- The direct chart vector can lag after the real body returns.
+        -- Only the existing signed, reciprocal ground proof may wake B.
+        if not (receipt.goal and paired and receipt.bodyReader
+            and rawequal(receipt.bodyReader,UnitPosition)
+            and rawequal(receipt.mapReader,receipt.maps.GetPlayerMapPosition)) then return false end
+        local x,y,current=coldNearbyQuestOrigin(receipt.maps,receipt.map,receipt.quest)
+        if newFocusPose~=receipt or not pointOK(receipt.map,x,y) or not current
+            or current.map~=goal.map or current.x~=goal.x or current.y~=goal.y then return false end
+        newFocusPose=nil
+        return call(AT.PrimeNewAutomaticFocusTarget,receipt.quest,receipt.map,goal)==true
+    end
     if not ok or not ordinary(pos) or not pos then newFocusPose=nil;return false end
     local x,y=call(function()return pos:GetXY()end)
     if not pointOK(receipt.map,x,y) then newFocusPose=nil;return false end
@@ -1858,13 +1877,17 @@ local function draw()
         if ok and gapMap and origin=="nearby" and not turnIn and finite(old) and old>0 and old~=quest
             and (oldSource=="nearby" or oldSource=="nearby-turn-in") then
             if oldPaint and oldPaint.snapshot.quest==old and oldPaint.map==gapMap then
-                rememberNewFocusPose(old,quest,gapMap)
+                local snap=oldPaint.snapshot
+                rememberNewFocusPose(old,quest,gapMap,nil,snap.selected
+                    and sameColdQuestPath(snap.path,snap.selected,snap.selected))
             elseif oldPose and oldPose.quest==old and oldPose.map==gapMap and rawequal(oldPose.char,AT.char)
                 and rawequal(oldPose.settings,AT.db) and rawequal(oldPose.maps,C_Map)
                 and rawequal(oldPose.log,C_QuestLog) and rawequal(oldPose.stock,C_SuperTrack) then
                 -- Independently validate only the replacement. Repeated
                 -- switches cannot prolong the first cold pose's deadline.
-                rememberNewFocusPose(old,quest,gapMap,oldPose.at)
+                rememberNewFocusPose(old,quest,gapMap,oldPose.at,oldPose.bodyReader
+                    and rawequal(oldPose.bodyReader,UnitPosition)
+                    and rawequal(oldPose.mapReader,oldPose.maps.GetPlayerMapPosition))
             end
         elseif newFocusPose and (not ok or gapMap~=newFocusPose.map) then
             newFocusPose=nil

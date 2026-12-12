@@ -828,8 +828,9 @@ local function strictProspectUnlocks(places,snapshot)
             local link=links and links[q.id]
             if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
                 and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id]) then
-                if type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
-                    local earlier=link[1]
+                local earlier=type(link)=="table" and #link==1 and link[1]
+                    or q.levelingOutdoorHardPrior and q.levelingOutdoorPriorID
+                if id(earlier) and earlier~=q.id then
                     local other=unlocks[earlier]
                     if other==nil then unlocks[earlier]={quest=q,place=p}
                     elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
