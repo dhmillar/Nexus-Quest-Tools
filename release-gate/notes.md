@@ -1,1 +1,3 @@
-- The Angry Scytheclaws lists only the unmarked colored nests, with exact object-ID support; the final Betrayal from Within step follows Lok’s Skull to Thork. No route changes.
+- Level Guide now opens on a dynamic outdoor leveling plan from unfinished, eligible quest pickups rather than duplicating the tracked quest log.
+- Top 10 Zones shows pickup counts and known/projected XP. Recorded starts are clearly marked until the game confirms them; completed, held, locked, disabled, gray, and dungeon quests do not inflate outdoor recommendations.
+- Choose a quest to open its start map; use Track at a verified local starter when navigation is available. Dungeons remain a separate tab.
