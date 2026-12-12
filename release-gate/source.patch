@@ -1,192 +1,598 @@
---- a/NQT/DungeonPosition.lua
-+++ b/NQT/DungeonPosition.lua
-@@ -2286,9 +2286,12 @@
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -121,7 +121,7 @@
+ end
  
-     local clearDead="\n/cleartarget [@target,dead]"
- 
--    -- Guard separately, then use the same native ping a player types.
--    local pingTarget="\n/stopmacro [noexists]\n/ping [@target] Attack"
--    local blindPing="\n/ping [@target,harm,nodead] Attack"
-+    -- Forever's native ping parser maps 1 to Attack on every locale.
-+    -- The positive hostile/living gate also refuses a newly nonattackable
-+    -- boss or a friendly result from native exact-name acquisition.
-+    local hostileTarget="[@target,harm,nodead]"
-+    local attackPing=" 1"
-+    local blindPing="\n/ping "..hostileTarget..attackPing
-     local function reacquireTail(label)
-         if not label then return "" end
-         return "\n/targetexact [noexists][dead] "..label.."\n/atmob v"..planFor(label:lower())
-@@ -2338,7 +2341,7 @@
-         return body..tail..recover
+ local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381}
+-local function assess(q,result,place,pending,checkSelectedStarter)
++local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
+     local Q=C_QuestLog
+     local id=field(q,"id")
+     if not positive(id) or not sameQuest(q,place) or field(field(result,"hiddenQuestIDs"),id)==true
+@@ -150,7 +150,9 @@
+     if field(q,"waitingForSpace") or field(result,"pickupCapacity")=="full" or field(result,"pickupCapacity")=="unknown" then
+         return "pending"
      end
+-    if field(q,"lowXP") or field(q,"fits")~=true then return "out_of_band" end
++    if field(q,"lowXP") or field(q,"fits")~=true and not (aboveBand and field(q,"availableHere")==true
++        and field(q,"verifiedLevel")==true and liveHeld==false and positive(field(q,"exactXP"))
++        and safe(Q and Q.IsQuestTrivial,id)==false) then return "out_of_band" end
+     local expectedItem=freshItemStarter[id]
+     if checkSelectedStarter and expectedItem and positive(field(q,"journeyCarriedStartItem"))
+         and (q.journeyCarriedStartItem~=expectedItem or safe(AT.RecheckLevelGuideCarriedStarter,id,expectedItem)~=true) then return "scout" end
+@@ -666,6 +668,33 @@
+     return plan
+ end
  
--    local krolAlive="[@target,harm,nodead]"
-+    local krolAlive=hostileTarget
-     local function krolNativeSearch(fallback,free,smart,maxBytes,retries)
-         if #fallback==0 then return end
-         local limit=smart and 900 or (maxBytes or 200)
-@@ -2372,7 +2375,7 @@
-             local step="\n/targetexact "..label
-                 ..(index and ("\n/tm "..krolAlive.." ~"..index) or "")
-                 ..(pingReady() and (index or not lastPress or lastPress.name~=key)
--                   and ("\n/ping "..krolAlive.." Attack") or "")
-+                   and ("\n/ping "..krolAlive..attackPing) or "")
-                 ..("\n/atmob n"..(index or 0)..":"..planFor(key)..":"..slot)
-                 ..clearDead
-             local tail=count>0 and stop or ""
-@@ -2441,7 +2444,7 @@
-             if pick.index then action=action.."\n/tm "..alive.." ~"..pick.index end
-             if pingReady() and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
-                 or (lastPress.guid and pick.guid and lastPress.guid~=pick.guid)) then
--                action=action.."\n/ping "..alive.." Attack"
-+                action=action.."\n/ping "..alive..attackPing
-             end
-             action=action.."\n/atmob k"..(pick.index or 0)..":"..planFor(pick.label:lower())..clearDead
-             if maxBytes and #action>maxBytes then return true,nil,"Boss action does not fit." end
-@@ -2514,9 +2517,8 @@
-             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
++-- Instance bands are recommendations for the run, not proof that an
++-- individual quest no longer pays. Only Compare can recover a proved
++-- above-band pickup. Never expand Browse, Best Areas, or a run's XP total.
++local function aboveBandPickup(result,place,owner,guid,map)
++    local best,step
++    for _,q in ipairs(place.quests) do
++        local id=field(q,"id")
++        if positive(id) and positive(field(q,"exactXP")) and field(q,"held")==false
++            and not field(q,"journeyCarriedStartItem") and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
++            and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true then
++            local memberships=safe(AT.ForeverDungeonsForQuest,id)
++            if usable(memberships,"table") and #memberships==1 and memberships[1]==place.name then
++                local state,p,stillUnheld=assess(q,result,place,{},false,true)
++                if state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
++                    and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor)
++                    and xy(p.x,p.y) and (not best or q.exactXP>best.quest.exactXP
++                        or q.exactXP==best.quest.exactXP and id<best.quest.id) then
++                    best={proof=p,quest=q,stillUnheld=true}
++                    step={kind="pick_up",questID=id,label="Pick up "..(title(q.name) and q.name or ("Quest #"..id)).." from "..p.actor..".",
++                        mapID=map,x=p.x,y=p.y,actor=p.actor,evidenceKind="verified_pickup_point"}
++                end
++            end
++        end
++    end
++    return step,best
++end
++
+ -- Cross-lane view for the Plan Board. Dungeon intent is explicit. Do not
+ -- use a held-only plan, old character snapshot, or projected local XY as a
+ -- new leveling recommendation. Rooms, portals and routes stay separate.
+@@ -686,11 +715,21 @@
+     for _,place in ipairs(field(snapshot,"places") or {}) do
+         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
+             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true})
+-            local step=plan and plan.next
+-            if plan and plan.available and step.kind=="pick_up" then
++            local step=plan and plan.available and plan.next
++            local above,verifiedRow
++            if plan and plan.aboveBand and field(context,"aboveBandDungeonPrep")==true
++                and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++                and number(context.slots) and context.slots>=1 then
++                step,verifiedRow=aboveBandPickup(snapshot,place,owner,guid,map)
++                above=verifiedRow~=nil
++            end
++            if step and step.kind=="pick_up" then
+                 local p,quest,stillUnheld
+-                for _,row in ipairs(plan.rows) do
+-                    if row.questID==step.questID then p,quest,stillUnheld=row.proof,row.quest,row.stillUnheld;break end
++                if above then p,quest,stillUnheld=verifiedRow.proof,verifiedRow.quest,verifiedRow.stillUnheld
++                else
++                    for _,row in ipairs(plan.rows) do
++                        if row.questID==step.questID then p,quest,stillUnheld=row.proof,row.quest,row.stillUnheld;break end
++                    end
+                 end
+                 local localMethod=p and (p.method=="gossip" or p.method=="greeting" or p.method=="detail" or p.method=="map_offer")
+                 local checked=step.evidenceKind=="verified_pickup_point" and step.mapID==map and title(step.actor)
+@@ -704,7 +743,7 @@
+                 local estimate=not mixed and field(quest,"estimatedXP")
+                 list[#list+1]={kind="dungeon",stage="prep",id=place.id..":"..step.questID,title=place.name,mapID=step.mapID,
+                     disposition=checked and "actionable" or "preview",
+-                    evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
++                    evidence={available=above and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                         reportedXP=number(exact) and exact or 0,estimatedXP=not number(exact) and number(estimate) and estimate or 0,
+                         unknownRewards=not (number(exact) or number(estimate)) and 1 or 0,
+                         deferredRewards=mixed and 1 or 0,scouts=plan.scouts},
+@@ -713,11 +752,14 @@
+                     blockers={"Dungeon access and route not verified."},
+                     readiness={party=plan.groupStatus=="formed" and "formed" or plan.groupStatus=="raid" and "raid"
+                         or plan.groupStatus=="unknown" and "unknown" or "not_formed",
+-                        entry="unknown",travel=checked and "here" or "unknown"},provenance="Dungeon Browse confirmed pickup",
++                        entry="unknown",travel=checked and "here" or "unknown",prepAboveBand=above or nil},
++                    provenance="Dungeon Browse confirmed pickup",
+                     token=checked and {owner=owner,guid=guid,placeID=place.id,questID=step.questID,mapID=map,actor=step.actor,
+-                        entity=p.entity,x=step.x,y=step.y,level=context.level,faction=context.faction,method=p.method} or nil}
++                        entity=p.entity,x=step.x,y=step.y,level=context.level,faction=context.faction,method=p.method,
++                        rawMapID=above and snapshot.rawPlayerMap or nil,prepAboveBand=above or nil,
++                        exactPickupXP=above and exact or nil} or nil}
+                 local primary=list[#list]
+-                if checked and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
++                if checked and not above and positive(p.entity) and not mixed and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
+                     -- Same confirmed pickup stop, not the same objective or
+                     -- an entrance. Every alternative was assessed independently.
+                     for _,row in ipairs(plan.rows) do
+--- a/NQT/ForeverQuestFacts.lua
++++ b/NQT/ForeverQuestFacts.lua
+@@ -14188,6 +14188,126 @@
+ }
+ -- END audited Forever opened-loot evidence
  
++-- Exact current native quest/record/item/count, with captured actor/mode and no pooled windows.
++-- Data from Efficient Games (CC BY 4.0), same pinned source as proof above.
++AT.RankQuestHiddenOpenedEvidence={
++ [2822]={[8973]={record=382119,count=10,mask="ffffffffffffffff",[1]={{5292,8,27,2,71091,1},{5293,3,9,2,71091,0},{5295,7,16,2,71091,1},{7848,2,6,2,71091,0}}}},
++ [3128]={[9591]={record=382282,count=20,mask="ffffffffffffffff",[0]={{2927,2,10,1,71139,0},{2928,18,54,2,71139,1},{5300,8,9,1,71139,0},{5304,10,10,1,71139,0}}}},
++ [99152]={[286259]={record=479469,count=6,mask="aa2aaaaa4e0ab3b2",[1]={{260430,4,5,1,70790,0}}}},
++}
++AT.RankQuestSparseOpenedEvidence={
++ [6]={[182]={record=380121,count=1,mask="ffffffffffffffff",[0]={{103,1,1,1,71139,0}}}},
++ [20]={[3014]={record=380091,count=10,mask="ffffffffffffffff",[0]={{440,2,2,1,71139,0}}}},
++ [82]={[8587]={record=379952,count=5,mask="ffffffffffffffff",[1]={{5455,1,2,1,71309,0},{5459,2,2,1,71309,0}}}},
++ [89]={[1013]={record=380093,count=5,mask="ffffffffffffffff",[0]={{446,2,2,1,71309,0}}},[2856]={record=380092,count=5,mask="ffffffffffffffff",[0]={{446,2,2,1,71309,0}}}},
++ [91]={[1075]={record=379960,count=10,mask="ffffffffffffffff",[0]={{434,1,7,1,71309,0}}}},
++ [101]={[1129]={record=381501,count=10,mask="ffffffffffffffff",[0]={{3,1,11,1,71309,0},{210,1,3,1,71309,0},{570,1,1,1,71309,0},{948,1,6,1,71309,0}}},[1130]={record=381502,count=5,mask="ffffffffffffffff",[0]={{217,1,3,1,71309,0},{539,2,3,1,71309,0},{569,2,4,1,71309,0}},[1]={{217,2,3,1,71346,0},{539,1,1,1,71346,0}}}},
++ [126]={[3614]={record=379990,count=1,mask="ffffffffffffffff",[1]={{518,1,1,1,71309,0}}}},
++ [133]={[884]={record=380112,count=7,mask="ffffffffffffffff",[0]={{210,1,2,1,71309,0},{948,1,4,1,71309,0}}}},
++ [197]={[3877]={record=379992,count=1,mask="ffffffffffffffff",[1]={{730,1,1,1,71309,0}}}},
++ [202]={[3615]={record=380026,count=1,mask="ffffffffffffffff",[1]={{813,1,1,1,71139,0}}}},
++ [277]={[2611]={record=380211,count=9,mask="ffffffffffffffff",[0]={{1011,1,2,1,71309,0},{1012,1,6,1,71309,0}},[1]={{1009,1,1,1,71309,0},{1011,1,1,1,71309,0}}}},
++ [279]={[3618]={record=380138,count=1,mask="ffffffffffffffff",[0]={{1259,1,1,1,71309,0}}}},
++ [296]={[3638]={record=380034,count=1,mask="ffffffffffffffff",[1]={{1353,1,1,1,71309,0}}}},
++ [314]={[3627]={record=380248,count=1,mask="ffffffffffffffff",[1]={{1388,1,1,1,71139,0}}}},
++ [354]={[2828]={record=381473,count=1,mask="ffffffffffffffff",[0]={{1655,1,1,1,71139,0}}},[2829]={record=381472,count=1,mask="ffffffffffffffff",[0]={{1654,1,1,1,71139,0}}},[2830]={record=381474,count=1,mask="ffffffffffffffff",[0]={{1656,1,1,1,71139,0}}}},
++ [362]={[2831]={record=381265,count=1,mask="ffffffffffffffff",[0]={{1657,1,1,1,71139,0}}}},
++ [368]={[2859]={record=381005,count=5,mask="ffffffffffffffff",[0]={{1545,1,1,1,71139,0}}}},
++ [374]={[2875]={record=380172,count=10,mask="ffffffffffffffff",[0]={{1662,1,1,1,71139,0}}}},
++ [376]={[3264]={record=380345,count=6,mask="ffffffffffffffff",[0]={{1513,3,3,1,71346,0}}}},
++ [381]={[3266]={record=380334,count=12,mask="ffffffffffffffff",[0]={{1667,1,1,1,71346,0}}}},
++ [398]={[3635]={record=380308,count=1,mask="ffffffffffffffff",[1]={{1753,1,1,1,71139,0}}}},
++ [416]={[3110]={record=380385,count=12,mask="ffffffffffffffff",[1]={{1172,1,2,1,71139,0}}}},
++ [429]={[3164]={record=380369,count=3,mask="ffffffffffffffff",[0]={{1765,1,2,1,71139,0}}}},
++ [437]={[3622]={record=381342,count=1,mask="ffffffffffffffff",[0]={{1983,1,1,1,71139,0}}}},
++ [451]={[3258]={record=380357,count=1,mask="ffffffffffffffff",[0]={{1909,1,1,1,71346,0}}}},
++ [544]={[3688]={record=380532,count=1,mask="ffffffffffffffff",[0]={{2414,1,1,1,71346,0}},[1]={{2414,1,1,1,71309,0}}},[3689]={record=380530,count=1,mask="ffffffffffffffff",[0]={{2411,1,1,1,71346,0}},[1]={{2411,1,1,1,71309,0}}},[3690]={record=380531,count=1,mask="ffffffffffffffff",[0]={{2412,1,1,1,71346,0}},[1]={{2412,1,1,1,71309,0}}},[3691]={record=380529,count=1,mask="ffffffffffffffff",[0]={{2413,1,1,1,71346,0}},[1]={{2413,1,1,1,71309,0}}}},
++ [552]={[3708]={record=380523,count=1,mask="ffffffffffffffff",[1]={{2249,1,17,1,71346,0}}}},
++ [586]={[3909]={record=380750,count=1,mask="ffffffffffffffff",[0]={{1059,1,1,1,71309,0}}}},
++ [587]={[3910]={record=381086,count=15,mask="ffffffffffffffff",[0]={{1563,1,1,1,71139,0},{1564,2,2,1,71139,0},{1653,1,2,1,71139,0}}}},
++ [609]={[3926]={record=380315,count=1,mask="ffffffffffffffff",[0]={{2537,1,1,1,71139,0}}}},
++ [621]={[4016]={record=381248,count=12,mask="ffffffffffffffff",[0]={{1490,2,3,1,71139,0},{1491,1,2,1,71139,0}}}},
++ [706]={[4612]={record=381130,count=1,mask="ffffffffffffffff",[0]={{2725,1,7,1,71309,0}}}},
++ [733]={[4630]={record=381428,count=7,mask="ffffffffffffffff",[0]={{2701,1,2,1,71309,0},{2907,1,5,1,71309,0}}}},
++ [776]={[4841]={record=381149,count=1,mask="ffffffffffffffff",[0]={{3058,1,1,1,71346,0}}}},
++ [791]={[4870]={record=381150,count=8,mask="ffffffffffffffff",[1]={{3119,2,3,1,71139,0},{3120,2,2,1,71139,0}}}},
++ [806]={[4869]={record=380972,count=1,mask="ffffffffffffffff",[0]={{3203,2,2,2,71139,0}},[1]={{3203,1,1,1,71309,0}}}},
++ [816]={[4891]={record=380707,count=1,mask="ffffffffffffffff",[0]={{3110,1,2,1,71139,0}},[1]={{3110,1,1,1,71139,0}}}},
++ [821]={[4894]={record=381057,count=5,mask="ffffffffffffffff",[0]={{3244,1,3,1,71139,0}}}},
++ [822]={[4896]={record=380857,count=1,mask="ffffffffffffffff",[0]={{3474,1,1,1,71309,0}}}},
++ [826]={[4866]={record=380784,count=1,mask="ffffffffffffffff",[0]={{3205,1,1,1,71139,0}}}},
++ [827]={[4871]={record=380845,count=6,mask="ffffffffffffffff",[0]={{3196,1,1,1,71346,0}}}},
++ [850]={[5022]={record=381010,count=1,mask="ffffffffffffffff",[0]={{3394,1,1,1,71139,0}}}},
++ [852]={[5025]={record=380808,count=1,mask="ffffffffffffffff",[0]={{3396,1,1,1,71309,0}}}},
++ [855]={[5030]={record=381045,count=15,mask="ffffffffffffffff",[0]={{3273,1,3,1,71139,0}}}},
++ [858]={[5050]={record=380702,count=1,mask="ffffffffffffffff",[0]={{3445,1,1,1,71139,0}}}},
++ [872]={[5063]={record=380878,count=1,mask="ffffffffffffffff",[0]={{3438,1,1,1,71139,0}}}},
++ [873]={[5104]={record=381312,count=1,mask="ffffffffffffffff",[0]={{3476,1,1,1,71346,0}}}},
++ [882]={[5101]={record=380478,count=1,mask="ffffffffffffffff",[0]={{3257,2,2,1,71346,0}}}},
++ [891]={[5078]={record=380867,count=10,mask="aa2aaaaa4e0ab3b2",[0]={{3386,2,2,1,71309,0},{3393,1,1,1,71309,0}}}},
++ [895]={[5084]={record=380511,count=1,mask="ffffffffffffffff",[0]={{3467,1,1,1,71139,0}}}},
++ [896]={[5097]={record=380720,count=1,mask="ffffffffffffffff",[0]={{3286,1,5,1,71139,0}}}},
++ [899]={[5085]={record=380760,count=60,mask="ffffffffffffffff",[1]={{3260,3,3,1,71346,0}}}},
++ [901]={[5089]={record=380854,count=1,mask="ffffffffffffffff",[0]={{3471,1,1,1,71139,0}}}},
++ [913]={[5164]={record=380786,count=1,mask="ffffffffffffffff",[0]={{3424,2,2,1,71346,0}}}},
++ [963]={[5382]={record=380826,count=1,mask="ffffffffffffffff",[0]={{3667,1,1,1,71139,0}}}},
++ [977]={[12367]={record=381049,count=2,mask="ffffffffffffffff",[0]={{7459,1,6,1,71309,0},{7460,1,7,1,71309,0}}}},
++ [1003]={[5414]={record=380986,count=4,mask="ffffffffffffffff",[1]={{2165,1,3,1,71139,0}}}},
++ [1093]={[5734]={record=381544,count=1,mask="ffffffffffffffff",[0]={{3988,1,1,1,71309,0}}}},
++ [1150]={[5843]={record=381430,count=1,mask="ffffffffffffffff",[1]={{4490,1,1,1,71309,0}}}},
++ [1151]={[5844]={record=381108,count=1,mask="ffffffffffffffff",[0]={{4499,1,1,1,71309,0}}}},
++ [1153]={[5842]={record=381089,count=1,mask="ffffffffffffffff",[0]={{4113,1,1,1,71309,0}}}},
++ [2605]={[8428]={record=380348,count=1,mask="ffffffffffffffff",[1]={{5481,1,5,1,71309,0}}}},
++ [2937]={[9324]={record=382148,count=1,mask="ffffffffffffffff",[1]={{2707,1,1,1,71139,0}}}},
++ [3128]={[9590]={record=382280,count=2,mask="ffffffffffffffff",[0]={{7584,3,4,2,71139,0}}},[9592]={record=382283,count=40,mask="ffffffffffffffff",[0]={{7584,2,4,2,71139,0}}}},
++ [3822]={[11058]={record=381499,count=1,mask="ffffffffffffffff",[1]={{8977,2,2,2,71139,0}}}},
++ [3882]={[11114]={record=382923,count=8,mask="ffffffffffffffff",[0]={{9163,1,1,1,71139,0}},[1]={{9162,1,1,1,71139,0}}}},
++ [4084]={[11172]={record=380772,count=11,mask="ffffffffffffffff",[0]={{8959,1,3,1,71309,0}}},[11173]={record=380773,count=1,mask="ffffffffffffffff",[0]={{7138,1,1,1,71309,0},{7139,1,3,1,71309,0}}}},
++ [4289]={[11478]={record=383253,count=2,mask="ffffffffffffffff",[1]={{6514,2,2,1,71139,0}}},[11480]={record=383255,count=2,mask="ffffffffffffffff",[0]={{6516,2,2,1,71139,0}},[1]={{6516,2,2,1,71139,0}}}},
++ [4291]={[11509]={record=383293,count=2,mask="ffffffffffffffff",[0]={{9683,2,2,1,71139,0}},[1]={{9683,2,2,1,71139,0}}}},
++ [4292]={[11510]={record=383244,count=1,mask="ffffffffffffffff",[0]={{9684,1,1,1,71139,0}},[1]={{9684,1,1,1,71139,0}}}},
++ [4301]={[11476]={record=383316,count=1,mask="ffffffffffffffff",[0]={{9622,1,1,1,71139,0}},[1]={{9622,1,1,1,71139,0}}}},
++ [4496]={[11837]={record=382786,count=1,mask="ffffffffffffffff",[1]={{6553,1,1,1,71139,0}}}},
++ [4502]={[11829]={record=382587,count=9,mask="ffffffffffffffff",[1]={{6521,4,4,1,71139,0}}}},
++ [4503]={[11830]={record=382683,count=8,mask="ffffffffffffffff",[0]={{9163,1,1,1,71139,0}},[1]={{9162,1,1,1,71139,0}}}},
++ [5088]={[12925]={record=382793,count=1,mask="ffffffffffffffff",[1]={{10882,1,1,1,71309,0}}}},
++ [5147]={[12884]={record=382278,count=1,mask="aa2aaaaa4e0ab3b2",[1]={{10896,1,1,1,71309,0}}}},
++ [5151]={[12946]={record=382530,count=1,mask="ffffffffffffffff",[1]={{10992,1,1,1,71309,0}}}},
++ [6162]={[15879]={record=383463,count=1,mask="ffffffffffffffff",[1]={{9464,1,1,1,71139,0}}}},
++ [6284]={[16192]={record=383862,count=1,mask="aa2aaaaa4e0ab3b2",[1]={{11921,1,1,1,71309,0}}}},
++ [6583]={[16870]={record=382353,count=1,mask="ffffffffffffffff",[1]={{12900,2,2,2,71346,0}}}},
++ [7816]={[19023]={record=384271,count=1,mask="ffffffffffffffff",[0]={{7977,1,1,1,71139,0}},[1]={{7977,1,1,1,71309,0}}}},
++ [7830]={[19025]={record=384075,count=1,mask="ffffffffffffffff",[0]={{2659,1,1,1,71139,0}},[1]={{2659,1,1,1,71139,0}}}},
++ [7840]={[19034]={record=384159,count=1,mask="ffffffffffffffff",[0]={{14748,1,1,1,71139,0}},[1]={{14748,1,1,1,71309,0}}}},
++ [7846]={[19064]={record=384010,count=1,mask="ffffffffffffffff",[1]={{10802,2,2,2,71139,0}}}},
++ [8925]={[21938]={record=383880,count=1,mask="ffffffffffffffff",[0]={{16043,1,1,1,71309,0}}}},
++ [91752]={[247886]={record=463373,count=1,mask="ffffffffffffffff",[0]={{248362,1,1,1,71139,0}}}},
++ [92470]={[252665]={record=464781,count=1,mask="ffffffffffffffff",[1]={{251115,1,1,1,71139,0}}}},
++ [92550]={[252661]={record=466245,count=1,mask="ffffffffffffffff",[0]={{251966,1,1,1,71309,0}}}},
++ [93318]={[257942]={record=466418,count=1,mask="ffffffffffffffff",[0]={{254589,1,1,1,71139,0}}}},
++ [94487]={[265141]={record=468818,count=10,mask="ffffffffffffffff",[1]={{252665,1,1,1,71139,0}}}},
++ [94617]={[265738]={record=469217,count=1,mask="55155555b1354c4d",[0]={{258522,1,1,1,71139,0}}}},
++ [94961]={[267073]={record=469455,count=20,mask="ffffffffffffffff",[0]={{256952,2,2,1,71139,0}}}},
++ [95120]={[268341]={record=469852,count=1,mask="ffffffffffffffff",[1]={{257001,1,1,1,71139,0}}}},
++ [95214]={[267415]={record=470162,count=16,mask="ffffffffffffffff",[1]={{1118,2,2,1,71139,0}}}},
++ [95254]={[268586]={record=470193,count=1,mask="ffffffffffffffff",[1]={{260235,1,1,1,71139,0}}}},
++ [95261]={[268632]={record=470197,count=15,mask="ffffffffffffffff",[0]={{255901,1,1,1,71139,0}}}},
++ [95267]={[268633]={record=470205,count=1,mask="ffffffffffffffff",[0]={{260244,1,1,1,71309,0}}}},
++ [95621]={[270151]={record=471121,count=1,mask="aa2aaaaa4e0ab3b2",[0]={{262119,1,1,1,71139,0}}}},
++ [95912]={[271425]={record=471652,count=1,mask="55155555b1354c4d",[1]={{263071,1,1,1,71139,0}}}},
++ [95988]={[271650]={record=471769,count=3,mask="55155555b1354c4d",[0]={{256807,3,3,1,71139,0}}}},
++ [96241]={[273001]={record=472575,count=5,mask="aa2aaaaa4e0ab3b2",[0]={{264096,1,2,1,71139,0}}}},
++ [97223]={[277128]={record=475459,count=1,mask="ffffffffffffffff",[0]={{268530,1,1,1,71139,0}}}},
++ [97282]={[277665]={record=475722,count=5,mask="ffffffffffffffff",[0]={{266852,1,1,1,71139,0}}}},
++ [97530]={[278186]={record=476052,count=1,mask="ffffffffffffffff",[1]={{5474,1,1,1,71309,0}}}},
++ [98072]={[279385]={record=476845,count=8,mask="ffffffffffffffff",[1]={{1069,2,2,1,71309,0}}}},
++ [98203]={[279913]={record=476999,count=1,mask="aa2aaaaa4e0ab3b2",[0]={{270772,2,2,2,71139,0}}}},
++ [98282]={[280319]={record=477235,count=1,mask="55155555b1354c4d",[0]={{1111,1,11,1,71309,0}}}},
++ [98310]={[280395]={record=477338,count=1,mask="55155555b1354c4d",[1]={{271338,1,2,1,71309,0}}},[280396]={record=477339,count=1,mask="55155555b1354c4d",[1]={{271460,1,1,1,71309,0}}},[280397]={record=477340,count=1,mask="55155555b1354c4d",[1]={{271462,1,1,1,71309,0}}},[280398]={record=477341,count=1,mask="55155555b1354c4d",[1]={{271458,1,1,1,71309,0}}}},
++ [98326]={[280426]={record=477401,count=1,mask="ffffffffffffffff",[1]={{271587,1,1,1,71139,0}}}},
++ [99156]={[286326]={record=479477,count=1,mask="aa2aaaaa4e0ab3b2",[1]={{276020,2,2,2,71139,0}}}},
++}
++
+ -- Source-specific counts already present in the bundled Efficient Games
+ -- exact quest observations, mapped to independently matched native 71346
+ -- objective records. No aggregate odds, interpolations, or pooled builds.
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6238,11 +6238,15 @@
+             return
          end
--        local ping=pingReady() and (pick and pingTarget or blindPing) or ""
--        local markCondition=pick and "[nodead]" or "[harm,nodead]"
--        body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
-+        local ping=pingReady() and blindPing or ""
-+        body=body..(index and ("\n/tm "..hostileTarget.." ~"..index) or "")
-             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
-         if not pick then
-             if not smart then
+         local c=AT.ReadLevelingActivityContext(w.result)
++        -- Compare already includes distinct dungeon prep by default. A
++        -- saved explicit opt-out also excludes this additional cohort.
++        c.aboveBandDungeonPrep=dungeonPreference(characterKey())~=false
+         local cached=self.activityCache
+         if not cached or cached.snapshot~=w.result or not c.guid or cached.owner~=c.owner or cached.guid~=c.guid
+             or cached.mapID~=c.mapID or cached.level~=c.level or cached.rawMapID~=c.rawMapID
+             or cached.faction~=c.faction or cached.slots~=c.slots or cached.partyCount~=c.partyCount or cached.raid~=c.raid
+-            or cached.inInstance~=c.inInstance or cached.onTaxi~=c.onTaxi or cached.bagFlavor~=c.bagFlavor then
++            or cached.inInstance~=c.inInstance or cached.onTaxi~=c.onTaxi or cached.bagFlavor~=c.bagFlavor
++            or cached.aboveBandDungeonPrep~=c.aboveBandDungeonPrep then
+             c.snapshot=w.result
+             c.dungeon=id(c.level) and c.level<60 and id(c.mapID) and c.guid and type(AT.CollectLevelingDungeonActivities)=="function"
+                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -377,6 +377,7 @@
+                 box(c.accent,c,9,4,33,2)
+                 local fieldW=width-24
+                 local dungeon=p and p.kind=="dungeon"
++                local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
+                 local bag=p and p.kind=="bag"
+                 local payout=p and p.kind=="payout"
+                 local chapter=p and p.chapter
+@@ -389,7 +390,7 @@
+                     or steady and "SUSTAINED / ZONE PLAN"
+                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
+                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
+-                    ..(dungeon and p.stage=="prep" and "DUNGEON PREP" or kinds[p.kind])
++                    ..(dungeon and p.stage=="prep" and (aboveBand and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
+                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
+                 local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
+                     or "No second confirmed plan"
+@@ -439,7 +440,8 @@
+                     local party=ready.party=="formed" and "Party formed, readiness unverified"
+                         or ready.party=="raid" and "Switch from raid to a five-player party"
+                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
+-                    note=ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
++                    note=aboveBand and "Above the normal run range. Check party, entry and travel."
++                        or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
+                         or party..". Entry and travel not verified."
+                 end
+                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -104,6 +104,7 @@
+     local first=steps[1]
+     ready.upperAccessCheck=p.stage=="prep" and get(AT.IsLevelingUpperBlackrockPrep,first.questID,
+         type(p.token)=="table" and p.token.placeID or p.id:match("^(.*):%d+$"))==true or nil
++    ready.prepAboveBand=p.kind=="dungeon" and p.stage=="prep" and r.prepAboveBand==true or nil
+     local action=p.disposition=="actionable" and first.actionable and e.available>0
+     if first.kind=="pickup" or first.kind=="open_item" then
+         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
+@@ -122,6 +123,18 @@
+         -- is not an instruction to set out or proof of a passable route.
+         action=action and context.inInstance==false and first.kind=="pickup" and first.mapID==context.mapID and first.routeEvidence=="scene"
+             and first.actor~=nil and first.questID~=nil and first.x~=nil
++        if ready.prepAboveBand then
++            local t=p.token
++            -- This is one current paying quest, not a scored dungeon run.
++            if not (action and context.aboveBandDungeonPrep==true and context.onTaxi==false
++                and type(t)=="table" and t.prepAboveBand==true
++                and t.rawMapID==context.rawMapID and t.owner==context.owner and t.guid==context.guid
++                and t.level==context.level and t.faction==context.faction and id(t.entity)
++                and t.questID==first.questID and t.actor==first.actor and t.mapID==first.mapID
++                and t.x==first.x and t.y==first.y and e.available==1
++                and e.rewardScope=="after_dungeon_quest" and e.reportedXP>0
++                and e.reportedXP==t.exactPickupXP and e.estimatedXP==0 and e.unknownRewards==0) then return end
++        end
+     elseif p.stage=="run" then
+         -- The provider may document a genuinely entered instance later.
+         -- A manually chosen run is required, not inferred from headcount.
+@@ -169,6 +182,7 @@
+             return 4
+         end
+         if p.kind=="dungeon" then
++            if p.readiness.prepAboveBand then return 3.4 end
+             return p.stage=="prep" and p.evidence.rewardScope=="after_dungeon_quest"
+                 and p.evidence.reportedXP>0 and 3.5 or 3
+         end
+@@ -338,7 +352,11 @@
+     elseif first.stage=="bag_start" then
+         out.reasonCode,out.reason="bag_start","Open the verified quest-starting item in your bags. No travel is needed to start."
+     elseif first.stage=="prep" then
+-        out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
++        if first.readiness.prepAboveBand then
++            out.reasonCode,out.reason="local_prep_above_band","This quest still pays XP. The dungeon run is outside your recommended level range."
++        else
++            out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
++        end
+     elseif first.stage=="run" then
+         out.reasonCode,out.reason="verified_run","Your selected run is ready in the current instance."
+     else
+@@ -1102,7 +1120,7 @@
+     local a,b=before.token,after.token
+     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
+         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
+-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y"}) do
++    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","exactPickupXP"}) do
+         if a[key]~=b[key] then return false end
+     end
+     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1670
-+## Version: 1.5.1671
+-## Version: 1.5.1671
++## Version: 1.5.1672
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -818,6 +818,52 @@
-         and safe(AT.IsZephrasSkycutterGround,{map=map,x=x,y=y},a,b,z)==true
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3131,7 +3131,13 @@
+                 region,build,kind==1 and "party" or "solo")
+         end
+     end
+-    local loot=sample and openedLootText(sample,mode,false) or source
++    local sparse
++    if not sample and not source and owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait then
++        local live=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
++        if live then sparse=lifecycle.sparseOpenedTip(qid,item,live,npc) end
++    end
++    local loot=sample and openedLootText(sample,mode,false) or source or sparse
++    tip.sparseOpenedReceipt=sparse~=nil
+     if loot then labelWidth=math.max(labelWidth,193) end
+     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
+     tip.loot:SetText(loot or "")
+@@ -3224,6 +3230,134 @@
+     end
  end
  
-+-- Capital charts can lose only their stock position vector on a
-+-- chart/transport transition. A positive city-scoped inverse may own
-+-- walking XY, but not arrival, a layered berth or an inferred landing.
-+local function capitalInversePhase(maps,map,world)
-+    if not rawequal(C_Map,maps) or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
-+        or not verifiedOutdoors() or safe(maps.IsCityMap,map)~=true then return end
-+    local active=safe(maps.GetBestMapForUnit,"player")
-+    if not finite(active) or active~=map then return end
-+    local side=safe(UnitFactionGroup,"player")
-+    local cityWorld=safe(AT.GetFriendlyCrossingCapitalWorld,map,side)
-+    if not finite(cityWorld) or cityWorld~=world then return end
-+    local function off(fn,...)
-+        local v=safe(fn,...)
-+        return clean(v) and v==false
++-- This is source evidence only. It deliberately does not alter the candidate
++-- list, mob identity mapping, click handler, or what World Routes may target.
++function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o)
++    local byItem=bucket and id(qid) and bucket[qid]
++    local entry=byItem and id(item) and byItem[item]
++    if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
++        or not lifecycle.overflowSignature(o) or field(o,"numRequired")~=entry.count
++        or call(AT.ResolveRankQuestObjectiveItem,qid,o,field(o,"text"))~=item then return end
++    if call(Q and Q.IsOnQuest,qid)~=true then return end
++    local function veto(v) return not ordinary(v) or v==true or v==1 end
++    if veto(call(Q.IsFailed,qid)) or veto(call(Q.IsQuestDisabledForSession,qid))
++        or veto(call(Q.ReadyForTurnIn,qid)) or veto(call(Q.IsComplete,qid))
++        or veto(call(Q.IsQuestFlaggedCompleted,qid)) then return end
++    local record,good=lifecycle.overflowRecord(o)
++    if not good or record and record~=entry.record then return end
++    for _,k in ipairs(lifecycle.overflowItemIDs) do
++        if not ordinary(o[k]) or (o[k]~=nil and o[k]~=item) then return end
 +    end
-+    if not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
-+        or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
-+        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
-+    return side
++    for _,k in ipairs(lifecycle.overflowForeignIDs) do
++        if not ordinary(o[k]) or o[k]~=nil then return end
++    end
++    local label=field(o,"text")
++    for linked in label:gmatch("|Hitem:(%d+)") do if tonumber(linked)~=item then return end end
++    local done,total=label:match("(%d+)%s*/%s*(%d+)")
++    if done and (tonumber(done)~=field(o,"numFulfilled") or tonumber(total)~=entry.count) then return end
++    local locale,group=call(GetLocale),call(IsInGroup)
++    if not ordinary(locale) or (locale~="enUS" and locale~="enGB") or not is(group,"boolean") then return end
++    local v,raw=call(GetBuildInfo)
++    local b=(is(raw,"number") or is(raw,"string")) and tonumber(raw)
++    if not is(v,"string") or v~="1.60.1" or (b~=71139 and b~=71309 and b~=71346) then return end
++    local faction=call(UnitFactionGroup,"player")
++    if not ordinary(faction) then return end
++    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++    local _,_,race=call(UnitRace,"player")
++    if not side or not id(race) or call(AT.QuestCatalogRaceAllows,entry.mask,race,side)~=true then return end
++    local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
++    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
++    if containers and containers[qid] and containers[qid][item] or origin and origin[qid]==2 then return end
++    local mode=group and 1 or 0
++    local rows=entry[mode]
++    if rows then return rows,mode,b end
 +end
 +
-+local function capitalInverseStillBlank(maps,map,world,side,wx,wy,z,character,db)
-+    local ok,p=pcall(maps.GetPlayerMapPosition,map,"player")
-+    if not ok or not clean(p) then return end
-+    if p~=nil then
-+        local u,v=safe(function()return p:GetXY()end)
-+        if not finite(u) or not finite(v) then return end
-+        if u~=0 or v~=0 then
-+            -- Never turn a now-readable native frame into inferred
-+            -- state. If it contradicts live world XY, withhold outright.
-+            local w,vect=safe(maps.GetWorldPosFromMapPos,map,p)
-+            local X,Y
-+            if clean(vect) and vect then X,Y=safe(function()return vect:GetXY()end) end
-+            if finite(w) and finite(X) and finite(Y) and (w~=world or (X-wx)^2+(Y-wy)^2>.10^2) then
-+                return nil,"position_conflict"
++function lifecycle.sparseOpenedTip(qid,item,o,npc)
++    local rows,mode,b=lifecycle.verifiedOpenedEvidence(AT.RankQuestSparseOpenedEvidence,qid,item,o)
++    if not id(npc) then return end
++    for _,r in ipairs(rows or {}) do
++        if r[1]==npc and r[5]<=b then
++            return ("Recorded source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nToo little evidence for a drop-rate estimate."):format(
++                r[5],r[2],r[2]==1 and "" or "s",r[3],mode==1 and "party" or "solo",r[3]==1 and "" or "s")
++        end
++    end
++end
++
++function lifecycle.hiddenEvidenceCount(qid,item,o)
++    local rows,_,b=lifecycle.verifiedOpenedEvidence(AT.RankQuestHiddenOpenedEvidence,qid,item,o)
++    local count=0
++    for _,r in ipairs(rows or {}) do
++        if r[5]<=b and call(AT.GetForeverDropSampleSourceName,r[1]) then count=count+1 end
++    end
++    return count
++end
++
++function lifecycle.closeOpenedReceipt(anchor)
++    local tip=GameTooltip
++    if tip and type(tip.IsOwned)=="function" and tip:IsOwned(anchor) then tip:Hide() end
++    if lifecycle.openedReceiptOwner==anchor then lifecycle.openedReceiptOwner=nil end
++end
++
++function lifecycle.stopOpenedReceipts()
++    if lifecycle.openedReceiptOwner then lifecycle.closeOpenedReceipt(lifecycle.openedReceiptOwner) end
++    if objectiveMobTip and objectiveMobTip.sparseOpenedReceipt and objectiveMobTip.owner then
++        hideObjectiveMobTip(objectiveMobTip.owner)
++    end
++end
++
++function lifecycle.hideOpenedReceipts(b,first)
++    local rows=b.lootEvidenceLinks
++    if not rows then return end
++    for i=first or 1,#rows do
++        local a=rows[i]
++        lifecycle.closeOpenedReceipt(a)
++        a.qid,a.item,a.signature,a.record=nil,nil,nil,nil
++        a:Hide()
++    end
++end
++
++function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h)
++    local sig,record=lifecycle.overflowSignature(o)
++    if not sig then return end
++    b.lootEvidenceLinks=b.lootEvidenceLinks or {}
++    local a=b.lootEvidenceLinks[index]
++    if not a then
++        a=CreateFrame("Frame",nil,b)
++        a:EnableMouse(true)
++        a:SetFrameLevel(b:GetFrameLevel()+2)
++        a:SetScript("OnEnter",function(self)
++            if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
++            local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
++            if not live then return end
++            local rows,mode,build=lifecycle.verifiedOpenedEvidence(AT.RankQuestHiddenOpenedEvidence,self.qid,self.item,live)
++            if not rows or lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
++            stopQuestHover()
++            local tip=GameTooltip
++            tip:SetOwner(self,"ANCHOR_RIGHT")
++            tip:SetText("Additional recorded loot sources")
++            for _,r in ipairs(rows) do
++                local name=r[5]<=build and call(AT.GetForeverDropSampleSourceName,r[1])
++                if name then
++                    tip:AddLine(name.." (NPC "..r[1]..")",.88,.82,.66,true)
++                    tip:AddLine(openedLootText(r,mode,false),.69,.82,.88,true)
++                end
 +            end
-+            return
-+        end
-+    end
-+    if not rawequal(AT.char,character) or not rawequal(AT.db,db) or capitalInversePhase(maps,map,world)~=side then return end
-+    local a,b,h,w=safe(UnitPosition,"player")
-+    if not (finite(a) and finite(b) and finite(h) and finite(w) and w==world
-+        and (a-wx)^2+(b-wy)^2<=.10^2 and math.abs(h-z)<=.50) then return nil,"position_conflict" end
-+    return true
++            tip:AddLine("Historical observations only. This list does not change your target.",.68,.74,.80,true)
++            lifecycle.openedReceiptOwner=self
++            tip:Show()
++        end)
++        a:SetScript("OnLeave",lifecycle.closeOpenedReceipt)
++        a:SetScript("OnHide",lifecycle.closeOpenedReceipt)
++        b.lootEvidenceLinks[index]=a
++    else lifecycle.closeOpenedReceipt(a) end
++    a.qid,a.item,a.signature,a.record=qid,item,sig,record
++    a:ClearAllPoints();a:SetPoint("TOPLEFT",b,"TOPLEFT",12,-y)
++    local tw=call(label.GetUnboundedStringWidth,label)
++    a:SetSize(is(tw,"number") and math.max(24,math.min(label:GetWidth(),tw+3)) or label:GetWidth(),h)
++    a:Show()
 +end
 +
- -- Shared by map-pin progress and near-pin arrival. A healthy map sample
- -- remains the default. UnitPosition is not a vote to choose between two
- -- plausible but contradictory positions; that state cannot advance a route.
-@@ -828,7 +874,8 @@
-         if clean(v) and v then return safe(function() return v:GetXY() end) end
+ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
+     if not objective then return end
+     local v,raw=call(GetBuildInfo)
+@@ -3237,6 +3371,8 @@
+     if rejected then return end
+     if sample then return openedLootText(sample,mode,false) end
+     local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
++    local sparse=not seen and lifecycle.sparseOpenedTip(qid,item,objective,npc)
++    if sparse then return sparse end
+     local region=id(map) and mapName(map)
+     if id(seen) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
+         and not region:find("[|%c]") then
+@@ -3302,8 +3438,14 @@
      end
-     local pos,stockOK=rawSample,true
--    if map==2521 and allowRecovery then
-+    local knownCity=map>=1453 and map<=1458
-+    if (map==2521 or knownCity) and allowRecovery then
-         if not clean(pos) then return end
-         if not pos then
-             stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
-@@ -836,7 +883,7 @@
-         end
-     else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
-     local x,y=vectorXY(pos)
--    local blankStock=map==2521 and stockOK and clean(pos)
-+    local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
-         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
-     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
-     local wx,wy,z,world=safe(UnitPosition,"player")
-@@ -866,7 +913,15 @@
-     local info=safe(maps.GetMapInfo,map)
-     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-     local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
--    if not finite(kind) or kind~=zone then return end
-+    local city=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
-+    local capital=knownCity and finite(kind) and kind==city
-+    local phase,character,db
-+    if capital then
-+        if not blankStock or current~=map then return end
-+        character,db=AT.char,AT.db
-+        phase=capitalInversePhase(maps,map,world)
-+        if not phase then return end
-+    elseif not finite(kind) or kind~=zone then return end
-     local point=safe(CreateVector2D,wx,wy)
-     if not clean(point) or not point then return end
-     local ok,id,result=pcall(maps.GetMapPosFromWorldPos,world,point,map)
-@@ -874,6 +929,7 @@
-     x,y=vectorXY(result)
-     local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
-     if blank then
-+        if capital then return end -- no capital affine/contained recovery
-         local reason
-         x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
-         if not finite(x) or not finite(y) then return nil,nil,reason end
-@@ -882,7 +938,7 @@
-         local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
-         local u,v=vectorXY(raw)
-         if not (finite(area) and area==world and finite(u) and finite(v)
--            and (u-wx)^2+(v-wy)^2<=.5^2) then return end
-+            and (u-wx)^2+(v-wy)^2<=(capital and .10^2 or .5^2)) then return end
+     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
+     button.sharedDropPortrait=shared
++    if objectiveMobTip and objectiveMobTip.owner==button and objectiveMobTip.sparseOpenedReceipt then hideObjectiveMobTip(button) end
+     button.allowLootSample=allowLoot
+     button.lootWitnessObjective=witness
++    button.sparseLootSignature,button.sparseLootRecord=nil,nil
++    local exact=AT.RankQuestSparseOpenedEvidence and AT.RankQuestSparseOpenedEvidence[qid]
++    if allowLoot and id(npc) and not shared and exact and exact[sourceItem] then
++        button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
++    end
+     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
+ end
+ local function resetObjectiveMobButtons(buttons,first)
+@@ -3313,6 +3455,7 @@
+         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
+         button.sharedDropPortrait=nil
+         button.allowLootSample=nil;button.lootWitnessObjective=nil
++        button.sparseLootSignature,button.sparseLootRecord=nil,nil
+         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
+         button:Hide()
      end
-     local origin={map=map,x=x,y=y}
-     -- A round trip gives a coordinate, not evidence of a ground floor
-@@ -895,6 +951,15 @@
-         -- This source is still ground-derived. Both renderers must drop
-         -- the recovered pixels if a later proof is unreadable; the fifth
-         -- result follows that render contract even with a positive inverse.
-+        return x,y,nil,true,true
-+    elseif capital then
-+        local still,reason=capitalInverseStillBlank(maps,map,world,phase,wx,wy,z,character,db)
-+        if not still then return nil,nil,reason end
-+        if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
-+            return nil,nil,"position_conflict"
+@@ -3323,7 +3466,7 @@
+     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
+     local offset=math.max(0,fontOffset())
+     local top=hasDetail and 42 or 24
+-    local used,height,iconsUsed,hitsUsed=0,top+2*offset,0,0
++    local used,height,iconsUsed,hitsUsed,lootLinks=0,top+2*offset,0,0,0
+     local function add(label,indent,r,g,blue)
+         used=used+1
+         local f=b.objectives[used]
+@@ -3602,9 +3745,18 @@
+                     end
+                     add(bullet..label,0)
+                 end
+-            end
+-        end
+-    end
++                if not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
++                    local count=lifecycle.hiddenEvidenceCount(row.id,item,o)
++                    if count>0 then
++                        local f,y,h=add(("More recorded loot sources (%d)"):format(count),0,.58,.83,.87)
++                        lootLinks=lootLinks+1
++                        lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h)
++                    end
++                end
++            end
 +        end
-+        -- Ground-derived even though a scoped native inverse was positive:
-+        -- both the map and fast minimap must discard stale proof/pixels.
-         return x,y,nil,true,true
-     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
-         return nil,nil,"position_conflict"
++    end
++    lifecycle.hideOpenedReceipts(b,lootLinks+1)
+     if not ready and not row.partyOnly then
+         local missingTool=call(AT.GetRankQuestMissingToolHint,row.id,list)
+         if is(missingTool,"string") then add(missingTool,0,1,.68,.40) end
+@@ -4700,6 +4852,7 @@
+             if minimized then
+                 resetObjectiveMobButtons(b.objectiveMobIcons)
+                 resetObjectiveMobButtons(b.objectiveMobHits)
++                lifecycle.hideOpenedReceipts(b)
+                 for _,objective in ipairs(b.objectives) do objective:Hide();objective:SetText("") end
+                 rowHeight=link and 66 or (detail and 49 or 30+offset)
+             else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,assemblyState,landmarkHint) end
+@@ -4922,6 +5075,7 @@
+ end
+ 
+ function AT.RefreshQuestHUD()
++    if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
+     if not lifecycle.wants() or AT.db.questHUDCollapsed then
+         lifecycle.clockStop()
+         lifecycle.feeView=nil
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -453,6 +453,8 @@
+ 
+ ### Rank Quest additional loot sources
+ 
++An exact corpse observation with too few opened loots appears as a recorded source on the existing creature hover, not as an estimated drop rate. For a few objectives whose older observations cannot be represented by a unique target portrait, hover **More recorded loot sources** to see the named source and its original build/mode/counts separately. Neither display changes the target list or your route. Data adapts the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++
+ Open the +N menu on a quest objective and hover over a creature to see evidence for that exact source when available. The hover preserves the observation's original Forever build, solo or party mode, and opened-loot denominator. It does not invent odds or transfer a sample from a different creature. Selecting the target remains a manual click.
+ 
+ ### In-world quest-loot sources

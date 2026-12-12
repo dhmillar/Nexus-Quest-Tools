@@ -1,6 +1,7 @@
-## Routing
-- Restores tested dry-ground routes in all six capital cities when the stock map briefly returns blank player coordinates but the native city map can still verify the position. Recovered 82 existing paths in offline tests with no geometry change. No landing is inferred, and no pin is cleared.
+## Rank Quest loot evidence
+- Shows previously missing source observations and makes nine obscured historical sample rows reachable, across 112 distinct quests. Each observation keeps its build, loot mode, and sample counts. Samples that are too small remain source evidence, not an estimated drop rate.
+- Target selection, marking, and routing are unchanged.
 
-## Dungeon Auto Macro
-- Attack pings now use the native language-independent Attack type.
-- A boss macro press no longer marks or pings a target that resolves to a friendly or nonattackable unit. The macro still requires a press and assigns one marker at a time. Three distinct markers over three presses were verified in the offline dispatch test without moving an existing friendly Skull.
+## Level Guide
+- Compare Plans can keep an optional, exact, verified XP-paying dungeon quest pickup visible even if you've outleveled the dungeon's recommended run range. Six quests across five dungeons were verified in offline replays.
+- This is a quest pickup suggestion, not advice to enter the dungeon or a claim of group readiness. Turning off Dungeons hides it, and a stronger paying outdoor plan stays first.
