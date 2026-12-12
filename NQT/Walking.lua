@@ -1836,8 +1836,9 @@ local function switchedStockPoints(t,available)
     if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
     local goal,packet,seen
     local empty=x==nil and y==nil and m==nil and u==nil and v==nil
-    local needsPOI=available=="poi" or available=="paired" or available=="either"
-    if available==true or available=="paired" or (available=="either" and not empty) then
+    local initialList=available=="initial-list"
+    local needsPOI=available=="poi" or available=="paired" or available=="either" or (initialList and empty)
+    if available==true or available=="paired" or ((available=="either" or initialList) and not empty) then
         goal={map=m,x=x,y=y}
         if m~=t.map or x~=u or y~=v or not goodPlace(goal) or x==0 and y==0 then return false end
         packet="paired"
@@ -1873,7 +1874,7 @@ local function switchedStockPoints(t,available)
         if empty then return nil,"empty" end
         return false
     end
-    return goal or true
+    return goal or true,packet
 end
 
 local function noteSwitchedFallback(c)
@@ -1951,8 +1952,13 @@ local function wakeSwitchedNative(t)
     local c=candidateCache
     if t~=switchedNativeGap or not t.initial or not c or c.quest~=t.quest or c.map~=t.map
         or c.turnIn or c.stale or c.liveUnit or not postCreditContext(t) then return false end
-    local goal=switchedStockPoints(t,true)
+    -- An already available authored list can also precede Blizzard's first
+    -- typed objective. Absent waypoint readers cannot authorize this
+    -- replacement without that exact current, non-projected POI.
+    local goal,packet=switchedStockPoints(t,"initial-list")
     if not goal then return false end
+    local poiOnly=packet=="poi"
+    if poiOnly and not switchedQuestUsable(t) then return false end
     if c.autoAuthority and not exactDryRetryGoal(c.autoAuthority,goal) then return false end
     local wasObserved
     for _,p in ipairs(t.initial) do
@@ -1966,12 +1972,15 @@ local function wakeSwitchedNative(t)
     end
     local function still()
         if switchedNativeGap~=t or not postCreditContext(t) then return false end
-        return exactDryRetryGoal(switchedStockPoints(t,true),goal)
+        return (not poiOnly or switchedQuestUsable(t))
+            and exactDryRetryGoal(switchedStockPoints(t,poiOnly and "poi" or true),goal)
     end
-    if not currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still}) then
+    local fresh=currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still})
+    if not fresh then
         switchedNativeGap=nil
         return false
     end
+    if poiOnly then fresh.firstSwitchPOI={scope=t,point=goal,packet="initial-list-poi"} end
     -- The authored fallback may also be a backup in the native shortlist.
     -- Do not reuse that older in-flight or completed job for the new goal.
     switchedNativeGap=nil
@@ -2412,7 +2421,8 @@ local function acceptPath(job,path,why,projectionReady)
         if first and (not exactDryRetryGoal(latest.autoAuthority,first.point)
             or not switchedReadersMatch(first.scope) or not switchedQuestUsable(first.scope)
             or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)
-            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)) then
+            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)
+            or first.packet=="initial-list-poi" and not exactDryRetryGoal(switchedStockPoints(first.scope,"either"),first.point)) then
             -- A sole recorded fallback can keep the same signature after
             -- stock withdraws its authority. For the late paired wake,
             -- insist that both readers and the typed marker still agree.

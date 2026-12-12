@@ -6030,6 +6030,43 @@ local function sameRecoveryGate(a,b)
     return true
 end
 
+-- The next pickup is already independently offered, but not actionable
+-- until the player hands in their current quest and the game frees room.
+-- Compare only this currently displayed recipient and same-scene contact.
+local function afterFreeSlot(s,context,cache,work,areas)
+    local Q=C_QuestLog
+    local v=cache and cache.snapshot==s and read(AT.GetLevelingVerifiedSlotHandIn,s,context,cache.payoutSources,work)
+    if not (v and read(IsInRaid)==false) then return end
+    local origin=currentRankingPosition(v.mapID)
+    if not (origin and ((v.x-origin.x)*origin.w)^2+((v.y-origin.y)*origin.h)^2<=150^2) then return end
+    local found
+    for _,a in ipairs(areas or {}) do
+        if a.id==v.placeID and a.map==v.mapID and a.here then
+            for _,r in ipairs(a.rows) do
+                if r.actionable and r.action=="pick_up" and r.giver==v.actor
+                    and id(r.id) and r.id~=v.questID and not r.partyDeferred
+                    and not (r.groupAdvice or r.completionWindow or r.crossChartWork or r.delivery)
+                    and r.xpConfidence=="verified" and id(r.xp) and safeTitle(r.name)
+                    and s.completed and s.completed[r.id]==false and read(Q and Q.IsOnQuest,r.id)==false
+                    and read(Q and Q.IsQuestFlaggedCompleted,r.id)==false
+                    and read(Q and Q.IsQuestDisabledForSession,r.id)==false
+                    and read(Q and Q.IsQuestTrivial,r.id)==false and read(Q and Q.IsRepeatableQuest,r.id)==false
+                    and read(Q and Q.GetRequiredMoney,r.id)==0 then
+                    local p=stockPreviewContact(a,r,s)
+                    if p and p.map==v.mapID and p.actor==v.actor and p.npc==v.entity
+                        and math.abs(p.x-v.x)+math.abs(p.y-v.y)<=.0015 then
+                        if found then return end -- no ordering guess for two other currently offered quests
+                        found={questID=r.id,name=r.name,mapID=v.mapID,actor=v.actor,handIn=v.questID,
+                            entity=v.entity,requiresSlot=true}
+                    end
+                end
+            end
+            break
+        end
+    end
+    return found
+end
+
 local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     local pane=CreateFrame("Frame",nil,parent)
     pane.GetGate=chapterGateRecovery
@@ -6152,7 +6189,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if mouse=="LeftButton" then pane.workPress=pane.work or false end
     end)
     pane:HookScript("OnHide",function()
-        pane.work,pane.unlockGate,pane.shownPayout=nil,nil,nil
+        pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
         if pane.unlock then pane.unlock:Hide() end
         if pane.workPress then pane.workPress=false end
         if pane.unlockPress then pane.unlockPress=false end
@@ -6178,7 +6215,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-        self.chapter,self.work,self.unlockGate,self.shownPayout=nil,nil,nil,nil
+        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot=nil,nil,nil,nil,nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
@@ -6261,7 +6298,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText(q.phase=="turn_in" and "Turn in a quest here" or "Continue a quest here")
             self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
                 or q.name..". "..(q.objective or "Review your current objectives."))
-            self.next:SetText(why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
+            self.afterSlot=why=="full" and q.phase=="turn_in"
+                and afterFreeSlot(w.result,frame.activityContextForBoard,frame.activityCache,q,areas) or nil
+            self.next:SetText(self.afterSlot and ("After hand-in, recheck %s with the same NPC when a slot opens."):format(self.afterSlot.name)
+                or why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
                 or "No new leveling pickup is verified. This quest is already in your log.")
             place(self.localWork,self,hasZones and 181 or 15,154,143,28)
             self.localWork:Show()

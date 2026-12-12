@@ -4492,6 +4492,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     local scripted=not ready and not row.partyOnly and call(AT.GetRankQuestScriptedFieldHint,row.id,list)
     if is(scripted,"string") then add(scripted,0,.56,.86,.83) end
+    local lesson=not ready and not row.partyOnly and not scripted and call(AT.GetRankQuestHunterLesson,row.id,list)
+    if is(lesson,"string") then add(lesson,0,.56,.86,.83) end
     local mountPreview=not row.partyOnly and call(AT.GetRankQuestMountInspection,row.id,list,ready)
     if is(mountPreview,"string") then add(mountPreview,0,.56,.86,.83) end
     local partyEnabled=AT.db.questPartyProgress~=false

@@ -3649,6 +3649,117 @@ function AT.GetRankQuestScriptedFieldHint(qid,list)
 end
 end
 
+-- Hunter field lessons are verified against the exact native quest and
+-- supplied rod; a possession counter never proves taming.
+do
+local hunterFieldLessons={
+    [6061]={"Taming the Beast","0000000000000020",2,6,15914,0,"Adult Plainstrider","","Yaw Sharpmane in Bloodhoof Village",{[71139]=true,[71309]=true,[71346]=true}},
+    [6062]={"Taming the Beast","0000000000000082",2,0,15917,0,"Dire Mottled Boar","near Razor Hill","Thotar in Razor Hill",{[71139]=true,[71309]=true,[71346]=true}},
+    [6063]={"Taming the Beast","0000000000000008",1,4,15921,0,"Webwood Lurker","","Dazalar in Dolanaar",{[71139]=true,[71309]=true,[71346]=true}},
+    [6064]={"Taming the Beast","0000000000000004",1,3,15911,0,"Large Crag Boar","","Grif Wildheart in Kharanos",{[71139]=true,[71346]=true}},
+    [6081]={"Training the Beast","0000000000000082",2,0,0,0,"","","Ormak Grimshot in Orgrimmar",{[71139]=true,[71309]=true}},
+    [6082]={"Taming the Beast","0000000000000082",2,0,15920,0,"Armored Scorpid","","Thotar in Razor Hill",{[71139]=true,[71309]=true}},
+    [6083]={"Taming the Beast","0000000000000082",2,0,15919,0,"Surf Crawler","off the coast across from Sen’jin Village near the Echo Isles","Thotar in Razor Hill",{[71139]=true,[71309]=true,[71346]=true}},
+    [6084]={"Taming the Beast","0000000000000004",1,3,15913,0,"Snow Leopard","southeast of Kharanos","Grif Wildheart in Kharanos",{[71139]=true,[71309]=true,[71346]=true}},
+    [6085]={"Taming the Beast","ffffffffffffffff",1,3,15908,0,"Ice Claw Bear","east of Kharanos","Grif Wildheart in Kharanos",{[71139]=true,[71346]=true}},
+    [6086]={"Training the Beast","0000000000000004",1,3,0,0,"","","Belia Thundergranite in Ironforge’s Hall of Arms",{[71139]=true,[71309]=true,[71346]=true}},
+    [6087]={"Taming the Beast","0000000000000020",2,6,15915,0,"Prairie Stalker","","Yaw Sharpmane in Bloodhoof Village",{[71139]=true,[71309]=true,[71346]=true}},
+    [6088]={"Taming the Beast","0000000000000020",2,6,15916,0,"Swoop","","Yaw Sharpmane in Bloodhoof Village",{[71139]=true,[71309]=true,[71346]=true}},
+    [6089]={"Training the Beast","0000000000000020",2,6,0,0,"","","Holt Thunderhorn on Hunter Rise in Thunder Bluff",{[71139]=true,[71309]=true,[71346]=true}},
+    [6101]={"Taming the Beast","0000000000000008",1,4,15922,0,"Nightsaber Stalker","south of Dolanaar","Dazalar in Dolanaar",{[71139]=true,[71309]=true,[71346]=true}},
+    [6102]={"Taming the Beast","0000000000000008",1,4,15923,0,"Strigid Screecher","west of Dolanaar","Dazalar in Dolanaar",{[71139]=true,[71309]=true,[71346]=true}},
+    [6103]={"Training the Beast","0000000000000008",1,4,0,0,"","","Jocaste in the Cenarion Enclave in Darnassus",{[71139]=true,[71309]=true,[71346]=true}},
+    [94013]={"Taming the Beast","0000000300000000",0,0,264163,0,"Vuldren Alpha","in the Gustberry Lowlands","Quel’ana Quickgale in Valanaar",{[71139]=true,[71346]=true}},
+    [94050]={"Training the Beast","0000000300000000",0,0,0,0,"","","Quel’dora Quickgale in Valanaar",{[71139]=true,[71309]=true,[71346]=true}},
+    [94792]={"Taming the Beast","55155555b1354c4d",1,0,266158,469141,"Rockhide Boar","","Josephine Carson",{[71139]=true,[71309]=true,[71346]=true}},
+    [94793]={"Training the Beast","55155555b1354c4d",1,0,0,0,"","","Isaac Chan in Goldshire",{[71139]=true,[71309]=true,[71346]=true}},
+    [94863]={"Taming the Beast","55155555b1354c4d",1,0,266253,469261,"Gray Forest Wolf","","Josephine Carson",{[71139]=true,[71309]=true,[71346]=true}},
+    [94864]={"Taming the Beast","55155555b1354c4d",1,0,266254,0,"Young Forest Bear","in Elwynn Forest","Josephine Carson",{[71139]=true,[71309]=true,[71346]=true}},
+    [94978]={"Taming the Beast","0000000300000000",0,0,267272,0,"Windsong Crawler","beside a river or lake on Zephras Isle","Quel’ana Quickgale in Valanaar",{[71139]=true,[71309]=true,[71346]=true}},
+    [94979]={"Taming the Beast","0000000300000000",0,0,267298,0,"Ornery Galestrider","in the Gustberry Lowlands","Quel’ana Quickgale in Valanaar",{[71139]=true,[71309]=true,[71346]=true}},
+}
+local function liveTamingRod(row,p)
+    if not public(row,"table") or not public(row.type,"string") or row.type~="item"
+        or not public(row.text,"string") or #row.text>190
+        or not public(row.numRequired,"number") or row.numRequired~=1
+        or not public(row.numFulfilled,"number") or (row.numFulfilled~=0 and row.numFulfilled~=1)
+        or not public(row.finished,"boolean") or row.finished~=(row.numFulfilled==1) then return end
+    if not nativeActionIdentity(row,fieldRecordFields,p[6])
+        or not nativeActionIdentity(row,fieldItemSubject,p[5])
+        or not nativeActionIdentity(row,fieldGenericSubject,p[5]) then return end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fieldItemSubject then
+            for _,key in ipairs(family) do if not public(row[key],"nil") then return end end
+        end
+    end
+    for _,key in ipairs({"objectiveType","typeID","typeId"}) do
+        if not public(row[key],"nil") and (not public(row[key],"number") or row[key]~=1) then return end
+    end
+    local text=row.text
+    for item in text:gmatch("|Hitem:(%d+)") do if tonumber(item)~=p[5] then return end end
+    text=text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
+    if cleanObjective(text)~="taming rod" then return end
+    local have,need=text:match("(%d+)%s*/%s*(%d+)")
+    if have and (tonumber(have)~=row.numFulfilled or tonumber(need)~=1) then return end
+    return row.numFulfilled
+end
+local function notFinished(state)
+    return public(state,"nil") or public(state,"boolean") and not state or public(state,"number") and state==0
+end
+function AT.GetRankQuestHunterLesson(qid,list)
+    local p=pos(qid) and hunterFieldLessons[qid]
+    if not p or not english() or not public(list,"table") then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or not build or not p[10][build] then return end
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not d or d[9]~=p[1] or d[3]~=0 or d[5]~=p[2] or not public(d[10],"table") then return end
+    local trackedRod
+    if p[6]==0 then
+        if next(list)~=nil or next(d[10])~=nil then return end
+    else
+        if #d[10]~=1 or d[10][1][1]~=2 or d[10][1][2]~=p[5] or d[10][1][3]~=1
+            or next(list)~=1 or next(list,1)~=nil then return end
+        trackedRod=liveTamingRod(list[1],p)
+        if trackedRod==nil or not nativeActionIdentity(list[1],{"questID","questId"},qid) then return end
+    end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(Q.ReadyForTurnIn,qid)
+    if ready~=false and ready~=0 then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not notFinished(state) then return end
+        elseif reader~=nil then return end
+    end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] or not notFinished(info.isComplete) then return end
+    if type(UnitClass)~="function" or type(UnitRace)~="function" then return end
+    local ok,_,_,class=pcall(UnitClass,"player")
+    if not ok or not pos(class) or class~=3 then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[3]~=0 and p[3]~=side then return end
+    local yes,_,_,race=pcall(UnitRace,"player")
+    if not yes or not pos(race) or (race>64 and race~=95 and race~=96)
+        or p[4]~=0 and p[4]~=race or value(AT.QuestCatalogRaceAllows,p[2],race,side)~=true then return end
+    if p[5]==0 then return "Pet training: speak with "..p[9].." to learn how to train your pet." end
+    local find=p[7]..(p[8]~="" and " "..p[8] or "")
+    local count=C_Item and C_Item.GetItemCount or GetItemCount
+    local carried=value(count,p[5],false,false,false,false)
+    local head="This lesson’s Taming Rod is for "..find.."."
+    if public(carried,"number") and carried>=0 and carried%1==0 then
+        if carried>0 and trackedRod~=0 then head="Use this lesson’s Taming Rod to tame "..find.."."
+        elseif carried==0 and trackedRod~=1 then head=head.." The rod isn't in your bags." end
+    end
+    return head.." After the tame is credited, return the rod to "..p[9].."."
+end
+
+end
+
 -- Read-only authored scouting/contact instructions from exact native quests.
 -- A reported exploration requirement is not a waypoint or known walk.
 -- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.

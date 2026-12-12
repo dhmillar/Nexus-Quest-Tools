@@ -1180,6 +1180,32 @@ local function circuitRequirements(v)
     end
     return items
 end
+-- Freeing a log slot is useful even when this one payment cannot level
+-- the character. Reuse the available signed recipient and complete
+-- item/currency proof; a ready flag by itself does not prove payout.
+function AT.GetLevelingVerifiedSlotHandIn(s,c,sources,work)
+    if not (payoutScope(c,s) and c.slots==0 and type(sources)=="table"
+        and type(work)=="table" and work.phase=="turn_in" and work.raw==c.rawMapID
+        and work.owner==c.owner and work.guid==c.guid and work.level==c.level and work.map==c.mapID
+        and id(work.id) and coordinate(work.x) and coordinate(work.y)) then return end
+    local Q=C_QuestLog
+    for i,v in ipairs(sources) do
+        if i>8 then return end
+        if v.questID==work.id and v.actor==work.actor and v.title==work.name and v.x==work.x and v.y==work.y
+            and v.mapID==c.mapID and v.rawMapID==c.rawMapID and v.owner==c.owner and v.guid==c.guid
+            and v.level==c.level and v.faction==c.faction and v.method=="native_ready_point" and v.outdoor
+            and id(v.entity) and get(Q and Q.IsOnQuest,v.questID)==true
+            and get(Q and Q.ReadyForTurnIn,v.questID)==true
+            and get(Q and Q.IsQuestDisabledForSession,v.questID)==false
+            and get(Q and Q.IsQuestFlaggedCompleted,v.questID)==false
+            and get(Q and Q.IsQuestTrivial,v.questID)==false and get(Q and Q.IsFailed,v.questID)~=true
+            and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[v.questID])
+            and not get(AT.GetLevelGuideTimbermawPayoutDelay,v.questID,{})
+            and not get(AT.GetLevelGuideCentaurPayoutDelay,v.questID,{})
+            and circuitRequirements(v) then return v end
+    end
+end
+
 local function samePayoutContact(a,b)
     return a.actor==b.actor and a.entity==b.entity and a.mapID==b.mapID and a.x==b.x and a.y==b.y
 end
