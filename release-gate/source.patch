@@ -1,113 +1,92 @@
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -299,6 +299,16 @@
-             plan.paladinCharger=charger
-             plan.preparation={note=charger.note}
-             plan.next=charger.next
-+            return plan
-+        end
-+    end
-+    if inspectScene and intents and selected and spec[2]==209 and r.questID==80411 then
-+        local solo=safe(AT.GetKazdorSoloEvidence,result,place,r.quest,status)
-+        if solo then
-+            plan.kazdorSolo=solo
-+            plan.partyRequired=false -- this quest only, not ordinary Zul'Farrak
-+            plan.preparation={note=solo.note}
-+            plan.next=solo.next
-             return plan
-         end
-     end
 --- /dev/null
-+++ b/NQT/KazdorSoloEvidence.lua
-@@ -0,0 +1,148 @@
++++ b/NQT/BlackVaultEvidence.lua
+@@ -0,0 +1,139 @@
 +local _,AT=...
-+-- The native English #80411 summary explicitly requires a solo job.
-+-- Blizzard Forever hotfixes #24315281 corroborate the distinct quest
-+-- version of Zul'Farrak. A normal chart/instance ID cannot identify it.
-+local questID,talismanID,objectiveID,ordinaryInstance=80411,217609,447907,209
-+local title,placeID="The Talisman of Kazdor","dungeon:zul'farrak"
++-- Forever native quest #4123 (71139): all relic coffers -> Doomgrip ->
++-- secret safe -> Heart. The export does not prove key count, safe open
++-- state or room geometry. The only optional live witness is current target.
++local id,itemID,objectiveID,instanceID,guardID=4123,11309,383232,230,9476
++local title,placeID,guard="The Heart of the Mountain","dungeon:blackrock depths","Watchman Doomgrip"
 +local function plain(v) return not issecretvalue or not issecretvalue(v) end
 +local function tbl(v) return plain(v) and type(v)=="table" end
-+local function field(v,k) if tbl(v) and k~=nil and plain(v[k]) then return v[k] end end
++local function f(v,k) if tbl(v) and k~=nil and plain(v[k]) then return v[k] end end
 +local function safe(fn,...)
 +    if type(fn)~="function" then return end
 +    local ok,v=pcall(fn,...)
 +    if ok and plain(v) then return v end
 +end
 +local function whole(n) return plain(n) and type(n)=="number" and n>=0 and n<=100000 and n%1==0 end
-+local function class() if UnitClass then return select(3,UnitClass("player")) end end
 +local function supports()
-+    local row=field(AT.ForeverLevelGuideQuests,questID)
-+    local req=field(row,10)
-+    local native=field(AT.LevelGuideObjectiveSummaries,questID)
-+    return field(row,9)==title and field(row,1)==45 and tbl(req) and #req==1
-+        and field(req[1],1)==2 and field(req[1],2)==talismanID and field(req[1],3)==1
-+        and type(native)=="string" and native:find("You must complete the job alone.",1,true)
-+        and native:find("Fahrad at Ravenholdt Manor",1,true)
-+        and safe(AT.ForeverDungeonForQuest,questID,"Zul'Farrak")=="Zul'Farrak"
++    local q=f(AT.ForeverLevelGuideQuests,id)
++    local req=f(q,10)
++    return f(q,9)==title and f(q,1)==50 and f(q,3)==1584 and tbl(req) and #req==1
++        and f(req[1],1)==2 and f(req[1],2)==itemID and f(req[1],3)==1
++        and safe(AT.ForeverDungeonForQuest,id,"Blackrock Depths")=="Blackrock Depths"
 +end
-+local function identity(result)
-+    local guid,owner=safe(UnitGUID,"player"),AT.char
-+    local side,locale,level=safe(UnitFactionGroup,"player"),safe(GetLocale),safe(UnitLevel,"player")
-+    if not tbl(result) or type(guid)~="string" or guid=="" or not tbl(owner)
-+        or side~="Alliance" and side~="Horde" or locale~="enUS" and locale~="enGB"
-+        or not whole(level) or level<45 or level~=field(result,"level") or safe(class)~=4 then return end
-+    return guid,owner,side
++local function nativeInstance()
++    if not IsInInstance or not GetInstanceInfo then return end
++    local inside,kind=IsInInstance()
++    if not plain(inside) or inside~=true or not plain(kind) or kind~="party" then return end
++    local _,actual,_,_,_,_,_,map=GetInstanceInfo()
++    if plain(actual) and actual=="party" and plain(map) then return map end
 +end
 +local function invalid(result)
 +    local Q=C_QuestLog
-+    return field(field(result,"hiddenQuestIDs"),questID)==true or field(field(result,"retiredPending"),questID)==true
-+        or safe(Q and Q.IsQuestDisabledForSession,questID)==true or safe(Q and Q.IsFailed,questID)==true
-+        or safe(Q and Q.IsOnQuest,questID)~=true or safe(Q and Q.IsQuestFlaggedCompleted,questID)==true
++    return f(f(result,"hiddenQuestIDs"),id)==true or f(f(result,"retiredPending"),id)==true
++        or safe(Q and Q.IsQuestDisabledForSession,id)==true or safe(Q and Q.IsFailed,id)==true
++        or safe(Q and Q.IsOnQuest,id)~=true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
++end
++local function targetWitness(inVault)
++    if not inVault or f(f(f(AT.QuestMobData,"creatures"),guardID),1)~=guard
++        or safe(UnitExists,"target")~=true or safe(UnitName,"target")~=guard then return "none" end
++    local guid=safe(UnitGUID,"target")
++    if type(guid)~="string"
++        or tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%da-fA-F]+$"))~=guardID then return "none" end
++    local dead=safe(UnitIsDead,"target")
++    if dead==true then return "dead" elseif dead==false then return "alive" end
++    return "none"
++end
++function AT.GetBlackVaultTargetWitness()
++    return targetWitness(safe(nativeInstance)==instanceID)
 +end
 +local function carried()
 +    local api=C_Item and C_Item.GetItemCount
 +    local n
-+    if type(api)=="function" then n=safe(api,talismanID,false,false,false,false)
-+    else n=safe(GetItemCount,talismanID,false,false,false) end
++    if type(api)=="function" then n=safe(api,itemID,false,false,false,false)
++    else n=safe(GetItemCount,itemID,false,false,false) end
 +    if whole(n) then return n>0 end
 +end
 +local cache=setmetatable({},{__mode="k"})
-+local function view(result,onlyCached)
-+    local guid,owner,side=identity(result)
-+    if not guid then return end
++local function view(result,cached)
++    local guid,owner,level=safe(UnitGUID,"player"),AT.char,safe(UnitLevel,"player")
++    local side,locale=safe(UnitFactionGroup,"player"),safe(GetLocale)
++    if not tbl(result) or type(guid)~="string" or guid=="" or not tbl(owner)
++        or side~="Alliance" and side~="Horde" or locale~="enUS" and locale~="enGB"
++        or not whole(level) or level<50 or level~=f(result,"level") then return end
 +    local c=cache[result]
 +    if c and c.guid==guid and c.owner==owner and c.side==side then return c end
-+    if onlyCached or not supports() then return end
-+    c={guid=guid,owner=owner,side=side,hasItem=carried()}
-+    cache[result]=c
++    if cached or not supports() then return end
++    c={guid=guid,owner=owner,side=side,heart=carried()};cache[result]=c
 +    return c
 +end
-+function AT.CheckKazdorSoloBagChange(result)
++function AT.CheckBlackVaultBagChange(result)
 +    if invalid(result) then return false end
 +    local c=view(result,true)
 +    if not c then return false end
 +    local now=carried()
-+    local changed=now~=c.hasItem
-+    c.hasItem=now
++    local changed=now~=c.heart
++    c.heart=now
 +    return changed
-+end
-+local function group()
-+    local n,inGroup,inRaid=safe(GetNumGroupMembers),safe(IsInGroup),safe(IsInRaid)
-+    if inRaid==true or inGroup==true and whole(n) and n>=2 and n<=40 then return "grouped" end
-+    if inGroup==false and inRaid==false and (n==0 or n==1) then return "solo" end
-+    return "unknown"
-+end
-+local function nativeID()
-+    if GetInstanceInfo then
-+        local _,kind,_,_,_,_,_,id=GetInstanceInfo()
-+        if plain(kind) and kind=="party" and plain(id) then return id end
-+    end
 +end
 +local function credit()
 +    local Q=C_QuestLog
-+    local rows=safe(Q and Q.GetQuestObjectives,questID)
++    local rows=safe(Q and Q.GetQuestObjectives,id)
 +    if not tbl(rows) or #rows==0 then return "unknown" end
 +    local o=rows[1]
 +    if #rows~=1 or not tbl(o) then return "conflict" end
 +    local signed
 +    for _,k in ipairs({{"objectiveID",objectiveID},{"objectiveId",objectiveID},
-+        {"itemID",talismanID},{"itemId",talismanID},{"objectID",talismanID},{"objectId",talismanID}}) do
++        {"itemID",itemID},{"itemId",itemID},{"objectID",itemID},{"objectId",itemID}}) do
 +        local v=o[k[1]]
 +        if not plain(v) then return "conflict" end
 +        if v~=nil then
@@ -115,426 +94,515 @@
 +            signed=true
 +        end
 +    end
-+    local done,n,total=field(o,"finished"),field(o,"numFulfilled"),field(o,"numRequired")
-+    if field(o,"type")~="item" or type(done)~="boolean" or total~=1 or n~=(done and 1 or 0) then return "conflict" end
-+    local text=field(o,"text")
-+    if text=="Talisman of Kazdor" or text=="The Talisman of Kazdor"
-+        or text=="Talisman of Kazdor: "..(done and "1/1" or "0/1")
-+        or text=="The Talisman of Kazdor: "..(done and "1/1" or "0/1") then signed=true end
-+    if not signed then return done and "unknown" or "unbound_pending" end
-+    return done and "credited" or "pending"
++    local state,n,total=f(o,"finished"),f(o,"numFulfilled"),f(o,"numRequired")
++    if f(o,"type")~="item" or type(state)~="boolean" or total~=1 or n~=(state and 1 or 0) then return "conflict" end
++    local text=f(o,"text")
++    if text=="Heart of the Mountain" or text=="The Heart of the Mountain"
++        or text=="Heart of the Mountain: "..(state and "1/1" or "0/1")
++        or text=="The Heart of the Mountain: "..(state and "1/1" or "0/1") then signed=true end
++    if not signed then return state and "unknown" or "unbound_pending" end
++    return state and "credited" or "pending"
 +end
-+function AT.GetKazdorSoloEvidence(result,place,quest,status)
-+    if field(place,"kind")~="dungeon" or field(place,"id")~=placeID
-+        or field(quest,"id")~=questID or field(quest,"name")~=title
++function AT.GetBlackVaultEvidence(result,place,q,status)
++    if f(place,"kind")~="dungeon" or f(place,"id")~=placeID or f(q,"id")~=id or f(q,"name")~=title
 +        or status~="held" and status~="ready" or invalid(result) then return end
 +    local c=view(result)
 +    if not c then return end
-+    local inside=safe(IsInInstance)
-+    local visit=inside==false and "outside"
-+        or inside==true and safe(nativeID)==ordinaryInstance and "normal_id_only" or "other_or_unknown"
-+    local state={questID=questID,group=group(),variant="unverified",access="unverified",
-+        canRoute=false,visit=visit,carried=c.hasItem,
-+        note="Solo Rogue assignment. An ordinary dungeon map does not confirm the quest version."}
++    local inside=safe(nativeInstance)==instanceID
++    local state={questID=id,heart=c.heart,inside=inside,witness=targetWitness(inside),coffers="unverified",safe="unverified",
++        canRoute=false,note="Lower Vault only. Coffer count and safe state are unverified."}
 +    local function step(stage,kind,label,actor)
 +        state.stage=stage
-+        state.next={kind=kind,label=label,actor=actor,questID=questID,evidenceKind="kazdor_solo_quest",canRoute=false}
++        state.next={kind=kind,label=label,actor=actor,questID=id,evidenceKind="lower_vault_quest_scene",canRoute=false}
 +        return state
 +    end
 +    local Q=C_QuestLog
-+    local ready=safe(Q and Q.ReadyForTurnIn,questID)
-+    local canTurnIn=ready==true or ready==1 or ready==nil and status=="ready"
-+    local itemState=credit()
-+    if itemState=="conflict" then
-+        return step("sync","check_remaining","Check the Talisman and the exact quest objective before continuing.")
-+    elseif c.hasItem==true then
-+        if canTurnIn and (itemState=="credited" or itemState=="unknown") then
-+            return step("handoff","turn_in","Bring the Talisman to Fahrad at Ravenholdt Manor.","Fahrad")
-+        end
-+        return step("sync","check_remaining","Talisman on hand. Check the quest log; don't repeat the run yet.")
-+    elseif canTurnIn or itemState=="credited" then
-+        return step("sync","check_remaining","Check the Talisman in your bags. Do not restart solely because the map suggests it.")
-+    elseif c.hasItem==nil then
-+        return step("item_unknown","check_remaining","Check whether you already have the Talisman before starting another run.")
-+    end
-+    if state.group=="grouped" then
-+        return step("grouped","quest_preparation","You're currently grouped. Do this quest alone; don't take your party into the regular run.")
-+    elseif state.group~="solo" then
-+        return step("group_unknown","check_remaining","Verify you're not grouped before attempting the solo quest.")
-+    elseif visit=="outside" then
-+        return step("solo_entry","quest_preparation","Enter Zul'Farrak alone for the Talisman of Kazdor.")
-+    elseif visit=="normal_id_only" then
-+        return step("check_variant","instance_check","Verify this is the solo quest version before searching for the Talisman.")
-+    end
-+    return step("check_visit","instance_check","Can't verify the current instance. Check the solo quest assignment before searching.")
-+end
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -601,6 +601,54 @@
- -- These class-only offers omit a class mask in the raw quest export.
- -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
- local recordedClassMask={[80411]=8,[82084]=128}
-+-- Blizzard's Classic level-50 temple class lanes (news/23302789,
-+-- news/24182548), joined to exact Forever IDs, titles, levels and scope.
-+-- The raw Forever export's zero class field is missing evidence here,
-+-- not permission to treat these spells/quests as universally available.
-+-- This supplements only identity: no faction unlock, schedule or
-+-- prerequisite may be inferred from the old article's class lane.
-+do
-+local templeClass={
-+    [8417]={1,"A Troubled Spirit"},[8423]={1,"Warrior Kinship"},[8424]={1,"War on the Shadowsworn"},
-+    [8425]={1,"Voodoo Feathers",81},
-+    [8414]={2,"Dispelling Evil"},[8416]={2,"Inert Scourgestones"},
-+    [8418]={2,"Forging the Mightstone",81},
-+    [8151]={4,"The Hunter's Charm"},[8153]={4,"Courser Antlers"},[8231]={4,"Wavethrashing"},
-+    [8232]={4,"The Green Drake",81},
-+    [8233]={8,"A Simple Request"},[8234]={8,"Sealed Azure Bag"},[8235]={8,"Encoded Fragments"},
-+    [8236]={8,"The Azure Key",81},
-+    [8254]={16,"Cenarion Aid"},[8255]={16,"Of Coursers We Know"},[8256]={16,"The Ichor of Undeath"},
-+    [8257]={16,"Blood of Morphaz",81},
-+    [8410]={64,"Elemental Mastery"},[8412]={64,"Spirit Totem"},[8413]={64,"Da Voodoo",81},
-+    [8250]={128,"Magecraft"},[8251]={128,"Magic Dust"},[8252]={128,"The Siren's Coral"},
-+    [8253]={128,"Destroy Morphaz",81},
-+    [8419]={256,"An Imp's Request"},[8420]={256,"Hot and Itchy"},[8421]={256,"The Wrong Stuff"},
-+    [8422]={256,"Trolls of a Feather",81},
-+    [9051]={1024,"Toxic Test",1},[9052]={1024,"Bloodpetal Poison"},
-+    [9053]={1024,"A Better Ingredient",81},[9063]={1024,"Torwa Pathfinder"},
-+}
-+local guideClassTokens={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
-+    SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
-+local function validGuideClass(v)
-+    return positive(v) and v==floor(v) and v<=53
-+end
-+function AT.ReadLevelGuideClassIdentity()
-+    local _,token,value=safe(UnitClass,"player")
-+    if validGuideClass(value) then return value end
-+    local base,baseID=safe(UnitClassBase,"player")
-+    if validGuideClass(baseID) then return baseID end
-+    return guideClassTokens[token] or guideClassTokens[base]
-+end
-+function AT.GetLevelingGuideClassMask(q,d)
-+    local authored=recordedClassMask[q]
-+    if authored then return authored end
-+    local supplied=field(d,8)
-+    if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
-+    local reference=templeClass[q]
-+    if reference and d and d[1]==50 and d[2]==52 and d[3]==0 and d[4]==(reference[3] or 0)
-+        and d[9]==reference[2] then return reference[1] end
-+end
-+end
- local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
-     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
-     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde",
-@@ -1612,12 +1660,12 @@
-         return positive(qLevel) and qLevel<level-greenRange
-     end
-     local race=AT.ReadLevelGuideRaceIdentity()
--    local _,_,class=safe(UnitClass,"player")
-+    local class=AT.ReadLevelGuideClassIdentity()
-     local faction=safe(UnitFactionGroup,"player")
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-     local centaurReactions={}
--    local awaitingRace
-+    local awaitingRace,awaitingClass
-     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
-     local dungeonFaction={}
-     for _,entry in pairs(type(journal)=="table" and journal or {}) do
-@@ -2520,7 +2568,9 @@
-                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
-                 end
-                 local isDone=done(q)
--                local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race) and maskHas(recordedClassMask[q] or d[8],class)
-+                local raceOkay=not d or AT.QuestCatalogRaceAllows(d[5],race)
-+                local classMask=AT.GetLevelingGuideClassMask(q,d)
-+                local classOkay=not classMask or class and maskHas(classMask,class)
-                 -- Exact catalog restrictions remain positive exclusions.
-                 -- The absence of a restriction is not proof of an offer.
-                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
-@@ -2536,7 +2586,7 @@
-                 -- quests. Only a real held quest or live starting POI wins.
-                 local plausible=plausibleQuest(q,d and d[9])
-                 local repeatHeld=isDone==true and h~=nil and AT.IsLevelGuideActiveRepeat(q)
--                if p.kind=="dungeon" and (h or liveStart or plausible) then
-+                if p.kind=="dungeon" and (h or classOkay and (liveStart or plausible)) then
-                     local function record(dungeonPlace)
-                         local census=dungeonCensus[dungeonPlace]
-                         if not census then census={total=0,held=0};dungeonCensus[dungeonPlace]=census end
-@@ -2550,6 +2600,10 @@
-                     end
-                 end
-                 local canConsider=factionOkay and raceOkay and eligible and level>=minLevel
-+                if canConsider and not h and classMask and not class and isDone~=true and (liveStart or plausible) then
-+                    awaitingClass=level==reported or awaitingClass
-+                end
-+                canConsider=canConsider and classOkay
-                 if canConsider and not h and not race and p.kind=="zone" and d then
-                     local mask=d[5]
-                     -- Broad faction masks are already checked above. A
-@@ -3034,7 +3088,7 @@
-         retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
-         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
-         paymentDialog=currentArea and currentArea.paymentDialog,
--        awaitingRace=awaitingRace or nil,
-+        awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
-         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
-             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
- end
-@@ -9139,6 +9193,45 @@
-     if type(text)=="string" and text~="" and not text:find("[|$%c]") then return text end
- end
- 
-+-- Two audited outdoor quests can use recorded copy while the current
-+-- native objective text is cold. This is not a live progress claim.
-+function AT.GetLevelGuideHeldRecordedBrief(q)
-+    local id=field(q,"id")
-+    local map=id==275 and 1437 or id==3883 and 1449
-+    if not map or not q.confirmed or not q.held or q.status~="In log" or q.journeyUnavailable or q.journeyFailed
-+        or characterAcceptances()[id]==false or not exactVisibleProgressHold(id)
-+        or safe(IsInInstance)~=false or safe(Q and Q.IsQuestDisabledForSession,id)==true
-+        or safe(Q and Q.IsFailed,id)==true or completionFlag(id)==true
-+        or safe(Q and Q.GetQuestUiMapID,id,false)~=map or outdoor(map)~=map then return end
-+    local faction=safe(UnitFactionGroup,"player")
-+    local locale=safe(GetLocale)
-+    local version,build=safe(GetBuildInfo)
 +    local ready=safe(Q and Q.ReadyForTurnIn,id)
-+    if (id==275 and faction~="Alliance") or (faction~="Alliance" and faction~="Horde")
-+        or (locale~="enUS" and locale~="enGB") or version~="1.60.1"
-+        or (build~="71139" and build~="71309" and build~="71346")
-+        or (ready~=false and ready~=0) then return end
-+    local source=Q and Q.GetQuestObjectives
-+    if type(source)~="function" then return end
-+    local ok,list=pcall(source,id)
-+    if not ok or not plain(list) or list~=nil and type(list)~="table" then return end
-+    if list and next(list) then
-+        local o=list[1]
-+        if #list~=1 or next(list,1)~=nil or type(o)~="table" or not plain(o)
-+            or field(o,"finished")~=false or not plain(o.text) or validName(o.text) and o.text:find("%S") then return end
-+        local kind=field(o,"type")
-+        if not plain(o.type) or kind~=nil and kind~="unknown"
-+            and not (id==275 and (kind=="monster" or kind=="kill") or id==3883 and kind=="item") then return end
-+        for _,k in ipairs({"npcID","creatureID","monsterID","itemID","itemId","objectiveID","objectiveId",
-+            "objectID","objectId","gameObjectID","gameObjectId","spellID","areaTriggerID","numRequired","numFulfilled"}) do
-+            -- Any populated identity or counter is native progress to
-+            -- inspect, not a reason to substitute a static field brief.
-+            if not plain(o[k]) or o[k]~=nil then return end
++    local canTurnIn=ready==true or ready==1 or ready==nil and status=="ready"
++    local hasCredit=credit()
++    if hasCredit=="conflict" then
++        return step("sync","check_remaining","Check the Heart and exact quest objective before attempting the turn-in.")
++    elseif c.heart==true then
++        if canTurnIn and (hasCredit=="credited" or hasCredit=="unknown") then
++            return step("handoff","turn_in","Bring the Heart of the Mountain to Maxwort Uberglint in the Burning Steppes.","Maxwort Uberglint")
 +        end
++        return step("sync","check_remaining","Heart on hand. Check the quest log; don't reopen the Lower Vault.")
++    elseif canTurnIn or hasCredit=="credited" then
++        return step("sync","check_remaining","Check the Heart in your bags. Don't restart the vault sequence just to clear a stale marker.")
++    elseif c.heart==nil then
++        return step("item_unknown","check_remaining","Check whether you already have the Heart before attempting the vault again.")
++    elseif state.witness=="dead" then
++        return step("safe_check","quest_preparation","Doomgrip's corpse is targeted. Check the secret safe for the Heart.")
++    elseif state.witness=="alive" then
++        return step("guard_seen","quest_preparation","Watchman Doomgrip is targeted. Defeat him, then check the secret safe.",guard)
++    elseif inside then
++        return step("vault_sequence","quest_preparation","If Doomgrip hasn't appeared, open every relic coffer. After he falls, check the secret safe.")
 +    end
-+    return exactColdGoals[id]
++    return step("prep","quest_preparation","In the Lower Vault, open every relic coffer to summon Watchman Doomgrip, then check the secret safe.")
 +end
-+
- -- Planning-only text. A named, recorded future recipient is neither a
- -- currently available offer nor a currently ready turn-in. Never send this
- -- result to a marker, route, tracking or ranking function.
-@@ -13299,6 +13392,7 @@
-         -- An eligible profile can hydrate after the arrival event. Reuse
-         -- the five initial probes; stationary complete profiles do no work.
-         changed=snap.awaitingRace and AT.ReadLevelGuideRaceIdentity()~=nil
-+            or snap.awaitingClass and AT.ReadLevelGuideClassIdentity()~=nil
-         if not changed then
-             local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
-             changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
-@@ -14384,6 +14478,10 @@
-                     and safe(AT.CheckPaladinChargerBagChange,result,charger.questID)==true then
-                     queueRefresh(false,true) -- visible mount quest, exact carried items only
-                 end
-+                if w.mode=="dungeons" and w.selectedQuest==80411 and w.dungeonPlan and w.dungeonPlan.kazdorSolo
-+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckKazdorSoloBagChange,result)==true then
-+                    queueRefresh(false,true) -- redraw only; one exact carried item
-+                end
-                 local access=w.dalaranBrowseAccess
-                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
-                     and not (w.batchView and w.batchView:IsShown()) then
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -2607,6 +2607,7 @@
-                 local o=rows[i]
-                 if ordinary(o) and type(o)=="table" then
-                     local text=safeTitle(o.text)
-+                    if text and not text:find("%S") then text=nil end
-                     local have,need,done=o.numFulfilled,o.numRequired,o.finished
-                     local exact=ordinary(have) and type(have)=="number" and have>=0 and have%1==0
-                         and id(need) and have<=need
-@@ -2651,6 +2652,12 @@
-             if action or landmark then
-                 local progress=#lines>0 and ("\n\nCurrent progress\n"..table.concat(lines,"\n")) or ""
-                 return "Next action",(action or landmark)..progress,"objectives",q,true,not not landmark
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -401,6 +401,16 @@
+     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
+     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
+     else next("scout","No new verified dungeon pickup right now.") end
++    if inspectScene and spec[2]==230 and intents and selected and r.questID==4123 then
++        local vault=safe(AT.GetBlackVaultEvidence,result,place,r.quest,status)
++        if vault then
++            plan.blackVault=vault
++            plan.preparation={note=vault.note}
++            if vault.stage~="handoff" or plan.next.kind~="turn_in" or plan.next.actor~="Maxwort Uberglint" then
++                plan.next=vault.next
 +            end
 +        end
-+        if #lines==0 and q.status=="In log" and ready~=true and ready~=1 then
-+            local brief=safeTitle(read(AT.GetLevelGuideHeldRecordedBrief,q))
-+            if brief then
-+                return "Recorded objective",brief.."\n\nCurrent progress is unavailable.",nil,q,true
-             end
++    end
+     if inspectScene and spec[2]==230 and (not selectedQuestID or intents and selected) then
+         local key=safe(AT.GetShadowforgeKeyEvidence,result,place,selected and r.quest or nil,status,plan.arrival)
+         if key then
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -14429,6 +14429,14 @@
+             return
          end
-         return "In progress",#lines>0 and table.concat(lines,"\n\n")
+         if event=="UNIT_LEVEL" and (qid~="player" or not w:HasGuideLevelChanged()) then return end
++        if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_ENABLED" then
++            if w:IsShown() and w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
++                and not (w.batchView and w.batchView:IsShown()) then
++                local witness=safe(AT.GetBlackVaultTargetWitness)
++                if witness and witness~=w.dungeonPlan.blackVault.witness then queueRefresh(false,true) end
++            end
++            return
++        end
+         if event=="UNIT_AURA" then
+             if qid=="player" and w:IsShown() and w.result then
+                 local active=AT.LevelGuideHasScarletIllusion()
+@@ -14481,6 +14489,10 @@
+                 if w.mode=="dungeons" and w.selectedQuest==80411 and w.dungeonPlan and w.dungeonPlan.kazdorSolo
+                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckKazdorSoloBagChange,result)==true then
+                     queueRefresh(false,true) -- redraw only; one exact carried item
++                end
++                if w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
++                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackVaultBagChange,result)==true then
++                    queueRefresh(false,true) -- selected Lower Vault quest, not the census
+                 end
+                 local access=w.dalaranBrowseAccess
+                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
+@@ -14628,7 +14640,7 @@
+         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
+     end)
+     layout()
+-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
++    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
+         pcall(w.RegisterEvent,w,e)
+     end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2449,9 +2449,19 @@
+     local function onTaxi()
+         return read(UnitOnTaxi,"player")==true
+     end
++    local function instancePause(snap)
++        local inside=read(IsInInstance)
++        if inside==true then return "Outdoor Follow paused","that you're back outside the instance" end
++        local area=snap and snap.currentPlaceID
++        if inside~=false or type(area)=="string" and area:match("^dungeon:") then
++            -- The exit flag and native chart can arrive in either order.
++            -- A lagging interior chart cannot resume outdoor controls.
++            return "Waiting for outdoor confirmation","your outdoor location"
++        end
++    end
+     local function showable()
+         local snap=w.result
+-        return not onTaxi() and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
++        return not onTaxi() and not instancePause(snap) and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+             and frame.areaMode=="leveling" and snap and id(snap.level) and id(snap.currentMap)
+             and read(AT.GetLiveLevelGuideLevel)==snap.level
+             and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
+@@ -2483,6 +2493,8 @@
+         -- A redraw can run before the queued zone/level census. Preserve
+         -- the accepted intent, not the stale coordinates or next action.
+         if onTaxi() then return "On a flight path","your location" end
++        local waiting,context=instancePause(w.result)
++        if waiting then return waiting,context end
+         local level=read(AT.GetLiveLevelGuideLevel)
+         if not id(level) or level>60 then return "Waiting for your level","your character level" end
+         local snap=w.result
+@@ -3060,8 +3072,8 @@
+             if not (reviewing or ownsSession()) then clear();return end
+             local m=run.byID[qid]
+             if not m then return end
+-            if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
+-                and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
++            if accepted and m.phase=="armed" and m.available and not instancePause(w.result)
++                and read(liveMap)==run.map and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+                 m.phase,run.phase,mapNote="held","held",nil
+                 watchControls(true)
+             elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1648
-+## Version: 1.5.1649
+-## Version: 1.5.1649
++## Version: 1.5.1650
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -42,6 +42,7 @@
- ShadowforgeKeyEvidence.lua
+@@ -43,6 +43,7 @@
  DireMaulChoiceEvidence.lua
  PaladinChargerEvidence.lua
-+KazdorSoloEvidence.lua
+ KazdorSoloEvidence.lua
++BlackVaultEvidence.lua
  ShaperLandmarkEvidence.lua
  ScholomanceKeyEvidence.lua
  MapCoordinates.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -6061,6 +6061,88 @@
+         if witness and witness[8]=="measured-floor" then return api end
+     end
+ end
++-- Read-only proof for retrying an unchanged manual pin after an independently
++-- observed change of ordinary ground within the same chart. This authorizes
++-- only another normal solve, never a link between the two regions.
++function api.ObservePinnedDrySurface(failure,from,to)
++    local previous=failure.from
++    if not (from and to and previous and from.map==to.map and from.map==previous.map) then return end
++    local D=eligible(from)
++    if not(D and (D.world==0 or D.world==1) and D.navigationBuild==71139
++        and D.topologyProof==dryFeederTopology[D.world] and D.cells==67 and D.endpointFlags2) then return end
++    local w,map,owner,side=D.world,from.map,C_Map,playerSide()
++    if side==0 or side~=failure.faction then return end
++    local bounds=factionHazards(w)
++    if not bounds then return end
++    local step=TILE/D.cells
++    local function ordinary(x,y,z)
++        local i,j=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
++        local mask,h,layered,narrow=bits(D,i,j)
++        if not mask or layered or narrow or z~=nil and abs(h-z)>.8 then return end
++        return component(D,i,j),i,j
++    end
++    local function chart()
++        if not rawequal(owner,C_Map) or geometryEvidenceBuild()~="71139"
++            or not rawequal(data(from),D) or playerSide()~=side then return false end
++        local indoor,instance=call(IsIndoors),call(IsInInstance)
++        if issecretvalue and (issecretvalue(indoor) or issecretvalue(instance)) then return false end
++        if indoor~=false or instance~=false or not eligible(from) then return false end
++        local info=call(owner.GetMapInfo,map)
++        if not info or issecretvalue and issecretvalue(info) or type(info)~="table" then return false end
++        local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
++        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++        local liveMap=call(owner.GetBestMapForUnit,"player")
++        return finite(id) and id==map and finite(kind) and kind==zone and finite(parent)
++            and parent==(w==0 and 1415 or 1414) and finite(liveMap) and liveMap==map
++    end
++    local function observe(p,x,y)
++        local inverse=projectOut(w,x,y,map)
++        if not inverse or abs(inverse.x-p.x)>.000001 or abs(inverse.y-p.y)>.000001 then return false end
++        local world,X,Y=project(inverse)
++        return world==w and (X-x)^2+(Y-y)^2<=.02^2
++    end
++    local function live()
++        local position=call(owner.GetPlayerMapPosition,map,"player")
++        if not position or issecretvalue and issecretvalue(position) then return end
++        local u,v=call(position.GetXY,position)
++        if not(finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1) then return end
++        local point={map=map,x=u,y=v}
++        local world,x,y=project(point)
++        if world~=w then return end
++        local px,py,pz,pw=call(UnitPosition,"player")
++        if not (finite(px) and finite(py) and finite(pz) and finite(pw) and pw==w
++            and (px-x)^2+(py-y)^2<=.02^2) then return end
++        return point,x,y,pz
++    end
++    if not chart() or not finite(failure.originZ) or failure.originWorld~=w
++        or not finite(failure.originWorldX) or not finite(failure.originWorldY) then return end
++    local ow,ox,oy=project(previous)
++    local nw,nx,ny=project(from)
++    local gw,gx,gy=project(to)
++    if ow~=w or nw~=w or gw~=w or (ox-failure.originWorldX)^2+(oy-failure.originWorldY)^2>.02^2 then return end
++    local delta=(nx-ox)^2+(ny-oy)^2
++    if delta<=4^2 or delta>24^2 then return end
++    local p,x,y,z=live()
++    if not p or (x-nx)^2+(y-ny)^2>.02^2 or abs(z-failure.originZ)>=8 then return end
++    local a,ax,ay=ordinary(ox,oy,failure.originZ)
++    local b,bx,by=ordinary(nx,ny,z)
++    local c,cx,cy=ordinary(gx,gy)
++    if not (a and b and c and a~=b and b==c and not cutSeparated(D,bx,by,cx,cy)
++        and approachSafe(D,bounds,previous,ax,ay) and approachSafe(D,bounds,from,bx,by)
++        and approachSafe(D,bounds,to,cx,cy)
++        and observe(previous,ox,oy) and observe(p,x,y) and observe(to,gx,gy)) then return end
++    return function()
++        -- Missing or contradictory native state during cooperative work cannot
++        -- publish the recovered route from a different floor or surface.
++        if not chart() then return false end
++        local p,x,y,z=live()
++        if not p then return false end
++        local group,X,Y=ordinary(x,y,z)
++        return group==b and X==bx and Y==by and observe(p,x,y) and observe(to,gx,gy)
++            and approachSafe(D,bounds,p,X,Y)
++    end
++end
++
+ -- A rejected coarse origin can still have a small set of independently
+ -- witnessed walks. Compare only these exact targets, never unsigned joins.
+ function AT.GetBundledSignedObjectiveAlternative(origin,targets)
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -3391,7 +3391,8 @@
-                     else acquisition=fieldHint end
-                 end
-                 local creditHint=not row.partyOnly and not done and not acquisition and not fieldHint
--                    and call(AT.GetRankQuestCreditActionHint,row.id,o)
-+                    and (call(AT.GetRankQuestCreditActionHint,row.id,o)
-+                        or call(AT.GetRankQuestItemFieldHint,row.id,item,o))
-                 if is(creditHint,"string") and not (shownCreditHints and shownCreditHints[creditHint]) then
-                     shownCreditHints=shownCreditHints or {}
-                     shownCreditHints[creditHint]=true
+@@ -3331,6 +3331,8 @@
+         if not is(area,"string") or area=="" then area=nil end
+         if not coords then area,npc,npcOnly=call(AT.GetReadyQuestTurnInArea,row.id) end
+         if area or coords then add(area and coords and (area.."  |  "..coords) or area or coords,0) end
++        local objectAction=not row.partyOnly and call(AT.GetRankQuestReadyObjectAction,row.id,map,area,npc,npcOnly)
++        if is(objectAction,"string") then add(objectAction,0,.56,.86,.83) end
+         if not row.partyOnly and (not is(npc,"string") or npc=="") then
+             local recipient,recordedArea=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
+             if is(recipient,"string") and recipient~="" then
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -2140,19 +2140,21 @@
- local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
- local fieldAreaSubject={"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}
- local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
--local fieldNonSubjects={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
--local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldNonSubjects}
-+local fieldItemSubject={"itemID","itemId"}
-+local fieldNonSubjects={"gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
-+local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldItemSubject,fieldNonSubjects}
- local function nativeFieldMatch(o,rule,caption)
-     if caption~=rule[1] or not public(o.type,"string") then return false end
-     local kind,want=o.type,rule[4]
-     local area=want=="areaTriggerEnter"
--    local counter=want=="monster"
-+    local counter=want=="monster" or want=="item"
-     if kind~=want and not (want=="talkTo" and kind=="talk")
-         and not (area and (kind=="event" or kind=="areatrigger" or kind=="areaTrigger")) then return false end
-     local typ=o.objectiveType
-     if not public(typ,"nil") and not (public(typ,"number") and typ==rule[5]) then return false end
-     if not nativeActionIdentity(o,fieldRecordFields,rule[2]) or not nativeActionIdentity(o,fieldGenericSubject,rule[3]) then return false end
--    local fields=area and fieldAreaSubject or ((want=="talkTo" or counter) and fieldNPCSubject or fieldCriteriaSubject)
-+    local fields=area and fieldAreaSubject or want=="item" and fieldItemSubject
-+        or ((want=="talkTo" or counter) and fieldNPCSubject or fieldCriteriaSubject)
-     if not nativeActionIdentity(o,fields,rule[3]) then return false end
-     for _,family in ipairs(fieldTypedSubjects) do
-         if family~=fields then
-@@ -2305,6 +2307,100 @@
-     return rule[8]
+@@ -2135,6 +2135,124 @@
+     return p[2],area
  end
  
-+-- Search/access directions for exact Forever item objectives, independently
-+-- of the source attribution the addon already resolves from observations.
-+-- Efficient Games enUS native quest exports (CC BY 4.0); see README.
-+local questItemFieldHints={
-+    [70]={"The Legend of Stalvan","ffffffffffffffff","A",0,{"an undelivered letter",379983,910,"item",1,1,71139,"Look in the upstairs chest at the Lion's Pride Inn in Goldshire for Stalvan's letter to Stormwind's Canal District."}},
-+    [77]={"A Sticky Situation","ffffffffffffffff","A",0,{"hinterlands honey ripple",380096,8684,"item",1,10,71139,"Search the crates around the abandoned Horde base at Skulk Rock in the Hinterlands. Watch for oozes."}},
-+    [134]={"Ogre Thieves","ffffffffffffffff","A",0,{"abercrombie's crate",380144,1349,"item",1,1,71139,"Look around the ogre mound in southern Duskwood for Abercrombie's abandoned crate."}},
-+    [483]={"The Relics of Wakening","ffffffffffffffff","A",0,{"raven claw talisman",380557,3405,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."},{"black feather quill",380558,3406,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."},{"sapphire of sky",380559,3407,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."},{"rune of nesting",380560,3408,"item",1,1,71139,"Search the sacred chests inside Ban'ethil Barrow Den, west of Dolanaar. The four relics are separate pickups."}},
-+    [517]={"Elixir of Agony","ffffffffffffffff","H",0,{"keg of shindigger stout",380438,3517,"item",1,1,71139,"Recover the keg of Shindigger Stout from the dwarven barracks at Dun Garok."}},
-+    [580]={"Whiskey Slim's Lost Grog","ffffffffffffffff","",0,{"pupellyverbos port",380447,3900,"item",1,12,71139,"Search the water off the Overlook Cliffs in the Hinterlands. The port bottles washed overboard there."}},
-+    [825]={"From The Wreckage....","ffffffffffffffff","H",0,{"gnomish tools",380544,4863,"item",1,3,71139,"Swim through the wreckage of Proudmoore's fleet east of Tiragarde Keep in Durotar for the Gnomish Tools."}},
-+    [982]={"Deep Ocean, Vast Sea","ffffffffffffffff","A",0,{"silver dawning's lockbox",381026,12191,"item",1,1,71139,"Find the Silver Dawning's lockbox aboard the sunken Silver Dawning, off Darkshore north of Auberdine."},{"mist veil's lockbox",381027,12192,"item",1,1,71139,"Find the Mist Veil's lockbox aboard the sunken Mist Veil, off Darkshore north of Auberdine."}},
-+    [1026]={"Raene's Cleansing","ffffffffffffffff","A",0,{"iron shaft",381094,5464,"item",1,1,71139,"Get the wooden key from a corrupted treant near Felwood. Look for the chest in a glade west of the road near the border."}},
-+    [1038]={"Velinde's Effects","ffffffffffffffff","A",0,{"velinde's journal",381003,5520,"item",1,1,71139,"Open Velinde's chest with the key in the Sentinels' bunkhouse for her journal. Keep the key for the return."}},
-+    [1079]={"Covert Ops - Alpha","ffffffffffffffff","A",0,{"venture co. engineering plans",381211,5718,"item",1,1,71139,"Search inside the Venture Co. lumber mill in Windshear Crag, south of Cragpool Lake, for the engineering plans."}},
-+    [1089]={"The Den","ffffffffffffffff","H",0,{"sleepers' key",380726,5689,"item",1,1,71139,"Get the Gatekeeper's Key from the small lantern at the Talon Den entrance. Open the caches to assemble the keys for the hoard."},{"claw key",380727,5690,"item",1,1,71139,"Get the Gatekeeper's Key from the small lantern at the Talon Den entrance. Open the caches to assemble the keys for the hoard."},{"barrow key",380728,5691,"item",1,1,71139,"Get the Gatekeeper's Key from the small lantern at the Talon Den entrance. Open the caches to assemble the keys for the hoard."}},
-+    [1421]={"The Lost Caravan","ffffffffffffffff","",0,{"wizards' reagents",381722,6170,"item",1,1,71139,"Look for the wagon and its Caravan Chest in Fallow Sanctuary, in the Swamp of Sorrows. The reagents are inside."}},
-+    [1503]={"Forged Steel","ffffffffffffffff","H",1,{"forged steel bars",381346,6534,"item",1,1,71139,"Look for the stolen iron box in the Razormane camps northwest of Thun'grim in the Barrens."}},
-+    [1920]={"Investigate the Blue Recluse","ffffffffffffffff","A",8,{"filled containment coffer",381960,7292,"item",1,3,71139,"In the Blue Recluse in Stormwind's Mage Quarter, use the Cantation to reveal the creatures. Subdue then capture them in the coffers."},{"chest of containment coffers",381961,7247,"item",1,1,71139,"Pick up the Cantation of Manifestation and the Chest of Containment Coffers from behind Jennea Cannon."},{"cantation of manifestation",381962,7308,"item",1,1,71139,"Pick up the Cantation of Manifestation and the Chest of Containment Coffers from behind Jennea Cannon."}},
-+    [2282]={"Alther's Mill","ffffffffffffffff","A",4,{"token of thievery",381847,7871,"item",1,1,71346,"Pick Lucius's Lockbox at Alther's Mill in Redridge for the Token of Thievery."}},
-+    [2359]={"Klaven's Tower","ffffffffffffffff","A",4,{"klaven mortwake's journal",381889,7908,"item",1,1,71139,"Use the Defias Tower Key to get inside, then look for the journal in the Duskwood Chest."},{"defias tower key",381890,7923,"item",1,1,71139,"Steal the key from the spiked zombie outside. Read Kearnen's Journal before entering the tower."}},
-+    [2478]={"Mission: Possible But Not Probable","ffffffffffffffff","H",4,{"silixiz's tower key",381943,8072,"item",1,1,71139,"Steal the tower key from Foreman Silixiz before you clear the tower; keep the key."},{"cache of zanzil's altered mixture",381944,8073,"item",1,1,71139,"After defeating Gallywix, pick his lockbox to retrieve the altered mixture."}},
-+    [2641]={"Sprinkle's Secret Ingredient","ffffffffffffffff","",0,{"violet tragan",381954,8526,"item",1,1,71139,"Dive beneath the surface of the small lake in the Hinterlands to find the Violet Tragan."}},
-+    [2845]={"Wandering Shay","ffffffffffffffff","",0,{"shay's bell",381979,9189,"item",1,1,71139,"Take Shay's Bell from her chest before escorting her. Ring it if she wanders away from the path."}},
-+    [3741]={"Hilary's Necklace","ffffffffffffffff","A",0,{"hilary's necklace",380364,10958,"item",1,1,71139,"Search underwater by the fishing spot in the lake at Lakeshire for Hilary's necklace."}},
-+    [3845]={"It's a Secret to Everybody","ffffffffffffffff","",0,{"large compass",380579,11104,"item",1,1,71139,"Open the pack pulled from the water for the three loose items. Look for their owner at Marshal's Refuge."},{"curled map parchment",380580,11105,"item",1,1,71139,"Open the pack pulled from the water for the three loose items. Look for their owner at Marshal's Refuge."},{"lion-headed key",380581,11106,"item",1,1,71139,"Open the pack pulled from the water for the three loose items. Look for their owner at Marshal's Refuge."}},
-+    [3881]={"Expedition Salvation","ffffffffffffffff","",0,{"research equipment",382970,11112,"item",1,1,71139,"Check both abandoned expedition camps, in the southwest and northeast of Un'Goro Crater, for the missing supplies."},{"crate of foodstuffs",382969,11113,"item",1,1,71139,"Check both abandoned expedition camps, in the southwest and northeast of Un'Goro Crater, for the missing supplies."}},
-+    [4787]={"The Ancient Egg","ffffffffffffffff","",0,{"ancient egg",383439,12402,"item",1,1,71139,"Go to the cave behind the amphitheater at the top of Jintha'Alor in the Hinterlands. The Ancient Egg is inside."}},
-+    [5064]={"Grimtotem Spying","ffffffffffffffff","H",0,{"secret note #1",382410,12765,"item",1,1,71139,"Search the three separate chests guarded by the Grimtotem in Darkcloud Pinnacle."},{"secret note #2",382411,12766,"item",1,1,71139,"Search the three separate chests guarded by the Grimtotem in Darkcloud Pinnacle."},{"secret note #3",382412,12768,"item",1,1,71139,"Search the three separate chests guarded by the Grimtotem in Darkcloud Pinnacle."}},
-+    [5231]={"Target: Dalson's Tears","ffffffffffffffff","H",0,{"dalson's tears cauldron key",382686,13195,"item",1,1,71139,"Defeat the Cauldron Lord in the field at Dalson's Tears, north of Andorhal. Its key opens the cauldron; carry the matching empty bottle."}},
-+    [5235]={"Target: Gahrron's Withering","ffffffffffffffff","H",0,{"gahrron's withering cauldron key",382490,13196,"item",1,1,71139,"Defeat the Cauldron Lord at Gahrron's Withering, east of the Bulwark by the Eastern Plaguelands border. Carry that farm's empty sample bottle."}},
-+    [6024]={"Hameya's Plea","ffffffffffffffff","",0,{"hameya's key",381674,15767,"item",1,1,71139,"Recover Hameya's Key, then use it at the Mound of Dirt by the wagon behind the Undercroft."}},
-+    [6462]={"Troll Charm","ffffffffffffffff","H",0,{"troll charm",383609,16602,"item",1,8,71139,"Look in chests inside Thistlefur Hold, the cave at the end of Thistlefur Village north of Astranaar."}},
-+    [6571]={"Warsong Supplies","ffffffffffffffff","H",0,{"warsong saw blades",382573,16742,"item",1,1,71139,"Ask Pixel at Splintertree Post for the Warsong Saw Blades."},{"logging rope",382576,16743,"item",1,1,71139,"Recover the Logging Rope from the Thistlefur and Foulweald furbolgs."},{"warsong oil",382575,16744,"item",1,1,71139,"Look for the Warsong Oil at the satyr rituals in Night Run, Satyrnaar or Xavian."},{"warsong axe shipment",382574,16745,"item",1,1,71139,"Pick up the axe shipment from Wharfmaster Lozgil in Booty Bay."}},
-+    [7722]={"What the Flux?","ffffffffffffffff","",0,{"secret plans: fiery flux",383951,18922,"item",1,1,71139,"Search deep in the Slag Pit of the Cauldron, near Overseer Maltorius, for the stolen plans."}},
-+    [91777]={"Rare Books","ffffffffffffffff","A",0,{"geomancy for curious young wizards",463429,248003,"item",1,1,71139,"Search the Jasperlode Mine for the two missing books. Paxton's quest warns to bring help for the kobolds."},{"arcane explainer: magical stuff in simple words",463430,248004,"item",1,1,71139,"Search the Jasperlode Mine for the two missing books. Paxton's quest warns to bring help for the kobolds."}},
-+    [92551]={"Stolen Supplies","ffffffffffffffff","",0,{"stolen shen'dar supplies",465048,252760,"item",1,10,71139,"Look for the stolen supply caches in Falaath Village in the Shen'dar Highlands."}},
-+    [94896]={"Aid For The Refugees","ffffffffffffffff","",0,{"abandoned belongings",469316,266433,"item",1,8,71139,"Search the abandoned ruins of Ban'aethal deep in Shadowgale Forest for the refugees' belongings."}},
-+    [95569]={"Hope for Hatchlings","ffffffffffffffff","",0,{"hyjal owl egg",470950,269920,"item",1,12,71139,"Check the abandoned nests at the base of trees north and east of Ketharas for Hyjal Owl Eggs."}},
-+    [95943]={"Foreman's Plight","55155555b1354c4d","A",0,{"foreman's crate",471697,271620,"item",1,1,71139,"Look for the Foreman's Crate at the grove northwest of Bertrand in Farholde Keep."}},
-+    [96971]={"To Outfox a Demon","ffffffffffffffff","",0,{"abandoned supplies",474622,275958,"item",1,8,71139,"Use the supplied tuft of fur to distract the demons guarding the abandoned supplies."}},
-+    [97237]={"Shelf Picked","ffffffffffffffff","",0,{"trollbane conquests",475497,277194,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."},{"the forsaken ally",475498,277195,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."},{"field accounts of horde razings",475499,277196,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."},{"cycles of morality",475496,277197,"item",1,1,71139,"Collect the four requested books from the library shelves, then take them to Roy Lewells in Stormwind's Park."}},
-+    [97279]={"Wayward Weapons","ffffffffffffffff","H",0,{"abandoned training weapon",475713,277653,"item",1,6,71139,"Pick up the discarded training weapons from the ground around the boar area. They are not a boar kill objective."}},
-+    [98069]={"Stolen Freewind Supplies","aa2aaaaa4e0ab3b2","H",0,{"stolen freewind supplies",476828,279383,"item",1,8,71139,"Look for the stolen supplies around the harpies west of Freewind Post, at the foot of the cliff and in the cave above."}},
-+    [98208]={"Bloom of the Heavens","ffffffffffffffff","",0,{"nord'el",477003,279915,"item",1,1,71139,"Search the Flying Osprey wreckage south of Menethil Harbor. The Nord'el was part of its cargo."}},
-+    [98321]={"Flintfire's Shipment","ffffffffffffffff","A",0,{"flintfire's shipment",477369,280413,"item",1,8,71139,"Recover the abandoned shipments in the Grizzled Den, west of the quest giver. The miners dropped them when they fled."}},
-+    [1141]={"The Family and the Fishing Pole","ffffffffffffffff","A",0,{"darkshore grouper",380903,12238,"item",1,6,71139,"Fish for Darkshore Grouper off the coast of Darkshore; bring your catch to Gubber Blump in Auberdine."}},
-+    [6607]={"Nat Pagle, Angler Extreme","ffffffffffffffff","",0,{"feralas ahi",382544,16967,"item",1,1,71139,"Fish for Feralas Ahi in the Verdantis River in Feralas."},{"sar'theris striker",382546,16968,"item",1,1,71139,"Fish for Sar'theris Striker along Sar'theris Strand in Desolace."},{"savage coast blue sailfin",382547,16969,"item",1,1,71139,"Fish for Savage Coast Blue Sailfin along the Savage Coast of Stranglethorn Vale."},{"misty reed mahi mahi",382545,16970,"item",1,1,71139,"Fish for Misty Reed Mahi Mahi at Misty Reed Strand in the Swamp of Sorrows."}},
-+    [96781]={"What's the Big Idea?","ffffffffffffffff","",4,{"barton's scouting report",474187,275482,"item",1,1,71139,"Find Barton among the Syndicate at Strahnbrad and pickpocket his report. Do not kill him."}},
++-- Exact physical hand-ins, not NPCs to target. Directions adapt native open
++-- Forever quest records, witnessed object quest-pane roles and the shipped
++-- endpoint references. No coordinates are encoded here.
++local readyObjectActions={
++    [67]={1436,"The Legend of Stalvan","Westfall",71309,"A","ffffffffffffffff",0,{"Old Footlocker"},"Search the Old Footlocker inside the Moonbrook Schoolhouse for Stalvan's records.",{}},
++    [94]={1433,"A Watchful Eye","Redridge Mountains",71346,"A","ffffffffffffffff",0,{"Old Lion Statue"},"Place the Glyph of Azora at the Old Lion Statue near the Tower of Ilgalar.",{{1083,1}}},
++    [95]={1431,"Sven's Revenge","Duskwood",71309,"A","ffffffffffffffff",0,{"Mound of loose dirt"},"Search the mound behind the old stump near Sven's barn at Sven's Farm.",{}},
++    [248]={1433,"Looking Further","Redridge Mountains",71346,"A","ffffffffffffffff",0,{"An Empty Jar","Empty Jar"},"Climb the intact watchtower by Stonewatch Keep and place the Glyph of Azora in the jar at the top.",{{1083,1}}},
++    [250]={1432,"A Dark Threat Looms","Loch Modan",71139,"A","ffffffffffffffff",0,{"Suspicious Barrel"},"Investigate the Suspicious Barrel near the eastern ramp of the Stonewrought Dam.",{}},
++    [281]={1437,"Reclaiming Goods","Wetlands",71309,"A","ffffffffffffffff",0,{"Damaged Crate"},"Check the Damaged Crate among the coastal murloc hovels. This step looks for a clue, not the statuette itself.",{}},
++    [284]={1437,"The Search Continues","Wetlands",71309,"A","ffffffffffffffff",0,{"Sealed Barrel"},"Continue north toward the next murloc hovels and inspect the Sealed Barrel for the missing cargo.",{}},
++    [321]={1437,"Lightforge Iron","Wetlands",71309,"A","ffffffffffffffff",0,{"Waterlogged Chest"},"Open the Waterlogged Chest at the Flying Osprey wreck, south of Menethil Harbor.",{}},
++    [465]={1437,"Nek'rosh's Gambit","Wetlands",71346,"A","ffffffffffffffff",0,{"Dragonmaw Catapult"},"Take the tinder to the Dragonmaw encampment and use it to light the catapult.",{{3339,1}}},
++    [477]={1421,"Border Crossings","Silverpine Forest",71139,"H","ffffffffffffffff",0,{"Dalaran Crate"},"Inspect the Dalaran Crate at the supply camp north of Pyrewood Village.",{}},
++    [553]={1424,"Helcular's Revenge","Hillsbrad Foothills",71346,"H","ffffffffffffffff",0,{"Helcular's Grave"},"Carry the Rod of Helcular, charged at all three flames, to Helcular's grave in Southshore.",{{3710,1}}},
++    [585]={1434,"Speaking with Nezzliok","Stranglethorn Vale",71309,"H","ffffffffffffffff",0,{"Bubbling Cauldron"},"Place all three distinct trophy skulls in the Bubbling Cauldron at Grom'gol Base Camp.",{{3906,1},{3907,1},{3908,1}}},
++    [586]={1434,"Speaking with Gan'zulah","Stranglethorn Vale",71309,"H","ffffffffffffffff",0,{"Bubbling Cauldron"},"Bring Ana'thek's broken armor to the Bubbling Cauldron at Grom'gol Base Camp.",{{3909,1}}},
++    [595]={1434,"The Bloodsail Buccaneers","Stranglethorn Vale",71139,"","ffffffffffffffff",0,{"Bloodsail Correspondence"},"Look for the Bloodsail Correspondence in the cove just north of Booty Bay along the Savage Coast.",{}},
++    [894]={1413,"Samophlange","The Barrens",71139,"H","ffffffffffffffff",0,{"Control Console"},"Use the Control Console at the Venture Company research site southwest of the Sludge Fen.",{}},
++    [900]={1413,"Samophlange","The Barrens",71139,"H","ffffffffffffffff",0,{"Control Console"},"Return to the Venture Company Control Console now that all three valves are shut.",{}},
++    [901]={1413,"Samophlange","The Barrens",71139,"H","ffffffffffffffff",0,{"Control Console"},"Use Tinkerer Sniggles' Console Key to open the Control Console and retrieve the samophlange.",{{5089,1}}},
++    [1002]={1439,"Buzzbox 323","Darkshore",71139,"A","ffffffffffffffff",0,{"Buzzbox 323"},"Deposit the Moonstalker Fangs in Buzzbox 323 by the road bridge north of Auberdine.",{{5413,6}}},
++    [2742]={1425,"Rin'ji is Trapped!","The Hinterlands",71139,"H","ffffffffffffffff",0,{"Rin'ji's Secret"},"After helping Rin'ji escape Quel'Danil Lodge, find his secret at the Overlook Cliffs to the east.",{}},
++    [2882]={1446,"Cuergo's Gold","Tanaris",71139,"","ffffffffffffffff",0,{"Pirate's Treasure!"},"On the beach with the flagged mast, look for Pirate's Treasure! and open it with Cuergo's Key.",{{9275,1}}},
++    [2954]={1446,"The Stone Watcher","Tanaris",71139,"","ffffffffffffffff",0,{"Uldum Pedestal"},"After learning about the Stone Watcher, interact with the Uldum Pedestal at the sealed gates.",{}},
++    [2966]={1446,"Seeing What Happens","Tanaris",71139,"H","ffffffffffffffff",0,{"Uldum Pedestal"},"Take the miniature platinum discs to the Uldum Pedestal at the sealed Tanaris gates.",{{6064,1}}},
++    [3844]={1449,"It's a Secret to Everybody","Un'Goro Crater",71139,"","ffffffffffffffff",0,{"A Small Pack"},"Look in the pond beside the wrecked raft for the small pack.",{}},
++    [3913]={1446,"A Grave Situation","Tanaris",71309,"","ffffffffffffffff",0,{"A Conspicuous Gravestone"},"Once alive, push on the conspicuous gravestone in the Gadgetzan graveyard.",{{11136,1}}},
++    [5084]={1448,"Falling to Corruption","Felwood",71139,"","ffffffffffffffff",0,{"Deadwood Cauldron"},"Examine the Deadwood Cauldron in the northern Felwood camp just past Timbermaw Hold.",{}},
++    [5164]={1422,"Catalogue of the Wayward","Western Plaguelands",71346,"","ffffffffffffffff",0,{"Catalogue of the Wayward"},"Interact with the Catalogue of the Wayward and read it.",{}},
++    [5231]={1422,"Target: Dalson's Tears","Western Plaguelands",71139,"H","ffffffffffffffff",0,{"Scourge Cauldron"},"Use the key at the cauldron in the field at Dalson's Tears north of Andorhal. Bring the matching empty bottle.",{{13195,1},{13187,1}}},
++    [5235]={1422,"Target: Gahrron's Withering","Western Plaguelands",71139,"H","ffffffffffffffff",0,{"Scourge Cauldron"},"Use the key at the Gahrron's Withering cauldron near the Eastern Plaguelands border. Bring its own empty bottle.",{{13196,1},{13189,1}}},
++    [94467]={1432,"Call of Fire","Loch Modan",71139,"A","55155555b1354c4d",7,{"Brazier of the Dormant Flame"},"Bring the Glowing Ember to the brazier atop the Shrine of Eternal Flame.",{{6653,1},{6655,1}}},
++    [95805]={1412,"Grace of An'she and Mu'sha","Mulgore",71139,"H","aa2aaaaa4e0ab3b2",0,{"Ritual Fire"},"Take the Smoldering Incense to the shrine in the hills southeast of the mesa. Keep it dry and finish before it burns out.",{{277199,1}}},
++    [96337]={1436,"More Valuable Than Gold","Westfall",71139,"","ffffffffffffffff",0,{"Connery's Trunk"},"After finding the Loose Floorboard, turn in at Connery's Trunk in Westfall, not back at Alcaz Prison.",{}},
++    [96435]={2482,"A Fitting End","Mount Hyjal",71346,"","ffffffffffffffff",0,{"Bone Pile"},"Follow the road west of Felflick to the bone pile by the slime pools and finish the quest there.",{}},
++    [5942]={1423,"Hidden Treasures","Eastern Plaguelands",71139,"","ffffffffffffffff",0,{"Joseph's Chest"},"Take Joseph's Key to Joseph's Chest behind the house in Darrowshire. Open the chest to finish.",{{15328,1}}},
++    [95599]={1444,"The Old Key","Feralas",71139,"","ffffffffffffffff",0,{"Old Chest"},"Take the Old Key to the matching Old Chest. Check the pool southwest of the camp in Feralas.",{{287992,1}}},
++    [231]={1431,"A Daughter's Love","Duskwood",71139,"A","ffffffffffffffff",0,{"Morgan Ladimore's Grave","Morgan Ladimore's Tomb"},"Take Sarah Ladimore's ring to Morgan Ladimore's grave in Duskwood.",{{2162,1}}},
++    [264]={1421,"Until Death Do Us Part","Silverpine Forest",71139,"H","ffffffffffffffff",0,{"Yuriv's Tomb","Yuriv's Grave"},"Place Clarice's Pendant on Yuriv's Tomb at the Sepulcher, Silverpine Forest.",{{6145,1}}},
++    [460]={1421,"Resting in Pieces","Silverpine Forest",71139,"H","aa2aaaaa4e0ab3b2",0,{"Shallow Grave"},"Take Alaric's Head to the unmarked grave near the stable in Fenris Keep.",{{3317,1}}},
++    [461]={1421,"The Hidden Niche","Silverpine Forest",71139,"H","ffffffffffffffff",0,{"Dusty Shelf"},"Carry Alaric to the hidden alcove behind the dusty shelf in the southwestern tower of Fenris Keep.",{{3318,1}}},
++    [941]={1438,"Planting the Heart","Teldrassil",71139,"A","ffffffffffffffff",0,{"Denalan's Planter"},"Plant the Tainted Heart in Denalan's Planter.",{{5217,1}}},
++    [1028]={1440,"Raene's Cleansing","Ashenvale",71346,"A","ffffffffffffffff",0,{"Hidden Shrine"},"Find the shrine in the mountains southeast of Shael'dryn's glade and place Dartol's Rod inside to re-enchant it.",{{5547,1}}},
++    [6024]={1423,"Hameya's Plea","Eastern Plaguelands",71139,"","ffffffffffffffff",0,{"Mound of Dirt"},"Use Hameya's Key on the mound beside the wagon behind the Undercroft.",{{15767,1}}},
 +}
-+function AT.GetRankQuestItemFieldHint(qid,item,o)
-+    local p=pos(qid) and questItemFieldHints[qid]
-+    if not p or not (public(item,"nil") or pos(item)) or not public(o,"table")
-+        or not public(o.finished,"boolean") or o.finished or not public(o.text,"string")
-+        or #o.text>190 or not english() then return end
-+    local caption=cleanObjective(o.text)
-+    if not caption then return end
-+    caption=caption:gsub("[%.!]+$","")
-+    local rule
-+    for i=5,#p do
-+        local row=p[i]
-+        if (item==nil or item==row[3]) and nativeFieldMatch(o,row,caption) then
-+            if rule then return end
-+            rule=row
-+        end
++local function readyObjectMap(chart,wanted)
++    if public(chart,"nil") then return true end
++    if not pos(chart) then return false end
++    for _=1,4 do
++        if chart==wanted then return true end
++        local info=value(C_Map and C_Map.GetMapInfo,chart)
++        local up=public(info,"table") and info.parentMapID
++        if not pos(up) or up==chart then return false end
++        chart=up
 +    end
-+    if not rule then return end
++    return false
++end
++function AT.GetRankQuestReadyObjectAction(qid,chart,area,name,npcOnly)
++    local p=pos(qid) and readyObjectActions[qid]
++    if not p or not english() then return end
 +    local build,version=cohortClientBuild()
-+    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
++    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<p[4] then return end
 +    local Q=C_QuestLog
 +    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
 +    local title=value(Q and Q.GetTitleForQuestID,qid)
-+    if not def or def[9]~=p[1] or title~=nil and title~=p[1]
++    if not def or def[9]~=p[2] or title~=nil and title~=p[2]
 +        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
 +        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
 +    local ready=value(Q and Q.ReadyForTurnIn,qid)
-+    if ready==true or ready==1 then return end
++    if ready~=true and ready~=1 then return end
 +    local faction=value(UnitFactionGroup,"player")
 +    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
-+    if not side or p[3]~="" and p[3]~=side then return end
-+    if p[4]>0 then
++    if not side or p[5]~="" and p[5]~=side then return end
++    if p[7]>0 then
 +        if type(UnitClass)~="function" then return end
 +        local ok,_,_,class=pcall(UnitClass,"player")
-+        if not ok or not pos(class) or class~=p[4] then return end
++        if not ok or not pos(class) or class~=p[7] then return end
 +    end
-+    if p[2]~="ffffffffffffffff" then
++    if p[6]~="ffffffffffffffff" then
 +        if type(UnitRace)~="function" then return end
 +        local ok,_,_,race=pcall(UnitRace,"player")
 +        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-+            or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
++            or value(AT.QuestCatalogRaceAllows,p[6],race,side=="H" and 2 or 1)~=true then return end
 +    end
-+    return rule[8]
++    if value(IsInInstance)==true or not readyObjectMap(chart,p[1])
++        or not (public(npcOnly,"nil") or public(npcOnly,"boolean") and npcOnly==false) then return end
++    if not public(name,"nil") then
++        if not public(name,"string") then return end
++        local want=normalize(name)
++        if want~="" then
++            local matched
++            for _,alias in ipairs(p[8]) do if want==normalize(alias) then matched=true;break end end
++            if not matched then return end
++        end
++    end
++    local chartName
++    if public(chart,"nil") and not public(area,"nil") then
++        if not public(area,"string") then return end
++        if area~="" and area~=p[3] then
++            local info=value(C_Map and C_Map.GetMapInfo,p[1])
++            chartName=public(info,"table") and info.name
++            if not (public(chartName,"string") and chartName==area) then return end
++        end
++    end
++    local getCount=C_Item and C_Item.GetItemCount or GetItemCount
++    for _,need in ipairs(p[10]) do
++        local count=value(getCount,need[1],false,false,false,false)
++        if not public(count,"number") or count%1~=0 or count<need[2] then return end
++    end
++    if qid==3913 then
++        local dead=value(UnitIsDeadOrGhost,"player")
++        if dead==true then return "Resurrect first. Then push on the conspicuous gravestone in the Gadgetzan graveyard." end
++        if dead==false then return "Push on the conspicuous gravestone in the Gadgetzan graveyard." end
++    end
++    return p[9]
 +end
 +
- function AT.GetNativeQuestObjectAction(qid,item,o)
-     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
-     if not set or not english() or not public(item,"nil") or not public(o,"table")
+ local fieldRecordFields={"objectiveID","objectiveId"}
+ local fieldGenericSubject={"objectID","objectId"}
+ local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -426,3 +426,7 @@
+@@ -423,6 +423,10 @@
+ 
+ To diagnose a visible stutter, use `/nqt perf start`, play the same route or move through the same area, then use `/nqt perf stop`. Peak module time and call counts are local to your game. Compare the same situation with the feature off and on; total frame rate also depends on WoW and any other addons.
+ 
++### Rank Quest physical hand-ins
++
++Ready personal quests may show how to finish at a chest, grave, console, cauldron or another physical object. Instructions adapt [Efficient Games](https://efficient.games) original native quest text and object-role observations ([pinned WoW Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and established endpoint references above. No new coordinates or character actions are supplied by these directions.
++
  ### Rank Quest field action credits
  
  Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -1064,6 +1064,43 @@
+     return false
+ end
+ 
++-- A bounded early retry may replace a still-cooling failure when the
++-- unchanged manual pin is now on the player's positively proved component.
++local function dryRetryScope(failure,from,goal,owner)
++    return failure and failure.quest==WAYPOINT_ID and failure.reason=="unreachable"
++        and from and goal and owner and (owner.nativeOwner or owner.openOwner)
++        and sameWaypointOwner(failure,owner) and from.map==failure.map and goal.map==from.map
++        and (not owner.nativeOwner or owner.nativeRawChart==goal.map)
++end
 +
-+### Rank Quest item search directions
++local function readyDryRetry(failure,from,goal,owner)
++    if not dryRetryScope(failure,from,goal,owner) then return end
++    local ready=failure.dryRetry
++    if ready and not ready.finished and (not ready.started or state and state.dryRetry==ready)
++        and ready.target.x==goal.x and ready.target.y==goal.y and ready.target.map==goal.map then
++        local dx=(ready.from.x-from.x)*failure.width
++        local dy=(ready.from.y-from.y)*failure.height
++        if dx*dx+dy*dy<=.1^2 then return ready end
++    end
++end
 +
-+Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
++local function retriesDrySurface(failure,from,goal,owner,api,snapshot,now)
++    if readyDryRetry(failure,from,goal,owner) then return true end
++    if snapshot or not dryRetryScope(failure,from,goal,owner) or failure.dryRetryUsed
++        or type(api.ObservePinnedDrySurface)~="function" then return false end
++    local dx=(from.x-failure.from.x)*failure.width
++    local dy=(from.y-failure.from.y)*failure.height
++    if dx*dx+dy*dy<=4^2 or (failure.dryRetryProbes or 0)>=2 then return false end
++    local last=failure.dryRetryAt or failure.probeAt
++    if not finite(now) or not finite(last) or now-last<.25 then return false end
++    failure.dryRetryAt,failure.dryRetryProbes=now,(failure.dryRetryProbes or 0)+1
++    local check=safe(api.ObservePinnedDrySurface,failure,from,goal)
++    if type(check)~="function" then return false end
++    failure.dryRetryUsed=true
++    failure.dryRetry={from=from,target=goal,current=check}
++    return true
++end
++
+ local function apiForWalking(from, quest, snapshot, key, targets, owner)
+     local now=time()
+     local lastFailure
+@@ -1073,7 +1110,8 @@
+             or type(api.NavVersion) ~= "function" then return end
+         local failure=providerBackoff[api]
+         if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
+-            and not retriesProjection(failure,owner,now) then
++            and not retriesProjection(failure,owner,now)
++            and not (not road and targets and #targets==1 and retriesDrySurface(failure,from,targets[1],owner,api,snapshot,now)) then
+             lastFailure=lastFailure or failure.reason
+             return
+         end
+@@ -1162,7 +1200,10 @@
+     local retriedProjection=reason=="projection" and job.quest==WAYPOINT_ID and prior
+         and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
+         and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job,now) or nil
++    local usedDryRetry=job.dryRetry~=nil or prior and prior.dryRetryUsed and prior.untilTime>now
++        and prior.key==job.key and sameWaypointOwner(prior,job) and prior.map==job.from.map and prior.faction==job.faction
+     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
++        dryRetryUsed=usedDryRetry or nil,
+         from=job.from,width=job.width,height=job.height,key=job.key,
+         nativeOwner=job.nativeOwner,openOwner=job.openOwner,nativeRawChart=job.nativeRawChart,
+         retriedProjection=retriedProjection,probeAt=now,
+@@ -1792,7 +1833,8 @@
+             -- Stop a silent job, not a long search still consuming bounded frames.
+             or (state.cancel and now - (state.lastWork or state.started) > 35)
+             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api)
+-                or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now))) then clear() end
++                or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now)
++                or readyDryRetry(state.backoff,from,#cache.points==1 and cache.points[1],cache))) then clear() end
+     end
+     if not state and not cache.stale then
+         local turnIn=cache.turnIn
+@@ -1801,6 +1843,11 @@
+             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
+             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
+             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart}
++        local prior=providerBackoff[api]
++        if prior and now<prior.untilTime and not road and quest==WAYPOINT_ID and #cache.points==1 then
++            local ready=readyDryRetry(prior,from,cache.points[1],cache)
++            if ready and not ready.started then state.dryRetry,ready.started=ready,true end
++        end
+         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
+             state.best=cache.points[1]
+             requestPath(state)
+@@ -1820,6 +1867,16 @@
+             AT.CancelQuestWalking()
+             return nil,nil,"replan"
+         end
++        if state.dryRetry then
++            local ready=state.dryRetry
++            local grounded=safe(ready.current)==true
++            ready.finished,ready.current=true,nil
++            if not grounded then
++                state.path=nil
++                fail(state,"offmesh")
++                return nil,nil,"offmesh"
++            end
++        end
+         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
+             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
+             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart}
