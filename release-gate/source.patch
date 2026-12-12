@@ -1,54 +1,22 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -8822,7 +8822,7 @@
-             end
-         end
-     end
--    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892)
-+    if q.held and (q.id==878 or q.id==879 or q.id==880 or q.id==887 or q.id==888 or q.id==890 or q.id==891 or q.id==892 or q.id==893 or q.id==896 or q.id==899)
-         and safe(UnitFactionGroup,"player")=="Horde" and exactVisibleProgressHold(q.id)
-         and safe(Q and Q.IsFailed,q.id)~=true and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
-         and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413 and outdoor(1413)==1413 then
-@@ -8838,6 +8838,10 @@
-             or id==891 and {{3393,1,"Captain Fairmount",nil,"kill"},{3455,1,"Cannoneer Whessan",nil,"kill"},
-                 {3454,1,"Cannoneer Smythe",nil,"kill"},{5078,10,"Theramore Medal","Northwatch Hold defenders"}}
-             or ledger and {{5080,1,"Gazlowe's Ledger"}}
-+            or id==893 and {{5093,1,"Razormane Backstabber","Razormane Pathfinders or Stalkers"},
-+                {5092,1,"Charred Razormane Wand","Razormane Seers"},{5094,1,"Razormane War Shield","Razormane Warfrenzies"}}
-+            or id==896 and {{5097,1,"Cats Eye Emerald","Venture Co. Enforcers or Overseers"}}
-+            or id==899 and {{5085,60,"Bristleback Quilboar Tusk","Bristleback quilboar"}}
-             or {{5098,8,"Altered Snapjaw Shell","Oasis Snapjaws"}}
-         if (locale=="enUS" or locale=="enGB") and plain(live) and type(live)=="table" and #live==#spec then
-             local seen,remaining,valid={},{},true
-@@ -8856,7 +8860,7 @@
-                             and (alias==nil or alias==r[1]) and (entity==r[1] or alias==r[1] or named)
-                             and (not validName(line) or named) and want==r[2] and count<=want
-                             and field(o,"finished")== (count==want) then index=i;break end
--                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or nil) then
-+                    elseif verifiedMixedItem({o},r[1],r[2],r[3],id==880 and "Altered Snapjaw Shells" or id==891 and "Theramore Medals" or id==899 and "Bristleback Quilboar Tusks" or nil) then
-                         index=i;break
-                     end
-                 end
-@@ -8864,7 +8868,7 @@
-                 seen[index]=true
-                 if count<want then
-                     local r=spec[index]
--                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or r[3]
-+                    local label=id==880 and "Altered Snapjaw Shells" or id==891 and r[1]==5078 and "Theramore Medals" or id==899 and "Bristleback Quilboar Tusks" or r[3]
-                     if id==891 and r[5]=="kill" then label="Defeat "..label end
-                     remaining[#remaining+1]=("%s (%d/%d)%s"):format(label,count,want,r[4] and " from "..r[4] or "")
-                 end
-@@ -8881,6 +8885,9 @@
-                 if id==890 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
-                 if id==891 then npc,actor,place,faction=3339,"Captain Thalo'thas Brightsun","in Ratchet",0 end
-                 if id==892 then npc,actor,place,faction=3391,"Gazlowe","in Ratchet",0 end
-+                if id==893 then npc,actor,place=3433,"Tatternack Steelforge","at Camp Taurajo" end
-+                if id==896 then npc,actor,place,faction=3453,"Wharfmaster Dizzywig","at the Ratchet docks",0 end
-+                if id==899 then npc,actor,place=3432,"Mankrik","at the Crossroads" end
-                 local refs=AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id]
-                 local exact=type(refs)=="table" and #refs>0
-                 if exact then for _,r in ipairs(refs) do
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -16,6 +16,7 @@
+     companionEnabled = false,
+     playerILVLEnabled = false,
+     playerILVLFloating = false,
++    writCompletion = false,
+     playerXPPercent = false,
+     playerXPPercentSize = 12,
+     autoFocus = true,
+@@ -204,6 +205,7 @@
+         safeInit("Bag quest links", AT.InitBagQuestLink)
+         safeInit("Bag item locks", AT.InitBagItemLocks)
+         safeInit("Bag item levels", AT.InitBagItemLevels)
++        safeInit("Writ completion", AT.RefreshWritCompletion)
+         safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
+         safeInit("Dungeons", AT.InitDungeonPosition)
+         safeInit("Dungeon Finder Tools", AT.InitDungeonFinderTools)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -56,8 +24,427 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1592
-+## Version: 1.5.1593
+-## Version: 1.5.1593
++## Version: 1.5.1594
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+@@ -24,6 +24,7 @@
+ QuestLeftovers.lua
+ BagItemLocks.lua
+ BagItemLevels.lua
++WritCompletion.lua
+ DungeonCatalog.lua
+ EverlootDrops.lua
+ ForeverQuestFacts.lua
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -108,6 +108,7 @@
+     if AT.RefreshVendorIcons then AT.RefreshVendorIcons() end
+     if AT.RefreshBagItemLocks then AT.RefreshBagItemLocks() end
+     if AT.RefreshBagItemLevels then AT.RefreshBagItemLevels() end
++    if AT.RefreshWritCompletion then AT.RefreshWritCompletion() end
+     if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
+     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
+     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
+@@ -664,6 +665,8 @@
+     playerILVLOpen=setupButton(general,"Open Player ILVL",196,314,-73,function()
+         if AT.TogglePlayerILVL then AT.TogglePlayerILVL() end
+     end,false,"View equipped item levels for your party or raid.")
++    option(general,"writCompletion","Enable Writ Completion",-110,
++        "Mark Craftsman's Writs your character already completed in bags and the Auction House, and add Already Completed to their tooltips. Off by default.",310,220)
+     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
+         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
+     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
+diff --git a/NQT/WritBlocked.tga b/NQT/WritBlocked.tga
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbf7e97051acb2e7a2f2941e3ba6391276e4cfd6
+GIT binary patch
+literal 16402
+zcmeI3J&T=16vtNy1jQ945^xD<(71{q7Qs5Cu}o=`Uh)O}0>M6ob-q9v%dPCTv$_bP
+zh#*KBK|~S6M*qLVOgPLvGtcbvb}zZRFwAr3nRDix|D2bZd1jA}UOdWwcaH8Hz5Rav
+zby;5`up|OkUU=hF<(|reR35ALCAZV(bV*s(;4K|aRPHAoH>$@J@PWt48Zyr@hGb>_
+zo~S(2_qA6(`{~B@ub$pK`TDo_-um{Bk8b_-&&Q|#{p$;DyrU0&q47Kt&wF#oI5!W;
+zcC3Q^o~xMN*I)nQmv?V`^LwPL*Sqx$Ej-|r`KB=#>v(QG#_*FIcU8_*Hdn9Q`i{Aq
+zqH_%oc*2`87%Po=cZ|$)&}e+-{1LJ&sdtG-fCDnDY6}|gwu;&MwO2p?dCYu&aPx;h
+z@plT(rJh5-8I!TWKgn`?j(Hv8p|OZ>Hs{2uAvt-E55IZs%U_9U&VHZ8$E1Vtqz`?e
+z>EVqGj_0EBQF4-tHZNcO<olsH`|zEoe-pQyY}seYX*t)IHSa8zFb=fvfL99(WI-lq
+zRPGPW;h6XEh5zwOpZ?gg_pEo41$od3o9WKs^i4F-nw<>cfK14i`p=3%lBKCT;}f5=
+zys96nbn9H36L=(EhC?gA6d26n3mThPXEtA(ckIt$&zw!xyTk*YDrOIiRr5b&biObt
+zCTcu#+&O+&8xOzaUGj5s!lG+;@yC};CUQp<7Ycbs=SGcV`MoF37h^7s0edOSzctxt
+zS08-lQE5v(zeUHoZbOcZFpk<*#sJ&2eMZd=-1^``>qPN|_Zc=F`8;}3_5_2fe<FMG
+zOLA(rAE+;Rc|)u%b%ZDJrxg=cwgdA8WQyj><)jBac26JaZkP`6tKtr3D`Q}5(%O9G
+z*xaMPbg%MaZG&B?kcSNSJ+cGKjnP`s*}&kMKzdnBiRRwz!!5t>69$rn^}z-iBcJ7+
+z%9EB2w0O9=f9QFLW^e33vasgdL^e>)o!22hi`Lfo(cY^?zb_a_j;aly6WE|**0-$n
+z&U`4c{S-qUmo)jeX!pVn&;eN+KG4!(!~VOZb=WoI$39>n87zKBHk{8?^PKrQ$sXo>
+z&Li|5+Zo)~BtARKjmU_s$Xw2&%L7~MbI}-X(Rw=JcINSFJ?{YqXOSJdJ;9b8OJ-a1
+zMQiCH-;c1^B?cNhi~;DTci8dPT97v0MX|3&6Y1^SM7NWem~|=bAKhxYsNG_JNy9p}
+zM&os@J&SgA3^b<AWwb|2x@_eDwTJq*Y^J7j*}gUgS^vnFccDLctck&#`cJigZwqT-
+zkoCWy{m&l%yzcpV4GgmWWh@(rf3xPltZ!5=je+=&$$zu0e<GdBwk0tT?=kBi^3>$@
+zZ>eYN_YxS0=cx5Ba-x5<ZtUIvv~;b#n;Qf18@2yQ`j6iK*7WOXpA!S|3Vq+jzOA)S
+zmQl2$&Ob8!lzI*f#AE9DN0q*I{xwDCl6EQvqMvmBg*@WXeg0X>KgaK}7>KSqch2^k
+z=buS`iyzThy0d|*5A6yA>2I+sI{S3z9$WkVNM7;k`To(xE8^eNHo^|V+|Asl^NaJI
+zap|M6Z7mqt0Q}Oo{x!aJcki8N{{A)i{WD`Kth&D|_TumR_1ZzS*Ku=yq3@r`2Abc$
+z-MIkqa_1P7dmVm{{r;WtmtM{L5AHm1FMPpc;A9(h{~_7H;Qbfu!1=<?V<H&f3r?m<
+zwkaDp*!xe;4{S|Pi?Lu%tZ{jkGv?>w{+q+#VDCSc7#!mLSBHW50`VpKR_0@He&+n(
+zdAR@VFgV!z?+ycUqpc6H1!5mDFwgl?b&j(szY%AVVN#CEI*q9{_Cfyti^mH5RoFAx
+zomAC!4++1YViVB9!`;1Mz8QnDb~fi;_wreC5g+XgMK$u;nJWH4ykxx?VL}`4=tJLp
+zS0nRCJQrPGmby&&EqOVQVa;IY5~>Z03)axWWANU|6j|4xl@9FXu?=jOf^NR#cKU4H
+OPgz68%P|fQf&T$bq;@_4
+
+literal 0
+HcmV?d00001
+
+diff --git a/NQT/WritCompletion.lua b/NQT/WritCompletion.lua
+new file mode 100644
+index 0000000..b09e2f5
+--- /dev/null
++++ b/NQT/WritCompletion.lua
+@@ -0,0 +1,346 @@
++local _, AT = ...
++
++-- The Forever facts and guide catalog agree on all 150 exact item/quest pairs:
++-- item 264011 explicitly starts 94004; 264012..264160 pair with 94212..94360.
++-- Neither the sealed packs nor the original Argent Dawn writs use these IDs.
++local function itemID(value)
++    if issecretvalue and issecretvalue(value) then return end
++    if type(value) == "number" then
++        if value > 0 and value < math.huge and value % 1 == 0 then return value end
++    elseif type(value) == "string" then
++        return tonumber(value:match("|Hitem:(%d+)[:|]") or value:match("^item:(%d+):") or value:match("^item:(%d+)$"))
++    end
++end
++
++local function questID(item)
++    item = itemID(item)
++    if item == 264011 then return 94004 end
++    if item and item >= 264012 and item <= 264160 then return item - 169800 end
++end
++
++local function call(fn, ...)
++    if type(fn) ~= "function" then return end
++    local ok, a, b, c = pcall(fn, ...)
++    if ok then return a,b,c end
++end
++
++local function enabled()
++    return AT.db and AT.db.enabled ~= false and AT.db.writCompletion == true
++end
++
++local function completed(item)
++    if not enabled() then return false end
++    local q = questID(item)
++    if not q then return false end
++    local flag = call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, q)
++    return (not issecretvalue or not issecretvalue(flag)) and flag == true
++end
++
++local overlays = setmetatable({}, {__mode="k"})
++local hooked = setmetatable({}, {__mode="k"})
++local tooltips = setmetatable({}, {__mode="k"})
++local tooltipLine = "Already Completed"
++local cleanTexture = "Interface\\AddOns\\NQT\\WritBlocked.tga"
++local eventFrame, scheduled, tooltipProcessor, classicHook
++local queueRefresh
++
++local function hook(obj, method, callback)
++    return obj and type(obj[method])=="function" and hooksecurefunc and pcall(hooksecurefunc,obj,method,callback)
++end
++
++local function hide(owner)
++    local overlay = owner and overlays[owner]
++    if overlay then overlay:Hide() end
++end
++
++local function paint(owner, icon, item)
++    if not owner then return end
++    if not icon or not completed(item) or call(owner.IsVisible,owner)~=true or call(icon.IsShown,icon)==false then
++        hide(owner);return
++    end
++    local overlay = overlays[owner]
++    if not overlay then
++        if call(InCombatLockdown) or type(owner.CreateTexture)~="function" then return end
++        overlay = owner:CreateTexture(nil,"OVERLAY",nil,7)
++        overlay:SetTexture(cleanTexture)
++        overlays[owner] = overlay
++    end
++    overlay:ClearAllPoints()
++    overlay:SetAllPoints(icon)
++    overlay:Show()
++end
++
++local function paintBag(button)
++    local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
++    if type(bag)~="number" or bag%1~=0 or type(slot)~="number" or slot<1 or slot%1~=0
++        or not (bag>=0 and bag<=(NUM_BAG_SLOTS or 4) or (Enum and Enum.BagIndex and bag==Enum.BagIndex.ReagentBag)) then
++        hide(button);return
++    end
++    local id=call(C_Container and C_Container.GetContainerItemID,bag,slot)
++    if not id then
++        local info=call(C_Container and C_Container.GetContainerItemInfo,bag,slot)
++        id=type(info)=="table" and (info.itemID or info.hyperlink)
++    end
++    if not id then id=call(C_Container and C_Container.GetContainerItemLink or GetContainerItemLink,bag,slot) end
++    local name=call(button.GetName,button)
++    local icon=button.icon or button.Icon or (name and _G[name.."IconTexture"])
++    paint(button,icon,id)
++end
++
++local function visitBag(button)
++    if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function" then return end
++    if not hooked[button] and not call(InCombatLockdown) then
++        hooked[button]=true
++        hook(button,"Update",paintBag)
++        if type(button.HookScript)=="function" then
++            pcall(button.HookScript,button,"OnShow",paintBag)
++            pcall(button.HookScript,button,"OnHide",hide)
++        end
++    end
++    paintBag(button)
++end
++
++local function visitBagFrame(frame)
++    if not frame then return end
++    if not hooked[frame] and not call(InCombatLockdown) then
++        hooked[frame]=true
++        hook(frame,"UpdateItems",queueRefresh)
++        if type(frame.HookScript)=="function" then pcall(frame.HookScript,frame,"OnShow",queueRefresh) end
++    end
++    if call(frame.IsVisible,frame)~=true then return end
++    if type(frame.EnumerateValidItems)=="function" then
++        for _,button in frame:EnumerateValidItems() do visitBag(button) end
++    end
++    local name=call(frame.GetName,frame)
++    if type(name)=="string" then
++        for i=1,160 do
++            local b=_G[name.."Item"..i]
++            if b and call(b.IsVisible,b)==true then visitBag(b) end
++        end
++    end
++end
++
++local function refreshBags()
++    visitBagFrame(_G.ContainerFrameCombinedBags)
++    for i=1,(NUM_CONTAINER_FRAMES or 13) do visitBagFrame(_G["ContainerFrame"..i]) end
++    if AT.VisitBaganatorBackpacks and AT.VisitBaganatorBagButtons then
++        AT.VisitBaganatorBackpacks(function(frame)
++            if hooked[frame] or call(InCombatLockdown) then return end
++            hooked[frame]=true; hook(frame,"OnFinished",queueRefresh)
++        end)
++        AT.VisitBaganatorBagButtons(visitBag)
++    end
++    local q=_G.EnhanceQoL
++    local bags=q and q.Bags
++    local core=bags and bags.Core
++    if core and not hooked[core] and not call(InCombatLockdown) then
++        hooked[core]=hook(core,"AssignStableButtonsToLayout",queueRefresh) and true or nil
++    end
++    local state=bags and bags.variables and bags.variables.state
++    for bag,row in pairs(state and state.itemButtonsByBag or {}) do
++        if type(row)=="table" then
++            for slot,button in pairs(row) do
++                if button and call(button.GetBagID,button)==bag and call(button.GetID,button)==slot then visitBag(button) end
++            end
++        end
++    end
++end
++
++local function addTooltip(tooltip, id)
++    if tooltip~=_G.GameTooltip and tooltip~=_G.ItemRefTooltip then return end
++    local _, link=call(tooltip.GetItem,tooltip)
++    local linked=itemID(link)
++    id=itemID(id)
++    if linked and id and linked~=id then return end
++    id=linked or id
++    if not completed(id) or tooltips[tooltip]==id or type(tooltip.AddLine)~="function" then return end
++    tooltip:AddLine(tooltipLine,1,.24,.25)
++    tooltips[tooltip]=id
++end
++
++local function hookTooltips()
++    for _,tip in pairs({_G.GameTooltip,_G.ItemRefTooltip}) do
++        if not hooked[tip] then
++            hooked[tip]=true
++            if type(tip.HookScript)=="function" then
++                pcall(tip.HookScript,tip,"OnTooltipCleared",function(t) tooltips[t]=nil end)
++                pcall(tip.HookScript,tip,"OnTooltipSetItem",addTooltip)
++            end
++            hook(tip,"SetBagItem",function(t,b,s)
++                addTooltip(t,call(C_Container and C_Container.GetContainerItemID,b,s))
++            end)
++            hook(tip,"SetAuctionItem",function(t,kind,index)
++                addTooltip(t,call(_G.GetAuctionItemLink,kind,index))
++            end)
++            hook(tip,"SetItemKey",function(t,key)
++                addTooltip(t,type(key)=="table" and key.itemID or key)
++            end)
++            hook(tip,"SetHyperlink",addTooltip)
++        end
++    end
++    if not tooltipProcessor and TooltipDataProcessor and Enum and Enum.TooltipDataType
++        and Enum.TooltipDataType.Item and type(TooltipDataProcessor.AddTooltipPostCall)=="function" then
++        tooltipProcessor=pcall(TooltipDataProcessor.AddTooltipPostCall,Enum.TooltipDataType.Item,function(t,data)
++            addTooltip(t,type(data)=="table" and data.id)
++        end)
++    end
++end
++
++local classicIcons = setmetatable({}, {__mode="k"})
++local modernOwners = setmetatable({}, {__mode="k"})
++local function clearAuction()
++    for owner in pairs(classicIcons) do hide(owner) end
++    for owner in pairs(modernOwners) do hide(owner) end
++end
++
++local function watchHide(frame, callback)
++    if type(frame.HookScript)=="function" then pcall(frame.HookScript,frame,"OnHide",callback) end
++end
++
++local function refreshClassicAuction()
++    local browse=_G.AuctionFrameBrowse
++    if not browse or call(browse.IsVisible,browse)~=true then
++        for owner in pairs(classicIcons) do hide(owner) end
++        return
++    end
++    if not hooked[browse] then
++        hooked[browse]=true
++        watchHide(browse,function() for owner in pairs(classicIcons) do hide(owner) end end)
++    end
++    if not classicHook and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
++        classicHook=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",queueRefresh)
++    end
++    local offset=call(_G.FauxScrollFrame_GetOffset,_G.BrowseScrollFrame)
++    local count=call(_G.GetNumAuctionItems,"list")
++    local max=NUM_BROWSE_TO_DISPLAY or 8
++    if type(offset)~="number" or offset<0 or type(count)~="number" or max<1 or max>40 then
++        for owner in pairs(classicIcons) do hide(owner) end
++        return
++    end
++    for i=1,max do
++        local key="BrowseButton"..i
++        local row,owner=_G[key],_G[key.."Item"]
++        if owner then
++            classicIcons[owner]=true
++            local id
++            if row and call(row.IsVisible,row)==true and offset+i<=count then
++                id=call(_G.GetAuctionItemLink,"list",offset+i)
++            end
++            paint(owner,_G[key.."ItemIconTexture"] or owner.Icon or owner.icon,id)
++        end
++    end
++end
++
++local function paintCell(cell,itemKey)
++    if cell.pendingItemID or type(itemKey)~="table" then hide(cell);return end
++    paint(cell,cell.Icon,itemKey.itemID)
++end
++
++local function visitCells(row,depth)
++    if type(row.UpdateDisplay)=="function" and type(row.ClearDisplay)=="function" and row.Icon then
++        modernOwners[row]=true
++        if not hooked[row] and not call(InCombatLockdown) then
++            hooked[row]=true
++            hook(row,"UpdateDisplay",paintCell)
++            hook(row,"ClearDisplay",hide)
++            hook(row,"Populate",function(cell,data) paintCell(cell,type(data)=="table" and data.itemKey) end)
++            watchHide(row,hide)
++        end
++        local data=row.rowData
++        paintCell(row,type(data)=="table" and data.itemKey)
++    elseif depth>0 and type(row.GetChildren)=="function" then
++        for _,child in ipairs({row:GetChildren()}) do visitCells(child,depth-1) end
++    end
++end
++
++local function visitList(list)
++    local scroll=list and list.ScrollBox
++    if not scroll or call(list.IsVisible,list)~=true then return end
++    if not hooked[list] and not call(InCombatLockdown) then
++        hooked[list]=true
++        hook(list,"RefreshScrollFrame",queueRefresh)
++        hook(list,"OnScrollBoxScroll",queueRefresh)
++        if type(list.HookScript)=="function" then pcall(list.HookScript,list,"OnShow",queueRefresh) end
++        if ScrollUtil and type(ScrollUtil.AddInitializedFrameCallback)=="function" then
++            pcall(ScrollUtil.AddInitializedFrameCallback,scroll,queueRefresh,nil,false)
++        end
++    end
++    if type(scroll.ForEachFrame)=="function" then
++        scroll:ForEachFrame(function(row) visitCells(row,2) end)
++    end
++end
++
++local function paintDisplay(display)
++    local button=display.ItemButton
++    if not button then return end
++    modernOwners[button]=true
++    paint(button,button.icon or button.Icon,call(display.GetItemID,display) or call(display.GetItemLink,display))
++end
++
++local function visitDisplay(display)
++    if not display or not display.ItemButton then return end
++    if not hooked[display] and not call(InCombatLockdown) then
++        hooked[display]=true
++        hook(display,"SetItemInternal",paintDisplay)
++        hook(display,"SetItemKey",paintDisplay)
++        hook(display,"Reset",function(d) hide(d.ItemButton) end)
++        watchHide(display,function(d) hide(d.ItemButton) end)
++    end
++    paintDisplay(display)
++end
++
++local function refreshModernAuction()
++    local frame=_G.AuctionHouseFrame
++    if not frame or call(frame.IsVisible,frame)~=true then
++        for owner in pairs(modernOwners) do hide(owner) end
++        return
++    end
++    if not hooked[frame] and not call(InCombatLockdown) then
++        hooked[frame]=true
++        hook(frame,"SetDisplayMode",queueRefresh)
++        watchHide(frame,clearAuction)
++    end
++    for _,section in pairs({frame.BrowseResultsFrame,frame.ItemBuyFrame,frame.CommoditiesBuyFrame,frame.AuctionsFrame}) do
++        if call(section.IsVisible,section)==true then
++            visitList(section.ItemList)
++            visitDisplay(section.ItemDisplay)
++        elseif section.ItemDisplay then hide(section.ItemDisplay.ItemButton) end
++    end
++end
++
++queueRefresh=function()
++    if scheduled or not enabled() then return end
++    scheduled=true
++    local function run()
++        scheduled=nil
++        if not enabled() then return end
++        hookTooltips()
++        refreshBags()
++        refreshClassicAuction()
++        refreshModernAuction()
++    end
++    if C_Timer and C_Timer.After then C_Timer.After(0,run) else run() end
++end
++
++local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED",
++    "QUEST_LOG_UPDATE","QUEST_TURNED_IN","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_ITEM_LIST_UPDATE",
++    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","AUCTION_HOUSE_BROWSE_RESULTS_ADDED","ITEM_SEARCH_RESULTS_UPDATED",
++    "ITEM_KEY_ITEM_INFO_RECEIVED"}
++
++function AT.RefreshWritCompletion()
++    if not enabled() then
++        if eventFrame then eventFrame:UnregisterAllEvents() end
++        for owner in pairs(overlays) do hide(owner) end
++        for tip in pairs(tooltips) do call(tip.Hide,tip);tooltips[tip]=nil end
++        return
++    end
++    if not eventFrame then
++        eventFrame=CreateFrame("Frame")
++        eventFrame:SetScript("OnEvent",function(_,event)
++            if event=="AUCTION_HOUSE_CLOSED" then clearAuction();return end
++            queueRefresh()
++        end)
++    end
++    for _,event in ipairs(events) do pcall(eventFrame.RegisterEvent,eventFrame,event) end
++    queueRefresh()
++end
