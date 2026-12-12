@@ -1674,7 +1674,7 @@ end
 
 -- Show the denominator as recorded (item slots/opened loots), never a
 -- kill percentage. A sparse observation is a source lead, not an estimate.
-function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,includeHistory)
+function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,includeHistory,otherMode)
     if not id(qid) or not id(item) or npc~=nil and not id(npc)
         or not AT.db or AT.db.rankQuestDropRates==false then return end
     local evidence,history=call(AT.GetForeverPublishedLootEvidence,qid,item,includeHistory)
@@ -1689,14 +1689,18 @@ function AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,includeHistory)
         end
     end
     local group=call(IsInGroup)
-    if group~=nil and not is(group,"boolean") then return end
-    local mode=group and 1 or 0
-    local _,client=call(GetBuildInfo)
+    local version,client=call(GetBuildInfo)
     local liveBuild=(is(client,"string") or is(client,"number")) and tonumber(client)
+    -- Incomplete client context is not Solo. Keep this distinct from a
+    -- rejected objective identity, which also guards existing target rows.
+    if not is(group,"boolean") or version~="1.60.1"
+        or (liveBuild~=71139 and liveBuild~=71309 and liveBuild~=71346) then return end
+    local mode=group and 1 or 0
+    if otherMode==true then mode=1-mode end
     local best
     local function compare(rows)
         for _,r in ipairs(rows or {}) do
-            if (not npc or r[1]==npc) and (not liveBuild or r[5]<=liveBuild) then
+            if (not npc or r[1]==npc) and r[5]<=liveBuild then
                 -- Prefer qualified or newer evidence; do not pool outcomes
                 -- across builds, modes or different creatures.
                 if not best or r[6]>best[6] or r[6]==best[6] and
@@ -1721,6 +1725,22 @@ local function openedLootText(row,mode,compact)
     local witnesses=id(row[4]) and (" · %d contributor%s"):format(row[4],row[4]==1 and "" or "s") or ""
     return ("%s: %d item slots / %d opened %s loots\nForever build %d%s\nNot a per-kill chance."):format(
         state,row[2],row[3],kind,row[5],witnesses)
+end
+
+function lifecycle.otherModeOpenedSample(qid,item,objective,npc)
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or nil
+    if not def or not side or type(UnitRace)~="function" then return end
+    local ok,_,_,race=pcall(UnitRace,"player")
+    if not ok or not id(race) or (race>64 and race~=95 and race~=96)
+        or call(AT.QuestCatalogRaceAllows,def[5],race,side)~=true then return end
+    return AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true,true)
+end
+
+local function otherModeLootText(row,mode)
+    local tag=mode==1 and "party" or "solo"
+    return "Other mode only: "..tag.."\n"..openedLootText(row,mode,false)
 end
 
 local function objectiveDropSuffix(qid,item)
@@ -3116,14 +3136,15 @@ local function showObjectiveMobTip(owner)
         return
     end
     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
-    local sample,mode,itemContext
+    local sample,mode,itemContext,alternateObjective,alternateContext
     if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
         local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
         if evidence then
             local live,description=lifecycle.publishedLootHoverObjective(owner,evidence)
             if not live then hideObjectiveMobTip(owner);return end
             sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
-            if sample then itemContext=description end
+            if sample then itemContext=description
+            else alternateObjective,alternateContext=live,description end
         end
     end
     if not objectiveMobTip then
@@ -3186,9 +3207,17 @@ local function showObjectiveMobTip(owner)
         if live then sparse=lifecycle.sparseOpenedTip(qid,item,live,npc) end
     end
     local loot=sample and openedLootText(sample,mode,false) or recorded or source or sparse
+    local alternate,alternateMode
+    if loot==nil and alternateObjective then
+        alternate,alternateMode=lifecycle.otherModeOpenedSample(qid,item,alternateObjective,npc)
+    end
+    local showComparison=alternate~=nil
+    if showComparison then
+        loot,itemContext=otherModeLootText(alternate,alternateMode),alternateContext
+    end
     tip.sparseOpenedReceipt=recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=recorded~=nil
-    tip.publishedLootReceipt=sample~=nil
+    tip.publishedLootReceipt=sample~=nil or showComparison
     if loot then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
     tip.objective:SetWidth(labelWidth)
@@ -4063,7 +4092,16 @@ function lifecycle.closeOpenedReceipt(anchor)
     if lifecycle.openedReceiptOwner==anchor then lifecycle.openedReceiptOwner=nil end
 end
 
+function lifecycle.closeOtherModeMenuTip()
+    local current=lifecycle.otherModeMenuTip
+    lifecycle.otherModeMenuTip=nil
+    if current and call(current.tip.GetOwner,current.tip)==current.owner then
+        call(current.tip.Hide,current.tip)
+    end
+end
+
 function lifecycle.stopOpenedReceipts()
+    lifecycle.closeOtherModeMenuTip()
     if lifecycle.openedReceiptOwner then lifecycle.closeOpenedReceipt(lifecycle.openedReceiptOwner) end
     if objectiveMobTip and (objectiveMobTip.sparseOpenedReceipt or objectiveMobTip.publishedLootReceipt) and objectiveMobTip.owner then
         hideObjectiveMobTip(objectiveMobTip.owner)
@@ -4195,6 +4233,8 @@ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
         return ("Source recorded in %s\nForever build %d · %s observation\nNot a verified drop rate."):format(
             region,seen,kind==1 and "party" or "solo")
     end
+    local other,otherMode=lifecycle.otherModeOpenedSample(qid,item,objective,npc)
+    if other then return otherModeLootText(other,otherMode),true end
 end
 
 function lifecycle.openOverflow(owner,row)
@@ -4210,6 +4250,9 @@ function lifecycle.openOverflow(owner,row)
             end)
             if option and type(option.SetTooltip)=="function" then
                 option:SetTooltip(function(tip)
+                    if lifecycle.otherModeMenuTip and lifecycle.otherModeMenuTip.tip==tip then
+                        lifecycle.otherModeMenuTip=nil
+                    end
                     tip:SetText(name)
                     local alive,objective=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
                     if not alive then
@@ -4218,7 +4261,13 @@ function lifecycle.openOverflow(owner,row)
                     end
                     if objective then
                         local ids=owner.overflowNPCs
-                        local note=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+                        local note,comparison=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+                        if comparison then
+                            local anchor=call(tip.GetOwner,tip)
+                            if anchor and type(tip.Hide)=="function" then
+                                lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
+                            else note=nil end
+                        end
                         if note then tip:AddLine(note,.88,.82,.66,true)
                         elseif AT.db.rankQuestDropRates==false then
                             tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
@@ -6569,6 +6618,13 @@ function AT.InitQuestHUD()
             return
         end
         if event=="PLAYER_ENTERING_WORLD" then lifecycle.bankOpen=nil end
+        local otherModeMenu=lifecycle.otherModeMenuTip
+        if otherModeMenu and (event=="GROUP_ROSTER_UPDATE" or event=="QUEST_LOG_UPDATE"
+            or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED"
+            or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player"
+            or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and first==otherModeMenu.qid) then
+            lifecycle.closeOtherModeMenuTip()
+        end
         local tip=objectiveMobTip
         local owner=tip and tip.exactChoiceOpenedReceipt and tip.owner
         if owner and (event=="GROUP_ROSTER_UPDATE" or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN")

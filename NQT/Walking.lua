@@ -1739,7 +1739,7 @@ end
 -- alternatives. Their route has no warm native owner; keep one short
 -- receipt for the exact retired native primary, not a fallback position.
 local postCreditStockConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
-local function postCreditContext(token,admitted)
+local function postCreditContext(token,admitted,emptyPose)
     local old=token and token.warmNative
     local now=time()
     if not old or old.generation~=warmNativeGeneration or not rawequal(old.owner,AT.char)
@@ -1776,6 +1776,12 @@ local function postCreditContext(token,admitted)
         if not clean(read) or type(read)=="function" and not off(read) then return end
     end
     local ok,pos=pcall(old.maps.GetPlayerMapPosition,raw,"player")
+    if emptyPose then
+        if not ok or not clean(pos) or pos~=nil then return end
+        local read,x,y,z,w=pcall(UnitPosition,"player")
+        return read and clean(x) and clean(y) and clean(z) and clean(w)
+            and x==nil and y==nil and z==nil and w==nil or nil
+    end
     if not ok or not clean(pos) or not pos then return end
     local x,y=safe(function()return pos:GetXY()end)
     if goodPlace({map=raw,x=x,y=y}) and (x~=0 or y~=0) then return true,x,y end
@@ -1988,6 +1994,35 @@ local function wakeSwitchedNative(t,waypointOnly)
     switchedNativeGap=nil
     clear()
     lastPublished,lastRouteProgress=nil,nil
+    return true
+end
+
+-- Neither position nor the new native destination existed while Auto
+-- switched, so no ordinary target census could claim this handoff.
+function AT.GetEmptyAutomaticFocusPoseToken(prior,quest,map)
+    local t=switchedNativeGap
+    if not t or t.prior~=prior or t.quest~=quest or t.map~=map or t.initial or t.empty
+        or candidateCache or state or lastPublished or not switchedQuestUsable(t)
+        or not postCreditContext(t,false,true) then return end
+    local point,why=switchedStockPoints(t,"poi")
+    if not point and why=="empty" and switchedNativeGap==t then
+        t.latePoseBody=UnitPosition
+        return t
+    end
+end
+
+function AT.PrimeLateAutomaticFocusPoseTarget(t,point)
+    if not t or switchedNativeGap~=t or candidateCache or state or lastPublished or t.initial or t.empty then return false end
+    local function still()
+        return switchedNativeGap==t and rawequal(t.latePoseBody,UnitPosition)
+            and not candidateCache and not state and not lastPublished and switchedQuestUsable(t) and exactDryRetryGoal(switchedStockPoints(t,"paired"),point)
+            and switchedDryGround(t,point) and switchCanonicalObjective(t,point)
+    end
+    if not still() then return false end
+    local fresh=currentTargets(t.quest,t.map,true,{point=point,revalidate=still})
+    switchedNativeGap=nil
+    if not fresh then return false end
+    fresh.firstSwitchPOI={scope=t,point=point,packet="paired",latePose=true}
     return true
 end
 
@@ -2422,6 +2457,21 @@ local function failActiveDestination(job,why,projectionReady)
     if not tryAutomaticAlternate or not tryAutomaticAlternate(job,why) then fail(job,why,projectionReady) end
 end
 
+local function firstSwitchStillCurrent(first,cache)
+    return (not first.latePose or rawequal(first.scope.latePoseBody,UnitPosition))
+        and exactDryRetryGoal(cache.autoAuthority,first.point) and switchedReadersMatch(first.scope) and switchedQuestUsable(first.scope)
+        and switchedDryGround(first.scope,first.point,true) and switchCanonicalObjective(first.scope,first.point)
+        and (first.packet~="paired" or exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point))
+        and (first.packet~="initial-list-poi" or exactDryRetryGoal(switchedStockPoints(first.scope,"either"),first.point))
+end
+
+local function rejectLatePoseCache(cache,first)
+    if candidateCache==cache and exactDryRetryGoal(cache.autoAuthority,first.point) then
+        candidateCache=nil
+        if lastGoodTargets==cache then lastGoodTargets=nil end
+    end
+end
+
 local function acceptPath(job,path,why,projectionReady)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
@@ -2430,11 +2480,8 @@ local function acceptPath(job,path,why,projectionReady)
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
         local first=job.firstSwitchPOI
-        if first and (not exactDryRetryGoal(latest.autoAuthority,first.point)
-            or not switchedReadersMatch(first.scope) or not switchedQuestUsable(first.scope)
-            or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)
-            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)
-            or first.packet=="initial-list-poi" and not exactDryRetryGoal(switchedStockPoints(first.scope,"either"),first.point)) then
+        if first and not firstSwitchStillCurrent(first,latest) then
+            if first.latePose then rejectLatePoseCache(latest,first) end
             -- A sole recorded fallback can keep the same signature after
             -- stock withdraws its authority. For the late paired wake,
             -- insist that both readers and the typed marker still agree.
@@ -3466,6 +3513,18 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                 fail(state,"offmesh")
                 return nil,nil,"offmesh"
             end
+        end
+        local first=state.firstSwitchPOI
+        if first and first.latePose then
+            -- Stock can withdraw an objective after the callback but
+            -- before either renderer reads this first solved geometry.
+            if not firstSwitchStillCurrent(first,cache) then
+                rejectLatePoseCache(cache,first)
+                clear()
+                return nil,nil,"replan"
+            end
+            state.firstSwitchPOI=nil
+            if cache.firstSwitchPOI==first then cache.firstSwitchPOI=nil end
         end
         local firstReady=state.firstNativeReady
         if firstReady then

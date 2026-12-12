@@ -5417,6 +5417,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function acceptedIntent()
         return run and (run.phase=="held" or run.phase=="complete" or run.phase=="withdrawn")
     end
+    function follow:HasAcceptedIntent()
+        return ownsCharacter() and acceptedIntent() or false
+    end
     function follow:ParkForWindowClose()
         -- Keep only a deliberately followed, already accepted stop. A
         -- closed window cannot acquire another quest or resume a map action.
@@ -6188,7 +6191,30 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     pane.localWork:SetScript("OnMouseDown",function(_,mouse)
         if mouse=="LeftButton" then pane.workPress=pane.work or false end
     end)
+    local function sameDungeonWork(a,b)
+        return type(a)=="table" and type(b)=="table" and a.owner==b.owner and a.guid==b.guid
+            and a.level==b.level and a.faction==b.faction and a.mapID==b.mapID
+            and a.place.id==b.place.id and a.questID==b.questID and a.label==b.label and a.roster==b.roster
+    end
+    pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
+        local before,pressed=pane.dungeonReview,pane.dungeonPress
+        pane.dungeonPress=nil
+        if not (before and (pressed==nil or sameDungeonWork(before,pressed))
+            and b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
+            and frame.areaMode=="leveling" and pane.census==w.result and pane.owner==AT.char
+            and pane.character==characterKey() and read(w.RefreshJourneyEvidence,w)==true) then return end
+        frame:Update()
+        if pane:IsShown() and b:IsShown() and sameDungeonWork(before,pane.dungeonReview) then
+            read(w.ShowCurrentDungeonWork,pane.dungeonReview)
+        end
+    end)
+    pane.dungeonWork:SetScript("OnMouseDown",function(_,mouse)
+        if mouse=="LeftButton" then pane.dungeonPress=pane.dungeonReview or false end
+    end)
+    pane.dungeonWork:Hide()
     pane:HookScript("OnHide",function()
+        pane.dungeonReview=nil;pane.dungeonWork:Hide()
+        if pane.dungeonPress then pane.dungeonPress=false end
         pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
         if pane.unlock then pane.unlock:Hide() end
         if pane.workPress then pane.workPress=false end
@@ -6255,6 +6281,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
         self:Show()
+    end
+    function pane:PaintCurrentPartyWork(work)
+        self.dungeonReview=work
+        self.tag:SetText("HERE / "..work.place.name)
+        self.title:SetText("Your current dungeon")
+        self.summary:SetText(work.label)
+        self.next:SetText("Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
+        self.action:Hide()
+        place(self.dungeonWork,self,15,154,160,28)
+        self.dungeonWork:Show()
     end
     function pane:RenderGate()
         local g=self.unlockGate
@@ -8925,6 +8961,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local emptyPane=dynamic and newPlannerEmptyPane(areaPicker,w,frame,canvas,theme)
     areaPicker.recovery=emptyPane
+    function frame:IsWatchingCurrentDungeon()
+        local area=w.result and w.result.currentPlaceID
+        return self:IsShown() and self.areaMode=="leveling" and areaPicker:IsShown()
+            and not self.dungeonManualOwner and emptyPane and emptyPane:IsShown()
+            and type(area)=="string" and area:match("^dungeon:")
+    end
     if emptyPane and planBoard then
         emptyPane.compare=theme.button(emptyPane,"Inspect plans",128,28,0,0,function(b)
             if not (b:IsShown() and emptyPane:IsShown() and frame.areaMode=="leveling" and w:IsShown()
@@ -9248,6 +9290,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local top=frame.areaMode=="topZones"
         local planner=frame.areaMode=="leveling"
+        local follow=areaPicker.expeditionFollow
+        -- Capture ownership before the normal empty renderer clears
+        -- transient chart controls. A paused outdoor Follow stays in charge.
+        frame.dungeonManualOwner=planner and (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
+            or desk and (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
+            or follow and follow:HasAcceptedIntent()) or nil
         local prospectView=planner or top
         if frame.areaScope then
             frame.areaScope:SetShown(dungeon==true and not prospectView)
@@ -9427,8 +9475,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local gate=live and not autoNext and scoutRecovery~="full"
                 and desk and not (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
                 and emptyPane.GetGate(w.result,areas,live)
+            local partyWork=live and not (chapterReview or autoNext or payout or bag or gate or dungeonPlan
+                or frame.dungeonManualOwner) and read(AT.GetLevelGuideCurrentPartyWork,w.result)
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
+            elseif partyWork then
+                emptyPane:PaintCurrentPartyWork(partyWork)
             elseif autoNext and autoNext.kind=="dungeon" then
                 local p,step=autoNext,autoNext.steps[1]
                 emptyPane.autoPrep=p

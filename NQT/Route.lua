@@ -1743,6 +1743,8 @@ local function readFocusPoseTarget(receipt)
     end
     local ok,x,y=pcall(log.GetNextWaypointForMap,q,rawMap)
     local global,m,u,v=pcall(log.GetNextWaypoint,q)
+    if ok and global and ordinary(x) and ordinary(y) and ordinary(m) and ordinary(u) and ordinary(v)
+        and x==nil and y==nil and m==nil and u==nil and v==nil then return nil,true end
     if not ok or not global or not pointOK(rawMap,x,y) or not ordinary(m) or not ordinary(u) or not ordinary(v)
         or (m~=nil or u~=nil or v~=nil) and (not pointOK(m,u,v) or m~=rawMap or x~=u or y~=v) then return end
     return {map=rawMap,x=x,y=y}
@@ -1758,8 +1760,10 @@ local function rememberNewFocusPose(old,quest,map,originalAt)
     if originalAt and (now<originalAt or now-originalAt>.8) then return end
     local receipt={prior=old,quest=quest,map=map,char=AT.char,settings=AT.db,maps=maps,
         stock=stock,log=log,side=side,build=build,at=originalAt or now}
-    receipt.goal=readFocusPoseTarget(receipt)
-    if receipt.goal then newFocusPose=receipt end
+    local goal,empty=readFocusPoseTarget(receipt)
+    receipt.goal=goal
+    if empty then receipt.empty=call(AT.GetEmptyAutomaticFocusPoseToken,old,quest,map) end
+    if goal or receipt.empty then newFocusPose=receipt end
 end
 
 local function wakeNewFocusPose(receipt)
@@ -1769,14 +1773,22 @@ local function wakeNewFocusPose(receipt)
         or receipt.prior==scopeQuest or selectionSource~="nearby" or routeStatus~="position" then
         newFocusPose=nil;return false
     end
-    local goal=readFocusPoseTarget(receipt)
-    if not goal or goal.x~=receipt.goal.x or goal.y~=receipt.goal.y then newFocusPose=nil;return false end
+    local goal,empty=readFocusPoseTarget(receipt)
+    if receipt.empty and empty then return false end -- no new destination yet
+    if not goal or receipt.goal and (goal.x~=receipt.goal.x or goal.y~=receipt.goal.y) then
+        newFocusPose=nil;return false
+    end
     local ok,pos=pcall(receipt.maps.GetPlayerMapPosition,receipt.map,"player")
     if ok and ordinary(pos) and pos==nil then return false end -- still waiting, no target scan
-    newFocusPose=nil
-    if not ok or not ordinary(pos) or not pos then return false end
+    if not ok or not ordinary(pos) or not pos then newFocusPose=nil;return false end
     local x,y=call(function()return pos:GetXY()end)
-    if not pointOK(receipt.map,x,y) then return false end
+    if not pointOK(receipt.map,x,y) then newFocusPose=nil;return false end
+    if receipt.empty then
+        if call(AT.PrimeLateAutomaticFocusPoseTarget,receipt.empty,goal)~=true then return false end
+        newFocusPose=nil
+        return true
+    end
+    newFocusPose=nil
     return call(AT.PrimeNewAutomaticFocusTarget,receipt.quest,receipt.map,goal)==true
 end
 

@@ -13954,10 +13954,48 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
                     and field(step,"questID")==q.id and field(step,"mapID")==floor and validName(field(step,"label")) then
                     local text=step.label
                     if not text:find(q.name,1,true) then text=q.name..": "..text end
-                    return text
+                    return text,q
                 end
                 if attempts>=3 then break end
             end
+        end
+    end
+end
+-- Optional current-instance work, never a source of new quests, XP or
+-- automatic travel. The same party/floor evidence is checked again on Use.
+function AT.GetLevelGuideCurrentPartyWork(result)
+    local placeID,currentFloor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+    local who=safe(UnitGUID,"player")
+    local faction=safe(UnitFactionGroup,"player")
+    if not (placeID and positive(currentFloor) and raid==false and validName(who)
+        and safe(IsInGroup)==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4
+        and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    local roster,seen={},{}
+    for i=1,4 do
+        local unit="party"..i
+        local guid=safe(UnitGUID,unit)
+        if not (validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid~=who and not seen[guid]
+            and safe(UnitInParty,unit)==true and safe(UnitIsPlayer,unit)==true and safe(UnitInPartyIsAI,unit)==false
+            and safe(UnitIsConnected,unit)==true and safe(UnitIsDeadOrGhost,unit)==false and safe(UnitIsAFK,unit)==false
+            and safe(UnitCanAssist,"player",unit)==true and safe(UnitOnTaxi,unit)==false
+            and safe(UnitFactionGroup,unit)==faction and safe(M and M.GetBestMapForUnit,unit)==currentFloor) then return end
+        local ok,reason=pcall(UnitPhaseReason,unit)
+        local near,checked=safe(UnitInRange,unit)
+        if not (ok and plain(reason) and reason==nil and near==true and checked==true) then return end
+        roster[i],seen[guid]=guid,true
+    end
+    table.sort(roster)
+    for _,place in ipairs(result.places or {}) do
+        if place.id==placeID and place.kind=="dungeon" then
+            local text,q=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,AT.GetDungeonGuideQuestList(place,false))
+            if q and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+                and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
+                and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
+                    or field(field(result,"retiredPending"),q.id) or characterAcceptances()[q.id]==false) then
+                return {place=place,quest=q,label=text,mapID=currentFloor,roster=table.concat(roster,"/"),
+                    owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
+            end
+            break
         end
     end
 end
@@ -15199,6 +15237,7 @@ local function buildWindow()
     local function rememberCurrentBrowseTab()
         -- Only the explicit choice belongs to the tab; an automatically
         -- displayed row, a Journey selection, or a route never does.
+        if w.temporaryDungeonReview then return end
         if w.mode=="zones" or w.mode=="dungeons" then
             browseTabs[w.mode]=w.browseQuest
             browseFilters[w.mode]={w.search:GetText(),w.low:GetText(),w.high:GetText(),objectiveKind=w.questKind}
@@ -15249,6 +15288,7 @@ local function buildWindow()
             end
             rememberCurrentBrowseTab()
             local choice=browseTabs[mode]
+            w.temporaryDungeonReview=nil
             w.mode,w.areaOffset,w.questOffset=mode,1,1
             local filters=browseFilters[mode]
             w.questKind=filters and filters.objectiveKind or nil
@@ -15360,16 +15400,26 @@ local function buildWindow()
             end
         end
     end
-    w.ShowJourneyAreaInBrowser=function(place,quest)
+    w.ShowCurrentDungeonWork=function(work)
+        if not (w.batchView and w.batchView:IsShown() and type(work)=="table" and work.owner==AT.char
+            and work.guid==safe(UnitGUID,"player") and positive(work.questID)
+            and work.mapID==safe(M and M.GetBestMapForUnit,"player")) then return end
+        w.ShowJourneyAreaInBrowser(work.place,work.quest,true)
+    end
+    w.ShowJourneyAreaInBrowser=function(place,quest,transientDungeon)
         if type(place)~="table" or not place.id then return end
         if w.batchView then w.batchView:Hide() end
         rememberCurrentBrowseTab()
         w.mode=place.kind=="dungeon" and "dungeons" or "zones"
-        -- Browsing a newly chosen recommendation deliberately replaces
-        -- this tab's prior selection, not the other Browse tab's.
-        browseTabs[w.mode]=nil
-        browseFilters[w.mode]=nil
-        chooseBrowseArea(place.id)
+        -- An explicit review of the current run is temporary. Preserve
+        -- the saved Browse filters, choice and scroll for the usual tab.
+        if transientDungeon then w.temporaryDungeonReview=true
+        else
+            w.temporaryDungeonReview=nil
+            browseTabs[w.mode]=nil
+            browseFilters[w.mode]=nil
+            chooseBrowseArea(place.id)
+        end
         -- A prior area badge must not hide the new recommendation.
         w.questKind=nil
         local previousBatch=w.batch
@@ -16053,7 +16103,7 @@ local function buildWindow()
         local section=w.sectionNav.current
         -- Remember only the visible section within this character/session.
         -- A transient zone detail and a quest preview never become a default.
-        w.closedSection=(section=="rank" or section=="dungeons") and validName(who)
+        w.closedSection=not w.temporaryDungeonReview and (section=="rank" or section=="dungeons") and validName(who)
             and {name=section,character=who,owner=AT.char} or nil
         if w.batchView then
             safe(w.batchView.RememberClosedBagOffer,w.batchView)
@@ -16069,7 +16119,10 @@ local function buildWindow()
         end
         if event=="UNIT_IN_RANGE_UPDATE" or event=="UNIT_CONNECTION" or event=="UNIT_PHASE" or event=="UNIT_FLAGS"
             or event=="UNIT_LEVEL" and (not plain(qid) or qid~="player") then
-            if w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
+            if w:IsShown() and w.batchView and w.batchView.IsWatchingCurrentDungeon
+                and w.batchView:IsWatchingCurrentDungeon() and validName(qid) and qid:match("^party[1-4]$") then
+                queueRefresh(false,true)
+            elseif w:IsShown() and w.partyAuto and w.result and validName(qid) and qid:match("^party[1-4]$") then
                 local old=w.result.levelingNearbyParty
                 local ready=AT.ReadLevelGuideNearbyParty(w.result)
                 if (old and old.key)~=(ready and ready.key) then
