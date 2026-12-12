@@ -7870,6 +7870,17 @@ refs[780][2]=refs[780][2] or {"item",4849,8,{{1412,0.558,0.875},{1412,0.5519,0.8
 
 end
 
+-- Ordered proof points on existing ordinary reciprocal edges. Stage
+-- costs are exact integer graph costs independently recomputed at release.
+-- This is not a bridge, transit permission, or a stored rendered line.
+db.MapPinOrdinaryCorridor={
+ build="71139",topology="709e75820390ed725deb8c41be51b9042ec78ba3b7a3ce0c290f4cbbec0a6b6b",component=5422,
+ a={1445,-373,-379,35.664546966552734},b={1411,-20,-587,34.78797149658203},
+ guards="1,9502,1850,10269,2969;2,1308,-5114,2304,-3650;2,-1576,-558,-819,547;1,9741,902,9874,1040;1,2700,-374,2884,-223;2,182,-4875,448,-4556;2,-502,-2767,-343,-2534;2,-2451,-2053,-2312,-1836;2,-2424,-463,-2226,-288;1,6281,458,6468,620;2,3282,931,3434,1083;2,2244,-2624,2400,-2457;2,-5537,-2521,-5345,-2355;2,834,864,1065,1100;2,-1832,3086,-1534,3324;2,-4518,132,-4335,304;2,-3212,-2945,-3048,-2766;2,3538,-4480,3720,-4330",
+ [1]={{-373,-379,0},{-443,-311,197823408},{-285,-317,397889458},{-108,-363,593943302},{29,-458,791381928},{149,-597,987501822},{-20,-587,1187354662}},
+ [2]={{-373,-379,0},{-428,-287,148438626},{-303,-313,297463038},{-173,-356,445274240},{-29,-369,594659022},{33,-484,743239788},{-20,-587,891423566}},
+}
+
 -- BEGIN 71139 verified manual-pin standing approaches
 -- Actual selected pin is never changed; its separate visible walking approach stops on stable ground.
 db.MapPinApproachWitnesses = {[1]={build="71139",charts={[1446]=true,[1449]=true},map=1449,rows={

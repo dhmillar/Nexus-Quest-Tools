@@ -1042,7 +1042,7 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy,witness
 end
-local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap)
+local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly)
     -- The origin proof belongs to this request, not future player movement or a later objective.
     local witness
     if witnessOrigin then
@@ -1165,7 +1165,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
             C_Timer.After(0,projectBatch)
         end
         projectBatch()
-    end,false,goals,onWork,nil,verifiedContours,visitCap)
+    end,false,goals,onWork,ordinaryOnly,verifiedContours,visitCap)
     return function() stopped=true;cancel() end
 end
 -- Exact, collision-sampled native leg. Endpoints must remain in their surveyed
@@ -4976,6 +4976,126 @@ local function nativePinContour(D,sx,sy,tx,ty,from,to,chart,row,reverse,onEndcap
     return contours
 end
 
+local function ordinaryCorridorGuards(source,world)
+    local guard=source and source[world]
+    if not guard then return end
+    local signature={}
+    for i,r in ipairs(guard) do signature[i]=table.concat(r,",") end
+    return table.concat(signature,";")
+end
+
+local function ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
+    local rule=AT.NQTDB and AT.NQTDB.MapPinOrdinaryCorridor
+    if not rule or not D or D.world~=1 or D.cells~=67 or not D.endpointFlags2
+        or D.navigationBuild~=tonumber(build) or rule.build~=build
+        or rule.topology~=D.topologyProof then return end
+    local A,B=rule.a,rule.b
+    local X,Y=D.tx*D.cells,D.ty*D.cells
+    local function endpoint(p,i,j,r)
+        return p.map==r[1] and i+X==r[2] and j+Y==r[3]
+    end
+    local forward=endpoint(from,sx,sy,A) and endpoint(to,tx,ty,B)
+    if not forward and not (endpoint(from,sx,sy,B) and endpoint(to,tx,ty,A)) then return end
+    local side=playerSide()
+    local plan=rule[side]
+    local w,x,y=project(from)
+    local px,py,pz,pw=call(UnitPosition,"player")
+    local indoors,instance=call(IsIndoors),call(IsInInstance)
+    if not plan or #plan~=7 or issecretvalue and (issecretvalue(indoors) or issecretvalue(instance))
+        or indoors~=false or instance~=false or w~=D.world or not finite(pw) or pw~=w
+        or not (finite(px) and finite(py) and finite(pz)) or (px-x)^2+(py-y)^2>.5^2
+        or abs(pz-(forward and A or B)[4])>2 then return end
+    local function nativeZone(point,u,v)
+        local info=call(C_Map.GetMapInfo,point.map)
+        local kind=(not issecretvalue or not issecretvalue(info)) and type(info)=="table" and rawget(info,"mapType")
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        if not finite(kind) or kind~=zone then return false end
+        local back=projectOut(D.world,u,v,point.map)
+        return back~=nil and abs(back.x-point.x)<=.000001 and abs(back.y-point.y)<=.000001
+    end
+    local goalWorld,goalX,goalY=project(to)
+    if goalWorld~=w or not nativeZone(from,x,y) or not nativeZone(to,goalX,goalY) then return end
+    local raw=AT.NQTDB.FactionSettlementHazards
+    if ordinaryCorridorGuards(raw,D.world)~=rule.guards then return end
+    local watched=factionHazards(D.world)
+    if not watched or not approachSafe(D,watched,from,sx,sy)
+        or not approachSafe(D,watched,to,tx,ty) or localContours(D,sx,sy,tx,ty) then return end
+    for _,r in ipairs(plan) do
+        local i,j=r[1]-X,r[2]-Y
+        local mask,_,layer,narrow=bits(D,i,j)
+        if not mask or layer or narrow or component(D,i,j)~=rule.component then return end
+    end
+    return plan,forward,side,raw
+end
+
+local function solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guardSource,callback,onWork)
+    local stopped,sub=false,nil
+    local points,cumulative={},{}
+    local index=forward and 1 or #plan
+    local direction=forward and 1 or -1
+    local total=plan[#plan][3]/UNIT*TILE/D.cells
+    local offset=0
+    local X,Y=D.tx*D.cells,D.ty*D.cells
+    local tiles,seal,guardSeal=D.tiles,D.topologyProof,AT.NQTDB.MapPinOrdinaryCorridor.guards
+    local function contextValid()
+        return not stopped and playerSide()==side and rawequal(D.tiles,tiles) and D.topologyProof==seal
+            and rawequal(AT.NQTDB.FactionSettlementHazards,guardSource)
+    end
+    local step
+    step=function()
+        if not contextValid() or ordinaryCorridorGuards(guardSource,D.world)~=guardSeal then
+            if not stopped then callback(nil,"unavailable") end
+            return
+        end
+        local a,b=plan[index],plan[index+direction]
+        if not b then
+            if #points<2 or abs(offset-total)>.00001 then callback(nil,"unavailable");return end
+            cumulative[#cumulative]=total
+            callback({waypoints=points,cumulativeYards=cumulative,yards=total,
+                navVersion=api.NavVersion(),roadAware=false,targetIndex=1})
+            return
+        end
+        -- Six stages share no more than the original long-route ceiling.
+        -- Only ordinary atlas edges are allowed; do not restart a stage
+        -- internally to drop a shortcut or take a second visit budget.
+        sub=beginPath(D,a[1]-X,a[2]-Y,b[1]-X,b[2]-Y,from,{to},function(path,why,winner,ready)
+            if stopped then return end
+            if not contextValid() then callback(nil,"unavailable");return end
+            if not path then callback(nil,why,winner,ready);return end
+            local leg=abs(b[3]-a[3])/UNIT*TILE/D.cells
+            if abs(path.yards-leg)>.00001 or #path.waypoints<2 then callback(nil,"unavailable");return end
+            local k=1
+            if #points>0 then
+                local wa,ax,ay=project(points[#points])
+                local wb,bx,by=project(path.waypoints[1])
+                if wa~=D.world or wb~=wa or (ax-bx)^2+(ay-by)^2>.05^2 then
+                    callback(nil,"projection");return
+                end
+                k=2 -- one verified shared checkpoint, not another movement edge
+            end
+            local function append()
+                if stopped then return end
+                if not contextValid() then callback(nil,"unavailable");return end
+                if onWork then onWork() end
+                for _=1,64 do
+                    local point=path.waypoints[k]
+                    if not point then
+                        index,offset=index+direction,offset+leg
+                        step();return
+                    end
+                    points[#points+1]=point
+                    cumulative[#cumulative+1]=offset+path.cumulativeYards[k]
+                    k=k+1
+                end
+                C_Timer.After(0,append)
+            end
+            append()
+        end,nil,onWork,nil,true,nil,floor(DISTANT_CONNECTED_VISITS/(#plan-1)),true)
+    end
+    step()
+    return function() stopped=true;if sub then sub() end end
+end
+
 local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     if not coastObjective then
         local leg=surveyedLeg(from,to,false,true);if leg then callback(leg);return function()end end
@@ -5036,7 +5156,9 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
     else
         shortcut,shortcutRow,shortcutBack,shortcutEndcap=nativePinWitness(D,from,to,build)
     end
-    if not (domainOK or allowReverse or allowRelay or same or shortcut) then return api.WalkPath(owner,from,to,callback,onWork,true) end
+    local corridor=not coastObjective and D and D.world==1 and from and to
+        and (from.map==1445 and to.map==1411 or from.map==1411 and to.map==1445)
+    if not (domainOK or allowReverse or allowRelay or same or shortcut or corridor) then return api.WalkPath(owner,from,to,callback,onWork,true) end
     local saved=verified[from]
     local _,sx,sy=startCell(from)
     local tx,ty=transform(D,to,false)
@@ -5059,6 +5181,10 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
         end
     end
     if not (sx and tx) then return existing() end
+    if corridor then
+        local plan,forward,side,guards=ordinaryPinCorridor(D,from,to,sx,sy,tx,ty,build)
+        if plan then return solveOrdinaryPinCorridor(D,from,to,plan,forward,side,guards,callback,onWork) end
+    end
     if shortcut then
         local contours=nativePinContour(D,sx,sy,tx,ty,from,to,shortcut,shortcutRow,shortcutBack,shortcutEndcap)
         if contours then return beginPath(D,sx,sy,tx,ty,from,{to},callback,nil,onWork,contours) end
