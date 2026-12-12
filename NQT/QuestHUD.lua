@@ -3131,7 +3131,13 @@ local function showObjectiveMobTip(owner)
                 region,build,kind==1 and "party" or "solo")
         end
     end
-    local loot=sample and openedLootText(sample,mode,false) or source
+    local sparse
+    if not sample and not source and owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait then
+        local live=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
+        if live then sparse=lifecycle.sparseOpenedTip(qid,item,live,npc) end
+    end
+    local loot=sample and openedLootText(sample,mode,false) or source or sparse
+    tip.sparseOpenedReceipt=sparse~=nil
     if loot then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
     tip.loot:SetText(loot or "")
@@ -3224,6 +3230,134 @@ function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record
     end
 end
 
+-- This is source evidence only. It deliberately does not alter the candidate
+-- list, mob identity mapping, click handler, or what World Routes may target.
+function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o)
+    local byItem=bucket and id(qid) and bucket[qid]
+    local entry=byItem and id(item) and byItem[item]
+    if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
+        or not lifecycle.overflowSignature(o) or field(o,"numRequired")~=entry.count
+        or call(AT.ResolveRankQuestObjectiveItem,qid,o,field(o,"text"))~=item then return end
+    if call(Q and Q.IsOnQuest,qid)~=true then return end
+    local function veto(v) return not ordinary(v) or v==true or v==1 end
+    if veto(call(Q.IsFailed,qid)) or veto(call(Q.IsQuestDisabledForSession,qid))
+        or veto(call(Q.ReadyForTurnIn,qid)) or veto(call(Q.IsComplete,qid))
+        or veto(call(Q.IsQuestFlaggedCompleted,qid)) then return end
+    local record,good=lifecycle.overflowRecord(o)
+    if not good or record and record~=entry.record then return end
+    for _,k in ipairs(lifecycle.overflowItemIDs) do
+        if not ordinary(o[k]) or (o[k]~=nil and o[k]~=item) then return end
+    end
+    for _,k in ipairs(lifecycle.overflowForeignIDs) do
+        if not ordinary(o[k]) or o[k]~=nil then return end
+    end
+    local label=field(o,"text")
+    for linked in label:gmatch("|Hitem:(%d+)") do if tonumber(linked)~=item then return end end
+    local done,total=label:match("(%d+)%s*/%s*(%d+)")
+    if done and (tonumber(done)~=field(o,"numFulfilled") or tonumber(total)~=entry.count) then return end
+    local locale,group=call(GetLocale),call(IsInGroup)
+    if not ordinary(locale) or (locale~="enUS" and locale~="enGB") or not is(group,"boolean") then return end
+    local v,raw=call(GetBuildInfo)
+    local b=(is(raw,"number") or is(raw,"string")) and tonumber(raw)
+    if not is(v,"string") or v~="1.60.1" or (b~=71139 and b~=71309 and b~=71346) then return end
+    local faction=call(UnitFactionGroup,"player")
+    if not ordinary(faction) then return end
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local _,_,race=call(UnitRace,"player")
+    if not side or not id(race) or call(AT.QuestCatalogRaceAllows,entry.mask,race,side)~=true then return end
+    local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
+    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+    if containers and containers[qid] and containers[qid][item] or origin and origin[qid]==2 then return end
+    local mode=group and 1 or 0
+    local rows=entry[mode]
+    if rows then return rows,mode,b end
+end
+
+function lifecycle.sparseOpenedTip(qid,item,o,npc)
+    local rows,mode,b=lifecycle.verifiedOpenedEvidence(AT.RankQuestSparseOpenedEvidence,qid,item,o)
+    if not id(npc) then return end
+    for _,r in ipairs(rows or {}) do
+        if r[1]==npc and r[5]<=b then
+            return ("Recorded source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nToo little evidence for a drop-rate estimate."):format(
+                r[5],r[2],r[2]==1 and "" or "s",r[3],mode==1 and "party" or "solo",r[3]==1 and "" or "s")
+        end
+    end
+end
+
+function lifecycle.hiddenEvidenceCount(qid,item,o)
+    local rows,_,b=lifecycle.verifiedOpenedEvidence(AT.RankQuestHiddenOpenedEvidence,qid,item,o)
+    local count=0
+    for _,r in ipairs(rows or {}) do
+        if r[5]<=b and call(AT.GetForeverDropSampleSourceName,r[1]) then count=count+1 end
+    end
+    return count
+end
+
+function lifecycle.closeOpenedReceipt(anchor)
+    local tip=GameTooltip
+    if tip and type(tip.IsOwned)=="function" and tip:IsOwned(anchor) then tip:Hide() end
+    if lifecycle.openedReceiptOwner==anchor then lifecycle.openedReceiptOwner=nil end
+end
+
+function lifecycle.stopOpenedReceipts()
+    if lifecycle.openedReceiptOwner then lifecycle.closeOpenedReceipt(lifecycle.openedReceiptOwner) end
+    if objectiveMobTip and objectiveMobTip.sparseOpenedReceipt and objectiveMobTip.owner then
+        hideObjectiveMobTip(objectiveMobTip.owner)
+    end
+end
+
+function lifecycle.hideOpenedReceipts(b,first)
+    local rows=b.lootEvidenceLinks
+    if not rows then return end
+    for i=first or 1,#rows do
+        local a=rows[i]
+        lifecycle.closeOpenedReceipt(a)
+        a.qid,a.item,a.signature,a.record=nil,nil,nil,nil
+        a:Hide()
+    end
+end
+
+function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h)
+    local sig,record=lifecycle.overflowSignature(o)
+    if not sig then return end
+    b.lootEvidenceLinks=b.lootEvidenceLinks or {}
+    local a=b.lootEvidenceLinks[index]
+    if not a then
+        a=CreateFrame("Frame",nil,b)
+        a:EnableMouse(true)
+        a:SetFrameLevel(b:GetFrameLevel()+2)
+        a:SetScript("OnEnter",function(self)
+            if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
+            local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
+            if not live then return end
+            local rows,mode,build=lifecycle.verifiedOpenedEvidence(AT.RankQuestHiddenOpenedEvidence,self.qid,self.item,live)
+            if not rows or lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
+            stopQuestHover()
+            local tip=GameTooltip
+            tip:SetOwner(self,"ANCHOR_RIGHT")
+            tip:SetText("Additional recorded loot sources")
+            for _,r in ipairs(rows) do
+                local name=r[5]<=build and call(AT.GetForeverDropSampleSourceName,r[1])
+                if name then
+                    tip:AddLine(name.." (NPC "..r[1]..")",.88,.82,.66,true)
+                    tip:AddLine(openedLootText(r,mode,false),.69,.82,.88,true)
+                end
+            end
+            tip:AddLine("Historical observations only. This list does not change your target.",.68,.74,.80,true)
+            lifecycle.openedReceiptOwner=self
+            tip:Show()
+        end)
+        a:SetScript("OnLeave",lifecycle.closeOpenedReceipt)
+        a:SetScript("OnHide",lifecycle.closeOpenedReceipt)
+        b.lootEvidenceLinks[index]=a
+    else lifecycle.closeOpenedReceipt(a) end
+    a.qid,a.item,a.signature,a.record=qid,item,sig,record
+    a:ClearAllPoints();a:SetPoint("TOPLEFT",b,"TOPLEFT",12,-y)
+    local tw=call(label.GetUnboundedStringWidth,label)
+    a:SetSize(is(tw,"number") and math.max(24,math.min(label:GetWidth(),tw+3)) or label:GetWidth(),h)
+    a:Show()
+end
+
 function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
     if not objective then return end
     local v,raw=call(GetBuildInfo)
@@ -3237,6 +3371,8 @@ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
     if rejected then return end
     if sample then return openedLootText(sample,mode,false) end
     local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
+    local sparse=not seen and lifecycle.sparseOpenedTip(qid,item,objective,npc)
+    if sparse then return sparse end
     local region=id(map) and mapName(map)
     if id(seen) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
         and not region:find("[|%c]") then
@@ -3302,8 +3438,14 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     end
     button.questId,button.mobName,button.overflow,button.displayID,button.npcID=qid,name,overflow,display,npc
     button.sharedDropPortrait=shared
+    if objectiveMobTip and objectiveMobTip.owner==button and objectiveMobTip.sparseOpenedReceipt then hideObjectiveMobTip(button) end
     button.allowLootSample=allowLoot
     button.lootWitnessObjective=witness
+    button.sparseLootSignature,button.sparseLootRecord=nil,nil
+    local exact=AT.RankQuestSparseOpenedEvidence and AT.RankQuestSparseOpenedEvidence[qid]
+    if allowLoot and id(npc) and not shared and exact and exact[sourceItem] then
+        button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
+    end
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
 end
 local function resetObjectiveMobButtons(buttons,first)
@@ -3313,6 +3455,7 @@ local function resetObjectiveMobButtons(buttons,first)
         button.questId,button.mobName,button.overflow,button.displayID,button.npcID,button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=nil,nil,nil,nil,nil,nil,nil,nil,nil
         button.sharedDropPortrait=nil
         button.allowLootSample=nil;button.lootWitnessObjective=nil
+        button.sparseLootSignature,button.sparseLootRecord=nil,nil
         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
         button:Hide()
     end
@@ -3323,7 +3466,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
     local offset=math.max(0,fontOffset())
     local top=hasDetail and 42 or 24
-    local used,height,iconsUsed,hitsUsed=0,top+2*offset,0,0
+    local used,height,iconsUsed,hitsUsed,lootLinks=0,top+2*offset,0,0,0
     local function add(label,indent,r,g,blue)
         used=used+1
         local f=b.objectives[used]
@@ -3602,9 +3745,18 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                     add(bullet..label,0)
                 end
+                if not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
+                    local count=lifecycle.hiddenEvidenceCount(row.id,item,o)
+                    if count>0 then
+                        local f,y,h=add(("More recorded loot sources (%d)"):format(count),0,.58,.83,.87)
+                        lootLinks=lootLinks+1
+                        lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h)
+                    end
+                end
             end
         end
     end
+    lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
         local missingTool=call(AT.GetRankQuestMissingToolHint,row.id,list)
         if is(missingTool,"string") then add(missingTool,0,1,.68,.40) end
@@ -4700,6 +4852,7 @@ local function arrange()
             if minimized then
                 resetObjectiveMobButtons(b.objectiveMobIcons)
                 resetObjectiveMobButtons(b.objectiveMobHits)
+                lifecycle.hideOpenedReceipts(b)
                 for _,objective in ipairs(b.objectives) do objective:Hide();objective:SetText("") end
                 rowHeight=link and 66 or (detail and 49 or 30+offset)
             else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,assemblyState,landmarkHint) end
@@ -4922,6 +5075,7 @@ function lifecycle.sync()
 end
 
 function AT.RefreshQuestHUD()
+    if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.clockStop()
         lifecycle.feeView=nil

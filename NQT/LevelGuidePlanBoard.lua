@@ -377,6 +377,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.accent,c,9,4,33,2)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
+                local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
                 local bag=p and p.kind=="bag"
                 local payout=p and p.kind=="payout"
                 local chapter=p and p.chapter
@@ -389,7 +390,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     or steady and "SUSTAINED / ZONE PLAN"
                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
-                    ..(dungeon and p.stage=="prep" and "DUNGEON PREP" or kinds[p.kind])
+                    ..(dungeon and p.stage=="prep" and (aboveBand and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
                 local title=p and p.title or empty and (i==1 and "No verified plan yet" or "Other options")
                     or "No second confirmed plan"
@@ -439,7 +440,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     local party=ready.party=="formed" and "Party formed, readiness unverified"
                         or ready.party=="raid" and "Switch from raid to a five-player party"
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                    note=ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
+                    note=aboveBand and "Above the normal run range. Check party, entry and travel."
+                        or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
                         or party..". Entry and travel not verified."
                 end
                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end

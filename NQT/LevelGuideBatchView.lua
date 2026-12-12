@@ -6238,11 +6238,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return
         end
         local c=AT.ReadLevelingActivityContext(w.result)
+        -- Compare already includes distinct dungeon prep by default. A
+        -- saved explicit opt-out also excludes this additional cohort.
+        c.aboveBandDungeonPrep=dungeonPreference(characterKey())~=false
         local cached=self.activityCache
         if not cached or cached.snapshot~=w.result or not c.guid or cached.owner~=c.owner or cached.guid~=c.guid
             or cached.mapID~=c.mapID or cached.level~=c.level or cached.rawMapID~=c.rawMapID
             or cached.faction~=c.faction or cached.slots~=c.slots or cached.partyCount~=c.partyCount or cached.raid~=c.raid
-            or cached.inInstance~=c.inInstance or cached.onTaxi~=c.onTaxi or cached.bagFlavor~=c.bagFlavor then
+            or cached.inInstance~=c.inInstance or cached.onTaxi~=c.onTaxi or cached.bagFlavor~=c.bagFlavor
+            or cached.aboveBandDungeonPrep~=c.aboveBandDungeonPrep then
             c.snapshot=w.result
             c.dungeon=id(c.level) and c.level<60 and id(c.mapID) and c.guid and type(AT.CollectLevelingDungeonActivities)=="function"
                 and read(AT.CollectLevelingDungeonActivities,w.result,c) or {}

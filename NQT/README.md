@@ -453,6 +453,8 @@ The orange objective badge and unit tooltip cover additional exact active outdoo
 
 ### Rank Quest additional loot sources
 
+An exact corpse observation with too few opened loots appears as a recorded source on the existing creature hover, not as an estimated drop rate. For a few objectives whose older observations cannot be represented by a unique target portrait, hover **More recorded loot sources** to see the named source and its original build/mode/counts separately. Neither display changes the target list or your route. Data adapts the [pinned Efficient Games Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Open the +N menu on a quest objective and hover over a creature to see evidence for that exact source when available. The hover preserves the observation's original Forever build, solo or party mode, and opened-loot denominator. It does not invent odds or transfer a sample from a different creature. Selecting the target remains a manual click.
 
 ### In-world quest-loot sources

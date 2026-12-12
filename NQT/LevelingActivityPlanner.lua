@@ -104,6 +104,7 @@ local function normalize(context,p)
     local first=steps[1]
     ready.upperAccessCheck=p.stage=="prep" and get(AT.IsLevelingUpperBlackrockPrep,first.questID,
         type(p.token)=="table" and p.token.placeID or p.id:match("^(.*):%d+$"))==true or nil
+    ready.prepAboveBand=p.kind=="dungeon" and p.stage=="prep" and r.prepAboveBand==true or nil
     local action=p.disposition=="actionable" and first.actionable and e.available>0
     if first.kind=="pickup" or first.kind=="open_item" then
         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
@@ -122,6 +123,18 @@ local function normalize(context,p)
         -- is not an instruction to set out or proof of a passable route.
         action=action and context.inInstance==false and first.kind=="pickup" and first.mapID==context.mapID and first.routeEvidence=="scene"
             and first.actor~=nil and first.questID~=nil and first.x~=nil
+        if ready.prepAboveBand then
+            local t=p.token
+            -- This is one current paying quest, not a scored dungeon run.
+            if not (action and context.aboveBandDungeonPrep==true and context.onTaxi==false
+                and type(t)=="table" and t.prepAboveBand==true
+                and t.rawMapID==context.rawMapID and t.owner==context.owner and t.guid==context.guid
+                and t.level==context.level and t.faction==context.faction and id(t.entity)
+                and t.questID==first.questID and t.actor==first.actor and t.mapID==first.mapID
+                and t.x==first.x and t.y==first.y and e.available==1
+                and e.rewardScope=="after_dungeon_quest" and e.reportedXP>0
+                and e.reportedXP==t.exactPickupXP and e.estimatedXP==0 and e.unknownRewards==0) then return end
+        end
     elseif p.stage=="run" then
         -- The provider may document a genuinely entered instance later.
         -- A manually chosen run is required, not inferred from headcount.
@@ -169,6 +182,7 @@ local function priority(p)
             return 4
         end
         if p.kind=="dungeon" then
+            if p.readiness.prepAboveBand then return 3.4 end
             return p.stage=="prep" and p.evidence.rewardScope=="after_dungeon_quest"
                 and p.evidence.reportedXP>0 and 3.5 or 3
         end
@@ -338,7 +352,11 @@ function AT.DecideLevelingActivity(context,candidates)
     elseif first.stage=="bag_start" then
         out.reasonCode,out.reason="bag_start","Open the verified quest-starting item in your bags. No travel is needed to start."
     elseif first.stage=="prep" then
-        out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
+        if first.readiness.prepAboveBand then
+            out.reasonCode,out.reason="local_prep_above_band","This quest still pays XP. The dungeon run is outside your recommended level range."
+        else
+            out.reasonCode,out.reason="local_prep","A local dungeon quest is ready to pick up; entry and group readiness are separate."
+        end
     elseif first.stage=="run" then
         out.reasonCode,out.reason="verified_run","Your selected run is ready in the current instance."
     else
@@ -1102,7 +1120,7 @@ function AT.SameLevelingActivityChoice(before,after)
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y"}) do
+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","exactPickupXP"}) do
         if a[key]~=b[key] then return false end
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
