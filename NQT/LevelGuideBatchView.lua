@@ -2062,11 +2062,27 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.pickupHandoff={source=self.census,area=self.area.id,accepted=qid,contact=e.contact,
             owner=AT.char,character=self.mapCharacter,members=self.contactGroup}
     end
+    local function chapterLegStamp(area,item)
+        return {areaID=area.id,id=item.id,name=item.name}
+    end
     function desk:ArmChapter(area,first,chapter)
         local contact=chapterContact(area,first.item,w.result.currentMap)
         if not contact then return end
         self.chapterRun={owner=AT.char,guid=characterKey(),faction=contact.faction,map=contact.map,source=area.id,
-            edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false}
+            edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false,
+            pickup=chapterLegStamp(area,first.item)}
+    end
+    local function retireChapterLeg(r)
+        local follow=picker.expeditionFollow
+        if follow then follow:RetireChapterLeg(r,r.quest) end
+        r.pickup=nil
+    end
+    function desk:StopChapter(r)
+        if self.chapterRun==r then
+            self.chapterRun=nil
+            if self.chosen and self.chosen.scope=="chapter" then self.chosen=nil end
+            self.focus,self.focusStamp,self.reading=nil,nil,nil
+        end
     end
     -- An already-open exact native NPC offer can be acted on even when
     -- the stock detail/greeting has no POI. The chapter's saved point is
@@ -2111,13 +2127,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
             r.index,r.quest,r.contact,r.accepted,r.waiting,r.openPickup=r.index+1,qid,pending.step.contact,true,false,nil
             self.chosen={id=r.source,owner=r.owner,character=r.guid,scope="chapter",level=w.result.level,questID=qid}
-            return
-        end
-        if r.quest~=qid or r.waiting then return end
-        if accepted and read(liveMap)==r.map then
+            r.pickup=pending.pickup
+        elseif r.quest~=qid or r.waiting then return
+        elseif accepted and read(liveMap)==r.map then
             r.accepted=true
         elseif event=="QUEST_TURNED_IN" and r.accepted then
             r.waiting=true
+            retireChapterLeg(r)
+        end
+        local follow=picker.expeditionFollow
+        if accepted and r.accepted and read(liveMap)==r.map and follow and r.pickup
+            and not (self.preview or self.roadbook or self.followHere) and frame.areaMode=="leveling" and (not picker.planBoard or not picker.planBoard:IsShown()) then
+            follow:StartChapterLeg(r,r.pickup,qid)
+            r.pickup=nil
         end
     end
     function desk:ChapterChoice(areas)
@@ -2137,6 +2159,15 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if map~=r.map or read(IsInInstance)~=false then return end
         local paid=w.result.completed and w.result.completed[r.quest]==true
             or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
+        -- The Guide may have been closed while an already witnessed leg
+        -- paid. Use the exact completed receipt, not a removed/log-ready
+        -- row, before the later pickup can even be considered.
+        local Q=C_QuestLog
+        if r.accepted and not r.waiting and paid and read(Q and Q.IsOnQuest,r.quest)==false
+            and read(Q and Q.IsRepeatableQuest,r.quest)~=true then
+            r.waiting=true
+            retireChapterLeg(r)
+        end
         if r.waiting and paid then
             local nextStep=r.edges[r.index+1]
             if not nextStep or nextStep.dungeon or nextStep.contact.map~=r.map or nextStep.areaID~=r.source then
@@ -2156,12 +2187,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                                 and now.faction==expected.faction
                                 and math.abs(now.x-expected.x)+math.abs(now.y-expected.y)<=.0015 then
                                 r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
+                                r.pickup=chapterLegStamp(a,row)
                                 self.focus,self.reading=row.id,nil
                                 self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
                                     level=w.result.level,questID=row.id}
                                 return a
                             elseif not now and nextStep.requires==r.quest and openChapterStep(a,row,expected,w.result) then
-                                r.openPickup={step=nextStep,snapshot=w.result}
+                                r.openPickup={step=nextStep,snapshot=w.result,pickup=chapterLegStamp(a,row)}
                                 self.focus,self.focusStamp,self.reading=row.id,nil,nil
                                 return a
                             end
@@ -3697,7 +3729,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if sheet:IsShown() then closeSheet() end
     end)
     follow.stop=theme.button(sheet,"Stop following",108,24,0,0,function()
-        if sheet:IsShown() then clear();follow:Render() end
+        if not sheet:IsShown() then return end
+        local chapter=run and run.chapter
+        clear()
+        if chapter then desk:StopChapter(chapter);frame:Update()
+        else follow:Render() end
     end)
     follow.scroll=CreateFrame("ScrollFrame",nil,sheet)
     follow.scroll:EnableMouse(true)
@@ -4539,6 +4575,32 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     function follow:ReplaceStop(qid)
         if acceptedPreview and acceptedPreview.item.id~=qid then acceptedPreview=nil end
         if run and not run.members and (run.phase=="armed" or run.phase=="withdrawn") and run.item.id~=qid then clear() end
+    end
+    function follow:StartChapterLeg(chapter,entry,qid)
+        -- This is the acknowledged leg of an expressly selected chapter.
+        -- An offer or a held row alone never starts the drawer.
+        local snap=w.result
+        local chosen=desk.chosen
+        if not (entry and entry.id==qid and safeTitle(entry.name)
+            and chapter and chapter==desk.chapterRun and chapter.quest==qid and chapter.accepted and not chapter.waiting
+            and chosen and chosen.scope=="chapter" and chosen.questID==qid and chosen.id==chapter.source
+            and entry.areaID==chapter.source
+            and chapter.owner==AT.char and chapter.guid==characterKey() and chapter.faction==faction()
+            and showable() and snap.currentMap==chapter.map and read(UnitOnTaxi,"player")==false
+            and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true) then return end
+        if run then
+            if run.chapter==chapter and run.item.id==qid then return end
+            -- A newer explicitly followed stop takes precedence.
+            return
+        end
+        clear()
+        run={owner=chapter.owner,guid=chapter.guid,faction=chapter.faction,map=chapter.map,
+            area={id=entry.areaID},item={id=qid,name=entry.name},phase="held",chapter=chapter}
+        opened=run
+        watchControls(true)
+    end
+    function follow:RetireChapterLeg(chapter,qid)
+        if run and run.chapter==chapter and run.item.id==qid then self:Clear() end
     end
     function follow:ArmQuick(choice,area,item)
         -- The explicit Use next level action, not Preview or a rank-first

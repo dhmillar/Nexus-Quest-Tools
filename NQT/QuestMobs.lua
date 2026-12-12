@@ -1227,6 +1227,7 @@ local combatBranches={
 }
 function AT.GetQuestCombatSources(qid,objective,label)
     if AT.IsScriptedQuestObjective(qid,objective,label) then return end
+    if AT.GetRankQuestManualSceneHint and value(AT.GetRankQuestManualSceneHint,qid,objective) then return end
     if not english() or not pos(qid) or not public(objective,"table") then return end
 
     local kind=objective.type
@@ -1319,6 +1320,7 @@ end
 
 function AT.GetQuestKillMobName(qid,objective,label)
     if AT.IsScriptedQuestObjective(qid,objective,label) then return end
+    if AT.GetRankQuestManualSceneHint and value(AT.GetRankQuestManualSceneHint,qid,objective) then return end
     if not english() or not pos(qid) or not public(objective,"table") then return end
     local kind=objective.type
     if not public(kind,"string") or (kind~="monster" and kind~="kill") then return end
@@ -2944,8 +2946,95 @@ local fieldCreditActions={
     [98389]={"A Light in the Darkness","aa2aaaaa4e0ab3b2","H",{"webbed forsaken freed",477518,271961,"monster",0,6,71139,"Find and free the Webbed Victims inside Night's Web Hollow, northwest of Deathknell."}},
     [99411]={"Kyle's Gone Missing!","aa2aaaaa4e0ab3b2","H",{"kyle fed",480147,277154,"monster",0,1,71139,"Get Tender Strider Meat east of Bloodhoof Village. Put it down when you see Kyle in the village so he comes to eat."}},
 }
+-- Native scene counters can be monster-shaped even when the exact action is
+-- healing, conversation, waiting, rescue, or delivery. Keep the original
+-- friendly targeting options; only the matching held scene is not combat.
+-- Efficient Games, CC BY 4.0, exact Forever English templates; see README.
+local manualSceneCredits={
+    [4921]={"Lost in Battle","ffffffffffffffff","H",0,{"find mankrik's wife",382932,10668,"monster",0,1,71139,"Look for Mankrik’s wife at the small tauren camp near the Gold Road, then report back to the Crossroads.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [5625]={"Garments of the Light","0000000000000044","A",5,{"heal and fortify mountaineer dolf",382849,12427,"monster",0,1,71139,"Find wounded Mountaineer Dolf south of Kharanos. Cast Lesser Heal (Rank 2), then Power Word: Fortitude on him.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [5648]={"Garments of Spirituality","0000000000000080","H",5,{"heal and fortify grunt kor'ja",382607,12430,"monster",0,1,71139,"Find wounded Grunt Kor’ja just south of Razor Hill. Cast Lesser Heal (Rank 2), then Power Word: Fortitude.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [5650]={"Garments of Darkness","0000000000000010","H",5,{"heal and fortify deathguard kel",383114,12428,"monster",0,1,71139,"Find Deathguard Kel north of the Brill cemetery. Cast Lesser Heal (Rank 2), then Power Word: Fortitude.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [5727]={"Hidden Enemies","ffffffffffffffff","H",0,{"gauge neeru fireblade's reaction",480284,3216,"monster",0,1,71139,"Take the Lieutenant’s Insignia to Neeru Fireblade in the Cleft of Shadow and speak with him. This is a conversation.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [6129]={"Curing the Sick","aa2aaaaa4e0ab3b2","H",11,{"sickly gazelle cured",383980,12297,"monster",0,10,71139,"Use Curative Animal Salve on living Sickly Gazelles in the northern Barrens. Do not kill them.",{[71139]=true,[71346]=true}}},
+    [6402]={"Stormwind Rendezvous","ffffffffffffffff","A",0,{"speak with squire rowe",476346,17804,"monster",0,1,71139,"Meet Squire Rowe at the Stormwind gates to call Marshal Windsor. Gather your group first.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [6661]={"Deeprun Rat Roundup","ffffffffffffffff","",0,{"rats captured",383359,13017,"monster",0,5,71139,"Play Monty’s Rat Catcher’s Flute near living Deeprun Rats. Bring five live rats back to Monty.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [8945]={"Dead Man's Plea","ffffffffffffffff","",0,{"ysida freed",381321,16031,"monster",0,1,71139,"Find and free Ysida after reaching Baron Rivendare in Stratholme; Ysida is the hostage, not the boss.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [79946]={"A Brother In Need","55155555b1354c4d","A",2,{"find aeonas in the scarlet monastery",446870,217996,"talkTo",3,1,71139,"Find Aeonas inside the Scarlet Monastery after speaking with Katherine.",{[71139]=true,[71309]=true,[71346]=true}},{"learn more about aeonas from katherine",446962,218238,"monster",0,1,71139,"Ask Katherine about Aeonas first; looking for him in the monastery is a separate step.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [81765]={"Elrick, Paladin of the Silver Hand","55155555b1354c4d","A",2,{"speak with elrick and learn more",448780,221575,"monster",0,1,71139,"Speak with Elrick in Theramore to find out what he knows about the missing merchant.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [84213]={"Rift Away","ffffffffffffffff","",0,{"demo the technology",452362,212252,"monster",0,1,71139,"Use the Distant Communication Device to signal Jurgens when you reach the experiment site in Tirisfal or Westfall, then watch his demonstration.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [86813]={"Potential Panacea","ffffffffffffffff","",0,{"panacea administered",457454,236987,"monster",0,1,71139,"Give Bramblesnap’s Panacea to living Furze, then return to report what happened.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [90902]={"Rediscovering the Light","0000000000000010","H",2,{"injured deathguard healed",461780,259377,"monster",0,5,71139,"Cast Holy Light on Injured Deathguards. Each healed Deathguard counts toward this step.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [91208]={"Coming to Terms","0000000000000010","H",2,{"offer aid to the frightened paladin",462326,246143,"monster",0,1,71139,"Search the hills directly west of the chapel in Deathknell. Offer help to the frightened paladin instead of attacking.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [92596]={"The High Order","55155555b1354c4d","A",0,{"listen to rathiril sunlance",465191,251903,"monster",0,1,71139,"Sit down with Rathiril Sunlance and hear his account of the High Order.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [93030]={"The Knight of Mourning","aa2aaaaa4e0ab3b2","H",0,{"listen to the knight's tale",479552,276110,"monster",0,1,71139,"Speak to the Knight of Mourning and stay to hear the story of his unfinished oath.",{[71139]=true,[71346]=true}}},
+    [93044]={"A Cleansing Cry","ffffffffffffffff","",0,{"speak with mulara",466600,254930,"monster",0,1,71139,"Find Mulara in the cave in the middle of Gelkis Village. Ask for Tears of Theradras, then bring them to Uthek.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [94568]={"The Cult's True Plans","ffffffffffffffff","",0,{"learn what you can from the crystal",474392,264712,"monster",0,1,71139,"Speak to Talaanis Shadowsong first and stay nearby to observe the conversation with the crystal.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [95006]={"Stolen Power","ffffffffffffffff","",0,{"events observed",480572,278309,"monster",0,1,71139,"Tell Orokai you are ready and watch him show what he learned from the Faintly Glowing Branch.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [95034]={"The Debt","0000000000000010","H",2,{"speak with lumina windsinger",469647,259620,"monster",0,1,71139,"Talk to Lumina Windsinger in the Sepulcher and let her finish recounting the attack.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [95125]={"Ott's Masterwork","0000000000000010","H",2,{"watch ott craft the blade",469964,259966,"monster",0,1,71139,"Stand back and wait for Ott to finish forging the blade. The forging scene gives this credit.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [95285]={"Right Place, Wrong Time","aa2aaaaa4e0ab3b2","H",0,{"speak with sergeant ulka",472859,260383,"monster",0,1,71139,"Speak with the injured Sergeant Ulka in Dustwallow to hear what happened on Alcaz Isle.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [95432]={"Rise Up!","aa2aaaaa4e0ab3b2","H",0,{"ogre miners recruited",470581,260417,"monster",0,5,71139,"Recruit the Ogre Miners rather than attacking the miners. Speak to five of them for the recruitment objective.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [96322]={"A Revenge Now Bitter","ffffffffffffffff","",0,{"decide what to do with felflick",472838,264707,"monster",0,1,71139,"Speak to Felflick and choose how to answer his request for freedom. The choice is yours.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [96392]={"Farsen's Watch","ffffffffffffffff","A",0,{"use farsen's far sight",473136,264936,"monster",0,1,71139,"Ask Earthseer Farsen for Far Sight to observe the Dark Iron threat instead of looking for a fight target.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [96449]={"Aeonas's Secret Refuge","55155555b1354c4d","A",2,{"ride the old dinghy",473225,273097,"monster",0,1,71139,"Use the Old Dinghy moored just past Menethil Harbor’s northernmost dock to reach Newman’s Landing.",{[71139]=true,[71346]=true}}},
+    [96558]={"Soldier's Solace","ffffffffffffffff","",0,{"spirits put to rest",473570,255691,"monster",0,1,71139,"Recover the Battle Cache underneath the broken watchtower stones to put the spirits to rest.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [96674]={"Ewe Wandered Off","55155555b1354c4d","A",0,{"escaped sheep",473857,265988,"monster",0,6,71139,"Capture the escaped sheep and bring them back to Mirt. Defeating them won’t complete the rescue.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [97257]={"Call of Fire","0000000200000000","H",7,{"light the brazier of eternal flame",475632,268679,"monster",0,1,71139,"Carry the lit torch to Valanaar and light the Brazier of Eternal Flame before it expires.",{[71139]=true,[71309]=true,[71346]=true}},{"complete the ritual with olariaan",475684,268764,"monster",0,1,71139,"Wait at the Brazier of Offering for Olariaan to perform the ritual and light the flame.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [98447]={"The Valor Family","ffffffffffffffff","A",0,{"raven hill investigated",477671,272450,"monster",0,1,71139,"Investigate the place where you found the book at Raven Hill. Bring the family’s weapons, as Sirra suggested.",{[71139]=true,[71309]=true,[71346]=true}}},
+    [100360]={"You're Hired!","55155555b1354c4d","A",0,{"waylaid crates delivered",481841,280673,"monster",0,3,71346,"Deliver stocked Waylaid Crates to Marcy Baker at Three Corners in Redridge. Unfilled crates don’t complete the shipment.",{[71346]=true}}},
+    [100361]={"You're Hired!","aa2aaaaa4e0ab3b2","H",0,{"waylaid crates delivered",481842,280673,"monster",0,3,71346,"Deliver stocked Waylaid Crates to Dokimi at the trade hub near the Crossroads. Unfilled crates don’t complete the shipment.",{[71346]=true}}},
+    [100362]={"Special Deliveries","55155555b1354c4d","A",0,{"craftsman's writs fulfilled",481846,280676,"monster",0,3,71346,"Fulfill Craftsman’s Writs for the customers named in the orders, then return to Marcy Baker. Crafting the requested item alone isn’t delivery.",{[71346]=true}}},
+    [100363]={"Special Deliveries","aa2aaaaa4e0ab3b2","H",0,{"craftsman's writs fulfilled",481847,280676,"monster",0,3,71346,"Fulfill Craftsman’s Writs for the customers named in the orders, then return to Dokimi. Crafting the requested item alone isn’t delivery.",{[71346]=true}}},
+}
+function AT.GetRankQuestManualSceneHint(qid,o)
+    local p=pos(qid) and manualSceneCredits[qid]
+    if not p or not public(o,"table") or not public(o.finished,"boolean") or o.finished
+        or not public(o.text,"string") or #o.text>190 or not english() then return end
+    local caption=cleanObjective(o.text)
+    if not caption then return end
+    caption=caption:gsub("[%.!]+$","")
+    local rule
+    for i=5,#p do
+        if nativeFieldMatch(o,p[i],caption) then
+            if rule then return end
+            rule=p[i]
+        end
+    end
+    if not rule then return end
+    local build,version=cohortClientBuild()
+    if version~="1.60.1" or not build or rule[9][build]~=true then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not public(title,"string") or title~=p[1] or def and def[9]~=p[1] then return end
+    for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete","ReadyForTurnIn"}) do
+        local reader=Q and Q[check]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not public(state,"nil") and not (public(state,"boolean") and state==false
+                or public(state,"number") and state==0) then return end
+        end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
+    if not side or p[3]~="" and p[3]~=side then return end
+    if type(UnitRace)~="function" then return end
+    local ok,_,_,race=pcall(UnitRace,"player")
+    if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+        or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
+    if p[4]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,id=pcall(UnitClass,"player")
+        if not ok or not pos(id) or id~=p[4] then return end
+    end
+    return rule[8]
+end
+
 function AT.GetRankQuestCreditActionHint(qid,o)
     local p=pos(qid) and fieldCreditActions[qid]
+    if not p then return AT.GetRankQuestManualSceneHint(qid,o) end
     if not p or not public(o,"table") or not public(o.finished,"boolean") or o.finished
         or not public(o.text,"string") or #o.text>190 or not english() then return end
     local caption=cleanObjective(o.text)
