@@ -1,4 +1,4 @@
-## Level Guide
+## Map and quest guidance
 
-- Compass now shows an optional nearby turn-in when a verified ready quest reward is enough to reach the next level. It keeps your world plan and map pin unchanged.
-- If you abandon a followed pickup and the exact same giver is verified to offer it again, the guide can show **Retry Pickup**. This opens a preview only; it does not accept or track the quest for you.
+- A verified walking route that leaves and soon re-enters a round minimap can show the returning stretch as a quieter, separate line. The minimap never draws across the hidden portion or an unverified connection.
+- Rank Quest adds eight location-specific quest-tool directions, including the separate Felwood moonwells, the Gorishi hatchery, Fire Plume Ridge, and Mount Hyjal. Its extra item hint clears when the matching objective completes without hiding Blizzard's quest item button. The Mulgore mortar waits for eight cones in your bags.
