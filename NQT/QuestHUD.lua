@@ -3360,6 +3360,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         else add(line,indent,.12,.35,.32) end
     end
     if is(list,"table") then
+        local shownFieldHint
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"string") and label~="" then
@@ -3375,6 +3376,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 local captureNames,captureIDs
                 if item and not done then captureNames,captureIDs=call(AT.GetQuestCaptureCombatSources,row.id,item) end
                 local acquisition=not done and call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o)
+                local fieldHint=not row.partyOnly and not done and not acquisition
+                    and call(AT.GetRankQuestNativeFieldHint,row.id,o)
+                if is(fieldHint,"string") and fieldHint~=shownFieldHint then
+                    shownFieldHint=fieldHint
+                    if findNpc then label=label.."  |cff9bd6d4"..fieldHint.."|r"
+                    else acquisition=fieldHint end
+                end
                 if not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
                 end

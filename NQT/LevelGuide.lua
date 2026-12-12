@@ -13533,7 +13533,11 @@ local function buildWindow()
             if mode=="zones" and w.HasSelectedZoneReadyChanged
                 and w:HasSelectedZoneReadyChanged(rememberedBrowseArea(mode))
                 and not w:RefreshJourneyEvidence() then return end
-            if w.batchView then w.batchView:Hide() end
+            if w.batchView then
+                local p=w.batchView.areaPicker
+                if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
+                w.batchView:Hide()
+            end
             rememberCurrentBrowseTab()
             local choice=browseTabs[mode]
             w.mode,w.areaOffset,w.questOffset=mode,1,1
@@ -14339,6 +14343,11 @@ local function buildWindow()
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
+                if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackrock spire"
+                    and w.dungeonPlan and w.dungeonPlan.upperWing and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.CheckBlackrockSpireSealChange,result)==true then
+                    queueRefresh(false,true) -- two exact key-state items, no recensus
+                end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
                     and not (w.batchView and w.batchView:IsShown()) then

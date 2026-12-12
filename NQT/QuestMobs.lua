@@ -2031,6 +2031,109 @@ function AT.GetRankQuestHeldAssembly(qid,list)
     return AT.GetRankQuestSeaLionAssembly(qid,list)
 end
 
+-- Verified native active field instructions: Efficient Games 71139/71309/71346 (CC BY 4.0).
+-- Exact captions, typed IDs, witnesses and version limits; no positions or routing data.
+local verifiedFieldHints={
+    [79242]={"No Honor Among Thieves","ffffffffffffffff",{"found illari duskfeather",445980,215655,"talkTo",3,1,71139,"Look for Illari Duskfeather along the Arathi Highlands coast. Talk to her to get access to the stolen cache."}},
+    [84124]={"Legacy of Valor","ffffffffffffffff",{"altar honored",451736,166786,"criteriaTree",14,1,71139,"After the spectral champion yields, return to the Altar of Reverence."}},
+    [88812]={"Reclaiming Ravencrest","55155555b1354c4d",{"first power stone",459396,207959,"criteriaTree",14,1,71309,"Use the supplied ward on the remaining power stones by Ravencrest Monument, atop the cliffs at the tip of southern Azshara."},{"second power stone",459397,207961,"criteriaTree",14,1,71309,"Use the supplied ward on the remaining power stones by Ravencrest Monument, atop the cliffs at the tip of southern Azshara."},{"third power stone",459398,207963,"criteriaTree",14,1,71309,"Use the supplied ward on the remaining power stones by Ravencrest Monument, atop the cliffs at the tip of southern Azshara."}},
+    [91209]={"Continue Your Training","0000000000000010",{"report to shari stilwell in brill",462329,246152,"talkTo",3,1,71139,"Take the road east out of Deathknell and report to Shari Stilwell in Brill, Tirisfal Glades."}},
+    [91294]={"Touring the Grounds","0000000000000010",{"speak with hilda the breaker",462436,246389,"talkTo",3,1,71139,"Speak with Hilda the Breaker in Bandarion Keep."},{"speak with jorin croge",462437,246393,"talkTo",3,1,71139,"Speak with Jorin Croge in Bandarion Keep."},{"speak with ander solliden",462438,246394,"talkTo",3,1,71139,"Speak with Ander Solliden in Bandarion Keep."},{"speak with danitha morr",462439,246378,"talkTo",3,1,71139,"After touring the keep, speak with Danitha Morr, its leader."}},
+    [91697]={"Meet the Elders","ffffffffffffffff",{"elder pinespeaker met",463240,256650,"talkTo",3,1,71139,"Find Elder Pinespeaker inside Barkskin Burrow."},{"elder mistpaw met",470295,256627,"talkTo",3,1,71139,"Find Elder Mistpaw inside Barkskin Burrow."}},
+    [92009]={"Crate Expectations","ffffffffffffffff",{"shipment delivered to mount hyjal before it expires",463923,39304,"areaTriggerEnter",19,0,71139,"Deliver the crate to Kaylaena Springwhisper in Mount Hyjal before it expires. The sender can refill the cells."}},
+    [92016]={"Rootwork","ffffffffffffffff",{"nordrassil's deep roots examined",463944,42746,"areaTriggerEnter",19,0,71139,"Descend into the deepest part of the Well of Eternity to examine Nordrassil's roots."}},
+    [92101]={"Lifted by Legacy","00000002000000aa",{"tobin's spot visited",466710,40396,"areaTriggerEnter",19,0,71139,"Look for the carvings at the bottom of the Great Lift in Thousand Needles."}},
+    [92102]={"Praise","ffffffffffffffff",{"veteran of the third war met in mount hyjal",477684,265375,"talkTo",3,1,71139,"Bring the Embroidered Scabbard to the broken cannon in Mourning's Rest, Mount Hyjal. Use it there to meet the Veteran."}},
+    [92169]={"Paying Back the Pact","ffffffffffffffff",{"test the staff of the mountain",480576,236501,"criteriaTree",14,1,71139,"Use the Staff of the Mountain to strip the Blackthorne Pact druids' wards on Hyjal Summit, then defeat them."}},
+    [92593]={"Avalanche of Corruption","55155555b1354c4d",{"dae'gun horde tower scouted",465181,43106,"areaTriggerEnter",19,0,71139,"Enter the ruined Horde base at Dae'gun and scout from a high vantage point. Report back to Johun afterward."}},
+    [92597]={"Reading the Leylines","0000000100000000",{"use your read leyline ability near the thendal grove leyline",465190,218373,"criteriaTree",14,1,71139,"Go to the standing stones northeast of Thendal Grove, then use Read Leyline at the exposed leyline."}},
+    [92598]={"The Gift of Skysight","0000000200000000",{"use skysight near the elemental convergence",465193,219372,"criteriaTree",14,1,71139,"At the standing stones northeast of Thendal Grove, find the Elemental Convergence and use Skysight there."}},
+    [92643]={"The Turncoat","ffffffffffffffff",{"find the al'aketh turncoat",465282,253372,"talkTo",3,1,71139,"Investigate the secluded house just inside the highlands northwest of Valanaar."}},
+    [92849]={"The Missing Scholar","55155555b1354c4d",{"find fillion flamebreeze",465686,253002,"talkTo",3,1,71139,"Search the cave just north of the last clue for Fillion Flamebreeze."}},
+    [92947]={"Making Our Move","ffffffffffffffff",{"report to hyusaa quickbreeze",465935,253576,"talkTo",3,1,71139,"After fighting the Al'Aketh, report to Hyusaa Quickbreeze by the steps of the Shrine of Akir."}},
+    [93065]={"Prepare for Battle","ffffffffffffffff",{"find valennia on the road",466031,253844,"talkTo",3,1,71139,"Meet Valennia Stormfist on the eastern road heading north into the Gustberry Lowlands."}},
+    [93510]={"Wake Memories","0000000100000055",{"tobin's spot on lake everstill visited",477683,40407,"areaTriggerEnter",19,0,71139,"Find the shoreline anchor at Lake Everstill in Redridge Mountains. This memory is not found in Hyjal."}},
+    [93551]={"Praise","ffffffffffffffff",{"veteran of the third war met in mount hyjal",477682,265375,"talkTo",3,1,71139,"Bring the Embroidered Scabbard to the broken cannon in Mourning's Rest, Mount Hyjal. Use it there to meet the Veteran."}},
+    [93836]={"The Fate of Zephras","aa2aaaaa4e0ab3b2",{"speak with talaanis shadowsong",467567,252476,"talkTo",3,1,71139,"Speak with Talaanis Shadowsong in Valanaar to report the danger to Zephras."}},
+    [93926]={"The Western Watch","ffffffffffffffff",{"check in on the western watchtower in the shen'dar highlands",467938,252155,"talkTo",3,1,71139,"Find Peacekeeper Vaaniel at the watchtower southwest of Shen'dar Village and relay the order to withdraw."}},
+    [94414]={"The Anchors of Zephras","ffffffffffffffff",{"view the anchor pylon",468541,221135,"criteriaTree",14,1,71139,"Speak with Halaan Hawk-Eye and borrow his gift to view the distant anchor pylon."}},
+    [94887]={"Saving Marshal Ryan","55155555b1354c4d",{"marshal ryan found",469306,257250,"talkTo",3,1,71139,"Search inside Twilight's Shroud for Field Marshal Ryan and bring his logbook."}},
+    [95194]={"Our Man in Theramore","55155555b1354c4d",{"find shaw's agent in theramore",470472,260146,"talkTo",3,1,71139,"Meet Sully, the dwarf SI:7 contact, at the inn on Theramore Isle."}},
+    [96494]={"Gathering Storm","55155555b1354c4d",{"find the entrance to hyjal summit",473490,42910,"areaTriggerEnter",19,0,71139,"Scout the Blackthorne reinforcement point at the entrance to Hyjal Summit."}},
+    [96799]={"A Heavy Responsibility","55155555b1354c4d",{"speak with sergeant danneth",474290,266593,"talkTo",3,1,71139,"Speak with Sergeant Danneth at Nethergarde Keep."}},
+    [98319]={"Secure the Mountain","ffffffffffffffff",{"mountaineer cornelius found",477368,44117,"areaTriggerEnter",19,0,71139,"Enter the Grizzled Den north of Mountaineer Gretchen to look for Cornelius."}},
+}
+local fieldRecordFields={"objectiveID","objectiveId"}
+local fieldGenericSubject={"objectID","objectId"}
+local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
+local fieldAreaSubject={"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId"}
+local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
+local fieldNonSubjects={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
+local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldNonSubjects}
+local function nativeFieldMatch(o,rule,caption)
+    if caption~=rule[1] or not public(o.type,"string") then return false end
+    local kind,want=o.type,rule[4]
+    local area=want=="areaTriggerEnter"
+    if kind~=want and not (want=="talkTo" and kind=="talk")
+        and not (area and (kind=="event" or kind=="areatrigger" or kind=="areaTrigger")) then return false end
+    local typ=o.objectiveType
+    if not public(typ,"nil") and not (public(typ,"number") and typ==rule[5]) then return false end
+    if not nativeActionIdentity(o,fieldRecordFields,rule[2]) or not nativeActionIdentity(o,fieldGenericSubject,rule[3]) then return false end
+    local fields=area and fieldAreaSubject or (want=="talkTo" and fieldNPCSubject or fieldCriteriaSubject)
+    if not nativeActionIdentity(o,fields,rule[3]) then return false end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fields then
+            for _,k in ipairs(family) do if not public(o[k],"nil") then return false end end
+        end
+    end
+    local n,got=o.numRequired,o.numFulfilled
+    local function needs(v)
+        -- Native area-entry templates store amount zero. The objective
+        -- tracker may represent the same event as a binary counter.
+        return public(v,"number") and (v==rule[6] or area and rule[6]==0 and v==1)
+    end
+    if not public(n,"nil") and not needs(n) then return false end
+    if not public(got,"nil") and not (public(got,"number") and got==0) then return false end
+    local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
+    if a and (tonumber(a)~=0 or not needs(tonumber(b)) or n~=nil and tonumber(b)~=n) then return false end
+    return true
+end
+function AT.GetRankQuestNativeFieldHint(qid,o)
+    local p=pos(qid) and verifiedFieldHints[qid]
+    if not p or not english() or not public(o,"table") or not public(o.finished,"boolean") or o.finished
+        or not public(o.text,"string") or #o.text>190 then return end
+    local caption=cleanObjective(o.text)
+    if not caption then return end
+    caption=caption:gsub("[%.!]+$","")
+    local rule
+    for i=3,#p do
+        if nativeFieldMatch(o,p[i],caption) then
+            if rule then return end
+            rule=p[i]
+        end
+    end
+    if not rule then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1"
+        or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
+    local Q=C_QuestLog
+    local definition=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not definition or definition[9]~=p[1] or title~=nil and title~=p[1]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
+        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
+    local faction=value(UnitFactionGroup,"player")
+    if faction~="Horde" and faction~="Alliance" then return end
+    if p[2]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96) or
+            value(AT.QuestCatalogRaceAllows,p[2],race,faction=="Horde" and 2 or 1)~=true then return end
+    end
+    return rule[8]
+end
+
 function AT.GetNativeQuestObjectAction(qid,item,o)
     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
     if not set or not english() or not public(item,"nil") or not public(o,"table")

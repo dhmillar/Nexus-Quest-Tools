@@ -1786,7 +1786,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.map=click("Open map",function() openMap(desk) end)
     desk.browse=click("Track",function() track(desk) end)
     desk.first=click("Resume auto",function()
-        if w:RefreshJourneyEvidence() then desk:Reset();clearNotice();frame:Update() end
+        if w:RefreshJourneyEvidence() then
+            if picker.expeditionFollow then picker.expeditionFollow:Clear() end
+            desk:Reset();clearNotice();frame:Update()
+        end
     end)
     desk.here=click("Here",function()
         local place=desk.localArea
@@ -2400,7 +2403,7 @@ end
 -- An optional in-session handoff from an exact outdoor pickup, or an opt-in
 -- cohort signed to the same starter NPC. It owns no watch, route, or saved plan.
 local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
-    local run,opened,mapNote
+    local run,opened,mapNote,reviewing
     local follow={}
     local accent={.48,.88,.78,1}
     local function onTaxi()
@@ -2419,14 +2422,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local watchControls,watchBag
     local function clear()
-        run,opened,mapNote=nil,nil,nil
+        run,opened,mapNote,reviewing=nil,nil,nil,nil
         follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer=nil,nil,nil,nil
         if watchControls then watchControls(false) end
         if watchBag then watchBag(false) end
     end
+    local function ownsIdentity()
+        return run and AT.db and AT.db.enabled and w:IsShown()
+            and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
+    end
     local function ownsSession()
-        return run and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
-            and frame.areaMode=="leveling" and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
+        return ownsIdentity() and frame:IsShown() and picker:IsShown() and frame.areaMode=="leveling"
     end
     local function owns()
         return ownsSession() and showable()
@@ -2876,8 +2882,31 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
     end
+    local function hideReviewControls()
+        follow.mapProof,follow.mapMember,follow.nextLeg,follow.retryOffer,mapNote=nil,nil,nil,nil,nil
+        button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
+        watchControls(false);watchBag(false)
+    end
     function follow:Clear()
-        clear();button:Hide();follow.map:Hide();follow.next:Hide();sheet:Hide()
+        clear();hideReviewControls()
+    end
+    local function acceptedIntent()
+        return run and (run.phase=="held" or run.phase=="complete" or run.phase=="withdrawn")
+    end
+    function follow:PauseForReview()
+        -- Opening the comparison tabs is not consent to replace a quest.
+        -- Preserve an observed acceptance only; never retain an armed
+        -- pickup that could start following a later unrelated interaction.
+        if (reviewing and ownsIdentity() or ownsSession()) and acceptedIntent() then
+            reviewing=true;hideReviewControls()
+        else self:Clear() end
+    end
+    function follow:ReturnToLeveling(restoreDrawer)
+        if reviewing and ownsIdentity() and acceptedIntent() then
+            reviewing=nil
+            if not restoreDrawer then opened=nil end
+            if run.phase~="withdrawn" then watchControls(true) end
+        elseif not (ownsSession() and acceptedIntent()) then self:Clear() end
     end
     function follow:ReplaceStop(qid)
         if run and not run.members and (run.phase=="armed" or run.phase=="withdrawn") and run.item.id~=qid then clear() end
@@ -2901,8 +2930,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         return run and run.quick and run.phase=="armed" and run.quick==desk.chosen and ownsSession()
     end
     function follow:Observe(qid,accepted,liveMap,event)
+        if reviewing then
+            if not ownsIdentity() then clear();return end
+            -- Only actual removal/payout of an already followed member
+            -- matters while the player is reading another section.
+            if accepted then return end
+        end
         if run and run.members then
-            if not ownsSession() then clear();return end
+            if not (reviewing or ownsSession()) then clear();return end
             local m=run.byID[qid]
             if not m then return end
             if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
@@ -2916,8 +2951,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         -- Payout/withdrawal receipts remain authoritative even while an
         -- already accepted quest is crossing an unavailable native chart.
-        if run and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
-        if not run or qid~=run.item.id or run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
+        if run and not reviewing and not owns() and not pauseRun(true) and not pendingQuick() and not waitingForReoffer() then clear() end
+        if not run or qid~=run.item.id or not reviewing and run.quick and run.quick~=desk.chosen and not waitingForReoffer() then return end
         if accepted then
             if not showable() then return end
             if run.phase=="withdrawn" then clear();return end
@@ -2966,6 +3001,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.lastText=text
     end
     function follow:Render()
+        if reviewing then
+            if not ownsIdentity() then self:Clear() end
+            return
+        end
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
         self.retryOffer=nil
         if not showable() then
@@ -4132,7 +4171,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:ShowLeveling()
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
-        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
+        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
@@ -4147,7 +4186,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- failed fresh read. Keep the current surface intact until retry.
         if not refreshEvidence() then return false end
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
-        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
+        if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:PauseForReview() end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         frame:Update()
@@ -5146,6 +5185,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             areaChoice,areaPage,areaNotice=nil,1,nil
             frame.areaMode="leveling"
             desk.preview=desired
+            areaPicker.expeditionFollow:ReturnToLeveling(false)
             frame:Update()
             if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
         end)

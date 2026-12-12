@@ -290,6 +290,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     end
     local r=selected or (intents and firstReady or nil) or firstPick or (intents and (firstHeld or firstLocked) or nil)
     local status=r and r.state
+    local upperWing=inspectScene and spec[2]==229
+        and safe(AT.GetBlackrockSpireReadiness,result,place,selected and r.quest or nil,status,plan.arrival)
+    plan.upperWing=upperWing or nil
     local landmark
     if selected and opts.passive~=true and spec[2]==3001 and r.questID==95925 then
         landmark=safe(AT.GetShaperLandmarkEvidence,result,place,r.quest,status,plan.arrival)
@@ -297,6 +300,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     if selected and opts.passive~=true and (status=="pickup" or status=="held") then
         plan.preparation=landmark or safe(AT.GetDungeonPreparationEvidence,result,place,r.quest,status,plan.arrival)
     end
+    if upperWing and not plan.preparation then plan.preparation={note=upperWing.note} end
     if status=="ready" and intents then
         local m,actor,x,y=safe(AT.GetLevelGuideReadyHandoff,r.quest,entry.mapID or result.currentMap,result,true,true)
         if not positive(m) then
@@ -345,6 +349,8 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             next("objectives",subtitle,r,submap)
         elseif field(substep,"resolveBeforeEntry")==true then
             next("check_remaining",title(subtitle) and subtitle or "Check your next quest objective before entering.",r)
+        elseif upperWing and title(upperWing.label) then
+            next("quest_preparation",upperWing.label,r,nil,nil,nil,nil,"upper_wing_prep_only")
         elseif plan.preparation and title(plan.preparation.activeLabel) then
             next("quest_preparation",plan.preparation.activeLabel,r,plan.preparation.mapID,nil,nil,nil,
                 plan.preparation.phase=="objectives" and "exact_quest_requirements" or "quest_requirements_only")
