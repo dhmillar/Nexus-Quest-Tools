@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1728 for WoW Forever
+## Nexus Quest Tools 1.5.1729 for WoW Forever
 
-- Fixed a blank Auto Focus route after WoW's first path notification has no destination. Both maps now draw when the later notification supplies matching waypoints and a verified objective marker for the newly tracked quest. Stale results cannot draw a route; manual tracking and pins are unchanged.
-- Restores 104 previously blank tested cross-zone walking pins: Stonetalon to the Barrens, Thousand Needles to Tanaris, Badlands to Loch Modan, and the Barrens to Dustwallow. These are independently verified directions, not automatic reversal of all routes.
-- Level Guide can recommend a verified quest in the same camp that will finish the current level when the closer quest's reported reward is too small.
-- Rank Quest clarifies 12 delivery objectives. It no longer points players back to earlier fights on delivery-only steps and keeps verified recovery hints where appropriate.
+- Auto Focus replaces a provisional route when WoW supplies a verified objective marker for the new quest, even if a dedicated waypoint has not appeared. A late old calculation cannot erase the verified route or overwrite it; manual pins are unchanged.
+- Restores 133 independently tested walking routes across four Eastern Kingdoms crossings: Redridge to Burning Steppes, Wetlands to Dun Morogh, Duskwood to Stranglethorn, and Westfall to Stranglethorn.
+- Level Guide now shows a verified hand-in at the same NPC when the quest log is full. It recommends the next pickup only after WoW confirms both an open slot and the current offer.
+- Rank Quest adds field directions for 22 current Hunter training quests, distinguishing the correct rod, beast, and trainer from completed taming credit.
 
-Verified in offline event replays; not a live WoW test or universal coverage guarantee.
+Verified in offline event replays. No universal route coverage or live-game latency claim.

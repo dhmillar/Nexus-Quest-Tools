@@ -1,440 +1,128 @@
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1761,6 +1761,55 @@
-     if #group>0 then return group,total,contact end
+@@ -6030,6 +6030,43 @@
+     return true
  end
  
-+local function localStopPayment(e,contact,snapshot)
++-- The next pickup is already independently offered, but not actionable
++-- until the player hands in their current quest and the game frees room.
++-- Compare only this currently displayed recipient and same-scene contact.
++local function afterFreeSlot(s,context,cache,work,areas)
 +    local Q=C_QuestLog
-+    local i=e.item
-+    local q=i.id
-+    if not (i.actionable and not i.partyDeferred and not i.groupAdvice and not i.completionWindow
-+        and not i.crossChartWork and not i.delivery and i.xpConfidence=="verified" and id(i.xp)
-+        and read(Q and Q.IsRepeatableQuest,q)==false
-+        and snapshot.completed and snapshot.completed[q]==false) then return end
-+    local endAt=read(AT.GetLevelingSameChartPayout,q,contact.map,snapshot)
-+    if not (endAt and endAt.actor==contact.actor and endAt.entity==contact.npc) then return end
-+    local rec=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
-+    local expected=rec and rec[10]
-+    local db=AT.NQTDB
-+    local obs=db and db.ObjectiveSpots and db.ObjectiveSpots[q]
-+    -- Some audited multi-target work is recorded separately. Use
-+    -- that source only when the ordinary corpus has no record, never
-+    -- to replace disagreement, and reconcile the whole set below.
-+    if obs==nil and db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[q] then
-+        local version,build=read(GetBuildInfo)
-+        if version=="1.60.1" and (build=="71139" or build=="71309" or build=="71346") then
-+            obs=db.ExactDuplicateApproaches[q]
-+        end
-+    end
-+    if not (rec and rec[4]==0 and type(expected)=="table" and #expected>0 and #expected<=8
-+        and type(obs)=="table") then return end
-+    -- Reconcile every objective, not merely one convenient map record.
-+    -- Unknown, alternate-chart or extra points get no same-chart claim.
-+    local matched={}
-+    for _,o in ipairs(expected) do
-+        local kind=o[1]==1 and "monster" or o[1]==2 and "item"
-+        if not kind then return end
-+        local index
-+        for k,r in pairs(obs) do
-+            if r[1]==kind and r[2]==o[2] and r[3]==o[3] then
-+                if index or matched[k] or type(r[4])~="table" or #r[4]<1 or #r[4]>128 then return end
-+                for _,p in ipairs(r[4]) do
-+                    if p[1]~=contact.map or type(p[2])~="number" or p[2]<=0 or p[2]>=1
-+                        or type(p[3])~="number" or p[3]<=0 or p[3]>=1 then return end
++    local v=cache and cache.snapshot==s and read(AT.GetLevelingVerifiedSlotHandIn,s,context,cache.payoutSources,work)
++    if not (v and read(IsInRaid)==false) then return end
++    local origin=currentRankingPosition(v.mapID)
++    if not (origin and ((v.x-origin.x)*origin.w)^2+((v.y-origin.y)*origin.h)^2<=150^2) then return end
++    local found
++    for _,a in ipairs(areas or {}) do
++        if a.id==v.placeID and a.map==v.mapID and a.here then
++            for _,r in ipairs(a.rows) do
++                if r.actionable and r.action=="pick_up" and r.giver==v.actor
++                    and id(r.id) and r.id~=v.questID and not r.partyDeferred
++                    and not (r.groupAdvice or r.completionWindow or r.crossChartWork or r.delivery)
++                    and r.xpConfidence=="verified" and id(r.xp) and safeTitle(r.name)
++                    and s.completed and s.completed[r.id]==false and read(Q and Q.IsOnQuest,r.id)==false
++                    and read(Q and Q.IsQuestFlaggedCompleted,r.id)==false
++                    and read(Q and Q.IsQuestDisabledForSession,r.id)==false
++                    and read(Q and Q.IsQuestTrivial,r.id)==false and read(Q and Q.IsRepeatableQuest,r.id)==false
++                    and read(Q and Q.GetRequiredMoney,r.id)==0 then
++                    local p=stockPreviewContact(a,r,s)
++                    if p and p.map==v.mapID and p.actor==v.actor and p.npc==v.entity
++                        and math.abs(p.x-v.x)+math.abs(p.y-v.y)<=.0015 then
++                        if found then return end -- no ordering guess for two other currently offered quests
++                        found={questID=r.id,name=r.name,mapID=v.mapID,actor=v.actor,handIn=v.questID,
++                            entity=v.entity,requiresSlot=true}
++                    end
 +                end
-+                index=k
 +            end
++            break
 +        end
-+        if not index then return end
-+        matched[index]=true
 +    end
-+    for k in pairs(obs) do if not matched[k] then return end end
-+    return {id=q,name=i.name,xp=i.xp}
++    return found
 +end
 +
- -- Count only distinct reported rewards, after doing each quest and
- -- returning for payment. A matching pickup is not proof of work location.
- function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
-@@ -1771,60 +1820,12 @@
-     if not (id(level) and level<60 and level==snapshot.level and type(xp)=="number" and xp>=0
-         and xp%1==0 and id(maximum) and xp<maximum) then return end
-     local gap=maximum-xp
--    local Q=C_QuestLog
--    local function payment(e)
--        local i=e.item
--        local q=i.id
--        if not (i.actionable and not i.partyDeferred and not i.groupAdvice and not i.completionWindow
--            and not i.crossChartWork and not i.delivery and i.xpConfidence=="verified" and id(i.xp)
--            and read(Q and Q.IsRepeatableQuest,q)==false
--            and snapshot.completed and snapshot.completed[q]==false) then return end
--        local endAt=read(AT.GetLevelingSameChartPayout,q,contact.map,snapshot)
--        if not (endAt and endAt.actor==contact.actor and endAt.entity==contact.npc) then return end
--        local rec=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
--        local expected=rec and rec[10]
--        local db=AT.NQTDB
--        local obs=db and db.ObjectiveSpots and db.ObjectiveSpots[q]
--        -- Some audited multi-target work is recorded separately. Use
--        -- that source only when the ordinary corpus has no record, never
--        -- to replace disagreement, and reconcile the whole set below.
--        if obs==nil and db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[q] then
--            local version,build=read(GetBuildInfo)
--            if version=="1.60.1" and (build=="71139" or build=="71309" or build=="71346") then
--                obs=db.ExactDuplicateApproaches[q]
--            end
--        end
--        if not (rec and rec[4]==0 and type(expected)=="table" and #expected>0 and #expected<=8
--            and type(obs)=="table") then return end
--        -- Reconcile every objective, not merely one convenient map record.
--        -- Unknown, alternate-chart or extra points get no same-chart claim.
--        local matched={}
--        for _,o in ipairs(expected) do
--            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
--            if not kind then return end
--            local index
--            for k,r in pairs(obs) do
--                if r[1]==kind and r[2]==o[2] and r[3]==o[3] then
--                    if index or matched[k] or type(r[4])~="table" or #r[4]<1 or #r[4]>128 then return end
--                    for _,p in ipairs(r[4]) do
--                        if p[1]~=contact.map or type(p[2])~="number" or p[2]<=0 or p[2]>=1
--                            or type(p[3])~="number" or p[3]<=0 or p[3]>=1 then return end
--                    end
--                    index=k
--                end
--            end
--            if not index then return end
--            matched[index]=true
--        end
--        for k in pairs(obs) do if not matched[k] then return end end
--        return {id=q,name=i.name,xp=i.xp}
--    end
--    local a=payment(first)
-+    local a=localStopPayment(first,contact,snapshot)
-     if not a then return end
-     local result={members={a},xp=a.xp,needed=gap,contact=contact.actor}
-     local solo=a.xp>=gap and a or nil
-     for i=1,math.min(3,#group) do
--        local more=payment(group[i])
-+        local more=localStopPayment(group[i],contact,snapshot)
-         if more and more.id~=a.id then
-             result.members[#result.members+1]=more
-             result.xp=result.xp+more.xp
-@@ -1998,9 +1999,72 @@
-         return maximum-xp
+ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+     local pane=CreateFrame("Frame",nil,parent)
+     pane.GetGate=chapterGateRecovery
+@@ -6152,7 +6189,7 @@
+         if mouse=="LeftButton" then pane.workPress=pane.work or false end
+     end)
+     pane:HookScript("OnHide",function()
+-        pane.work,pane.unlockGate,pane.shownPayout=nil,nil,nil
++        pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
+         if pane.unlock then pane.unlock:Hide() end
+         if pane.workPress then pane.workPress=false end
+         if pane.unlockPress then pane.unlockPress=false end
+@@ -6178,7 +6215,7 @@
+     end)
+     pane.unlock:Hide()
+     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
+-        self.chapter,self.work,self.unlockGate,self.shownPayout=nil,nil,nil,nil
++        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot=nil,nil,nil,nil,nil
+         self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
+         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
+         place(self,parent,14,14,width,194)
+@@ -6261,7 +6298,10 @@
+             self.title:SetText(q.phase=="turn_in" and "Turn in a quest here" or "Continue a quest here")
+             self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
+                 or q.name..". "..(q.objective or "Review your current objectives."))
+-            self.next:SetText(why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
++            self.afterSlot=why=="full" and q.phase=="turn_in"
++                and afterFreeSlot(w.result,frame.activityContextForBoard,frame.activityCache,q,areas) or nil
++            self.next:SetText(self.afterSlot and ("After hand-in, recheck %s with the same NPC when a slot opens."):format(self.afterSlot.name)
++                or why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
+                 or "No new leveling pickup is verified. This quest is already in your log.")
+             place(self.localWork,self,hasZones and 181 or 15,154,143,28)
+             self.localWork:Show()
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -1180,6 +1180,32 @@
      end
+     return items
  end
--function AT.LevelingRewardCourseApplies(course,snapshot)
--    local gap=course and rewardGap(snapshot)
--    return gap~=nil and gap>course.minimum and gap<=course.maximum or false
-+local function coversCourseGap(course,gap)
-+    return course and gap>course.minimum and gap<=course.maximum
-+end
-+local function rewardCourseMode(course,gap)
-+    if not gap then return end
-+    if coversCourseGap(course.single,gap) then return "single" end
-+    if coversCourseGap(course.paired,gap) then return "paired" end
-+end
-+function AT.LevelingRewardCourseMode(course,snapshot)
-+    return rewardCourseMode(course,course and rewardGap(snapshot))
-+end
-+-- A proven alternative at the same first camp can cover the next level
-+-- by itself. Keep the larger zone rank: this is a first-action choice,
-+-- not a claim about effort, elapsed time, or a traversable path.
-+local function localSingleRewardCourse(area,snapshot,contacts,capacity,order)
-+    local first=order.entries[1]
-+    local camp=first and first.camp
-+    local cmap=snapshot.currentMap
-+    local function open(f) return f and (read(f.IsVisible,f)==true or read(f.IsShown,f)==true) end
-+    if not (id(capacity) and area.prospects and area.here and area.map==cmap and snapshot.rawPlayerMap==cmap
-+        and not contacts and not open(_G.QuestFrame) and not open(_G.GossipFrame)
-+        and camp and #camp.group>=2 and #camp.group<=12 and first.previewContact
-+        and first.from and first.from<=150 and not first.item.materialsReady
-+        and read(IsInRaid)==false and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+        and rewardGap(snapshot)) then return end
++-- Freeing a log slot is useful even when this one payment cannot level
++-- the character. Reuse the available signed recipient and complete
++-- item/currency proof; a ready flag by itself does not prove payout.
++function AT.GetLevelingVerifiedSlotHandIn(s,c,sources,work)
++    if not (payoutScope(c,s) and c.slots==0 and type(sources)=="table"
++        and type(work)=="table" and work.phase=="turn_in" and work.raw==c.rawMapID
++        and work.owner==c.owner and work.guid==c.guid and work.level==c.level and work.map==c.mapID
++        and id(work.id) and coordinate(work.x) and coordinate(work.y)) then return end
 +    local Q=C_QuestLog
-+    local function exact(e)
-+        local p,q=e.previewContact,e.item
-+        if not (p and q.actionable and id(q.id) and q.xpConfidence=="verified" and id(q.xp)
-+            and not (q.groupAdvice or q.completionWindow or q.crossChartWork or q.delivery or q.materialsReady)
-+            and read(Q and Q.IsOnQuest,q.id)==false and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
-+            and read(Q and Q.IsQuestDisabledForSession,q.id)==false
-+            and read(Q and Q.IsQuestTrivial,q.id)==false
-+            and read(Q and Q.GetRequiredMoney,q.id)==0) then return end
-+        local payment=localStopPayment(e,p,snapshot)
-+        if payment and safeTitle(read(AT.GetLevelingFieldGoal,q.id)) then return payment end
++    for i,v in ipairs(sources) do
++        if i>8 then return end
++        if v.questID==work.id and v.actor==work.actor and v.title==work.name and v.x==work.x and v.y==work.y
++            and v.mapID==c.mapID and v.rawMapID==c.rawMapID and v.owner==c.owner and v.guid==c.guid
++            and v.level==c.level and v.faction==c.faction and v.method=="native_ready_point" and v.outdoor
++            and id(v.entity) and get(Q and Q.IsOnQuest,v.questID)==true
++            and get(Q and Q.ReadyForTurnIn,v.questID)==true
++            and get(Q and Q.IsQuestDisabledForSession,v.questID)==false
++            and get(Q and Q.IsQuestFlaggedCompleted,v.questID)==false
++            and get(Q and Q.IsQuestTrivial,v.questID)==false and get(Q and Q.IsFailed,v.questID)~=true
++            and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[v.questID])
++            and not get(AT.GetLevelGuideTimbermawPayoutDelay,v.questID,{})
++            and not get(AT.GetLevelGuideCentaurPayoutDelay,v.questID,{})
++            and circuitRequirements(v) then return v end
 +    end
-+    -- The closer first offer may not need the same work or recipient as
-+    -- its neighbor, but it must have a real, currently reported reward.
-+    local base=first.item
-+    if not (base.actionable and base.action=="pick_up" and not base.partyDeferred
-+        and not (base.groupAdvice or base.completionWindow
-+        or base.crossChartWork or base.delivery) and base.xpConfidence=="verified" and id(base.xp)
-+        and read(Q and Q.IsOnQuest,base.id)==false and read(Q and Q.IsQuestFlaggedCompleted,base.id)==false
-+        and read(Q and Q.IsQuestDisabledForSession,base.id)==false
-+        and read(Q and Q.IsQuestTrivial,base.id)==false and read(Q and Q.IsRepeatableQuest,base.id)==false
-+        and read(Q and Q.GetRequiredMoney,base.id)==0) then return end
-+    local selected,most
-+    for _,e in ipairs(camp.group) do
-+        local q=e.item
-+        if e~=first and e.from and e.from>=first.from and e.from<=150 and q.xp>base.xp
-+            and e.previewContact and first.previewContact.npc~=e.previewContact.npc
-+            and pickupCompatible(base,q) then
-+            local pay=exact(e)
-+            if pay and (not most or pay.xp>most.xp or pay.xp==most.xp
-+                and (e.from<selected.from or e.from==selected.from and pay.id<most.id)) then
-+                selected,most=e,pay
-+            end
-+        end
-+    end
-+    if selected then return {entry=selected,minimum=base.xp,maximum=most.xp} end
 +end
-+function AT.SameLevelingSingleReward(before,after)
-+    return before and after and before.questID==after.questID
-+        and id(after.payout) and before.payout==after.payout and id(after.gap) and after.gap<=after.payout
-+        and sameContact(before.contact,after.contact)
++
+ local function samePayoutContact(a,b)
+     return a.actor==b.actor and a.entity==b.entity and a.mapID==b.mapID and a.x==b.x and a.y==b.y
  end
- local function localRewardCourse(area,snapshot,contacts,capacity,order)
-     local first=order.entries[1]
-@@ -2176,16 +2240,26 @@
-         last=c.first
-     end
-     local order={stops=stops,entries=entries,origin=origin,byID=byID}
--    local course=localRewardCourse(area,snapshot,contacts,capacity,order)
--    if course then
--        order.rewardCourse={minimum=course.minimum,maximum=course.maximum}
--        local selected=course.entry
--        if AT.LevelingRewardCourseApplies(course,snapshot) then
-+    local paired=localRewardCourse(area,snapshot,contacts,capacity,order)
-+    local single=localSingleRewardCourse(area,snapshot,contacts,capacity,order)
-+    if paired or single then
-+        order.rewardCourse={paired=paired and {minimum=paired.minimum,maximum=paired.maximum},
-+            single=single and {minimum=single.minimum,maximum=single.maximum}}
-+        local gap=rewardGap(snapshot)
-+        local mode=rewardCourseMode(order.rewardCourse,gap)
-+        local course=mode=="single" and single or mode=="paired" and paired
-+        if course then
-+            local selected=course.entry
-             local camp=selected.camp
-             table.remove(camp.group,selected.index);table.insert(camp.group,1,selected)
-             camp.first=selected
-             for i,e in ipairs(camp.group) do e.index=i;e.ordinal=i;entries[i]=e end
--            order.rewardFirst=true
-+            order.rewardMode=mode
-+            order.rewardFirst=mode=="paired" or nil
-+            if mode=="single" then
-+                order.singleReward={questID=selected.item.id,payout=selected.item.xp,gap=gap,
-+                    contact=selected.previewContact}
-+            end
-         end
-     end
-     return order
-@@ -2556,7 +2630,10 @@
-         local from=currentRankingPosition(map)
-         local p=self.plan.origin
-         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
-+            local old=self.plan
-             self.plan=expedition(self.area,w.result,self.pickupContacts,self.pickupSlots)
-+            if frame.activityCache and (old.rewardCourse and old.rewardCourse.single
-+                or self.plan.rewardCourse and self.plan.rewardCourse.single) then frame.activityCache.outdoors=nil end
-             frame:Update()
-         end
-     end
-@@ -3968,10 +4045,12 @@
-         label(self.contact,self,x,headline+48,r,33,details)
-         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
-             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
-+        local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
-+            or self.followHere or self.focus or self.roadbook) and plan.singleReward
-         local group=groupNotice(item.groupAdvice)
-         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
-         label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")
--            ..(group and ("  /  "..group) or xp))
-+            ..(group and ("  /  "..group) or sole and ("  /  "..fmt(sole.payout).." XP after hand-in") or xp))
-         local line=headline+(short and 99 or 109)
-         box(rule,self,x,line,r,1)
-         local noticeText=self.localPickupNotice and self.localPickupNotice.text
-@@ -3988,14 +4067,17 @@
-         local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
-         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
-         local goalBottom=buttons-(noticeText and 36 or 7)
--        local sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
--        self.contactGroup=contactCompanions(plan,e,cap)
--        local groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
-+        local sweep,shared,killOnly,groupHere,totalHere,previewContact
-+        if not sole then
-+            sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
-+            self.contactGroup=contactCompanions(plan,e,cap)
-+            groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
-+        else self.contactGroup=nil end
-         local contactText=groupHere and contactPlanText(item,previewContact,groupHere,totalHere)
-         local nextEntry=sweep or groupHere and groupHere[1] or plan.entries[e.ordinal+1]
-         local same=nextEntry and nextEntry.camp==camp
-         local extra=goalBottom-goalY
--        local buddy=nextEntry and cap and cap>1 and extra>=150
-+        local buddy=not sole and nextEntry and cap and cap>1 and extra>=150
-         local insetHeight=buddy and math.min(160,math.floor(extra*.55)) or 0
-         for _,o in ipairs({inset,divider,self.bundle,self.buddy,self.buddyGoal}) do o:SetShown(not not buddy) end
-         bearing:SetShown(not not buddy)
-@@ -4144,6 +4226,9 @@
-                 if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
-                     comparison,upside="Selected quest in your log","Reward is not yet earned"
-                 end
-+            elseif sole and not self.chosen then
-+                reasonTitle,comparison,upside="NEXT LEVEL / ONE QUEST","Reported reward after hand-in",
-+                    fmt(sole.payout).." XP; do this quest first"
-             elseif scope=="sustained" then
-                 reasonTitle,comparison,upside="SUSTAINED PLAN","Longer-term zone choice","Resume auto to choose again"
-             elseif not self.chosen and finish and finish.level==w.result.level and finish.owner==AT.char and finish.character==characterKey() then
-@@ -4154,7 +4239,8 @@
-         card(self.reason,0,foot,cw,reasonTitle,comparison,
-             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
-         self.companion=nextEntry
--        card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
-+        card(self.partner,cw+8,foot,cw,nextEntry and (sole and "OTHER QUEST   >"
-+                or shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
-                 or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
-             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
-             groupHere and not shared and ((1+#groupHere).." pickups before leaving")
-@@ -7880,7 +7966,7 @@
-                 end end
-             end
-             if same and memo.rewardCourse
--                and AT.LevelingRewardCourseApplies(memo.rewardCourse,w.result)~=memo.rewardFirst then
-+                and AT.LevelingRewardCourseMode(memo.rewardCourse,w.result)~=memo.rewardMode then
-                 same=false
-                 contacts=contacts or memo.contacts
-             end
-@@ -7890,7 +7976,7 @@
-                     local area=zones[i]
-                     local order=expedition(area,w.result,contacts[i],c.slots)
-                     local first=order.entries[1]
--                    if order.rewardCourse then memo.rewardCourse,memo.rewardFirst=order.rewardCourse,order.rewardFirst==true end
-+                    if order.rewardCourse then memo.rewardCourse,memo.rewardMode=order.rewardCourse,order.rewardMode end
-                     if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
-                 end
-                 cached.outdoors=memo
-@@ -7931,7 +8017,7 @@
-             local plan=desk.plan
-             if plan and plan.rewardCourse and not (desk.focusStamp or desk.preview or desk.reading
-                 or desk.roadbook or desk.chosen or desk.followHere)
--                and AT.LevelingRewardCourseApplies(plan.rewardCourse,w.result)~=(plan.rewardFirst==true) then
-+                and AT.LevelingRewardCourseMode(plan.rewardCourse,w.result)~=plan.rewardMode then
-                 desk.census=nil
-                 return self:Update()
-             end
-@@ -8275,6 +8361,8 @@
-         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
-         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
-         if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time verified." end
-+        local single=canChoose and order.singleReward
-+        if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
-         local take={}
-         local stopYield,stopOrder,compactSteps,sequentialStep
-         if first then
-@@ -8292,13 +8380,17 @@
-                     actionable=e.item.actionable and not e.item.partyDeferred or false}
-             end
-             local excluded={[first.item.id]=true}
--            local buddies,_,contact=contactCompanions(order,first,capacity,true)
-+            local buddies,contact
-+            if not single then
-+                local group,_,proof=contactCompanions(order,first,capacity,true)
-+                buddies,contact=group,proof
-+            end
-             local names
-             if buddies then
-                 names={first.item.name}
-                 for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
-                 stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
--            elseif canChoose and capacity==1 then
-+            elseif canChoose and not single and capacity==1 then
-                 stopYield,contact,sequentialStep=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
-             end
-             take[1]=pickup(first,names,buddies and contact.actor)
-@@ -8317,7 +8409,8 @@
-                 local delivery=first.item.delivery
-                 local payoff=first.item.localPayoutFirst
-                 local material=first.item.materialsReady
--                if delivery then actor,areaName=delivery.actor,delivery.area
-+                if single then actor,areaName=single.contact.actor,a.name
-+                elseif delivery then actor,areaName=delivery.actor,delivery.area
-                 elseif material then actor,areaName=material.actor,a.name
-                 elseif payoff then actor,areaName=payoff.actor,payoff.area end
-                 local work=first.item.crossChartWork
-@@ -8330,24 +8423,26 @@
-                         or delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
-                         and AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow) or ""))
-                         or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
--                    questID=q,mapID=delivery and delivery.map or work and a.map or nil,routeEvidence="unknown",actionable=false}
-+                    questID=q,mapID=single and single.contact.map or delivery and delivery.map or work and a.map or nil,
-+                    routeEvidence="unknown",actionable=false}
-                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
--                    detail=delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
-+                    detail=single and ("Complete the objectives, then hand in this quest for %s reported XP."):format(rewardNumber(single.payout))
-+                        or delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
-                         or material and "Once the quest confirms the materials, return to the same NPC. The reward is not ready yet."
-                         or payoff and "A local hand-in comes before the optional out-of-area deliveries."
-                         or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
--                    questID=q,actor=delivery and delivery.actor or nil,
--                    mapID=delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
-+                    questID=q,actor=single and single.contact.actor or delivery and delivery.actor or nil,
-+                    mapID=single and single.contact.map or delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
-                     routeEvidence="unknown",actionable=false}
-             end
--            if not stopOrder then
-+            if not stopOrder and not single then
-                 for _,e in ipairs(order.entries) do
-                     if #take>=4 then break end
-                     if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
-                 end
-             end
-         end
--        if canChoose and first then
-+        if canChoose and first and not single then
-             local continuation=AT.GetLevelingCampaignContinuations(a,first.item,snapshot)
-             for _,r in ipairs(continuation or {}) do
-                 take[#take+1]={kind="inspect",title=r.title.." (after prerequisites)",
-@@ -8357,7 +8452,8 @@
-         end
-         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
-         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
--            rewardFirst=order.rewardFirst,
-+            rewardFirst=order.rewardFirst,singleReward=single,
-+            horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
-             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
-             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
-             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
-@@ -8524,7 +8620,15 @@
-                     end
-                     scope="chapter"
-                 end
--                if scope=="quick_level" then
-+                if scope=="quick_level" and p.horizon.sameCamp then
-+                    local before,after=p.singleReward,updated.singleReward
-+                    if not AT.SameLevelingSingleReward(before,after) then
-+                        planBoard.notice="The one-quest reward changed. Review the options."
-+                        frame:Update()
-+                        return
-+                    end
-+                    pay=after.payout
-+                elseif scope=="quick_level" then
-                     -- Read XP and the current comparative proof again. A
-                     -- short-plan click cannot silently turn into a sustained
-                     -- plan after the XP gap, actor or competing evidence moves.
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1727
-+## Version: 1.5.1728
+-## Version: 1.5.1728
++## Version: 1.5.1729
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/NQTDBWalking.lua
 +++ b/NQT/NQTDBWalking.lua
-@@ -7421,10 +7421,176 @@
+@@ -7560,6 +7560,176 @@
      end
  end
  
@@ -446,125 +134,156 @@
 +    local bank=AT.NQTDB and AT.NQTDB.VerifiedDryPinFeeds
 +    if type(bank)=="table" then
 +        local reverseScopes={
-+            [162]={1432,1418,-6228.8557213930353,-2376.1194029850749,-6244.7761194029854,-2392.039800995025},
-+            [116]={1446,1441,-6833.8308457711446,-3538.3084577114428,-6801.9900497512435,-3546.2686567164178},
-+            [117]={1446,1441,-6841.7910447761196,-4143.2835820895525,-6529.1000000000004,-3546},
-+            [182]={1445,1413,-3968.1592039800994,-2583.0845771144277,-3944.2786069651743,-2527.363184079602},
-+            [252]={1413,1442,600.99502487562199,-903.48258706467698,616.91542288557196,-887.56218905472599},
-+            [253]={1413,1442,600.99502487562199,-903.48258706467698,608.95522388059703,-879.60199004975095},
++            [168]={1434,1431,-11347.26368159204,-792.03980099502485,-11323.383084577115,-823.88059701492534},
++            [173]={1434,1431,-11347.26368159204,-823.88059701492534,-11323.383084577115,-823.88059701492534},
++            [179]={1434,1436,-11275.621890547263,386.06965174129357,-11259.701492537313,378.10945273631842},
++            [204]={1428,1433,-8600.9950248756213,-2161.1940298507461,-8577.1144278606971,-2216.9154228855718},
++            [205]={1428,1433,-8600.9950248756213,-2153.2338308457711,-8577.1144278606971,-2216.9154228855718},
++            [206]={1426,1437,-4191.0447761194027,-1564.1791044776121,-4159.2039800995026,-1532.338308457711},
++            [207]={1426,1437,-4191.0447761194027,-1556.2189054726371,-4159.2039800995026,-1532.338308457711},
++            [208]={1426,1437,-4175.1243781094527,-1524.378109452736,-4127.3631840796024,-1476.616915422886},
 +        }
 +        local extends={
-+ [1413]={
-+  {goal=1445,side=1,row=182,origin={-3944.278606965174,-2511.442786069652,-496,-316},target={-3968.159203980099,-2583.084577114428,-499,-325,228},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="44",tail=""}, -- r131-rev-049
-+  {goal=1445,side=1,row=182,origin={-3944.278606965174,-2511.442786069652,-496,-316},target={-3960.199004975124,-2575.124378109453,-498,-324,226},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="44",tail="5"}, -- r131-rev-050
-+  {goal=1445,side=1,row=182,origin={-3944.278606965174,-2495.522388059701,-496,-314},target={-3968.159203980099,-2583.084577114428,-499,-325,228},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="4444",tail=""}, -- r131-rev-051
-+  {goal=1445,side=1,row=182,origin={-3952.238805970149,-2503.482587064677,-497,-315},target={-3968.159203980099,-2575.124378109453,-499,-324,228},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="644",tail="3"}, -- r131-rev-052
-+  {goal=1445,side=1,row=182,origin={-3952.238805970149,-2503.482587064677,-497,-315},target={-3960.199004975124,-2583.084577114428,-498,-325,226},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="644",tail="1"}, -- r131-rev-053
-+  {goal=1445,side=1,row=182,origin={-3952.238805970149,-2503.482587064677,-497,-315},target={-3976.119402985075,-2583.084577114428,-500,-325,230},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="644",tail="2"}, -- r131-rev-054
-+  {goal=1445,side=1,row=182,origin={-3944.278606965174,-2495.522388059701,-496,-314},target={-3960.199004975124,-2575.124378109453,-498,-324,226},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="4444",tail="5"}, -- r131-rev-055
-+  {goal=1445,side=2,row=182,origin={-3944.278606965174,-2511.442786069652,-496,-316},target={-3968.159203980099,-2575.124378109453,-499,-324,228},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="44",tail="3"}, -- r131-rev-056
-+  {goal=1445,side=2,row=182,origin={-3944.278606965174,-2511.442786069652,-496,-316},target={-3960.199004975124,-2583.084577114428,-498,-325,226},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="44",tail="1"}, -- r131-rev-057
-+  {goal=1445,side=2,row=182,origin={-3944.278606965174,-2503.482587064677,-496,-315},target={-3976.119402985075,-2583.084577114428,-500,-325,230},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="444",tail="2"}, -- r131-rev-058
-+  {goal=1445,side=2,row=182,origin={-3952.238805970149,-2495.522388059701,-497,-314},target={-3968.159203980099,-2583.084577114428,-499,-325,228},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="4644",tail=""}, -- r131-rev-059
-+  {goal=1445,side=2,row=182,origin={-3952.238805970149,-2503.482587064677,-497,-315},target={-3960.199004975124,-2575.124378109453,-498,-324,226},bridge={-496,-318,-499,-325,8134,8191,12,3224175105},reverseScope=reverseScopes[182],head="644",tail="5"}, -- r131-rev-060
++ [1431]={
++  {goal=1434,side=1,row=168,origin={-11299.50248756219,-800,-1420,-101},target={-11347.26368159204,-792.0398009950248,-1426,-100,154},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="888",tail=""}, -- r133-exit-001
++  {goal=1434,side=1,row=168,origin={-11307.46268656717,-784.0796019900498,-1421,-99},target={-11347.26368159204,-792.0398009950248,-1426,-100,154},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="44488",tail=""}, -- r133-exit-002
++  {goal=1434,side=1,row=168,origin={-11323.38308457712,-792.0398009950248,-1423,-100},target={-11347.26368159204,-784.0796019900498,-1426,-99,156},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="6844",tail="3"}, -- r133-exit-003
++  {goal=1434,side=1,row=168,origin={-11291.54228855721,-807.9601990049752,-1419,-102},target={-11347.26368159204,-784.0796019900498,-1426,-99,156},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="2882",tail="3"}, -- r133-exit-004
++  {goal=1434,side=1,row=168,origin={-11307.46268656717,-807.9601990049752,-1421,-102},target={-11347.26368159204,-784.0796019900498,-1426,-99,156},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="88",tail="3"}, -- r133-exit-005
++  {goal=1434,side=1,row=168,origin={-11323.38308457712,-839.8009950248756,-1423,-106},target={-11347.26368159204,-792.0398009950248,-1426,-100,154},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="173",tail=""}, -- r133-exit-006
++  {goal=1434,side=2,row=168,origin={-11299.50248756219,-807.9601990049752,-1420,-102},target={-11347.26368159204,-792.0398009950248,-1426,-100,154},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="882",tail=""}, -- r133-exit-007
++  {goal=1434,side=2,row=168,origin={-11307.46268656717,-800,-1421,-101},target={-11347.26368159204,-792.0398009950248,-1426,-100,154},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="488",tail=""}, -- r133-exit-008
++  {goal=1434,side=2,row=168,origin={-11315.42288557214,-792.0398009950248,-1422,-100},target={-11347.26368159204,-784.0796019900498,-1426,-99,156},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="6488",tail="3"}, -- r133-exit-009
++  {goal=1434,side=2,row=168,origin={-11299.50248756219,-792.0398009950248,-1420,-100},target={-11347.26368159204,-784.0796019900498,-1426,-99,156},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="8488",tail="3"}, -- r133-exit-010
++  {goal=1434,side=2,row=168,origin={-11291.54228855721,-800,-1419,-101},target={-11347.26368159204,-784.0796019900498,-1426,-99,156},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="8882",tail="3"}, -- r133-exit-011
++  {goal=1434,side=2,row=168,origin={-11323.38308457712,-863.681592039801,-1423,-109},target={-11347.26368159204,-792.0398009950248,-1426,-100,154},bridge={-1423,-104,-1426,-100,1628,1905,11,1512062513},reverseScope=reverseScopes[168],head="333173",tail=""}, -- r133-exit-012
++  {goal=1434,side=1,row=173,origin={-11299.50248756219,-871.6417910447761,-1420,-110},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="7773173",tail=""}, -- r133-exit-013
++  {goal=1434,side=1,row=173,origin={-11299.50248756219,-776.1194029850747,-1420,-98},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="844488",tail="7"}, -- r133-exit-014
++  {goal=1434,side=1,row=173,origin={-11267.66169154229,-792.0398009950248,-1416,-100},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="2288882",tail=""}, -- r133-exit-015
++  {goal=1434,side=1,row=173,origin={-11331.34328358209,-871.6417910447761,-1424,-110},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="5333173",tail="7"}, -- r133-exit-016
++  {goal=1434,side=1,row=173,origin={-11331.34328358209,-871.6417910447761,-1424,-110},target={-11355.22388059702,-831.8407960199005,-1427,-105,162},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="5333173",tail="8"}, -- r133-exit-017
++  {goal=1434,side=1,row=173,origin={-11315.42288557214,-768.1592039800995,-1422,-97},target={-11355.22388059702,-823.8805970149253,-1427,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="8446844",tail="2"}, -- r133-exit-018
++  {goal=1434,side=1,row=173,origin={-11315.42288557214,-871.6417910447761,-1422,-110},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="3373173",tail="7"}, -- r133-exit-019
++  {goal=1434,side=1,row=173,origin={-11315.42288557214,-871.6417910447761,-1422,-110},target={-11355.22388059702,-831.8407960199005,-1427,-105,162},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="3373173",tail="8"}, -- r133-exit-020
++  {goal=1434,side=1,row=173,origin={-11323.38308457712,-879.6019900497513,-1423,-111},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="33333173",tail=""}, -- r133-exit-021
++  {goal=1434,side=1,row=173,origin={-11307.46268656717,-863.681592039801,-1421,-109},target={-11355.22388059702,-823.8805970149253,-1427,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="773173",tail="2"}, -- r133-exit-022
++  {goal=1434,side=1,row=173,origin={-11323.38308457712,-776.1194029850747,-1423,-98},target={-11355.22388059702,-831.8407960199005,-1427,-105,162},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="446844",tail="8"}, -- r133-exit-023
++  {goal=1434,side=2,row=173,origin={-11299.50248756219,-768.1592039800995,-1420,-97},target={-11355.22388059702,-823.8805970149253,-1427,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="8444488",tail="2"}, -- r133-exit-024
++  {goal=1434,side=2,row=173,origin={-11323.38308457712,-871.6417910447761,-1423,-110},target={-11355.22388059702,-823.8805970149253,-1427,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="3333173",tail="2"}, -- r133-exit-025
++  {goal=1434,side=2,row=173,origin={-11331.34328358209,-863.681592039801,-1424,-109},target={-11355.22388059702,-823.8805970149253,-1427,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="3133173",tail="2"}, -- r133-exit-026
++  {goal=1434,side=2,row=173,origin={-11323.38308457712,-887.5621890547263,-1423,-112},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="333333173",tail=""}, -- r133-exit-027
++  {goal=1434,side=2,row=173,origin={-11315.42288557214,-863.681592039801,-1422,-109},target={-11355.22388059702,-831.8407960199005,-1427,-105,162},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="373173",tail="8"}, -- r133-exit-028
++  {goal=1434,side=2,row=173,origin={-11315.42288557214,-863.681592039801,-1422,-109},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="373173",tail="7"}, -- r133-exit-029
++  {goal=1434,side=2,row=173,origin={-11315.42288557214,-768.1592039800995,-1422,-97},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="8446844",tail=""}, -- r133-exit-030
++  {goal=1434,side=2,row=173,origin={-11323.38308457712,-776.1194029850747,-1423,-98},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="446844",tail="7"}, -- r133-exit-031
++  {goal=1434,side=2,row=173,origin={-11307.46268656717,-855.7213930348258,-1421,-108},target={-11355.22388059702,-831.8407960199005,-1427,-105,162},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="273173",tail="8"}, -- r133-exit-032
++  {goal=1434,side=2,row=173,origin={-11307.46268656717,-855.7213930348258,-1421,-108},target={-11355.22388059702,-815.9203980099503,-1427,-103,158},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="273173",tail="7"}, -- r133-exit-033
++  {goal=1434,side=2,row=173,origin={-11307.46268656717,-871.6417910447761,-1421,-110},target={-11347.26368159204,-823.8805970149253,-1426,-104,160},bridge={-1423,-104,-1426,-104,1628,1893,7,4012015619},reverseScope=reverseScopes[173],head="7373173",tail=""}, -- r133-exit-034
 + },
-+ [1418]={
-+  {goal=1432,side=1,row=162,origin={-6252.73631840796,-2463.681592039801,-786,-310},target={-6228.855721393035,-2368.159203980099,-783,-298,456},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="333333335",tail="3"}, -- r131-rev-001
-+  {goal=1432,side=1,row=162,origin={-6220.89552238806,-2447.761194029851,-782,-308},target={-6228.855721393035,-2368.159203980099,-783,-298,456},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="3733377",tail="3"}, -- r131-rev-002
-+  {goal=1432,side=1,row=162,origin={-6260.696517412935,-2455.721393034826,-787,-309},target={-6228.855721393035,-2376.119402985075,-783,-299,452},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="6333333335",tail=""}, -- r131-rev-003
-+  {goal=1432,side=1,row=162,origin={-6244.776119402985,-2447.761194029851,-785,-308},target={-6228.855721393035,-2368.159203980099,-783,-298,456},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="3733335",tail="3"}, -- r131-rev-004
-+  {goal=1432,side=1,row=162,origin={-6228.855721393035,-2439.800995024876,-783,-307},target={-6220.89552238806,-2368.159203980099,-782,-298,450},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="333377",tail="5"}, -- r131-rev-005
-+  {goal=1432,side=1,row=162,origin={-6220.89552238806,-2463.681592039801,-782,-310},target={-6220.89552238806,-2368.159203980099,-782,-298,450},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="373333377",tail="5"}, -- r131-rev-006
-+  {goal=1432,side=1,row=162,origin={-6252.73631840796,-2439.800995024876,-786,-307},target={-6220.89552238806,-2368.159203980099,-782,-298,450},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="333335",tail="5"}, -- r131-rev-007
-+  {goal=1432,side=1,row=162,origin={-6252.73631840796,-2439.800995024876,-786,-307},target={-6228.855721393035,-2376.119402985075,-783,-299,452},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="333335",tail=""}, -- r131-rev-008
-+  {goal=1432,side=2,row=162,origin={-6220.89552238806,-2455.721393034826,-782,-309},target={-6228.855721393035,-2376.119402985075,-783,-299,452},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="73333377",tail=""}, -- r131-rev-009
-+  {goal=1432,side=2,row=162,origin={-6220.89552238806,-2455.721393034826,-782,-309},target={-6220.89552238806,-2368.159203980099,-782,-298,450},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="73333377",tail="5"}, -- r131-rev-010
-+  {goal=1432,side=2,row=162,origin={-6212.935323383084,-2447.761194029851,-781,-308},target={-6220.89552238806,-2368.159203980099,-782,-298,450},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="23733377",tail="5"}, -- r131-rev-011
-+  {goal=1432,side=2,row=162,origin={-6252.73631840796,-2463.681592039801,-786,-310},target={-6220.89552238806,-2368.159203980099,-782,-298,450},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="333333335",tail="5"}, -- r131-rev-012
-+  {goal=1432,side=2,row=162,origin={-6228.855721393035,-2447.761194029851,-783,-308},target={-6228.855721393035,-2368.159203980099,-783,-298,456},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="3333377",tail="3"}, -- r131-rev-013
-+  {goal=1432,side=2,row=162,origin={-6252.73631840796,-2447.761194029851,-786,-308},target={-6228.855721393035,-2368.159203980099,-783,-298,456},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="3333335",tail="3"}, -- r131-rev-014
-+  {goal=1432,side=2,row=162,origin={-6220.89552238806,-2439.800995024876,-782,-307},target={-6228.855721393035,-2368.159203980099,-783,-298,456},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="733377",tail="3"}, -- r131-rev-015
-+  {goal=1432,side=2,row=162,origin={-6244.776119402985,-2439.800995024876,-785,-307},target={-6228.855721393035,-2376.119402985075,-783,-299,452},bridge={-785,-301,-783,-299,7773,8162,13,856297849},reverseScope=reverseScopes[162],head="733335",tail=""}, -- r131-rev-016
++ [1433]={
++  {goal=1428,side=1,row=204,origin={-8585.074626865671,-2240.796019900497,-1079,-282},target={-8608.955223880597,-2153.233830845771,-1082,-271,298},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="533",tail="7"}, -- r133-exit-055
++  {goal=1428,side=1,row=204,origin={-8585.074626865671,-2224.875621890547,-1079,-280},target={-8624.875621890547,-2153.233830845771,-1084,-271,294},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="5",tail="227"}, -- r133-exit-056
++  {goal=1428,side=1,row=204,origin={-8593.034825870647,-2232.835820895522,-1080,-281},target={-8616.915422885573,-2161.194029850746,-1083,-272,292},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="55",tail="22"}, -- r133-exit-057
++  {goal=1428,side=1,row=204,origin={-8577.114427860697,-2256.716417910448,-1078,-284},target={-8600.995024875621,-2161.194029850746,-1081,-272,298},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="33333",tail=""}, -- r133-exit-058
++  {goal=1428,side=1,row=204,origin={-8577.114427860697,-2224.875621890547,-1078,-280},target={-8632.835820895523,-2161.194029850746,-1085,-272,290},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="3",tail="2222"}, -- r133-exit-059
++  {goal=1428,side=1,row=204,origin={-8577.114427860697,-2232.835820895522,-1078,-281},target={-8616.915422885573,-2153.233830845771,-1083,-271,296},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="33",tail="27"}, -- r133-exit-060
++  {goal=1428,side=1,row=204,origin={-8593.034825870647,-2232.835820895522,-1080,-281},target={-8608.955223880597,-2153.233830845771,-1082,-271,298},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="55",tail="7"}, -- r133-exit-061
++  {goal=1428,side=1,row=204,origin={-8585.074626865671,-2240.796019900497,-1079,-282},target={-8600.995024875621,-2145.273631840796,-1081,-270,294},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="533",tail="33"}, -- r133-exit-062
++  {goal=1428,side=1,row=204,origin={-8585.074626865671,-2240.796019900497,-1079,-282},target={-8616.915422885573,-2161.194029850746,-1083,-272,292},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="533",tail="22"}, -- r133-exit-063
++  {goal=1428,side=1,row=204,origin={-8577.114427860697,-2216.915422885572,-1078,-279},target={-8640.796019900497,-2145.273631840796,-1086,-270,292},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="",tail="22277"}, -- r133-exit-064
++  {goal=1428,side=1,row=204,origin={-8577.114427860697,-2248.756218905473,-1078,-283},target={-8600.995024875621,-2145.273631840796,-1081,-270,294},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="3333",tail="33"}, -- r133-exit-065
++  {goal=1428,side=2,row=204,origin={-8585.074626865671,-2232.835820895522,-1079,-281},target={-8616.915422885573,-2153.233830845771,-1083,-271,296},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="53",tail="27"}, -- r133-exit-066
++  {goal=1428,side=2,row=204,origin={-8593.034825870647,-2224.875621890547,-1080,-280},target={-8616.915422885573,-2153.233830845771,-1083,-271,296},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="15",tail="27"}, -- r133-exit-067
++  {goal=1428,side=2,row=204,origin={-8577.114427860697,-2224.875621890547,-1078,-280},target={-8624.875621890547,-2153.233830845771,-1084,-271,294},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="3",tail="227"}, -- r133-exit-068
++  {goal=1428,side=2,row=204,origin={-8577.114427860697,-2240.796019900497,-1078,-282},target={-8608.955223880597,-2153.233830845771,-1082,-271,298},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="333",tail="7"}, -- r133-exit-069
++  {goal=1428,side=2,row=204,origin={-8585.074626865671,-2232.835820895522,-1079,-281},target={-8624.875621890547,-2161.194029850746,-1084,-272,290},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="53",tail="222"}, -- r133-exit-070
++  {goal=1428,side=2,row=204,origin={-8577.114427860697,-2216.915422885572,-1078,-279},target={-8632.835820895523,-2161.194029850746,-1085,-272,290},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="",tail="2222"}, -- r133-exit-071
++  {goal=1428,side=2,row=204,origin={-8593.034825870647,-2232.835820895522,-1080,-281},target={-8608.955223880597,-2161.194029850746,-1082,-272,296},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="55",tail="2"}, -- r133-exit-072
++  {goal=1428,side=2,row=204,origin={-8593.034825870647,-2232.835820895522,-1080,-281},target={-8600.995024875621,-2153.233830845771,-1081,-271,298},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="55",tail="3"}, -- r133-exit-073
++  {goal=1428,side=2,row=204,origin={-8577.114427860697,-2256.716417910448,-1078,-284},target={-8600.995024875621,-2153.233830845771,-1081,-271,298},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="33333",tail="3"}, -- r133-exit-074
++  {goal=1428,side=2,row=204,origin={-8577.114427860697,-2240.796019900497,-1078,-282},target={-8624.875621890547,-2161.194029850746,-1084,-272,290},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="333",tail="222"}, -- r133-exit-075
++  {goal=1428,side=2,row=204,origin={-8577.114427860697,-2256.716417910448,-1078,-284},target={-8608.955223880597,-2161.194029850746,-1082,-272,296},bridge={-1078,-279,-1081,-272,4991,4881,16,4017168618},reverseScope=reverseScopes[204],head="33333",tail="2"}, -- r133-exit-076
++  {goal=1428,side=1,row=205,origin={-8585.074626865671,-2240.796019900497,-1079,-282},target={-8608.955223880597,-2161.194029850746,-1082,-272,296},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="533",tail="8"}, -- r133-exit-077
++  {goal=1428,side=1,row=205,origin={-8585.074626865671,-2224.875621890547,-1079,-280},target={-8624.875621890547,-2161.194029850746,-1084,-272,290},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="5",tail="822"}, -- r133-exit-078
++  {goal=1428,side=1,row=205,origin={-8593.034825870647,-2232.835820895522,-1080,-281},target={-8616.915422885573,-2153.233830845771,-1083,-271,296},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="55",tail="22"}, -- r133-exit-079
++  {goal=1428,side=1,row=205,origin={-8577.114427860697,-2232.835820895522,-1078,-281},target={-8616.915422885573,-2161.194029850746,-1083,-272,292},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="33",tail="82"}, -- r133-exit-080
++  {goal=1428,side=1,row=205,origin={-8577.114427860697,-2232.835820895522,-1078,-281},target={-8624.875621890547,-2153.233830845771,-1084,-271,294},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="33",tail="222"}, -- r133-exit-081
++  {goal=1428,side=1,row=205,origin={-8585.074626865671,-2224.875621890547,-1079,-280},target={-8632.835820895523,-2153.233830845771,-1085,-271,294},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="5",tail="2222"}, -- r133-exit-082
++  {goal=1428,side=1,row=205,origin={-8593.034825870647,-2224.875621890547,-1080,-280},target={-8608.955223880597,-2161.194029850746,-1082,-272,296},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="15",tail="8"}, -- r133-exit-083
++  {goal=1428,side=1,row=205,origin={-8585.074626865671,-2240.796019900497,-1079,-282},target={-8600.995024875621,-2153.233830845771,-1081,-271,298},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="533",tail=""}, -- r133-exit-084
++  {goal=1428,side=1,row=205,origin={-8577.114427860697,-2256.716417910448,-1078,-284},target={-8600.995024875621,-2145.273631840796,-1081,-270,294},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="33333",tail="3"}, -- r133-exit-085
++  {goal=1428,side=1,row=205,origin={-8577.114427860697,-2256.716417910448,-1078,-284},target={-8608.955223880597,-2153.233830845771,-1082,-271,298},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="33333",tail="2"}, -- r133-exit-086
++  {goal=1428,side=2,row=205,origin={-8585.074626865671,-2232.835820895522,-1079,-281},target={-8616.915422885573,-2161.194029850746,-1083,-272,292},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="53",tail="82"}, -- r133-exit-087
++  {goal=1428,side=2,row=205,origin={-8577.114427860697,-2240.796019900497,-1078,-282},target={-8608.955223880597,-2161.194029850746,-1082,-272,296},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="333",tail="8"}, -- r133-exit-088
++  {goal=1428,side=2,row=205,origin={-8585.074626865671,-2232.835820895522,-1079,-281},target={-8624.875621890547,-2153.233830845771,-1084,-271,294},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="53",tail="222"}, -- r133-exit-089
++  {goal=1428,side=2,row=205,origin={-8593.034825870647,-2224.875621890547,-1080,-280},target={-8624.875621890547,-2153.233830845771,-1084,-271,294},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="15",tail="222"}, -- r133-exit-090
++  {goal=1428,side=2,row=205,origin={-8585.074626865671,-2224.875621890547,-1079,-280},target={-8632.835820895523,-2161.194029850746,-1085,-272,290},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="5",tail="2228"}, -- r133-exit-091
++  {goal=1428,side=2,row=205,origin={-8593.034825870647,-2224.875621890547,-1080,-280},target={-8608.955223880597,-2153.233830845771,-1082,-271,298},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="15",tail="2"}, -- r133-exit-092
++  {goal=1428,side=2,row=205,origin={-8593.034825870647,-2224.875621890547,-1080,-280},target={-8600.995024875621,-2161.194029850746,-1081,-272,298},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="15",tail="4"}, -- r133-exit-093
++  {goal=1428,side=2,row=205,origin={-8577.114427860697,-2240.796019900497,-1078,-282},target={-8624.875621890547,-2153.233830845771,-1084,-271,294},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="333",tail="222"}, -- r133-exit-094
++  {goal=1428,side=2,row=205,origin={-8577.114427860697,-2224.875621890547,-1078,-280},target={-8640.796019900497,-2153.233830845771,-1086,-271,290},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="3",tail="22222"}, -- r133-exit-095
++  {goal=1428,side=2,row=205,origin={-8577.114427860697,-2224.875621890547,-1078,-280},target={-8616.915422885573,-2153.233830845771,-1083,-271,296},bridge={-1078,-279,-1081,-271,4991,4881,14,545357735},reverseScope=reverseScopes[205],head="3",tail="22"}, -- r133-exit-096
 + },
-+ [1441]={
-+  {goal=1446,side=1,row=116,origin={-6762.189054726368,-3538.308457711443,-850,-445},target={-6849.751243781095,-3538.308457711443,-861,-445,134},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="82222",tail="22"}, -- r131-rev-017
-+  {goal=1446,side=1,row=116,origin={-6746.268656716418,-3538.308457711443,-848,-445},target={-6833.830845771145,-3538.308457711443,-859,-445,128},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="8222222",tail=""}, -- r131-rev-018
-+  {goal=1446,side=1,row=116,origin={-6762.189054726368,-3554.228855721393,-850,-447},target={-6849.751243781095,-3538.308457711443,-861,-445,134},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="72222",tail="22"}, -- r131-rev-019
-+  {goal=1446,side=1,row=116,origin={-6746.268656716418,-3554.228855721393,-848,-447},target={-6833.830845771145,-3538.308457711443,-859,-445,128},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="7222222",tail=""}, -- r131-rev-020
-+  {goal=1446,side=1,row=116,origin={-6794.029850746268,-3586.069651741293,-854,-451},target={-6849.751243781095,-3538.308457711443,-861,-445,134},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="73333",tail="22"}, -- r131-rev-021
-+  {goal=1446,side=1,row=116,origin={-6778.109452736318,-3578.109452736318,-852,-450},target={-6841.79104477612,-3538.308457711443,-860,-445,130},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="722333",tail="2"}, -- r131-rev-022
-+  {goal=1446,side=1,row=116,origin={-6778.109452736318,-3594.029850746269,-852,-452},target={-6833.830845771145,-3538.308457711443,-859,-445,128},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="777333",tail=""}, -- r131-rev-023
-+  {goal=1446,side=1,row=116,origin={-6762.189054726368,-3570.149253731343,-850,-449},target={-6841.79104477612,-3538.308457711443,-860,-445,130},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="77722",tail="2"}, -- r131-rev-024
-+  {goal=1446,side=1,row=116,origin={-6770.149253731343,-3514.427860696518,-851,-442},target={-6841.79104477612,-3538.308457711443,-860,-445,130},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="84882",tail="2"}, -- r131-rev-025
-+  {goal=1446,side=2,row=116,origin={-6754.228855721393,-3538.308457711443,-849,-445},target={-6841.79104477612,-3538.308457711443,-860,-445,130},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="822222",tail="2"}, -- r131-rev-026
-+  {goal=1446,side=2,row=116,origin={-6754.228855721393,-3554.228855721393,-849,-447},target={-6841.79104477612,-3538.308457711443,-860,-445,130},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="722222",tail="2"}, -- r131-rev-027
-+  {goal=1446,side=2,row=116,origin={-6786.069651741293,-3578.109452736318,-853,-450},target={-6849.751243781095,-3538.308457711443,-861,-445,134},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="72333",tail="22"}, -- r131-rev-028
-+  {goal=1446,side=2,row=116,origin={-6778.109452736318,-3570.149253731343,-852,-449},target={-6849.751243781095,-3538.308457711443,-861,-445,134},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="73232",tail="22"}, -- r131-rev-029
-+  {goal=1446,side=2,row=116,origin={-6794.029850746268,-3594.029850746269,-854,-452},target={-6841.79104477612,-3538.308457711443,-860,-445,130},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="733333",tail="2"}, -- r131-rev-030
-+  {goal=1446,side=2,row=116,origin={-6762.189054726368,-3578.109452736318,-850,-450},target={-6833.830845771145,-3538.308457711443,-859,-445,128},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="777232",tail=""}, -- r131-rev-031
-+  {goal=1446,side=2,row=116,origin={-6754.228855721393,-3570.149253731343,-849,-449},target={-6833.830845771145,-3538.308457711443,-859,-445,128},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="777222",tail=""}, -- r131-rev-032
-+  {goal=1446,side=2,row=116,origin={-6770.149253731343,-3506.467661691542,-851,-441},target={-6833.830845771145,-3538.308457711443,-859,-445,128},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="844882",tail=""}, -- r131-rev-033
-+  {goal=1446,side=2,row=116,origin={-6770.149253731343,-3522.388059701493,-851,-443},target={-6849.751243781095,-3538.308457711443,-861,-445,134},bridge={-855,-446,-859,-445,3715,3663,5,226102169},reverseScope=reverseScopes[116],head="8882",tail="22"}, -- r131-rev-034
-+  {goal=1446,side=1,row=117,origin={-6897.512437810946,-4135.323383084577,-867,-520},target={-6841.79104477612,-4135.323383084577,-860,-520,52},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="66611",tail="3"}, -- r131-rev-035
-+  {goal=1446,side=1,row=117,origin={-6897.512437810946,-4167.164179104478,-867,-524},target={-6841.79104477612,-4135.323383084577,-860,-520,52},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="51111",tail="3"}, -- r131-rev-036
-+  {goal=1446,side=1,row=117,origin={-6897.512437810946,-4151.243781094528,-867,-522},target={-6841.79104477612,-4135.323383084577,-860,-520,52},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="61111",tail="3"}, -- r131-rev-037
-+  {goal=1446,side=1,row=117,origin={-6889.55223880597,-4159.203980099503,-866,-523},target={-6849.751243781095,-4135.323383084577,-861,-520,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="1111",tail="7"}, -- r131-rev-038
-+  {goal=1446,side=1,row=117,origin={-6881.592039800995,-4143.283582089553,-865,-521},target={-6849.751243781095,-4135.323383084577,-861,-520,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="661",tail="7"}, -- r131-rev-039
-+  {goal=1446,side=1,row=117,origin={-6881.592039800995,-4167.164179104478,-865,-524},target={-6849.751243781095,-4135.323383084577,-861,-520,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="511",tail="7"}, -- r131-rev-040
-+  {goal=1446,side=1,row=117,origin={-6889.55223880597,-4143.283582089553,-866,-521},target={-6841.79104477612,-4143.283582089553,-860,-521,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="6611",tail=""}, -- r131-rev-041
-+  {goal=1446,side=2,row=117,origin={-6897.512437810946,-4143.283582089553,-867,-521},target={-6841.79104477612,-4135.323383084577,-860,-520,52},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="66111",tail="3"}, -- r131-rev-042
-+  {goal=1446,side=2,row=117,origin={-6889.55223880597,-4135.323383084577,-866,-520},target={-6841.79104477612,-4135.323383084577,-860,-520,52},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="6661",tail="3"}, -- r131-rev-043
-+  {goal=1446,side=2,row=117,origin={-6897.512437810946,-4159.203980099503,-867,-523},target={-6841.79104477612,-4135.323383084577,-860,-520,52},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="11111",tail="3"}, -- r131-rev-044
-+  {goal=1446,side=2,row=117,origin={-6889.55223880597,-4151.243781094528,-866,-522},target={-6849.751243781095,-4135.323383084577,-861,-520,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="6111",tail="7"}, -- r131-rev-045
-+  {goal=1446,side=2,row=117,origin={-6873.63184079602,-4143.283582089553,-864,-521},target={-6849.751243781095,-4135.323383084577,-861,-520,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="461",tail="7"}, -- r131-rev-046
-+  {goal=1446,side=2,row=117,origin={-6881.592039800995,-4159.203980099503,-865,-523},target={-6849.751243781095,-4135.323383084577,-861,-520,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="111",tail="7"}, -- r131-rev-047
-+  {goal=1446,side=2,row=117,origin={-6889.55223880597,-4167.164179104478,-866,-524},target={-6841.79104477612,-4143.283582089553,-860,-521,48},bridge={-862,-523,-860,-521,979,3650,5,1305884009},reverseScope=reverseScopes[117],head="5111",tail=""}, -- r131-rev-048
++ [1436]={
++  {goal=1434,side=1,row=179,origin={-11259.70149253731,346.2686567164179,-1415,43},target={-11275.62189054726,417.9104477611941,-1417,52,102},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="53323",tail="3333"}, -- r133-exit-035
++  {goal=1434,side=1,row=179,origin={-11211.94029850746,409.9502487562189,-1409,51},target={-11283.58208955224,386.0696517412936,-1418,48,88},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="4282882",tail="2"}, -- r133-exit-036
++  {goal=1434,side=1,row=179,origin={-11267.66169154229,338.3084577114428,-1416,42},target={-11267.66169154229,401.9900497512438,-1416,50,96},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="553323",tail="35"}, -- r133-exit-037
++  {goal=1434,side=1,row=179,origin={-11259.70149253731,346.2686567164179,-1415,43},target={-11259.70149253731,409.9502487562189,-1415,51,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="53323",tail="355"}, -- r133-exit-038
++  {goal=1434,side=1,row=179,origin={-11235.82089552239,409.9502487562189,-1412,51},target={-11259.70149253731,409.9502487562189,-1415,51,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="44882",tail="355"}, -- r133-exit-039
++  {goal=1434,side=1,row=179,origin={-11211.94029850746,401.9900497512438,-1409,50},target={-11267.66169154229,401.9900497512438,-1416,50,96},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="282882",tail="35"}, -- r133-exit-040
++  {goal=1434,side=1,row=179,origin={-11203.98009950249,417.9104477611941,-1408,52},target={-11275.62189054726,386.0696517412936,-1417,48,88},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="84282882",tail=""}, -- r133-exit-041
++  {goal=1434,side=1,row=179,origin={-11211.94029850746,394.0298507462687,-1409,49},target={-11283.58208955224,378.1094527363184,-1418,47,88},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="782882",tail="8"}, -- r133-exit-042
++  {goal=1434,side=1,row=179,origin={-11267.66169154229,338.3084577114428,-1416,42},target={-11275.62189054726,409.9502487562189,-1417,51,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="553323",tail="333"}, -- r133-exit-043
++  {goal=1434,side=1,row=179,origin={-11219.90049751244,401.9900497512438,-1410,50},target={-11259.70149253731,409.9502487562189,-1415,51,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="82882",tail="355"}, -- r133-exit-044
++  {goal=1434,side=2,row=179,origin={-11211.94029850746,394.0298507462687,-1409,49},target={-11275.62189054726,401.9900497512438,-1417,50,96},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="782882",tail="33"}, -- r133-exit-045
++  {goal=1434,side=2,row=179,origin={-11259.70149253731,346.2686567164179,-1415,43},target={-11267.66169154229,417.9104477611941,-1416,52,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="53323",tail="3335"}, -- r133-exit-046
++  {goal=1434,side=2,row=179,origin={-11235.82089552239,409.9502487562189,-1412,51},target={-11267.66169154229,417.9104477611941,-1416,52,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="44882",tail="3335"}, -- r133-exit-047
++  {goal=1434,side=2,row=179,origin={-11267.66169154229,338.3084577114428,-1416,42},target={-11267.66169154229,409.9502487562189,-1416,51,98},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="553323",tail="335"}, -- r133-exit-048
++  {goal=1434,side=2,row=179,origin={-11219.90049751244,401.9900497512438,-1410,50},target={-11275.62189054726,417.9104477611941,-1417,52,102},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="82882",tail="3333"}, -- r133-exit-049
++  {goal=1434,side=2,row=179,origin={-11211.94029850746,409.9502487562189,-1409,51},target={-11275.62189054726,401.9900497512438,-1417,50,96},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="4282882",tail="33"}, -- r133-exit-050
++  {goal=1434,side=2,row=179,origin={-11211.94029850746,417.9104477611941,-1409,52},target={-11283.58208955224,386.0696517412936,-1418,48,88},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="44282882",tail="2"}, -- r133-exit-051
++  {goal=1434,side=2,row=179,origin={-11203.98009950249,409.9502487562189,-1408,51},target={-11283.58208955224,386.0696517412936,-1418,48,88},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="24282882",tail="2"}, -- r133-exit-052
++  {goal=1434,side=2,row=179,origin={-11267.66169154229,346.2686567164179,-1416,43},target={-11275.62189054726,401.9900497512438,-1417,50,96},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="153323",tail="33"}, -- r133-exit-053
++  {goal=1434,side=2,row=179,origin={-11251.74129353234,354.228855721393,-1414,44},target={-11267.66169154229,417.9104477611941,-1416,52,100},bridge={-1415,47,-1417,48,23,1982,7,3132331944},reverseScope=reverseScopes[179],head="3323",tail="3335"}, -- r133-exit-054
 + },
-+ [1442]={
-+  {goal=1413,side=1,row=252,origin={608.955223880597,-879.6019900497513,76,-111},target={632.8358208955224,-927.363184079602,79,-117,242},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="6",tail="6166"}, -- r131-rev-061
-+  {goal=1413,side=1,row=252,origin={616.9154228855722,-879.6019900497513,77,-111},target={577.1144278606965,-871.6417910447761,72,-110,242},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="4",tail="27373"}, -- r131-rev-062
-+  {goal=1413,side=1,row=252,origin={616.9154228855722,-879.6019900497513,77,-111},target={640.7960199004975,-919.4029850746269,80,-116,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="4",tail="61116"}, -- r131-rev-063
-+  {goal=1413,side=1,row=252,origin={608.955223880597,-879.6019900497513,76,-111},target={561.1940298507462,-895.5223880597015,70,-113,244},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="6",tail="22227"}, -- r131-rev-064
-+  {goal=1413,side=1,row=252,origin={608.955223880597,-887.5621890547263,76,-112},target={577.1144278606965,-871.6417910447761,72,-110,242},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="1",tail="27373"}, -- r131-rev-065
-+  {goal=1413,side=1,row=252,origin={608.955223880597,-887.5621890547263,76,-112},target={640.7960199004975,-919.4029850746269,80,-116,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="1",tail="61116"}, -- r131-rev-066
-+  {goal=1413,side=1,row=252,origin={600.9950248756219,-879.6019900497513,75,-111},target={569.1542288557214,-903.4825870646766,71,-114,242},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="61",tail="2222"}, -- r131-rev-067
-+  {goal=1413,side=1,row=252,origin={616.9154228855722,-887.5621890547263,77,-112},target={553.2338308457712,-895.5223880597015,69,-113,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="",tail="222272"}, -- r131-rev-068
-+  {goal=1413,side=1,row=252,origin={600.9950248756219,-879.6019900497513,75,-111},target={624.8756218905472,-919.4029850746269,78,-116,244},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="61",tail="616"}, -- r131-rev-069
-+  {goal=1413,side=1,row=252,origin={608.955223880597,-879.6019900497513,76,-111},target={569.1542288557214,-887.5621890547263,71,-112,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="6",tail="2277"}, -- r131-rev-070
-+  {goal=1413,side=1,row=252,origin={600.9950248756219,-879.6019900497513,75,-111},target={577.1144278606965,-895.5223880597015,72,-113,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="61",tail="227"}, -- r131-rev-071
-+  {goal=1413,side=2,row=252,origin={608.955223880597,-887.5621890547263,76,-112},target={561.1940298507462,-895.5223880597015,70,-113,244},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="1",tail="22227"}, -- r131-rev-072
-+  {goal=1413,side=2,row=252,origin={608.955223880597,-887.5621890547263,76,-112},target={585.0746268656717,-871.6417910447761,73,-110,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="1",tail="27333"}, -- r131-rev-073
-+  {goal=1413,side=2,row=252,origin={616.9154228855722,-879.6019900497513,77,-111},target={561.1940298507462,-895.5223880597015,70,-113,244},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="4",tail="22227"}, -- r131-rev-074
-+  {goal=1413,side=2,row=252,origin={616.9154228855722,-879.6019900497513,77,-111},target={585.0746268656717,-871.6417910447761,73,-110,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="4",tail="27333"}, -- r131-rev-075
-+  {goal=1413,side=2,row=252,origin={608.955223880597,-879.6019900497513,76,-111},target={632.8358208955224,-919.4029850746269,79,-116,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="6",tail="6116"}, -- r131-rev-076
-+  {goal=1413,side=2,row=252,origin={616.9154228855722,-887.5621890547263,77,-112},target={640.7960199004975,-927.363184079602,80,-117,242},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="",tail="61166"}, -- r131-rev-077
-+  {goal=1413,side=2,row=252,origin={608.955223880597,-879.6019900497513,76,-111},target={577.1144278606965,-879.6019900497513,72,-111,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="6",tail="2737"}, -- r131-rev-078
-+  {goal=1413,side=2,row=252,origin={608.955223880597,-887.5621890547263,76,-112},target={569.1542288557214,-887.5621890547263,71,-112,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="1",tail="2277"}, -- r131-rev-079
-+  {goal=1413,side=2,row=252,origin={600.9950248756219,-879.6019900497513,75,-111},target={624.8756218905472,-911.4427860696518,78,-115,248},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="61",tail="611"}, -- r131-rev-080
-+  {goal=1413,side=2,row=252,origin={616.9154228855722,-879.6019900497513,77,-111},target={569.1542288557214,-887.5621890547263,71,-112,246},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="4",tail="2277"}, -- r131-rev-081
-+  {goal=1413,side=2,row=252,origin={616.9154228855722,-879.6019900497513,77,-111},target={593.0348258706467,-879.6019900497513,74,-111,250},bridge={77,-112,75,-114,13335,12990,15,2097028067},reverseScope=reverseScopes[252],head="4",tail="2735"}, -- r131-rev-082
-+  {goal=1413,side=1,row=253,origin={608.955223880597,-879.6019900497513,76,-111},target={545.273631840796,-895.5223880597015,68,-113,244},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="",tail="2222722"}, -- r131-rev-083
-+  {goal=1413,side=1,row=253,origin={608.955223880597,-879.6019900497513,76,-111},target={656.7164179104478,-919.4029850746269,82,-116,250},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="",tail="6111611"}, -- r131-rev-084
-+  {goal=1413,side=1,row=253,origin={608.955223880597,-879.6019900497513,76,-111},target={648.7562189054727,-927.363184079602,81,-117,244},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="",tail="611166"}, -- r131-rev-085
-+  {goal=1413,side=1,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={561.1940298507462,-895.5223880597015,70,-113,244},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="22227"}, -- r131-rev-086
-+  {goal=1413,side=1,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={585.0746268656717,-871.6417910447761,73,-110,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="27333"}, -- r131-rev-087
-+  {goal=1413,side=1,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={632.8358208955224,-927.363184079602,79,-117,242},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="6166"}, -- r131-rev-088
-+  {goal=1413,side=1,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={569.1542288557214,-887.5621890547263,71,-112,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="2277"}, -- r131-rev-089
-+  {goal=1413,side=1,row=253,origin={608.955223880597,-879.6019900497513,76,-111},target={664.6766169154229,-927.363184079602,83,-117,248},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="",tail="61116116"}, -- r131-rev-090
-+  {goal=1413,side=1,row=253,origin={616.9154228855722,-879.6019900497513,77,-111},target={577.1144278606965,-879.6019900497513,72,-111,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="2",tail="2737"}, -- r131-rev-091
-+  {goal=1413,side=1,row=253,origin={608.955223880597,-887.5621890547263,76,-112},target={577.1144278606965,-879.6019900497513,72,-111,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="3",tail="2737"}, -- r131-rev-092
-+  {goal=1413,side=1,row=253,origin={608.955223880597,-887.5621890547263,76,-112},target={656.7164179104478,-935.3233830845771,82,-118,244},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="3",tail="6111666"}, -- r131-rev-093
-+  {goal=1413,side=2,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={561.1940298507462,-903.4825870646766,70,-114,240},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="22222"}, -- r131-rev-094
-+  {goal=1413,side=2,row=253,origin={608.955223880597,-879.6019900497513,76,-111},target={553.2338308457712,-895.5223880597015,69,-113,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="",tail="222272"}, -- r131-rev-095
-+  {goal=1413,side=2,row=253,origin={616.9154228855722,-879.6019900497513,77,-111},target={632.8358208955224,-927.363184079602,79,-117,242},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="2",tail="6166"}, -- r131-rev-096
-+  {goal=1413,side=2,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={577.1144278606965,-879.6019900497513,72,-111,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="2737"}, -- r131-rev-097
-+  {goal=1413,side=2,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={593.0348258706467,-879.6019900497513,74,-111,250},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="2735"}, -- r131-rev-098
-+  {goal=1413,side=2,row=253,origin={600.9950248756219,-879.6019900497513,75,-111},target={648.7562189054727,-919.4029850746269,81,-116,248},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="63",tail="611161"}, -- r131-rev-099
-+  {goal=1413,side=2,row=253,origin={608.955223880597,-887.5621890547263,76,-112},target={656.7164179104478,-927.363184079602,82,-117,248},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="3",tail="6111616"}, -- r131-rev-100
-+  {goal=1413,side=2,row=253,origin={616.9154228855722,-879.6019900497513,77,-111},target={656.7164179104478,-927.363184079602,82,-117,248},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="2",tail="6111616"}, -- r131-rev-101
-+  {goal=1413,side=2,row=253,origin={616.9154228855722,-887.5621890547263,77,-112},target={569.1542288557214,-895.5223880597015,71,-113,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="7",tail="2227"}, -- r131-rev-102
-+  {goal=1413,side=2,row=253,origin={608.955223880597,-887.5621890547263,76,-112},target={632.8358208955224,-919.4029850746269,79,-116,246},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="3",tail="6116"}, -- r131-rev-103
-+  {goal=1413,side=2,row=253,origin={608.955223880597,-887.5621890547263,76,-112},target={537.3134328358209,-895.5223880597015,67,-113,244},bridge={76,-111,75,-114,13335,12990,11,3585962824},reverseScope=reverseScopes[253],head="3",tail="22227222"}, -- r131-rev-104
++ [1437]={
++  {goal=1426,side=1,row=206,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4199.004975124378,-1556.218905472637,-528,-196,274},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="6",tail="7"}, -- r133-exit-097
++  {goal=1426,side=1,row=206,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4199.004975124378,-1572.139303482587,-528,-198,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="6",tail="8"}, -- r133-exit-098
++  {goal=1426,side=1,row=206,origin={-4159.203980099503,-1532.338308457711,-523,-193},target={-4199.004975124378,-1580.099502487562,-528,-199,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="",tail="48"}, -- r133-exit-099
++  {goal=1426,side=1,row=206,origin={-4167.164179104478,-1516.417910447761,-524,-191},target={-4191.044776119403,-1564.179104477612,-527,-197,274},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="64",tail=""}, -- r133-exit-100
++  {goal=1426,side=1,row=206,origin={-4175.124378109453,-1524.378109452736,-525,-192},target={-4191.044776119403,-1564.179104477612,-527,-197,274},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="61",tail=""}, -- r133-exit-101
++  {goal=1426,side=1,row=206,origin={-4167.164179104478,-1532.338308457711,-524,-193},target={-4183.084577114428,-1564.179104477612,-526,-197,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="1",tail="1"}, -- r133-exit-102
++  {goal=1426,side=1,row=206,origin={-4159.203980099503,-1524.378109452736,-523,-192},target={-4183.084577114428,-1564.179104477612,-526,-197,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="4",tail="1"}, -- r133-exit-103
++  {goal=1426,side=2,row=206,origin={-4167.164179104478,-1532.338308457711,-524,-193},target={-4199.004975124378,-1572.139303482587,-528,-198,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="1",tail="8"}, -- r133-exit-104
++  {goal=1426,side=2,row=206,origin={-4159.203980099503,-1524.378109452736,-523,-192},target={-4199.004975124378,-1572.139303482587,-528,-198,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="4",tail="8"}, -- r133-exit-105
++  {goal=1426,side=2,row=206,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4191.044776119403,-1556.218905472637,-527,-196,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="6",tail="3"}, -- r133-exit-106
++  {goal=1426,side=2,row=206,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4183.084577114428,-1564.179104477612,-526,-197,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="6",tail="1"}, -- r133-exit-107
++  {goal=1426,side=2,row=206,origin={-4175.124378109453,-1524.378109452736,-525,-192},target={-4199.004975124378,-1564.179104477612,-528,-197,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="61",tail="2"}, -- r133-exit-108
++  {goal=1426,side=2,row=206,origin={-4167.164179104478,-1516.417910447761,-524,-191},target={-4199.004975124378,-1564.179104477612,-528,-197,272},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="64",tail="2"}, -- r133-exit-109
++  {goal=1426,side=2,row=206,origin={-4167.164179104478,-1516.417910447761,-524,-191},target={-4191.044776119403,-1572.139303482587,-527,-198,274},bridge={-523,-193,-527,-197,10997,10714,10,2486264049},reverseScope=reverseScopes[206],head="64",tail="4"}, -- r133-exit-110
++  {goal=1426,side=1,row=207,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4206.965174129354,-1580.099502487562,-529,-199,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="6",tail="488"}, -- r133-exit-111
++  {goal=1426,side=1,row=207,origin={-4175.124378109453,-1524.378109452736,-525,-192},target={-4183.084577114428,-1564.179104477612,-526,-197,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="61",tail="6"}, -- r133-exit-112
++  {goal=1426,side=1,row=207,origin={-4167.164179104478,-1532.338308457711,-524,-193},target={-4191.044776119403,-1572.139303482587,-527,-198,274},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="1",tail="44"}, -- r133-exit-113
++  {goal=1426,side=1,row=207,origin={-4159.203980099503,-1524.378109452736,-523,-192},target={-4191.044776119403,-1572.139303482587,-527,-198,274},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="4",tail="44"}, -- r133-exit-114
++  {goal=1426,side=1,row=207,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4199.004975124378,-1564.179104477612,-528,-197,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="6",tail="8"}, -- r133-exit-115
++  {goal=1426,side=1,row=207,origin={-4167.164179104478,-1516.417910447761,-524,-191},target={-4191.044776119403,-1556.218905472637,-527,-196,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="64",tail=""}, -- r133-exit-116
++  {goal=1426,side=1,row=207,origin={-4175.124378109453,-1524.378109452736,-525,-192},target={-4191.044776119403,-1556.218905472637,-527,-196,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="61",tail=""}, -- r133-exit-117
++  {goal=1426,side=2,row=207,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4199.004975124378,-1580.099502487562,-528,-199,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="6",tail="448"}, -- r133-exit-118
++  {goal=1426,side=2,row=207,origin={-4159.203980099503,-1532.338308457711,-523,-193},target={-4199.004975124378,-1572.139303482587,-528,-198,272},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="",tail="48"}, -- r133-exit-119
++  {goal=1426,side=2,row=207,origin={-4167.164179104478,-1524.378109452736,-524,-192},target={-4191.044776119403,-1564.179104477612,-527,-197,274},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="6",tail="4"}, -- r133-exit-120
++  {goal=1426,side=2,row=207,origin={-4167.164179104478,-1532.338308457711,-524,-193},target={-4199.004975124378,-1556.218905472637,-528,-196,274},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="1",tail="2"}, -- r133-exit-121
++  {goal=1426,side=2,row=207,origin={-4159.203980099503,-1524.378109452736,-523,-192},target={-4199.004975124378,-1556.218905472637,-528,-196,274},bridge={-523,-193,-527,-196,10997,10714,15,1436571698},reverseScope=reverseScopes[207],head="4",tail="2"}, -- r133-exit-122
++  {goal=1426,side=1,row=208,origin={-4119.402985074627,-1468.656716417911,-518,-185},target={-4175.124378109453,-1524.378109452736,-525,-192,280},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="474",tail=""}, -- r133-exit-123
++  {goal=1426,side=1,row=208,origin={-4127.363184079602,-1468.656716417911,-519,-185},target={-4159.203980099503,-1532.338308457711,-523,-193,284},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="4",tail="16"}, -- r133-exit-124
++  {goal=1426,side=1,row=208,origin={-4119.402985074627,-1476.616915422886,-518,-186},target={-4167.164179104478,-1532.338308457711,-524,-193,282},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="74",tail="6"}, -- r133-exit-125
++  {goal=1426,side=1,row=208,origin={-4127.363184079602,-1468.656716417911,-519,-185},target={-4167.164179104478,-1516.417910447761,-524,-191,280},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="4",tail="5"}, -- r133-exit-126
++  {goal=1426,side=1,row=208,origin={-4103.482587064676,-1484.577114427861,-516,-187},target={-4167.164179104478,-1532.338308457711,-524,-193,282},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="7274",tail="6"}, -- r133-exit-127
++  {goal=1426,side=1,row=208,origin={-4103.482587064676,-1484.577114427861,-516,-187},target={-4167.164179104478,-1516.417910447761,-524,-191,280},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="7274",tail="5"}, -- r133-exit-128
++  {goal=1426,side=1,row=208,origin={-4103.482587064676,-1484.577114427861,-516,-187},target={-4159.203980099503,-1524.378109452736,-523,-192,282},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="7274",tail="11"}, -- r133-exit-129
++  {goal=1426,side=2,row=208,origin={-4119.402985074627,-1476.616915422886,-518,-186},target={-4167.164179104478,-1524.378109452736,-524,-192,280},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="74",tail="1"}, -- r133-exit-130
++  {goal=1426,side=2,row=208,origin={-4127.363184079602,-1468.656716417911,-519,-185},target={-4167.164179104478,-1532.338308457711,-524,-193,282},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="4",tail="6"}, -- r133-exit-131
++  {goal=1426,side=2,row=208,origin={-4111.442786069651,-1476.616915422886,-517,-186},target={-4159.203980099503,-1532.338308457711,-523,-193,284},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="274",tail="16"}, -- r133-exit-132
++  {goal=1426,side=2,row=208,origin={-4103.482587064676,-1484.577114427861,-516,-187},target={-4159.203980099503,-1532.338308457711,-523,-193,284},bridge={-519,-186,-525,-192,11081,10997,15,1292495382},reverseScope=reverseScopes[208],head="7274",tail="16"}, -- r133-exit-133
 + },
 +        }
 +        for map,rows in pairs(extends) do
@@ -580,195 +299,98 @@
  -- Separately signed ordinary approaches for exact pins whose normal
  -- connected-component query returned unreachable. No edge is inferred:
  -- the small bounded route joins replayed reciprocal atlas steps to the
- -- unchanged signed connector and retains the original user-owned point.
-+local function matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta)
-+    local scope=bridge[11]
-+    local charts=type(scope)=="table" and scope[1]
-+    local anchors=type(scope)=="table" and scope[2]
-+    local a=type(anchors)=="table" and #anchors==1 and anchors[1]
-+    if type(a)~="table" or #a~=4 then return false end
-+    -- Any additional direction-dependent native anchor semantics require a
-+    -- separate proof. Check at most five keys, even if the row is malformed.
-+    local k
-+    for i=1,5 do
-+        k=next(a,k)
-+        if k==nil then break end
-+        if k~=1 and k~=2 and k~=3 and k~=4 then return false end
-+    end
-+    return type(reverse)=="table" and #reverse==6 and witness.reverseScope==reverse
-+        and AT.NQTDB and AT.NQTDB.MapPinDryLinks==all and all[world]==domain
-+        and domain.build=="71139" and domain.rows[witness.row]==bridge
-+        and bridge[9]=="exact-pair" and not bridge[10] and (not bridge[6] or bridge[6]==side)
-+        and type(charts)=="table" and #charts==2
-+        and from.map~=to.map and reverse[1]==to.map and reverse[2]==from.map
-+        and charts[1]==reverse[1] and charts[2]==reverse[2]
-+        and a[1]==reverse[3] and a[2]==reverse[4] and a[3]==reverse[5] and a[4]==reverse[6]
-+        and bridge[3]==meta[1] and bridge[4]==meta[2] and bridge[1]==meta[3] and bridge[2]==meta[4]
-+        and bridge[7] and bridge[7][2]==meta[5] and bridge[7][1]==meta[6]
-+        and bridge[5] and #bridge[5]==meta[7]
-+end
-+
- local function exactDryPinFeeder(rows,from,to)
-     if not to or not C_Map or geometryEvidenceBuild()~="71139" then return end
-     local D=data(from)
-@@ -7505,9 +7671,15 @@
-     local domain=all and all[world]
-     local bridge=domain and domain.build=="71139" and domain.rows[witness.row]
-     if not bridge or bridge[9]~="exact-pair" or bridge[10] or bridge[6] and bridge[6]~=side
--        or bridge[1]~=meta[1] or bridge[2]~=meta[2] or bridge[3]~=meta[3] or bridge[4]~=meta[4]
--        or not bridge[7] or bridge[7][1]~=meta[5] or bridge[7][2]~=meta[6]
--        or not bridge[5] or #bridge[5]~=meta[7] or #bridge[5]>32 then return end
-+        or not bridge[7] or not bridge[5] or #bridge[5]~=meta[7] or #bridge[5]>32 then return end
-+    -- The older route engine has separately replayed exact native control
-+    -- paths for this orientation. Only a frozen reverse scope may opt in;
-+    -- a reversed or nearby pin alone never creates a route.
-+    local reverse=witness.reverseScope
-+    if reverse~=nil then
-+        if not matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta) then return end
-+    elseif bridge[1]~=meta[1] or bridge[2]~=meta[2] or bridge[3]~=meta[3] or bridge[4]~=meta[4]
-+        or bridge[7][1]~=meta[5] or bridge[7][2]~=meta[6] then return end
-     local A,B=first[3]-D.tx*D.cells,first[4]-D.ty*D.cells
-     local U,V=last[3]-D.tx*D.cells,last[4]-D.ty*D.cells
-     local m,h,layer,narrow=bits(D,A,B)
-@@ -7568,7 +7740,8 @@
-         or not feeder(s,meta[1]-D.tx*D.cells,meta[2]-D.ty*D.cells,meta[5]) then return end
-     local hash=2166136261
-     local rows=bridge[5]
--    for _,p in ipairs(rows) do
-+    for i=1,#rows do
-+        local p=rows[reverse and #rows+1-i or i]
-         local a,b=p[1],p[2]
-         if not vertex(a,b) then return end
-         hash=(hash*131+floor(a*1000000+.5))%4294967296
-@@ -7622,7 +7795,9 @@
-         points[i],cumulative[i]=p,yards
-     end
-     if not inBudget() or not unblocked() or not liveGround(h)
--        or not rawequal(factionHazards(world),hazards) then return end
-+        or not rawequal(factionHazards(world),hazards)
-+        or reverse and (not rawequal(rows,bridge[5])
-+            or not matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta)) then return end
-     local stillOwned,nextOpen,nextNative=pin()
-     if not inBudget() or not stillOwned or not rawequal(open,nextOpen) or native and not same(native,nextNative) then return end
-     return {waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -4562,7 +4562,12 @@
-                     shownCreditHints[creditHint]=true
-                     label=label.."  |cff9bd6d4"..creditHint.."|r"
-                 end
--                if not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
-+                local delivery,omitLoot
-+                if not done and not ready and not row.partyOnly and not acquisition and not creditHint
-+                    and not captureNames and not vendor and not findNpc then
-+                    delivery,omitLoot=call(AT.GetRankQuestDeliveryContext,row.id,o,item,list)
-+                end
-+                if not omitLoot and not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
-                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
-                 end
-                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
-@@ -4571,7 +4576,7 @@
-                 -- target suggestion. Keep its counter, but don't show corpse
-                 -- buttons or an overflow menu for that fulfilled objective.
-                 -- The active sibling's sources and the chosen macro stay unchanged.
--                if not done and id(item) then
-+                if not omitLoot and not done and id(item) then
-                     local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
-                     if not differentObjective then
-                         local sourceKey
-@@ -4600,7 +4605,8 @@
-                     end
-                 end
-                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
--                if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
-+                if omitLoot then add(bullet..label,0)
-+                elseif objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
-                 elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,false,nil,nil,vendorProof)
-                 elseif captureNames then
-                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
-@@ -4637,6 +4643,7 @@
-                     end
-                     add(bullet..label,0)
-                 end
-+                if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
-                 if not done and not ready and not row.partyOnly and not item
-                     and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then
-                     local where=call(AT.GetRankQuestVerifiedHuntLandmark,row.id,o)
-@@ -4656,7 +4663,7 @@
-                     local landmark=lifecycle.incursionItemLandmark(row,o,item,list)
-                     if landmark then add(landmark,0,.56,.86,.83) end
-                 end
--                if not done and not row.partyOnly and id(item) then
-+                if not omitLoot and not done and not row.partyOnly and id(item) then
-                     local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
-                     if count>0 then
-                         local f,y,h=add(("Recorded object sources (%d)"):format(count),0,.58,.83,.87)
-@@ -4680,7 +4687,7 @@
-                         end
-                     end
-                 end
--                if not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
-+                if not omitLoot and not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
-                     local count=lifecycle.hiddenEvidenceCount(row.id,item,o)
-                     if count>0 then
-                         local f,y,h=add(("More recorded loot sources (%d)"):format(count),0,.58,.83,.87)
+@@ -4492,6 +4492,8 @@
+     end
+     local scripted=not ready and not row.partyOnly and call(AT.GetRankQuestScriptedFieldHint,row.id,list)
+     if is(scripted,"string") then add(scripted,0,.56,.86,.83) end
++    local lesson=not ready and not row.partyOnly and not scripted and call(AT.GetRankQuestHunterLesson,row.id,list)
++    if is(lesson,"string") then add(lesson,0,.56,.86,.83) end
+     local mountPreview=not row.partyOnly and call(AT.GetRankQuestMountInspection,row.id,list,ready)
+     if is(mountPreview,"string") then add(mountPreview,0,.56,.86,.83) end
+     local partyEnabled=AT.db.questPartyProgress~=false
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -2925,6 +2925,81 @@
-         if not ok or not pos(class) or class~=p[5] then return end
-     end
-     return exact[5]
+@@ -3647,6 +3647,117 @@
+     local p=pos(qid) and (exactScriptedEscorts[qid] or exactScriptedInvestigations[qid])
+     return scriptedFieldHint(qid,list,p)
+ end
 +end
 +
-+
-+-- Exact native delivery counters, not new item acquisition stages.
-+-- Only earlier pickups with direct native/recorded provenance remain listed.
-+local exactRankDeliveries={
-+    [351]={"Find OOX-17/TN!",440,"ffffffffffffffff",0,380383,8623,"oox-17/tn distress beacon",false,"Take this beacon to OOX-17/TN near the Gaping Chasm in Tanaris. This step is the robot hand-off."},
-+    [373]={"The Unsent Letter",1519,"55155555b1354c4d",1,379951,2874,"an unsent letter",true,"Take VanCleef’s letter to Baros Alexston in City Hall at Cathedral Square. The listed source is the original pickup."},
-+    [485]={"Find OOX-09/HL!",47,"ffffffffffffffff",0,380576,8704,"oox-09/hl distress beacon",true,"Take this beacon to OOX-09/HL by the head of the river near Skulk Rock in the Hinterlands. The listed source is the original pickup."},
-+    [1188]={"Safety First",400,"ffffffffffffffff",0,380890,5862,"seaforium booster",true,"Take the same booster to Shreev at the Gadgetzan Gizmorium so he can remove its safety. The listed source is the original pickup."},
-+    [2766]={"Find OOX-22/FE!",357,"ffffffffffffffff",0,381887,8705,"oox-22/fe distress beacon",false,"Take this beacon to OOX-22/FE in the cave near Feral Scar Vale. This is the robot hand-off."},
-+    [92459]={"Friend of the Kirin Tor",279,"55155555b1354c4d",1,477093,251961,"arcane mote",false,"Take the Arcane Mote from the previous step to Archmage Celindra inside the Violet Citadel."},
-+    [94891]={"News to Farholde",16591,"55155555b1354c4d",1,469315,265837,"kilgar's head",false,"Take Kilgar’s Head back to Ashe Amberhall in Farholde Keep. Riftan gives the trophy back for this step."},
-+    [94894]={"The Twilight Threat",16591,"55155555b1354c4d",1,469312,265837,"kilgar's head",false,"Take Kilgar’s Head to Bolvar Fordragon in Stormwind Keep. This is a hand-off of the earlier trophy."},
-+    [95418]={"Spread the Word",16591,"aa2aaaaa4e0ab3b2",2,470553,265750,"chogg's head",false,"Take Chogg’s Head to Tran’gul in Rog’mar. This is the delivery after Twilight No More!"},
-+    [95420]={"Land of Giants",16591,"aa2aaaaa4e0ab3b2",2,470555,265750,"chogg's head",false,"Offer Chogg’s Head at the ogres’ stronghold in the hills far to the north. This is the second delivery step."},
-+    [96391]={"Underground Map",1,"ffffffffffffffff",1,473135,274268,"dark iron map",true,"Take the map that started this quest to Earthseer Farsen in Dun Morogh. The listed source is the original pickup."},
-+    [97287]={"Shrewd Negotiations",279,"aa2aaaaa4e0ab3b2",2,477083,251961,"arcane mote",false,"Bring the Arcane Mote from the previous step to the Image of Archmage Modera near Dalaran."},
++-- Hunter field lessons are verified against the exact native quest and
++-- supplied rod; a possession counter never proves taming.
++do
++local hunterFieldLessons={
++    [6061]={"Taming the Beast","0000000000000020",2,6,15914,0,"Adult Plainstrider","","Yaw Sharpmane in Bloodhoof Village",{[71139]=true,[71309]=true,[71346]=true}},
++    [6062]={"Taming the Beast","0000000000000082",2,0,15917,0,"Dire Mottled Boar","near Razor Hill","Thotar in Razor Hill",{[71139]=true,[71309]=true,[71346]=true}},
++    [6063]={"Taming the Beast","0000000000000008",1,4,15921,0,"Webwood Lurker","","Dazalar in Dolanaar",{[71139]=true,[71309]=true,[71346]=true}},
++    [6064]={"Taming the Beast","0000000000000004",1,3,15911,0,"Large Crag Boar","","Grif Wildheart in Kharanos",{[71139]=true,[71346]=true}},
++    [6081]={"Training the Beast","0000000000000082",2,0,0,0,"","","Ormak Grimshot in Orgrimmar",{[71139]=true,[71309]=true}},
++    [6082]={"Taming the Beast","0000000000000082",2,0,15920,0,"Armored Scorpid","","Thotar in Razor Hill",{[71139]=true,[71309]=true}},
++    [6083]={"Taming the Beast","0000000000000082",2,0,15919,0,"Surf Crawler","off the coast across from Sen’jin Village near the Echo Isles","Thotar in Razor Hill",{[71139]=true,[71309]=true,[71346]=true}},
++    [6084]={"Taming the Beast","0000000000000004",1,3,15913,0,"Snow Leopard","southeast of Kharanos","Grif Wildheart in Kharanos",{[71139]=true,[71309]=true,[71346]=true}},
++    [6085]={"Taming the Beast","ffffffffffffffff",1,3,15908,0,"Ice Claw Bear","east of Kharanos","Grif Wildheart in Kharanos",{[71139]=true,[71346]=true}},
++    [6086]={"Training the Beast","0000000000000004",1,3,0,0,"","","Belia Thundergranite in Ironforge’s Hall of Arms",{[71139]=true,[71309]=true,[71346]=true}},
++    [6087]={"Taming the Beast","0000000000000020",2,6,15915,0,"Prairie Stalker","","Yaw Sharpmane in Bloodhoof Village",{[71139]=true,[71309]=true,[71346]=true}},
++    [6088]={"Taming the Beast","0000000000000020",2,6,15916,0,"Swoop","","Yaw Sharpmane in Bloodhoof Village",{[71139]=true,[71309]=true,[71346]=true}},
++    [6089]={"Training the Beast","0000000000000020",2,6,0,0,"","","Holt Thunderhorn on Hunter Rise in Thunder Bluff",{[71139]=true,[71309]=true,[71346]=true}},
++    [6101]={"Taming the Beast","0000000000000008",1,4,15922,0,"Nightsaber Stalker","south of Dolanaar","Dazalar in Dolanaar",{[71139]=true,[71309]=true,[71346]=true}},
++    [6102]={"Taming the Beast","0000000000000008",1,4,15923,0,"Strigid Screecher","west of Dolanaar","Dazalar in Dolanaar",{[71139]=true,[71309]=true,[71346]=true}},
++    [6103]={"Training the Beast","0000000000000008",1,4,0,0,"","","Jocaste in the Cenarion Enclave in Darnassus",{[71139]=true,[71309]=true,[71346]=true}},
++    [94013]={"Taming the Beast","0000000300000000",0,0,264163,0,"Vuldren Alpha","in the Gustberry Lowlands","Quel’ana Quickgale in Valanaar",{[71139]=true,[71346]=true}},
++    [94050]={"Training the Beast","0000000300000000",0,0,0,0,"","","Quel’dora Quickgale in Valanaar",{[71139]=true,[71309]=true,[71346]=true}},
++    [94792]={"Taming the Beast","55155555b1354c4d",1,0,266158,469141,"Rockhide Boar","","Josephine Carson",{[71139]=true,[71309]=true,[71346]=true}},
++    [94793]={"Training the Beast","55155555b1354c4d",1,0,0,0,"","","Isaac Chan in Goldshire",{[71139]=true,[71309]=true,[71346]=true}},
++    [94863]={"Taming the Beast","55155555b1354c4d",1,0,266253,469261,"Gray Forest Wolf","","Josephine Carson",{[71139]=true,[71309]=true,[71346]=true}},
++    [94864]={"Taming the Beast","55155555b1354c4d",1,0,266254,0,"Young Forest Bear","in Elwynn Forest","Josephine Carson",{[71139]=true,[71309]=true,[71346]=true}},
++    [94978]={"Taming the Beast","0000000300000000",0,0,267272,0,"Windsong Crawler","beside a river or lake on Zephras Isle","Quel’ana Quickgale in Valanaar",{[71139]=true,[71309]=true,[71346]=true}},
++    [94979]={"Taming the Beast","0000000300000000",0,0,267298,0,"Ornery Galestrider","in the Gustberry Lowlands","Quel’ana Quickgale in Valanaar",{[71139]=true,[71309]=true,[71346]=true}},
 +}
-+function AT.GetRankQuestDeliveryContext(qid,o,item,list)
-+    local p=pos(qid) and exactRankDeliveries[qid]
-+    if not p or not english() or not public(o,"table") or not public(list,"table")
-+        or next(list)~=1 or next(list,1)~=nil or list[1]~=o
-+        or not public(o.type,"string") or o.type~="item"
-+        or not public(o.finished,"boolean") or o.finished
-+        or not public(o.numRequired,"number") or o.numRequired~=1
-+        or not public(o.numFulfilled,"number") or o.numFulfilled~=0
-+        or not public(o.text,"string") or #o.text>190
-+        or not public(item,"nil") and (not pos(item) or item~=p[6]) then return end
-+    local build,version=cohortClientBuild()
-+    if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
-+    if not nativeActionIdentity(o,fieldRecordFields,p[5]) or not nativeActionIdentity(o,fieldItemSubject,p[6])
-+        or not nativeActionIdentity(o,fieldGenericSubject,p[6]) or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
++local function liveTamingRod(row,p)
++    if not public(row,"table") or not public(row.type,"string") or row.type~="item"
++        or not public(row.text,"string") or #row.text>190
++        or not public(row.numRequired,"number") or row.numRequired~=1
++        or not public(row.numFulfilled,"number") or (row.numFulfilled~=0 and row.numFulfilled~=1)
++        or not public(row.finished,"boolean") or row.finished~=(row.numFulfilled==1) then return end
++    if not nativeActionIdentity(row,fieldRecordFields,p[6])
++        or not nativeActionIdentity(row,fieldItemSubject,p[5])
++        or not nativeActionIdentity(row,fieldGenericSubject,p[5]) then return end
 +    for _,family in ipairs(fieldTypedSubjects) do
 +        if family~=fieldItemSubject then
-+            for _,key in ipairs(family) do if not public(o[key],"nil") then return end end
++            for _,key in ipairs(family) do if not public(row[key],"nil") then return end end
 +        end
 +    end
 +    for _,key in ipairs({"objectiveType","typeID","typeId"}) do
-+        if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=1) then return end
++        if not public(row[key],"nil") and (not public(row[key],"number") or row[key]~=1) then return end
 +    end
-+    local raw=o.text
-+    for link in raw:gmatch("|Hitem:(%d+)") do if tonumber(link)~=p[6] then return end end
-+    raw=raw:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
-+    if cleanObjective(raw)~=p[7] then return end
-+    local got,need=raw:match("(%d+)%s*/%s*(%d+)")
-+    if got and (tonumber(got)~=0 or tonumber(need)~=1) then return end
-+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] or not def[10] or #def[10]~=1 then return end
-+    local proof=def[10][1]
-+    if proof[1]~=2 or proof[2]~=p[6] or proof[3]~=1 then return end
++    local text=row.text
++    for item in text:gmatch("|Hitem:(%d+)") do if tonumber(item)~=p[5] then return end end
++    text=text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
++    if cleanObjective(text)~="taming rod" then return end
++    local have,need=text:match("(%d+)%s*/%s*(%d+)")
++    if have and (tonumber(have)~=row.numFulfilled or tonumber(need)~=1) then return end
++    return row.numFulfilled
++end
++local function notFinished(state)
++    return public(state,"nil") or public(state,"boolean") and not state or public(state,"number") and state==0
++end
++function AT.GetRankQuestHunterLesson(qid,list)
++    local p=pos(qid) and hunterFieldLessons[qid]
++    if not p or not english() or not public(list,"table") then return end
++    local build,version=cohortClientBuild()
++    if not public(version,"string") or version~="1.60.1" or not build or not p[10][build] then return end
++    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    if not d or d[9]~=p[1] or d[3]~=0 or d[5]~=p[2] or not public(d[10],"table") then return end
++    local trackedRod
++    if p[6]==0 then
++        if next(list)~=nil or next(d[10])~=nil then return end
++    else
++        if #d[10]~=1 or d[10][1][1]~=2 or d[10][1][2]~=p[5] or d[10][1][3]~=1
++            or next(list)~=1 or next(list,1)~=nil then return end
++        trackedRod=liveTamingRod(list[1],p)
++        if trackedRod==nil or not nativeActionIdentity(list[1],{"questID","questId"},qid) then return end
++    end
 +    local Q=C_QuestLog
 +    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
 +    local ready=value(Q.ReadyForTurnIn,qid)
@@ -777,166 +399,112 @@
 +        local reader=Q[key]
 +        if type(reader)=="function" then
 +            local ok,state=pcall(reader,qid)
-+            if not ok or not (public(state,"nil") or public(state,"boolean") and not state
-+                or public(state,"number") and state==0) then return end
++            if not ok or not notFinished(state) then return end
 +        elseif reader~=nil then return end
 +    end
++    local index=value(Q.GetLogIndexForQuestID,qid)
++    local info=pos(index) and value(Q.GetInfo,index)
++    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
++        or not public(info.title,"string") or info.title~=p[1] or not notFinished(info.isComplete) then return end
++    if type(UnitClass)~="function" or type(UnitRace)~="function" then return end
++    local ok,_,_,class=pcall(UnitClass,"player")
++    if not ok or not pos(class) or class~=3 then return end
 +    local faction=value(UnitFactionGroup,"player")
 +    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-+    if not side or p[4]~=0 and p[4]~=side then return end
-+    if p[3]~="ffffffffffffffff" then
-+        if type(UnitRace)~="function" then return end
-+        local ok,_,_,race=pcall(UnitRace,"player")
-+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-+            or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
++    if not side or p[3]~=0 and p[3]~=side then return end
++    local yes,_,_,race=pcall(UnitRace,"player")
++    if not yes or not pos(race) or (race>64 and race~=95 and race~=96)
++        or p[4]~=0 and p[4]~=race or value(AT.QuestCatalogRaceAllows,p[2],race,side)~=true then return end
++    if p[5]==0 then return "Pet training: speak with "..p[9].." to learn how to train your pet." end
++    local find=p[7]..(p[8]~="" and " "..p[8] or "")
++    local count=C_Item and C_Item.GetItemCount or GetItemCount
++    local carried=value(count,p[5],false,false,false,false)
++    local head="This lesson’s Taming Rod is for "..find.."."
++    if public(carried,"number") and carried>=0 and carried%1==0 then
++        if carried>0 and trackedRod~=0 then head="Use this lesson’s Taming Rod to tame "..find.."."
++        elseif carried==0 and trackedRod~=1 then head=head.." The rod isn't in your bags." end
 +    end
-+    -- Ordinary loot fallbacks are not a current objective here. Independently
-+    -- verified original pickups remain usable as such; leave all engine APIs alone.
-+    return p[9],not p[8]
++    return head.." After the tame is credited, return the rod to "..p[9].."."
++end
++
  end
  
- 
+ -- Read-only authored scouting/contact instructions from exact native quests.
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -513,6 +513,8 @@
+@@ -491,6 +491,8 @@
  
- Some Forever item objectives show an exact collection instruction rather than just a generic loot label. The instruction names the working area or object, and distinguishes collecting from carrying it to the next quest contact. The directions pair native quest text with recorded item finds in the [pinned Efficient Games Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No inferred drop rate, new GPS pin or automatic interaction.
+ On supported Forever 71346 held hunt quests, Rank Quest can show the recorded landmark for the matching unfinished creature counter. For example, the successive Worgen in the Woods quests name different search areas, and the Shen’dar bandit hunt points to the waterfall cave. This is the original quest’s field direction, not a live spawn, pin, new target shortcut, or route. Adapted from [Efficient Games’ pinned Forever quest and creature observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
  
-+A verified carry-only follow-up now names its own delivery rather than passing off an older fight as the current task. For example, bring the Arcane Mote to the correct Dalaran contact and carry the earlier trophy to Farholde, Stormwind or Rog’mar. A verified original pickup remains labeled separately where known, and actual acquisition quests still show their intact source options. The note does not claim the item is carried, replace a Ready marker, or promise how to recover a lost item. Adapted from [Efficient Games’ pinned Forever 71346 quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++An active Hunter class lesson can name the exact creature for that quest's Taming Rod, the return trainer, or the next pet-training contact when the game provides no usable directions. The note checks the separately supplied rod only in bags. Carrying the rod does not indicate the tame is complete, and Rank Quest does not use it, target the creature, or change the game's existing quest item button. The directions adapt [Efficient Games’ pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 +
- ### In-world quest-loot sources
+ ### In-world native combat objectives
  
- An orange badge and unit tooltip can also identify observed creature loot for the exact item a held outdoor quest still needs. The source is matched to the live objective, hostile creature, chart, supported Forever build, faction and solo/group observation. Finishing that item counter removes its hint. This does not imply a guaranteed drop, drop percentage, exclusive source, known spawn point, automatic target, or complete route. Quest-chest, pickpocket, gathering, summoning and other scripted stages are not ordinary corpse loot here. Sources: [Efficient Games](https://efficient.games) [Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ Rank Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -1714,10 +1714,14 @@
-     if not (localPoint or other) then
-         -- A complete ordinary objective row can settle before either
-         -- waypoint reader, but only for the authenticated first empty B.
--        if updated and x==nil and y==nil and m==nil and u==nil and v==nil
--            and switchedNativeGap and wakeSwitchedPOI(switchedNativeGap) then
--            attempted.spent=true
--            return true
-+        if updated and x==nil and y==nil and m==nil and u==nil and v==nil and switchedNativeGap then
-+            local receipt=switchedNativeGap
-+            local admitted,empty=wakeSwitchedPOI(receipt)
-+            if admitted then
-+                attempted.spent=true
-+                return true
-+            end
-+            if empty=="empty" and switchedNativeGap==receipt then attempted.emptySwitch=receipt end
-         end
-         return false
-     end
-@@ -1830,12 +1834,14 @@
-     local localOK,x,y=pcall(t.scoped,t.quest,t.map)
-     local globalOK,m,u,v=pcall(t.global,t.quest)
+@@ -1836,8 +1836,9 @@
      if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
--    local goal
--    local poiOnly=available=="poi"
--    if available==true then
-+    local goal,packet,seen
-+    local empty=x==nil and y==nil and m==nil and u==nil and v==nil
-+    local needsPOI=available=="poi" or available=="paired" or available=="either"
-+    if available==true or available=="paired" or (available=="either" and not empty) then
+     local goal,packet,seen
+     local empty=x==nil and y==nil and m==nil and u==nil and v==nil
+-    local needsPOI=available=="poi" or available=="paired" or available=="either"
+-    if available==true or available=="paired" or (available=="either" and not empty) then
++    local initialList=available=="initial-list"
++    local needsPOI=available=="poi" or available=="paired" or available=="either" or (initialList and empty)
++    if available==true or available=="paired" or ((available=="either" or initialList) and not empty) then
          goal={map=m,x=x,y=y}
          if m~=t.map or x~=u or y~=v or not goodPlace(goal) or x==0 and y==0 then return false end
--    elseif x~=nil or y~=nil or m~=nil or u~=nil or v~=nil then return false end
-+        packet="paired"
-+    elseif not empty then return false end
-     local rows=safe(t.poi,t.map)
-     if not clean(rows) or type(rows)~="table" or #rows>256 then return false end
-     for _,p in ipairs(rows) do
-@@ -1845,23 +1851,28 @@
-         if id==t.quest and start~=true then
-             local progress=rawget(p,"inProgress")
-             local px,py=rawget(p,"x"),rawget(p,"y")
--            if (not goal and not poiOnly) or start~=false or not clean(progress) or progress~=true
-+            if (not goal and not needsPOI) or start~=false or not clean(progress) or progress~=true
-                 or not finite(rawget(p,"mapID")) or rawget(p,"mapID")~=t.map
-                 or not finite(px) or not finite(py) then return false end
-             for _,field in ipairs({"isHidden","isMapTransition","isMapIndicatorQuest","uiMapID"}) do
-                 local value=rawget(p,field)
-                 if not clean(value) or value~=nil and value~=(field=="uiMapID" and t.map or false) then return false end
-             end
--            if poiOnly then
-+            if needsPOI then
-                 -- Only the documented stock objective marker, not a
-                 -- map indicator, starter, ambiguous projection or hint.
-                 if rawget(p,"isMapIndicatorQuest")~=false then return false end
--                if not goal then goal={map=t.map,x=px,y=py} end
-+                if not goal then goal={map=t.map,x=px,y=py};packet="poi" end
-+                seen=true
-             end
-             if px~=goal.x or py~=goal.y or not goodPlace(goal) or px==0 and py==0 then return false end
-         end
+         packet="paired"
+@@ -1873,7 +1874,7 @@
+         if empty then return nil,"empty" end
+         return false
      end
--    if poiOnly then return goal end
-+    if needsPOI then
-+        if seen then return goal,packet end
-+        if empty then return nil,"empty" end
-+        return false
-+    end
-     return goal or true
+-    return goal or true
++    return goal or true,packet
  end
  
-@@ -1916,21 +1927,22 @@
-     return safe(log.IsFailed,t.quest)==false and safe(log.IsQuestDisabledForSession,t.quest)==false
- end
- 
--wakeSwitchedPOI=function(t)
-+wakeSwitchedPOI=function(t,allowPaired)
+ local function noteSwitchedFallback(c)
+@@ -1951,8 +1952,13 @@
      local c=candidateCache
-     if t~=switchedNativeGap or not c or t.empty~=c or not c.coldNative or c.stale or c.turnIn
-         or #c.points~=0 or state or lastPublished or not postCreditContext(t) then return false end
-     if not switchedQuestUsable(t) then return false end
--    local goal=switchedStockPoints(t,"poi")
--    if not goal or not switchedDryGround(t,goal) or not switchCanonicalObjective(t,goal)
-+    local goal,packet=switchedStockPoints(t,allowPaired and "either" or "poi")
-+    if not goal then return false,packet end
-+    if not switchedDryGround(t,goal) or not switchCanonicalObjective(t,goal)
-         or switchedNativeGap~=t or candidateCache~=c then return false end
+     if t~=switchedNativeGap or not t.initial or not c or c.quest~=t.quest or c.map~=t.map
+         or c.turnIn or c.stale or c.liveUnit or not postCreditContext(t) then return false end
+-    local goal=switchedStockPoints(t,true)
++    -- An already available authored list can also precede Blizzard's first
++    -- typed objective. Absent waypoint readers cannot authorize this
++    -- replacement without that exact current, non-projected POI.
++    local goal,packet=switchedStockPoints(t,"initial-list")
+     if not goal then return false end
++    local poiOnly=packet=="poi"
++    if poiOnly and not switchedQuestUsable(t) then return false end
+     if c.autoAuthority and not exactDryRetryGoal(c.autoAuthority,goal) then return false end
+     local wasObserved
+     for _,p in ipairs(t.initial) do
+@@ -1966,12 +1972,15 @@
+     end
      local function still()
-         return switchedNativeGap==t and not state and not lastPublished and postCreditContext(t) and switchedQuestUsable(t)
--            and exactDryRetryGoal(switchedStockPoints(t,"poi"),goal) and switchedDryGround(t,goal)
-+            and exactDryRetryGoal(switchedStockPoints(t,packet),goal) and switchedDryGround(t,goal)
-             and switchCanonicalObjective(t,goal)
+         if switchedNativeGap~=t or not postCreditContext(t) then return false end
+-        return exactDryRetryGoal(switchedStockPoints(t,true),goal)
+-    end
+-    if not currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still}) then
++        return (not poiOnly or switchedQuestUsable(t))
++            and exactDryRetryGoal(switchedStockPoints(t,poiOnly and "poi" or true),goal)
++    end
++    local fresh=currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still})
++    if not fresh then
+         switchedNativeGap=nil
+         return false
      end
-     local fresh=currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still})
--    if fresh then fresh.firstSwitchPOI={scope=t,point=goal} end
-+    if fresh then fresh.firstSwitchPOI={scope=t,point=goal,packet=packet} end
++    if poiOnly then fresh.firstSwitchPOI={scope=t,point=goal,packet="initial-list-poi"} end
+     -- The authored fallback may also be a backup in the native shortlist.
+     -- Do not reuse that older in-flight or completed job for the new goal.
      switchedNativeGap=nil
-     return fresh~=nil
- end
-@@ -1991,7 +2003,13 @@
- 
- function AT.WakeWarmAutomaticNativeQuestRoute(expected)
-     if expected and expected.newFocus then
--        if expected.empty then return wakeSwitchedPOI(expected) end
-+        if expected.empty then
-+            -- An empty PATH event may have already used the one ordinary
-+            -- reader wake. Let one later complete paired packet establish
-+            -- this same still-cold focus; never retry merely missing data.
-+            local tried=coldAutoNativeWake
-+            return wakeSwitchedPOI(expected,tried and not tried.spent and tried.emptySwitch==expected)
-+        end
-         return wakeSwitchedNative(expected)
-     end
-     local scope=expected and expected.warmNative
-@@ -2393,10 +2411,12 @@
-         local first=job.firstSwitchPOI
+@@ -2412,7 +2421,8 @@
          if first and (not exactDryRetryGoal(latest.autoAuthority,first.point)
              or not switchedReadersMatch(first.scope) or not switchedQuestUsable(first.scope)
--            or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)) then
--            -- A sole recorded fallback can keep the same cache signature
--            -- after stock withdraws the POI. It isn't native permission to
--            -- publish this deferred first-POI result. Don't resample or retry.
-+            or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)
-+            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)) then
-+            -- A sole recorded fallback can keep the same signature after
-+            -- stock withdraws its authority. For the late paired wake,
-+            -- insist that both readers and the typed marker still agree.
-+            -- Don't retry or perform another full target census.
-             clear()
-             return
-         end
+             or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)
+-            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)) then
++            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)
++            or first.packet=="initial-list-poi" and not exactDryRetryGoal(switchedStockPoints(first.scope,"either"),first.point)) then
+             -- A sole recorded fallback can keep the same signature after
+             -- stock withdraws its authority. For the late paired wake,
+             -- insist that both readers and the typed marker still agree.
