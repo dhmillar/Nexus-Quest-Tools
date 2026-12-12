@@ -1,7 +1,7 @@
 ## Routing
-- Rebuild an automatic quest route from a verified current position when a quest objective changes and the map is briefly reporting the old position.
-- Restore 40 verified Silverpine to Tirisfal pin routes using the existing signed crossing. Unverified crossings remain unchanged.
+- Preserve a verified automatic quest route when WoW reports the same objective on a neighboring map during a boundary crossing.
+- Restore 54 verified manual pin routes across Loch Modan to Badlands, Westfall to Stranglethorn, and Dun Morogh to Wetlands.
 ## Level Guide
-- Show actual XP earned after a reviewed hand-in and keep eligible remaining hand-ins and verified next plans visible.
+- Recheck verified pickup availability when opening Leveling or Compare; remove disabled quests and count safely verified re-enabled quests again even if their marker stays in place.
 ## Rank Quest
-- Explain the correct object or item for 12 physical hand-ins on their verified client builds.
+- Add the correct recipient on two previously blank turn-ins for their verified client builds.
