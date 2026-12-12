@@ -1,8 +1,9 @@
 ## Level Guide
-- If the correct quest hand-in dialog is already open, Follow directs you to that dialog instead of telling you to wait or offering a map. Only the game's actual turn-in counts as completion.
+- Stops counting anonymous map markers as available quests when exact location and quest data identify an opposing-faction giver. Corrected 96 wrong recommendations across seven charts in testing while preserving valid offers.
+- At a grouped quest stop, Follow gives priority to accepted objectives once you leave the giver. It still shows verified remaining pickups and preserves your manual selection.
 
-## Rank Quest
-- Shows the required quest fee and how much you're short, using the game's current figures. It never spends money or calls a quest ready on its own.
+## Routing
+- Zephras walking lines can recover when WoW briefly omits your map position, provided the live world position independently matches the current chart and a verified dry floor. Restored 53 tested ordinary-ground routes without changing the route geometry or pin.
 
 ## Dungeons
-- Krol'dok guidance separates the mould pickup, the verified Horde leather and iron-bar counts, and the Eye and Tome turn-ins. It does not treat any of them as dungeon entry requirements.
+- Blackmaw Hold shows the correct remaining beast objective, Varrox's head, root caps, the Bloodmane totem, and the validated pouch hand-in without treating them as entry gates.
