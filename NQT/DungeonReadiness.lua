@@ -401,6 +401,16 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==230 and intents and selected and r.questID==4123 then
+        local vault=safe(AT.GetBlackVaultEvidence,result,place,r.quest,status)
+        if vault then
+            plan.blackVault=vault
+            plan.preparation={note=vault.note}
+            if vault.stage~="handoff" or plan.next.kind~="turn_in" or plan.next.actor~="Maxwort Uberglint" then
+                plan.next=vault.next
+            end
+        end
+    end
     if inspectScene and spec[2]==230 and (not selectedQuestID or intents and selected) then
         local key=safe(AT.GetShadowforgeKeyEvidence,result,place,selected and r.quest or nil,status,plan.arrival)
         if key then

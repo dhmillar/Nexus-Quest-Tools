@@ -3331,6 +3331,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         if not is(area,"string") or area=="" then area=nil end
         if not coords then area,npc,npcOnly=call(AT.GetReadyQuestTurnInArea,row.id) end
         if area or coords then add(area and coords and (area.."  |  "..coords) or area or coords,0) end
+        local objectAction=not row.partyOnly and call(AT.GetRankQuestReadyObjectAction,row.id,map,area,npc,npcOnly)
+        if is(objectAction,"string") then add(objectAction,0,.56,.86,.83) end
         if not row.partyOnly and (not is(npc,"string") or npc=="") then
             local recipient,recordedArea=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
             if is(recipient,"string") and recipient~="" then

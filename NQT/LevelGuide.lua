@@ -14429,6 +14429,14 @@ local function buildWindow()
             return
         end
         if event=="UNIT_LEVEL" and (qid~="player" or not w:HasGuideLevelChanged()) then return end
+        if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_ENABLED" then
+            if w:IsShown() and w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
+                and not (w.batchView and w.batchView:IsShown()) then
+                local witness=safe(AT.GetBlackVaultTargetWitness)
+                if witness and witness~=w.dungeonPlan.blackVault.witness then queueRefresh(false,true) end
+            end
+            return
+        end
         if event=="UNIT_AURA" then
             if qid=="player" and w:IsShown() and w.result then
                 local active=AT.LevelGuideHasScarletIllusion()
@@ -14481,6 +14489,10 @@ local function buildWindow()
                 if w.mode=="dungeons" and w.selectedQuest==80411 and w.dungeonPlan and w.dungeonPlan.kazdorSolo
                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckKazdorSoloBagChange,result)==true then
                     queueRefresh(false,true) -- redraw only; one exact carried item
+                end
+                if w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackVaultBagChange,result)==true then
+                    queueRefresh(false,true) -- selected Lower Vault quest, not the census
                 end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
@@ -14628,7 +14640,7 @@ local function buildWindow()
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end

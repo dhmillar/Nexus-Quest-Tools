@@ -1064,6 +1064,43 @@ local function retriesProjection(failure,owner,now)
     return false
 end
 
+-- A bounded early retry may replace a still-cooling failure when the
+-- unchanged manual pin is now on the player's positively proved component.
+local function dryRetryScope(failure,from,goal,owner)
+    return failure and failure.quest==WAYPOINT_ID and failure.reason=="unreachable"
+        and from and goal and owner and (owner.nativeOwner or owner.openOwner)
+        and sameWaypointOwner(failure,owner) and from.map==failure.map and goal.map==from.map
+        and (not owner.nativeOwner or owner.nativeRawChart==goal.map)
+end
+
+local function readyDryRetry(failure,from,goal,owner)
+    if not dryRetryScope(failure,from,goal,owner) then return end
+    local ready=failure.dryRetry
+    if ready and not ready.finished and (not ready.started or state and state.dryRetry==ready)
+        and ready.target.x==goal.x and ready.target.y==goal.y and ready.target.map==goal.map then
+        local dx=(ready.from.x-from.x)*failure.width
+        local dy=(ready.from.y-from.y)*failure.height
+        if dx*dx+dy*dy<=.1^2 then return ready end
+    end
+end
+
+local function retriesDrySurface(failure,from,goal,owner,api,snapshot,now)
+    if readyDryRetry(failure,from,goal,owner) then return true end
+    if snapshot or not dryRetryScope(failure,from,goal,owner) or failure.dryRetryUsed
+        or type(api.ObservePinnedDrySurface)~="function" then return false end
+    local dx=(from.x-failure.from.x)*failure.width
+    local dy=(from.y-failure.from.y)*failure.height
+    if dx*dx+dy*dy<=4^2 or (failure.dryRetryProbes or 0)>=2 then return false end
+    local last=failure.dryRetryAt or failure.probeAt
+    if not finite(now) or not finite(last) or now-last<.25 then return false end
+    failure.dryRetryAt,failure.dryRetryProbes=now,(failure.dryRetryProbes or 0)+1
+    local check=safe(api.ObservePinnedDrySurface,failure,from,goal)
+    if type(check)~="function" then return false end
+    failure.dryRetryUsed=true
+    failure.dryRetry={from=from,target=goal,current=check}
+    return true
+end
+
 local function apiForWalking(from, quest, snapshot, key, targets, owner)
     local now=time()
     local lastFailure
@@ -1073,7 +1110,8 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
             or type(api.NavVersion) ~= "function" then return end
         local failure=providerBackoff[api]
         if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
-            and not retriesProjection(failure,owner,now) then
+            and not retriesProjection(failure,owner,now)
+            and not (not road and targets and #targets==1 and retriesDrySurface(failure,from,targets[1],owner,api,snapshot,now)) then
             lastFailure=lastFailure or failure.reason
             return
         end
@@ -1162,7 +1200,10 @@ local function fail(job, reason, projectionReady)
     local retriedProjection=reason=="projection" and job.quest==WAYPOINT_ID and prior
         and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
         and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job,now) or nil
+    local usedDryRetry=job.dryRetry~=nil or prior and prior.dryRetryUsed and prior.untilTime>now
+        and prior.key==job.key and sameWaypointOwner(prior,job) and prior.map==job.from.map and prior.faction==job.faction
     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
+        dryRetryUsed=usedDryRetry or nil,
         from=job.from,width=job.width,height=job.height,key=job.key,
         nativeOwner=job.nativeOwner,openOwner=job.openOwner,nativeRawChart=job.nativeRawChart,
         retriedProjection=retriedProjection,probeAt=now,
@@ -1792,7 +1833,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             -- Stop a silent job, not a long search still consuming bounded frames.
             or (state.cancel and now - (state.lastWork or state.started) > 35)
             or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api)
-                or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now))) then clear() end
+                or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now)
+                or readyDryRetry(state.backoff,from,#cache.points==1 and cache.points[1],cache))) then clear() end
     end
     if not state and not cache.stale then
         local turnIn=cache.turnIn
@@ -1801,6 +1843,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart}
+        local prior=providerBackoff[api]
+        if prior and now<prior.untilTime and not road and quest==WAYPOINT_ID and #cache.points==1 then
+            local ready=readyDryRetry(prior,from,cache.points[1],cache)
+            if ready and not ready.started then state.dryRetry,ready.started=ready,true end
+        end
         if #cache.points==1 and (turnIn or quest==WAYPOINT_ID) and (#cache.backups==0 or type(api.WalkBestPath)~="function") then
             state.best=cache.points[1]
             requestPath(state)
@@ -1819,6 +1866,16 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             and not AT.IsMeasuredFloorOriginCurrent(state.path,from) then
             AT.CancelQuestWalking()
             return nil,nil,"replan"
+        end
+        if state.dryRetry then
+            local ready=state.dryRetry
+            local grounded=safe(ready.current)==true
+            ready.finished,ready.current=true,nil
+            if not grounded then
+                state.path=nil
+                fail(state,"offmesh")
+                return nil,nil,"offmesh"
+            end
         end
         lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,

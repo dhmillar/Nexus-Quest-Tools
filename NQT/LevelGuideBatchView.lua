@@ -2449,9 +2449,19 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function onTaxi()
         return read(UnitOnTaxi,"player")==true
     end
+    local function instancePause(snap)
+        local inside=read(IsInInstance)
+        if inside==true then return "Outdoor Follow paused","that you're back outside the instance" end
+        local area=snap and snap.currentPlaceID
+        if inside~=false or type(area)=="string" and area:match("^dungeon:") then
+            -- The exit flag and native chart can arrive in either order.
+            -- A lagging interior chart cannot resume outdoor controls.
+            return "Waiting for outdoor confirmation","your outdoor location"
+        end
+    end
     local function showable()
         local snap=w.result
-        return not onTaxi() and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
+        return not onTaxi() and not instancePause(snap) and AT.db and AT.db.enabled and w:IsShown() and frame:IsShown() and picker:IsShown()
             and frame.areaMode=="leveling" and snap and id(snap.level) and id(snap.currentMap)
             and read(AT.GetLiveLevelGuideLevel)==snap.level
             and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())
@@ -2483,6 +2493,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         -- A redraw can run before the queued zone/level census. Preserve
         -- the accepted intent, not the stale coordinates or next action.
         if onTaxi() then return "On a flight path","your location" end
+        local waiting,context=instancePause(w.result)
+        if waiting then return waiting,context end
         local level=read(AT.GetLiveLevelGuideLevel)
         if not id(level) or level>60 then return "Waiting for your level","your character level" end
         local snap=w.result
@@ -3060,8 +3072,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if not (reviewing or ownsSession()) then clear();return end
             local m=run.byID[qid]
             if not m then return end
-            if accepted and m.phase=="armed" and m.available and read(liveMap)==run.map
-                and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
+            if accepted and m.phase=="armed" and m.available and not instancePause(w.result)
+                and read(liveMap)==run.map and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,qid)~=true then
                 m.phase,run.phase,mapNote="held","held",nil
                 watchControls(true)
             elseif not accepted and event=="QUEST_TURNED_IN" and (m.phase=="held" or m.phase=="withdrawn") then

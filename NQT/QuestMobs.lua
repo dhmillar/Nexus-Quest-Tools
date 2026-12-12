@@ -2135,6 +2135,124 @@ function AT.GetRankQuestRecordedReadyRecipient(qid,resolvedChart,existingArea)
     return p[2],area
 end
 
+-- Exact physical hand-ins, not NPCs to target. Directions adapt native open
+-- Forever quest records, witnessed object quest-pane roles and the shipped
+-- endpoint references. No coordinates are encoded here.
+local readyObjectActions={
+    [67]={1436,"The Legend of Stalvan","Westfall",71309,"A","ffffffffffffffff",0,{"Old Footlocker"},"Search the Old Footlocker inside the Moonbrook Schoolhouse for Stalvan's records.",{}},
+    [94]={1433,"A Watchful Eye","Redridge Mountains",71346,"A","ffffffffffffffff",0,{"Old Lion Statue"},"Place the Glyph of Azora at the Old Lion Statue near the Tower of Ilgalar.",{{1083,1}}},
+    [95]={1431,"Sven's Revenge","Duskwood",71309,"A","ffffffffffffffff",0,{"Mound of loose dirt"},"Search the mound behind the old stump near Sven's barn at Sven's Farm.",{}},
+    [248]={1433,"Looking Further","Redridge Mountains",71346,"A","ffffffffffffffff",0,{"An Empty Jar","Empty Jar"},"Climb the intact watchtower by Stonewatch Keep and place the Glyph of Azora in the jar at the top.",{{1083,1}}},
+    [250]={1432,"A Dark Threat Looms","Loch Modan",71139,"A","ffffffffffffffff",0,{"Suspicious Barrel"},"Investigate the Suspicious Barrel near the eastern ramp of the Stonewrought Dam.",{}},
+    [281]={1437,"Reclaiming Goods","Wetlands",71309,"A","ffffffffffffffff",0,{"Damaged Crate"},"Check the Damaged Crate among the coastal murloc hovels. This step looks for a clue, not the statuette itself.",{}},
+    [284]={1437,"The Search Continues","Wetlands",71309,"A","ffffffffffffffff",0,{"Sealed Barrel"},"Continue north toward the next murloc hovels and inspect the Sealed Barrel for the missing cargo.",{}},
+    [321]={1437,"Lightforge Iron","Wetlands",71309,"A","ffffffffffffffff",0,{"Waterlogged Chest"},"Open the Waterlogged Chest at the Flying Osprey wreck, south of Menethil Harbor.",{}},
+    [465]={1437,"Nek'rosh's Gambit","Wetlands",71346,"A","ffffffffffffffff",0,{"Dragonmaw Catapult"},"Take the tinder to the Dragonmaw encampment and use it to light the catapult.",{{3339,1}}},
+    [477]={1421,"Border Crossings","Silverpine Forest",71139,"H","ffffffffffffffff",0,{"Dalaran Crate"},"Inspect the Dalaran Crate at the supply camp north of Pyrewood Village.",{}},
+    [553]={1424,"Helcular's Revenge","Hillsbrad Foothills",71346,"H","ffffffffffffffff",0,{"Helcular's Grave"},"Carry the Rod of Helcular, charged at all three flames, to Helcular's grave in Southshore.",{{3710,1}}},
+    [585]={1434,"Speaking with Nezzliok","Stranglethorn Vale",71309,"H","ffffffffffffffff",0,{"Bubbling Cauldron"},"Place all three distinct trophy skulls in the Bubbling Cauldron at Grom'gol Base Camp.",{{3906,1},{3907,1},{3908,1}}},
+    [586]={1434,"Speaking with Gan'zulah","Stranglethorn Vale",71309,"H","ffffffffffffffff",0,{"Bubbling Cauldron"},"Bring Ana'thek's broken armor to the Bubbling Cauldron at Grom'gol Base Camp.",{{3909,1}}},
+    [595]={1434,"The Bloodsail Buccaneers","Stranglethorn Vale",71139,"","ffffffffffffffff",0,{"Bloodsail Correspondence"},"Look for the Bloodsail Correspondence in the cove just north of Booty Bay along the Savage Coast.",{}},
+    [894]={1413,"Samophlange","The Barrens",71139,"H","ffffffffffffffff",0,{"Control Console"},"Use the Control Console at the Venture Company research site southwest of the Sludge Fen.",{}},
+    [900]={1413,"Samophlange","The Barrens",71139,"H","ffffffffffffffff",0,{"Control Console"},"Return to the Venture Company Control Console now that all three valves are shut.",{}},
+    [901]={1413,"Samophlange","The Barrens",71139,"H","ffffffffffffffff",0,{"Control Console"},"Use Tinkerer Sniggles' Console Key to open the Control Console and retrieve the samophlange.",{{5089,1}}},
+    [1002]={1439,"Buzzbox 323","Darkshore",71139,"A","ffffffffffffffff",0,{"Buzzbox 323"},"Deposit the Moonstalker Fangs in Buzzbox 323 by the road bridge north of Auberdine.",{{5413,6}}},
+    [2742]={1425,"Rin'ji is Trapped!","The Hinterlands",71139,"H","ffffffffffffffff",0,{"Rin'ji's Secret"},"After helping Rin'ji escape Quel'Danil Lodge, find his secret at the Overlook Cliffs to the east.",{}},
+    [2882]={1446,"Cuergo's Gold","Tanaris",71139,"","ffffffffffffffff",0,{"Pirate's Treasure!"},"On the beach with the flagged mast, look for Pirate's Treasure! and open it with Cuergo's Key.",{{9275,1}}},
+    [2954]={1446,"The Stone Watcher","Tanaris",71139,"","ffffffffffffffff",0,{"Uldum Pedestal"},"After learning about the Stone Watcher, interact with the Uldum Pedestal at the sealed gates.",{}},
+    [2966]={1446,"Seeing What Happens","Tanaris",71139,"H","ffffffffffffffff",0,{"Uldum Pedestal"},"Take the miniature platinum discs to the Uldum Pedestal at the sealed Tanaris gates.",{{6064,1}}},
+    [3844]={1449,"It's a Secret to Everybody","Un'Goro Crater",71139,"","ffffffffffffffff",0,{"A Small Pack"},"Look in the pond beside the wrecked raft for the small pack.",{}},
+    [3913]={1446,"A Grave Situation","Tanaris",71309,"","ffffffffffffffff",0,{"A Conspicuous Gravestone"},"Once alive, push on the conspicuous gravestone in the Gadgetzan graveyard.",{{11136,1}}},
+    [5084]={1448,"Falling to Corruption","Felwood",71139,"","ffffffffffffffff",0,{"Deadwood Cauldron"},"Examine the Deadwood Cauldron in the northern Felwood camp just past Timbermaw Hold.",{}},
+    [5164]={1422,"Catalogue of the Wayward","Western Plaguelands",71346,"","ffffffffffffffff",0,{"Catalogue of the Wayward"},"Interact with the Catalogue of the Wayward and read it.",{}},
+    [5231]={1422,"Target: Dalson's Tears","Western Plaguelands",71139,"H","ffffffffffffffff",0,{"Scourge Cauldron"},"Use the key at the cauldron in the field at Dalson's Tears north of Andorhal. Bring the matching empty bottle.",{{13195,1},{13187,1}}},
+    [5235]={1422,"Target: Gahrron's Withering","Western Plaguelands",71139,"H","ffffffffffffffff",0,{"Scourge Cauldron"},"Use the key at the Gahrron's Withering cauldron near the Eastern Plaguelands border. Bring its own empty bottle.",{{13196,1},{13189,1}}},
+    [94467]={1432,"Call of Fire","Loch Modan",71139,"A","55155555b1354c4d",7,{"Brazier of the Dormant Flame"},"Bring the Glowing Ember to the brazier atop the Shrine of Eternal Flame.",{{6653,1},{6655,1}}},
+    [95805]={1412,"Grace of An'she and Mu'sha","Mulgore",71139,"H","aa2aaaaa4e0ab3b2",0,{"Ritual Fire"},"Take the Smoldering Incense to the shrine in the hills southeast of the mesa. Keep it dry and finish before it burns out.",{{277199,1}}},
+    [96337]={1436,"More Valuable Than Gold","Westfall",71139,"","ffffffffffffffff",0,{"Connery's Trunk"},"After finding the Loose Floorboard, turn in at Connery's Trunk in Westfall, not back at Alcaz Prison.",{}},
+    [96435]={2482,"A Fitting End","Mount Hyjal",71346,"","ffffffffffffffff",0,{"Bone Pile"},"Follow the road west of Felflick to the bone pile by the slime pools and finish the quest there.",{}},
+    [5942]={1423,"Hidden Treasures","Eastern Plaguelands",71139,"","ffffffffffffffff",0,{"Joseph's Chest"},"Take Joseph's Key to Joseph's Chest behind the house in Darrowshire. Open the chest to finish.",{{15328,1}}},
+    [95599]={1444,"The Old Key","Feralas",71139,"","ffffffffffffffff",0,{"Old Chest"},"Take the Old Key to the matching Old Chest. Check the pool southwest of the camp in Feralas.",{{287992,1}}},
+    [231]={1431,"A Daughter's Love","Duskwood",71139,"A","ffffffffffffffff",0,{"Morgan Ladimore's Grave","Morgan Ladimore's Tomb"},"Take Sarah Ladimore's ring to Morgan Ladimore's grave in Duskwood.",{{2162,1}}},
+    [264]={1421,"Until Death Do Us Part","Silverpine Forest",71139,"H","ffffffffffffffff",0,{"Yuriv's Tomb","Yuriv's Grave"},"Place Clarice's Pendant on Yuriv's Tomb at the Sepulcher, Silverpine Forest.",{{6145,1}}},
+    [460]={1421,"Resting in Pieces","Silverpine Forest",71139,"H","aa2aaaaa4e0ab3b2",0,{"Shallow Grave"},"Take Alaric's Head to the unmarked grave near the stable in Fenris Keep.",{{3317,1}}},
+    [461]={1421,"The Hidden Niche","Silverpine Forest",71139,"H","ffffffffffffffff",0,{"Dusty Shelf"},"Carry Alaric to the hidden alcove behind the dusty shelf in the southwestern tower of Fenris Keep.",{{3318,1}}},
+    [941]={1438,"Planting the Heart","Teldrassil",71139,"A","ffffffffffffffff",0,{"Denalan's Planter"},"Plant the Tainted Heart in Denalan's Planter.",{{5217,1}}},
+    [1028]={1440,"Raene's Cleansing","Ashenvale",71346,"A","ffffffffffffffff",0,{"Hidden Shrine"},"Find the shrine in the mountains southeast of Shael'dryn's glade and place Dartol's Rod inside to re-enchant it.",{{5547,1}}},
+    [6024]={1423,"Hameya's Plea","Eastern Plaguelands",71139,"","ffffffffffffffff",0,{"Mound of Dirt"},"Use Hameya's Key on the mound beside the wagon behind the Undercroft.",{{15767,1}}},
+}
+local function readyObjectMap(chart,wanted)
+    if public(chart,"nil") then return true end
+    if not pos(chart) then return false end
+    for _=1,4 do
+        if chart==wanted then return true end
+        local info=value(C_Map and C_Map.GetMapInfo,chart)
+        local up=public(info,"table") and info.parentMapID
+        if not pos(up) or up==chart then return false end
+        chart=up
+    end
+    return false
+end
+function AT.GetRankQuestReadyObjectAction(qid,chart,area,name,npcOnly)
+    local p=pos(qid) and readyObjectActions[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<p[4] then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if not def or def[9]~=p[2] or title~=nil and title~=p[2]
+        or value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true or value(Q and Q.IsQuestFlaggedCompleted,qid)==true then return end
+    local ready=value(Q and Q.ReadyForTurnIn,qid)
+    if ready~=true and ready~=1 then return end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
+    if not side or p[5]~="" and p[5]~=side then return end
+    if p[7]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[7] then return end
+    end
+    if p[6]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[6],race,side=="H" and 2 or 1)~=true then return end
+    end
+    if value(IsInInstance)==true or not readyObjectMap(chart,p[1])
+        or not (public(npcOnly,"nil") or public(npcOnly,"boolean") and npcOnly==false) then return end
+    if not public(name,"nil") then
+        if not public(name,"string") then return end
+        local want=normalize(name)
+        if want~="" then
+            local matched
+            for _,alias in ipairs(p[8]) do if want==normalize(alias) then matched=true;break end end
+            if not matched then return end
+        end
+    end
+    local chartName
+    if public(chart,"nil") and not public(area,"nil") then
+        if not public(area,"string") then return end
+        if area~="" and area~=p[3] then
+            local info=value(C_Map and C_Map.GetMapInfo,p[1])
+            chartName=public(info,"table") and info.name
+            if not (public(chartName,"string") and chartName==area) then return end
+        end
+    end
+    local getCount=C_Item and C_Item.GetItemCount or GetItemCount
+    for _,need in ipairs(p[10]) do
+        local count=value(getCount,need[1],false,false,false,false)
+        if not public(count,"number") or count%1~=0 or count<need[2] then return end
+    end
+    if qid==3913 then
+        local dead=value(UnitIsDeadOrGhost,"player")
+        if dead==true then return "Resurrect first. Then push on the conspicuous gravestone in the Gadgetzan graveyard." end
+        if dead==false then return "Push on the conspicuous gravestone in the Gadgetzan graveyard." end
+    end
+    return p[9]
+end
+
 local fieldRecordFields={"objectiveID","objectiveId"}
 local fieldGenericSubject={"objectID","objectId"}
 local fieldNPCSubject={"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}

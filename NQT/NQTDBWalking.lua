@@ -6061,6 +6061,88 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
         if witness and witness[8]=="measured-floor" then return api end
     end
 end
+-- Read-only proof for retrying an unchanged manual pin after an independently
+-- observed change of ordinary ground within the same chart. This authorizes
+-- only another normal solve, never a link between the two regions.
+function api.ObservePinnedDrySurface(failure,from,to)
+    local previous=failure.from
+    if not (from and to and previous and from.map==to.map and from.map==previous.map) then return end
+    local D=eligible(from)
+    if not(D and (D.world==0 or D.world==1) and D.navigationBuild==71139
+        and D.topologyProof==dryFeederTopology[D.world] and D.cells==67 and D.endpointFlags2) then return end
+    local w,map,owner,side=D.world,from.map,C_Map,playerSide()
+    if side==0 or side~=failure.faction then return end
+    local bounds=factionHazards(w)
+    if not bounds then return end
+    local step=TILE/D.cells
+    local function ordinary(x,y,z)
+        local i,j=floor(x/step-D.tx*D.cells),floor(y/step-D.ty*D.cells)
+        local mask,h,layered,narrow=bits(D,i,j)
+        if not mask or layered or narrow or z~=nil and abs(h-z)>.8 then return end
+        return component(D,i,j),i,j
+    end
+    local function chart()
+        if not rawequal(owner,C_Map) or geometryEvidenceBuild()~="71139"
+            or not rawequal(data(from),D) or playerSide()~=side then return false end
+        local indoor,instance=call(IsIndoors),call(IsInInstance)
+        if issecretvalue and (issecretvalue(indoor) or issecretvalue(instance)) then return false end
+        if indoor~=false or instance~=false or not eligible(from) then return false end
+        local info=call(owner.GetMapInfo,map)
+        if not info or issecretvalue and issecretvalue(info) or type(info)~="table" then return false end
+        local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        local liveMap=call(owner.GetBestMapForUnit,"player")
+        return finite(id) and id==map and finite(kind) and kind==zone and finite(parent)
+            and parent==(w==0 and 1415 or 1414) and finite(liveMap) and liveMap==map
+    end
+    local function observe(p,x,y)
+        local inverse=projectOut(w,x,y,map)
+        if not inverse or abs(inverse.x-p.x)>.000001 or abs(inverse.y-p.y)>.000001 then return false end
+        local world,X,Y=project(inverse)
+        return world==w and (X-x)^2+(Y-y)^2<=.02^2
+    end
+    local function live()
+        local position=call(owner.GetPlayerMapPosition,map,"player")
+        if not position or issecretvalue and issecretvalue(position) then return end
+        local u,v=call(position.GetXY,position)
+        if not(finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1) then return end
+        local point={map=map,x=u,y=v}
+        local world,x,y=project(point)
+        if world~=w then return end
+        local px,py,pz,pw=call(UnitPosition,"player")
+        if not (finite(px) and finite(py) and finite(pz) and finite(pw) and pw==w
+            and (px-x)^2+(py-y)^2<=.02^2) then return end
+        return point,x,y,pz
+    end
+    if not chart() or not finite(failure.originZ) or failure.originWorld~=w
+        or not finite(failure.originWorldX) or not finite(failure.originWorldY) then return end
+    local ow,ox,oy=project(previous)
+    local nw,nx,ny=project(from)
+    local gw,gx,gy=project(to)
+    if ow~=w or nw~=w or gw~=w or (ox-failure.originWorldX)^2+(oy-failure.originWorldY)^2>.02^2 then return end
+    local delta=(nx-ox)^2+(ny-oy)^2
+    if delta<=4^2 or delta>24^2 then return end
+    local p,x,y,z=live()
+    if not p or (x-nx)^2+(y-ny)^2>.02^2 or abs(z-failure.originZ)>=8 then return end
+    local a,ax,ay=ordinary(ox,oy,failure.originZ)
+    local b,bx,by=ordinary(nx,ny,z)
+    local c,cx,cy=ordinary(gx,gy)
+    if not (a and b and c and a~=b and b==c and not cutSeparated(D,bx,by,cx,cy)
+        and approachSafe(D,bounds,previous,ax,ay) and approachSafe(D,bounds,from,bx,by)
+        and approachSafe(D,bounds,to,cx,cy)
+        and observe(previous,ox,oy) and observe(p,x,y) and observe(to,gx,gy)) then return end
+    return function()
+        -- Missing or contradictory native state during cooperative work cannot
+        -- publish the recovered route from a different floor or surface.
+        if not chart() then return false end
+        local p,x,y,z=live()
+        if not p then return false end
+        local group,X,Y=ordinary(x,y,z)
+        return group==b and X==bx and Y==by and observe(p,x,y) and observe(to,gx,gy)
+            and approachSafe(D,bounds,p,X,Y)
+    end
+end
+
 -- A rejected coarse origin can still have a small set of independently
 -- witnessed walks. Compare only these exact targets, never unsigned joins.
 function AT.GetBundledSignedObjectiveAlternative(origin,targets)
