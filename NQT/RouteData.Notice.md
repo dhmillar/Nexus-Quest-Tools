@@ -26,3 +26,20 @@ terrain, collision models, or tile placements. All three WDTs and their
 14,368 direct file identifiers remain unchanged, as do the map, liquid,
 display, and trigger table exports checked for routing. This does not
 allow an unknown client build or prove live gameplay coverage.
+
+## Scoped Durotar floor link
+
+The four reciprocal links on the lower dry strip in World 1, tile 1185,
+and the limited typed approach samples in tiles 1184, 1185 and 1234
+derive from the same attributed GPL-3.0-or-later SPF v1.51.1 terrain
+bake. The source chunks are `Nav1_16.lua`
+(`b973ca915fb9fadc901b0610deac3a229069f63c`) and `Nav1_17.lua`
+(`e3352874b521c87b6a66156005de7d3d072e7fda`). All 63 archived Nav
+blob IDs match the pinned source manifest exactly. The addon does
+not install or import the upstream router, transports, or client files.
+Only the explicitly named reciprocal dry layer-to-layer steps are
+admitted, and the competing higher faces remain separate. Ordinary
+start/destination admission is unchanged; isolated traces require
+compatible live floor evidence. Local admission scores derive from
+the exact converted terrain, these typed approaches, and faction
+restrictions. This is not generic cave, swimming or phase coverage.

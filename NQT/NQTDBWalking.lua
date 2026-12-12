@@ -773,6 +773,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
     local contours,needsBridge
     if validated then contours,needsBridge=validated,not validated.nativePinExact
     elseif not skipContours then contours,needsBridge=localContours(D,sx,sy,tx,ty,goals) end
+    local walkCell=contours and contours.walkCell or bits
     local via=contours and not estimateOnly and {}
     local lastTileX,lastTileY,rows,avoided
     local function encode(x,y)return x*W+y end
@@ -1067,7 +1068,7 @@ local function search(D,sx,sy,tx,ty,callback,estimateOnly,goals,onWork,skipConto
                     local old=g[nextKey]
                     -- Reject already dominated relaxations before reading
                     -- the terrain tile; improving moves still check it.
-                    if (old==nil or v<old) and bits(D,X,Y) then
+                    if (old==nil or v<old) and walkCell(D,X,Y) then
                         local safe=true
                         if rows then
                             local wx,wy=cellCenter(D,x,y)
@@ -6734,7 +6735,311 @@ function AT.IsAtGromgolWalkStage(from,goal)
     return (x-A)^2+(y-B)^2<=6^2
 end
 
+-- SPF 1.51.1 GPL-3.0-or-later derived terrain: World 1 tile 1185,
+-- exact raw cell/layer pairs (4028/0,4095/1,4162/1,4229/1,4296/0).
+-- Only its four explicitly reciprocal dry links, with no clearance flags.
+-- Layer 1 is LOWER here; the packed base at these three positions is not
+-- this walk. Never add those positions to the ordinary cell graph.
+local durotarArc={6,8,8,6,2}
+local durotarArcPaths=setmetatable({},{__mode="k"})
+local function durotarCellKey(a,b)
+    return (a+2048)*4096+b+2048
+end
+-- Independently decoded base ground on the existing packed approaches:
+-- type 2 stacked base with the other raw dry floor at least 16 yd away;
+-- type 3 vetted narrow centerline with no second floor. Do not enable
+-- any of these as a start or destination. The three lower lane cells
+-- are deliberately absent; the pre-existing higher edges are not used.
+local durotarTransit={
+    [8594851]={14,2},
+    [8594852]={14,3},
+    [8598946]={14,3},
+    [8603041]={20,2},
+    [8619426]={34,3},
+    [8623522]={34,3},
+    [8627619]={34,3},
+    [8578471]={12,3},
+    [8578472]={12,3},
+    [8578473]={12,3},
+    [8586663]={14,3},
+    [8586664]={12,2},
+    [8586665]={12,2},
+    [8586666]={12,2},
+    [8586667]={10,2},
+    [8590757]={14,2},
+    [8594861]={10,2},
+    [8598957]={10,2},
+    [8603053]={10,2},
+    [8603055]={10,2},
+    [8607151]={10,2},
+    [8611245]={10,2},
+    [8611246]={10,2},
+    [8615341]={8,2},
+    [8615342]={10,2},
+    [8619437]={8,2},
+    [8619438]={8,3},
+    [8623533]={8,2},
+    [8627629]={8,2},
+    [8631725]={6,2},
+    [8660397]={0,2},
+    [8664493]={-2,2},
+}
+-- Directed component-distance filter, generated independently on exactly
+-- this scoped typed graph and Horde guard. It can only reject expensive
+-- dead ends before A*; each route is still solved/revalidated normally.
+local durotarAdmission={
+    [1]={
+        [33]={-622,"A7xA7QA6vA6OA5tA5MA4rA5MA5tA6OA6vA7+---------------------------------AjqAjJAioAiHAhm---------------AksAlNAluAm9AoN"},
+        [34]={-622,"A6hA6AA5fA4+A4dA38A3bA38A4dA4+---------------------------------------AiaAh5AhYAg3AgWAg3------------AjcAj9AlNAmc"},
+        [35]={-622,"A5SA4xA4QA3vA3OA2tA2MA2tA3OA3v---------------------------------------AhKAgpAgIAfoAfH---------------AiMAjc"},
+        [36]={-622,"A4CA3hA3AA2fA1+A1dA08A1dA1+------------------------------------------Af7AfaAe5AeYAd3AeYAe5---Af7AgcAhr"},
+        [37]={-622,"A3hA2RA1wA1PA0uA0NAzsA0N---------------------------------------------AerAeKAdpAdIAcnAdIAdpAeKAerAf7"},
+        [38]={-622,"A3AA1wA0hA0AAzfAy+AydAy+---------------------------------------------AdcAc7Aca---AbYAb5AcaAc7"},
+        [39]={-622,"A2fA1PA0AAywAyPAxuAxN------------------------------------------------AcMAbrAbKAapAaIAapAbK"},
+        [40]={-622,"A1+A0uAzfAyPAxAAwfAv+---------------------------------------------------AabAZ6AZaAY5AZaAap"},
+        [41]={-622,"A1dA0NAy+AxuAwfAvPAuu---------------------------------------------------AZMAYrAYKAXp"},
+        [42]={-622,"A08AzsAydAxNAv+AuuAteAs9---------------------------------------------AZMAX8AXbAW6AWZAW6"},
+        [43]={-622,"A0bAzLAx8AwsAvdAuNAs9Aru---------------------------------------------AYrAXbAWMAVrAVKAVr"},
+        [44]={-621,"Azs------Au8AtsAsdArNAp9Aou---------------------------AaOAY+AYdAY+AZM------AUbAT6AUbAU8"},
+        [45]={-618,"AubAtLAr8AqsApcAoNAm9------------------------AZtAYdAXO------------ATMASrATM"},
+        [46]={-618,"At6AsqArbAqLAo7AnsAmcAlNAj9---------------------------------AS+ASdAR8ARbAR8"},
+        [47]={-618,"AtZAsJAq6ApqAoaAnLAl7AksAjcAiM------------------------------ASdARNAQsAQL"},
+        [48]={-616,"AqZApJAn5AmqAlaAkLAi7AhrAgcAfMAd9Adc---AYKAW6---------------APdAO8APd"},
+        [49]={-616,"Ap4AooAnYAmJAk5AjqAiaAhKAf7AerAdcAcM---------------------------ANsAONAOu"},
+        [50]={-617,"AqmApXAoHAm3AloAkYAjJAh5AgpAfaAeKAc7---------------------------------AM9ANeAN/"},
+        [51]={-618,"AsXArHAp4AooAnYAmJAk5AjqAiaAhKAf7Aer------------------------------------ALuAMPAMw"},
+        [52]={-619,"AuHAs4AroAqZApJAn5AmqAlaAkLAi7AhrAgc---------------------------------------AKe"},
+        [53]={-622,"AzZ------AuoAtZAsJAq6ApqAoaAnLAl7AksAjcAiMAhr------------------------------------AIuAJP"},
+        [54]={-622,"Ay4AxpAwZAvJAt6AsqArbAqLAo7AnsAmcAlNAj9AjcAi7AkL"},
+        [55]={-622,"AzZAyKAw6AvqAubAtLAr8AqsApcAoNAm9AluAlNAksAkLAks"},
+        [56]={-622,"Az6AyrAxbAwLAu8AtsAsdArNAp9AouAneAm9AmcAl7AlaAl7"},
+        [57]={-622,"A0bAzLAx8AwsAvdAuNAs9AruAqeApPAou------AnLAmqAnL"},
+        [58]={-622,"A08AzsAydAxNAv+AuuAteAsPAq/AqeAp9Aqe---AoaAn5AoaAo7"},
+        [59]={-622,"A1dA0NAy+AxuAwfAvPAt/AswAsPAruArNAru---ApqApJApqAqLAqs"},
+        [60]={-620,"AzfAyPAxAAvwAugAt/AteAs9Asd------Aq6AqZAq6ArbAr8---------------------------AAA"},
+        [61]={-620,"A0AAywAxhAwRAvwAvPAuuAuNAts------AsJAroAsJAsqAtL"},
+        [62]={-619,"AzRAyCAxhAxAAwfAv+AvdAu8------AtZAs4AtZAt6Aub"},
+        [63]={-618,"AzRAywAyPAxuAxNAwsAwLAwZAvJAuoAuHAuoAvJAvq"},
+        [64]={-618,"A0hA0AAzfAy+---Ax8Axb------------Av4AwZAw6"},
+        [65]={-619,"A2RA1wA1PA0u"},
+    },
+    [2]={
+        [64]={-595,"AAA"},
+        [65]={-595,"ABQ"},
+        [68]={-595,"AE/"},
+        [69]={-595,"AGP"},
+        [70]={-595,"AHe"},
+        [71]={-596,"AJPAIu"},
+        [72]={-595,"AJ9"},
+    },
+}
+local function durotarEntry(side,x,y)
+    local row=durotarAdmission[side][x]
+    if not row then return end
+    local n=(y-row[1])*3+1
+    local t=row[2]
+    if n<1 or n+2>#t then return end
+    local a,b,c=t:byte(n,n+2)
+    if digits[a] and digits[b] and digits[c] then return (digits[a]*64+digits[b])*64+digits[c] end
+end
+local function durotarTransitCell(D,i,j)
+    local mask,z,layer,narrow=bits(D,i,j)
+    if not mask then return end
+    if not layer and not narrow then return mask end
+    local a=durotarTransit[durotarCellKey(i+D.tx*67,j+D.ty*67)]
+    if a and a[1]==z and (a[2]==2 and layer or a[2]==3 and narrow and not layer) then return mask end
+end
+local function durotarArcState(mark)
+    local maps=mark.maps
+    if not rawequal(maps,C_Map) or not rawequal(mark.character,AT.char)
+        or not rawequal(mark.db,AT.db) or AT.db.enabled==false or AT.db.showQuestRoute==false
+        or not rawequal(mark.read,maps.GetUserWaypoint) or not rawequal(mark.position,maps.GetPlayerMapPosition)
+        or not rawequal(mark.forward,maps.GetWorldPosFromMapPos) or not rawequal(mark.inverse,maps.GetMapPosFromWorldPos)
+        or not rawequal(mark.info,maps.GetMapInfo) or not rawequal(mark.body,UnitPosition)
+        or not rawequal(mark.has,maps.HasUserWaypoint) or not rawequal(mark.best,maps.GetBestMapForUnit)
+        or geometryEvidenceBuild()~="71139" or playerSide()~=2 then return end
+    local function outside(f,...)
+        local z=call(f,...)
+        return (not issecretvalue or not issecretvalue(z)) and z==false
+    end
+    if not (outside(IsIndoors) and outside(IsInInstance) and outside(IsSwimming)
+        and outside(IsFlying) and outside(UnitOnTaxi,"player") and outside(UnitInVehicle,"player")
+        and outside(IsFalling) and outside(UnitIsDeadOrGhost,"player") and outside(InCombatLockdown)) then return end
+    local m=call(maps.GetBestMapForUnit,"player")
+    local id,kind=call(AT.GetWalkingNavigationID)
+    local selected=call(AT.GetNativeUserWaypoint)
+    local present=call(mark.has)
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    local raw=mark.raw
+    local info=call(mark.info,1411)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not (finite(m) and m==1411 and finite(id) and id==-1 and clean(kind) and kind=="waypoint"
+        and clean(present) and present==true and clean(selected) and type(selected)=="table"
+        and finite(selected.map) and finite(selected.x) and finite(selected.y)
+        and selected.map==raw.map and selected.x==raw.x and selected.y==raw.y
+        and clean(info) and type(info)=="table" and finite(info.mapID) and info.mapID==1411
+        and finite(info.mapType) and info.mapType==zone
+        and finite(info.parentMapID) and info.parentMapID==1414) then return end
+    return true
+end
+local function durotarArcPose(mark,point)
+    if not durotarArcState(mark) then return end
+    local X,Y,z,w=call(mark.body,"player")
+    if not (finite(w) and w==1 and finite(X) and finite(Y) and finite(z)) then return end
+    local mapPose=call(mark.position,1411,"player")
+    if not mapPose or issecretvalue and issecretvalue(mapPose) then return end
+    local a,b=call(mapPose.GetXY,mapPose)
+    if not (finite(a) and finite(b) and a>=0 and a<=1 and b>=0 and b<=1) then return end
+    if point and (point.map~=1411 or abs(a-point.x)>1e-7 or abs(b-point.y)>1e-7) then return end
+    local p=point or {map=1411,x=a,y=b}
+    local world,x,y=project(p)
+    if not (world==w and (x-X)^2+(y-Y)^2<=.10^2) then return end
+    return p,X,Y,z
+end
+function AT.IsDurotarFloorArcCurrent(path,point)
+    local mark=durotarArcPaths[path]
+    if not mark then return false end
+    local p,x,y,z=durotarArcPose(mark,point)
+    if not p then return false end
+    local D=mark.atlas
+    local A,B=floor(x/TILE*67),floor(y/TILE*67)
+    local floor=mark.floors[durotarCellKey(A,B)]
+    if floor then
+        -- Retention only, never sample a new start or draw a connector.
+        -- Use native XY/Z along either of this exact trace vertex's
+        -- signed edges and forbid the competing stacked floor.
+        if z<floor.low or z>floor.high then return false end
+        local function on(other)
+            if not other then return false end
+            local U,V=other[1]-floor.x,other[2]-floor.y
+            local E,F=x-floor.x,y-floor.y
+            local length=U*U+V*V
+            if length<=.001 then return false end
+            local u=math.max(0,math.min(1,(E*U+F*V)/length))
+            return (E-u*U)^2+(F-u*V)^2<=.90^2
+        end
+        return on(floor.before) or on(floor.after)
+    end
+    return call(AT.IsRecoveredWaypointOriginGround,p,1,x,y,z)==true
+end
+local function durotarFloorCrossing(from,to,callback,onWork)
+    if playerSide()~=2 or geometryEvidenceBuild()~="71139" then return end
+    local D=data(from)
+    if not D or D.world~=1 or D.cells~=67 or D.navigationBuild~=71139 or not D.endpointFlags2
+        or D.topologyProof~=dryFeederTopology[1] then return end
+    local side=factionHazards(1)
+    if not side then return end
+    local ox,oy=D.tx*67,D.ty*67
+    local a,b,e=60-ox,-595-oy,64-ox
+    local u,v=cellCenter(D,a,b)
+    local U,V=cellCenter(D,e,b)
+    local w,x,y=project(from)
+    local world,X,Y=project(to)
+    if w~=1 or world~=1 or abs(x-u)>175 or abs(y-v)>175 or abs(X-U)>175 or abs(Y-V)>175 then return end
+    local A,B,I,J=floor(x/TILE*67),floor(y/TILE*67),floor(X/TILE*67),floor(Y/TILE*67)
+    local s,g=durotarEntry(1,A,B),durotarEntry(2,I,J)
+    if not s or not g then s,g=durotarEntry(2,A,B),durotarEntry(1,I,J) end
+    if not s or not g or s+g+319>4200 then return end -- all rounded up, including 31.84 yd gate
+    local sx,sy=transform(D,from,true,true)
+    local tx,ty=transform(D,to,false)
+    if not sx or not tx then return end
+    local function dry(i,j)
+        local mask,z,l,n=bits(D,i,j)
+        return mask and not l and not n and z
+    end
+    local z1,z2=dry(a,b),dry(e,b)
+    if z1~=durotarArc[1] or z2~=durotarArc[5] or not dry(sx,sy) or not dry(tx,ty)
+        or not approachSafe(D,side,from,sx,sy) or not approachSafe(D,side,to,tx,ty)
+        or cutSeparated(D,sx,sy,tx,ty) then return end
+    local first,last=component(D,a,b),component(D,e,b)
+    local src,dst=component(D,sx,sy),component(D,tx,ty)
+    -- Stable atlas identities independently read from the exact
+    -- packaged open endpoints; no assumption based on chart alone.
+    if first~=5422 or last~=13221 then return end
+    if not (src==first and dst==last or src==last and dst==first) then return end
+    local authority=directProjectionOwner(D,from,to)
+    if not authority then return end
+    local maps=C_Map
+    local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,raw={map=to.map,x=to.x,y=to.y},
+        read=maps.GetUserWaypoint,position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+        inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,body=UnitPosition,
+        has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit}
+    local p=durotarArcPose(mark,from)
+    if not p then return end
+    local fwd=src==first
+    local stride=D.ny*D.cells
+    local ai,bi=(fwd and a or e)*stride+b,(fwd and e or a)*stride+b
+    local segments={}
+    local traversed={}
+    local prevX,prevY=cellCenter(D,fwd and a or e,b)
+    for k=1,4 do
+        local j=fwd and a+k or e-k
+        local qx,qy=cellCenter(D,j,b)
+        if intersects(side.rows,prevX,prevY,qx,qy) then return end
+        if k<4 then segments[k]={qx,qy,k*UNIT};traversed[k]={qx,qy} end
+        prevX,prevY=qx,qy
+    end
+    local contours={[ai]={{bi,4*UNIT,segments}},walkCell=durotarTransitCell}
+    return beginPath(D,sx,sy,tx,ty,from,{to},function(path,reason)
+        if not path then return callback(nil,"unreachable") end
+        local pose,px,py,z=durotarArcPose(mark)
+        if not pose or (px-x)^2+(py-y)^2>12^2 or not authority() or not rawequal(side,factionHazards(1))
+            or call(AT.IsRecoveredWaypointOriginGround,pose,1,px,py,z)~=true
+            or #path.waypoints>128 or path.yards>420 then
+            return callback(nil,"unreachable")
+        end
+        local k,poses=1,{}
+        for _,q in ipairs(path.waypoints) do
+            local w,x,y=project(q)
+            if w~=1 then return callback(nil,"unreachable") end
+            local a=traversed[k]
+            local A,B=floor(x/TILE*67),floor(y/TILE*67)
+            local m,h,layer,narrow=bits(D,A-ox,B-oy)
+            local typed=durotarTransit[durotarCellKey(A,B)]
+            local z,proof
+            if a and (x-a[1])^2+(y-a[2])^2<=.01^2 then
+                z,proof=durotarArc[fwd and k+1 or 5-k],true
+                k=k+1
+            elseif m and (layer or narrow) then
+                if not typed or typed[1]~=h then return callback(nil,"unreachable") end
+                z,proof=h,true
+            elseif m then z=h end
+            if not z then return callback(nil,"unreachable") end
+            poses[#poses+1]={x,y,z,proof,A,B}
+        end
+        if k~=4 then return callback(nil,"unreachable") end
+        mark.floors={}
+        for i,p in ipairs(poses) do if p[4] then
+            local prev,next=poses[i-1],poses[i+1]
+            -- Maintain the measured compatible height band between
+            -- adjacent source samples, not an assigned player Z.
+            local z=p[3]
+            local lo=math.max(z-4,math.min(z,prev and prev[3] or z,next and next[3] or z)-1)
+            local hi=math.min(z+4,math.max(z,prev and prev[3] or z,next and next[3] or z)+1)
+            mark.floors[durotarCellKey(p[5],p[6])]={x=p[1],y=p[2],low=lo,high=hi,before=prev,after=next}
+        end end
+        path.durotarFloorArc=true
+        durotarArcPaths[path]=mark
+        return callback(path)
+    end,nil,onWork,contours,nil,nil,3500,true)
+end
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
+    if from and to and from.map==1411 and to.map==1411 then
+        local stopped,job=false,nil
+        local function resolved(path,why,...)
+            if stopped then return end
+            if path or why~="unreachable" then return callback(path,why,...) end
+            local bridge=durotarFloorCrossing(from,to,callback,onWork)
+            if bridge then job=bridge;return end
+            return callback(nil,why,...)
+        end
+        local normal,why=walkPinnedStock(owner,from,to,resolved,onWork)
+        if not normal and why=="unreachable" then normal=durotarFloorCrossing(from,to,callback,onWork) end
+        if not normal then return nil,why end
+        job=job or normal
+        return function() stopped=true;if job then job() end end
+    end
     if from and to and from.map==1434 and to.map==1411 then
         local function resolved(path,why,...)
             if not path and why=="offmesh" then
