@@ -1,134 +1,375 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index 9217fd8..457f2af 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -782,8 +782,50 @@ local fieldHubs={
+         ["Stoley"]={.6706,.2398,"Steamwheedle Port"},
+     },
+ }
++-- Reviewed field pairs, not a proximity heuristic. Each pair is pinned to
++-- exact Forever quest/objective IDs and a shared observed corpse source.
++-- Elsewhere, even identical NPC names or nearby givers say nothing about
++-- shared field work. The observations support "can drop", not a rate.
++local fieldSweeps={
++    {map=1446,kill=8366,loot=8365,mob=7855,item=20519,
++        mobText="Southsea Pirate",itemText="Southsea Pirate Hats"},
++    {map=1434,kill=192,loot=570,mob=684,item=3838,
++        mobText="Shadowmaw Panther",itemText="Shadowmaw Claws"},
++    {map=1434,kill=196,loot=572,mob=687,item=3863,
++        mobText="Jungle Stalker",itemText="Jungle Stalker Feathers"},
++}
++local function hasSweepObjective(quest,kind,target)
++    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
++    local objectives=q and q[10]
++    for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
++        if o[1]==kind and o[2]==target and id(o[3]) then return true end
++    end
++end
++local function observedSweepDrop(item,mob)
++    local db=AT.ObservedQuestDrops and AT.ObservedQuestDrops.items
++    for _,o in ipairs(db and db[item] or {}) do
++        if o[1]==mob and o[6]==0 and id(o[2]) and id(o[3]) and o[2]<=o[3]
++            and id(o[4]) and o[4]>=3 then return true end
++    end
++end
++local function fieldPartner(area,active,byID,slots)
++    if not slots or slots<2 or not active.item.actionable or not active.x or active.map~=area.map then return end
++    local locale=read(GetLocale)
++    if locale~="enUS" and locale~="enGB" then return end
++    local quest=active.item.id
++    for _,s in ipairs(fieldSweeps) do
++        if s.map==area.map and (s.kill==quest or s.loot==quest) then
++            local partner=byID[s.kill==quest and s.loot or s.kill]
++            if partner and partner.item.actionable and partner.x and partner.map==area.map
++                and hasSweepObjective(s.kill,1,s.mob) and hasSweepObjective(s.loot,2,s.item)
++                and observedSweepDrop(s.item,s.mob) then
++                return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText)
++            end
++        end
++    end
++end
+ local function expedition(area,snapshot)
+-    local points,camps,entries,dimensions={},{},{},{}
++    local points,camps,entries,dimensions,byID={},{},{},{},{}
+     local origin=id(snapshot.currentMap) and currentRankingPosition(snapshot.currentMap)
+     local function valid(x) return ordinary(x) and type(x)=="number" and x>0 and x<1 end
+     local function distance(a,b)
+@@ -867,10 +909,12 @@ local function expedition(area,snapshot)
+         end
+         local c=table.remove(camps,pick)
+         stops[#stops+1]=c;c.number=#stops
+-        for _,e in ipairs(c.group) do entries[#entries+1]=e;e.ordinal=#entries end
++        for _,e in ipairs(c.group) do
++            entries[#entries+1]=e;e.ordinal=#entries;byID[e.item.id]=e
++        end
+         last=c.first
+     end
+-    return {stops=stops,entries=entries,origin=origin}
++    return {stops=stops,entries=entries,origin=origin,byID=byID}
+ end
+ 
+ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,chartFor,clearNotice)
+@@ -1206,7 +1250,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         local goal=read(AT.GetLevelingFieldGoal,item.id)
+         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON")
+         local goalBottom=buttons-(noticeText and 36 or 7)
+-        local nextEntry=plan.entries[e.ordinal+1]
++        local sweep,shared=fieldPartner(a,e,plan.byID,cap)
++        local nextEntry=sweep or plan.entries[e.ordinal+1]
+         local same=nextEntry and nextEntry.camp==camp
+         local extra=goalBottom-goalY
+         local buddy=nextEntry and cap and cap>1 and extra>=150
+@@ -1216,7 +1261,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+             local by=goalBottom-insetHeight
+             local other=nextEntry.item
+             box(inset,self,x,by,r,insetHeight);box(divider,self,x,by,2,insetHeight)
+-            label(self.bundle,self,x+12,by+10,r-20,16,same and "BEFORE YOU LEAVE" or "NEXT STOP")
++            label(self.bundle,self,x+12,by+10,r-20,16,shared and "SHARED FIELD WORK"
++                or same and "BEFORE YOU LEAVE" or "NEXT STOP")
+             label(self.buddy,self,x+12,by+30,r-20,20,(other.actionable and "Pick up " or "Check for ")..other.name)
+             local contact=(other.giver or nextEntry.place)..(nextEntry.coords and ("  /  "..nextEntry.coords) or "")
+             if nextEntry.map~=e.map then contact=nextEntry.place.."  /  "..contact end
+@@ -1227,7 +1273,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         box(self.questHint,self,x,headline,r,buttons-headline-3)
+         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
+             or "Verify the offer with this NPC before planning the objective.")
+-        local inline=goalBottom-goalY>=42 and instruction or "Use Steps to read the details."
++        local full=shared and (instruction.."\n\n"..shared) or instruction
++        local inline=goalBottom-goalY>=42
++            and (shared and "Do both quests in one trip. See Steps for the shared target and loot." or instruction)
++            or "Use Steps to read the details."
+         label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
+         self.goal:SetShown(goalBottom-goalY>=20)
+         label(self.note,self,x,buttons-31,r,30,noticeText or "")
+@@ -1238,7 +1287,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
+         box(self.read,self,x+201,buttons,66,25);self.read:Show()
+         box(self.first,self,x+r-96,buttons,96,25);self.first:SetShown(not not (self.focus or self.preview))
+-        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,instruction,actor)
++        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,full,actor)
+         local cw=math.floor((width-16)/3)
+         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
+         local alt=zones[rank==1 and 2 or 1]
+@@ -1251,7 +1300,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+         card(self.reason,0,foot,cw,"WHY THIS ZONE",comparison,
+             ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
+         self.companion=nextEntry
+-        card(self.partner,cw+8,foot,cw,nextEntry and (same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
++        card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
+             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
+             nextEntry and ((nextEntry.item.actionable and "" or "Check: ")..nextEntry.item.name) or "Updates as offers change",nextEntry~=nil)
+         self.alternate=alt
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 124fb33..7db04d5 100644
+index 7db04d5..646a1f3 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1603
-+## Version: 1.5.1604
+-## Version: 1.5.1604
++## Version: 1.5.1605
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
-index e673da7..81285c8 100644
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -548,6 +548,82 @@ local function remoteTransport(origin,goal,side)
-     end
-     return option
- end
-+-- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
-+-- claim. Retain original goal and expose both unverified ground legs.
-+-- Only existing witnessed ship/zeppelin stops are candidates here.
-+function AT.GetOverseasPinCrossings(origin,goal)
-+    if not transitEnabled() or not verifiedTransportBuild() or not checkedPoint(origin) or not checkedPoint(goal)
-+        or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
-+        or safe(IsFlying)~=false or safe(InCombatLockdown)~=false or safe(UnitOnTaxi,"player")~=false
-+        or not C_Map or safe(C_Map.GetBestMapForUnit,"player")~=origin.map then return end
-+    local side=safe(UnitFactionGroup,"player")
-+    if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    local function chart(map)
-+        return field(safe(C_Map.GetMapInfo,map),"mapType")==zone
-+    end
-+    if not chart(origin.map) or not chart(goal.map) then return end
-+    local function checkedWorld(p)
-+        local world,x,y=fromMap(p.map,p)
-+        if world~=0 and world~=1 then return end
-+        local m,v=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),p.map)
-+        if not ordinary(m) or m~=p.map then return end
-+        local u,w=coordinates(v)
-+        if not u or math.abs(u-p.x)>.0001 or math.abs(w-p.y)>.0001 then return end
-+        local back,bx,by=fromMap(m,{x=u,y=w})
-+        if back~=world or (bx-x)^2+(by-y)^2>2^2 then return end
-+        return world,x,y
-+    end
-+    local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
-+    if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
-+    local startWorld,x,y=checkedWorld(origin)
-+    local endWorld,tx,ty=checkedWorld(goal)
-+    if startWorld==nil or endWorld==nil or startWorld==endWorld then return end
-+    local choices,seen={},{}
-+    local function add(from,to,mode,via)
-+        if from.world~=startWorld or to.world~=endWorld then return end
-+        local id=("%d:%0.1f:%0.1f>%d:%0.1f:%0.1f"):format(from.map,from.wx,from.wy,to.map,to.wx,to.wy)
-+        if seen[id] then return end
-+        local departure,arrival=projectShipStop(from),projectShipStop(to)
-+        local middle=via and projectShipStop(via)
-+        if not (departure and arrival and (not via or middle)) then return end
-+        seen[id]=true
-+        mode=mode or "ferry"
-+        -- Estimate only a geometric lower bound for ranking the alternatives.
-+        -- It is not a total walking distance, ride time, or fastest trip.
-+        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-to.wx)^2+(ty-to.wy)^2)
-+        local targetName=field(safe(C_Map.GetMapInfo,goal.map),"name")
-+        if type(targetName)~="string" or #targetName==0 or #targetName>90 or targetName:find("[%c|]") then
-+            targetName="your pin"
-+        else targetName=targetName.." pin" end
-+        local instruction=("Board at %s (%.1f, %.1f); get off at %s%s. Recheck the route to the %s after landing. Walks unverified."):format(
-+            departure.name,departure.x*100,departure.y*100,arrival.name,
-+            middle and ("; stay aboard at "..middle.name) or "",targetName)
-+        choices[#choices+1]={id=id,mode=mode.."_option",stage="crossing_option",complete=false,
-+            board=departure,land=arrival,via=middle,goal={map=goal.map,x=goal.x,y=goal.y},
-+            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=to.map==goal.map,
-+            instruction=instruction}
-+    end
-+    for _,pair in ipairs(knownShipPairs) do
-+        local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
-+        if not race and (not sideOnly or sideOnly==side) then
-+            add(a,b,mode)
-+            if not directed then add(b,a,mode) end
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+index 8d2a819..9c67784 100644
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -1060,6 +1060,34 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
+         local candidates=mapCandidates(from,to)
+         local lastHint=candidates[1]
+         local attempts,totalRetries=0,0
++        local projectionWorld=D.world
++        local function projectVertex(x,y,lastHint)
++            local point=projectOut(projectionWorld,x,y,lastHint)
++            if not point then
++                for _,hint in ipairs(candidates) do
++                    if hint~=lastHint then
++                        point=projectOut(projectionWorld,x,y,hint)
++                        if point then return point,hint end
++                    end
++                end
++            end
++            local mayLoad
++            if not point then
++                -- A path may pass through an outdoor chart other than
++                -- the start, destination or an available parent. Ask
++                -- the client for that chart and verify its round trip.
++                local native,pending=projectOut(projectionWorld,x,y,nil)
++                local info=native and call(C_Map.GetMapInfo,native.map)
++                mayLoad=pending or native and (not issecretvalue or not issecretvalue(info)) and info==nil
++                if native and (not issecretvalue or not issecretvalue(info)) and type(info)=="table" then
++                    local kind=info.mapType
++                    if finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then
++                        return native,native.map
++                    end
++                end
++            end
++            return point,lastHint,mayLoad
 +        end
-+    end
-+    if side=="Alliance" then
-+        for _,trip in ipairs(remoteCircuit) do add(trip[1],trip[2],"ferry",trip[3]) end
-+    end
-+    table.sort(choices,function(a,b)
-+        local aLocal=(a.departureLocal and 1 or 0)+(a.arrivalLocal and 1 or 0)
-+        local bLocal=(b.departureLocal and 1 or 0)+(b.arrivalLocal and 1 or 0)
-+        if aLocal~=bLocal then return aLocal>bLocal end
-+        if a.groundAccessLowerBound~=b.groundAccessLowerBound then return a.groundAccessLowerBound<b.groundAccessLowerBound end
-+        return a.id<b.id
-+    end)
-+    if #choices>0 then return choices end
-+end
-+
- -- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
- -- 399190) between these disconnected surveyed dry terrain components.
- -- These are replay endpoints, not lift boarding coordinates or mesh edges.
-@@ -818,7 +894,7 @@ function AT.OnPinnedTravelNativeWaypointChanged()
- end
- local function createPinCard()
-     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
--    card:SetSize(370,76)
-+    card:SetSize(400,76)
-     card:SetPoint("TOP",UIParent,"TOP",0,-136)
-     card:SetFrameStrata("MEDIUM")
-     card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",
-@@ -885,6 +961,8 @@ function AT.UpdatePinnedFerryCard(status,quest)
-     if pinCardInstruction~=instruction then
-         pinCardInstruction=instruction
-         pinCardText:SetText(pinCardInstruction)
-+        local height=safe(pinCardText.GetStringHeight,pinCardText)
-+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+         local function projectBatch()
+             if stopped then return end
+             if onWork then onWork() end
+@@ -1105,30 +1133,8 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
+                 end
+                 local x,y
+                 if type(k)=="table" then x,y=k[1],k[2] else x,y=cellCenter(D,floor(k/W),k%W) end
+-                local point=projectOut(D.world,x,y,lastHint)
+-                if not point then
+-                    for _,hint in ipairs(candidates) do
+-                        if hint~=lastHint then
+-                            point=projectOut(D.world,x,y,hint)
+-                            if point then lastHint=hint;break end
+-                        end
+-                    end
+-                end
+-                local mayLoad
+-                if not point then
+-                    -- A path may pass through an outdoor chart other than
+-                    -- the start, destination or an available parent. Ask
+-                    -- the client for that chart and verify its round trip.
+-                    local native,pending=projectOut(D.world,x,y,nil)
+-                    local info=native and call(C_Map.GetMapInfo,native.map)
+-                    mayLoad=pending or native and (not issecretvalue or not issecretvalue(info)) and info==nil
+-                    if native and (not issecretvalue or not issecretvalue(info)) and type(info)=="table" then
+-                        local kind=info.mapType
+-                        if finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3) then
+-                            point,lastHint=native,native.map
+-                        end
+-                    end
+-                end
++                local point,hint,mayLoad=projectVertex(x,y,lastHint)
++                if point then lastHint=hint end
+                 if not point then
+                     -- A later chart may be populating. Preserve the verified
+                     -- terrain and prefix while it settles; never paper over
+@@ -1136,7 +1142,16 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
+                     if mayLoad and attempts<2 and totalRetries<8 then
+                         attempts,totalRetries=attempts+1,totalRetries+1
+                         C_Timer.After(.12*attempts,projectBatch)
+-                    else callback(nil,"projection",winner) end
++                    else
++                        -- Capture only the one interrupted vertex. The
++                        -- caller can wait for a real, round-tripping chart
++                        -- instead of re-running A* while it is unavailable.
++                        local recordedHint=lastHint
++                        local function projectionReady()
++                            return projectVertex(x,y,recordedHint)~=nil
++                        end
++                        callback(nil,"projection",winner,projectionReady)
++                    end
+                     return
+                 end
+                 attempts=0
+@@ -5190,17 +5205,17 @@ local function walkGatewayPath(owner,from,to,callback,onWork,coastObjective)
+         points[#points+1]=p
+         cumulative[#cumulative+1]=cost
      end
-     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
+-    local function fail(reason)
+-        if not cancelled then callback(nil,reason) end
++    local function fail(reason,projectionReady)
++        if not cancelled then callback(nil,reason,nil,projectionReady) end
+     end
+     local function nextSection()
+         if cancelled then return end
+         local r=chain[section]
+         local x,y=r and r[2] or tx,r and r[3] or ty
+         if cutSeparated(D,sx,sy,x,y) then fail("hostile_settlement");return end
+-        sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why)
++        sub=beginPath(D,sx,sy,x,y,from,{to},function(path,why,_,projectionReady)
+             if cancelled then return end
+-            if not path then fail(why);return end
++            if not path then fail(why,projectionReady);return end
+             local offset,p=distance,1
+             local function copy()
+                 if cancelled then return end
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+index 8fc2999..6282142 100644
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -888,10 +888,28 @@ end
+ -- A positively identified new waypoint source can recover from a stale
+ -- coordinate projection once. It is not evidence of a new walking surface
+ -- and does not bypass refusals such as unreachable, offmesh or budget.
+-local function retriesProjection(failure,owner)
+-    return failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
+-        and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)
+-        and (not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner))
++local function retriesProjection(failure,owner,now)
++    if not (failure and failure.quest==WAYPOINT_ID and failure.reason=="projection" and not failure.retriedProjection
++        and owner and (owner.nativeOwner or owner.openOwner) and (failure.nativeOwner or failure.openOwner)) then return false end
++    if not rawequal(owner.nativeOwner,failure.nativeOwner) or not rawequal(owner.openOwner,failure.openOwner) then return true end
++    -- Same pin, same owner: release the cooldown once only after a
++    -- positive round trip at the exact failed vertex. No blind solve and
++    -- no repeated API scan while the client is still returning no chart.
++    if owner.nativeRawChart~=failure.nativeRawChart then return false end
++    local z,world=currentFloorSample()
++    if z==nil or failure.originZ==nil or world~=failure.originWorld or math.abs(z-failure.originZ)>=RETRY_FLOOR_YARDS then
++        return false
++    end
++    if failure.probeReady then return true end
++    if type(failure.projectionReady)~="function" then return false end
++    local at=failure.probeAt
++    if not finite(now) or not finite(at) or now<at or now-at<.25 then return false end
++    failure.probeAt=now
++    if safe(failure.projectionReady)==true then
++        failure.probeReady,failure.projectionReady=true,nil
++        return true
++    end
++    return false
  end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
-index d8d5ffb..f358402 100644
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -601,6 +601,11 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
-     local advice
-     if kind=="waypoint" then
-         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
-+        if not advice and (status=="unreachable" or status=="offmesh" or status=="provider_missing"
-+            or status=="objective_missing" or status=="projection") then
-+            local overseas=call(AT.GetOverseasPinCrossings,origin,target)
-+            advice=type(overseas)=="table" and overseas[1]
-+        end
-         if not advice and (status=="unreachable" or status=="offmesh") then
-             advice=call(AT.GetFeathermoonFerryOption,origin,target)
+ 
+ local function apiForWalking(from, quest, snapshot, key, targets, owner)
+@@ -903,7 +921,7 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
+             or type(api.NavVersion) ~= "function" then return end
+         local failure=providerBackoff[api]
+         if failure and failure.quest==quest and failure.map==from.map and failure.turnIn==isTurnIn(quest) and now<failure.untilTime and sameRetryFaction(failure,api) and sameFailedStart(failure,from,key)
+-            and not retriesProjection(failure,owner) then
++            and not retriesProjection(failure,owner,now) then
+             lastFailure=lastFailure or failure.reason
+             return
          end
+@@ -981,7 +999,7 @@ local function valid(job)
+     return true
+ end
+ 
+-local function fail(job, reason)
++local function fail(job, reason, projectionReady)
+     job.cancel = nil
+     job.failure = type(reason) == "string" and reason or "unavailable"
+     local now=time()
+@@ -991,10 +1009,12 @@ local function fail(job, reason)
+     -- second refusal for the same start/goal keeps the regular cooldown.
+     local retriedProjection=reason=="projection" and job.quest==WAYPOINT_ID and prior
+         and prior.map==job.from.map and now<prior.untilTime and sameRetryFaction(prior,job.api)
+-        and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job) or nil
++        and sameFailedStart(prior,job.from,job.key) and retriesProjection(prior,job,now) or nil
+     job.backoff={quest=job.quest,map=job.from.map,turnIn=job.turnIn,untilTime=job.retry,reason=job.failure,
+         from=job.from,width=job.width,height=job.height,key=job.key,
+-        nativeOwner=job.nativeOwner,openOwner=job.openOwner,retriedProjection=retriedProjection,
++        nativeOwner=job.nativeOwner,openOwner=job.openOwner,nativeRawChart=job.nativeRawChart,
++        retriedProjection=retriedProjection,probeAt=now,
++        projectionReady=reason=="projection" and not job.road and type(projectionReady)=="function" and projectionReady or nil,
+         -- A provider refusal is evidence only for the settlement rules
+         -- that were known when that solve began.
+         faction=job.faction,originZ=job.originZ,originWorld=job.originWorld,
+@@ -1010,7 +1030,7 @@ local function request(job, method, target, callback, refused)
+     job.phase = job.phase + 1
+     local phase = job.phase
+     job.cancel = NO_CANCEL
+-    local function completed(result, why)
++    local function completed(result, why, _, projectionReady)
+         if state~=job or job.phase~=phase then return end
+         if not valid(job) then
+             -- This solve actually completed but cannot be published. Do
+@@ -1021,7 +1041,7 @@ local function request(job, method, target, callback, refused)
+         end
+         job.phase = job.phase + 1
+         job.cancel = nil
+-        callback(result, why)
++        callback(result, why, projectionReady)
+     end
+     local ok,cancel,reason
+     if not job.road and job.api.progressCallbacks==true then
+@@ -1087,7 +1107,7 @@ local function waypointMetadataGap(job,cache)
+     return finite(now) and finite(seen) and now>=seen and now-seen<=1.25
+ end
+ 
+-local function acceptPath(job,path,why)
++local function acceptPath(job,path,why,projectionReady)
+         if not why and type(path)=="table" and pinChangedFloor(job) then
+             clear()
+             return
+@@ -1103,7 +1123,7 @@ local function acceptPath(job,path,why)
+         end
+         if why or type(path) ~= "table" or type(path.waypoints) ~= "table"
+             or #path.waypoints < 1 or not finite(path.yards) or path.yards < 0
+-            or path.navVersion ~= job.nav then fail(job, why); return end
++            or path.navVersion ~= job.nav then fail(job, why, projectionReady); return end
+         for _, point in ipairs(path.waypoints) do
+             if not goodPlace(point) then fail(job, "invalid"); return end
+         end
+@@ -1212,8 +1232,10 @@ end
+ local function requestPath(job)
+     if not job.best then failDestination(job,"unreachable"); return end
+     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
+-    request(job,method,job.best,function(path,why)
+-        if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then acceptPath(job,path,why) end
++    request(job,method,job.best,function(path,why,projectionReady)
++        if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then
++            acceptPath(job,path,why,projectionReady)
++        end
+     end,function(why) return failDestination(job,why) end)
+ end
+ 
+@@ -1617,7 +1639,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
+             or (quest==WAYPOINT_ID and not sameWaypointOwner(state,cache))
+             -- Stop a silent job, not a long search still consuming bounded frames.
+             or (state.cancel and now - (state.lastWork or state.started) > 35)
+-            or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api) or not sameFailedStart(state.backoff,from,cache.key))) then clear() end
++            or (state.retry and (now >= state.retry or not sameRetryFaction(state.backoff,state.api)
++                or not sameFailedStart(state.backoff,from,cache.key) or retriesProjection(state.backoff,cache,now))) then clear() end
+     end
+     if not state and not cache.stale then
+         local turnIn=cache.turnIn
