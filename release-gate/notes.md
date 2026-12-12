@@ -1,1 +1,1 @@
-- Raptor Thieves, Prowlers of the Barrens, Enraged Thunder Lizards and Cry of the Thunderhawk now show live collection counts, the right creatures and the ready hand-in at the Crossroads or Camp Taurajo. No waypoint or walking-route behavior changed.
+- Keeps Jorn Skyseer's Camp Taurajo quest marker fixed for Enraged Thunder Lizards and Cry of the Thunderhawk while walking to the verified nearby approach. The walking path and distance do not change.
