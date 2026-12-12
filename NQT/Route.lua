@@ -460,6 +460,7 @@ local function nearbyQuestPosition(maps,map,quest,source)
         local x,y,goal=coldNearbyQuestOrigin(maps,map,quest)
         return x,y,goal,true
     end
+    if source=="nearby-turn-in" and scopeTurnIn then return nil,nil,nil,true end
 end
 
 local function sameColdQuestPath(path,selected,goal)
@@ -1774,13 +1775,53 @@ local function rememberNewFocusPose(old,quest,map,originalAt,allowBody)
     if goal or receipt.empty then newFocusPose=receipt end
 end
 
+local function wasLocalReadyHandoffOrigin(oldPaint,old,source,map)
+    if not (oldPaint and oldPaint.snapshot.quest==old and oldPaint.map==map
+        and oldPaint.faction==routeFaction() and (source=="nearby" or source=="nearby-turn-in")) then return false end
+    local snap=oldPaint.snapshot
+    local target,path=snap.selected,snap.path
+    if not target or target.map~=map or not path then return false end
+    return sameColdQuestPath(path,target,target) or source=="nearby-turn-in"
+        and (path.verifiedTurnInApproach==true or path.nearbyApproach==true) and path.roadAware==false
+        and not path.measuredFloorOrigin and not path.signedAlternative and not path.questSurveyPhase
+end
+
+local function rememberNewReadyFocusPose(old,quest,map)
+    local ready=call(AT.GetAwaitingNativeTurnInRouteToken)
+    local maps,stock,log=C_Map,C_SuperTrack,C_QuestLog
+    local now=call(GetTime)
+    if not (ready and ready.quest==quest and ready.map==map and finite(now) and maps and stock and log) then return end
+    local chart,tracking,id=call(maps.GetBestMapForUnit,"player"),call(stock.IsSuperTrackingQuest),call(stock.GetSuperTrackedQuestID)
+    if not (finite(chart) and chart==map and ordinary(tracking) and tracking==true and finite(id) and id==quest) then return end
+    newFocusPose={prior=old,quest=quest,map=map,at=now,ready=ready,maps=maps,stock=stock,log=log,
+        poseReader=maps.GetPlayerMapPosition,bodyReader=UnitPosition}
+end
+
+local function wakeNewReadyFocusPose(receipt)
+    if not (rawequal(receipt.maps,C_Map) and rawequal(receipt.stock,C_SuperTrack)
+        and rawequal(receipt.log,C_QuestLog) and rawequal(receipt.poseReader,C_Map.GetPlayerMapPosition)
+        and rawequal(receipt.bodyReader,UnitPosition)) then newFocusPose=nil;return false end
+    local ok,pos=pcall(receipt.poseReader,receipt.map,"player")
+    if ok and ordinary(pos) and pos==nil then return false end
+    local x,y
+    if ok and ordinary(pos) and pos then x,y=call(function()return pos:GetXY()end) end
+    if not pointOK(receipt.map,x,y) then newFocusPose=nil;return false end
+    if call(AT.WakeAwaitingNativeTurnInRoute,receipt.ready)~=true then return false end
+    newFocusPose=nil
+    call(AT.CancelQuestWalking)
+    metadata=nil
+    return true
+end
+
 local function wakeNewFocusPose(receipt)
     if newFocusPose~=receipt then return false end
     local now=call(GetTime)
     if not finite(now) or now<receipt.at or now-receipt.at>.8 or scopeQuest~=receipt.quest
-        or receipt.prior==scopeQuest or selectionSource~="nearby" or routeStatus~="position" then
+        or receipt.prior==scopeQuest or selectionSource~=(receipt.ready and "nearby-turn-in" or "nearby")
+        or routeStatus~="position" then
         newFocusPose=nil;return false
     end
+    if receipt.ready then return wakeNewReadyFocusPose(receipt) end
     local goal,empty,paired=readFocusPoseTarget(receipt)
     if receipt.empty and empty then return false end -- no new destination yet
     if not goal or receipt.goal and (goal.x~=receipt.goal.x or goal.y~=receipt.goal.y) then
@@ -1881,7 +1922,13 @@ local function draw()
     if not waypoint and (not finite(quest) or quest<=0) then routeStatus="no_quest"; hide(); return end
     local ok,d,reason,gapMap=pcall(data,quest)
     if not ok or not d then
-        if ok and gapMap and origin=="nearby" and not turnIn and finite(old) and old>0 and old~=quest
+        if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
+            and wasLocalReadyHandoffOrigin(oldPaint,old,oldSource,gapMap) then
+            -- The new ready role was ranked before the map position
+            -- disappeared. Its first receiver still needs the full
+            -- native hand-in proof when the position returns.
+            rememberNewReadyFocusPose(old,quest,gapMap)
+        elseif ok and gapMap and origin=="nearby" and not turnIn and finite(old) and old>0 and old~=quest
             and (oldSource=="nearby" or oldSource=="nearby-turn-in") then
             if oldPaint and oldPaint.snapshot.quest==old and oldPaint.map==gapMap then
                 local snap=oldPaint.snapshot

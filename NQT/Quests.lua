@@ -1311,18 +1311,9 @@ function AT.WakeAwaitingNativeTurnInRoute(t)
         end
     end
     if not ref then return false end
-    local points=call(Q.GetQuestsOnMap,t.map)
-    if not isType(points,"table") or #points>256 then return false end
-    local gx,gy
-    for _,row in ipairs(points) do
-        local ok,x,y=readableMovingNative(row,t)
-        if ok==false then return false end
-        if ok then
-            local hidden=rawget(row,"isHidden")
-            if not ordinary(hidden) or hidden and hidden~=false or gx and (x~=gx or y~=gy) then return false end
-            gx,gy=x,y
-        end
-    end
+    -- Use the same strict ready packet at admission as at first paint.
+    -- A map-indicator row is not a recipient and must not open a solve.
+    local gx,gy=readSightReadyPacket(t,true)
     if not gx or not matchesTurnInReference(t.quest,t.map,gx,gy) then return false end
     local context=call(M.GetMapInfo,t.map)
     local world=field(context,"parentMapID")==1415 and 0 or 1

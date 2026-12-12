@@ -1368,6 +1368,72 @@ end
 local function validPoint(x,y)
     return number(x) and number(y) and x<=1 and y<=1 and (x>0 or y>0)
 end
+-- Alternate starting cities for a one-time introduction. These are
+-- signed Forever variants of the same branch, not quests grouped by title.
+-- Original player offer-set/absence traces (a4c5425) and shared recipients
+-- establish the family; only positively paid history can settle it.
+do
+local introFamilies={
+    {"The Ashenvale Hunt",2,20,20,{{235,1637},{742,1638},{6382,17}}},
+    {"Assisting Arch Druid Runetotem",2,47,50,{{936,1637},{3762,1638},{3784,1497}}},
+    {"Assisting Arch Druid Staghelm",1,47,50,{{3763,1657},{3789,1519},{3790,1537}}},
+    {"A Call to Arms: The Plaguelands!",2,50,50,{{5093,28},{5094,28},{5095,28}}},
+    {"Remote Contact",2,44,52,{{91734,16},{91735,16},{91737,16}}},
+}
+local introActors={
+    [742]={1,1456,10881,"Bluff Runner Windstrider"},
+    [6382]={1,1413,3387,"Jorn Skyseer"},
+    [936]={2,1454,6929,"Innkeeper Gryshka"},
+    [3762]={2,1456,6746,"Innkeeper Pala"},
+    [3784]={2,1458,6741,"Innkeeper Norman"},
+    [3789]={3,1453,6740,"Innkeeper Allison"},
+    [5093]={4,1454,10880,"Warcaller Gorlach"},
+    [5095]={4,1456,10881,"Bluff Runner Windstrider"},
+    [91734]={5,1458,6522,"Andron Gant"},
+    [91735]={5,1454,8659,"Jes'rimon"},
+    [91737]={5,1456,4046,"Magatha Grimtotem"},
+}
+local function introShape(d,f,area)
+    return d and d[1]==f[3] and d[2]==f[4] and d[3]==area and d[4]==0
+        and d[8]==0 and d[9]==f[1] and type(d[10])=="table" and #d[10]==0
+end
+function AT.GetLevelGuideIntroAlternate(q,d,p,side)
+    local r=introActors[q]
+    if not (r and p.kind=="zone" and p.map==r[2]) then return end
+    local f=introFamilies[r[1]]
+    if side~=f[2] then return end
+    local signed
+    for _,l in ipairs({AT.LevelGuideQuestGivers or {},AT.NQTDB and AT.NQTDB.ClassicStarts or {}}) do
+        for _,g in ipairs(l[q] or {}) do
+            if g[1]==r[2] and g[4]==side and validPoint(g[2],g[3]) then
+                if g[5]~=r[3] or g[6]~=r[4] or g[7]==1 then return end
+                signed=true
+            end
+        end
+    end
+    if not signed then return end
+    for _,member in ipairs(f[5]) do
+        if member[1]==q and introShape(d,f,member[2]) then return r,f end
+    end
+end
+function AT.LevelGuideIntroAlreadyPaid(q,f,owner,completed,historyLoaded,held)
+    local all=AT.ForeverLevelGuideQuests
+    local old=owner.levelGuideTurnIns
+    for _,member in ipairs(f[5]) do
+        local other=member[1]
+        if other~=q and introShape(all[other],f,member[2])
+            and not held[other] and safe(Q and Q.IsOnQuest,other)==false
+            and (safe(Q and Q.IsQuestFlaggedCompleted,other)==true
+                or historyLoaded and completed[other]==true or old and old[other]==true)
+            and safe(Q and Q.IsRepeatableQuest,other)==false
+            and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
+    end
+end
+function AT.ExactLevelGuideIntroOffer(r,f,g,here,raw)
+    return g and g.entity==r[3] and g.name==r[4] and g.title==f[1] and here and here.map==r[2]
+        and raw==r[2] and g.direct==true and safe(UnitOnTaxi,"player")==false
+end
+end
 local function journalQuestStart(q,side)
     local journal=field(_G,"ForeverDungeonJournal_NS")
     local row=field(field(journal,"QUEST_START_MAPS"),q)
@@ -3604,6 +3670,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if not counts then counts={paid=0,active=0};p.levelingLocalExclusions=counts end
                         local k=paid and "paid" or "active"
                         counts[k]=counts[k]+1
+                    end
+                end
+                if projectedOwner and canConsider and not h and isDone~=true and (liveStart or plausible) then
+                    local intro,family=AT.GetLevelGuideIntroAlternate(q,d,p,side)
+                    if intro and nonrepeatable(q) and safe(Q and Q.IsQuestReplayable,q)~=true
+                        and pickupOwner==AT.char and pickupGUID==safe(UnitGUID,"player")
+                        and faction==safe(UnitFactionGroup,"player") and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                        and AT.LevelGuideIntroAlreadyPaid(q,family,pickupOwner,completed,historyLoaded,held)
+                        and not AT.ExactLevelGuideIntroOffer(intro,family,gossipOffer,currentArea,rawCurrent) then
+                        -- Do not mark the sibling complete or hide a true
+                        -- in-person offer. Withdraw only its forecast.
+                        canConsider=false
                     end
                 end
                 local canOffer=canConsider and strictReady

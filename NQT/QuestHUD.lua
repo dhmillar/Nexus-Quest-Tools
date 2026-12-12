@@ -3124,7 +3124,34 @@ local function hideObjectiveMobTip(self)
     end
     if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
 end
-local function showObjectiveMobTip(owner)
+function lifecycle.stopRankCombatArea()
+    local tip=objectiveMobTip
+    if tip and tip.combatAreaReceipt and tip.owner then hideObjectiveMobTip(tip.owner) end
+end
+
+-- Reuse the exact validated held objective of an existing combat portrait.
+-- This is the previously witnessed area, not a position, pin or route.
+function lifecycle.rankCombatAreaText(owner,live)
+    local qid,npc=owner.questId,owner.npcID
+    if not is(live,"table") or not id(qid) or not id(npc) or owner.sharedDropPortrait
+        or owner.vendorItem or owner.npcObjective or owner.objectiveAction or owner.dropItem then return end
+    local profile=AT.VerifiedNativeWorldKills and AT.VerifiedNativeWorldKills[qid]
+    local chart=profile and profile[2]
+    if not id(chart) then return end
+    local title=call(Q and Q.GetTitleForQuestID,qid)
+    local rows=call(AT.GetVerifiedNativeWorldKillRows,qid,live,live.text,chart,title)
+    local row=is(rows,"table") and #rows==1 and rows[1]
+    if not row or row[3]~=npc then return end
+    local info=call(M and M.GetMapInfo,chart)
+    local name=field(info,"name")
+    local function safe(v,limit)
+        return is(v,"string") and #v>0 and #v<=limit and not v:find("[|%c]")
+    end
+    if field(info,"mapType")~=3 or not safe(name,80) then return end
+    return "Recorded combat area: "..name..(safe(row[9],140) and ("\n"..row[9]) or "")
+end
+
+local function showObjectiveMobTip(owner,liveCombat)
     local name=owner.mobName
     if not name then
         if GameTooltip then
@@ -3218,19 +3245,22 @@ local function showObjectiveMobTip(owner)
     tip.sparseOpenedReceipt=recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=recorded~=nil
     tip.publishedLootReceipt=sample~=nil or showComparison
-    if loot then labelWidth=math.max(labelWidth,193) end
+    local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
+    tip.combatAreaReceipt=combatArea~=nil
+    local context=itemContext or combatArea
+    if loot or combatArea then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
     tip.objective:SetWidth(labelWidth)
-    tip.objective:SetText(itemContext or "")
-    tip.objective:SetShown(itemContext~=nil)
+    tip.objective:SetText(context or "")
+    tip.objective:SetShown(context~=nil)
     tip.loot:ClearAllPoints()
-    tip.loot:SetPoint("TOPLEFT",itemContext and tip.objective or tip.instruction,"BOTTOMLEFT",0,-5)
+    tip.loot:SetPoint("TOPLEFT",context and tip.objective or tip.instruction,"BOTTOMLEFT",0,-5)
     tip.loot:SetText(loot or "")
     tip.loot:SetShown(loot~=nil)
     local labelHeight=call(tip.mob.GetStringHeight,tip.mob)
     local instructionHeight=call(tip.instruction.GetStringHeight,tip.instruction)
     local lootHeight=loot and call(tip.loot.GetStringHeight,tip.loot)
-    local objectiveHeight=itemContext and (call(tip.objective.GetStringHeight,tip.objective) or 12)
+    local objectiveHeight=context and (call(tip.objective.GetStringHeight,tip.objective) or 12)
     tip:SetSize(77+labelWidth,math.max(66,32+(is(labelHeight,"number") and labelHeight or 14)
         +(is(instructionHeight,"number") and instructionHeight or 12)+(is(objectiveHeight,"number") and objectiveHeight+5 or 0)
         +(is(lootHeight,"number") and lootHeight+5 or 0)))
@@ -3838,7 +3868,7 @@ function lifecycle.bindCombatClick(owner,item,objective,index,explicitNPC)
     owner.combatClickCard,owner.combatClickRecord,owner.combatClickNative,owner.combatClickNeed=lifecycle.combatSnapshot(objective)
     owner.combatClickNPC=id(explicitNPC) and explicitNPC or nil
 end
-function lifecycle.combatClickCurrent(owner,choice)
+function lifecycle.combatClickCurrent(owner,choice,includeObjective)
     local index,cap,qid=owner.combatClickIndex,owner.combatClickCard,owner.questId
     if not index then return true end -- vendor, loot, capture, dialogue unchanged
     if not cap or not lifecycle.wants() or not id(qid) then return end
@@ -3857,12 +3887,15 @@ function lifecycle.combatClickCurrent(owner,choice)
     if is(names,"table") then
         if not choice then return #names>0 end
         for _,name in ipairs(names) do
-            if name==choice and (not expected or is(ids,"table") and ids[name]==expected) then return true end
+            if name==choice and (not expected or is(ids,"table") and ids[name]==expected) then
+                return true,includeObjective and o or nil
+            end
         end
         return
     end
     local name,npc=call(AT.GetQuestKillMobName,qid,o,o.text)
-    return is(name,"string") and (not choice or choice==name) and (not expected or npc==expected)
+    local matched=is(name,"string") and (not choice or choice==name) and (not expected or npc==expected)
+    return matched,matched and includeObjective and o or nil
 end
 
 -- A player can click just before the queued Quest Log redraw. Check the
@@ -4282,14 +4315,15 @@ end
 
 local function wireObjectiveMobHover(button,b)
     button:SetScript("OnEnter",function(self)
-        if not objectiveMobIsCurrent(self,b) or not lifecycle.combatClickCurrent(self)
-            or self.authoredMobIDs and self.mobName and self.authoredMobIDs[self.mobName]
+        if not objectiveMobIsCurrent(self,b) then return end
+        local current,live=lifecycle.combatClickCurrent(self,nil,true)
+        if not current or self.authoredMobIDs and self.mobName and self.authoredMobIDs[self.mobName]
                 and not lifecycle.lootClickCurrent(self) then return end
         if self.vendorItem and not AT.IsRankQuestVendorActionCurrent(b.qid,self) then
             hideObjectiveMobTip(self);return
         end
         stopQuestHover()
-        showObjectiveMobTip(self)
+        showObjectiveMobTip(self,live)
     end)
     button:SetScript("OnLeave",hideObjectiveMobTip)
     button:SetScript("OnHide",hideObjectiveMobTip)
@@ -6090,6 +6124,7 @@ end
 function AT.RefreshQuestHUD()
     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
+        lifecycle.stopRankCombatArea()
         lifecycle.clockStop()
         lifecycle.feeView=nil
         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
@@ -6589,7 +6624,9 @@ function AT.InitQuestHUD()
     hud.scroll=wheelFrame(body,66,true)
     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
     hud:SetScript("OnShow",lifecycle.clockViewport)
-    hud:SetScript("OnHide",function() lifecycle.clockStop();lifecycle.standingStop() end)
+    hud:SetScript("OnHide",function()
+        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop()
+    end)
     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
     hud.scroll:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",-13,15)
@@ -6639,6 +6676,12 @@ function AT.InitQuestHUD()
         if tip and tip.publishedLootReceipt and tip.owner and
             (event=="QUEST_LOG_UPDATE" or event=="BAG_UPDATE_DELAYED" or event=="QUEST_COMPLETE"
                 or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player" or event=="GROUP_ROSTER_UPDATE"
+                or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then
+            hideObjectiveMobTip(tip.owner)
+        end
+        if tip and tip.combatAreaReceipt and tip.owner and
+            (event=="QUEST_LOG_UPDATE" or event=="QUEST_COMPLETE"
+                or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player"
                 or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then
             hideObjectiveMobTip(tip.owner)
         end
