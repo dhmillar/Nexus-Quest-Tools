@@ -1,6 +1,5 @@
-## Level Guide
-- Removes 34 verified class-training quests from recommendations for the wrong class while keeping them available to eligible characters. Ten offline comparisons reranked to the valid plan; similarly named class-neutral quests are unaffected.
-- Long Follow checklists show clickable scroll controls. Live objective counts and resizing no longer send you back to the top of the same checklist.
+## Minimap navigation
+- The route line follows the character's actual position at a turn when the minimap briefly reports an older position, provided the current position is confirmed on the same walking segment and floor. This changes the drawn line, not the route or arrival detection. Verified in offline replays of 60 turns, including rotating minimaps.
 
 ## Rank Quest
-- Adds exact current-step instructions to 30 existing quest-item buttons. Once the verified use step is done, 19 previously stale supplemental buttons now disappear. Blizzard's own quest item slot and the manual click behavior are unchanged.
+- Adds pickup directions to 11 Forsaken quest objectives in Tirisfal Glades, Silverpine Forest, and Hillsbrad Foothills, including Shadowvale's root cellar, Berard's study, and the Mudsnout Blossoms at Nethander. Directions go away when the objective is complete. Existing alternative loot sources remain visible.
