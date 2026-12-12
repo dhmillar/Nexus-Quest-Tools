@@ -1,3 +1,3 @@
-- Followed quests now offer **Objective Map** or **Hand-in Map** once the guide can verify the current target. Viewing a map does not change your existing pin or count as arrival.
-- Recognizes the stock Forever quest-start pin format and matches verified quest-giver records. Verified against 22 outdoor pickup contacts and four dungeon prep pickups, with ambiguous or wrong-map markers withheld.
-- Added named recipients and zones for 26 previously missing outdoor turn-in previews. A preview does not mark the quest ready or add an unverified waypoint.
+- Dungeon Compare Plans now prefers an exact, verified local pickup over a same-zone preview it cannot place. It waits for fresh character data after a character switch rather than reusing the previous character's offers.
+- Drowned City guidance separates the optional cave discovery from dungeon entry and follows the verified Kin'weelay pickup, rubbings, and hand-in.
+- Wetlands Excavation Site guidance shows the actual Ardin objective inside and Heartwoven hand-in to Caitlin Grassman in Menethil Harbor. Neither chain assumes access or creates an unverified route.
