@@ -712,13 +712,32 @@ local remoteWorldWork={
     [4504]={1446,1449,2,7876,11834,12}, -- Super Sticky
     [97538]={1456,1442,2,3024,278201,30}, -- Pigments for Paints
 }
+-- A separate exact cohort: every required kill, not just one objective
+-- sampled across a border, has a documented work chart. Zone attribution
+-- is planning only; the offered NPC, progress, turn-in and pin stay intact.
+local remoteMultiKillWork={
+    [505]={1424,1416,2276,"Syndicate Assassins",36,2240,12,2241,8},
+    [545]={1424,1416,2410,"Dalaran Patrols",36,2358,6,2359,8},
+    [564]={1424,1416,2382,"Costly Menace",267,2406,8,2407,10},
+    [676]={1424,1417,2770,"The Hammer May Fall",267,2562,8,2564,10},
+    [6548]={1413,1442,11857,"Avenge My Village",406,11910,8,11911,6},
+}
 local function workDestination(q,p,places,localArea,snapshot)
-    local r=remoteWorldWork[q.id]
+    local multi=remoteMultiKillWork[q.id]
+    local r=multi or remoteWorldWork[q.id]
     if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
         and not q.held and q.fits and not q.lowXP and not q.locked and not q.journeyUnavailable
         and not q.journeyCarriedStartItem and not q.levelingReputationDelay) then return end
     local dest=places["zone:"..r[2]]
     if not (dest and dest.kind=="zone" and dest.map==r[2] and dest.id~=p.id) then return end
+    if multi then
+        local version,build=read(GetBuildInfo)
+        local info=read(C_Map and C_Map.GetMapInfo,r[2])
+        if version~="1.60.1" or not ordinary(build) or (tonumber(build)~=71139 and tonumber(build)~=71309
+            and tonumber(build)~=71346) or type(info)~="table" or not ordinary(info.mapType)
+            or info.mapType~=3 then return end
+    end
+    local npc=multi and r[3] or r[4]
     local turn=snapshot.completed and snapshot.completed[q.id]
     local stamp=snapshot.levelingOfferIdentity
     local faction=read(UnitFactionGroup,"player")
@@ -732,32 +751,41 @@ local function workDestination(q,p,places,localArea,snapshot)
     local giver,xy=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id],q.levelingOfferPoints and q.levelingOfferPoints[p.id]
     if type(giver)~="table" or #giver~=1 then return end
     giver=giver[1]
-    if giver[1]~=r[1] or giver[5]~=r[4] or not (giver[4]==0 or giver[4]==side)
+    if giver[1]~=r[1] or giver[5]~=npc or not (giver[4]==0 or giver[4]==side)
         or giver[7]~=nil or not safeTitle(giver[6]) then return end
     local name,_,entity=read(AT.GetLevelGuideOfferActor,q,offer.id)
     local method=q.journeyOffers[offer.id]
     if method=="map_offer" then
         if not (type(xy)=="table" and xy.map==r[1] and ordinary(xy.x) and ordinary(xy.y)
             and type(xy.x)=="number" and type(xy.y)=="number") or name and name~=giver[6] then return end
-        local matched,npc=read(AT.MatchLevelGuideMapOfferContact,q.id,r[1],xy.x,xy.y,side)
-        if matched~=giver[6] or npc~=r[4] or entity and entity~=r[4] then return end
+        local matched,matchedEntity=read(AT.MatchLevelGuideMapOfferContact,q.id,r[1],xy.x,xy.y,side)
+        if matched~=giver[6] or matchedEntity~=npc or entity and entity~=npc then return end
     elseif method=="gossip" or method=="greeting" or method=="detail" then
         if not (localArea==p and q.journeyLiveOfferActor==giver[6]
-            and q.journeyLiveOfferEntity==r[4] and xy~=false) then return end
+            and q.journeyLiveOfferEntity==npc and xy~=false) then return end
     else return end
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local tuple=type(def)=="table" and def[10]
-    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==1
-        and tuple[1][1]==r[3] and tuple[1][2]==r[5] and tuple[1][3]==r[6]) then return end
+    local n=multi and 2 or 1
+    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==n
+        and (not multi or def[9]==r[4] and def[3]==r[5])) then return end
     local record=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
-    local objective=record and record[1]
-    local kind=r[3]==1 and "monster" or "item"
-    if not (objective and objective[1]==kind and objective[2]==r[5] and objective[3]==r[6]
-        and type(objective[4])=="table" and #objective[4]>=2) then return end
-    for index in pairs(record) do if index~=1 then return end end
-    for _,spot in ipairs(objective[4]) do
-        if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
-            or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
+    if type(record)~="table" then return end
+    for index in pairs(record) do
+        if index~=1 and (not multi or index~=2) then return end
+    end
+    for i=1,n do
+        local kind,id,count
+        if multi then kind,id,count=1,r[4+2*i],r[5+2*i]
+        else kind,id,count=r[3],r[5],r[6] end
+        local t,objective=tuple[i],record[i]
+        if not (t and t[1]==kind and t[2]==id and t[3]==count
+            and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==id
+            and objective[3]==count and type(objective[4])=="table" and #objective[4]>=2) then return end
+        for _,spot in ipairs(objective[4]) do
+            if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
+                or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
+        end
     end
     return dest
 end
@@ -812,7 +840,7 @@ function AT.BuildLevelingProspects(snapshot)
     for _,p in ipairs(places) do
         if p.kind=="zone" then
             for _,q in ipairs(p.quests or {}) do
-                if remoteWorldWork[q.id] then
+                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] then
                     local dest=workDestination(q,p,byID,playerPlace,snapshot)
                     if dest then
                         outgoing[q]=dest

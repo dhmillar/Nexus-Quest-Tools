@@ -514,7 +514,7 @@ end
 
 -- A single straight edge can cross two quadrant boundaries. Clip each
 -- portion with its own mask, joining only continuous visible intervals.
-local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
+local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
     if not mask then return clip(ax,ay,bx,by,xLimit,yLimit) end
     local dx,dy=bx-ax,by-ay
     local xCut=dx~=0 and -ax/dx or 1
@@ -524,6 +524,7 @@ local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
     if xCut>yCut then xCut,yCut=yCut,xCut end
     local low=0
     local firstX,firstY,lastX,lastY
+    local returnX,returnY,endX,endY
     local inverted=mask:sub(1,1)=="!"
     for i=1,3 do
         local high=i==1 and xCut or i==2 and yCut or 1
@@ -539,16 +540,74 @@ local function clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
             if rounded then x1,y1,x2,y2=clip(lx,ly,hx,hy,math.min(xLimit,yLimit))
             else x1,y1,x2,y2=clip(lx,ly,hx,hy,xLimit,yLimit) end
             if x1 then
-                if lastX and (math.abs(x1-lastX)>1e-6 or math.abs(y1-lastY)>1e-6) then break end
-                if not firstX then firstX,firstY=x1,y1 end
-                lastX,lastY=x2,y2
-                if math.abs(x2-hx)>1e-6 or math.abs(y2-hy)>1e-6 then break end
-            elseif firstX then break end
+                if returnX then
+                    if math.abs(x1-endX)>1e-6 or math.abs(y1-endY)>1e-6 then break end
+                    endX,endY=x2,y2
+                elseif lastX and (math.abs(x1-lastX)>1e-6 or math.abs(y1-lastY)>1e-6) then
+                    if not seekReturn then break end
+                    returnX,returnY,endX,endY=x1,y1,x2,y2
+                else
+                    if not firstX then firstX,firstY=x1,y1 end
+                    lastX,lastY=x2,y2
+                end
+                if not seekReturn and (math.abs(x2-hx)>1e-6 or math.abs(y2-hy)>1e-6) then break end
+            elseif (not seekReturn and firstX) or returnX then break end
             low=high
         end
         if high==1 then break end
     end
-    return firstX,firstY,lastX,lastY
+    return firstX,firstY,lastX,lastY,returnX,returnY,endX,endY
+end
+
+-- Clip the four-pixel outer stroke independently. The existing primary
+-- centerline is already inset one pixel; changing it would shift the
+-- familiar rim exit and the rest of the exact route. The outer stroke
+-- needs a further 1.05px for both sides of its width to stay in the mask.
+local function placeMinimapStroke(line,x1,y1,x2,y2,scale,X,Y,R,pad,mask)
+    local a,b,c,d
+    if not Y or mask then
+        if x1*x1+y1*y1<=R*R and x2*x2+y2*y2<=R*R then
+            return place(line,x1*scale,y1*scale,x2*scale,y2*scale)
+        end
+        if mask then
+            -- A quadrilateral inside one square corner is safe. Near a
+            -- rounded seam use only the eroded disk for the extra glow.
+            if math.abs(x1)<=X and math.abs(x2)<=X and math.abs(y1)<=Y and math.abs(y2)<=Y then
+                if x1*x2>0 and y1*y2>0 and math.min(math.abs(x1),math.abs(y1),math.abs(x2),math.abs(y2))>=pad then
+                    local v=y1>=0 and "T" or "B"
+                    local h=x1>=0 and "R" or "L"
+                    local rounded=(mask:find(v..h,1,true)~=nil or #mask==1 and (mask==v or mask==h))~=(mask:sub(1,1)=="!")
+                    if not rounded then return place(line,x1*scale,y1*scale,x2*scale,y2*scale) end
+                end
+            end
+        end
+        a,b,c,d=clip(x1,y1,x2,y2,R)
+    else
+        if math.abs(x1)<=X and math.abs(x2)<=X and math.abs(y1)<=Y and math.abs(y2)<=Y then
+            return place(line,x1*scale,y1*scale,x2*scale,y2*scale)
+        end
+        a,b,c,d=clip(x1,y1,x2,y2,X,Y)
+    end
+    line:SetStartPoint("CENTER",frame,x1*scale,y1*scale)
+    line:SetEndPoint("CENTER",frame,x2*scale,y2*scale)
+    local glow=line.autoTrackGlow
+    if not a then glow:Hide();return end
+    glow:SetStartPoint("CENTER",frame,a*scale,b*scale)
+    glow:SetEndPoint("CENTER",frame,c*scale,d*scale)
+end
+
+-- The new muted segment may enter a square corner exactly at the axis,
+-- beyond the neighboring rounded part. Keep its own thin stroke on the
+-- visible side. This only advances along its same signed edge.
+local function insetRimEntry(x,y,X,Y,scale,roundLimit)
+    local pad=.85/scale
+    if x*x+y*y<=(roundLimit-pad)^2 then return x,y end
+    local ix,iy=math.abs(x)<=1e-6,math.abs(y)<=1e-6
+    local dx,dy=X-x,Y-y
+    if not ix and not iy then return x,y end
+    if ix and math.abs(dx)<=pad or iy and math.abs(dy)<=pad then return end
+    local t=math.max(ix and pad/math.abs(dx) or 0,iy and pad/math.abs(dy) or 0)
+    if t<1 then return x+dx*t,y+dy*t end
 end
 
 local function insideObjectiveArea(d, x, y, distance)
@@ -683,17 +742,23 @@ end
 -- When the same admitted outdoor walk briefly leaves the minimap and
 -- curls back in, show its first returning interval too. It is a separate,
 -- muted preview along exact existing edges, not a new line over the gap.
-local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY)
+local function admitsMinimapReturn(d,exitEdge)
     local path,chart=d.path,d.origin.map
     if not scopeWaypoint or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
-        or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return used end
+        or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return end
     local points,cost=path.waypoints,path.cumulativeYards
     if not ordinary(cost) or type(cost)~="table" or #cost~=#points or cost[1]~=0
         or not finite(path.yards) or cost[#points]~=path.yards or points[exitEdge].map~=chart
-        or points[exitEdge+1].map~=chart then return used end
+        or points[exitEdge+1].map~=chart then return end
+    return true
+end
+
+local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned)
+    if not admitsMinimapReturn(d,exitEdge) then return used end
+    local path,chart=d.path,d.origin.map
+    local points,cost=path.waypoints,path.cumulativeYards
     local left=96-math.sqrt((ax-exitX)^2+(ay-exitY)^2)
-    if left<=0 or not yLimit and roundRimCannotReturn(d,exitEdge,stop,xLimit) then return used end
-    local returned
+    if not returned and (left<=0 or not yLimit and roundRimCannotReturn(d,exitEdge,stop,xLimit)) then return used end
     local roundSquared=not yLimit and xLimit*xLimit
     for j=exitEdge+1,stop do
         -- Extra work never requests a cross-chart native projection or
@@ -745,6 +810,9 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
     local ax,ay=offset(d,candidate)
     local stop=math.min(count-1,candidate+minimapScanBudget-1)
     local hasGap
+    local margin=1.05/scale
+    local gx,gy=xLimit-margin,yLimit and yLimit-margin
+    local gr,pad=gy and math.min(gx,gy) or gx,2.05/scale
     -- Dense paths can have many short, verified edges before the rim.
     -- Walk the actual polyline until it exits rather than ending after 30 edges.
     for i=candidate,stop do
@@ -771,14 +839,26 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                     end
                 end
             end
-            local x1,y1,x2,y2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask)
+            local seekReturn=mask and not hasGap and scopeWaypoint
+            local x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
             if x1 then
                 used=used+1
-                place(lineFor(used),x1*scale,y1*scale,x2*scale,y2*scale)
-                -- Keep the verified exit at the rim. A short, locally
-                -- supported return can be visible beyond it, never the gap.
+                placeMinimapStroke(lineFor(used),x1,y1,x2,y2,scale,gx,gy,gr,pad,mask)
+                -- Two visible portions can belong to one ordinary signed
+                -- edge on an oblong mixed mask. Keep a single muted return,
+                -- never color the intervening offscreen pixels.
                 if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then
-                    if not hasGap then
+                    if u1 then u1,v1=insetRimEntry(u1,v1,u2,v2,scale,math.min(xLimit,yLimit)) end
+                    if u1 and admitsMinimapReturn(d,i) and (u1-x2)^2+(v1-y2)^2<=96^2 then
+                        used=used+1
+                        local line=lineFor(used)
+                        place(line,u1*scale,v1*scale,u2*scale,v2*scale)
+                        line:SetColorTexture(.25,.65,1,.67)
+                        line.autoTrackGlow:Hide()
+                        if math.abs(u2-bx)<=1e-6 and math.abs(v2-by)<=1e-6 then
+                            used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true)
+                        end
+                    elseif not hasGap then
                         used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2)
                     end
                     break
