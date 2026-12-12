@@ -1,3 +1,1 @@
-- Level Guide Steps now previews a verified future hand-in (including one in another zone) and separates game-reported XP, estimated XP, and unknown XP. Exact quest chains show an upcoming follow-up as a preview, not a pickup or an added XP total.
-- Choose Follow quest to keep one confirmed expedition quest in view after accepting it. The panel follows that quest's objectives and turn-in state without auto-changing tracking or your map pin.
-- Rank Quest adds 39 qualifying Forever loot-source samples and 512 limited samples. It labels the source NPC, sample build, solo or party mode, and counts from opened loot. These are observations, not per-kill odds. Unverified rates remain unknown.
+Rank Quest and Level Guide now name the gathering objects for three Mount Hyjal objectives: Untainted Flower for Untainted Seeds, Hyjal Owl Egg for the eggs, and Scarlet Dart Tuber for the tubers. This adds collection guidance, not random drop odds or unverified map points.
