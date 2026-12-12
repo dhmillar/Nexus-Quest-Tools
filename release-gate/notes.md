@@ -1,7 +1,8 @@
-## Nexus Quest Tools 1.5.1724 for WoW Forever
+## Nexus Quest Tools 1.5.1725 for WoW Forever
 
-- Fixed a quest-route handoff that could leave the old turn-in line on screen, or go blank, when WoW quickly supplied two successive verified waypoints for the same quest turn-in. The world map and minimap redraw on the new verified destination without waiting for a full nearby scan. Manual tracking and pins are unchanged.
-- Restored 97 previously blank directed walking routes for exact tested pins between Stranglethorn and Duskwood/Westfall and between Swamp of Sorrows and Redridge.
-- Quest loot portraits now show which item and counter the sample refers to. A tooltip stops showing the sample for an objective that just finished, even before the quest list redraws. Verified on 133 existing cases across 43 quests; no drop-rate data was changed.
+- When Auto Focus switches to a different quest, both maps can now replace a provisional path with the first verified native waypoint for the new quest. A late result for the provisional path no longer keeps the wrong line or leaves the maps blank in the tested transitions. Manual focus and map pins are unchanged.
+- Restores 179 previously blank routes to tested pins in The Hinterlands, Un'Goro Crater, and Tanaris, including two tested approaches from Hillsbrad to The Hinterlands.
+- Level Guide Follow Stop now recognizes multiple verified quests offered by the same NPC. After turning in one quest, it points to the next pickup only if that offer is still verified.
+- Rank Quest now explains what to do for 40 scripted escorts and defenses that previously showed blank instructions.
 
-Verified in offline game-event replays on builds 71139, 71309 and 71346. This is not a claim that every possible route has been covered.
+Verified in offline event replays on supported Forever builds 71139, 71309, and 71346. Not a guarantee of coverage for every route.
