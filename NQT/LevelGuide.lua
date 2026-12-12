@@ -3101,6 +3101,10 @@ local function openMap(map)
     end
     return false
 end
+function AT.ViewLevelingProspectZone(map)
+    return positive(map) and outdoor(map)==map and openMap(map) or false
+end
+
 local render,refreshGuideNavigation
 local function selectGuideQuest(w,q)
     w.selectedQuest=q.id
@@ -12370,12 +12374,8 @@ local function buildWindow()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
-                -- Resume an inspected Journey destination after visiting a Browse tab.
-                -- Top Zones owns its own selection and must never reopen as Journey.
-                local resumed=not w.batchView:IsShown() and w.batchView.areaMode~="topZones"
-                if resumed then w.batchView:Show()
-                elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
-                else w.batchView.areaPicker:Hide();w.batchView:Show() end
+                if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
+                else w.batchView:ShowJourney() end
                 render()
             end)
             if w.batchView.ShowTopZones then
@@ -13224,7 +13224,8 @@ function AT.ToggleLevelGuide()
         w:Show()
         if w.batchView then
             safe(w.batchView.ForgetClosedBagOffer,w.batchView)
-            if w.batchView.ShowJourney then w.batchView:ShowJourney()
+            if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
+            elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
             else w.batchView.areaPicker:Hide();w.batchView:Show() end
         end
         queueRefresh(true)

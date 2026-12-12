@@ -556,10 +556,11 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
             local xp=(a.verified or 0)+.75*(a.estimated or 0)
+            local pool=a.prospects and a.confirmed+.55*a.leads or n
             local work=math.max(0,a.score or 0)
             local gap=id(a.lo) and id(a.hi) and math.max(0,a.lo-level,level-a.hi) or nil
             local fit=gap and 1/(1+.22*gap) or .5
-            local score=.50*xp/(xp+xpAnchor)+.28*n/(n+3)+.17*work/(work+workAnchor)+.04*fit
+            local score=.50*xp/(xp+xpAnchor)+.28*pool/(pool+3)+.17*work/(work+workAnchor)+.04*fit
             if preferNearby and a.here then score=score+.035 end
             candidates[#candidates+1]={area=a,rank=score}
         end
@@ -574,6 +575,89 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby)
     local out={}
     for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
     return out
+end
+
+-- A leveling forecast is a pool of future pickups, not a snapshot of
+-- today's active log or a batch bounded by its available slots.
+function AT.BuildLevelingProspects(snapshot)
+    local level=snapshot and snapshot.level
+    if not id(level) or level>=60 then return {},{} end
+    local _,currentPlace=location(snapshot)
+    local places=snapshot.places or {}
+    local byID,areas={},{}
+    for _,p in ipairs(places) do byID[p.id]=p end
+    for _,p in ipairs(places) do
+        if p.kind=="zone" and id(p.map) then
+            local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
+                lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
+                rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
+                verified=0,estimated=0,score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true}
+            local unique={}
+            for _,q in ipairs(p.quests or {}) do
+                if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
+                    and not q.journeyUnavailable and not q.journeyUnlistedBag
+                    and not q.journeyCarriedStartItem and not q.locked then
+                    local offer=q.confirmed and q.status=="Pick up" and bestAreaOffer(q,p,byID,byID[currentPlace])
+                    local state=facts(q.id,{q=q,place=p},snapshot,not not offer)
+                    local g=q.giver
+                    local recorded=not offer and q.status=="Recorded start" and not q.confirmed
+                        and type(g)=="table" and id(g.entity) and g.map==p.map and safeTitle(g.name)
+                        and not g.displayOnly and not g.pickup and not g.startReference
+                        and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
+                        and state.held==false
+                        and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
+                    if (offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true then
+                        local tag=tostring(q.variantKey or q.id)
+                        if not unique[tag] then
+                            unique[q.id],unique[tag]=true,true
+                            local proof=not not offer
+                            local xp=id(q.exactXP) and q.exactXP or id(q.estimatedXP) and q.estimatedXP or 0
+                            local effort=math.max(1,tonumber(q.work) or 10)
+                            local order=math.sqrt(xp>0 and xp or math.max(1,q.potential or 0))/effort^.5
+                            if id(q.level) and q.level>level+3 then order=order/(1+.14*(q.level-level-3)) end
+                            local actor=proof and type(q.journeyNativeOfferActors)=="table"
+                                and safeTitle(q.journeyNativeOfferActors[offer.id]) or nil
+                            if proof and not actor then
+                                local method=q.journeyOffers and q.journeyOffers[offer.id]
+                                if method=="gossip" or method=="greeting" or method=="detail" then
+                                    actor=safeTitle(q.journeyLiveOfferActor)
+                                end
+                            end
+                            local row={id=q.id,name=safeTitle(q.name) or ("Quest #"..q.id),
+                                action=proof and "pick_up" or "investigate",actionable=proof,
+                                xp=xp,xpConfidence=proof and id(q.exactXP) and "verified" or xp>0 and "estimate" or "none",
+                                order=order,giver=actor or not proof and g.name or nil,
+                                recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
+                                offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
+                            a.rows[#a.rows+1]=row
+                            if row.chain then a.followups=a.followups+1 else a.starts=a.starts+1 end
+                            a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
+                            if proof then
+                                a.confirmed=a.confirmed+1
+                                if row.xpConfidence=="verified" then a.verified=a.verified+xp
+                                else a.estimated=a.estimated+xp end
+                            else
+                                a.leads=a.leads+1
+                                a.estimated=a.estimated+xp
+                            end
+                            if xp==0 then a.unknownXP=a.unknownXP+1 end
+                            a.score=a.score+order*(proof and 1 or .55)
+                        end
+                    end
+                end
+            end
+            a.counts.pick_up=a.confirmed
+            if #a.rows>0 then
+                table.sort(a.rows,function(x,y)
+                    if x.actionable~=y.actionable then return x.actionable end
+                    if x.order~=y.order then return x.order>y.order end
+                    return x.id<y.id
+                end)
+                areas[#areas+1]=a
+            end
+        end
+    end
+    return areas,AT.RankJourneyLevelingZones(areas,level,true)
 end
 
 local function recordedAreaFallback(areas,level)
@@ -630,12 +714,12 @@ end
 local function areaProjection(area,level)
     local lo,hi=area.lo,area.hi
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
-    local xp=area.verified
+    local xp=area.prospects and (area.verified or 0)+(area.estimated or 0) or area.verified
     if not id(xp) then return band.."  |  No verified quest XP to project" end
     if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     if gain==nil then return band.."  |  Current XP unavailable" end
-    local from=("%s  |  From %d verified quest XP: "):format(band,xp)
+    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and area.estimated>0 and "projected " or "verified ")
     -- This is an estimate at today's quest payouts, not a final reward
     -- promise when the character levels, conditions change, or a row expires.
     if ending==60 then return from.."est. reaches level 60 (cap)" end
@@ -1594,10 +1678,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return false
     end
     local nextAreaPreviewRecord,nextAreaPreviewSteps
-    local areaChoice,areaPage,focusedArea=nil,1,nil
+    local areaChoice,areaPage,focusedArea,areaNotice=nil,1,nil,nil
     local areaPageSize=PAGE
     function frame:IsTopZonesShown()
         return self:IsShown() and self.areaPicker:IsShown() and self.areaMode=="topZones"
+    end
+    function frame:ShowLeveling()
+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
+        self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
     end
     function frame:ShowJourney()
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
@@ -1606,7 +1694,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
         if not refreshEvidence() then return false end
-        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         frame.areaMode="topZones";frame:Show();frame.areaPicker:Show()
         frame:Update()
         return true
@@ -2103,9 +2191,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     areaProgress:SetPoint("TOPLEFT",14,-58)
     areaProgress:SetWordWrap(false)
     areaProgress:Hide()
-    local areaNotice
     local areaBack=theme.button(areaPicker,dynamic and "Level Guide" or "Journey",90,21,0,0,function()
-        areaNotice=nil;areaPicker.leadMode=nil;frame:ShowJourney()
+        areaNotice=nil;areaPicker.leadMode=nil;frame:ShowLeveling()
         if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
     end)
     areaBack:ClearAllPoints();areaBack:SetPoint("TOPRIGHT",areaPicker,"TOPRIGHT",-14,-12)
@@ -2128,14 +2215,51 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local function freshRankedArea(area)
         if not refreshEvidence() then return end
+        if area.prospects then
+            local prospects=AT.BuildLevelingProspects(w.result,w.journeyStrategy)
+            for _,p in ipairs(prospects) do if p.id==area.id then return p end end
+            return
+        end
         local mode=area.heldOnly and "held" or nextAreaPreviewSteps~=nil
         return bestAreas(w,dungeon,area,nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,mode)[1]
     end
+    local function forecastTrack(area,item)
+        local source=area.prospects and item.actionable and area.sources[item.id]
+        local q=source and source.quest
+        local g=q and q.giver
+        local native=q and q.journeyNativePickupPoint
+        local from=location(w.result)
+        if not (g and native and native.nativeStart==true and source.offerMap==from and g.map==from
+            and native.map==from and native.x==g.x and native.y==g.y) then return end
+        local state=read(AT.GetLevelGuideJourneyTrackState,q,"pick_up")
+        if state=="available" or state=="active" then return state,q end
+    end
+    local function trackProspect(row)
+        local area,item=row.area,row.item
+        if not (w:IsShown() and areaPicker:IsShown() and row:IsShown() and row.browse:IsShown()
+            and area and area==focusedArea and area.prospects and item and row.browseOwner==AT.char
+            and row.browseCharacter==characterKey()) then return end
+        local fresh=freshRankedArea(area)
+        local success
+        local slots=fresh and questlogSlots(C_QuestLog,w.result)
+        for _,step in ipairs(fresh and fresh.rows or {}) do
+            if step.id==item.id and step.action==item.action then
+                local state,q=forecastTrack(fresh,step)
+                if state=="active" then success=true
+                elseif state=="available" and slots and slots>0 then
+                    success=read(AT.TrackLevelGuideJourneyStep,q,"pick_up",false)
+                end
+                break
+            end
+        end
+        areaNotice=not success and "Pickup route unavailable. Review the current map or free a quest slot." or nil
+        frame:Update()
+    end
     local function openRankedMap(row)
         local area,item,shownMap=row.area,row.item,row.chart
-        if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
+        if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and focusedArea
             and row:IsShown() and row.map:IsShown() and area and item and id(shownMap)
-            and area.id==areaChoice.id and area.kind==areaChoice.kind
+            and area==focusedArea
             and row.mapOwner==AT.char and row.mapCharacter==characterKey()) then return end
         -- Recheck the same ranked area, quest, phase and chart on click;
         -- an in-flight log event must not turn an old hand-in into a map
@@ -2145,7 +2269,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,q in ipairs(fresh and fresh.rows or {}) do
             if q.id==item.id and q.action==item.action then
                 local chart,quest,phase=rankedMap(fresh,q,w.result)
-                if chart==shownMap then opened=read(AT.ViewLevelGuideJourneyStep,quest,phase,chart) end
+                if fresh.prospects and q.action=="investigate" and fresh.map==shownMap then
+                    opened=read(AT.ViewLevelingProspectZone,shownMap)
+                elseif chart==shownMap then opened=read(AT.ViewLevelGuideJourneyStep,quest,phase,chart) end
                 break
             end
         end
@@ -2181,10 +2307,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         row.map:Hide()
         row.browse=theme.button(row,"Browse",76,20,0,0,function()
             local area,item=row.area,row.item
+            if area and area.prospects then trackProspect(row);return end
             if not (area and row:IsShown() and row.browse:IsShown() and w:IsShown()
                 and frame:IsShown() and areaPicker:IsShown() and w.ShowJourneyAreaInBrowser) then return end
-            if not areaChoice then w.ShowJourneyAreaInBrowser(area);return end
-            if area.id~=areaChoice.id or area.kind~=areaChoice.kind or not item
+            if not focusedArea then w.ShowJourneyAreaInBrowser(area);return end
+            if not focusedArea or area.id~=focusedArea.id or area.kind~=focusedArea.kind or not item
                 or row.browseOwner~=AT.char or row.browseCharacter~=characterKey() then return end
             local fresh=freshRankedArea(area)
             local source=fresh and fresh.sources[item.id]
@@ -2410,6 +2537,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     areaPicker.planHere=planHere
     planHere:ClearAllPoints();planHere:SetPoint("LEFT",browseArea,"RIGHT",6,0);planHere:Hide()
+    local prospectCensus,prospectAreas,prospectRank
     local function updateAreas()
         local capped=w.result and id(w.result.level) and w.result.level>=60
         local heldPreview=nextAreaPreviewSteps~=nil and frame.areaMode~="topZones" and areaChoice and (capped or areaChoice.heldOnly)
@@ -2418,26 +2546,31 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage=nil,nil,nil,1
         end
         local top=frame.areaMode=="topZones"
+        local planner=frame.areaMode=="leveling"
+        local prospectView=planner or top
         if frame.areaScope then
-            frame.areaScope:SetShown(dungeon==true)
+            frame.areaScope:SetShown(dungeon==true and not prospectView)
             frame.areaScope.caption:SetText(top and "All areas" or "Zones only")
         end
-        -- Top Zones excludes dungeon activities, not exact one-time
-        -- outdoor payments already ready on this player and chart.
-        local areas=bestAreas(w,not top and dungeon,heldPreview and areaChoice or nil,
-            nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil,top and dungeon)
-        -- Use the just-revalidated rows for the explicit ranking view. The
-        -- passive dashboard cache is intentionally keyed to census identity,
-        -- but a positive native restriction can arrive before the next event.
-        local topZones=top and AT.RankJourneyLevelingZones(areas,w.result and w.result.level,dynamic)
-        local recordedOnly=dynamic and topZones and #topZones==0 and recordedAreaFallback(areas,w.result and w.result.level)
+        local areas,topZones
+        if prospectView then
+            if prospectCensus~=w.result or not prospectAreas then
+                prospectCensus=w.result
+                prospectAreas,prospectRank=AT.BuildLevelingProspects(w.result)
+            end
+            areas,topZones=prospectAreas,prospectRank
+        else
+            areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
+                nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
+        end
+        local recordedOnly
         local selected
         if areaChoice then
             for _,a in ipairs(areas) do if a.id==areaChoice.id and a.kind==areaChoice.kind then selected=a;break end end
-            -- Retain explicit remote selection even if all server offers vanish.
             selected=selected or {id=areaChoice.id,map=areaChoice.map,name=areaChoice.name,kind=areaChoice.kind,
-                lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview}
-        end
+                lo=areaChoice.lo,hi=areaChoice.hi,rows={},blocked={},heldOnly=heldPreview,prospects=prospectView}
+        elseif planner then selected=topZones[1] end
+        areaBack:SetShown(not planner)
         local canPlan
         if not dynamic and (nextAreaPreviewRecord or not current) and selected and selected.map==location(w.result) then
             local map,_,ids=inputs(nil)
@@ -2450,7 +2583,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         local leadButton=areaPicker.leadToggle
         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
-            and selected.kind=="zone" and #selected.rows>0 and #(selected.recorded or {})>0
+            and not prospectView and selected.kind=="zone" and #selected.rows>0 and #(selected.recorded or {})>0
             and id(questlogSlots(C_QuestLog,w.result))
         local leadMode=areaPicker.leadMode
         local showLeads=canBrowseLeads and leadMode and leadMode.choice==areaChoice and leadMode.owner==characterKey()
@@ -2469,10 +2602,23 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
         else output=recordedOnly or topZones or areas end
-        areaTitle:SetText(showLeads and ("Recorded starts: "..selected.name)
+        areaTitle:SetText(planner and (selected and ("Level next: "..selected.name) or "Level Guide")
+            or showLeads and ("Recorded starts: "..selected.name)
             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
             or (top and "Top 10 leveling zones" or "Best areas to level"))
-        areaHint:SetText(areaNotice or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
+        local first=planner and selected and selected.rows[1]
+        local firstStep=first and ((selected.here and "Start here: " or "Travel to "..(first.offerPlaceName or selected.name).."  |  ")
+            ..(first.actionable and "Pick up " or "Check for ")..first.name
+            ..(first.giver and (" at "..first.giver) or ""))
+        local capacity=first and questlogSlots(C_QuestLog,w.result)
+        areaHint:SetWidth(math.max(220,canvas:GetWidth()-(planner and 35 or 118)))
+        areaHint:SetWordWrap(false)
+        areaHint:SetText(areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
+            or planner and (capped and "Level cap reached. Open Dungeons for dungeon quests."
+                or "No eligible unfinished quest starts found. Waiting for character quest history or a verified offer.")
+            or top and not selected and "Ranked by unfinished pickups, projected XP, effort, and level fit."
+            or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
+            or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
             or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
             or top and not selected and not capped and #output>0 and
             ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
@@ -2486,7 +2632,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local maxPage=math.max(1,math.ceil(#output/areaPageSize))
         areaPage=math.min(areaPage,maxPage)
-        pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage);chooseAreas:SetShown(selected~=nil);browseArea:SetShown(selected~=nil)
+        pageBack:SetShown(areaPage>1);pageNext:SetShown(areaPage<maxPage)
+        chooseAreas:SetShown(selected~=nil and not planner);browseArea:SetShown(selected~=nil and not prospectView)
         for i,row in ipairs(list) do
             local item=i<=areaPageSize and output[(areaPage-1)*areaPageSize+i] or nil
             row.area=selected or item
@@ -2502,9 +2649,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.detail:SetWidth(math.max(200,canvas:GetWidth()-230))
                 if selected then
                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}
-                    local stage=summaries[item.action] or "Review"
+                    local stage=item.action=="investigate" and item.giver and ("Check with "..item.giver) or summaries[item.action] or "Review"
                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
+                        or selected.prospects and not item.actionable and " | Offer unconfirmed"
                         or not item.actionable and " | Cannot verify action" or ""
                     local xp=selected.heldOnly and "" or item.dungeonXP=="split" and " | XP requires both dungeons"
                         or item.dungeonXP=="mixed" and " | XP requires work outside this dungeon"
@@ -2541,18 +2689,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             stage="Turn in to "..actor
                         end
                     end
-                    row.detail:SetText(item.recordedDetail or item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                        or stage..source..reason..xp)
-                    row.preview:Hide();row.browse:SetShown(record~=nil)
+                    row.detail:SetText(item.recordedDetail or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                        or stage..source..(item.recordedPoint and " | "..item.recordedPoint or "")..reason..xp)
+                    local track=selected.prospects and forecastTrack(selected,item)
+                    local slots=track and questlogSlots(C_QuestLog,w.result)
+                    row.browse.caption:SetText(track=="active" and "Tracking" or selected.prospects and "Track" or "Browse")
+                    row.preview:Hide()
+                    row.browse:SetShown(not not (record and not selected.prospects or track=="active" or slots and slots>0))
                     if record then row.browseOwner,row.browseCharacter=AT.char,characterKey() end
-                    if item.actionable then row.chart=shownRankedMap(selected,item) end
+                    if item.actionable then row.chart=shownRankedMap(selected,item)
+                    elseif selected.prospects and item.action=="investigate" then row.chart=selected.map end
                     if id(row.chart) then
                         row.mapOwner,row.mapCharacter=AT.char,characterKey()
                         row.map:Show()
                     end
                 else
                     local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
-                        or (ordinal and ("%d step%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
+                        or (item.prospects and ("%d quest%s"):format(#item.rows,#item.rows==1 and "" or "s")
+                            or ordinal and ("%d step%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
                     if item.confirmed>#item.rows then detail[#detail+1]=("%d waiting"):format(item.confirmed-#item.rows) end
                     if item.verified>0 then detail[#detail+1]=("%d XP"):format(item.verified) end
@@ -2561,6 +2715,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local deferred=(item.deferredDungeonXP or 0)+(item.deferredOutdoorXP or 0)
                     if deferred>0 then detail[#detail+1]=("%d reward%s deferred"):format(deferred,deferred==1 and "" or "s") end
                     local kinds={}
+                    if item.prospects then
+                        if item.starts>0 then kinds[#kinds+1]=("%d starts"):format(item.starts) end
+                        if item.followups>0 then kinds[#kinds+1]=("%d unlocked follow-ups"):format(item.followups) end
+                    end
                     if ordinal then
                         -- Counts come from the same eligible rows as the XP.
                         -- A held objective or payout is not a new pickup.
@@ -2575,9 +2733,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         if item.counts.turn_in>0 then kinds[#kinds+1]=item.counts.turn_in.." turn-in" end
                     end
                     if #kinds>0 then detail[#detail+1]=table.concat(kinds," / ") end
-                    if not recordedOnly and item.leads>0 then detail[#detail+1]=item.leads.." recorded" end
+                    if not recordedOnly and item.leads>0 then detail[#detail+1]=item.leads.." unconfirmed" end
                     row.detail:SetText(table.concat(detail," | "))
-                    row.preview:Show();row.browse:Show()
+                    row.preview:Show();row.browse.caption:SetText("Browse");row.browse:SetShown(not prospectView)
                 end
             end
         end
