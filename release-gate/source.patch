@@ -1,233 +1,134 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 82a4074..9217fd8 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -907,16 +907,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-     end
-     local function selectEntry(e)
-         if e then
--            desk.focus=e.item.id;clearNotice();frame:Update()
-+            desk.focus=e.item.id;desk.reading=nil;clearNotice();frame:Update()
-         end
-     end
-     local function selectArea(a)
-         if a then
--            desk.preview=a.id;desk.focus=nil;clearNotice();frame:Update()
-+            desk.preview=a.id;desk.focus=nil;desk.reading=nil;clearNotice();frame:Update()
-         end
-     end
-     function desk:Reset()
-         self.focus,self.preview,self.census,self.plan,self.area,self.item=nil,nil,nil,nil,nil,nil
-+        self.reading=nil
-         self.active,self.companion,self.alternate=nil,nil,nil
-         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
-     end
-@@ -1003,6 +1004,32 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         label(b.body,b,12,48,width-20,17,body)
-         b:EnableMouse(active);b.wash:SetShown(active)
-     end
-+    local details=CreateFrame("Frame",nil,desk)
-+    details:SetFrameLevel(desk:GetFrameLevel()+8)
-+    details:EnableMouse(true)
-+    paint(details,slate):SetAllPoints()
-+    details.head=ink(details,12,mint)
-+    details.title=ink(details,19,gold,true)
-+    details.scroll=CreateFrame("ScrollFrame",nil,details)
-+    details.scroll:EnableMouse(true)
-+    local content=CreateFrame("Frame",nil,details.scroll)
-+    content:SetPoint("TOPLEFT",details.scroll,"TOPLEFT")
-+    details.scroll:SetScrollChild(content)
-+    details.body=ink(content,15,white,true)
-+    details.body:SetPoint("TOPLEFT",content,"TOPLEFT")
-+    if theme.wheel then theme.wheel(details.scroll,function(self,delta)
-+        local at=self:GetVerticalScroll()
-+        self:SetVerticalScroll(math.min(details.scrollMax or 0,math.max(0,at-delta*40)))
-+    end) end
-+    details.foot=ink(details,12,muted,true)
-+    desk.details=details
-+    desk.read=click("Steps",function()
-+        desk.reading=desk.item.id;frame:Update()
-+    end)
-+    details.close=theme.button(details,"Done",60,24,0,0,function()
-+        desk.reading=nil;frame:Update()
-+    end)
-+    details:Hide()
-     local chart=desk.chartFrame
-     if chart then
-         chart.badges={}
-@@ -1058,6 +1085,30 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-             end
-         end
-     end
-+    function desk:ReadStep(boxX,boxY,boxW,boxH,item,goal,contact)
-+        details:SetShown(self.reading==item.id)
-+        if not details:IsShown() then self.reading=nil;return end
-+        box(details,self,boxX,boxY,boxW,boxH)
-+        label(details.head,details,13,11,boxW-92,17,item.actionable and "FIELD INSTRUCTIONS" or "IF OFFERED")
-+        box(details.close,details,boxW-71,8,60,24)
-+        label(details.title,details,12,38,boxW-24,52,item.name)
-+        local sw,sh=boxW-24,boxH-130
-+        box(details.scroll,details,12,96,sw,sh)
-+        details.body:SetWidth(sw);details.body:SetHeight(0);details.body:SetText(goal)
-+        local wanted=read(details.body.GetStringHeight,details.body) or sh
-+        local h=math.max(sh,math.ceil(wanted)+3)
-+        content:SetSize(sw,h);details.body:SetHeight(h)
-+        details.scrollMax=math.max(0,h-sh)
-+        if details.rendered~=item.id or details.viewportHeight~=sh then details.scroll:SetVerticalScroll(0) end
-+        details.rendered,details.viewportHeight=item.id,sh
-+        label(details.foot,details,12,boxH-26,boxW-24,23,details.scrollMax>3 and "Scroll for more" or contact)
-+        -- Do not leave hidden buttons, badge or focus changing clicks
-+        -- underneath the details sheet hit-testable.
-+        self.note:Hide()
-+        self.order:Hide();self.contact:Hide();self.detail:Hide();self.flag:Hide();self.goalLabel:Hide();self.goal:Hide();self.step:Hide()
-+        self.map:Hide();self.browse:Hide();self.prev:Hide();self.next:Hide();self.read:Hide();self.first:Hide()
-+        self.bundle:Hide();self.buddy:Hide();self.buddyGoal:Hide();self.questHint:Hide()
-+    end
-     local function fmt(n)
-         return (tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
-     end
-@@ -1129,11 +1180,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         end
-         local info=e.from and (e.from<8 and "  /  At the marker" or ("  /  ~%d yd direct"):format(math.floor(e.from+.5))) or ""
-         label(self.compass,self,12,foot-27,left-18,18,(e.coords and
--            (item.actionable and "Live start" or "Recorded location") or "No exact start located")..info.."   /   Not a walking route")
-+            (item.actionable and (at and "Local offer" or "Remote offer") or "Recorded location") or "No exact start located")..info.."   /   Not a walking route")
-         local top=bodyTop+(short and 7 or 13)
-+        for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
-         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
-             or (item.actionable and "Pick up " or "Check for ")..item.name
--        label(self.flag,self,x,top,r-112,16,(self.focus and "STEP PREVIEW" or at and "START HERE" or "ON ARRIVAL")..
-+        label(self.flag,self,x,top,r-112,16,(self.focus and "STEP PREVIEW" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
-             (item.chain and "   /   FOLLOW-UP" or ""))
-         box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
-         self.prev:SetShown(e.ordinal>1);self.next:SetShown(e.ordinal<#plan.entries)
-@@ -1146,7 +1198,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local xp=item.xp>0 and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
-         self.detail:SetTextColor(unpack(item.actionable and mint or gold))
-         label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")..xp)
--        local line=headline+(short and 100 or 109)
-+        local line=headline+(short and 99 or 109)
-         box(rule,self,x,line,r,1)
-         local noticeText=notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
-         local buttons=foot-40
-@@ -1173,15 +1225,20 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-             goalBottom=by-5
-         end
-         box(self.questHint,self,x,headline,r,buttons-headline-3)
--        label(self.goal,self,x,goalY,r,goalBottom-goalY,goal or
--            (item.actionable and "Read the objective at the giver before setting out." or "Verify the offer with this NPC before planning the objective."))
-+        local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
-+            or "Verify the offer with this NPC before planning the objective.")
-+        local inline=goalBottom-goalY>=42 and instruction or "Use Steps to read the details."
-+        label(self.goal,self,x,goalY,r,math.max(20,goalBottom-goalY),inline)
-+        self.goal:SetShown(goalBottom-goalY>=20)
-         label(self.note,self,x,buttons-31,r,30,noticeText or "")
-         self.note:SetShown(not not noticeText)
-         box(self.map,self,x,buttons,98,25);self.map:SetShown(id(self.chart))
-         box(self.browse,self,x+105,buttons,89,25)
-         self.browse.caption:SetText(trackState=="active" and "Tracking" or "Track")
-         self.browse:SetShown(not not (trackState=="active" or trackState=="available" and cap and cap>0))
--        box(self.first,self,x+r-114,buttons,114,25);self.first:SetShown(not not (self.focus or self.preview))
-+        box(self.read,self,x+201,buttons,66,25);self.read:Show()
-+        box(self.first,self,x+r-96,buttons,96,25);self.first:SetShown(not not (self.focus or self.preview))
-+        self:ReadStep(left+8,bodyTop,pane,foot-bodyTop-7,item,instruction,actor)
-         local cw=math.floor((width-16)/3)
-         local match=id(a.lo) and id(a.hi) and a.lo<=w.result.level and w.result.level<=a.hi
-         local alt=zones[rank==1 and 2 or 1]
-@@ -2660,7 +2717,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         return mapCache[key]
-     end
-     local function freshRankedArea(area)
-+        local old=w.result
-+        local actor,guid=AT.char,characterKey()
-         if not refreshEvidence() then return end
-+        if area.prospects then
-+            if not guid or actor~=AT.char or guid~=characterKey() then
-+                -- Repaint from the new character, never from the census
-+                -- taken during the switch; no action on this click.
-+                local current,who=AT.char,characterKey()
-+                if not who or not refreshEvidence() or current~=AT.char or who~=characterKey() then
-+                    w.result=nil
-+                end
-+                return
-+            end
-+            if not old or not w.result or old.currentMap~=w.result.currentMap or old.currentPlaceID~=w.result.currentPlaceID
-+                or old.level~=w.result.level or read(UnitLevel,"player")~=old.level then return end
-+        end
-         if area.prospects then
-             local prospects=AT.BuildLevelingProspects(w.result,w.journeyStrategy)
-             for _,p in ipairs(prospects) do if p.id==area.id then return p end end
-@@ -2682,6 +2754,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         local state=read(AT.GetLevelGuideJourneyTrackState,q,"pick_up")
-         if state=="available" or state=="active" then return state,q end
-     end
-+    local function sameStart(area,item,fresh,step)
-+        local old=area.sources[item.id]
-+        local new=fresh.sources[step.id]
-+        if not (old and new and old.offerMap==new.offerMap and old.offerPlaceID==new.offerPlaceID
-+            and item.giver==step.giver) then return false end
-+        local a,b=old.quest,new.quest
-+        if item.actionable and (a.journeyLiveOfferEntity~=b.journeyLiveOfferEntity
-+            or (a.journeyOffers or {})[old.offerPlaceID]~=(b.journeyOffers or {})[new.offerPlaceID]) then return false end
-+        local x=item.actionable and a.levelingOfferPoints and a.levelingOfferPoints[old.offerPlaceID]
-+            or not item.actionable and a.giver
-+        local y=step.actionable and b.levelingOfferPoints and b.levelingOfferPoints[new.offerPlaceID]
-+            or not step.actionable and b.giver
-+        -- A contradicting live source is not equivalent to "no point".
-+        if old.offerPlaceID and (a.levelingOfferPoints and a.levelingOfferPoints[old.offerPlaceID]==false
-+            or b.levelingOfferPoints and b.levelingOfferPoints[new.offerPlaceID]==false) then return false end
-+        if not x or not y then return not x and not y end
-+        return x.map==y.map and x.x==y.x and x.y==y.y and x.entity==y.entity
-+    end
-     local function trackProspect(row)
-         local area,item=row.area,row.item
-         if not (w:IsShown() and areaPicker:IsShown() and row:IsShown() and row.browse:IsShown()
-@@ -2691,7 +2781,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         local success
-         local slots=fresh and questlogSlots(C_QuestLog,w.result)
-         for _,step in ipairs(fresh and fresh.rows or {}) do
--            if step.id==item.id and step.action==item.action then
-+            if step.id==item.id and step.action==item.action and sameStart(area,item,fresh,step) then
-                 local state,q=forecastTrack(fresh,step)
-                 local old=area.sources[item.id].quest.journeyNativePickupPoint
-                 local now=q and q.journeyNativePickupPoint
-@@ -2703,7 +2793,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 break
-             end
-         end
--        areaNotice=not success and "Pickup route unavailable. Review the current map or free a quest slot." or nil
-+        areaNotice=not success and "Tracking unavailable. Your current navigation was kept." or nil
-         frame:Update()
-     end
-     local function openRankedMap(row)
-@@ -2718,7 +2808,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         local fresh=freshRankedArea(area)
-         local opened
-         for _,q in ipairs(fresh and fresh.rows or {}) do
--            if q.id==item.id and q.action==item.action then
-+            if q.id==item.id and q.action==item.action and (not area.prospects or sameStart(area,item,fresh,q)) then
-                 local chart,quest,phase=rankedMap(fresh,q,w.result)
-                 if fresh.prospects and q.action=="investigate" and fresh.map==shownMap then
-                     opened=read(AT.ViewLevelingProspectZone,shownMap)
-@@ -2726,7 +2816,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 break
-             end
-         end
--        areaNotice=not opened and "That quest map is no longer available. Check the refreshed steps." or nil
-+        areaNotice=not opened and "Start changed. Review this step before opening the map." or nil
-         frame:Update()
-     end
-     function frame:UpdateAreaProgress()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 3b60fc8..124fb33 100644
+index 124fb33..7db04d5 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1602
-+## Version: 1.5.1603
+-## Version: 1.5.1603
++## Version: 1.5.1604
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Transit.lua b/NQT/Transit.lua
+index e673da7..81285c8 100644
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -548,6 +548,82 @@ local function remoteTransport(origin,goal,side)
+     end
+     return option
+ end
++-- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
++-- claim. Retain original goal and expose both unverified ground legs.
++-- Only existing witnessed ship/zeppelin stops are candidates here.
++function AT.GetOverseasPinCrossings(origin,goal)
++    if not transitEnabled() or not verifiedTransportBuild() or not checkedPoint(origin) or not checkedPoint(goal)
++        or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
++        or safe(IsFlying)~=false or safe(InCombatLockdown)~=false or safe(UnitOnTaxi,"player")~=false
++        or not C_Map or safe(C_Map.GetBestMapForUnit,"player")~=origin.map then return end
++    local side=safe(UnitFactionGroup,"player")
++    if not ordinary(side) or side~="Alliance" and side~="Horde" then return end
++    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++    local function chart(map)
++        return field(safe(C_Map.GetMapInfo,map),"mapType")==zone
++    end
++    if not chart(origin.map) or not chart(goal.map) then return end
++    local function checkedWorld(p)
++        local world,x,y=fromMap(p.map,p)
++        if world~=0 and world~=1 then return end
++        local m,v=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),p.map)
++        if not ordinary(m) or m~=p.map then return end
++        local u,w=coordinates(v)
++        if not u or math.abs(u-p.x)>.0001 or math.abs(w-p.y)>.0001 then return end
++        local back,bx,by=fromMap(m,{x=u,y=w})
++        if back~=world or (bx-x)^2+(by-y)^2>2^2 then return end
++        return world,x,y
++    end
++    local liveX,liveY=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
++    if not liveX or math.abs(liveX-origin.x)>.0001 or math.abs(liveY-origin.y)>.0001 then return end
++    local startWorld,x,y=checkedWorld(origin)
++    local endWorld,tx,ty=checkedWorld(goal)
++    if startWorld==nil or endWorld==nil or startWorld==endWorld then return end
++    local choices,seen={},{}
++    local function add(from,to,mode,via)
++        if from.world~=startWorld or to.world~=endWorld then return end
++        local id=("%d:%0.1f:%0.1f>%d:%0.1f:%0.1f"):format(from.map,from.wx,from.wy,to.map,to.wx,to.wy)
++        if seen[id] then return end
++        local departure,arrival=projectShipStop(from),projectShipStop(to)
++        local middle=via and projectShipStop(via)
++        if not (departure and arrival and (not via or middle)) then return end
++        seen[id]=true
++        mode=mode or "ferry"
++        -- Estimate only a geometric lower bound for ranking the alternatives.
++        -- It is not a total walking distance, ride time, or fastest trip.
++        local lowerBound=math.sqrt((x-from.wx)^2+(y-from.wy)^2)+math.sqrt((tx-to.wx)^2+(ty-to.wy)^2)
++        local targetName=field(safe(C_Map.GetMapInfo,goal.map),"name")
++        if type(targetName)~="string" or #targetName==0 or #targetName>90 or targetName:find("[%c|]") then
++            targetName="your pin"
++        else targetName=targetName.." pin" end
++        local instruction=("Board at %s (%.1f, %.1f); get off at %s%s. Recheck the route to the %s after landing. Walks unverified."):format(
++            departure.name,departure.x*100,departure.y*100,arrival.name,
++            middle and ("; stay aboard at "..middle.name) or "",targetName)
++        choices[#choices+1]={id=id,mode=mode.."_option",stage="crossing_option",complete=false,
++            board=departure,land=arrival,via=middle,goal={map=goal.map,x=goal.x,y=goal.y},
++            groundAccessLowerBound=lowerBound, departureLocal=from.map==origin.map, arrivalLocal=to.map==goal.map,
++            instruction=instruction}
++    end
++    for _,pair in ipairs(knownShipPairs) do
++        local a,b,sideOnly,mode,directed,race=pair[1],pair[2],pair[3],pair[4],pair[5],pair[6]
++        if not race and (not sideOnly or sideOnly==side) then
++            add(a,b,mode)
++            if not directed then add(b,a,mode) end
++        end
++    end
++    if side=="Alliance" then
++        for _,trip in ipairs(remoteCircuit) do add(trip[1],trip[2],"ferry",trip[3]) end
++    end
++    table.sort(choices,function(a,b)
++        local aLocal=(a.departureLocal and 1 or 0)+(a.arrivalLocal and 1 or 0)
++        local bLocal=(b.departureLocal and 1 or 0)+(b.arrivalLocal and 1 or 0)
++        if aLocal~=bLocal then return aLocal>bLocal end
++        if a.groundAccessLowerBound~=b.groundAccessLowerBound then return a.groundAccessLowerBound<b.groundAccessLowerBound end
++        return a.id<b.id
++    end)
++    if #choices>0 then return choices end
++end
++
+ -- 71346 ADT tile 42,36 places Freewind's lift (WMO 112647, placement
+ -- 399190) between these disconnected surveyed dry terrain components.
+ -- These are replay endpoints, not lift boarding coordinates or mesh edges.
+@@ -818,7 +894,7 @@ function AT.OnPinnedTravelNativeWaypointChanged()
+ end
+ local function createPinCard()
+     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
+-    card:SetSize(370,76)
++    card:SetSize(400,76)
+     card:SetPoint("TOP",UIParent,"TOP",0,-136)
+     card:SetFrameStrata("MEDIUM")
+     card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",
+@@ -885,6 +961,8 @@ function AT.UpdatePinnedFerryCard(status,quest)
+     if pinCardInstruction~=instruction then
+         pinCardInstruction=instruction
+         pinCardText:SetText(pinCardInstruction)
++        local height=safe(pinCardText.GetStringHeight,pinCardText)
++        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+     end
+     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
+ end
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+index d8d5ffb..f358402 100644
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -601,6 +601,11 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target)
+     local advice
+     if kind=="waypoint" then
+         advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
++        if not advice and (status=="unreachable" or status=="offmesh" or status=="provider_missing"
++            or status=="objective_missing" or status=="projection") then
++            local overseas=call(AT.GetOverseasPinCrossings,origin,target)
++            advice=type(overseas)=="table" and overseas[1]
++        end
+         if not advice and (status=="unreachable" or status=="offmesh") then
+             advice=call(AT.GetFeathermoonFerryOption,origin,target)
+         end

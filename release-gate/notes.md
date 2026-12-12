@@ -1,3 +1,1 @@
-- Blueprint G1 (#001–004): the expedition rechecks the displayed quest, giver, coordinates, and character context before Map or Track. Changed evidence refreshes the panel without sending a stale action.
-- Compact layouts have a scrollable Steps sheet so long objective instructions remain readable, even while a manual pin has priority.
-- Confirmed contacts and recorded scouting stops are clearly distinct. Manual pins are preserved.
+Cross-continent map pins no longer need to be placed at the arrival dock to receive a supported ferry or zeppelin suggestion. NQT keeps the exact map pin, shows the transfer as an option when the full route is not verified, and resumes normal walking guidance when it can calculate a route after arrival. It does not draw an invented walk to the port or show an unverified ETA.
