@@ -1714,10 +1714,14 @@ function AT.WakeColdAutomaticNativeQuestRoute(changed,updated)
     if not (localPoint or other) then
         -- A complete ordinary objective row can settle before either
         -- waypoint reader, but only for the authenticated first empty B.
-        if updated and x==nil and y==nil and m==nil and u==nil and v==nil
-            and switchedNativeGap and wakeSwitchedPOI(switchedNativeGap) then
-            attempted.spent=true
-            return true
+        if updated and x==nil and y==nil and m==nil and u==nil and v==nil and switchedNativeGap then
+            local receipt=switchedNativeGap
+            local admitted,empty=wakeSwitchedPOI(receipt)
+            if admitted then
+                attempted.spent=true
+                return true
+            end
+            if empty=="empty" and switchedNativeGap==receipt then attempted.emptySwitch=receipt end
         end
         return false
     end
@@ -1830,12 +1834,14 @@ local function switchedStockPoints(t,available)
     local localOK,x,y=pcall(t.scoped,t.quest,t.map)
     local globalOK,m,u,v=pcall(t.global,t.quest)
     if not (localOK and globalOK and clean(x) and clean(y) and clean(m) and clean(u) and clean(v)) then return false end
-    local goal
-    local poiOnly=available=="poi"
-    if available==true then
+    local goal,packet,seen
+    local empty=x==nil and y==nil and m==nil and u==nil and v==nil
+    local needsPOI=available=="poi" or available=="paired" or available=="either"
+    if available==true or available=="paired" or (available=="either" and not empty) then
         goal={map=m,x=x,y=y}
         if m~=t.map or x~=u or y~=v or not goodPlace(goal) or x==0 and y==0 then return false end
-    elseif x~=nil or y~=nil or m~=nil or u~=nil or v~=nil then return false end
+        packet="paired"
+    elseif not empty then return false end
     local rows=safe(t.poi,t.map)
     if not clean(rows) or type(rows)~="table" or #rows>256 then return false end
     for _,p in ipairs(rows) do
@@ -1845,23 +1851,28 @@ local function switchedStockPoints(t,available)
         if id==t.quest and start~=true then
             local progress=rawget(p,"inProgress")
             local px,py=rawget(p,"x"),rawget(p,"y")
-            if (not goal and not poiOnly) or start~=false or not clean(progress) or progress~=true
+            if (not goal and not needsPOI) or start~=false or not clean(progress) or progress~=true
                 or not finite(rawget(p,"mapID")) or rawget(p,"mapID")~=t.map
                 or not finite(px) or not finite(py) then return false end
             for _,field in ipairs({"isHidden","isMapTransition","isMapIndicatorQuest","uiMapID"}) do
                 local value=rawget(p,field)
                 if not clean(value) or value~=nil and value~=(field=="uiMapID" and t.map or false) then return false end
             end
-            if poiOnly then
+            if needsPOI then
                 -- Only the documented stock objective marker, not a
                 -- map indicator, starter, ambiguous projection or hint.
                 if rawget(p,"isMapIndicatorQuest")~=false then return false end
-                if not goal then goal={map=t.map,x=px,y=py} end
+                if not goal then goal={map=t.map,x=px,y=py};packet="poi" end
+                seen=true
             end
             if px~=goal.x or py~=goal.y or not goodPlace(goal) or px==0 and py==0 then return false end
         end
     end
-    if poiOnly then return goal end
+    if needsPOI then
+        if seen then return goal,packet end
+        if empty then return nil,"empty" end
+        return false
+    end
     return goal or true
 end
 
@@ -1916,21 +1927,22 @@ local function switchedQuestUsable(t)
     return safe(log.IsFailed,t.quest)==false and safe(log.IsQuestDisabledForSession,t.quest)==false
 end
 
-wakeSwitchedPOI=function(t)
+wakeSwitchedPOI=function(t,allowPaired)
     local c=candidateCache
     if t~=switchedNativeGap or not c or t.empty~=c or not c.coldNative or c.stale or c.turnIn
         or #c.points~=0 or state or lastPublished or not postCreditContext(t) then return false end
     if not switchedQuestUsable(t) then return false end
-    local goal=switchedStockPoints(t,"poi")
-    if not goal or not switchedDryGround(t,goal) or not switchCanonicalObjective(t,goal)
+    local goal,packet=switchedStockPoints(t,allowPaired and "either" or "poi")
+    if not goal then return false,packet end
+    if not switchedDryGround(t,goal) or not switchCanonicalObjective(t,goal)
         or switchedNativeGap~=t or candidateCache~=c then return false end
     local function still()
         return switchedNativeGap==t and not state and not lastPublished and postCreditContext(t) and switchedQuestUsable(t)
-            and exactDryRetryGoal(switchedStockPoints(t,"poi"),goal) and switchedDryGround(t,goal)
+            and exactDryRetryGoal(switchedStockPoints(t,packet),goal) and switchedDryGround(t,goal)
             and switchCanonicalObjective(t,goal)
     end
     local fresh=currentTargets(t.quest,t.map,true,{cache=c,point=goal,revalidate=still})
-    if fresh then fresh.firstSwitchPOI={scope=t,point=goal} end
+    if fresh then fresh.firstSwitchPOI={scope=t,point=goal,packet=packet} end
     switchedNativeGap=nil
     return fresh~=nil
 end
@@ -1991,7 +2003,13 @@ end
 
 function AT.WakeWarmAutomaticNativeQuestRoute(expected)
     if expected and expected.newFocus then
-        if expected.empty then return wakeSwitchedPOI(expected) end
+        if expected.empty then
+            -- An empty PATH event may have already used the one ordinary
+            -- reader wake. Let one later complete paired packet establish
+            -- this same still-cold focus; never retry merely missing data.
+            local tried=coldAutoNativeWake
+            return wakeSwitchedPOI(expected,tried and not tried.spent and tried.emptySwitch==expected)
+        end
         return wakeSwitchedNative(expected)
     end
     local scope=expected and expected.warmNative
@@ -2393,10 +2411,12 @@ local function acceptPath(job,path,why,projectionReady)
         local first=job.firstSwitchPOI
         if first and (not exactDryRetryGoal(latest.autoAuthority,first.point)
             or not switchedReadersMatch(first.scope) or not switchedQuestUsable(first.scope)
-            or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)) then
-            -- A sole recorded fallback can keep the same cache signature
-            -- after stock withdraws the POI. It isn't native permission to
-            -- publish this deferred first-POI result. Don't resample or retry.
+            or not switchedDryGround(first.scope,first.point,true) or not switchCanonicalObjective(first.scope,first.point)
+            or first.packet=="paired" and not exactDryRetryGoal(switchedStockPoints(first.scope,"paired"),first.point)) then
+            -- A sole recorded fallback can keep the same signature after
+            -- stock withdraws its authority. For the late paired wake,
+            -- insist that both readers and the typed marker still agree.
+            -- Don't retry or perform another full target census.
             clear()
             return
         end

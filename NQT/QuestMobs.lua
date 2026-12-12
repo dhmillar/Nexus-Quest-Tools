@@ -2928,6 +2928,81 @@ function AT.GetRankQuestVerifiedHuntLandmark(qid,o)
 end
 
 
+-- Exact native delivery counters, not new item acquisition stages.
+-- Only earlier pickups with direct native/recorded provenance remain listed.
+local exactRankDeliveries={
+    [351]={"Find OOX-17/TN!",440,"ffffffffffffffff",0,380383,8623,"oox-17/tn distress beacon",false,"Take this beacon to OOX-17/TN near the Gaping Chasm in Tanaris. This step is the robot hand-off."},
+    [373]={"The Unsent Letter",1519,"55155555b1354c4d",1,379951,2874,"an unsent letter",true,"Take VanCleef’s letter to Baros Alexston in City Hall at Cathedral Square. The listed source is the original pickup."},
+    [485]={"Find OOX-09/HL!",47,"ffffffffffffffff",0,380576,8704,"oox-09/hl distress beacon",true,"Take this beacon to OOX-09/HL by the head of the river near Skulk Rock in the Hinterlands. The listed source is the original pickup."},
+    [1188]={"Safety First",400,"ffffffffffffffff",0,380890,5862,"seaforium booster",true,"Take the same booster to Shreev at the Gadgetzan Gizmorium so he can remove its safety. The listed source is the original pickup."},
+    [2766]={"Find OOX-22/FE!",357,"ffffffffffffffff",0,381887,8705,"oox-22/fe distress beacon",false,"Take this beacon to OOX-22/FE in the cave near Feral Scar Vale. This is the robot hand-off."},
+    [92459]={"Friend of the Kirin Tor",279,"55155555b1354c4d",1,477093,251961,"arcane mote",false,"Take the Arcane Mote from the previous step to Archmage Celindra inside the Violet Citadel."},
+    [94891]={"News to Farholde",16591,"55155555b1354c4d",1,469315,265837,"kilgar's head",false,"Take Kilgar’s Head back to Ashe Amberhall in Farholde Keep. Riftan gives the trophy back for this step."},
+    [94894]={"The Twilight Threat",16591,"55155555b1354c4d",1,469312,265837,"kilgar's head",false,"Take Kilgar’s Head to Bolvar Fordragon in Stormwind Keep. This is a hand-off of the earlier trophy."},
+    [95418]={"Spread the Word",16591,"aa2aaaaa4e0ab3b2",2,470553,265750,"chogg's head",false,"Take Chogg’s Head to Tran’gul in Rog’mar. This is the delivery after Twilight No More!"},
+    [95420]={"Land of Giants",16591,"aa2aaaaa4e0ab3b2",2,470555,265750,"chogg's head",false,"Offer Chogg’s Head at the ogres’ stronghold in the hills far to the north. This is the second delivery step."},
+    [96391]={"Underground Map",1,"ffffffffffffffff",1,473135,274268,"dark iron map",true,"Take the map that started this quest to Earthseer Farsen in Dun Morogh. The listed source is the original pickup."},
+    [97287]={"Shrewd Negotiations",279,"aa2aaaaa4e0ab3b2",2,477083,251961,"arcane mote",false,"Bring the Arcane Mote from the previous step to the Image of Archmage Modera near Dalaran."},
+}
+function AT.GetRankQuestDeliveryContext(qid,o,item,list)
+    local p=pos(qid) and exactRankDeliveries[qid]
+    if not p or not english() or not public(o,"table") or not public(list,"table")
+        or next(list)~=1 or next(list,1)~=nil or list[1]~=o
+        or not public(o.type,"string") or o.type~="item"
+        or not public(o.finished,"boolean") or o.finished
+        or not public(o.numRequired,"number") or o.numRequired~=1
+        or not public(o.numFulfilled,"number") or o.numFulfilled~=0
+        or not public(o.text,"string") or #o.text>190
+        or not public(item,"nil") and (not pos(item) or item~=p[6]) then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
+    if not nativeActionIdentity(o,fieldRecordFields,p[5]) or not nativeActionIdentity(o,fieldItemSubject,p[6])
+        or not nativeActionIdentity(o,fieldGenericSubject,p[6]) or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fieldItemSubject then
+            for _,key in ipairs(family) do if not public(o[key],"nil") then return end end
+        end
+    end
+    for _,key in ipairs({"objectiveType","typeID","typeId"}) do
+        if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=1) then return end
+    end
+    local raw=o.text
+    for link in raw:gmatch("|Hitem:(%d+)") do if tonumber(link)~=p[6] then return end end
+    raw=raw:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
+    if cleanObjective(raw)~=p[7] then return end
+    local got,need=raw:match("(%d+)%s*/%s*(%d+)")
+    if got and (tonumber(got)~=0 or tonumber(need)~=1) then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] or not def[10] or #def[10]~=1 then return end
+    local proof=def[10][1]
+    if proof[1]~=2 or proof[2]~=p[6] or proof[3]~=1 then return end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(Q.ReadyForTurnIn,qid)
+    if ready~=false and ready~=0 then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,state=pcall(reader,qid)
+            if not ok or not (public(state,"nil") or public(state,"boolean") and not state
+                or public(state,"number") and state==0) then return end
+        elseif reader~=nil then return end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[4]~=0 and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    end
+    -- Ordinary loot fallbacks are not a current objective here. Independently
+    -- verified original pickups remain usable as such; leave all engine APIs alone.
+    return p[9],not p[8]
+end
+
+
 -- Live bag-only notices for exact pending steps with an independently recorded
 -- quest-item action. These profiles do not start routes, create item buttons,
 -- guess the nearest source, or interpret a bank item as carried.

@@ -1761,6 +1761,55 @@ local function contactCompanions(plan,active,slots,previewOnly)
     if #group>0 then return group,total,contact end
 end
 
+local function localStopPayment(e,contact,snapshot)
+    local Q=C_QuestLog
+    local i=e.item
+    local q=i.id
+    if not (i.actionable and not i.partyDeferred and not i.groupAdvice and not i.completionWindow
+        and not i.crossChartWork and not i.delivery and i.xpConfidence=="verified" and id(i.xp)
+        and read(Q and Q.IsRepeatableQuest,q)==false
+        and snapshot.completed and snapshot.completed[q]==false) then return end
+    local endAt=read(AT.GetLevelingSameChartPayout,q,contact.map,snapshot)
+    if not (endAt and endAt.actor==contact.actor and endAt.entity==contact.npc) then return end
+    local rec=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    local expected=rec and rec[10]
+    local db=AT.NQTDB
+    local obs=db and db.ObjectiveSpots and db.ObjectiveSpots[q]
+    -- Some audited multi-target work is recorded separately. Use
+    -- that source only when the ordinary corpus has no record, never
+    -- to replace disagreement, and reconcile the whole set below.
+    if obs==nil and db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[q] then
+        local version,build=read(GetBuildInfo)
+        if version=="1.60.1" and (build=="71139" or build=="71309" or build=="71346") then
+            obs=db.ExactDuplicateApproaches[q]
+        end
+    end
+    if not (rec and rec[4]==0 and type(expected)=="table" and #expected>0 and #expected<=8
+        and type(obs)=="table") then return end
+    -- Reconcile every objective, not merely one convenient map record.
+    -- Unknown, alternate-chart or extra points get no same-chart claim.
+    local matched={}
+    for _,o in ipairs(expected) do
+        local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+        if not kind then return end
+        local index
+        for k,r in pairs(obs) do
+            if r[1]==kind and r[2]==o[2] and r[3]==o[3] then
+                if index or matched[k] or type(r[4])~="table" or #r[4]<1 or #r[4]>128 then return end
+                for _,p in ipairs(r[4]) do
+                    if p[1]~=contact.map or type(p[2])~="number" or p[2]<=0 or p[2]>=1
+                        or type(p[3])~="number" or p[3]<=0 or p[3]>=1 then return end
+                end
+                index=k
+            end
+        end
+        if not index then return end
+        matched[index]=true
+    end
+    for k in pairs(obs) do if not matched[k] then return end end
+    return {id=q,name=i.name,xp=i.xp}
+end
+
 -- Count only distinct reported rewards, after doing each quest and
 -- returning for payment. A matching pickup is not proof of work location.
 function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
@@ -1771,60 +1820,12 @@ function AT.GetLevelingLocalStopYield(area,first,group,contact,snapshot)
     if not (id(level) and level<60 and level==snapshot.level and type(xp)=="number" and xp>=0
         and xp%1==0 and id(maximum) and xp<maximum) then return end
     local gap=maximum-xp
-    local Q=C_QuestLog
-    local function payment(e)
-        local i=e.item
-        local q=i.id
-        if not (i.actionable and not i.partyDeferred and not i.groupAdvice and not i.completionWindow
-            and not i.crossChartWork and not i.delivery and i.xpConfidence=="verified" and id(i.xp)
-            and read(Q and Q.IsRepeatableQuest,q)==false
-            and snapshot.completed and snapshot.completed[q]==false) then return end
-        local endAt=read(AT.GetLevelingSameChartPayout,q,contact.map,snapshot)
-        if not (endAt and endAt.actor==contact.actor and endAt.entity==contact.npc) then return end
-        local rec=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
-        local expected=rec and rec[10]
-        local db=AT.NQTDB
-        local obs=db and db.ObjectiveSpots and db.ObjectiveSpots[q]
-        -- Some audited multi-target work is recorded separately. Use
-        -- that source only when the ordinary corpus has no record, never
-        -- to replace disagreement, and reconcile the whole set below.
-        if obs==nil and db and db.ExactDuplicateApproaches and db.ExactDuplicateApproaches[q] then
-            local version,build=read(GetBuildInfo)
-            if version=="1.60.1" and (build=="71139" or build=="71309" or build=="71346") then
-                obs=db.ExactDuplicateApproaches[q]
-            end
-        end
-        if not (rec and rec[4]==0 and type(expected)=="table" and #expected>0 and #expected<=8
-            and type(obs)=="table") then return end
-        -- Reconcile every objective, not merely one convenient map record.
-        -- Unknown, alternate-chart or extra points get no same-chart claim.
-        local matched={}
-        for _,o in ipairs(expected) do
-            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
-            if not kind then return end
-            local index
-            for k,r in pairs(obs) do
-                if r[1]==kind and r[2]==o[2] and r[3]==o[3] then
-                    if index or matched[k] or type(r[4])~="table" or #r[4]<1 or #r[4]>128 then return end
-                    for _,p in ipairs(r[4]) do
-                        if p[1]~=contact.map or type(p[2])~="number" or p[2]<=0 or p[2]>=1
-                            or type(p[3])~="number" or p[3]<=0 or p[3]>=1 then return end
-                    end
-                    index=k
-                end
-            end
-            if not index then return end
-            matched[index]=true
-        end
-        for k in pairs(obs) do if not matched[k] then return end end
-        return {id=q,name=i.name,xp=i.xp}
-    end
-    local a=payment(first)
+    local a=localStopPayment(first,contact,snapshot)
     if not a then return end
     local result={members={a},xp=a.xp,needed=gap,contact=contact.actor}
     local solo=a.xp>=gap and a or nil
     for i=1,math.min(3,#group) do
-        local more=payment(group[i])
+        local more=localStopPayment(group[i],contact,snapshot)
         if more and more.id~=a.id then
             result.members[#result.members+1]=more
             result.xp=result.xp+more.xp
@@ -1998,9 +1999,72 @@ local function rewardGap(snapshot)
         return maximum-xp
     end
 end
-function AT.LevelingRewardCourseApplies(course,snapshot)
-    local gap=course and rewardGap(snapshot)
-    return gap~=nil and gap>course.minimum and gap<=course.maximum or false
+local function coversCourseGap(course,gap)
+    return course and gap>course.minimum and gap<=course.maximum
+end
+local function rewardCourseMode(course,gap)
+    if not gap then return end
+    if coversCourseGap(course.single,gap) then return "single" end
+    if coversCourseGap(course.paired,gap) then return "paired" end
+end
+function AT.LevelingRewardCourseMode(course,snapshot)
+    return rewardCourseMode(course,course and rewardGap(snapshot))
+end
+-- A proven alternative at the same first camp can cover the next level
+-- by itself. Keep the larger zone rank: this is a first-action choice,
+-- not a claim about effort, elapsed time, or a traversable path.
+local function localSingleRewardCourse(area,snapshot,contacts,capacity,order)
+    local first=order.entries[1]
+    local camp=first and first.camp
+    local cmap=snapshot.currentMap
+    local function open(f) return f and (read(f.IsVisible,f)==true or read(f.IsShown,f)==true) end
+    if not (id(capacity) and area.prospects and area.here and area.map==cmap and snapshot.rawPlayerMap==cmap
+        and not contacts and not open(_G.QuestFrame) and not open(_G.GossipFrame)
+        and camp and #camp.group>=2 and #camp.group<=12 and first.previewContact
+        and first.from and first.from<=150 and not first.item.materialsReady
+        and read(IsInRaid)==false and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and rewardGap(snapshot)) then return end
+    local Q=C_QuestLog
+    local function exact(e)
+        local p,q=e.previewContact,e.item
+        if not (p and q.actionable and id(q.id) and q.xpConfidence=="verified" and id(q.xp)
+            and not (q.groupAdvice or q.completionWindow or q.crossChartWork or q.delivery or q.materialsReady)
+            and read(Q and Q.IsOnQuest,q.id)==false and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+            and read(Q and Q.IsQuestDisabledForSession,q.id)==false
+            and read(Q and Q.IsQuestTrivial,q.id)==false
+            and read(Q and Q.GetRequiredMoney,q.id)==0) then return end
+        local payment=localStopPayment(e,p,snapshot)
+        if payment and safeTitle(read(AT.GetLevelingFieldGoal,q.id)) then return payment end
+    end
+    -- The closer first offer may not need the same work or recipient as
+    -- its neighbor, but it must have a real, currently reported reward.
+    local base=first.item
+    if not (base.actionable and base.action=="pick_up" and not base.partyDeferred
+        and not (base.groupAdvice or base.completionWindow
+        or base.crossChartWork or base.delivery) and base.xpConfidence=="verified" and id(base.xp)
+        and read(Q and Q.IsOnQuest,base.id)==false and read(Q and Q.IsQuestFlaggedCompleted,base.id)==false
+        and read(Q and Q.IsQuestDisabledForSession,base.id)==false
+        and read(Q and Q.IsQuestTrivial,base.id)==false and read(Q and Q.IsRepeatableQuest,base.id)==false
+        and read(Q and Q.GetRequiredMoney,base.id)==0) then return end
+    local selected,most
+    for _,e in ipairs(camp.group) do
+        local q=e.item
+        if e~=first and e.from and e.from>=first.from and e.from<=150 and q.xp>base.xp
+            and e.previewContact and first.previewContact.npc~=e.previewContact.npc
+            and pickupCompatible(base,q) then
+            local pay=exact(e)
+            if pay and (not most or pay.xp>most.xp or pay.xp==most.xp
+                and (e.from<selected.from or e.from==selected.from and pay.id<most.id)) then
+                selected,most=e,pay
+            end
+        end
+    end
+    if selected then return {entry=selected,minimum=base.xp,maximum=most.xp} end
+end
+function AT.SameLevelingSingleReward(before,after)
+    return before and after and before.questID==after.questID
+        and id(after.payout) and before.payout==after.payout and id(after.gap) and after.gap<=after.payout
+        and sameContact(before.contact,after.contact)
 end
 local function localRewardCourse(area,snapshot,contacts,capacity,order)
     local first=order.entries[1]
@@ -2176,16 +2240,26 @@ local function expedition(area,snapshot,contacts,capacity)
         last=c.first
     end
     local order={stops=stops,entries=entries,origin=origin,byID=byID}
-    local course=localRewardCourse(area,snapshot,contacts,capacity,order)
-    if course then
-        order.rewardCourse={minimum=course.minimum,maximum=course.maximum}
-        local selected=course.entry
-        if AT.LevelingRewardCourseApplies(course,snapshot) then
+    local paired=localRewardCourse(area,snapshot,contacts,capacity,order)
+    local single=localSingleRewardCourse(area,snapshot,contacts,capacity,order)
+    if paired or single then
+        order.rewardCourse={paired=paired and {minimum=paired.minimum,maximum=paired.maximum},
+            single=single and {minimum=single.minimum,maximum=single.maximum}}
+        local gap=rewardGap(snapshot)
+        local mode=rewardCourseMode(order.rewardCourse,gap)
+        local course=mode=="single" and single or mode=="paired" and paired
+        if course then
+            local selected=course.entry
             local camp=selected.camp
             table.remove(camp.group,selected.index);table.insert(camp.group,1,selected)
             camp.first=selected
             for i,e in ipairs(camp.group) do e.index=i;e.ordinal=i;entries[i]=e end
-            order.rewardFirst=true
+            order.rewardMode=mode
+            order.rewardFirst=mode=="paired" or nil
+            if mode=="single" then
+                order.singleReward={questID=selected.item.id,payout=selected.item.xp,gap=gap,
+                    contact=selected.previewContact}
+            end
         end
     end
     return order
@@ -2556,7 +2630,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local from=currentRankingPosition(map)
         local p=self.plan.origin
         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
+            local old=self.plan
             self.plan=expedition(self.area,w.result,self.pickupContacts,self.pickupSlots)
+            if frame.activityCache and (old.rewardCourse and old.rewardCourse.single
+                or self.plan.rewardCourse and self.plan.rewardCourse.single) then frame.activityCache.outdoors=nil end
             frame:Update()
         end
     end
@@ -3968,10 +4045,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         label(self.contact,self,x,headline+48,r,33,details)
         local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
+        local sole=plan.singleReward and plan.singleReward.questID==item.id and not (self.preview
+            or self.followHere or self.focus or self.roadbook) and plan.singleReward
         local group=groupNotice(item.groupAdvice)
         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
         label(self.detail,self,x,headline+82,r,17,(item.actionable and "Offer confirmed" or "Offer unconfirmed")
-            ..(group and ("  /  "..group) or xp))
+            ..(group and ("  /  "..group) or sole and ("  /  "..fmt(sole.payout).." XP after hand-in") or xp))
         local line=headline+(short and 99 or 109)
         box(rule,self,x,line,r,1)
         local noticeText=self.localPickupNotice and self.localPickupNotice.text
@@ -3988,14 +4067,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
-        local sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
-        self.contactGroup=contactCompanions(plan,e,cap)
-        local groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
+        local sweep,shared,killOnly,groupHere,totalHere,previewContact
+        if not sole then
+            sweep,shared,killOnly=fieldPartner(a,e,plan.byID,cap)
+            self.contactGroup=contactCompanions(plan,e,cap)
+            groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
+        else self.contactGroup=nil end
         local contactText=groupHere and contactPlanText(item,previewContact,groupHere,totalHere)
         local nextEntry=sweep or groupHere and groupHere[1] or plan.entries[e.ordinal+1]
         local same=nextEntry and nextEntry.camp==camp
         local extra=goalBottom-goalY
-        local buddy=nextEntry and cap and cap>1 and extra>=150
+        local buddy=not sole and nextEntry and cap and cap>1 and extra>=150
         local insetHeight=buddy and math.min(160,math.floor(extra*.55)) or 0
         for _,o in ipairs({inset,divider,self.bundle,self.buddy,self.buddyGoal}) do o:SetShown(not not buddy) end
         bearing:SetShown(not not buddy)
@@ -4144,6 +4226,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 if item.id~=self.chosen.questID and read(C_QuestLog and C_QuestLog.IsOnQuest,self.chosen.questID)==true then
                     comparison,upside="Selected quest in your log","Reward is not yet earned"
                 end
+            elseif sole and not self.chosen then
+                reasonTitle,comparison,upside="NEXT LEVEL / ONE QUEST","Reported reward after hand-in",
+                    fmt(sole.payout).." XP; do this quest first"
             elseif scope=="sustained" then
                 reasonTitle,comparison,upside="SUSTAINED PLAN","Longer-term zone choice","Resume auto to choose again"
             elseif not self.chosen and finish and finish.level==w.result.level and finish.owner==AT.char and finish.character==characterKey() then
@@ -4154,7 +4239,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         card(self.reason,0,foot,cw,reasonTitle,comparison,
             upside or ("%d quest%s across %d stop%s"):format(n,n==1 and "" or "s",#plan.stops,#plan.stops==1 and "" or "s"),self.focus~=nil)
         self.companion=nextEntry
-        card(self.partner,cw+8,foot,cw,nextEntry and (shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
+        card(self.partner,cw+8,foot,cw,nextEntry and (sole and "OTHER QUEST   >"
+                or shared and "SHARED FIELD WORK   >" or groupHere and "SAME CONTACT   >"
                 or same and "ALSO AT THIS STOP   >" or "NEXT STOP   >") or "LAST STOP",
             nextEntry and (nextEntry.item.giver or nextEntry.place) or "Check for follow-ups",
             groupHere and not shared and ((1+#groupHere).." pickups before leaving")
@@ -7880,7 +7966,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end end
             end
             if same and memo.rewardCourse
-                and AT.LevelingRewardCourseApplies(memo.rewardCourse,w.result)~=memo.rewardFirst then
+                and AT.LevelingRewardCourseMode(memo.rewardCourse,w.result)~=memo.rewardMode then
                 same=false
                 contacts=contacts or memo.contacts
             end
@@ -7890,7 +7976,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local area=zones[i]
                     local order=expedition(area,w.result,contacts[i],c.slots)
                     local first=order.entries[1]
-                    if order.rewardCourse then memo.rewardCourse,memo.rewardFirst=order.rewardCourse,order.rewardFirst==true end
+                    if order.rewardCourse then memo.rewardCourse,memo.rewardMode=order.rewardCourse,order.rewardMode end
                     if first then memo.choices[#memo.choices+1]={area=area,step=first.item} end
                 end
                 cached.outdoors=memo
@@ -7931,7 +8017,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local plan=desk.plan
             if plan and plan.rewardCourse and not (desk.focusStamp or desk.preview or desk.reading
                 or desk.roadbook or desk.chosen or desk.followHere)
-                and AT.LevelingRewardCourseApplies(plan.rewardCourse,w.result)~=(plan.rewardFirst==true) then
+                and AT.LevelingRewardCourseMode(plan.rewardCourse,w.result)~=plan.rewardMode then
                 desk.census=nil
                 return self:Update()
             end
@@ -8275,6 +8361,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
         if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time verified." end
+        local single=canChoose and order.singleReward
+        if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
         local take={}
         local stopYield,stopOrder,compactSteps,sequentialStep
         if first then
@@ -8292,13 +8380,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     actionable=e.item.actionable and not e.item.partyDeferred or false}
             end
             local excluded={[first.item.id]=true}
-            local buddies,_,contact=contactCompanions(order,first,capacity,true)
+            local buddies,contact
+            if not single then
+                local group,_,proof=contactCompanions(order,first,capacity,true)
+                buddies,contact=group,proof
+            end
             local names
             if buddies then
                 names={first.item.name}
                 for _,e in ipairs(buddies) do names[#names+1]=e.item.name;excluded[e.item.id]=true end
                 stopYield=canChoose and AT.GetLevelingLocalStopYield(a,first,buddies,contact,snapshot) or nil
-            elseif canChoose and capacity==1 then
+            elseif canChoose and not single and capacity==1 then
                 stopYield,contact,sequentialStep=AT.GetLevelingOneSlotStop(a,first,order,snapshot,capacity)
             end
             take[1]=pickup(first,names,buddies and contact.actor)
@@ -8317,7 +8409,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local delivery=first.item.delivery
                 local payoff=first.item.localPayoutFirst
                 local material=first.item.materialsReady
-                if delivery then actor,areaName=delivery.actor,delivery.area
+                if single then actor,areaName=single.contact.actor,a.name
+                elseif delivery then actor,areaName=delivery.actor,delivery.area
                 elseif material then actor,areaName=material.actor,a.name
                 elseif payoff then actor,areaName=payoff.actor,payoff.area end
                 local work=first.item.crossChartWork
@@ -8330,24 +8423,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
                         and AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow) or ""))
                         or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
-                    questID=q,mapID=delivery and delivery.map or work and a.map or nil,routeEvidence="unknown",actionable=false}
+                    questID=q,mapID=single and single.contact.map or delivery and delivery.map or work and a.map or nil,
+                    routeEvidence="unknown",actionable=false}
                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
-                    detail=delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
+                    detail=single and ("Complete the objectives, then hand in this quest for %s reported XP."):format(rewardNumber(single.payout))
+                        or delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
                         or material and "Once the quest confirms the materials, return to the same NPC. The reward is not ready yet."
                         or payoff and "A local hand-in comes before the optional out-of-area deliveries."
                         or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
-                    questID=q,actor=delivery and delivery.actor or nil,
-                    mapID=delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
+                    questID=q,actor=single and single.contact.actor or delivery and delivery.actor or nil,
+                    mapID=single and single.contact.map or delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
                     routeEvidence="unknown",actionable=false}
             end
-            if not stopOrder then
+            if not stopOrder and not single then
                 for _,e in ipairs(order.entries) do
                     if #take>=4 then break end
                     if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
                 end
             end
         end
-        if canChoose and first then
+        if canChoose and first and not single then
             local continuation=AT.GetLevelingCampaignContinuations(a,first.item,snapshot)
             for _,r in ipairs(continuation or {}) do
                 take[#take+1]={kind="inspect",title=r.title.." (after prerequisites)",
@@ -8357,7 +8452,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
-            rewardFirst=order.rewardFirst,
+            rewardFirst=order.rewardFirst,singleReward=single,
+            horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
             evidence={available=a.confirmed,reportedXP=a.verified,estimatedXP=a.pickupEstimated,
@@ -8524,7 +8620,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                     scope="chapter"
                 end
-                if scope=="quick_level" then
+                if scope=="quick_level" and p.horizon.sameCamp then
+                    local before,after=p.singleReward,updated.singleReward
+                    if not AT.SameLevelingSingleReward(before,after) then
+                        planBoard.notice="The one-quest reward changed. Review the options."
+                        frame:Update()
+                        return
+                    end
+                    pay=after.payout
+                elseif scope=="quick_level" then
                     -- Read XP and the current comparative proof again. A
                     -- short-plan click cannot silently turn into a sustained
                     -- plan after the XP gap, actor or competing evidence moves.

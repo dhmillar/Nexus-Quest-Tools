@@ -4562,7 +4562,12 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     shownCreditHints[creditHint]=true
                     label=label.."  |cff9bd6d4"..creditHint.."|r"
                 end
-                if not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
+                local delivery,omitLoot
+                if not done and not ready and not row.partyOnly and not acquisition and not creditHint
+                    and not captureNames and not vendor and not findNpc then
+                    delivery,omitLoot=call(AT.GetRankQuestDeliveryContext,row.id,o,item,list)
+                end
+                if not omitLoot and not done and not acquisition and not captureNames and not vendor and not findNpc and AT.db.rankQuestDropRates~=false and item then
                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
@@ -4571,7 +4576,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 -- target suggestion. Keep its counter, but don't show corpse
                 -- buttons or an overflow menu for that fulfilled objective.
                 -- The active sibling's sources and the chosen macro stay unchanged.
-                if not done and id(item) then
+                if not omitLoot and not done and id(item) then
                     local _,_,differentObjective=AT.GetRankQuestOpenedLootSample(row.id,item,o)
                     if not differentObjective then
                         local sourceKey
@@ -4600,7 +4605,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                 end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
-                if objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
+                if omitLoot then add(bullet..label,0)
+                elseif objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
                 elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,false,nil,nil,vendorProof)
                 elseif captureNames then
                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
@@ -4637,6 +4643,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                     add(bullet..label,0)
                 end
+                if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
                 if not done and not ready and not row.partyOnly and not item
                     and not acquisition and not creditHint and not findNpc and not choices and not dungeonRole then
                     local where=call(AT.GetRankQuestVerifiedHuntLandmark,row.id,o)
@@ -4656,7 +4663,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     local landmark=lifecycle.incursionItemLandmark(row,o,item,list)
                     if landmark then add(landmark,0,.56,.86,.83) end
                 end
-                if not done and not row.partyOnly and id(item) then
+                if not omitLoot and not done and not row.partyOnly and id(item) then
                     local count=lifecycle.recentOpenedCount(row.id,item,o,"object")
                     if count>0 then
                         local f,y,h=add(("Recorded object sources (%d)"):format(count),0,.58,.83,.87)
@@ -4680,7 +4687,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         end
                     end
                 end
-                if not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
+                if not omitLoot and not done and not acquisition and not captureNames and not vendor and not findNpc and id(item) then
                     local count=lifecycle.hiddenEvidenceCount(row.id,item,o)
                     if count>0 then
                         local f,y,h=add(("More recorded loot sources (%d)"):format(count),0,.58,.83,.87)
