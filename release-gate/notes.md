@@ -1,4 +1,6 @@
-### Enemy Threat % follow-up
-- Rebuilt the nameplate label's anchor and display frame; the label refreshes when combat starts or ends. A readable non-tanking state no longer needs the restricted visibility API to draw an available real threat percentage.
-- Enable **Nameplates → Enemy Threat %**. In combat the value appears only when WoW provides it and you don't hold aggro.
-- To check the display, target a hostile NPC with a visible nameplate and type **/nqt threatcheck preview**. It briefly prints a clearly labeled test marker and a local status line, without showing any hidden game values.
+### Quest routing and flight advice
+- Auto Focus starts drawing the next verified quest route as soon as the route is ready after a confirmed hand-in. Applies to the reproduced handoff cases without changing manual tracking, Guide routes, or map pins.
+- When a flight master offers multiple routes toward a map pin, world-map advice now agrees with the live taxi board about the verified, selectable landing. It will not prefer an unconfirmed landing just because it is closer. No new flight times or walking paths.
+
+### Rank Quest
+- Added exact standing guidance for 12 quests, including the Gelkis and Magram chains, Zandalar class rewards, Timbermaw, Defilers, and the Revered Argent Dawn requirement on the relevant Naxxramas attunement quest. Shows a shortfall only when WoW supplies readable standing data.

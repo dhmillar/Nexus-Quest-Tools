@@ -1,433 +1,536 @@
---- a/NQT/EnemyThreatPercent.lua
-+++ b/NQT/EnemyThreatPercent.lua
-@@ -1,11 +1,12 @@
- local _, AT = ...
--local active, driver
-+local active, driver, preview, previewPending
- local tracked, drawn = {}, {}
- local widgets = setmetatable({}, {__mode = "k"})
- local events = {
-     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
-     "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS", "PLAYER_TARGET_CHANGED",
-     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD",
-+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
- }
- 
- local function plain(value)
-@@ -42,10 +43,17 @@
-         or field(plate, "namePlateUnitToken") or field(field(plate, "UnitFrame"), "unit")
- end
- 
--local function readable(frame)
-+local function accessible(frame)
-     return method(frame, "IsForbidden") == false
-         and (not field(frame, "CanBeAccessedInContext") or method(frame, "CanBeAccessedInContext") == true)
--        and (not field(frame, "IsVisible") or method(frame, "IsVisible") == true)
-+end
-+
-+local function visible(frame)
-+    return not field(frame, "IsVisible") or method(frame, "IsVisible") == true
-+end
-+
-+local function readable(frame)
-+    return accessible(frame) and visible(frame)
- end
- 
- local function anchorable(frame)
-@@ -58,7 +66,7 @@
-     -- outer click rectangle. Prefer the current stock bar, never an old one.
-     local unitFrame = field(plate, "UnitFrame")
-     local bars = field(unitFrame, "HealthBarsContainer")
--    local hp = field(bars, "healthBar") or field(unitFrame, "healthBar")
-+    local hp = field(bars, "healthBar") or field(unitFrame, "healthBar") or field(unitFrame, "HealthBar")
-     return anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
-         anchorable(plate) and plate or nil
- end
-@@ -76,60 +84,85 @@
-         if widget.owner == unit then
-             widget.owner, widget.value = nil, nil
-             method(widget.label, "Hide")
--        end
--    end
-+            method(widget.holder, "Hide")
-+        end
-+    end
-+end
-+
-+local function eligible(unit)
-+    if read(UnitExists, unit) ~= true then return false, "unit_missing" end
-+    if read(UnitCanAttack, "player", unit) ~= true then return false, "not_attackable" end
-+    if read(UnitIsPlayer, unit) ~= false then return false, "not_npc" end
-+    if read(UnitIsDeadOrGhost, unit) ~= false then return false, "not_alive" end
-+    return true
- end
- 
- local function percent(unit)
--    if read(UnitExists, unit) ~= true or read(UnitCanAttack, "player", unit) ~= true
--        or read(UnitIsPlayer, unit) ~= false or read(UnitIsDeadOrGhost, unit) ~= false then return end
-+    local valid, reason = eligible(unit)
-+    if not valid then return nil, reason end
-     local fn = UnitDetailedThreatSituation
--    if not plain(fn) or type(fn) ~= "function" then return end
-+    if not plain(fn) or type(fn) ~= "function" then return nil, "threat_api_missing" end
-     local ok, tanking, status, scaled = pcall(fn, "player", unit)
--    if not ok then return end
--    local secretTanking, secretScaled = not plain(tanking), not plain(scaled)
--    if not secretTanking and tanking ~= false then return end
--    if plain(status) and (type(status) ~= "number" or (status ~= 0 and status ~= 1)) then return end
--    if not secretScaled and (type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge) then return end
--    if secretTanking or secretScaled then
--        -- These values travel only to Blizzard's native AllowedWhenTainted
--        -- widget sinks. Never read them back, store them, format in Lua, use
--        -- them for decisions, or query an alias to obtain a plain value.
--        return "native", tanking, scaled
--    end
--    return "plain", math.floor(math.min(100, scaled) + 0.5)
--end
--
--local function makeWidget(plate)
--    -- An NQT-only layer is above the stock unit frame instead of sharing the
--    -- outer nameplate level. The same plate still owns movement and visibility.
-+    if not ok then return nil, "threat_api_refused" end
-+    local hiddenTanking, hiddenStatus, hiddenScaled = not plain(tanking), not plain(status), not plain(scaled)
-+    if not hiddenTanking and tanking == true then return nil, "holding_aggro" end
-+    if not hiddenStatus and type(status) == "number" and (status == 2 or status == 3) then
-+        return nil, "holding_aggro"
-+    end
-+    if not hiddenStatus and status ~= nil and status ~= 0 and status ~= 1 then
-+        return nil, "invalid_state"
-+    end
-+    if not hiddenScaled then
-+        if scaled == nil then return nil, "no_native_entry" end
-+        if type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge then
-+            return nil, "invalid_percentage"
-+        end
-+    end
-+    local nonTanking = (not hiddenTanking and tanking == false)
-+        or (not hiddenStatus and (status == 0 or status == 1))
-+    if nonTanking then
-+        if hiddenScaled then return "native_text", scaled end
-+        return "plain", math.floor(math.min(100, scaled) + 0.5)
-+    end
-+    if hiddenTanking then
-+        -- These opaque values may be passed only to documented native
-+        -- display sinks. No Lua formatting, comparisons, or storage.
-+        return "native_gate", scaled, tanking
-+    end
-+    return nil, "no_aggro_state"
-+end
-+
-+local function makeWidget(plate, isPreview)
-     local holder = read(CreateFrame, "Frame", nil, plate)
--    if holder and (method(holder, "IsForbidden") == true
-+    local layout = holder and field(holder, "SetSize") and field(holder, "SetPoint")
-+    if holder and ((field(holder, "IsForbidden") and method(holder, "IsForbidden") ~= false)
-         or (field(holder, "CanBeAccessedInContext") and method(holder, "CanBeAccessedInContext") ~= true)) then return end
-+    if layout then
-+        if not labelWrite(holder, "SetSize", isPreview and 100 or 36, 18)
-+            or not labelWrite(holder, "SetFrameStrata", "HIGH") then return end
-+        method(holder, "EnableMouse", false)
-+        method(holder, "Hide")
-+    else
-+        holder = nil
-+    end
-     local label = method(holder or plate, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
-     if not label then return end
-     local font = read(function() return STANDARD_TEXT_FONT end)
-     if type(font) == "string" then method(label, "SetFont", font, 12, "OUTLINE") end
-     method(label, "SetJustifyH", "RIGHT")
-     method(label, "Hide")
--    local widget = {label = label, holder = holder}
--    widgets[plate] = widget
-+    if holder and not labelWrite(label, "SetPoint", "RIGHT", holder, "RIGHT", 0, 0) then return end
-+    local widget = {label = label, holder = holder, preview = isPreview == true}
-+    if not isPreview then widgets[plate] = widget end
-     return widget
- end
- 
- local function dock(widget, anchor, plate)
-     if widget.anchor == anchor then return true end
--    local label, holder = widget.label, widget.holder
--    if holder then
--        local rootLevel = method(plate, "GetFrameLevel")
--        local barLevel = method(anchor, "GetFrameLevel")
--        if type(rootLevel) == "number" and type(barLevel) == "number" then
--            method(holder, "SetFrameLevel", math.max(rootLevel, barLevel) + 4)
--        end
--    end
-+    local layout = widget.holder or widget.label
-     widget.anchor = nil
--    method(label, "ClearAllPoints")
--    if not labelWrite(label, "SetPoint", "RIGHT", anchor, "LEFT", -5, 0) then return false end
-+    method(layout, "ClearAllPoints")
-+    if not labelWrite(layout, "SetPoint", "RIGHT", anchor, "LEFT", -5, widget.preview and 16 or 0) then return false end
-     widget.anchor = anchor
-     return true
- end
-@@ -145,20 +178,27 @@
-     return false
- end
- 
-+local function layout(widget, plate, hp, bars, outer)
-+    return tryDock(widget, plate, hp, "refusedHP")
-+        or tryDock(widget, plate, bars, "refusedBars")
-+        or tryDock(widget, plate, outer, "refusedOuter")
-+end
-+
- local function update(unit)
--    if not active or not token(unit) or not tracked[unit] then return end
-+    if not active or not token(unit) or not tracked[unit] then return "untracked" end
-     local plate = plateFor(unit)
--    if not readable(plate) then hide(unit); return end
-+    if not plate then hide(unit); return "plate_missing" end
-+    if not accessible(plate) then hide(unit); return "plate_inaccessible" end
-+    if not visible(plate) then hide(unit); return "plate_hidden" end
-     local actual = boundUnit(plate)
--    if token(actual) and actual ~= unit then hide(unit); return end
-+    if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
-     local hp, bars, outer = leftAnchors(plate)
--    if not hp and not bars and not outer then hide(unit); return end
--    local mode, value, rawScaled = percent(unit)
--    if not mode then hide(unit); return end
-+    if not hp and not bars and not outer then hide(unit); return "no_writable_anchor" end
-+    local mode, value, rawTanking = percent(unit)
-+    if not mode then hide(unit); return value end
-     local widget = widgets[plate] or makeWidget(plate)
--    if not widget or not (tryDock(widget, plate, hp, "refusedHP")
--        or tryDock(widget, plate, bars, "refusedBars")
--        or tryDock(widget, plate, outer, "refusedOuter")) then hide(unit); return end
-+    if not widget then hide(unit); return "widget_unavailable" end
-+    if not layout(widget, plate, hp, bars, outer) then hide(unit); return "anchor_refused" end
-     if drawn[unit] and drawn[unit] ~= widget then hide(unit) end
-     if widget.owner ~= unit then
-         if widget.owner then drawn[widget.owner] = nil end
-@@ -166,21 +206,29 @@
-     end
-     local label = widget.label
-     drawn[unit] = widget
--    if mode == "native" then
-+    if mode ~= "native_gate" and widget.gated then
-+        if not labelWrite(label, "SetAlpha", 1) then hide(unit); return "alpha_refused" end
-+        widget.gated = nil
-+    end
-+    if mode == "native_text" or mode == "native_gate" then
-+        if mode == "native_gate" and type(field(label, "SetAlphaFromBoolean")) ~= "function" then
-+            hide(unit); return "alpha_unavailable"
-+        end
-         if not widget.native then method(label, "SetTextColor", 1, 0.96, 0.88) end
-         widget.value, widget.native = nil, true
--        if type(field(label, "SetAlphaFromBoolean")) ~= "function"
--            or not labelWrite(label, "SetFormattedText", "%.0f%%", rawScaled)
--            or not labelWrite(label, "SetAlphaFromBoolean", value, 0, 1) then
--            hide(unit); return
-+        if not labelWrite(label, "SetFormattedText", "%.0f%%", value) then
-+            hide(unit); return "format_refused"
-+        end
-+        if mode == "native_gate" then
-+            widget.gated = true
-+            if not labelWrite(label, "SetAlphaFromBoolean", rawTanking, 0, 1) then
-+                hide(unit); return "alpha_refused"
-+            end
-         end
-     else
--        if widget.native then
--            if not labelWrite(label, "SetAlpha", 1) then hide(unit); return end
--            widget.native = nil
--        end
-+        widget.native = nil
-         if value ~= widget.value then
--            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return end
-+            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return "text_refused" end
-             widget.value = value
-             if value >= 90 then
-                 method(label, "SetTextColor", 1, 0.73, 0.34)
-@@ -189,7 +237,13 @@
-             end
-         end
-     end
--    if method(label, "IsShown") ~= true then method(label, "Show") end
-+    if widget.holder and method(widget.holder, "IsShown") ~= true then
-+        if not labelWrite(widget.holder, "Show") then hide(unit); return "show_refused" end
-+    end
-+    if method(label, "IsShown") ~= true and not labelWrite(label, "Show") then
-+        hide(unit); return "show_refused"
-+    end
-+    return mode == "native_gate" and "native_gated" or "submitted"
- end
- 
- local function updateTracked()
-@@ -211,7 +265,15 @@
-     if widget then widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil end
- end
- 
-+local function clearPreview()
-+    if not preview then return end
-+    method(preview.widget.label, "Hide")
-+    method(preview.widget.holder, "Hide")
-+    preview = nil
-+end
-+
- local function clear()
-+    clearPreview()
-     for unit in pairs(drawn) do hide(unit) end
-     for _, widget in pairs(widgets) do resetDocks(widget) end
-     tracked = {}
-@@ -243,7 +305,9 @@
-     if event == "NAME_PLATE_UNIT_ADDED" then
-         if token(unit) then
-             hide(unit)
--            resetDocks(widgets[plateFor(unit)])
-+            local plate = plateFor(unit)
-+            if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
-+            resetDocks(widgets[plate])
-             tracked[unit] = true
-             update(unit)
-         end
-@@ -251,11 +315,14 @@
-         if token(unit) then
-             hide(unit)
-             tracked[unit] = nil
-+            if preview and preview.unit == unit then clearPreview() end
-         end
-     elseif event == "PLAYER_LEAVING_WORLD" then
-         clear()
-     elseif event == "PLAYER_ENTERING_WORLD" then
-         clear(); seedVisible()
-+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
-+        updateTracked()
-     elseif token(unit) then
-         update(unit)
-     elseif event == "PLAYER_TARGET_CHANGED" then
-@@ -284,3 +351,111 @@
-         clear()
-     end
- end
-+
-+
-+local diagnosticText = {
-+    untracked = "The selected nameplate is not tracked.",
-+    plate_missing = "The selected enemy has no exposed nameplate.",
-+    plate_inaccessible = "WoW did not allow addon access to this nameplate.",
-+    plate_hidden = "This nameplate is hidden.",
-+    plate_recycled = "This nameplate was reassigned to a different unit.",
-+    no_writable_anchor = "No accessible attachment point on this nameplate.",
-+    anchor_refused = "WoW rejected the nameplate attachment.",
-+    widget_unavailable = "Could not create the display on this nameplate.",
-+    unit_missing = "The enemy unit is no longer available.",
-+    not_attackable = "The client does not report an attackable enemy.",
-+    not_npc = "The client did not confirm a non-player enemy.",
-+    not_alive = "The client did not confirm a living enemy.",
-+    threat_api_missing = "WoW's detailed threat API is unavailable.",
-+    threat_api_refused = "WoW rejected the detailed threat request.",
-+    no_native_entry = "WoW reported no percentage for you on this enemy. Damage it while another player or pet holds aggro.",
-+    holding_aggro = "You are holding aggro. The percentage is hidden by design.",
-+    invalid_state = "WoW did not report a valid threat state.",
-+    invalid_percentage = "WoW did not report a valid percentage.",
-+    no_aggro_state = "WoW did not report whether you are holding aggro.",
-+    alpha_unavailable = "WoW's native aggro display gate is unavailable.",
-+    alpha_refused = "WoW rejected the native aggro display gate.",
-+    format_refused = "WoW rejected the native percentage text.",
-+    text_refused = "The nameplate declined the text update.",
-+    show_refused = "The nameplate declined the display update.",
-+    native_gated = "Number submitted to WoW. Its native gate may still hide it while you hold aggro.",
-+    submitted = "Number submitted on the selected enemy nameplate.",
-+}
-+
-+local previewWidgets = setmetatable({}, {__mode = "k"})
-+local function previewPlate(unit, plate)
-+    if previewPending then return false, "busy" end
-+    if not field(C_Timer, "After") or not readable(plate) or not eligible(unit) then return false end
-+    clearPreview()
-+    local hp, bars, outer = leftAnchors(plate)
-+    if not hp and not bars and not outer then return false end
-+    local widget = previewWidgets[plate] or makeWidget(plate, true)
-+    if not widget then return false end
-+    previewWidgets[plate] = widget
-+    resetDocks(widget)
-+    if not layout(widget, plate, hp, bars, outer)
-+        or not labelWrite(widget.label, "SetText", "THREAT TEST") then return false end
-+    if widget.holder and not labelWrite(widget.holder, "Show") then return false end
-+    if not labelWrite(widget.label, "Show") then method(widget.holder, "Hide"); return false end
-+    local record = { unit = unit, plate = plate, widget = widget }
-+    preview, previewPending = record, true
-+    if not pcall(C_Timer.After, 4, function()
-+        previewPending = nil
-+        if preview == record then clearPreview() end
-+    end) then previewPending = nil; clearPreview(); return false end
-+    return true
-+end
-+
-+function AT.DiagnoseEnemyThreatPercent(argument)
-+    argument = argument or ""
-+    -- Local, opt-in, one-shot. No threat values or enemy identity are printed,
-+    -- and the player's current target is used solely to pick a nameplate token.
-+    if argument ~= "" and argument ~= "preview" then
-+        AT.Say("Use /nqt threatcheck or /nqt threatcheck preview.")
-+        return
-+    end
-+    if not AT.db or AT.db.enabled == false or AT.db.enemyThreatPercent ~= true then
-+        AT.Say("Enemy Threat % is off. Turn it on in NQT > Nameplates.")
-+        return
-+    end
-+    if not active then
-+        AT.Say("Enemy Threat % has not started. WoW's nameplate or threat APIs may be missing.")
-+        return
-+    end
-+    local selected
-+    for unit in pairs(tracked) do
-+        if read(UnitIsUnit, "target", unit) == true then selected = unit; break end
-+    end
-+    local alreadyTracked = selected ~= nil
-+    if not selected then
-+        local shown = read(C_NamePlate and C_NamePlate.GetNamePlates, false)
-+        if type(shown) == "table" then
-+            local checked = 0
-+            for _, plate in pairs(shown) do
-+                local unit = boundUnit(plate)
-+                if token(unit) and read(UnitIsUnit, "target", unit) == true
-+                    and plateFor(unit) == plate then selected = unit; break end
-+                checked = checked + 1
-+                if checked >= 64 then break end
-+            end
-+        end
-+    end
-+    if not selected then
-+        AT.Say("Enemy Threat %: no matching visible target plate. Target a living enemy with its nameplate on screen.")
-+        return
-+    end
-+    tracked[selected] = true
-+    local reason = update(selected)
-+    AT.Say("Enemy Threat %: " .. (diagnosticText[reason] or "Display not available.")
-+        .. (alreadyTracked and "" or " This plate was not tracked until the check."))
-+    if argument == "preview" then
-+        local success, state = previewPlate(selected, plateFor(selected))
-+        if success then
-+            AT.Say("THREAT TEST should appear above-left of that enemy for four seconds; it is not a threat reading.")
-+        elseif state == "busy" then
-+            AT.Say("Wait for the previous test marker to expire before starting another.")
-+        else
-+            AT.Say("The test marker could not be attached to that enemy.")
-+        end
-+    end
-+end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1749
-+## Version: 1.5.1750
+-## Version: 1.5.1750
++## Version: 1.5.1751
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -950,6 +950,7 @@
-         local command,rest=(arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
-         if command=="guide" then openLevelGuide();return end
-         if command=="perf" and AT.PerfCommand then AT.PerfCommand(rest);return end
-+        if command=="threatcheck" and AT.DiagnoseEnemyThreatPercent then AT.DiagnoseEnemyThreatPercent(rest);return end
-         if type(arg)=="string" and arg:match("^%s*minimap%s*$") then
-             AT.Say(AT.CheckDungeonMinimapRender and AT.CheckDungeonMinimapRender() or "Dungeon minimap check is not loaded.")
-             return
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -2957,6 +2957,21 @@
+ -- Exact English Forever MinReputation counters (not rewards, War toggles, or
+ -- addon gates); extracted from pinned native 71139/71309/71346, CC BY 4.0.
+ local rankReputationRequirements={
++    -- Current exact minimum-standing counters missing from the earlier carryover.
++    -- Efficient Games, CC BY 4.0, native quest blobs 67ff21f8 / 514a138d / 6870e125.
++    -- Eligibility says nothing about current raid access or unaccepted offers.
++    [1367]={"Magram Alliance",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381144,93,5,exact=true},
++    [1369]={"Broken Tears",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381562,93,5,exact=true},
++    [8059]={"Paragons of Power: The Demoniac's Wraps",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382925,270,5,exact=true,class=9},
++    [8062]={"Paragons of Power: The Predator's Bracers",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383023,270,5,exact=true,class=3},
++    [8064]={"Paragons of Power: The Haruspex's Belt",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},383135,270,6,exact=true,class=11},
++    [8074]={"Paragons of Power: The Augur's Belt",19,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382980,270,6,exact=true,class=7},
++    [8265]={"Defiler's Advanced Care Package",3358,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},384717,510,5,exact=true},
++    [8485]={"The Brokering of Peace",1769,"aa2aaaaa4e0ab3b2","Horde",{[71139]=true,[71309]=true,[71346]=true},382143,576,8,exact=true},
++    [9122]={"The Dread Citadel - Naxxramas",139,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},382874,529,7,exact=true},
++    [92841]={"Valley of Bones",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465669,93,6,exact=true},
++    [92894]={"Bone Raising",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},465788,93,6,exact=true},
++    [93125]={"Going Home",16651,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},466183,92,6,exact=true},
+     [1368]={"Gelkis Alliance",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381185,92,5},
+     [1370]={"Stealing Supplies",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381629,92,5},
+     [1371]={"Gizmo for Warug",405,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},381762,93,5},
+@@ -3040,7 +3055,7 @@
+ end
+ local rankFactionFields={"factionID","factionId","reputationFactionID","reputationFactionId","objectID","objectId"}
+ local rankStandingAliases={reputation=true,minReputation=true,minimumReputation=true,maxReputation=true,maximumReputation=true}
+-local function rankStandingLiveCompatible(list,p)
++local function rankStandingLiveCompatible(list,p,qid)
+     if public(list,"nil") then return true end
+     if not public(list,"table") or #list>25 then return false end
+     local seen
+@@ -3049,6 +3064,21 @@
+         local typ,kind=o.objectiveType,o.type
+         if not (public(typ,"nil") or public(typ,"number")) or not (public(kind,"nil") or public(kind,"string")) then return false end
+         if typ==6 or typ==7 or rankStandingAliases[kind] then
++            if p.exact then
++                if not rankStandingAliases[kind] and not public(kind,"nil") then return false end
++                for _,key in ipairs({"typeId","typeID"}) do
++                    local field=o[key]
++                    if not public(field,"nil") and (not public(field,"number") or field~=6) then return false end
++                end
++                for _,key in ipairs({"questID","questId"}) do
++                    local raw=o[key]
++                    if not public(raw,"nil") and (not pos(raw) or raw~=qid) then return false end
++                end
++                for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
++                    local bit=o[key]
++                    if not public(bit,"nil") and (not public(bit,"boolean") or bit==(key~="isAvailable")) then return false end
++                end
++            end
+             if seen or typ==7 or kind=="maxReputation" or kind=="maximumReputation"
+                 or typ~=nil and typ~=6
+                 or not nativeActionIdentity(o,fieldRecordFields,p[6])
+@@ -3079,8 +3109,32 @@
+         if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+             or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+     end
++    if p.exact then
++        -- A parent quest and its mode must be genuinely current. Fall back
++        -- without new standing claims if this native state is masked.
++        if not public(title,"string") or title~=p[1] then return end
++        for _,status in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
++            local read=Q and Q[status]
++            if type(read)=="function" then
++                local ok,flag=pcall(read,qid)
++                if not ok or not public(flag,"nil") and not (public(flag,"boolean") and not flag
++                    or public(flag,"number") and flag==0) then return end
++            elseif read~=nil then return end
++        end
++        local readiness=Q and Q.ReadyForTurnIn
++        if type(readiness)=="function" then
++            local ok,state=pcall(readiness,qid)
++            if not ok or not (public(state,"nil") or public(state,"boolean")
++                or public(state,"number") and (state==0 or state==1)) then return end
++        elseif readiness~=nil then return end
++        if p.class then
++            if type(UnitClass)~="function" then return end
++            local ok,_,_,cls=pcall(UnitClass,"player")
++            if not ok or not pos(cls) or cls~=p.class then return end
++        end
++    end
+     if ready then list=value(Q and Q.GetQuestObjectives,qid) end
+-    if not rankStandingLiveCompatible(list,p) then return end
++    if not rankStandingLiveCompatible(list,p,qid) then return end
+     local faction,goal=p[7],p[8]
+     if batch.snapshot[faction]==nil then batch.snapshot[faction]=AT.ReadRankQuestFactionStanding(faction) end
+     local standing=batch.snapshot[faction]
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -10,6 +10,7 @@
+ local runtime={}
+ local exactAutomaticObjective, liveMovingHandIn, readPairedOutdoorObjective, combatResumeScope
+ local crossArrivalScene, earlyCensusScope, crossArrivalRoundTrip
++local payoutCensusScope, readPaidSuccessorPoint
+ 
+ local function ordinary(v)
+     return not issecretvalue or not issecretvalue(v)
+@@ -756,7 +757,9 @@
+     runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
+     if pending and pending.quest==id and pending.char==AT.char and pending.db==AT.db then
+         local ok,status,q,_,source=pcall(AT.GetQuestRouteStatus)
+-        if ok and ordinary(status) and status=="planning" and validID(q) and q==id and ordinary(source) and source=="nearby" then
++        if ok and ordinary(status) and status=="planning" and validID(q) and q==id and ordinary(source)
++            and source==(pending.first and "nearby-turn-in" or "nearby")
++            and (not pending.first or focusTurnIn and rawequal(pending.first,focusTurnIn.firstNativeReady)) then
+             -- A not-yet-painted accelerated automatic job cannot become
+             -- the path object published for this explicit same-ID choice.
+             call(AT.CancelQuestWalking)
+@@ -996,17 +999,37 @@
+     end
+ 
+     best=best or areaFallback
++    local payoutPoint
+     if early then
+-        -- Advance only the same ordinary winner and verify its exact native
+-        -- pending objective before any focus/watch cleanup or acquisition.
+-        if not (best and best~=(early.cross and early.old.quest or focus) and not bestTurnIn and finite(bestDist)
+-            and call(Q.ReadyForTurnIn,best)==false) then return false end
+-        local target=readPairedOutdoorObjective(best,currentZone,ctx.points)
+-        if not (target and call(AT.IsBundledColdOutdoorPin,target,resumeWorld)==true
+-            and earlyCensusScope(early)) then return false end
+-        if early.cross then
+-            local w,x,y=worldPosition(target.map,target.x,target.y)
+-            if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
++        if early.paid then
++            -- A payout may only bring forward the ordinary winning ready
++            -- route, never an alternate, new pickup or approximate hand-in.
++            if not (best and best~=early.quest and bestTurnIn and bestTurnIn[1]==currentZone
++                and finite(bestDist) and not bestTurnIn.liveSight) then return false end
++            local gx,gy=readPaidSuccessorPoint(early,best,ctx.points)
++            if not (gx and gx==bestTurnIn[2] and gy==bestTurnIn[3]) then return false end
++            local w,wx,wy=worldPosition(currentZone,gx,gy)
++            local _,x,y=getPlayerWorld(ctx)
++            local _,ox,oy=worldPosition(currentZone,early.point[2],early.point[3])
++            if w~=resumeWorld or (ox-x)^2+(oy-y)^2>8^2
++                or not crossArrivalRoundTrip(early,w,currentZone,wx,wy,gx,gy)
++                or not call(AT.IsBundledColdOutdoorPin,{map=currentZone,x=gx,y=gy},w)
++                or not earlyCensusScope(early) then return false end
++            payoutPoint={quest=best,map=currentZone,side=early.side,build=early.build,owner=early.owner,db=db,
++                paid=early,poi=Q.GetQuestsOnMap,ready=Q.ReadyForTurnIn,tracked=S.GetSuperTrackedQuestID,
++                chart=M.GetBestMapForUnit,point=bestTurnIn,x=gx,y=gy,world=w,wx=wx,wy=wy}
++        else
++            -- Advance only the same ordinary winner and verify its exact native
++            -- pending objective before any focus/watch cleanup or acquisition.
++            if not (best and best~=(early.cross and early.old.quest or focus) and not bestTurnIn and finite(bestDist)
++                and call(Q.ReadyForTurnIn,best)==false) then return false end
++            local target=readPairedOutdoorObjective(best,currentZone,ctx.points)
++            if not (target and call(AT.IsBundledColdOutdoorPin,target,resumeWorld)==true
++                and earlyCensusScope(early)) then return false end
++            if early.cross then
++                local w,x,y=worldPosition(target.map,target.x,target.y)
++                if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
++            end
+         end
+         runtime.autoAlternate=nil
+         cleanFocusBeforeRanking(db,ids,watchedIDs)
+@@ -1017,7 +1040,9 @@
+         if best==focus or acquire(best,bestTurnIn) then
+             -- A normal nearby scan can reconstruct the same ready point
+             -- before its first signed path has actually been published.
++            local now=first and first.paid and call(GetTime)
+             if first and first.owner==AT.char and first.db==db and bestTurnIn
++                and (not first.paid or finite(now) and now>=first.paid.at and now-first.paid.at<=.35)
+                 and bestTurnIn[1]==first.map and bestTurnIn[2]==first.x and bestTurnIn[3]==first.y then
+                 bestTurnIn.firstNativeReady,first.point=first,bestTurnIn
+             end
+@@ -1025,6 +1050,10 @@
+             if bestTurnIn and (bestTurnIn[1] or bestTurnIn.awaitingNative or bestTurnIn.liveSight) then
+                 -- A late event must not give a cached role to another character/settings owner.
+                 bestTurnIn.autoRouteOwner,bestTurnIn.autoRouteSettings=AT.char,db
++            end
++            if payoutPoint then
++                bestTurnIn.firstNativeReady=payoutPoint
++                early.next=payoutPoint
+             end
+             autoFocusArea=currentZone or ctx and ctx.id
+             noteNear(best,ctx,bestDist)
+@@ -1342,6 +1371,53 @@
+     return gx,gy
+ end
+ 
++-- A paid transition needs agreeing stock readers and one actual named
++-- same-zone receiver. The recorded NPC only corroborates, never supplies XY.
++readPaidSuccessorPoint=function(t,id,points)
++    local log,map=C_QuestLog,t.map
++    if log~=Q or call(log.IsOnQuest,id)~=true or call(log.ReadyForTurnIn,id)~=true
++        or call(log.IsFailed,id)~=false or call(log.IsQuestDisabledForSession,id)~=false
++        or AT.IsQuestExcluded(id) then return end
++    local x,y=call(log.GetNextWaypointForMap,id,map)
++    local native,u,v=call(log.GetNextWaypoint,id)
++    if native~=map or not xyValid(x,y) or x~=u or y~=v then return end
++    points=points or call(log.GetQuestsOnMap,map)
++    if not isType(points,"table") or #points>256 then return end
++    local found
++    for _,row in ipairs(points) do
++        if not isType(row,"table") then return end
++        local quest=rawget(row,"questID")
++        if not ordinary(quest) then return end
++        if quest==id then
++            if found then return end
++            local ok,px,py=readableMovingNative(row,{quest=id,map=map})
++            local hidden,indicator=rawget(row,"isHidden"),rawget(row,"isMapIndicatorQuest")
++            if not (ok and px==x and py==y and ordinary(hidden) and (hidden==nil or hidden==false)
++                and ordinary(indicator) and (indicator==nil or indicator==false)) then return end
++            found=true
++        end
++    end
++    if not found or not matchesTurnInReference(id,map,x,y) then return end
++    local side=t.side=="Alliance" and 1 or 2
++    local refs=(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
++        or (AT.ForeverQuestNPCReferences and AT.ForeverQuestNPCReferences[id])
++        or (AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
++        or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
++    if not isType(refs,"table") or #refs>16 then return end
++    local world,wx,wy=worldPosition(map,x,y)
++    local actor
++    for _,ref in ipairs(refs) do
++        if ref[6]==0 or ref[6]==side then
++            if ref[1]~=map or ref[4]~=1 or not validID(ref[5]) or (actor and actor~=ref[5])
++                or not isType(ref[7],"string") or ref[7]=="" or not xyValid(ref[2],ref[3]) then return end
++            local w,rx,ry=worldPosition(map,ref[2],ref[3])
++            if not world or w~=world or (rx-wx)^2+(ry-wy)^2>2^2 then return end
++            actor=ref[5]
++        end
++    end
++    if actor then return x,y end
++end
++
+ function AT.GetFirstNativeReadyBodyOrigin(t)
+     if not (t and t.body and rawequal(t.point,focusTurnIn)
+         and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false) then return end
+@@ -1490,18 +1566,34 @@
+         and t.poi==Q.GetQuestsOnMap and t.ready==Q.ReadyForTurnIn
+         and t.tracked==S.GetSuperTrackedQuestID and t.chart==M.GetBestMapForUnit
+         and call(Q.IsFailed,t.quest)==false and call(Q.IsQuestDisabledForSession,t.quest)==false then
+-        local x,y=readSightReadyPacket(t,true)
++        local x,y
++        if t.paid then
++            local now=call(GetTime)
++            local old=t.paid
++            if finite(now) and now>=old.at and now-old.at<=.35
++                and call(Q.IsQuestFlaggedCompleted,old.quest)==true and call(Q.IsOnQuest,old.quest)==false
++                and call(M.HasUserWaypoint)==false and call(AT.HasPriorityWaypoint)==false
++                and not call(AT.GetLevelGuideRoutePoint) then
++                x,y=readPaidSuccessorPoint(old,t.quest)
++            end
++        else x,y=readSightReadyPacket(t,true) end
+         if x==t.x and y==t.y then
+             local world,wx,wy=worldPosition(t.map,x,y)
+             if world==t.world and finite(wx) and finite(wy)
+                 and (wx-t.wx)^2+(wy-t.wy)^2<=.1^2
+                 and readyNativeGround(t,world,wx,wy,t.body,true) then
+                 focusTurnIn.firstNativeReady=nil
++                if t.paid and runtime.zoneFirstWalk and rawequal(runtime.zoneFirstWalk.first,t) then
++                    runtime.zoneFirstWalk=nil
++                end
+                 return true
+             end
+         end
+     end
+     if rawequal(t.point,focusTurnIn) and focusTurnIn.firstNativeReady==t then
++        if t.paid and runtime.zoneFirstWalk and rawequal(runtime.zoneFirstWalk.first,t) then
++            runtime.zoneFirstWalk=nil
++        end
+         -- Retire the rejected numeric point even if stock ownership
+         -- changed, so ordinary redraws cannot keep planning from it.
+         -- Only the same current ready role may resume waiting for a
+@@ -2973,7 +3065,11 @@
+             end
+         end
+         local first=source=="nearby-turn-in" and focus==id and focusTurnIn and focusTurnIn.firstNativeReady
+-        if first and (m~=first.map or x~=first.x or y~=first.y) then first=nil end
++        if first and (m~=first.map or x~=first.x or y~=first.y) then
++            if first.paid then return id,{},nil end
++            first=nil
++        end
++        if first and first.paid then backups=nil end
+         return id,targets,backups,nil,nil,first or nil
+     end
+     local retiredNative,retiredProof
+@@ -3263,7 +3359,47 @@
+     return id==map and xyValid(a,b) and math.abs(a-u)<=.000001 and math.abs(b-v)<=.000001
+ end
+ 
++-- Only the already scheduled regular census can be promoted, and only
++-- when the paid ready quest is provably no longer held by this character.
++payoutCensusScope=function(t)
++    local old,db=t.point,AT.db
++    local order=AT.char and AT.char.trackingOrder
++    local now=call(GetTime)
++    if not (Q and M and S and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
++        and t.owner==AT.char and t.db==db and db and db.enabled==true
++        and db.autoFocus==true and db.showQuestRoute~=false and queued==t.waiting
++        and rawequal(old,focusTurnIn) and old.autoRouteOwner==t.owner and old.autoRouteSettings==db
++        and autoFocusArea==t.map and focus==t.quest and ownedSuper==t.quest
++        and not focusFromOrder and not manualHUDQuest and not retiringManual and not runtime.autoFallback
++        and (order==nil or type(order)=="table" and next(order)==nil)
++        and call(M.GetBestMapForUnit,"player")==t.map and call(UnitFactionGroup,"player")==t.side
++        and call(Q.IsOnQuest,t.quest)==false and call(Q.IsQuestFlaggedCompleted,t.quest)==true
++        and not AT.IsQuestExcluded(t.quest)
++        and finite(now) and now>=t.at and now-t.at<=.035) then return end
++    local _,build=call(GetBuildInfo)
++    if build~=t.build then return end
++    -- Do not pull forward a clear/re-watch while stock still owns A.
++    -- Waiting for its ordinary update avoids resetting a new owner.
++    local ok,watch=pcall(Q.GetQuestWatchType,t.quest)
++    if not (ok and ordinary(watch) and watch==nil and getSuper()==0
++        and call(S.IsSuperTrackingQuest)==false) then return end
++    for _,name in ipairs(splitTrackingElsewhere) do
++        local f=rawget(S,name)
++        if not ordinary(f) or type(f)=="function" and call(f)~=false then return end
++    end
++    local info=call(M.GetMapInfo,t.map)
++    if field(info,"mapID")~=t.map or field(info,"mapType")~=((Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3)
++        or (field(info,"parentMapID")~=1414 and field(info,"parentMapID")~=1415) then return end
++    local function off(fn,...)return call(fn,...)==false end
++    return off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
++        and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
++        and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
++        and off(M.IsCityMap,t.map) and off(M.HasUserWaypoint) and off(AT.HasPriorityWaypoint)
++        and not call(AT.GetLevelGuideRoutePoint)
++end
++
+ earlyCensusScope=function(t)
++    if t.paid then return payoutCensusScope(t) end
+     if t.cross then return t.empty and crossArrivalScene(t,true) end
+     return combatResumeScope(t,false)
+ end
+@@ -3322,6 +3458,35 @@
+     return false
+ end
+ 
++local function resumePaidCensus(id,xp,money)
++    local waiting,old=queued,focusTurnIn
++    if not (waiting and waiting.routine and not waiting.paid and old and validID(id) and id==focus
++        and validID(autoFocusArea) and old[1]==autoFocusArea and xyValid(old[2],old[3])
++        and finite(xp) and xp>=0 and finite(money) and money>=0
++        and Q and M and S and call(Q.IsOnQuest,id)==false and call(Q.IsQuestFlaggedCompleted,id)==true) then return end
++    local ok,status,quest,__,mode=pcall(AT.GetQuestRouteStatus)
++    if not (ok and ordinary(status) and (status=="routed" or status=="arrival") and validID(quest) and quest==id
++        and ordinary(mode) and mode=="nearby-turn-in") then return end
++    local _,build=call(GetBuildInfo)
++    local side=call(UnitFactionGroup,"player")
++    if not ((build=="71139" or build=="71309" or build=="71346") and (side=="Alliance" or side=="Horde")) then return end
++    local t={paid=true,quest=id,map=autoFocusArea,side=side,build=build,waiting=waiting,point=old,
++        owner=AT.char,db=AT.db,old={inverse=M.GetMapPosFromWorldPos},at=call(GetTime)}
++    if not payoutCensusScope(t) then return end
++    waiting.paid=true
++    if refreshQuests(nil,t) then
++        if t.next and focusTurnIn and rawequal(focusTurnIn.firstNativeReady,t.next)
++            and select(1,AT.GetQuestRouteStatus())=="planning" then
++            runtime.zoneFirstWalk={quest=t.next.quest,map=t.map,char=t.owner,db=t.db,first=t.next}
++        end
++        -- The original timer is retained as the same debounce window.
++        -- It is a no-op unless independent native events ask for a fresh
++        -- scan; the tagged payout/removal duplicates cannot allocate one.
++        waiting.paid=t
++        return true
++    end
++end
++
+ local function schedule(delay,playerChartEvent,readyHandoff)
+     if not shouldReconcile() then return end
+     if queued then
+@@ -3344,7 +3509,7 @@
+         if queued~=token then return end
+         if runtime.zoneArrival and runtime.zoneArrival.waiting==token then runtime.zoneArrival=nil end
+         queued,runtime.timer=nil,nil
+-        AT.RefreshQuests()
++        if not (type(token.paid)=="table" and not token.followup) then AT.RefreshQuests() end
+     end
+     if C_Timer and C_Timer.NewTimer then runtime.timer=C_Timer.NewTimer(delay or 0,apply)
+     elseif C_Timer and C_Timer.After then C_Timer.After(delay or 0,apply)
+@@ -3428,10 +3593,25 @@
+     runtime.frame=CreateFrame("Frame")
+     local targetEvents={QUEST_POI_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
+         QUEST_COMPLETE=true,QUEST_FINISHED=true,QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true}
+-    runtime.frame:SetScript("OnEvent",function(_,event,id,newMap)
++    runtime.frame:SetScript("OnEvent",function(_,event,id,newMap,third)
+         if not shouldReconcile() then return end
+         local db=AT.db
+         local autoRoute=db and db.enabled~=false and db.autoFocus==true and db.showQuestRoute~=false
++        local paid=queued and queued.paid
++        if autoRoute and type(paid)=="table" then
++            local order=AT.char and AT.char.trackingOrder
++            if validID(id) and id==paid.quest and paid.owner==AT.char and paid.db==db
++                and manualHUDQuest~=id and (order==nil or type(order)=="table" and next(order)==nil)
++                and (event=="QUEST_REMOVED" and ordinary(newMap) and newMap==false
++                    or event=="QUEST_TURNED_IN" and finite(newMap) and newMap>=0 and finite(third) and third>=0)
++                and call(Q.IsOnQuest,id)==false and call(Q.IsQuestFlaggedCompleted,id)==true then
++                forgetTurnInMap(id)
++                return
++            end
++            -- An untagged log/POI may mean different quest work. Do not
++            -- discard it as a duplicate of this one specific payout.
++            queued.followup=true
++        end
+         if event=="USER_WAYPOINT_UPDATED" or event=="PLAYER_REGEN_ENABLED"
+             or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_INDOORS" and call(IsIndoors)==true or not autoRoute then
+             runtime.zoneArrival=nil
+@@ -3457,7 +3637,12 @@
+             runtime.routeProjectionDirty=true
+             if resumeCrossArrival(id) then return end
+         end
+-        if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then AT.ForgetRemovedQuest(id)
++        if event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
++            if autoRoute and event=="QUEST_TURNED_IN" and resumePaidCensus(id,newMap,third) then
++                -- The ordinary census already reconciled this auto-only
++                -- completed departure. Do not enqueue a second scan.
++                forgetTurnInMap(id)
++            else AT.ForgetRemovedQuest(id) end
+         else
+             if event=="QUEST_ACCEPTED" then forgetTurnInMap(id) end
+             -- The native log can emit a burst of updates per combat or loot
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -511,6 +511,8 @@
+ 
+ Rank Quest can show the exact name to look for on certain held Forever world-object objectives, such as **Mound of Dirt** for the Scythe of Elune or **Ashen Soil** in the loyalist camp. The existing directions identify the correct location when several objects share that name. These notes do not add a target or waypoint. Source: [Efficient Games Forever 71346](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
+ 
++Active Rank Quest can show the exact minimum live standing for additional verified centaur, Zandalar, Defilers, Timbermaw and Argent Dawn quest objectives. For example, the Magram and Gelkis versions of **Valley of Bones** show their own faction, and the Revered Argent Dawn version of the Naxxramas attunement is kept separate from its other quest IDs. Standing is read from the client, not adjusted by the addon; an unreadable standing or a changed scale is not a guessed point count. This does not claim a raid or quest is available. Native requirement references: [Efficient Games Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf) (CC BY 4.0).
++
+ ### Rank Quest additional loot sources
+ 
+ Current **Recorded material sources** also lists positively observed sources for supported ordinary ingredients and cloth objectives. Cloth donation variants can share the same observed source records; they are not fresh samples. The exact client build, capture dates, creature, observed zone and solo or party count are shown, with no estimates of drop chances or changes to manual target options. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -4,7 +4,7 @@
+ local liveBoard, taxiCue, taxiText, taxiMark
+ local manualCueGeneration,manualCueBoard,manualCueLanding,manualCuePending
+ local manualBoardOpening
+-local refreshTaxiCue, liveFlightChain
++local refreshTaxiCue, liveFlightChain, liveLandingButton
+ local MAX_BOARDS, MAX_LANDS = 64, 320
+ local flightEvents={"TAXIMAP_OPENED","TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED"}
+ local function transitEnabled()
+@@ -615,6 +615,34 @@
+         and rawequal(a.stockType,b.stockType) and rawequal(a.stockName,b.stockName)
+         and rawequal(a.stockHops,b.stockHops) and rawequal(a.stockSlot,b.stockSlot)
+ end
++-- R94 already covers a competing master. At the same master the
++-- world card must not favor an unconfirmed slot over the selected native
++-- overlay winner. Verify that particular stock button and directed
++-- chain under the same open board and exact stock pin.
++local function confirmedSameBoardChoice(origin,goal,incumbent,choice,snapshot)
++    local proof=manualFlightWitness(origin,goal,snapshot)
++    local button=proof and safe(liveLandingButton,choice.land,snapshot)
++    if not ordinary(button) or not button then return end
++    local board,land=choice.board.id,choice.land.id
++    local chain=liveFlightChain(board,land,snapshot)
++    if not chain then return end
++    local latest=currentTaxiSnapshot()
++    if not latest or latest.board~=board or latest.generation~=snapshot.generation
++        or latest.map~=snapshot.map or latest.slots[board]~=snapshot.slots[board]
++        or latest.slots[land]~=snapshot.slots[land]
++        or not freshLandingMatches(latest.map,latest.nodes[board],choice.board)
++        or not freshLandingMatches(latest.map,latest.nodes[land],choice.land) then return end
++    local _,nowSelectable=liveTaxiSlot(latest,incumbent.land.id)
++    if nowSelectable=="REACHABLE" or not rawequal(safe(liveLandingButton,choice.land,latest),button) then return end
++    local current=liveFlightChain(board,land,latest)
++    if not current or #current~=#chain then return end
++    for i=1,#chain do if chain[i]~=current[i] then return end end
++    if not rawequal(safe(liveLandingButton,choice.land,latest),button)
++        or not sameManualFlightWitness(proof,manualFlightWitness(origin,goal,latest)) then return end
++    if open and openGeneration==proof.generation and rawequal(liveBoard,proof.board)
++        and transitEnabled() then return current end
++end
++
+ local function flightAdvice(origin,goal,currentOnly,snapshot)
+     if not transitEnabled() then return end
+     if not checkedPoint(origin) or not checkedPoint(goal) then return end
+@@ -625,6 +653,7 @@
+     local direct=distance(origin,goal)
+     if not direct or direct<1200 then return end
+     local best,bestLive,bestActionable,lookup,approaches,directoryDuplicates=nil,nil,nil,{},{},{}
++    local bestSelectable,overlayLanding,overlayYards
+     local allowPreference=not currentOnly and snapshot~=nil
+     for id,entry in pairs(cache) do
+         local map,landing=field(entry,"map"),field(entry,"land")
+@@ -687,6 +716,11 @@
+                             local oldWinner=(live and not bestLive) or not better or yards<better.groundYards
+                                 or yards==better.groundYards and (id<better.board.id or id==better.board.id and landID<better.land.id)
+                             local duplicates=allowPreference and directoryDuplicates[map]
++                            if allowPreference and snapshot.board==id and snapshot.map==map and liveKind=="REACHABLE"
++                                and (not overlayYards or yards<overlayYards
++                                    or yards==overlayYards and landID<overlayLanding) then
++                                overlayLanding,overlayYards=landID,yards
++                            end
+                             local actionWinner=duplicates and snapshot.board==id and snapshot.map==map
+                                 and liveKind=="REACHABLE" and not duplicates[id] and not duplicates[landID]
+                                 and (not bestActionable or yards<bestActionable.groundYards
+@@ -697,7 +731,10 @@
+                                 local option={board=board,land=land,groundYards=yards,improvement=improvement,
+                                     metric="straight-line ground access",alternate=alternate==true or nil,
+                                     detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
+-                                if oldWinner then if live then bestLive=option else best=option end end
++                                if oldWinner then
++                                    if live then bestLive=option
++                                    else best,bestSelectable=option,liveKind=="REACHABLE" end
++                                end
+                                 if actionWinner then bestActionable=option end
+                             end
+                         end
+@@ -714,6 +751,10 @@
+         if chain and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,snapshot)) then
+             best=bestActionable;best.liveChain=chain
+         end
++    elseif bestActionable and not bestSelectable and best.land.id~=bestActionable.land.id
++        and bestActionable.land.id==overlayLanding then
++        local chain=confirmedSameBoardChoice(origin,goal,best,bestActionable,snapshot)
++        if chain then best=bestActionable;best.liveChain=chain end
+     end
+     -- A recovered screen must expose the actual ordered stock route.
+     -- Never backfill missing hops from local or previously learned topology.
+@@ -2084,7 +2125,7 @@
+ 
+ -- By design these are our own noninteractive regions, not hooks to stock
+ -- buttons. Name or raw coordinate matching is unsafe on the legacy taxi map.
+-local function liveLandingButton(land,snapshot)
++liveLandingButton=function(land,snapshot)
+     local slot,kind,conflict=liveTaxiSlot(snapshot,land.id)
+     if conflict or unavailableTaxiState(kind) then return nil,true end
+     if not slot or kind~="REACHABLE" then return end
