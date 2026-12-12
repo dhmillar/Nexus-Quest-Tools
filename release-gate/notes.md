@@ -1,10 +1,9 @@
 ## Routing
-- Restores existing verified walks when WoW reports five to eight legitimate objective locations and an exact signed route is available. Recovered 73 distinct paths in tests without creating new terrain.
-- Improved selection between verified alternatives in 13 replay cases. The routes saved about 17–277 yards in those tests.
+- Keeps an already-verified route visible when WoW switches between supported overlapping map charts while the pin itself stays put. Verified across 117 distinct paths in offline replays; this does not add terrain or make unsupported pins routable.
 
-## Level Guide and Rank Quest
-- **Focus quest** starts navigation for a verified local objective or hand-in only when clicked, without replacing an existing pin or manually focused quest.
-- Rank Quest tells you when a tool needed for the current quest step really is missing from your carried bags. It leaves item use to you.
+## Level Guide
+- Shows exact approach directions before accepting 32 quests, so the next card tells you where to look instead of just listing the quest.
+- Recognizes eight supply quests when the required items are already in your bags, with an exact confirmed pickup and turn-in at the same NPC.
 
-## Dungeons
-- Maraudon now distinguishes the remaining scepter pieces, Celebras's ritual, faction-specific vial quests, and Woodwyrd's outdoor objective.
+## Dungeon and outdoor quest guidance
+- Alcaz Prison distinguishes Mason’s key from the rescue, shows only unfinished faction objectives, and verifies the note’s exact starter before guiding you to Westfall.
