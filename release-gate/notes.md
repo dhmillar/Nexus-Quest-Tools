@@ -1,6 +1,8 @@
-## Quest and map routing
-- For supported auto-tracked quest objectives, both maps can recover a verified walking path as soon as you move onto the connected ground, instead of waiting for the old retry timer. Stationary checks do not add repeated route work. Existing terrain, manual pins, and unsupported floors are unchanged.
-- Walking lines and late walking results are hidden while WoW confirms you are seated in a vehicle. Confirmed transit guidance can remain visible, and the original pin stays in place. When you get out, the maps resume only if there is a verified walking path.
+## Automatic quest routing
+- If the nearest automatically selected quest has no verified walking path, NQT can switch to another nearby eligible quest once it has solved that path. This keeps both maps from going blank in those cases. Manual pins, manually selected quests, and unreachable terrain are unchanged. Verified seven distinct scenarios across five zones.
 
 ## Level Guide
-- An unfinished exploration objective no longer appears as ready to turn in when WoW explicitly confirms it is not ready. Verified six named exploration quests using stock objective fields, including Rootwork. Real native ready-to-turn-in states are preserved.
+- Keeps a chosen chapter on the correct next quest if its offer becomes unavailable before you accept it. You can review why it is waiting or explicitly return to Auto. Verified four actual chapter transitions.
+
+## Rank Quest
+- Checks carried supplies for 21 specific quest objectives across 12 quests. It can distinguish supplies you have, confirmed missing items, and verified banked copies where supported. Unreadable counts don’t trigger a missing-item warning.
