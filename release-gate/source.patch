@@ -1,623 +1,832 @@
---- a/NQT/ForeverQuestFacts.lua
-+++ b/NQT/ForeverQuestFacts.lua
-@@ -14195,6 +14195,73 @@
-  [3128]={[9591]={record=382282,count=20,mask="ffffffffffffffff",[0]={{2927,2,10,1,71139,0},{2928,18,54,2,71139,1},{5300,8,9,1,71139,0},{5304,10,10,1,71139,0}}}},
-  [99152]={[286259]={record=479469,count=6,mask="aa2aaaaa4e0ab3b2",[1]={{260430,4,5,1,70790,0}}}},
- }
-+-- Historical, matching quest-conditioned opened NPC loot windows, not odds.
-+-- Efficient Games CC BY 4.0, archived 70938/70959/71037/71091.
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf
-+-- Item IDs, required amounts and objective records reconfirmed on 71346.
-+AT.RankQuestArchivedOpenedEvidence={
-+ [82]={[8587]={record=379952,count=5,side=0,mask="ffffffffffffffff",title="Noxious Lair Investigation",[0]={{5455,2,3,1,70959},{5456,2,4,1,70959}},[1]={{5458,2,4,1,71091}}},},
-+ [87]={[981]={record=380146,count=1,side=0,mask="ffffffffffffffff",title="Goldtooth",[0]={{327,2,2,2,70938}}},},
-+ [91]={[1075]={record=379960,count=10,side=0,mask="ffffffffffffffff",title="Solomon's Law",[0]={{568,2,2,1,70938}},[1]={{568,1,2,1,70938}}},},
-+ [99]={[3218]={record=380029,count=6,side=0,mask="ffffffffffffffff",title="Arugal's Folly",[0]={{1891,4,4,1,70959},{1894,1,2,1,70959}}},},
-+ [101]={[2378]={record=381503,count=10,side=0,mask="ffffffffffffffff",title="The Totem of Infliction",[0]={{202,1,2,1,70938}}},},
-+ [189]={[1519]={record=380124,count=15,side=0,mask="ffffffffffffffff",title="Bloodscalp Ears",[0]={{597,1,3,1,70938},{660,1,5,1,70938},{671,1,4,1,70938},{694,3,4,1,70938}},[1]={{671,1,3,1,70938}}},},
-+ [193]={[3876]={record=380078,count=1,side=0,mask="ffffffffffffffff",title="Panther Mastery",[0]={{728,2,2,2,70938}}},},
-+ [209]={[1524]={record=380022,count=18,side=0,mask="ffffffffffffffff",title="Skullsplitter Tusks",[1]={{667,2,4,1,71037},{696,1,5,1,71037}}},},
-+ [367]={[2858]={record=380346,count=5,side=0,mask="ffffffffffffffff",title="A New Plague",[0]={{1548,2,3,1,70938}}},},
-+ [451]={[3258]={record=380357,count=1,side=0,mask="ffffffffffffffff",title="A Recipe For Death",[0]={{1958,1,17,1,70959}}},},
-+ [546]={[3692]={record=380516,count=30,side=0,mask="ffffffffffffffff",title="Souvenirs of Death",[0]={{2266,3,4,1,70938},{2360,1,4,1,70938}},[1]={{2266,1,3,1,70938},{2270,1,2,1,70938}}},},
-+ [570]={[3839]={record=380592,count=1,side=0,mask="ffffffffffffffff",title="Mok'thardin's Enchantment",[0]={{772,1,10,1,70938}},[1]={{772,1,4,1,70938}}},},
-+ [571]={[3862]={record=381284,count=1,side=0,mask="ffffffffffffffff",title="Mok'thardin's Enchantment",[1]={{1557,1,8,1,71037}}},},
-+ [576]={[3897]={record=380540,count=1,side=0,mask="ffffffffffffffff",title="Keep An Eye Out",[1]={{1563,1,3,1,71037}}},},
-+ [584]={[3904]={record=380524,count=1,side=0,mask="ffffffffffffffff",title="Bloodscalp Clan Heads",[1]={{1061,3,3,3,70959}}},[3905]={record=380525,count=1,side=0,mask="ffffffffffffffff",title="Bloodscalp Clan Heads",[1]={{1062,3,3,3,70959}}},},
-+ [596]={[3915]={record=381597,count=25,side=0,mask="ffffffffffffffff",title="Bloody Bone Necklaces",[0]={{597,1,3,1,70938},{660,1,6,1,70938},{694,3,4,1,70938}},[1]={{597,1,9,2,70938},{699,1,3,2,70938}}},},
-+ [598]={[3916]={record=380290,count=25,side=0,mask="ffffffffffffffff",title="Split Bone Necklace",[1]={{780,2,3,1,71037},{784,2,3,1,71037}}},},
-+ [600]={[3917]={record=381268,count=10,side=0,mask="ffffffffffffffff",title="Venture Company Mining",[1]={{675,2,4,1,71037},{676,1,2,1,71037}}},},
-+ [605]={[3918]={record=380217,count=10,side=0,mask="ffffffffffffffff",title="Singing Blue Shards",[0]={{688,1,3,1,71091}}},},
-+ [613]={[3930]={record=381333,count=1,side=0,mask="ffffffffffffffff",title="Cracking Maury's Foot",[1]={{679,1,2,1,71037}}},},
-+ [621]={[4016]={record=381248,count=12,side=0,mask="ffffffffffffffff",title="Zanzil's Secret",[1]={{1490,1,5,1,70959},{2537,1,2,1,70959}}},},
-+ [639]={[4440]={record=380403,count=1,side=2,mask="aa2aaaaa4e0ab3b2",title="Sigil of Strom",[0]={{2588,1,14,1,70938}}},},
-+ [671]={[4495]={record=380623,count=10,side=2,mask="aa2aaaaa4e0ab3b2",title="Foul Magics",[1]={{2587,1,9,1,70938}}},},
-+ [691]={[4503]={record=381169,count=10,side=0,mask="ffffffffffffffff",title="Worth Its Weight in Gold",[0]={{2554,2,4,1,71037},{2555,1,5,1,71037}},[1]={{218029,1,2,1,71037}}},[4522]={record=381170,count=4,side=0,mask="ffffffffffffffff",title="Worth Its Weight in Gold",[1]={{2555,1,6,1,71037}}},[5040]={record=381171,count=1,side=0,mask="ffffffffffffffff",title="Worth Its Weight in Gold",[1]={{2557,1,7,1,71037}}},},
-+ [692]={[4518]={record=380663,count=1,side=0,mask="ffffffffffffffff",title="The Lost Fragments",[0]={{2791,1,45,1,70938}}},[4519]={record=380664,count=1,side=0,mask="ffffffffffffffff",title="The Lost Fragments",[0]={{2791,1,45,1,70938}}},[4520]={record=380665,count=1,side=0,mask="ffffffffffffffff",title="The Lost Fragments",[0]={{2791,1,45,1,70938}}},},
-+ [711]={[4627]={record=380542,count=3,side=0,mask="ffffffffffffffff",title="Study of the Elements: Rock",[0]={{92,3,3,1,70959}}},},
-+ [761]={[4769]={record=381115,count=8,side=0,mask="ffffffffffffffff",title="Swoop Hunting",[0]={{2969,3,3,1,70938}}},},
-+ [766]={[4804]={record=381163,count=1,side=0,mask="ffffffffffffffff",title="Mazzranache",[0]={{2958,1,2,1,70938}}},[4805]={record=381164,count=1,side=0,mask="ffffffffffffffff",title="Mazzranache",[0]={{3035,1,4,1,70938}}},[4806]={record=381165,count=1,side=0,mask="ffffffffffffffff",title="Mazzranache",[0]={{2956,1,5,1,70938}}},},
-+ [789]={[4862]={record=380649,count=10,side=0,mask="ffffffffffffffff",title="Sting of the Scorpid",[0]={{3281,1,2,1,70959}}},},
-+ [790]={[4905]={record=380806,count=1,side=0,mask="ffffffffffffffff",title="Sarkoth",[0]={{3281,2,2,1,70959}}},},
-+ [794]={[4859]={record=381383,count=1,side=0,mask="ffffffffffffffff",title="Burning Blade Medallion",[0]={{3183,2,2,1,70959}}},},
-+ [822]={[4896]={record=380857,count=1,side=0,mask="ffffffffffffffff",title="Chen's Empty Keg",[0]={{3234,1,2,1,70959}}},},
-+ [846]={[5017]={record=381152,count=6,side=0,mask="ffffffffffffffff",title="Revenge of Gann",[1]={{3378,1,6,1,70959}}},[5018]={record=381153,count=6,side=0,mask="ffffffffffffffff",title="Revenge of Gann",[1]={{3378,1,6,1,70959}}},},
-+ [958]={[5360]={record=380884,count=7,side=0,mask="ffffffffffffffff",title="Tools of the Highborne",[0]={{2176,3,3,1,71037},{2177,1,3,1,71037}}},},
-+ [1107]={[5796]={record=381008,count=10,side=0,mask="ffffffffffffffff",title="Encrusted Tail Fins",[0]={{879,3,3,1,70938}},[1]={{877,2,2,1,70938},{879,3,4,1,70938}}},},
-+ [1116]={[5803]={record=380829,count=10,side=0,mask="ffffffffffffffff",title="Dream Dust in the Swamp",[0]={{744,1,3,1,71091}}},},
-+ [1148]={[5853]={record=381507,count=3,side=2,mask="aa2aaaaa4e0ab3b2",title="Parts of the Swarm",[0]={{4130,1,4,1,70959}}},[5854]={record=381506,count=5,side=2,mask="aa2aaaaa4e0ab3b2",title="Parts of the Swarm",[0]={{4130,3,4,1,70959}}},[5855]={record=381505,count=1,side=2,mask="aa2aaaaa4e0ab3b2",title="Parts of the Swarm",[0]={{4130,1,4,1,70959}}},},
-+ [1419]={[6166]={record=381583,count=30,side=0,mask="ffffffffffffffff",title="Coyote Thieves",[1]={{2728,2,2,2,70959}}},},
-+ [2605]={[8428]={record=380348,count=1,side=0,mask="ffffffffffffffff",title="The Thirsty Goblin",[0]={{5481,1,3,1,70959}}},},
-+ [2974]={[9460]={record=382225,count=20,side=0,mask="ffffffffffffffff",title="A Grim Discovery",[0]={{7727,2,2,1,70938}}},},
-+ [3128]={[9589]={record=382281,count=6,side=0,mask="ffffffffffffffff",title="Natural Materials",[0]={{5276,1,2,1,71091}}},},
-+ [3882]={[11114]={record=382923,count=8,side=0,mask="ffffffffffffffff",title="Roll the Bones",[0]={{9162,3,4,1,71037}}},},
-+ [4503]={[11830]={record=382683,count=8,side=0,mask="ffffffffffffffff",title="Shizzle's Flyer",[0]={{9162,2,4,1,71037}}},},
-+ [7730]={[18961]={record=383939,count=20,side=0,mask="ffffffffffffffff",title="Zukk'ash Infestation",[0]={{5244,3,3,1,70938},{5245,3,3,1,70938},{5246,4,4,1,70938},{14661,2,2,1,70938}},[1]={{5245,2,2,1,71037},{14661,2,3,2,71037}}},},
-+ [7731]={[18962]={record=383975,count=1,side=0,mask="ffffffffffffffff",title="Stinglasher",[1]={{14661,2,2,2,71037}}},},
-+ [8551]={[3932]={record=384811,count=1,side=0,mask="ffffffffffffffff",title="The Captain's Chest",[1]={{1492,2,2,2,70959}}},},
-+ [91755]={[247892]={record=463378,count=12,side=0,mask="ffffffffffffffff",title="Leaves to Ligatures",[1]={{248395,2,2,1,71037}}},},
-+ [92017]={[274288]={record=463948,count=3,side=0,mask="ffffffffffffffff",title="Cleansing Winds",[0]={{249490,3,3,1,71091}}},},
-+ [92878]={[254877]={record=465743,count=1,side=2,mask="aa2aaaaa4e0ab3b2",title="Lost for Words",[1]={{222286,2,2,2,71037}}},},
-+ [93430]={[258530]={record=466557,count=1,side=0,mask="ffffffffffffffff",title="Taking the Bait Back",[0]={{757,1,2,1,70938}}},},
-+ [93827]={[263028]={record=467538,count=16,side=0,mask="ffffffffffffffff",title="Windswept Wards",[0]={{249221,3,3,1,71091},{249222,2,2,1,71091},{260826,2,2,1,71091}}},},
-+ [94535]={[265358]={record=468853,count=40,side=2,mask="aa2aaaaa4e0ab3b2",title="Bristle Hills Bandits",[1]={{255906,1,2,2,70959}}},},
-+ [94680]={[265745]={record=469086,count=3,side=2,mask="aa2aaaaa4e0ab3b2",title="Twilight Missives",[0]={{254560,3,4,1,71037}}},},
-+ [95121]={[268344]={record=469859,count=12,side=0,mask="ffffffffffffffff",title="A Taste of the Sea",[1]={{256801,1,5,1,70938}}},},
-+ [95261]={[268632]={record=470197,count=15,side=0,mask="ffffffffffffffff",title="It Takes Guts",[1]={{255851,1,2,1,70938},{258331,1,2,1,70938},{263348,2,3,1,70938}}},},
-+ [95267]={[268633]={record=470205,count=1,side=0,mask="ffffffffffffffff",title="The Monster Surfaces",[1]={{260244,2,2,2,70959}}},},
-+ [95317]={[274396]={record=473176,count=12,side=0,mask="ffffffffffffffff",title="Notation, Notation, Notation",[1]={{260422,1,3,1,71037}}},},
-+ [95425]={[269257]={record=470558,count=1,side=2,mask="aa2aaaaa4e0ab3b2",title="Unworthy Champion",[1]={{260973,2,2,2,70959}}},},
-+ [97329]={[277957]={record=475819,count=1,side=0,mask="ffffffffffffffff",title="Where's the Key?",[1]={{595,1,4,1,70938}}},},
-+ [97558]={[278242]={record=476113,count=8,side=0,mask="ffffffffffffffff",title="Hides for the Forsaken",[0]={{1554,1,2,1,70959}}},},
-+ [97663]={[278515]={record=476287,count=1,side=0,mask="ffffffffffffffff",title="Supplies and Studies",[1]={{2701,1,2,2,70959},{2715,1,7,2,70959}}},},
-+}
- AT.RankQuestSparseOpenedEvidence={
-  [6]={[182]={record=380121,count=1,mask="ffffffffffffffff",[0]={{103,1,1,1,71139,0}}}},
-  [20]={[3014]={record=380091,count=10,mask="ffffffffffffffff",[0]={{440,2,2,1,71139,0}}}},
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -716,28 +716,90 @@
-     return out
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -120,6 +120,51 @@
+     return field(tag,"tagID")==81
  end
  
-+-- Names are independent recorded *starters* for the existing exact
-+-- campaign rules, not the quest's final recipient or dungeon entrance.
-+-- Provenance: C16/C13 exact campaign joins and C32 direct Legashi capture.
-+-- Uncharted / conflicting stages are deliberately not listed here.
-+local campaignStarterNames={
-+    [208]="Hemet Nesingwary", [4321]="J.D. Collie", [5206]="Carlin Redpath",
-+    [6135]="Nathanos Blightcaller", [6136]="Nathanos Blightcaller", [6144]="Nathanos Blightcaller",
-+    [5085]="Deadwood Cauldron", [5086]="Donova Snowden", [5087]="Donova Snowden", [5121]="Donova Snowden",
-+    [5204]="Jessir Moonbow", [5385]="Remains of Trey Lightforge",
-+    [86752]="Ekkal", [86791]="Gatekeeper Rageroar", [86777]="Korsa", [86792]="Korsa", [86796]="Graal",
-+    [86797]="Korsa", [87346]="Gorn One Eye", [86814]="Gorn One Eye", [92065]="Gatekeeper Rageroar",
-+    [86804]="Elder Bramblesnap", [86925]="Legashi Cauldron", [86926]="Legashi Cauldron",
-+    [86927]="Legashi Cauldron", [86812]="Elder Bramblesnap", [86813]="Elder Bramblesnap",
-+}
-+local function addCampaignPreview(index,q,p,snapshot,chartNames)
-+    local actor=campaignStarterNames[q.id]
-+    local data=AT.ForeverLevelGuideQuests
-+    local rule=actor and read(AT.GetLevelGuideCampaignRule,q.id,data and data[q.id])
-+    local family=rule and rule[7]
-+    if not (type(family)=="table" and #family>0 and #family<=3 and id(rule[8]) and id(rule[9])
-+        and q.name==rule[5] and (p.kind=="zone" or p.kind=="dungeon" and read(AT.ForeverDungeonForQuest,q.id)==p.name)) then return end
-+    -- An additional signed giver can veto a contradictory authored
-+    -- contact, but a turn-in/loot/entrance coordinate can never supply one.
-+    local g=q.giver
-+    if g and not (g.displayOnly or g.startReference or g.pickup) and id(g.entity)
-+        and (g.entity~=rule[9] or g.map~=rule[8] or g.name~=actor) then return end
-+    local chart=chartNames[rule[8]]
-+    if chart==nil then
-+        local info=read(C_Map and C_Map.GetMapInfo,rule[8])
-+        chart=type(info)=="table" and ordinary(info.mapType) and info.mapType==3 and safeTitle(info.name) or false
-+        chartNames[rule[8]]=chart
-+    end
-+    if not chart then return end
-+    local history=snapshot.completed or {}
-+    local paid,waiting,needed,seen={},{},{},{}
-+    for _,pred in ipairs(family) do
-+        local row=id(pred) and data and data[pred]
-+        local name=row and safeTitle(row[9])
-+        local status=history[pred]
-+        if not (name and pred~=q.id and not seen[pred] and ordinary(status) and type(status)=="boolean") then return end
-+        seen[pred]=true
-+        if status then paid[#paid+1]=name
-+        else waiting[#waiting+1]=name;needed[#needed+1]=pred end
-+    end
-+    if #needed==0 then return end
-+    local entry={questID=q.id,title=q.name,actor=actor,chart=chart,mapID=rule[8],
-+        dungeon=p.kind=="dungeon" and safeTitle(p.name) or nil,paid=paid,waiting=waiting}
-+    for _,pred in ipairs(needed) do
-+        local list=index[pred]
-+        if list==nil then list={};index[pred]=list end
-+        if list then
-+            local fresh=true
-+            for _,e in ipairs(list) do if e.questID==q.id then fresh=false;break end end
-+            if fresh and #list<3 then list[#list+1]=entry
-+            elseif fresh then index[pred]=false end
++-- One exact log identity. Native visible indexed rows can precede the
++-- enumerated census; a mismatched index must not impersonate this quest.
++function AT.GetDungeonGuideNativeLogEvidence(id,inspectIndex)
++    if not positive(id) then return end
++    local Q=C_QuestLog
++    local held=safe(Q and Q.IsOnQuest,id)
++    if inspectIndex then
++        local i=safe(Q and Q.GetLogIndexForQuestID,id)
++        local row=positive(i) and i<=512 and safe(Q and Q.GetInfo,i)
++        if field(row,"questID")==id and plain(row.isHeader) and row.isHeader~=true and plain(row.isHidden) then
++            if row.isHidden==true then return "hidden" end
++            held=true
++            local ready=safe(Q and Q.ReadyForTurnIn,id)
++            local marker=field(row,"isComplete")
++            return held,ready==true or ready==1 or marker==true or marker==1,row
 +        end
 +    end
++    if held==true then
++        local ready=safe(Q and Q.ReadyForTurnIn,id)
++        if ready==true or ready==1 then return true,true end
++        if ready==false or ready==0 then return true,false end
++        return true
++    end
++    return held
 +end
- -- A short, documented hand-off can cross a chart or change from
- -- outdoor prep to dungeon work without becoming part of today's pickup plan.
- local function strictProspectUnlocks(places,snapshot)
-     local links=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
--    local unlocks={}
-+    local unlocks,campaigns,charts={},{},{}
-     for _,p in ipairs(places) do
-         for _,q in ipairs(p.lockedChains or {}) do
-             local link=links and links[q.id]
-             if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
--                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
--                and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
--                local earlier=link[1]
--                local other=unlocks[earlier]
--                if other==nil then unlocks[earlier]={quest=q,place=p}
--                elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
--                    -- Ambiguous even if the alternate isn't in this area's rows.
--                    unlocks[earlier]=false
--                end
--            end
--        end
--    end
--    return unlocks
-+                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id]) then
-+                if type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
-+                    local earlier=link[1]
-+                    local other=unlocks[earlier]
-+                    if other==nil then unlocks[earlier]={quest=q,place=p}
-+                    elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
-+                        -- Ambiguous even if the alternate isn't in this area's rows.
-+                        unlocks[earlier]=false
-+                    end
-+                elseif not link then addCampaignPreview(campaigns,q,p,snapshot,charts) end
++function AT.GetUniqueDungeonQuestRows(place,includeLocked)
++    local rows,seen,locks,rank={},{},{},{}
++    local function append(source,locked)
++        for _,q in ipairs(source or {}) do
++            local id=field(q,"id")
++            if positive(id) then
++                local strength=field(q,"held")==true and (field(q,"status")=="Turn in" and 5 or 4)
++                    or not locked and (field(q,"confirmed")==true and 3 or 2) or 1
++                if not seen[id] or strength>rank[id] then
++                    local slot=seen[id] or (#rows+1)
++                    rows[slot],seen[id],rank[id],locks[id]=q,slot,strength,locked
++                end
 +            end
 +        end
 +    end
-+    for _,list in pairs(campaigns) do
-+        if list and #list>1 then table.sort(list,function(a,b)return a.questID<b.questID end) end
-+    end
-+    return unlocks,campaigns
- end
- 
- -- These exact one-objective Forever quests have verified work on a
-@@ -877,7 +939,7 @@
-         return ((target.x-origin.x)*sizeX)^2+((target.y-origin.y)*sizeY)^2<=350^2
-     end
-     local places=snapshot.places or {}
--    local unlocks=strictProspectUnlocks(places,snapshot)
-+    local unlocks,campaigns=strictProspectUnlocks(places,snapshot)
-     local byID,areas={},{}
-     for _,p in ipairs(places) do byID[p.id]=p end
-     local outgoing,incoming={},{}
-@@ -904,7 +966,7 @@
-                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
-                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
-                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
--                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
-+                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns}
-             local unique={}
-             local list=p.quests or {}
-             local moved=incoming[p]
-@@ -1942,6 +2004,43 @@
-     return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
-         ..". It is not a confirmed pickup yet."
- end
-+-- This is only a prerequisite overview, not a Chapter to arm. The
-+-- audience must still be the character whose chart/level/offer was read.
-+function AT.GetLevelingCampaignContinuations(area,item,snapshot)
-+    local group=area and item and area.campaignNext and area.campaignNext[item.id]
-+    local stamp=snapshot and snapshot.levelingOfferIdentity
-+    local caller=characterKey()
-+    if not (group and item.actionable and item.action=="pick_up" and not item.partyDeferred
-+        and stamp and caller and caller==stamp.guid and stamp.owner==AT.char
-+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==snapshot.level
-+        and stamp.level==read(UnitLevel,"player") and id(snapshot.currentMap)
-+        and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+        and snapshot.rawPlayerMap==snapshot.currentMap and read(IsInInstance)==false
-+        and read(UnitOnTaxi,"player")==false
-+        and read(C_QuestLog and C_QuestLog.IsOnQuest,item.id)==false
-+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true) then return end
-+    local from=area.sources[item.id]
-+    if not (from and from.offerMap==snapshot.currentMap and hasOffer(from.quest,from.offerPlaceID)
-+        and from.quest.eligible==true) then return end
-+    local locale=read(GetLocale)
-+    if locale=="enUS" or locale=="enGB" then return group end
-+end
-+function AT.FormatLevelingCampaignContinuation(r,compact)
-+    local all=#r.waiting==1
-+    local contact=r.actor.." in "..r.chart
-+    if compact then
-+        return (all and ("After handing in "..r.waiting[1]..", check "..contact..".")
-+            or ("Still needed: "..table.concat(r.waiting,", ").."."))
-+            ..(r.dungeon and (" Dungeon objectives: "..r.dungeon..".") or "").." Pickup not confirmed."
-+    end
-+    local remaining=all and ("After turning this in, check for "..r.title..".")
-+        or (r.title.." still needs multiple hand-ins.")
-+    return remaining.."\nStill needed: "..table.concat(r.waiting,", ").."."
-+        ..(#r.paid>0 and ("\nAlready handed in: "..table.concat(r.paid,", ")..".") or "")
-+        .."\nRecorded contact: "..contact..". Pickup not confirmed."
-+        ..(r.dungeon and ("\nDungeon objectives: "..r.dungeon..". Party, entrance and route are not verified.") or "")
++    append(field(place,"quests"),false)
++    if includeLocked then append(field(place,"lockedChains"),true) end
++    return rows,locks
 +end
 +
- -- Chapter continuation can use the independent stock POI + exact
- -- same-quest catalog NPC match. It does not create a shared pickup stop.
- local function chapterContact(area,item,map)
-@@ -2488,7 +2587,13 @@
-         if self.preview or self.followHere then
-             self.preview,self.followHere,self.focus,self.reading=nil,nil,nil,nil
+ local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
+ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
+     local Q=C_QuestLog
+@@ -128,21 +173,22 @@
+         or field(field(result,"retiredPending"),id)==true then return "unavailable" end
+     if field(q,"eligible")==false or field(q,"journeyFailed") or field(q,"journeyUnavailable")
+         or safe(Q and Q.IsFailed,id)==true or safe(Q and Q.IsQuestDisabledForSession,id)==true then return "unavailable" end
+-    local liveHeld=safe(Q and Q.IsOnQuest,id)
+-    local held=field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
++    local liveHeld,liveReady=AT.GetDungeonGuideNativeLogEvidence(id,field(q,"held")~=true)
++    if liveHeld=="hidden" then return "unavailable" end
++    local held=liveHeld==true or field(q,"held")==true and (liveHeld~=false or field(field(result,"listedQuestIDs"),id)==true
+         or field(field(result,"pendingAccepted"),id)==true)
+     local done=field(field(result,"completed"),id)==true or safe(Q and Q.IsQuestFlaggedCompleted,id)==true
+         or safe(_G.IsQuestFlaggedCompleted,id)==true or field(field(AT.char,"levelGuideTurnIns"),id)==true
+     if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
+-    if field(q,"locked") or field(q,"dungeonNeedsPrior") then return "locked" end
+-    if held and field(q,"confirmed")==true then
+-        if field(q,"status")=="Turn in" and not field(q,"journeyLiveIncomplete") then
++    if held and (field(q,"confirmed")==true or liveHeld==true) then
++        if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete") then
+             return pending[id] and "reward_deferred" or "ready"
          end
--        return zones[1],1
-+        -- Ranked scout leads are for deliberate comparison, never a
-+        -- destination recommendation. Verified offers are still forecasts
-+        -- when the character has no space to accept anything.
-+        local best=zones[1]
-+        if id(w.result.level) and w.result.level<60 and questlogSlots(C_QuestLog,w.result)==0 then return nil,nil,"full" end
-+        if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
-+        return best,1
+         local split=field(q,"journeySplitDungeonProgress")
+         if field(split,place.id)==false or safe(AT.GetLevelGuideDungeonRewardGate,q,place)=="done_here" then return "leg_done" end
+         return "held"
      end
-     paint(desk,dark):SetAllPoints()
-     local band=paint(desk,{.105,.088,.063,1})
-@@ -3321,10 +3426,10 @@
-         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
-         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
-         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
--        local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL"
-+        local mode=a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
-             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
-             or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
--        label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
-+        label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
-         label(self.zone,self,59,25,split-75,30,a.name)
-         local starts,chains=0,0
-         for _,step in ipairs(a.rows) do
-@@ -3349,7 +3454,7 @@
-         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
-         box(rim,self,left+8,bodyTop,2,50)
-         local at=e.map==w.result.currentMap
--        local verb=(item.actionable and "Travel to " or "Scout ")..(e.hub and (e.hub..", ") or "")..e.place
-+        local verb=(item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
-         local point=e.directActor and "Offer open" or e.coords or "Area only"
-         local travel=e.directActor or at and (e.hub or e.place) or verb
-         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
-@@ -3418,7 +3523,7 @@
-         local top=bodyTop+(short and 7 or 13)
-         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
-         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
--            or (item.actionable and "Pick up " or "Check for ")..item.name
-+            or (item.actionable and "Pick up " or "Unconfirmed: ")..item.name
-         label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
-             or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
-             (item.chain and "   /   FOLLOW-UP" or ""))
-@@ -3436,7 +3541,7 @@
-         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
-         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
-         label(self.contact,self,x,headline+48,r,33,details)
--        local xp=(item.xp>0 or item.xpConfidence=="verified")
-+        local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
-             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
-         local group=groupNotice(item.groupAdvice)
-         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
-@@ -3450,6 +3555,11 @@
-         local goalY=line+(short and 23 or 31)
-         local goal=read(AT.GetLevelingFieldGoal,item.id)
-         local unlock=unlockInstruction(a,item)
-+        local continuation=AT.GetLevelingCampaignContinuations(a,item,w.result)
-+        for _,option in ipairs(continuation or {}) do
-+            local line=AT.FormatLevelingCampaignContinuation(option)
-+            unlock=unlock and (unlock.."\n\n"..line) or line
++    if field(q,"locked") or field(q,"dungeonNeedsPrior") then return "locked" end
+     if field(q,"confirmed")~=true or field(q,"status")~="Pick up" then
+         return field(q,"status")=="Recorded start" and "scout" or "unavailable"
+     end
+@@ -281,8 +327,8 @@
+         elseif state=="leg_done" then plan.legDone=plan.legDone+1
+         elseif state=="unavailable" then plan.unavailable=plan.unavailable+1 end
+     end
+-    for _,q in ipairs(field(place,"quests") or {}) do add(q) end
+-    for _,q in ipairs(field(place,"lockedChains") or {}) do add(q,true) end
++    local unique,locks=AT.GetUniqueDungeonQuestRows(place,true)
++    for _,q in ipairs(unique) do add(q,locks[q.id]) end
+     plan.available=plan.readyPickupCount>0 and not plan.belowBand and not plan.aboveBand
+ 
+     local function next(kind,label,row,map,actor,x,y,evidence)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -2451,7 +2451,7 @@
+     if woolPair then zones[woolPair.map].woolPair,zones[woolPair.map].woolTier=woolPair,woolTier end
+     if silkPair then zones[silkPair.map].silkPair,zones[silkPair.map].silkTier=silkPair,silkTier end
+     local pending,retired={},{}
+-    local pendingLogSlots=0
++    local pendingLogSlots,chargedHeld=0,{}
+     local function livePartialObjective(q)
+         if not currentArea or currentArea.kind~="zone" or not positive(currentMap)
+             or safe(Q and Q.IsFailed,q)==true then return end
+@@ -2477,6 +2477,7 @@
+             and safe(Q and Q.IsQuestDisabledForSession,q)~=true
+         if nativeHeld and not listedQuestIDs[q] then
+             pendingLogSlots=pendingLogSlots+1
++            chargedHeld[q]=true
+             pending[q]=true
+             if phase~="native_ready" then accepted[q]="native_held" end
+         end
+@@ -2569,6 +2570,26 @@
+     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
+     for q in pairs(candidates) do
+         local d,h=data[q],held[q]
++        if d and not h and not retired[q] and not hiddenQuestIDs[q] and level==reported
++            and pickupOwner==AT.char and validName(pickupGUID)
++            and (dungeonAreas[d[3]] or safe(AT.ForeverDungeonForQuest,q)) then
++            local owns,finished,native=safe(AT.GetDungeonGuideNativeLogEvidence,q,true)
++            if owns=="hidden" then
++                hiddenQuestIDs[q],blockedStarts[q]=true,true
++            elseif owns==true and not blocked(q) then
++                -- A native positive is enough to show this exact dungeon
++                -- quest as held, not enough to invent its route or contact.
++                h={title=field(native,"title"),level=knownLevel(field(native,"level"))}
++                held[q]=h
++                if finished==true then ready[q]=true end
++                if native and not listedQuestIDs[q] then
++                    listedQuestIDs[q],listedQuestCount=true,listedQuestCount+1
++                    if chargedHeld[q] then pendingLogSlots=pendingLogSlots-1;chargedHeld[q]=nil end
++                elseif not listedQuestIDs[q] and not chargedHeld[q] then
++                    pendingLogSlots,chargedHeld[q]=pendingLogSlots+1,true
++                end
++            end
 +        end
-         local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
-         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
-         local goalBottom=buttons-(noticeText and 36 or 7)
-@@ -5155,8 +5265,82 @@
+         if not d and h and safe(Q and Q.IsOnQuest,q)==true then
+             local native=AT.NQTDB and AT.NQTDB.NativeQuestDetails
+             d=native and native[q]
+@@ -5979,6 +6000,11 @@
+     end
+ end
+ AT.GetLevelGuideNextDungeonStep=nextDungeonStep
++function AT.GetDungeonBrowseStatusText(q,wait)
++    if q.journeyFailed then return "Quest failed" end
++    if q.held then return q.status=="Turn in" and not wait and "Ready to turn in" or "In progress" end
++    return q.status
++end
+ local function drawGuideObjectives(w,q,location,place)
+     local panel,content=w.objectives,w.objectivesContent
+     local rows=AT.GetLevelGuideObjectiveRows(q.id)
+@@ -5992,7 +6018,10 @@
+         for _,r in ipairs(rewards) do rows[#rows+1]=r end
+     end
+     local info=location or startDescription(q.giver)
+-    panel.start:SetText(info~="" and info or "Quest start not recorded")
++    if w.mode=="dungeons" and q.held then
++        local phase=AT.GetDungeonBrowseStatusText(q,w.dungeonRewardWaits and w.dungeonRewardWaits[q.id])
++        panel.start:SetText(phase..(info~="" and "\n"..info or ""))
++    else panel.start:SetText(info~="" and info or "Quest start not recorded") end
+     local startH=max(13,min(43,safe(panel.start.GetStringHeight,panel.start) or 13))
+     panel.scroll:ClearAllPoints()
+     panel.scroll:SetPoint("TOPLEFT",9,-31-startH);panel.scroll:SetPoint("BOTTOMRIGHT",-9,6)
+@@ -12964,7 +12993,8 @@
+ function AT.GetDungeonGuideQuestList(p,hideHeld)
+     local rows={}
+     if not p or p.kind~="dungeon" then return rows end
+-    for _,q in ipairs(p.quests or {}) do
++    local unique=AT.GetUniqueDungeonQuestRows and AT.GetUniqueDungeonQuestRows(p) or p.quests or {}
++    for _,q in ipairs(unique) do
+         -- Keep an exact held failed quest readable for retry, not actionable.
+         local failedHeld=q.held and q.confirmed and q.journeyFailed and positive(q.id)
+             and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true
+@@ -13209,8 +13239,16 @@
+     local w=guide
+     if not w or not w:IsShown() or not w.result then return end
+     w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion()
++    local journey=w.batchView and w.batchView:IsShown()
++    if not journey then
++        if w.mode=="dungeons" then
++            w.hideHeld=w.dungeonHideHeld
++            if w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(w.selection or w.renderedPlaceID)
++                and w.RefreshJourneyEvidence then w:RefreshJourneyEvidence() end
++        else w.hideHeld=w.zoneHideHeld end
++        if w.inQuestLog then w.inQuestLog:SetChecked(w.hideHeld) end
++    end
+     local result=w.result
+-    local journey=w.batchView and w.batchView:IsShown()
+     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
+     -- Separate tab ownership, not an overlay: Browse rows and map controls
+     -- must neither draw outside Journey nor receive input behind it.
+@@ -13340,6 +13378,7 @@
+         if q.held and q.confirmed and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then readyPayments[q.id]=true end
+     end
+     local browsePaymentWaits=AT.GetLevelGuidePaymentWaits(chosen,function(q)return readyPayments[q] end)
++    w.dungeonRewardWaits=w.mode=="dungeons" and browsePaymentWaits or nil
+     local wanted=w.selectedQuest
+     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
+     for i,q in ipairs(list) do
+@@ -13371,7 +13410,7 @@
+                 -- travel for this dungeon's positively finished leg.
+                 if q.held and q.status=="In log" and safe(AT.GetLevelGuideDungeonRewardGate,q,chosen)=="done_here" then
+                     legsDone=legsDone+1
+-                elseif q.fits and not q.lowXP then recommended=true end
++                elseif not q.held and q.status=="Pick up" and q.fits and not q.lowXP then recommended=true end
+             end
+         end
+         confirmed=confirmed-legsDone
+@@ -13691,12 +13730,17 @@
+             local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
+             row.waypoint.caption:SetText(heldTrack and (heldTrack=="active" and "Active" or "Track") or selected and "Stop" or "Track")
+             active(row.waypoint,selected)
+-            fitLine(row.name,w.questWidth-(canTrack and 88 or 32))
+-            fitLine(row.detail,w.questWidth-(canTrack and 88 or 32))
++            local width=w.questWidth-(canTrack and 88 or 32)
++            local showHeld=w.mode=="dungeons" and q.held==true
++            fitLine(row.name,max(45,width-(showHeld and 117 or 0)))
++            fitLine(row.detail,width)
+             local status=picked and starterSlotUnverified and "Recorded start" or q.status
+             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
+-            row.status:SetText(status)
+-            row.status:Hide()
++            row.status:SetText(showHeld and AT.GetDungeonBrowseStatusText(q,browsePaymentWaits[q.id]) or status)
++            row.status:SetShown(showHeld)
++            if showHeld then
++                row.status:ClearAllPoints();row.status:SetPoint("TOPRIGHT",canTrack and -68 or -8,-4)
++            end
+             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
+             row.status:SetTextColor(unpack(status=="Turn in" and palette.gold or status=="Pick up" and palette.teal or palette.dim))
+         end
+@@ -14039,7 +14083,11 @@
+             edgeSize=1,insets={left=1,right=1,top=1,bottom=1}})
+         canvas:SetBackdropColor(.036,.031,.024,.99);canvas:SetBackdropBorderColor(.60,.47,.28,1)
+     end
+-    w.hideHeld=pref.levelGuideHideHeld~=false
++    w.zoneHideHeld=pref.levelGuideHideHeld~=false
++    -- The Dungeon guide is also a checklist for the run you are in.
++    -- Don't inherit the other Browse tab's default "hide accepted" state.
++    w.dungeonHideHeld=pref.levelGuideDungeonHideHeld==true
++    w.hideHeld=w.zoneHideHeld
+     local preferredScale=tonumber(pref.levelGuideScale)
+     w.scalePercent=positive(preferredScale) and max(70,min(160,floor(preferredScale+.5))) or 100
+     w.npcOptions=type(pref.levelGuideNPCIcons)=="table" and pref.levelGuideNPCIcons or {}
+@@ -14109,7 +14157,13 @@
+     if check.SetHitRectInsets then check:SetHitRectInsets(0,-110,0,0) end
+     check:SetScript("OnClick",function(self)
+         w.hideHeld=self:GetChecked() and true or false
+-        pref.levelGuideHideHeld=w.hideHeld
++        if w.mode=="dungeons" then
++            w.dungeonHideHeld=w.hideHeld
++            pref.levelGuideDungeonHideHeld=w.hideHeld
++        else
++            w.zoneHideHeld=w.hideHeld
++            pref.levelGuideHideHeld=w.hideHeld
++        end
+         w.questOffset=1;render()
      end)
-     if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
-     pane.resume:Hide()
-+    local function currentWork()
-+        local s,Q=w.result,C_QuestLog
-+        local map=s and s.currentMap
-+        local guid=characterKey()
-+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
-+        if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+            and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
-+        local best
-+        for _,a in ipairs(s.places or {}) do
-+            if a.kind=="zone" then
-+                for _,q in ipairs(a.quests or {}) do
-+                    local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
-+                    local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
-+                    if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat
-+                        or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
-+                        or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
-+                        or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id])
-+                        and s.listedQuestIDs and s.listedQuestIDs[q.id] and read(Q and Q.IsOnQuest,q.id)==true
-+                        and safeTitle(q.name) then
-+                        local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
-+                        local actor=data and safeTitle(data.actor)
-+                        if data and data.map==map and (phase~="turn_in" or actor) then
-+                            local xp=id(q.exactXP) and q.exactXP or 0
-+                            if not best or (phase~=best.phase and phase=="turn_in")
-+                                or phase==best.phase and (xp>best.xp or xp==best.xp and q.id<best.id) then
-+                                local objective
-+                                if phase=="objectives" then
-+                                    local list=read(Q and Q.GetQuestObjectives,q.id)
-+                                    for _,o in ipairs(type(list)=="table" and list or {}) do
-+                                        if type(o)=="table" and ordinary(o) and ordinary(o.finished) and o.finished==false then
-+                                            objective=safeTitle(o.text)
-+                                            if objective then break end
-+                                        end
-+                                    end
-+                                end
-+                                best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
-+                                    name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
-+                                    xp=xp,quest=q,place=a}
+     check:SetScript("OnEnter",function(self)
+@@ -14165,6 +14219,7 @@
+             -- tab click can precede the queued level-up redraw.
+             if mode=="dungeons" and (w:HasQueuedGuideCensus() or w:HasGuideLevelChanged()
+                 or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
++                or w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(rememberedBrowseArea(mode))
+                 or w.HasSelectedDungeonPhaseChanged and w:HasSelectedDungeonPhaseChanged(rememberedBrowseArea(mode)))
+                 and not w:RefreshJourneyEvidence() then return end
+             if mode=="zones" and w.HasSelectedZoneReadyChanged
+@@ -14219,6 +14274,24 @@
+     end
+     function w:HasQueuedGuideCensus()
+         return refreshQueued and refreshQueued.full or false
++    end
++    function w:HasDungeonBrowseLogChanged(area)
++        if not area or not self.result or not AT.GetDungeonGuideNativeLogEvidence then return false end
++        for _,place in ipairs(self.result.places or {}) do
++            if place.id==area and place.kind=="dungeon" then
++                local rows=AT.GetUniqueDungeonQuestRows(place,true)
++                for _,q in ipairs(rows) do
++                    local owns,done=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,not q.held)
++                    if owns==true and not q.held or owns=="hidden" and not q.held
++                        or owns==true and done==true and q.held and q.status=="In log" and not q.journeyFailed
++                        or not (self.result.completed and self.result.completed[q.id]==true)
++                        and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==true
++                        and not safe(AT.IsLevelGuideActiveRepeat,q.id) then return true end
++                end
++                break
++            end
++        end
++        return false
+     end
+     function w:RefreshJourneyEvidence()
+         local result=safe(AT.BuildLevelGuide,nil,self.size)
+@@ -14716,7 +14789,22 @@
+         row:EnableMouse(true);row:RegisterForClicks("LeftButtonUp")
+         row:SetScript("OnClick",function(self)
+             if not self.record then return end
+-            menu:Hide();selectGuideQuest(w,self.record);render()
++            menu:Hide()
++            if w.mode=="dungeons" and w:HasDungeonBrowseLogChanged(w.renderedPlaceID or w.selection) then
++                local id,placeID=self.record.id,w.renderedPlaceID or w.selection
++                if w:RefreshJourneyEvidence() then
++                    for _,p in ipairs(w.result.places or {}) do
++                        if p.kind=="dungeon" and p.id==placeID then
++                            for _,q in ipairs(AT.GetDungeonGuideQuestList(p,false)) do
++                                if q.id==id then selectGuideQuest(w,q);render();return end
 +                            end
++                            break
 +                        end
 +                    end
 +                end
++                render();return
 +            end
-+        end
-+        return best
-+    end
-+    local function sameWork(a,b)
-+        return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
-+            and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
-+            and a.x==b.x and a.y==b.y
-+    end
-+    pane.localWork=theme.button(pane,"Review local quest",143,28,0,0,function(b)
-+        local intent=pane.workPress
-+        pane.workPress=nil
-+        local before=pane.work
-+        if not (b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
-+            and pane.census==w.result and pane.mode=="leveling" and frame.areaMode=="leveling"
-+            and before and pane.owner==AT.char and pane.character==characterKey()
-+            and (intent==nil or sameWork(intent,before)) and read(w.RefreshJourneyEvidence,w)==true) then return end
-+        frame:Update()
-+        local fresh=pane.work
-+        if sameWork(before,fresh) and pane:IsShown() and b:IsShown() then
-+            read(w.ShowJourneyAreaInBrowser,fresh.place,fresh.quest)
-+        end
-+    end)
-+    pane.localWork:SetScript("OnMouseDown",function(_,mouse)
-+        if mouse=="LeftButton" then pane.workPress=pane.work or false end
-+    end)
-+    pane:HookScript("OnHide",function()
-+        pane.work=nil
-+        if pane.workPress then pane.workPress=false end
-+    end)
-+    pane.localWork:Hide()
-     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
--        self.chapter=nil;self.resume:Hide()
-+        self.chapter,self.work=nil,nil;self.resume:Hide();self.localWork:Hide()
-         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
-         place(self,parent,14,14,width,194)
-         place(stripe,self,0,0,3,194)
-@@ -5195,6 +5379,33 @@
-         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
-         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
-         self:Show()
-+    end
-+    function pane:PaintScoutRecovery(why,hasZones)
-+        local here=safeTitle(w.result.currentPlaceName)
-+        self.work=currentWork()
-+        self.tag:SetText(here and ("HERE / "..here) or "LEVELING WORKSPACE")
-+        if self.work then
-+            local q=self.work
-+            self.title:SetText(q.phase=="turn_in" and "Turn in a quest here" or "Continue a quest here")
-+            self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
-+                or q.name..". "..(q.objective or "Review your current objectives."))
-+            self.next:SetText(why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
-+                or "No new leveling pickup is verified. This quest is already in your log.")
-+            place(self.localWork,self,hasZones and 181 or 15,154,143,28)
-+            self.localWork:Show()
-+        elseif why=="full" then
-+            self.title:SetText("Your quest log is full")
-+            self.summary:SetText("No new quest can be picked up yet. Finish or turn in a quest to free a slot.")
-+            self.next:SetText(hasZones and "Compare areas without changing your current plan or pin."
-+                or "The guide will check again when you have room.")
-+        else
-+            self.title:SetText("No verified leveling pickup")
-+            self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
-+            self.next:SetText("The guide updates as the game reports new offers or quest history.")
-+        end
-+        self.destination="rank"
-+        self.action.caption:SetText("Preview Top 10 Zones")
-+        self.action:SetShown(hasZones)
-     end
-     function pane:PaintChapter(chapter,hasZones)
-         self:Paint(true,true,false,hasZones)
-@@ -7257,6 +7468,14 @@
-                 end
-             end
-         end
-+        if canChoose and first then
-+            local continuation=AT.GetLevelingCampaignContinuations(a,first.item,snapshot)
-+            for _,r in ipairs(continuation or {}) do
-+                take[#take+1]={kind="inspect",title=r.title.." (after prerequisites)",
-+                    detail=AT.FormatLevelingCampaignContinuation(r,true),actor=r.actor,questID=r.questID,
-+                    mapID=r.mapID,routeEvidence="unknown",actionable=false}
-+            end
-+        end
-         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
-         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
-             stopOrder=stopOrder,compactSteps=compactSteps,
-@@ -7705,12 +7924,12 @@
-                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
-         end
-         local recordedOnly
--        local selected,rank,chapterReview
-+        local selected,rank,chapterReview,scoutRecovery
-         if planner then
-             -- A chart being browsed is never evidence of where the player is.
-             -- Keep verified areas accessible in Top 10 while location loads.
-             if knownLocation and desk then
--                selected,rank=desk:Choice(topZones,areas)
-+                selected,rank,scoutRecovery=desk:Choice(topZones,areas)
-                 chapterReview=desk:ChapterReview()
-                 if chapterReview then selected,rank=nil,nil end
-             elseif knownLocation then selected=topZones[1] end
-@@ -7734,7 +7953,7 @@
-         if planner then frame:RefreshLevelingActivity()
-         else frame.activityDecision,frame.activityCache=nil,nil end
-         local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
--            and frame:PrimaryRecoveryAction(areas,chapterReview)
-+            and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
-         if autoNext then selected,rank,focusedArea=nil,nil,nil end
-         if desk then
-             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
-@@ -7755,6 +7974,7 @@
-         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
-         areaTitle:Show();areaHint:Show()
-         local output={}
-+        local comparisonRanks
-         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
-         local leadButton=areaPicker.leadToggle
-         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
-@@ -7776,12 +7996,44 @@
-             if recordedPreview or showLeads then
-                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
-             end
--        elseif not chapterReview and not autoNext and (not planner or knownLocation) then output=recordedOnly or topZones or areas end
-+        elseif top and not selected and not recordedOnly and knownLevel and not capped then
-+            -- Top 10 numerals apply only to confirmed leveling prospects.
-+            -- Unconfirmed references stay inspectable below those results;
-+            -- order them for review, not by hypothetical rewards.
-+            comparisonRanks={}
-+            for _,a in ipairs(topZones) do
-+                if a.confirmed>(a.pickupZero or 0) then
-+                    output[#output+1]=a;comparisonRanks[a.id]=#output
-+                end
-+            end
-+            local other={}
-+            for _,a in ipairs(areas) do
-+                if not comparisonRanks[a.id] and a.confirmed<=(a.pickupZero or 0) then other[#other+1]=a end
-+            end
-+            local function gap(a)
-+                if id(a.lo) and id(a.hi) then return math.max(0,a.lo-level,level-a.hi) end
-+                return math.huge
-+            end
-+            table.sort(other,function(a,b)
-+                if a.here~=b.here then return a.here end
-+                local x,y=gap(a),gap(b)
-+                if x~=y then return x<y end
-+                if a.name~=b.name then return a.name<b.name end
-+                return a.id<b.id
-+            end)
-+            for _,a in ipairs(other) do
-+                if #output>=10 then break end
-+                output[#output+1]=a
-+            end
-+        elseif not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
-+            output=recordedOnly or topZones or areas
-+        end
-         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
-                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
-             or showLeads and ("Recorded starts: "..selected.name)
-             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
--            or (top and "Top 10 leveling zones" or "Best areas to level"))
-+            or (comparisonRanks and not next(comparisonRanks) and #output>0 and "Zone previews / No ranked leveling plans"
-+                or top and "Top 10 leveling zones" or "Best areas to level"))
-         local first=planner and selected and selected.rows[1]
-         local localStart=first and (not first.crossChartWork and selected.here or first.crossChartWork
-             and selected.sources[first.id].offerMap==w.result.currentMap)
-@@ -7799,6 +8051,11 @@
-                 and "No eligible quest starts verified. Full quest history is unavailable."
-                 or "No eligible quest starts are confirmed for this character right now."))
-         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-+            or comparisonRanks and #output>0 and (not next(comparisonRanks)
-+                and "Unranked references only. No confirmed leveling pickup; check a quest giver before traveling."
-+                or (questlogSlots(C_QuestLog,w.result)==0
-+                    and "Quest log full. Compare confirmed pickups for later; unranked leads remain unconfirmed."
-+                    or "Completed and active quests excluded. Unranked scout leads are unconfirmed."))
-             or top and not selected and (w.result.historyLoaded and
-                 "Completed and active quests excluded. Scouts are unconfirmed."
-                 or "History incomplete. Only confirmed offers count as available.")
-@@ -7838,6 +8095,8 @@
-                 emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
-                 emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
-                 emptyPane.compare:Show()
-+            elseif scoutRecovery and not autoNext then
-+                emptyPane:PaintScoutRecovery(scoutRecovery,#topZones>0)
-             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
-                 local ready=bag.disposition=="actionable"
-                 if bag==autoNext then
-@@ -7891,15 +8150,19 @@
-             row.map:Hide()
-             row:SetShown(item~=nil)
-             if item then
--                local ordinal=top and not selected and not recordedOnly and ((areaPage-1)*areaPageSize+i)
-+                local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
-+                    or not comparisonRanks and ((areaPage-1)*areaPageSize+i))
-                 row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
--                row.name:SetWidth(ordinal and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
--                row.detail:SetWidth(ordinal and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
-+                row.name:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
-+                row.detail:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
-                 row.preview:ClearAllPoints()
--                row.preview:SetPoint("RIGHT",row,"RIGHT",ordinal and 0 or -88,0)
--                if ordinal then
-+                row.preview:SetPoint("RIGHT",row,"RIGHT",comparing and 0 or -88,0)
-+                if comparing then
-                     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
-                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
-+                    if not ordinal then
-+                        caption=(count==0 and "Scout only" or "Zero XP")..(caption~="" and "  /  "..caption or "")
-+                    end
-                     if scouts>0 then
-                         caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
-                     end
++            selectGuideQuest(w,self.record);render()
+         end)
+         row:SetScript("OnEnter",function(self)
+             local q=self.record
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1689
-+## Version: 1.5.1690
+-## Version: 1.5.1690
++## Version: 1.5.1691
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -3306,7 +3306,7 @@
-     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-     if origin and origin[qid]==2 then return end
-     if recentKind then
--        -- These are exact current-build recordings, not historical NPC rates.
-+        -- Date-scoped observations need confirmed current native identity.
-         if b~=71346 or entry.side~=0 and entry.side~=side then return end
-         local typ=o.objectiveType
-         if not ordinary(typ) or typ~=nil and typ~=1 then return end
-@@ -3330,6 +3330,20 @@
-         if r[1]==npc and r[5]<=b then
-             return ("Recorded source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nToo little evidence for a drop-rate estimate."):format(
-                 r[5],r[2],r[2]==1 and "" or "s",r[3],mode==1 and "party" or "solo",r[3]==1 and "" or "s")
-+        end
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -6675,7 +6675,340 @@
+ -- Only typed outdoor charts of the northern ordinary mainland component.
+ -- These are final pin chart candidates, not alternate transport stops.
+ local gromgolGoalMaps={[1411]=true,[1440]=true,[1447]=true,[1448]=true,[1452]=true}
++-- Path 301 has two independent, ordinary dry approaches to nearby
++-- ground. Static rows are reciprocal in the signed world-0 atlas and
++-- exclude the other adjacent platform. Neither berth is a walked endpoint.
++local gromgolUndercityStages={
++[1434]={goal=1420,i=-1558,j=26,walk={
++    [2000913]="555333337",
++    [2000914]="55533337",
++    [2000925]="664",
++    [2005010]="55333337",
++    [2005011]="5533337",
++    [2005012]="553337",
++    [2005013]="55337",
++    [2005014]="15337",
++    [2005020]="64",
++    [2005021]="644",
++    [2009105]="353333337",
++    [2009106]="53333337",
++    [2009107]="5333337",
++    [2009108]="533337",
++    [2009109]="53337",
++    [2009110]="5337",
++    [2009115]="4",
++    [2009116]="44",
++    [2013203]="3333337",
++    [2013204]="333337",
++    [2013205]="33337",
++    [2013206]="3337",
++    [2013207]="337",
++    [2013208]="37",
++    [2013209]="7",
++    [2013210]="2",
++    [2013211]="8",
++    [2017299]="7333337",
++    [2017300]="733337",
++    [2017301]="73337",
++    [2017302]="7337",
++    [2017303]="737",
++    [2017304]="77",
++    [2017305]="72",
++    [2017306]="22",
++    [2017307]="82",
++    [2021395]="7733337",
++    [2021396]="773337",
++    [2021397]="77337",
++    [2021398]="7737",
++    [2021399]="777",
++    [2021400]="772",
++    [2021401]="722",
++    [2021402]="222",
++    [2021403]="822",
++    [2025491]="7773337",
++    [2025492]="777337",
++    [2025493]="77737",
++    [2025494]="7777",
++    [2025495]="7772",
++    [2025496]="7722",
++    [2025497]="7222",
++    [2029588]="777737",
++    [2029589]="77777",
++    [2029590]="77772",
++    [2029591]="77722",
++    [2029592]="77222",
++    [2033684]="777777",
++    [2033685]="777772",
++    [2009114]="",
++}},
++[1420]={goal=1434,i=259,j=28,walk={
++    [9406490]="55111111111",
++    [9406491]="51111111111",
++    [9406492]="11111111111",
++    [9406493]="61111111111",
++    [9406494]="66111111111",
++    [9410584]="5555111111",
++    [9410585]="1555111111",
++    [9410587]="5111111111",
++    [9410588]="1111111111",
++    [9410589]="6111111111",
++    [9410590]="6611111111",
++    [9414677]="555555511",
++    [9414678]="551555511",
++    [9414679]="511555511",
++    [9414680]="111555511",
++    [9414681]="555111111",
++    [9414683]="511111111",
++    [9414684]="111111111",
++    [9414685]="611111111",
++    [9414686]="661111111",
++    [9414687]="666111111",
++    [9418773]="55555551",
++    [9418774]="55555511",
++    [9418775]="51555511",
++    [9418776]="11555511",
++    [9418777]="355111111",
++    [9418778]="55111111",
++    [9418779]="51111111",
++    [9418780]="11111111",
++    [9418781]="61111111",
++    [9418782]="66111111",
++    [9418783]="66611111",
++    [9422868]="55555553",
++    [9422869]="5555555",
++    [9422870]="5555551",
++    [9422871]="5555511",
++    [9422872]="1555511",
++    [9422873]="6555511",
++    [9422875]="5111111",
++    [9422876]="1111111",
++    [9422877]="6111111",
++    [9422878]="6611111",
++    [9422879]="6661111",
++    [9426964]="55535553",
++    [9426965]="5555553",
++    [9426966]="555555",
++    [9426967]="555551",
++    [9426968]="555511",
++    [9426972]="111111",
++    [9426973]="611111",
++    [9426974]="661111",
++    [9426975]="666111",
++    [9431059]="555553333",
++    [9431060]="55335553",
++    [9431061]="5535553",
++    [9431062]="555553",
++    [9431063]="55555",
++    [9431064]="55551",
++    [9431065]="55511",
++    [9431068]="11111",
++    [9431069]="61111",
++    [9431070]="66111",
++    [9431071]="66611",
++    [9431072]="664611",
++    [9435156]="55553333",
++    [9435157]="5335553",
++    [9435158]="535553",
++    [9435159]="55553",
++    [9435160]="5555",
++    [9435161]="5551",
++    [9435162]="5511",
++    [9435163]="5111",
++    [9435164]="1111",
++    [9435165]="6111",
++    [9435166]="6611",
++    [9435167]="64611",
++    [9435168]="644611",
++    [9439252]="55353333",
++    [9439253]="5553333",
++    [9439254]="335553",
++    [9439255]="35553",
++    [9439256]="5553",
++    [9439257]="555",
++    [9439258]="551",
++    [9439259]="511",
++    [9439260]="111",
++    [9439261]="611",
++    [9439262]="4611",
++    [9439263]="44611",
++    [9439264]="444611",
++    [9443347]="553333333",
++    [9443349]="5353333",
++    [9443350]="553333",
++    [9443351]="55333",
++    [9443352]="5533",
++    [9443353]="553",
++    [9443354]="55",
++    [9443355]="51",
++    [9443356]="11",
++    [9447444]="53333333",
++    [9447445]="3353333",
++    [9447446]="353333",
++    [9447447]="53333",
++    [9447448]="5333",
++    [9447449]="533",
++    [9447450]="53",
++    [9447451]="5",
++    [9447452]="1",
++    [9451538]="3333333333",
++    [9451539]="333333333",
++    [9451540]="33333333",
++    [9451541]="3333333",
++    [9451542]="333333",
++    [9451543]="33333",
++    [9451544]="3333",
++    [9451545]="333",
++    [9451546]="33",
++    [9451547]="3",
++    [9455633]="73333333333",
++    [9455634]="7333333333",
++    [9455635]="733333333",
++    [9455636]="73333333",
++    [9455637]="7333333",
++    [9455638]="733333",
++    [9455639]="73333",
++    [9455640]="7333",
++    [9455641]="733",
++    [9455642]="73",
++    [9455643]="7",
++    [9455644]="2",
++    [9455645]="42",
++    [9455646]="442",
++    [9459729]="77333333333",
++    [9459730]="7733333333",
++    [9459731]="773333333",
++    [9459732]="77333333",
++    [9459733]="7733333",
++    [9459734]="773333",
++    [9459735]="77333",
++    [9459736]="7733",
++    [9459737]="773",
++    [9459738]="77",
++    [9459739]="72",
++    [9459740]="22",
++    [9459741]="242",
++    [9459742]="842",
++    [9459743]="8442",
++    [9459744]="48442",
++    [9463826]="7773333333",
++    [9463827]="777333333",
++    [9463828]="77733333",
++    [9463829]="7773333",
++    [9463830]="777333",
++    [9463831]="77733",
++    [9463832]="7773",
++    [9463833]="777",
++    [9463834]="772",
++    [9463835]="722",
++    [9463836]="222",
++    [9463839]="8842",
++    [9463840]="88442",
++    [9467922]="7777333333",
++    [9467923]="777733333",
++    [9467924]="77773333",
++    [9467925]="3377773",
++    [9467926]="377773",
++    [9467927]="77773",
++    [9467928]="7777",
++    [9467929]="7772",
++    [9467930]="7722",
++    [9467931]="7222",
++    [9467932]="2222",
++    [9467935]="28842",
++    [9467936]="88842",
++    [9472019]="777773333",
++    [9472020]="73377773",
++    [9472021]="3377777",
++    [9472022]="377777",
++    [9472023]="77777",
++    [9472024]="77772",
++    [9472025]="77722",
++    [9472026]="77222",
++    [9472027]="72222",
++    [9472028]="22222",
++    [9472029]="82222",
++    [9472030]="482222",
++    [9472031]="228842",
++    [9472032]="828842",
++    [9476115]="773377773",
++    [9476116]="73377777",
++    [9476117]="23377777",
++    [9476118]="777777",
++    [9476119]="777772",
++    [9476120]="777722",
++    [9476121]="777222",
++    [9476122]="772222",
++    [9476123]="722222",
++    [9476124]="222222",
++    [9476125]="822222",
++    [9476126]="882222",
++    [9476127]="8482222",
++    [9480212]="723377777",
++    [9480213]="32777777",
++    [9480214]="2777777",
++    [9480215]="2777772",
++    [9480216]="7777222",
++    [9480217]="7772222",
++    [9480218]="7722222",
++    [9480219]="7222222",
++    [9480220]="2222222",
++    [9480221]="8222222",
++    [9480222]="8822222",
++    [9480223]="8882222",
++    [9451548]="",
++}},
++}
++local function gromgolUndercityScope(rule,from,goal)
++    local maps,character,db=C_Map,AT.char,AT.db
++    local body=UnitPosition
++    if not maps or not db or db.enabled==false or db.showQuestRoute==false or db.showQuestFlightAdvice==false
++        or playerSide()~=2 or geometryEvidenceBuild()~="71139" then return end
++    local function no(fn,...)
++        local v=call(fn,...)
++        return (not issecretvalue or not issecretvalue(v)) and v==false
 +    end
-+    local archived,oldMode,newBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestArchivedOpenedEvidence,qid,item,o,"archived")
-+    if not archived then return end
-+    -- Do not compete with a newer exact, same-creature/mode receipt, even
-+    -- when the latter is shown in the separate recent-evidence line.
-+    local current,_,liveBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,o,"creature")
-+    for _,r in ipairs(current or {}) do
-+        if r[1]==npc and r[5]<=liveBuild then return end
++    local function onFoot()
++        return no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
++            and no(UnitOnTaxi,"player") and no(InCombatLockdown) and no(IsFalling)
++            and no(UnitInVehicle,"player") and no(UnitIsDeadOrGhost,"player")
 +    end
-+    for _,r in ipairs(archived) do
-+        if r[1]==npc and r[5]<newBuild then
-+            return ("Historical source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nHistorical sample only. No verified drop rate."):format(
-+                r[5],r[2],r[2]==1 and "" or "s",r[3],oldMode==1 and "party" or "solo",r[3]==1 and "" or "s")
-         end
++    if not onFoot() then return end
++    local w,x,y=project(from)
++    if w~=0 then return end
++    local X,Y=floor(x/TILE*67),floor(y/TILE*67)
++    local order=rule.walk[(X+2048)*4096+Y+2048]
++    if order==nil or #order>12 then return end
++    local D=data(from)
++    if not D or D.world~=0 or D.navigationBuild~=71139 or D.cells~=67
++        or D.topologyProof~=dryFeederTopology[0] or not D.endpointFlags2 then return end
++    local roads=factionHazards(0)
++    if not roads then return end
++    local tx,ty=rule.i-D.tx*67,rule.j-D.ty*67
++    local sx,sy=transform(D,from,true,true)
++    if not sx or sx~=X-D.tx*67 or sy~=Y-D.ty*67 or not approachSafe(D,roads,from,sx,sy) then return end
++    local mask,_,layer,narrow=bits(D,tx,ty)
++    if not mask or layer or narrow then return end
++    local native=call(maps.GetPlayerMapPosition,from.map,"player")
++    if not native or issecretvalue and issecretvalue(native) then return end
++    local a,b=call(native.GetXY,native)
++    local U,V,z,world=call(body,"player")
++    if not (finite(a) and finite(b) and abs(a-from.x)<=1e-7 and abs(b-from.y)<=1e-7
++        and finite(U) and finite(V) and finite(z) and finite(world) and world==0
++        and (U-x)^2+(V-y)^2<=.10^2 and call(AT.IsRecoveredWaypointOriginGround,from,0,U,V,z)==true) then return end
++    local p=projectOut(0,x,y,from.map,true)
++    if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
++    local raw=call(AT.GetGromgolUndercityStageWitness,from,goal)
++    if not raw or issecretvalue and issecretvalue(raw) or not rawequal(maps,C_Map)
++        or not rawequal(character,AT.char) or not rawequal(db,AT.db) or not rawequal(body,UnitPosition)
++        or not onFoot() or call(AT.IsBundledWaypointEndpointLayered,goal)~=true then return end
++    local U2,V2,z2,w2=call(body,"player")
++    if not (finite(U2) and finite(V2) and finite(z2) and finite(w2) and w2==0
++        and (U2-U)^2+(V2-V)^2<=.10^2 and abs(z2-z)<=.25) then return end
++    return D,X,Y,order,raw,x,y,rule
++end
+ local function gromgolScope(from,goal)
++    local rule=from and gromgolUndercityStages[from.map]
++    if rule and goal and goal.map==rule.goal then return gromgolUndercityScope(rule,from,goal) end
+     if not (from and goal and from.map==1434 and gromgolGoalMaps[goal.map] and AT.db
+         and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
+         and C_Map and playerSide()==2) then return end
+@@ -6736,12 +7069,12 @@
+ 
+ local function gromgolStagePath(from,goal)
+     local maps,character=C_Map,AT.char
+-    local D,A,B,order,raw=gromgolScope(from,goal)
++    local D,A,B,order,raw,_,_,rule=gromgolScope(from,goal)
+     if not D or #order==0 then return end
+     local h=factionHazards(0)
+     if not h then return end
+     local function exactPoint(x,y)
+-        local p=projectOut(0,x,y,1434)
++        local p=projectOut(0,x,y,from.map)
+         if not p then return end
+         local w,X,Y=project(p)
+         if w==0 and (x-X)^2+(y-Y)^2<=.10^2 then return p end
+@@ -6766,25 +7099,27 @@
+         p[#p+1],c[#c+1]=next,dist
+         i,j,x,y=I,J,X,Y
      end
+-    if i+D.tx*D.cells~=-1566 or j+D.ty*D.cells~=24 or dist>95
++    if i+D.tx*D.cells~=(rule and rule.i or -1566) or j+D.ty*D.cells~=(rule and rule.j or 24) or dist>95
+         or not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
+     local d,a,b,again=gromgolScope(from,goal)
+     if d~=D or a~=A or b~=B or again~=order then return end
+     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
+-        gromgolApproach={goal=raw,maps=maps,character=character}}
++        gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
++            atlas=rule and D or nil,tiles=rule and D.tiles or nil}}
  end
-@@ -3529,7 +3543,8 @@
-     button.lootWitnessObjective=witness
-     button.sparseLootSignature,button.sparseLootRecord=nil,nil
-     local exact=AT.RankQuestSparseOpenedEvidence and AT.RankQuestSparseOpenedEvidence[qid]
--    if allowLoot and id(npc) and not shared and exact and exact[sourceItem] then
-+    local archive=AT.RankQuestArchivedOpenedEvidence and AT.RankQuestArchivedOpenedEvidence[qid]
-+    if allowLoot and id(npc) and not shared and (exact and exact[sourceItem] or archive and archive[sourceItem]) then
-         button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
+ 
+ function AT.IsGromgolWalkStageCurrent(path,from)
+     local mark=path.gromgolApproach
+-    return mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)
+-        and gromgolScope(from,mark.goal)~=nil
++    if not (mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)) then return false end
++    local atlas=gromgolScope(from,mark.goal)
++    return atlas~=nil and (not mark.atlas or rawequal(atlas,mark.atlas) and rawequal(atlas.tiles,mark.tiles))
+ end
+ 
+ function AT.IsAtGromgolWalkStage(from,goal)
+-    local d,_,_,_,_,x,y=gromgolScope(from,goal)
++    local d,_,_,_,_,x,y,rule=gromgolScope(from,goal)
+     if not d then return false end
+-    local A,B=(-1566+.5)*TILE/67,(24+.5)*TILE/67
+-    return (x-A)^2+(y-B)^2<=6^2
++    local A,B=((rule and rule.i or -1566)+.5)*TILE/67,((rule and rule.j or 24)+.5)*TILE/67
++    return (x-A)^2+(y-B)^2<=6^2,rule and (rule.goal==1420 and "Undercity" or "Grom'gol")
+ end
+ 
+ -- SPF 1.51.1 GPL-3.0-or-later derived terrain: World 1 tile 1185,
+@@ -7376,7 +7711,8 @@
+         job=job or normal
+         return function() stopped=true;if job then job() end end
      end
-     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
+-    if from and to and from.map==1434 and gromgolGoalMaps[to.map] then
++    local port=from and gromgolUndercityStages[from.map]
++    if from and to and ((from.map==1434 and gromgolGoalMaps[to.map]) or port and port.goal==to.map) then
+         local function resolved(path,why,...)
+             if not path and why=="offmesh" then
+                 local partial=gromgolStagePath(from,to)
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -559,6 +559,9 @@
+ -- Undercity tower sits outside that chart and must not use this alias.
+ local orgrimmarFromGromgol={map=1411,world=1,wx=1360.9,wy=-4631.3,x=.505,y=.127,name="Orgrimmar zeppelin tower"}
+ local gromgolToOrgrimmar={map=1434,world=0,wx=-12464,wy=231.6,x=.312,y=.304,name="Grom'gol zeppelin tower"}
++-- Path 301 is a different pair of platforms on the same continent.
++local gromgolToUndercity={map=1434,world=0,wx=-12406.9,wy=211.8,x=.315,y=.291,name="Grom'gol zeppelin tower"}
++local undercityToGromgol={map=1420,world=0,wx=2062.6,wy=235.3,x=.619,y=.589,name="Undercity zeppelin tower"}
+ -- Path 293. Do not conflate its Auberdine pier with another ferry.
+ local ruttheranDock={map=1438,world=1,wx=8532.0,wy=1023.7,x=.548,y=.972,name="Rut'theran Village"}
+ local auberdineRuttheran={map=1439,world=1,wx=6594.4,wy=759.8,x=.333,y=.398,name="Auberdine"}
+@@ -584,8 +587,7 @@
+     {orgrimmarFromGromgol,gromgolToOrgrimmar,"Horde","zeppelin"},
+     {{map=1411,world=1,wx=1318.1,wy=-4658,x=.510,y=.139,name="Orgrimmar zeppelin tower"},
+      {map=1420,world=0,wx=2062.4,wy=293,x=.606,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
+-    {{map=1434,world=0,wx=-12406.9,wy=211.8,x=.315,y=.291,name="Grom'gol zeppelin tower"},
+-     {map=1420,world=0,wx=2062.6,wy=235.3,x=.619,y=.589,name="Undercity zeppelin tower"},"Horde","zeppelin"},
++    {gromgolToUndercity,undercityToGromgol,"Horde","zeppelin"},
+ }
+ -- TaxiPathNode 303: both 71139 Feralas stops share one chart.
+ -- Ship-stop anchors are for guidance only, never as walking vertices.
+@@ -612,6 +614,52 @@
+     local world,wx,wy=fromMap(chart,actual)
+     if world~=dock.world or (wx-dock.wx)^2+(wy-dock.wy)^2>2^2 then return end
+     return actual
++end
++
++-- Only an exact stock destination at the opposite path-301 stop can
++-- sponsor the already certified first walk. The two adjacent Orgrimmar
++-- platforms are not equivalent. Neither transport anchor is a walk goal.
++function AT.GetGromgolUndercityStageWitness(origin,goal)
++    local maps,character,db=C_Map,AT.char,AT.db
++    if not maps or not transitEnabled() or not verifiedTransportBuild()
++        or not checkedPoint(origin) or not checkedPoint(goal) then return end
++    local from,to=gromgolToUndercity,undercityToGromgol
++    if origin.map==to.map then from,to=to,from end
++    if origin.map~=from.map or goal.map~=to.map then return end
++    local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
++        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
++        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
++    local function current()
++        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
++            or not transitEnabled() or not verifiedTransportBuild() or safe(UnitFactionGroup,"player")~="Horde"
++            or not rawequal(read,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
++            or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(info,maps.GetMapInfo)
++            or not rawequal(city,maps.IsCityMap) or not rawequal(position,maps.GetPlayerMapPosition)
++            or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
++            or safe(best,"player")~=from.map or safe(has)~=true then return end
++        local nav,kind=safe(AT.GetWalkingNavigationID)
++        local raw=safe(AT.GetNativeUserWaypoint)
++        if num(nav) and nav==-1 and ordinary(kind) and kind=="waypoint"
++            and checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
++            and safe(AT.IsActiveTownServiceWaypoint,raw)~=true then return raw end
++    end
++    if not current() then return end
++    local kinds=Enum and Enum.UIMapType
++    local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
++    local root=safe(info,1415)
++    if field(root,"mapID")~=1415 or field(root,"mapType")~=continent or field(root,"parentMapID")~=947 then return end
++    for _,p in ipairs({from,to}) do
++        local row=safe(info,p.map)
++        if field(row,"mapID")~=p.map or field(row,"mapType")~=zone or field(row,"parentMapID")~=1415
++            or safe(city,p.map)~=false then return end
++        local stop=projectShipStop(p)
++        if not stop then return end
++        local w,x,y=fromMap(p.map,stop)
++        if w~=0 or (x-p.wx)^2+(y-p.wy)^2>.10^2 then return end
++    end
++    local w,x,y=fromMap(goal.map,goal)
++    if w~=0 or (x-to.wx)^2+(y-to.wy)^2>.10^2 then return end
++    return current()
+ end
+ 
+ -- Exact native outbound path-285 witness for the separate Grom'gol
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -808,7 +808,14 @@
+     end
+     local playerMap=origin.map
+     if kind=="waypoint" and status=="zeppelin_staging" then
+-        if call(AT.IsAtGromgolWalkStage,origin,target)==true then
++        local at,station=call(AT.IsAtGromgolWalkStage,origin,target)
++        if at==true then
++            if station=="Undercity" or station=="Grom'gol" then
++                -- These are Blizzard's destination-specific masters and
++                -- the same NPCs in our Forever transit directory (12137/3150).
++                local master=station=="Undercity" and "Squibby Overspeck" or "Hin Denburg"
++                return "Verified walking ends here. Ask "..master.." about the zeppelin to "..station..". The boarding path is not verified.",false,"zeppelin_option"
++            end
+             return "Walk toward Grom'gol zeppelin tower for Orgrimmar. The verified walking line ends before the tower.",false,"zeppelin_option"
+         end
+         return
+@@ -1004,7 +1011,8 @@
+     end
+ 
+     if walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach) then
+-        local map=snapshot.path.gromgolApproach and 1434 or 1441
++        local mark=snapshot.path.gromgolApproach
++        local map=mark and (mark.source or 1434) or 1441
+         local validate=snapshot.path.gromgolApproach and AT.IsGromgolWalkStageCurrent or AT.IsFreewindWalkStageCurrent
+         local pos=call(C_Map.GetPlayerMapPosition,map,"player")
+         local x,y=travelXY(pos)

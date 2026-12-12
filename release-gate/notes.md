@@ -1,9 +1,7 @@
-## Level Guide: confirmed work before scouting
-- Auto no longer turns an unconfirmed scout lead into a destination. If your quest log is full, it points out verified local work you can finish or turn in, when available. A real new quest can still lead once there is room.
-- Top 10 Zones separates scout-only and zero-XP areas from confirmed leveling recommendations. Scouts remain available to preview and are not counted as available quests or reported XP.
-- Steps names the completed and outstanding prerequisites for supported campaign handoffs. The next contact stays conditional until the game actually reports an offer.
+## Dungeon Guide: already in your quest log
+- Held dungeon quests now show **In progress** or **Ready to turn in**, and are visible by default. The Dungeons tab’s Hide In-Log Quests switch is independent.
+- The list and quest details recheck acceptance rather than asking you to pick up a quest you already accepted. This also handles delayed quest-log updates.
 
-## Rank Quest: historical loot evidence
-- Added historical loot samples for 106 exact creature/item/mode combinations across 61 quests. Tooltip notes identify the game build and sample size, do not report a current drop rate, and do not change your targets.
-
-Tested in offline replays. No change to routing, and no claim of complete zone quest coverage.
+## Grom’gol–Undercity zeppelin approaches
+- Pins on the two supported docks now get the verified dry walk to the named flight-stage contact. The line ends before boarding; the addon doesn’t claim to know the platform or the arrival walk.
+- Verified 272 starting positions in offline replays. Existing pins are not changed.
