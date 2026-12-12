@@ -1147,6 +1147,9 @@ local function drawQuestHover()
     if row.clockShown and row.clockSeconds and not row.partyOnly then
         tip:AddLine("Time left: "..row.clock:GetText().."  |  Live quest timer",1,.78,.41,true)
     end
+    if row.feeText and not row.partyOnly then
+        tip:AddLine(row.feeText,1,row.feeShort and .52 or .78,.40,true)
+    end
     addPartyTooltip(tip,snapshot,usingStock)
     if not row.partyOnly then
         tip:AddLine("Click: open on map  |  Ctrl-click: queue  |  Right-click: exclude",.48,.91,.82,true)
@@ -3358,6 +3361,20 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             end
         end
     end
+    if b.feeText then
+        local stockMoney
+        for _,o in ipairs(is(list,"table") and list or {}) do
+            local kind=field(o,"type")
+            local typ=field(o,"objectiveType")
+            local wording=field(o,"text")
+            if (kind=="money" or typ==8) and is(wording,"string") and wording~="" then
+                stockMoney=true;break
+            end
+        end
+        -- Stock clients that already include a real money counter should not
+        -- get a second visible cost row. The hover still offers the shortfall.
+        if not stockMoney then add(b.feeText,0,1,b.feeShort and .52 or .78,.40) end
+    end
     local partyEnabled=AT.db.questPartyProgress~=false
     local showParty=partyEnabled and inlineParty
     local missing,missingGUIDs,offered={}, {}, {}
@@ -4063,6 +4080,54 @@ function lifecycle.clockViewport()
     end
 end
 
+function lifecycle.feeBalance()
+    local balance=call(GetMoney)
+    if is(balance,"number") and balance>=0 and balance<2^53 and balance%1==0 then return balance end
+end
+
+function lifecycle.feeCoins(amount)
+    local gold,silver,copper=math.floor(amount/10000),math.floor(amount/100)%100,amount%100
+    local parts={}
+    if gold>0 then parts[#parts+1]=gold.."g" end
+    if silver>0 then parts[#parts+1]=silver.."s" end
+    if copper>0 or #parts==0 then parts[#parts+1]=copper.."c" end
+    return table.concat(parts," ")
+end
+
+function lifecycle.feeForQuest(batch,row)
+    if row.partyOnly or not Q or not id(row.id) or type(Q.GetRequiredMoney)~="function" then return end
+    -- Always supply the exact quest ID. The nil argument means the player's
+    -- selected quest and would leak another quest's fee into this row.
+    local required=call(Q.GetRequiredMoney,row.id)
+    if not id(required) or required>=2^53 then return end
+    local owned=call(Q.IsOnQuest,row.id)
+    local failed=call(Q.IsFailed,row.id)
+    local disabled=call(Q.IsQuestDisabledForSession,row.id)
+    if not is(owned,"boolean") or not owned or not ordinary(failed) or failed==true
+        or not ordinary(disabled) or disabled==true then return end
+    if batch.maximum==0 then batch.balance=lifecycle.feeBalance() end
+    batch.maximum=math.max(batch.maximum,required)
+    local balance=batch.balance
+    local short=balance and balance<required and (required-balance) or nil
+    local label="Quest cost: "..lifecycle.feeCoins(required)
+    if short then label=label.."  ·  "..lifecycle.feeCoins(short).." short" end
+    return label,short
+end
+
+function lifecycle.feeMoneyChanged()
+    if not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
+        or hud.IsVisible and not hud:IsVisible() then return end
+    local batch=lifecycle.feeView
+    if not batch or batch.maximum==0 then return end
+    local now=lifecycle.feeBalance()
+    if now==batch.balance then return end
+    if now and batch.balance and now>=batch.maximum and batch.balance>=batch.maximum then
+        -- All displayed costs are covered in both snapshots. No quest redraw.
+        batch.balance=now;return
+    end
+    pushRefresh()
+end
+
 local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     local activeID,source=call(AT.GetQuestNavigationID)
@@ -4317,6 +4382,8 @@ local function arrange()
     end
     drawTree("progress","In Progress",progress)
     drawTree("completed","Completed",completed)
+    local feeView={maximum=0}
+    lifecycle.feeView=feeView
     for _,e in ipairs(visual) do
         if e.group then
             shownGroups=shownGroups+1
@@ -4364,6 +4431,7 @@ local function arrange()
             local b=hud.rows[shownRows] or addRow(shownRows)
             if b.qid~=q.id then lifecycle.clockHide(b) end
             b.qid,b.partyOnly=q.id,q.partyOnly
+            b.feeText,b.feeShort=lifecycle.feeForQuest(feeView,q)
             b.clockEligible=not q.complete and not q.partyOnly
             b.clockTop,b.clockTheme,b.clockDirty=yOffset,a,true
             b.turnInLabel,b.turnInName=nil,nil
@@ -4480,6 +4548,7 @@ local function arrange()
     for n=shownRows+1,#hud.rows do
         local row=hud.rows[n]
         lifecycle.clockHide(row)
+        row.feeText,row.feeShort=nil,nil
         row.qid,row.item.link,row.clockEligible=nil,nil,nil
         row:Hide()
     end
@@ -4687,7 +4756,10 @@ function lifecycle.sync()
 end
 
 function AT.RefreshQuestHUD()
-    if not lifecycle.wants() or AT.db.questHUDCollapsed then lifecycle.clockStop() end
+    if not lifecycle.wants() or AT.db.questHUDCollapsed then
+        lifecycle.clockStop()
+        lifecycle.feeView=nil
+    end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
         if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock)) then
@@ -5207,9 +5279,10 @@ function AT.InitQuestHUD()
     local watcher=CreateFrame("Frame")
     lifecycle.watcher=watcher
     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
-        "QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
+        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
+        if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_PORTRAIT_UPDATE" then
             if event=="PLAYER_TARGET_CHANGED" or (ordinary(first) and first=="target") then AT.RefreshRankQuestMobPortraits() end
             return

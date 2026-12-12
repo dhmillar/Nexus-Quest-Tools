@@ -5451,4 +5451,5 @@ AT.LevelGuideHistoricalStartLeads={
 -- https://db.icy-veins.com/wow-forever/quests/1100
 -- Forever 71139's Globe starts #6922 only when the native slot confirms it.
 -- The legacy recorded #909 uses the same item/name and cannot supply that proof.
-AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922}
+-- The native Horde moulding requires its own #94973 slot metadata.
+AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973}

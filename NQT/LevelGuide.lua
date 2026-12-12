@@ -1580,20 +1580,22 @@ local function nativeTurnInDialog()
     local progress,continue=_G.QuestFrameProgressPanel,_G.QuestFrameCompleteButton
     local ready=safe(reward and reward.IsVisible,reward)==true
         and safe(complete and complete.IsVisible,complete)==true
+    local stage=ready and "reward" or nil
     if not ready and safe(progress and progress.IsVisible,progress)==true
         and safe(continue and continue.IsVisible,continue)==true then
         local eligible=safe(IsQuestCompletable)
         ready=eligible==true or eligible==1
+        if ready then stage="progress" end
     end
     if ready and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
         local id,name=safe(GetQuestID),safe(UnitName,"questnpc")
         if positive(id) and id==floor(id) and validName(name)
-            and (id~=1442 or name=="Thundris Windweaver") then return id,name end
+            and (id~=1442 or name=="Thundris Windweaver") then return id,name,stage end
     end
 end
 local function nativeTurnInChart(id)
-    local q,name=nativeTurnInDialog()
-    if q==id then return outdoor(safe(M and M.GetBestMapForUnit,"player")),name end
+    local q,name,stage=nativeTurnInDialog()
+    if q==id then return outdoor(safe(M and M.GetBestMapForUnit,"player")),name,stage end
 end
 local acceptedOwner,acceptedStarts=nil,{}
 local function characterAcceptances()
@@ -4480,6 +4482,18 @@ function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
     -- neither draws a new marker nor starts navigation.
     return {id=q.id,phase=phase,map=chart,zone=name,actor=actor,
         x=validPoint(x,y) and x or nil,y=validPoint(x,y) and y or nil}
+end
+
+-- The actual open hand-in UI is stronger than a lagging ready bit.
+-- No cached actor, old panel, coordinates or permission to interact.
+function AT.GetLevelGuideFollowHandInDialog(q,snapshot)
+    if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
+        or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)
+        or safe(IsInInstance)~=false or not logIdentity(q.id,true) or characterAcceptances()[q.id]==false
+        or safe(Q and Q.IsQuestDisabledForSession,q.id)==true or safe(Q and Q.IsFailed,q.id)==true then return end
+    local map,actor,stage=nativeTurnInChart(q.id)
+    if map==snapshot.currentMap and outdoorForPlayer()==map and validName(actor)
+        and (not q.journeyDialogActor or q.journeyDialogActor==actor) then return actor,stage end
 end
 
 local function heldGuideLivePhase(quest,status)
@@ -13132,8 +13146,9 @@ render=function()
     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
         selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
-    local bfdSlotUnverified=dungeonPlan and dungeonPlan.blackfathomQuest
+    local starterSlotUnverified=dungeonPlan and (dungeonPlan.blackfathomQuest
         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
+        or dungeonPlan.kroldokQuest and dungeonPlan.kroldokQuest.stage=="starter_unconfirmed")
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
@@ -13166,7 +13181,7 @@ render=function()
     local heldPreview,location,pinKey=nil,nil,selectedQuest and selectedQuest.id
     local selectedHeld=selectedQuest and selectedQuest.held
     local dungeonPrep=w.mode=="dungeons" and selectedQuest and not selectedHeld
-    local pickupProof=dungeonPrep and not bfdSlotUnverified and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
+    local pickupProof=dungeonPrep and not starterSlotUnverified and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
     if dungeonPrep then
         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
@@ -13231,7 +13246,7 @@ render=function()
     w.objectives.start:SetShown(selectedQuest~=nil)
     if selectedQuest then
         local detailQuest=selectedQuest
-        if bfdSlotUnverified then
+        if starterSlotUnverified then
             detailQuest={}
             for k,v in pairs(selectedQuest) do detailQuest[k]=v end
             detailQuest.status,detailQuest.confirmed,detailQuest.giver,detailQuest.journeyCarriedStartItem="Recorded start",false,nil,nil
@@ -13413,8 +13428,8 @@ render=function()
             active(row.waypoint,selected)
             fitLine(row.name,w.questWidth-(canTrack and 88 or 32))
             fitLine(row.detail,w.questWidth-(canTrack and 88 or 32))
-            local status=picked and bfdSlotUnverified and "Recorded start" or q.status
-            if picked and bfdSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
+            local status=picked and starterSlotUnverified and "Recorded start" or q.status
+            if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             row.status:SetText(status)
             row.status:Hide()
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
@@ -14756,6 +14771,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local kroldok=w.dungeonPlan and w.dungeonPlan.kroldokQuest
+                if w.mode=="dungeons" and kroldok and w.selectedQuest==kroldok.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckKroldokQuestBagChange,result,kroldok.questID,kroldok.state)==true then
+                    queueRefresh(false,true) -- selected quest's exact materials or item only
                 end
                 local bfd=w.dungeonPlan and w.dungeonPlan.blackfathomQuest
                 if w.mode=="dungeons" and bfd and w.selectedQuest==bfd.questID

@@ -2815,6 +2815,13 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local q=trackedRecord(qid)
         if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
         if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
+        local actor,dialog=read(AT.GetLevelGuideFollowHandInDialog,q,w.result)
+        actor=safeTitle(actor)
+        if actor and (dialog=="reward" or dialog=="progress") then
+            return "At the hand-in",("You're speaking with %s. %s"):format(actor,
+                dialog=="reward" and "Review the open reward panel to finish turning this in."
+                or "Continue through the open quest dialog to finish turning this in."),"at_hand_in",q,true
+        end
         local rows=read(Q and Q.GetQuestObjectives,qid)
         local lines,incomplete={},q.journeyLiveIncomplete==true
         local remaining,doneRows,exactSet
@@ -2919,7 +2926,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
     end
     local function mapProof(q,phase)
-        if q and phase then
+        if q and phase and phase~="at_hand_in" then
             local settled=phase=="objectives_settled"
             local nativePhase=settled and "objectives" or phase
             local terrain=read(AT.GetLevelingFollowTerrainStep,q,nativePhase,w.result)
@@ -3017,7 +3024,8 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                         if brief then body=brief.."\n\n"..body end
                     end
                     local localProof=proof and proof.map==here
-                    local score=phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
+                    local score=phase=="at_hand_in" and 95
+                        or phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
                     keep(m,score,stage,body,phase,q,proof,terrain,bagHint)
                 end
@@ -3646,8 +3654,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         self.map.caption:SetText(terrain and terrain.button or mapPhase=="turn_in" and "Hand-in map" or "Objective map")
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
+        if mapPhase=="at_hand_in" then mapNote=nil end
         self.mapNote:SetText(mapNote or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
-            or mapPhase and mapPhase~="objectives_settled" and "No verified map for this step." or "")
+            or mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and "No verified map for this step." or "")
         local outcome=run.quickOutcome
         if outcome then
             local level=w.result.level

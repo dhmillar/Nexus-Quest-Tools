@@ -150,7 +150,7 @@ local function assess(q,result,place,pending,checkSelectedStarter)
         return "pending"
     end
     if field(q,"lowXP") or field(q,"fits")~=true then return "out_of_band" end
-    if checkSelectedStarter and (id==6564 or id==6922) and positive(field(q,"journeyCarriedStartItem"))
+    if checkSelectedStarter and (id==6564 or id==6922 or id==94973) and positive(field(q,"journeyCarriedStartItem"))
         and safe(AT.RecheckLevelGuideCarriedStarter,id,q.journeyCarriedStartItem)~=true then return "scout" end
     local proof=safe(AT.GetDungeonBrowsePickupProof,q,place,result)
     local kind=field(proof,"kind")
@@ -403,6 +403,20 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==3039 and intents and selected then
+        local kroldok=safe(AT.GetKroldokQuestEvidence,result,place,r.quest,status)
+        if kroldok then
+            plan.kroldokQuest=kroldok
+            plan.preparation={note=kroldok.note}
+            if kroldok.next then
+                local keepPoint=plan.next.kind=="turn_in" and (kroldok.stage=="mould_contact" and title(plan.next.actor)
+                    or kroldok.stage=="outside_handoff" and plan.next.mapID==kroldok.handoffMap
+                        and (plan.next.actor==kroldok.next.actor or kroldok.alias and plan.next.actor==kroldok.alias))
+                if keepPoint then plan.next.label=kroldok.next.label
+                else plan.next=kroldok.next end
+            end
+        end
+    end
     if inspectScene and spec[2]==48 and intents and selected then
         local bfd=safe(AT.GetBlackfathomQuestEvidence,result,place,r.quest,status)
         if bfd then
