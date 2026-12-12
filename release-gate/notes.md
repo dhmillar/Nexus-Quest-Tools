@@ -1,3 +1,5 @@
-## Routing
-- Adds a verified lower coastal passage in Durotar to the walking network. It connects terrain that was previously separate, restoring 20 tested paths in both directions.
-- The route keeps the original map pin and requires the lower floor. The upper route, faction restrictions, water, unsupported terrain, and unrelated paths are unchanged. This is not a straight-line fallback.
+## Level Guide
+- After you accept the exact quest you chose in Follow Chapter, the guide now stays on that quest and shows its objectives and turn-in. It waits for a confirmed hand-in, then moves to the next verified pickup. Existing pins and unrelated tracked quests are unchanged.
+
+## Rank Quest
+- Adds specific instructions for 37 manual objectives across 35 quests, including healing, dialogue, delivery, and interaction. Removes six incorrect hostile target suggestions for objectives that aren't kills. Actual targeting and quest actions remain player-controlled.
