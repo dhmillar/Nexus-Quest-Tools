@@ -4047,6 +4047,91 @@ end
 -- The Follow sheet only opens charts backed by this exact held phase.
 -- In particular a catalog/pickup chart is not an objective destination
 -- and the earlier objective chart is not a hand-in witness.
+-- A single floor-sensitive outdoor quest with verified stock objective
+-- and terrain signatures. This scope cannot create an entrance pin, add a
+-- floor connector, change navigation ownership or acknowledge quest credit.
+function AT.GetLevelingFollowTerrainStep(q,phase,snapshot)
+    if field(q,"id")~=10 or not q.held or not q.confirmed or q.journeyFailed or q.journeyUnavailable
+        or not snapshot or snapshot.currentMap~=1446 or safe(IsInInstance)~=false
+        or characterAcceptances()[10]==false or not logIdentity(10,true)
+        or safe(Q and Q.IsQuestDisabledForSession,10)==true or safe(Q and Q.IsFailed,10)==true then return end
+    local _,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    if (build~="71139" and build~="71309" and build~="71346") or (locale~="enUS" and locale~="enGB") then return end
+    local map=safe(M and M.GetBestMapForUnit,"player")
+    if outdoor(map)~=1446 then return end
+    local zone=field(mapInfo(1446),"name")
+    if not validName(zone) then return end
+    local stock=safe(Q and Q.GetQuestObjectives,10)
+    if type(stock)~="table" or #stock~=1 then return end
+    local row=stock[1]
+    local item,objective=field(row,"itemID"),field(row,"objectiveID")
+    local function agrees(value,expected)
+        return plain(value) and (value==nil or value==expected)
+    end
+    -- Optional native columns are not a license for conflicting or secret
+    -- values. At least the exact item or the exact objective must be visible.
+    if type(row)~="table" or not plain(row) or not agrees(row.itemID,8593) or not agrees(row.objectiveID,380049)
+        or item~=8593 and objective~=380049 or field(row,"type")~="item" or field(row,"numRequired")~=1 then return end
+    local have,done=field(row,"numFulfilled"),field(row,"finished")
+    local pending=have==0 and done==false
+    local complete=have==1 and done==true
+    if not pending and not complete then return end
+    local indoor=safe(IsIndoors)
+    local sub=safe(GetSubZoneText)
+    local area=safe(M and M.GetAreaInfo,981)  -- AreaTable ID, never used as a UI map ID.
+    area=validName(area) and area or "The Gaping Chasm"
+    local inside=indoor==true and validName(sub) and key(sub)==key(area)
+    local ready=safe(Q and Q.ReadyForTurnIn,10)
+    if complete and phase=="turn_in" and (ready==true or ready==1) then
+        if not inside then return end  -- rejoin the ordinary proven hand-in map once outside
+        local chart,actor=AT.GetLevelGuideReadyHandoff(q,1446,snapshot,true,true)
+        local named=chart==1446 and actor=="Senior Surveyor Fizzledowser"
+        return {title="Exit for hand-in",
+            text=named and ("Leave the Gaping Chasm, then return to "..actor.." in Gadgetzan.")
+                or "Leave the Gaping Chasm, then check the quest log for your recipient.",
+            note="No verified walking route inside the cave."}
+    end
+    if complete and phase=="objectives" and ready~=true and ready~=1 then
+        return {title="Gear collected",text="The surveying gear is collected. Wait for the game to confirm the hand-in.",
+            note="The previous objective map has been retired."}
+    end
+    if not pending or phase~="objectives" or q.status~="In log" or ready==true or ready==1 then return end
+    if inside then
+        return {title="Search the cave",text="Find Scrimshank's Surveying Gear inside the Gaping Chasm.\n\nSurveying Gear  0/1",
+            note="No verified walking route for this cave floor."}
+    end
+    if indoor~=false then return end  -- an unrelated or unreadable interior is not the Gaping Chasm
+    local x,y=safe(Q and Q.GetNextWaypointForMap,10,1446)
+    local verified=outdoor(safe(Q and Q.GetQuestUiMapID,10,false))==1446 and validPoint(x,y)
+        and (abs(x-.5596)<=.003 and abs(y-.7124)<=.003
+            or abs(x-.56)<=.003 and (abs(y-.7116)<=.003 or abs(y-.7121)<=.003))
+    local onStaging=false
+    local state,tracked=safe(AT.GetQuestRouteStatus)
+    if verified and state=="cave_staging" and tracked==10 then
+        -- No arrival based on a stale painted route or a manual waypoint.
+        -- Reuse the production signed anchor and its own 0.24-yard rule.
+        local anchor=safe(AT.GetScrimshankStagingTarget,10,1446)
+        local point=safe(M and M.GetPlayerMapPosition,1446,"player")
+        local px,py
+        if point then px,py=safe(function() return point:GetXY() end) end
+        local w,h=safe(M and M.GetMapWorldSize,1446)
+        if field(anchor,"map")==1446 and validPoint(anchor.x,anchor.y) and validPoint(px,py)
+            and positive(w) and positive(h) then
+            onStaging=((px-anchor.x)*w)^2+((py-anchor.y)*h)^2<=.24^2
+        end
+    end
+    return {title=onStaging and "Outdoor route ends here" or "Cave approach",
+        text=onStaging and "Look for the Gaping Chasm entrance from this outdoor staging area. Find the surveying gear inside."
+            or "Head to the Gaping Chasm southeast of Gadgetzan. Find the surveying gear inside the cave.",
+        note=verified and "Surface map only. No cave-floor route verified." or "The game has not confirmed the area map.",
+        button="Area map",
+        -- XY is only the signed native token for checking click freshness;
+        -- no new map marker, pin, inferred cave floor, or route coordinates.
+        preview=verified and {id=10,phase="objectives",map=1446,zone=zone,x=x,y=y,
+            terrain=onStaging and "staging" or "outside"} or nil}
+end
+
 function AT.GetLevelGuideFollowHeldMapProof(q,phase,snapshot)
     if type(q)~="table" or not positive(q.id) or not q.held or not q.confirmed
         or q.journeyFailed or q.journeyUnavailable or not snapshot or not positive(snapshot.currentMap)

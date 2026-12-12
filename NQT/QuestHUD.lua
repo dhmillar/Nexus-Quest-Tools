@@ -1397,6 +1397,15 @@ local function questItemList(qid,index)
     addVerifiedUses(AT.ForeverProvidedQuestUses)
     addVerifiedUses(AT.ForeverInstructedQuestUses)
     addVerifiedUses(AT.NQTDB and AT.NQTDB.QuestUses)
+    if qid==3962 then
+        local _,item,expectedSpell=call(AT.GetRankQuestHeldItemStep,qid,call(Q.GetQuestObjectives,qid))
+        if id(item) and id(expectedSpell) and not seen[item] then
+            local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
+            local _,actual=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+            if id(count) and id(actual) and actual==expectedSpell then add("item:"..item,nil,count)
+            elseif id(count) and not id(actual) then requestRankQuestItemData(item) end
+        end
+    end
     local held=liveQuestBagActions()[qid]
     if held then
         local ids={}
@@ -2206,6 +2215,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail)
         end
     end
     if not ready and not row.partyOnly then
+        local nextAction=call(AT.GetRankQuestHeldItemStep,row.id,list)
+        if is(nextAction,"string") and nextAction~="" then
+            add("|cff9bd6d4Next: "..nextAction.."|r",0)
+        end
         for _,part in ipairs(call(AT.GetMissingQuestVendorComponents,row.id,list) or {}) do
             addObjectiveWithNPC("Buy "..part.name,part.vendor,part.npc,part.display,part.item,false)
         end

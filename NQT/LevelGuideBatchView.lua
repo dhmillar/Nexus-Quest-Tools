@@ -2388,11 +2388,15 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             or "Open this quest in the in-game quest log for its objectives. Live counts are unavailable.","objectives",q
     end
     local function mapProof(q,phase)
-        if q and phase then return read(AT.GetLevelGuideFollowHeldMapProof,q,phase,w.result) end
+        if q and phase then
+            local terrain=read(AT.GetLevelingFollowTerrainStep,q,phase,w.result)
+            if terrain then return terrain.preview,terrain end
+            return read(AT.GetLevelGuideFollowHeldMapProof,q,phase,w.result)
+        end
     end
     local function sameMap(a,b)
         return a and b and a.id==b.id and a.phase==b.phase and a.map==b.map and a.actor==b.actor
-            and a.x==b.x and a.y==b.y
+            and a.x==b.x and a.y==b.y and a.terrain==b.terrain
     end
     local function signedOffer(scope,member,contact)
         local snap=w.result
@@ -2424,9 +2428,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local here=w.result.currentMap
         local slots=questlogSlots(C_QuestLog,w.result)
         local best,bestScore,picked,paid,skipped=nil,0,0,0,0
-        local function keep(m,score,stage,body,phase,q,proof)
+        local function keep(m,score,stage,body,phase,q,proof,terrain)
             if score>bestScore then
-                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof},score
+                best,bestScore={member=m,stage=stage,body=body,phase=phase,q=q,proof=proof,terrain=terrain},score
             end
         end
         for _,m in ipairs(scope.members) do
@@ -2436,7 +2440,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 picked=picked+1
                 if not pendingOnly then
                     local stage,body,phase,q=status(m)
-                    local proof=mapProof(q,phase)
+                    local proof,terrain=mapProof(q,phase)
                     local recipient=proof and phase=="turn_in" and safeTitle(proof.actor)
                     if recipient then
                         body="Hand in this quest to "..recipient.."."
@@ -2447,7 +2451,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     local localProof=proof and proof.map==here
                     local score=phase=="turn_in" and (localProof and 70 or proof and 50 or 30)
                         or phase=="objectives" and (localProof and 60 or proof and 40 or 20) or 10
-                    keep(m,score,stage,body,phase,q,proof)
+                    keep(m,score,stage,body,phase,q,proof,terrain)
                 end
             else
                 local Q=C_QuestLog
@@ -2765,7 +2769,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if not presenting then return end
         local sw,sh,ww=drawerLayout(self,width,height,grouped)
         self.stop.caption:SetText(phase=="complete" and "Dismiss" or "Stop following")
-        local stage,text,mapPhase,q,proof,member,title
+        local stage,text,mapPhase,q,proof,member,title,terrain
         local ended=phase=="complete"
         if grouped then
             local step,picked,paid,skipped=visit(run)
@@ -2776,7 +2780,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:SetText(totals)
             self.stopProgress:Show()
             if step then
-                member,stage,text,mapPhase,q,proof=step.member,step.stage,step.body,step.phase,step.q,step.proof
+                member,stage,text,mapPhase,q,proof,terrain=step.member,step.stage,step.body,step.phase,step.q,step.proof,step.terrain
                 title=member.item.name
             elseif paid==all then
                 stage,title,text,ended="Stop complete",run.contact.actor,
@@ -2789,8 +2793,13 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             self.stopProgress:Hide()
             member,title=run,run.item.name
             stage,text,mapPhase,q=status(member)
-            proof=phase=="held" and mapProof(q,mapPhase)
+            if phase=="held" then proof,terrain=mapProof(q,mapPhase) end
         end
+        if terrain then
+            self.hadTerrain=true
+            stage,text=terrain.title,terrain.text
+            if not proof then mapNote=nil end
+        elseif self.hadTerrain then self.hadTerrain,mapNote=nil,nil end
         self.stop.caption:SetText(ended and "Dismiss" or "Stop following")
         self.nextLeg=ended and nextLeg(run) or nil
         self.next:SetShown(not not self.nextLeg)
@@ -2801,10 +2810,10 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         end
         self.mapProof,self.mapMember=proof or nil,proof and member or nil
         self.map:SetShown(not not proof)
-        self.map.caption:SetText(mapPhase=="turn_in" and "Hand-in map" or "Objective map")
+        self.map.caption:SetText(terrain and terrain.button or mapPhase=="turn_in" and "Hand-in map" or "Objective map")
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
-        self.mapNote:SetText(mapNote or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
+        self.mapNote:SetText(mapNote or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
             or mapPhase and "No verified map for this step." or "")
         self.phase:SetText(stage);self.title:SetText(title)
         body(self,text,sw,sh)

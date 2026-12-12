@@ -290,8 +290,12 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     end
     local r=selected or (intents and firstReady or nil) or firstPick or (intents and (firstHeld or firstLocked) or nil)
     local status=r and r.state
+    local landmark
+    if selected and opts.passive~=true and spec[2]==3001 and r.questID==95925 then
+        landmark=safe(AT.GetShaperLandmarkEvidence,result,place,r.quest,status,plan.arrival)
+    end
     if selected and opts.passive~=true and (status=="pickup" or status=="held") then
-        plan.preparation=safe(AT.GetDungeonPreparationEvidence,result,place,r.quest,status,plan.arrival)
+        plan.preparation=landmark or safe(AT.GetDungeonPreparationEvidence,result,place,r.quest,status,plan.arrival)
     end
     if status=="ready" and intents then
         local m,actor,x,y=safe(AT.GetLevelGuideReadyHandoff,r.quest,entry.mapID or result.currentMap,result,true,true)
@@ -301,7 +305,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             if not (chart(m) and title(actor)) then m,actor=nil,nil end
         end
         local recipient
-        if not title(actor) then recipient=safe(AT.ResolveDungeonBrowseRecipient,result,place,r.quest,plan.arrival) end
+        if not title(actor) then
+            recipient=field(landmark,"recipient") or safe(AT.ResolveDungeonBrowseRecipient,result,place,r.quest,plan.arrival)
+        end
         if recipient and (not positive(m) or m==recipient.mapID) then
             plan.recipient=recipient
             next("turn_in","Turn in "..r.name..(recipient.npc and " to " or " at ")..recipient.actor

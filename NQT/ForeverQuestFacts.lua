@@ -9923,7 +9923,8 @@ AT.ForeverObservedQuestUses={
  [94748]={{265821,1277271}},
  [94843]={{266161,1277808}},
  [94888]={{265821,1277271}},
- [95124]={{268505,1282576},{268520,1282662}},
+ -- Lamora's Key belongs here. Remote Explosive Charge belongs to #95165.
+ [95124]={{268520,1282662}},
  [95162]={{268521,1289718}},
  [95163]={{268521,1289718}},
  [95165]={{268505,1282576}},
@@ -10598,6 +10599,20 @@ AT.ForeverInstructedQuestUses={
  [97185]={{18746,23204}},
 }
 -- END generated quest instruction item uses
+
+-- Exact held-item phases: quest ID, supported witness build, stock objective
+-- identities/counts, and English instructions. Efficient Games Forever
+-- native quest + item_uses exports, CC BY 4.0, 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+-- Never navigate, click, target or use an item from these facts.
+AT.ForeverHeldItemPhases={
+ [553]={"Helcular's Revenge",71346,"Horde",{{380545,1768,"gameObject",1,"Flame of Azel charged"},{380546,1769,"gameObject",1,"Flame of Veraz charged"},{380547,1770,"gameObject",1,"Flame of Uzel charged"}},"remaining",{},{"Azel","Veraz","Uzel"},"Charge the Rod of Helcular at the remaining flames: %s.",3710,1538},
+ [3962]={"It's Dangerous to Go Alone",71309,"",{{382976,9376,"monster",1,"Blazerunner slain"},{382977,11179,"item",1,"Golden Flame"}},"ordered",{"Use the Silver Totem of Aquementas to strip Blazerunner's protective aura before the fight.","Recover the Golden Flame from the chest in Blazerunner's cave. The totem step is done."},{},"",11522,14247},
+ [92683]={"Flutterfly Dust",71346,"",{{465407,253595,"item",5,"Flutterfly Dust"}},"single",{"Use the Flutterfly Swatter on a Flutterfly in the Gustberry Lowlands, then collect the dust it shakes loose."},{},"",253666,1257010},
+ [93747]={"Violence Into Verdure",71346,"",{{474450,262036,"monster",1,"Ruined Ballista reclaimed"},{474452,266887,"monster",1,"Ruined Catapult reclaimed"},{474451,266886,"monster",1,"Ruined Flying Machine reclaimed"}},"remaining",{},{"Ruined Ballista","Ruined Catapult","Ruined Flying Machine"},"Plant Enchanted Seeds at the remaining machines: %s.",269944,1287099},
+ [95124]={"Admiral Lamora",71309,"",{{469875,257861,"monster",1,"Admiral Lamora slain"},{470103,268506,"item",1,"Lamora's Loot"}},"ordered",{"Defeat Admiral Lamora aboard the Eastsea ship and loot his key.","Use Lamora's Key on the Admiral's Treasure Chest to retrieve his loot."},{},"",268520,1282662},
+ [95165]={"See Ya, Scallywags!",71309,"",{{470100,629425,"gameObject",1,"First Ship Charge planted"},{470101,629426,"gameObject",1,"Second Ship Charge planted"},{470102,629427,"gameObject",1,"Third Ship Charge planted"}},"remaining",{},{"first ship","second ship","third ship"},"Plant a charge near the cannons in each remaining hull: %s. Leave before the hand-in.",268505,1282576},
+ [96018]={"Powering the Pylons",71139,"",{{471808,255662,"item",1,"Mana Sieve"},{471842,263435,"monster",1,"Western pylon repaired"},{471843,263436,"monster",1,"Eastern pylon repaired"}},"pylons",{"Get the Mana Sieve from the Shen'dralas temple, then use it on floating mana sparks."},{"western pylon","eastern pylon"},"Collect enough mana with the Sieve first, then use the parts at the remaining pylons: %s.",271882,1289727},
+}
 
 -- enUS item names for exact typed quest item objectives only; no ordering or chance inferred.
 -- Joins Forever Quest Facts to ItemSparse.Display_lang, client 1.60.1.71139 (ATT client export).

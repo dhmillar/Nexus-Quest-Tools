@@ -1483,6 +1483,83 @@ local function nativeActionIdentity(o,fields,expected)
     end
     return true,found
 end
+-- One read-only next step for exact, active tool quests. Match live identities,
+-- not objective position, a nearby actor, or old bag links.
+function AT.GetRankQuestHeldItemStep(qid,list)
+    local profile=pos(qid) and AT.ForeverHeldItemPhases and AT.ForeverHeldItemPhases[qid]
+    if not profile or not english() or not public(list,"table") then return end
+    local build,version=cohortClientBuild()
+    if not build or not public(version,"string") or version~="1.60.1" or build<profile[2]
+        or (build~=71139 and build~=71309 and build~=71346) then return end
+    local faction=value(UnitFactionGroup,"player")
+    if (faction~="Alliance" and faction~="Horde") or profile[3]~="" and faction~=profile[3] then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true
+        or value(Q and Q.IsQuestFlaggedCompleted,qid)==true
+        or value(Q and Q.ReadyForTurnIn,qid)==true then return end
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=profile[1] or title~=nil and title~=profile[1] then return end
+    local watched,pending=profile[4],{}
+    if #list<#watched or #list>#watched+2 then return end
+    for i,expected in ipairs(watched) do
+        local caption=normalize(expected[5])
+        local complete,found
+        for _,o in ipairs(list) do
+            if not public(o,"table") then return end
+            local oid=public(o.objectiveID,"nil") and o.objectiveId or o.objectiveID
+            local observed=cleanObjective(o.text)
+            local agree=observed==caption
+            -- An exact numeric ID supports the client’s alternate label, but
+            -- an incompatible ID on our exact caption vetoes the snapshot.
+            if (pos(oid) and oid==expected[1]) or agree then
+                if found or not nativeActionIdentity(o,nativeActionRecords,expected[1]) or not public(o.type,"string")
+                    or not (o.type==expected[3] or o.type=="object" and expected[3]=="gameObject") then return end
+                if not nativeActionIdentity(o,{"objectID","objectId"},expected[2]) then return end
+                local fields=expected[3]=="item" and {"itemID","itemId"}
+                    or expected[3]=="monster" and {"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}
+                    or {"gameObjectID","gameObjectId","worldObjectID","worldObjectId"}
+                if not nativeActionIdentity(o,fields,expected[2]) then return end
+                -- Numeric IDs never make a cross-kind subject safe.
+                for _,keys in ipairs({{"itemID","itemId"},{"npcID","npcId","creatureID","creatureId","monsterID","monsterId"},
+                    {"gameObjectID","gameObjectId","worldObjectID","worldObjectId"},{"areaTriggerID","spellID","spellId"}}) do
+                    if keys[1]~=fields[1] then
+                        for _,k in ipairs(keys) do if not public(o[k],"nil") then return end end
+                    end
+                end
+                local n,got=o.numRequired,o.numFulfilled
+                if not pos(n) or n~=expected[4] or not public(got,"number") or got~=math.floor(got) or got<0 or got>n
+                    or not public(o.finished,"boolean") or o.finished~=(got==n) then return end
+                if public(o.text,"string") then
+                    local left,right=o.text:match("(%d+)%s*/%s*(%d+)")
+                    if left and (tonumber(left)~=got or tonumber(right)~=n) then return end
+                end
+                found=true
+                complete=o.finished
+            end
+        end
+        if not found then return end
+        pending[i]=not complete
+    end
+    local kind,copy,names,format=profile[5],profile[6],profile[7],profile[8]
+    if kind=="single" then if pending[1] then return copy[1] end
+    elseif kind=="ordered" then
+        for i=1,#watched do
+            if pending[i] then return copy[i],qid==3962 and i==1 and profile[9] or nil,profile[10] end
+        end
+    else
+        local start=1
+        if kind=="pylons" then
+            if pending[1] then return copy[1] end
+            start=2
+        end
+        local remaining={}
+        for i=start,#watched do if pending[i] then remaining[#remaining+1]=names[i-start+1] end end
+        if #remaining>0 then return format:format(table.concat(remaining,", ")) end
+    end
+end
+
 function AT.GetNativeQuestObjectAction(qid,item,o)
     local set=pos(qid) and AT.ExactNativeQuestObjectActions and AT.ExactNativeQuestObjectActions[qid]
     if not set or not english() or not public(item,"nil") or not public(o,"table")
