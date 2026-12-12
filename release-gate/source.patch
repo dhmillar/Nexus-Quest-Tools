@@ -1,298 +1,123 @@
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -740,6 +740,26 @@
+     [6135]={56,60,139,1,"Duskwing, Oh How I Hate Thee...",2,{6022,6042,6133},1423,11878},
+     [6136]={56,60,139,1,"The Corpulent One",2,{6022,6042,6133},1423,11878},
+     [6144]={56,60,139,0,"The Call to Command",2,{6135,6136},1423,11878},
++    -- Forever Azshara/Timbermaw chapter: the three scouting jobs unlock
++    -- together, but returning to Rageroar requires all three payouts.
++    -- The cure is a separate track. Do not chain the optional horn/item
++    -- pickups, infer reputation, or put Gorn's Felwood offer in Azshara.
++    [86752]={47,53,16,0,"Report to Rageroar",0,{86746},1447,235903},
++    [86791]={47,53,16,0,"Missing Blackmaw Scouts",0,{86752},1447,236573},
++    [86777]={47,53,16,0,"Master Feardred",0,{86791},1447,236770},
++    [86792]={47,54,16,0,"Thinning Their Forces",0,{86791},1447,236770},
++    [86796]={47,54,16,0,"Later, Satyr",0,{86791},1447,237007},
++    [86797]={47,53,16,0,"Return to Rageroar",0,{86777,86792,86796},1447,236770},
++    [86798]={47,55,1769,0,"Timbermaw Reinforcements",0,{86797},1447,236573},
++    [87346]={47,55,16,0,"Chieftain Bloodmaw",0,{86798},1448,11555},
++    [86814]={47,55,16,1,"Blackmaw Counter-Offensive",0,{87346},1448,11555},
++    [92065]={47,60,16554,81,"Blackmaw Reclamation",0,{86814},1447,236573},
++    [86804]={47,53,16,0,"An Unlikely Source",0,{86799},1447,235906},
++    [86925]={47,53,16,0,"Toil and Trouble",0,{86804},1447,506307},
++    [86926]={47,53,16,0,"Felfire Burn, Cauldron Bubble",0,{86925},1447,506307},
++    [86927]={47,53,16,0,"Running Firewater",0,{86926},1447,506307},
++    [86812]={47,53,16,0,"Transmuted Tincture",0,{86927},1447,235906},
++    [86813]={47,53,16,0,"Potential Panacea",0,{86812},1447,235906},
+ }
+ function AT.GetLevelGuideCampaignRule(q,d)
+     local r=campaign[q]
+@@ -2998,7 +3018,11 @@
+                 -- step or an exact current offer is witnessed.
+                 local outdoorOfferOkay=p.kind~="zone" or not pendingChain or gossipOffer or carried or exactAdvisoryOffer
+                 local liveOffer=(liveStart or carried) and canConsider and (strictReady or gossipOffer~=nil
+-                    and (not all or currentArea and currentArea.id==p.id and pickupOwner==AT.char
++                    and (not all or currentArea and (currentArea.id==p.id
++                        -- The actual outdoor Rageroar dialogue can prove
++                        -- this dungeon quest's offer; never an entrance.
++                        or q==92065 and p.id=="dungeon:blackmaw hold" and liveStart
++                            and liveStart[currentArea.id]==currentArea) and pickupOwner==AT.char
+                         and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                         and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                         and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+@@ -3244,6 +3268,12 @@
+                         -- without historical completion; bare or remote POIs cannot.
+                         score.dungeonNeedsPrior=pendingChain and not (gossipOffer or carried or h or liveOffer and exactAdvisoryOffer) or nil
+                         score.dungeonPrior=documentedPrior
++                        if q==92065 and all then
++                            -- Name only the evidenced outdoor prerequisite.
++                            -- An unverified dialogue must not omit the blocker.
++                            score.dungeonPrior=all
++                            score.dungeonNeedsPrior=not h and pendingChain and not liveOffer or nil
++                        end
+                     end
+                     score.locked=locked and true or false
+                     score.confirmed=not (recordedGiver or carriedLead or locked)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1674
-+## Version: 1.5.1675
+-## Version: 1.5.1675
++## Version: 1.5.1676
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -2985,6 +2985,18 @@
+@@ -2985,6 +2985,33 @@
  -- of the source attribution the addon already resolves from observations.
  -- Efficient Games enUS native quest exports (CC BY 4.0); see README.
  local questItemFieldHints={
-+    -- Exact object-loot observations and native item counters along the Forsaken leveling route.
-+    [357]={"The Lich's Identity","ffffffffffffffff","H",0,{"the lich's spellbook",380173,2833,"item",1,1,71139,"Open Gunther's Books on the island in Brightwater Lake."}},
-+    [365]={"Fields of Grief","ffffffffffffffff","H",0,{"tirisfal pumpkin",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."},{"tirisfal pumpkins",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."}},
-+    [422]={"Arugal's Folly","ffffffffffffffff","H",0,{"remedy of arugal",380186,3155,"item",1,1,71139,"Search the Dusty Spellbooks at the wheat farm just north of the bridge in Silverpine."}},
-+    [450]={"A Recipe For Death","ffffffffffffffff","H",0,{"berard's journal",380241,3255,"item",1,1,71309,"Open Berard's Bookshelf in his study at the Pyrewood Village Inn."}},
-+    [509]={"Elixir of Agony","ffffffffffffffff","H",0,{"mudsnout blossoms",380571,3502,"item",1,6,71346,"Pick the blossoms in the field at Nethander Stead, east of the river and south of Tarren Mill."}},
-+    [5481]={"Gordo's Task","ffffffffffffffff","H",0,{"gloom weed",381582,12737,"item",1,3,71139,"Pick Gloom Weed around Gordo and the nearby road; deliver it in Brill's graveyard."}},
-+    [5482]={"Doom Weed","ffffffffffffffff","H",0,{"doom weed",381387,13702,"item",1,10,71139,"Gather Doom Weed at the mass graves north of Brill's graveyard, not along Gordo's road."}},
-+    [86784]={"Sticks and Bones","aa2aaaaa4e0ab3b2","H",0,{"dry branch",477031,279991,"item",1,6,71139,"Pick up the Dry Branches from the ground in Tirisfal; take the wood to Eleanor's camp west of the quest giver."},{"dry branches",477031,279991,"item",1,6,71139,"Pick up the Dry Branches from the ground in Tirisfal; take the wood to Eleanor's camp west of the quest giver."}},
-+    [91316]={"Making Repairs","0000000000000010","H",0,{"sturdy lumber",462542,246213,"item",1,12,71346,"Look for the Lumber Pile in a building's old root cellar at Shadowvale in the Whispering Forest."}},
-+    [96898]={"Remnants of War","aa2aaaaa4e0ab3b2","H",0,{"necrotic crystal fragment",474508,275851,"item",1,12,71139,"Look for scattered crystal fragments on the ground near the cultists, as a separate way to collect them."},{"necrotic crystal fragments",474508,275851,"item",1,12,71139,"Look for scattered crystal fragments on the ground near the cultists, as a separate way to collect them."}},
-+    [99142]={"Tomb Weed","aa2aaaaa4e0ab3b2","H",0,{"tomb weed",479437,286204,"item",1,5,71139,"Pick the Tomb Weed at Balnir Farmstead east of Brill; watch for nearby Scourge."}},
-     -- Verified practical source steps from the native quest text on all three supported builds.
-     [105]={"Alas, Andorhal","ffffffffffffffff","H",0,{"araj's phylactery shard",380083,17114,"item",1,1,71139,"Defeat Araj in central Andorhal, then recover the shard from his phylactery. Bring allies for Araj and his guards."}},
-     [207]={"Kurzen's Mystery","ffffffffffffffff","A",0,{"the first troll legend",379938,2005,"item",1,1,71139,"Transcribe the first tablet in the Bal'lal Ruins."},{"the second troll legend",379939,2006,"item",1,1,71139,"Transcribe the second tablet at the Vile Reef."},{"the third troll legend",379940,2007,"item",1,1,71139,"Look for the third tablet in the Ruins of Zul'Kunda, not the Vile Reef."},{"the fourth troll legend",379941,2008,"item",1,1,71139,"Look for the fourth tablet separately in the Ruins of Zul'Kunda."}},
++    -- Eastern Kingdoms: typed native item counters plus exact successful object opens.
++    [64]={"The Forgotten Heirloom","ffffffffffffffff","A",0,{"furlbrow's pocket watch",379995,841,"item",1,1,71139,"Open the wardrobe inside Furlbrow's farmhouse by the pumpkin field west of the wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [125]={"The Lost Tools","ffffffffffffffff","A",0,{"oslow's toolbox",380007,1309,"item",1,1,71309,"Dive to the bottom of Lake Everstill and open the Sunken Chest for Oslow's toolbox.",{[71309]=true,[71346]=true}}},
++    [151]={"Poor Old Blanchy","ffffffffffffffff","A",0,{"handful of oats",381110,1528,"item",1,8,71139,"Look for sacks of oats at the Westfall farms southwest of the stranded wagon.",{[71139]=true,[71309]=true,[71346]=true}},{"handfuls of oats",381110,1528,"item",1,8,71139,"Look for sacks of oats at the Westfall farms southwest of the stranded wagon.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [299]={"Uncovering the Past","ffffffffffffffff","A",0,{"ados fragment",380084,2658,"item",1,1,71309,"Search the Ancient Relics at Whelgar's excavation for Ados; Neru comes from a separate patch of loose soil.",{[71309]=true,[71346]=true}},{"modr fragment",380085,2659,"item",1,1,71309,"Search the Ancient Relics at Whelgar's excavation for Modr; each tablet fragment is a separate pickup.",{[71309]=true,[71346]=true}},{"golm fragment",380086,2660,"item",1,1,71309,"Search the Ancient Relics at Whelgar's excavation for Golm, not the loose soil for Neru.",{[71309]=true,[71346]=true}},{"neru fragment",380087,2661,"item",1,1,71309,"Search the Loose Soil at Whelgar's excavation specifically for Neru. Look in Ancient Relics for the others.",{[71309]=true,[71346]=true}}},
++    [585]={"Speaking with Nezzliok","ffffffffffffffff","H",0,{"balia'mah trophy",380675,3906,"item",1,1,71309,"Take a skull from the Balia'mah trophy pile. The other two villages don't count for this trophy.",{[71309]=true,[71346]=true}},{"ziata'jai trophy",380676,3907,"item",1,1,71309,"Take a skull from the Ziata'jai trophy pile. Keep it separate from the Balia'mah and Zul'Mamwe trophies.",{[71309]=true,[71346]=true}},{"zul'mamwe trophy",380677,3908,"item",1,1,71309,"Take a skull from the Zul'Mamwe trophy pile before returning all three to the Grom'gol cauldron.",{[71309]=true,[71346]=true}}},
++    [604]={"The Bloodsail Buccaneers","ffffffffffffffff","",0,{"bloodsail charts",381236,3920,"item",1,1,71139,"Take the charts from the Bloodsail southern command post on the Wild Shore; the written orders are a separate pickup.",{[71139]=true,[71309]=true,[71346]=true}},{"bloodsail orders",381237,3921,"item",1,1,71139,"Take the written orders from the Bloodsail southern command post on the Wild Shore; the charts are a separate pickup.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [92747]={"Moonbrook Espionage","55155555b1354c4d","A",0,{"suspicious industrial supplies",465713,254676,"item",1,8,71139,"Search the suspicious crates in Moonbrook for evidence of industrial activity; this step is in town.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [94615]={"Foal Play","55155555b1354c4d","A",0,{"pawprint tracing",469543,267223,"item",1,1,71139,"Inspect the tracks by the stables at Wheeler's Grange for a clue to the missing horses.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [94842]={"Unsavory Plant Food","55155555b1354c4d","A",0,{"fresh manure",469225,266156,"item",1,4,71139,"Pick up the manure at the ranch to the south. The shells and murloc heads are separate river objectives.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [94879]={"Scraps of Knowledge","55155555b1354c4d","A",0,{"twilight page",469294,266424,"item",1,5,71139,"Pick up the Twilight pages left in the ruined city of Sunnyglade, north of Farholde.",{[71139]=true,[71309]=true,[71346]=true}},{"twilight pages",469294,266424,"item",1,5,71139,"Pick up the Twilight pages left in the ruined city of Sunnyglade, north of Farholde.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [94923]={"Hats Off","55155555b1354c4d","A",0,{"robbie's hat",469335,266884,"item",1,1,71139,"Check the Hollow Clam Shell along the river by the murlocs. You can search the shell instead of fighting them.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [95123]={"A Blast Ye Scurvy Dogs!","ffffffffffffffff","",0,{"eastsea powder keg",469869,268346,"item",1,5,71139,"Search the powder kegs around the ruined Winstead, north of the wharfmaster.",{[71139]=true,[71309]=true,[71346]=true}},{"eastsea powder kegs",469869,268346,"item",1,5,71139,"Search the powder kegs around the ruined Winstead, north of the wharfmaster.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [95124]={"Admiral Lamora","ffffffffffffffff","",0,{"lamora's loot",470103,268506,"item",1,1,71309,"Search the Admiral's Treasure Chest on the Eastsea ship to the northeast. If it is locked, check Lamora for the key.",{[71309]=true,[71346]=true}}},
++    [95156]={"Stuff 'Em and Stick 'Em","55155555b1354c4d","A",0,{"bundle of hay",470087,268536,"item",1,3,71139,"Collect the hay bales at Wheeler's farmstead just outside Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}},{"bundles of hay",470087,268536,"item",1,3,71139,"Collect the hay bales at Wheeler's farmstead just outside Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [95261]={"It Takes Guts","ffffffffffffffff","",0,{"rotflesh mushroom",470208,268664,"item",1,8,71139,"Pick the Rotflesh Mushrooms in the cave by Windstead; the beast entrails are a separate objective.",{[71139]=true,[71309]=true,[71346]=true}},{"rotflesh mushrooms",470208,268664,"item",1,8,71139,"Pick the Rotflesh Mushrooms in the cave by Windstead; the beast entrails are a separate objective.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [95426]={"Rog'mar Supplies","55155555b1354c4d","A",0,{"rog'mar supply crate",473743,274975,"item",1,8,71139,"Look for Rog'mar supply crates in the training grounds north of Rog'mar.",{[71139]=true,[71346]=true}},{"horde supply shipment",473743,274975,"item",1,8,71139,"Look for Rog'mar supply crates in the training grounds north of Rog'mar.",{[71139]=true,[71346]=true}},{"rog'mar supply crates",473743,274975,"item",1,8,71139,"Look for Rog'mar supply crates in the training grounds north of Rog'mar.",{[71139]=true,[71346]=true}}},
++    [95934]={"Proof of Profit","ffffffffffffffff","",0,{"cubic draconia",471677,271611,"item",1,1,71139,"Look for a crystal sticking out of the ground in the dragon caves. You need a sample, not a dragon kill.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [96009]={"High Stakes","55155555b1354c4d","A",0,{"wood bundle",471804,271877,"item",1,10,71139,"Pick up bundles from Turner's Logging Camp, at the mill northwest of Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}},{"wood bundles",471804,271877,"item",1,10,71139,"Pick up bundles from Turner's Logging Camp, at the mill northwest of Farholde Keep.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [96063]={"Gaseous Gold","ffffffffffffffff","",0,{"marsh gas vial",471899,272004,"item",1,8,71139,"Collect gas at the vents along the marshy ponds southwest of Sleebo.",{[71139]=true,[71309]=true,[71346]=true}},{"marsh gas vials",471899,272004,"item",1,8,71139,"Collect gas at the vents along the marshy ponds southwest of Sleebo.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [96139]={"The Valor Family","55155555b1354c4d","A",0,{"raven hill tome",472414,281046,"item",1,1,71309,"Examine the Memory of Valor at Raven Hill for the tome, then bring it to Sirra in Darkshire.",{[71309]=true,[71346]=true}}},
++    [98197]={"Spoils of War","55155555b1354c4d","A",0,{"khaz modan timber",476984,279821,"item",1,6,71139,"Recover the timber stacks around Menethil Harbor; the Khaz Modan Iron is a separate pickup.",{[71139]=true,[71309]=true,[71346]=true}},{"khaz modan iron",476985,279822,"item",1,30,71139,"Recover the iron around Menethil Harbor; continue collecting it even after the timber objective is complete.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [98246]={"Trying Times","55155555b1354c4d","A",0,{"perfect razormaw egg",477114,280132,"item",1,12,71346,"Search the nests for intact eggs at Raptor Ridge and Saltspray Glen; cracked eggs are not the goal.",{[71346]=true}},{"perfect razormaw eggs",477114,280132,"item",1,12,71346,"Search the nests for intact eggs at Raptor Ridge and Saltspray Glen; cracked eggs are not the goal.",{[71346]=true}}},
++    [98387]={"Blackrock Blockade","ffffffffffffffff","A",0,{"blackrock supplies",477503,280839,"item",1,10,71139,"Search the Blackrock encampments southeast below Stonewatch Keep for supply containers; the weapons count separately.",{[71139]=true,[71309]=true,[71346]=true}},{"stolen weapon",477559,280841,"item",1,8,71139,"Collect the stolen weapons from the encampments southeast below Stonewatch Keep; weapons and supplies count separately.",{[71139]=true,[71309]=true,[71346]=true}},{"stolen weapons",477559,280841,"item",1,8,71139,"Collect the stolen weapons from the encampments southeast below Stonewatch Keep; weapons and supplies count separately.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [99127]={"A Net Disaster","55155555b1354c4d","A",0,{"half-eaten fish",479441,286205,"item",1,7,71139,"Check the fishing traps in Crystal Lake for half-eaten fish; this step does not require fishing.",{[71139]=true,[71309]=true,[71346]=true}},{"half-eaten fishes",479441,286205,"item",1,7,71139,"Check the fishing traps in Crystal Lake for half-eaten fish; this step does not require fishing.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [99130]={"An Enticing Offer","55155555b1354c4d","A",0,{"duskweed petal",479453,286214,"item",1,18,71139,"Collect petals from Overgrown Duskweed at the local farms. The animal blood is a separate objective.",{[71139]=true,[71309]=true,[71346]=true}},{"duskweed petals",479453,286214,"item",1,18,71139,"Collect petals from Overgrown Duskweed at the local farms. The animal blood is a separate objective.",{[71139]=true,[71309]=true,[71346]=true}}},
++    [99143]={"Bottles and Baubles","55155555b1354c4d","A",0,{"shiny junk",479442,286209,"item",1,6,71139,"Rummage through the Junk Piles in the nearby murloc camp for shiny bait material.",{[71139]=true,[71309]=true,[71346]=true}}},
+     -- Exact object-loot observations and native item counters along the Forsaken leveling route.
+     [357]={"The Lich's Identity","ffffffffffffffff","H",0,{"the lich's spellbook",380173,2833,"item",1,1,71139,"Open Gunther's Books on the island in Brightwater Lake."}},
+     [365]={"Fields of Grief","ffffffffffffffff","H",0,{"tirisfal pumpkin",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."},{"tirisfal pumpkins",380354,2846,"item",1,10,71139,"Gather pumpkins from the farm north of Deathknell, then take them to Brill."}},
+@@ -3100,7 +3127,8 @@
+     end
+     if not rule then return end
+     local build,version=cohortClientBuild()
+-    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7] then return end
++    if version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<rule[7]
++        or rule[9] and rule[9][build]~=true then return end
+     local Q=C_QuestLog
+     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+     local title=value(Q and Q.GetTitleForQuestID,qid)
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -443,6 +443,8 @@
+@@ -445,6 +445,8 @@
  
- Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.
+ Rank Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
  
-+Rank Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
++Across the eastern countryside, Rank Quest describes 34 more verified object-pickup objectives in 26 quests, including the exact Lake Everstill chest, Whelgar's four fragments, and separate supplies at Stonewatch. It keeps the unchanged item counters and any existing corpse alternatives. The hints require a matching held objective; they are read-only and make no claim about odds, availability, or a walkable route.
 +
  ### In-world native combat objectives
  
  Rank Quest warns when a verified unfinished quest step needs a tool that is not in the player's bags. It uses recorded quest-conditioned item use tied to the exact native step, or the same unchanged step and native supplied item on supported builds. The note clears when the tool is carried or the linked step is checked, and does not count bank items or guess that unavailable bag data means missing. This does not use items, add target buttons, or promise where a replacement can be found. Sources: [Efficient Games' pinned Forever quest and item-use exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -297,9 +297,9 @@
-         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
-         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-     end
--    local px,py,originReason,recovered,coldGround
-+    local px,py,originReason,recovered,coldGround,bodyX,bodyY
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
--        px,py,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(playerMap,true)
-+        px,py,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
-         if originReason then return nil,originReason end
-     else
-         local player=call(maps.GetPlayerMapPosition,playerMap,"player")
-@@ -335,7 +335,7 @@
-     end
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
--        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating}
-+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY}
- end
- 
- local function place(line, x1, y1, x2, y2)
-@@ -872,6 +872,67 @@
-     return used > 0 and used or nil
- end
- 
-+-- Draw from the current physical pose only if it actually lies along
-+-- the same signed ordinary edge or its contiguous next edge. The stock
-+-- route trim/high-water stays exactly what the walking renderer found.
-+local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
-+    d.bodyPainted=nil
-+    if not (scopeWaypoint and finite(d.bodyX) and finite(d.bodyY) and not d.recoveredOrigin
-+         and not d.minimapRecovering and not d.caveStaging) then
-+        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+    end
-+    local path=d.path
-+    local points,cost=path.waypoints,path.cumulativeYards
-+    if path.roadAware~=false or path.signedAlternative or path.measuredFloorOrigin
-+        or path.nearbyApproach or path.freewindApproach or path.gromgolApproach
-+        or not ordinary(cost) or type(cost)~="table" or #cost~=#points then
-+        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+    end
-+    local x,y,w,h=d.bodyX,d.bodyY,d.w,d.h
-+    local origin=d.origin
-+    local function edge(i,ox,oy)
-+        local a,b=points[i],points[i+1]
-+        if not a or not b or a.map~=origin.map or b.map~=origin.map
-+            or not frac(a.x,a.y) or not frac(b.x,b.y) then return end
-+        local px,py=(a.x-ox)*w,(a.y-oy)*h
-+        local dx,dy=(b.x-a.x)*w,(b.y-a.y)*h
-+        local len=dx*dx+dy*dy
-+        if len>.01 then
-+            local f=math.max(0,math.min(1,-(px*dx+py*dy)/len))
-+            local a,b=px+dx*f,py+dy*f
-+            return f,a*a+b*b
-+        end
-+    end
-+    local _,oldFit=edge(segment,origin.x,origin.y)
-+    local a,b=cost[segment],cost[segment+1]
-+    if not oldFit or oldFit>.10^2 or not finite(a) or not finite(b) or b<=a then
-+        return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+    end
-+    local cursor=a+(b-a)*fraction
-+    local best,progress
-+    -- Query only the prior, active and contiguous following edge. If a
-+    -- second physical interpretation fits, leave the normal paint alone.
-+    for i=math.max(1,segment-1),math.min(#points-1,segment+1) do
-+        local t,fit=edge(i,x,y)
-+        if fit and fit<=.10^2 then
-+            if best or i<segment or not finite(cost[i]) or not finite(cost[i+1]) or cost[i+1]<=cost[i] then
-+                return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+            end
-+            local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
-+            if walked<.15 or walked>2.5 then
-+                return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+            end
-+            best,progress=i,t
-+        end
-+    end
-+    if not best then return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask) end
-+    d.origin={map=origin.map,x=x,y=y}
-+    local shown=paintMinimap(d,scale,xLimit,yLimit,best,progress,mask)
-+    d.origin=origin
-+    if shown then d.bodyPainted=true end
-+    return shown
-+end
-+
- -- Local retread paint, not a new route or a new arrival proof. The
- -- current sample must fit one already signed earlier edge and be well
- -- separated from the nearby forward run. This prevents a short off-side
-@@ -1084,7 +1145,7 @@
-         end
-     end
-     d.minimapSegment,d.minimapFraction=candidate,fraction
--    return paintMinimap(d,scale,xLimit,yLimit,candidate,fraction,mask)
-+    return paintMinimapFromBody(d,scale,xLimit,yLimit,candidate,fraction,mask)
- end
- 
- local function pointOK(map,x,y)
-@@ -1397,7 +1458,7 @@
-     mapRoute,travelDetail,routeStatus=painted.snapshot,painted.detail,painted.status
-     -- The world route may outlive one position sample, but old minimap
-     -- pixels no longer describe it after a zoom or mask/size change.
--    if not painted.minimapAt or now-painted.minimapAt>1.25 or not heldMinimapProjectionMatches(painted) then
-+    if painted.bodyX or not painted.minimapAt or now-painted.minimapAt>1.25 or not heldMinimapProjectionMatches(painted) then
-         painted.minimapAt=nil
-         frame:Hide()
-     end
-@@ -1513,7 +1574,7 @@
-     local minimapAt=count and now
-     local pixelRotation,pixelCosine,pixelSine
-     if count then pixelRotation,pixelCosine,pixelSine=d.rotating,d.cosine,d.sine end
--    if not count and not d.minimapProjection and painted and painted.snapshot.path==d.path
-+    if not count and not d.minimapProjection and painted and not painted.bodyX and painted.snapshot.path==d.path
-         and painted.map==d.origin.map and painted.minimapAt and now-painted.minimapAt<=1.25
-         and heldMinimapProjectionMatches(painted) then
-         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
-@@ -1523,6 +1584,7 @@
-     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
-         minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
-         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
-+        bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
-         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
-     if not count then
-         -- World-map progress continues; retain the last minimap geometry
-@@ -1696,33 +1758,44 @@
-     -- A fast minimap paint can precede the next full refresh. Share the
-     -- published pin's floor sampler, including when map XY is unreadable.
-     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
--    local x,y,originReason,recovered,coldGround
-+    local x,y,originReason,recovered,coldGround,bodyX,bodyY
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
--        x,y,originReason,recovered,coldGround=AT.GetWaypointPlayerCoordinates(map,true)
-+        x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
-         if originReason then return false end
-     else
-         local pos=call(maps.GetPlayerMapPosition,map,"player")
-         if ordinary(pos) and pos then x,y=call(pos.GetXY,pos) end
-     end
-     if not frac(x,y) or (x==0 and y==0) then
--        if p.coldGround then return false end
-+        if p.coldGround or p.bodyX then return false end
-         return holdFastMinimapWithoutPosition(p,cached,nav,now)
-     end
-     p.coldGround=coldGround==true
-     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
-         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
-     local rotating=rotateEnabled()
--    if not ordinary(rotating) or type(rotating)~="boolean" then return heldMinimapProjectionMatches(p) end
-+    if not ordinary(rotating) or type(rotating)~="boolean" then return not p.bodyX and heldMinimapProjectionMatches(p) end
-     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
--    if not finite(heading) then return heldMinimapProjectionMatches(p) end
-+    if not finite(heading) then return not p.bodyX and heldMinimapProjectionMatches(p) end
-     local cosine,sine=math.cos(heading),math.sin(heading)
-     local prev=p.minimapOrigin or cached.origin
-     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
--    if px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
-+    if frac(bodyX,bodyY) then
-+        -- The native inverse was queried after the normal fast-paint
-+        -- ownership check. A repin in that interval must redraw normally.
-+        local goal,owner,rawChart=call(AT.GetSelectedUserWaypoint)
-+        local old=p.snapshot.selected
-+        if not goal or not old or goal.map~=old.map or goal.x~=old.x or goal.y~=old.y
-+            or call(AT.DoesPublishedWaypointMatch,cached.path,owner,rawChart)==false then return false end
-+    else bodyX,bodyY=nil,nil end
-+    local bodyChanged=bodyX and (not p.bodyX or ((bodyX-p.bodyX)*cached.w)^2+((bodyY-p.bodyY)*cached.h)^2>.035^2)
-+        or not bodyX and p.bodyX
-+    if not bodyChanged and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
-         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
-     local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
-     if not scale then return false end
-     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,recoveredOrigin=recovered==true or coldGround==true}
-+    d.bodyX,d.bodyY=bodyX,bodyY
-     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
-     local segment,pct,best=visualSegment,visualFraction
-     local initialFraction,initialDistance
-@@ -1779,8 +1852,10 @@
-     end
-     if earlier then segment,pct,best=earlier,oldFraction,oldDistance end
-     if not best or best>offPathYards^2+.000001 then return false end
--    local count=paintMinimap(d,scale,xLimit,yLimit,segment,pct,mask)
-+    d.minimapRecovering=earlier~=nil or p.minimapRecovering
-+    local count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask)
-     if not count then return false end
-+    p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
-     if earlier then p.minimapRecovering=true end
-     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
-     p.minimapSegment,p.minimapFraction=segment,pct
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -864,10 +864,48 @@
-     return true
- end
- 
-+-- The existing stock map vector stays authoritative for route planning,
-+-- world progress and pin arrival. Return a separate, tightly corroborated
-+-- pose only when two ordinary ground observations narrowly disagree.
-+local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
-+    if (world~=0 and world~=1) or not verifiedOutdoors() or not C_Map or not rawequal(C_Map,maps)
-+        or safe(maps.GetBestMapForUnit,"player")~=map or safe(AT.IsKnownCrossingCapital,map)==true then return end
-+    local info=safe(maps.GetMapInfo,map)
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    if not clean(info) or type(info)~="table" then return end
-+    local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
-+    if not finite(id) or id~=map or not finite(kind) or kind~=zone or not finite(parent)
-+        or parent~=(world==0 and 1415 or 1414) then return end
-+    local side=safe(UnitFactionGroup,"player")
-+    if not clean(side) or side~="Alliance" and side~="Horde" then return end
-+    local function off(fn,...)
-+        local v=safe(fn,...)
-+        return clean(v) and v==false
-+    end
-+    if not off(IsFalling) or not off(IsFlying) or not off(IsSwimming) or not off(UnitOnTaxi,"player")
-+        or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
-+        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
-+    local vector=safe(CreateVector2D,wx,wy)
-+    if not clean(vector) or not vector then return end
-+    local chart,p=safe(maps.GetMapPosFromWorldPos,world,vector,map)
-+    if not finite(chart) or chart~=map or not clean(p) or not p then return end
-+    local u,v=safe(function()return p:GetXY()end)
-+    local actual={map=map,x=u,y=v}
-+    if not goodPlace(actual) or u==0 and v==0 then return end
-+    local w,position=safe(maps.GetWorldPosFromMapPos,map,p)
-+    local a,b
-+    if clean(position) and position then a,b=safe(function()return position:GetXY()end) end
-+    if not (finite(w) and w==world and finite(a) and finite(b) and (a-wx)^2+(b-wy)^2<=.08^2
-+        and safe(AT.IsRecoveredWaypointOriginGround,actual,world,wx,wy,z)==true) then return end
-+    if rawequal(C_Map,maps)
-+        and safe(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,sx,sy,z)==true
-+        and safe(maps.GetBestMapForUnit,"player")==map and safe(UnitFactionGroup,"player")==side then return u,v end
-+end
-+
- -- Shared by map-pin progress and near-pin arrival. A healthy map sample
- -- remains the default. UnitPosition is not a vote to choose between two
- -- plausible but contradictory positions; that state cannot advance a route.
--function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
-+function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVisual)
-     local maps=C_Map
-     if not maps or not finite(map) then return end
-     local function vectorXY(v)
-@@ -896,6 +934,13 @@
-             if finite(area) and finite(u) and finite(v) and (u~=0 or v~=0)
-                 and (area~=world or (u-wx)^2+(v-wy)^2>5^2) then
-                 return nil,nil,"position_conflict"
-+            end
-+            if minimapVisual and allowRecovery and finite(area) and area==world and finite(u) and finite(v) then
-+                local d=(u-wx)^2+(v-wy)^2
-+                if d>.20^2 and d<=1.75^2 then
-+                    local a,b=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v)
-+                    if a then return x,y,nil,nil,nil,a,b end
-+                end
-             end
-         end
-         return x,y
