@@ -716,28 +716,90 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
     return out
 end
 
+-- Names are independent recorded *starters* for the existing exact
+-- campaign rules, not the quest's final recipient or dungeon entrance.
+-- Provenance: C16/C13 exact campaign joins and C32 direct Legashi capture.
+-- Uncharted / conflicting stages are deliberately not listed here.
+local campaignStarterNames={
+    [208]="Hemet Nesingwary", [4321]="J.D. Collie", [5206]="Carlin Redpath",
+    [6135]="Nathanos Blightcaller", [6136]="Nathanos Blightcaller", [6144]="Nathanos Blightcaller",
+    [5085]="Deadwood Cauldron", [5086]="Donova Snowden", [5087]="Donova Snowden", [5121]="Donova Snowden",
+    [5204]="Jessir Moonbow", [5385]="Remains of Trey Lightforge",
+    [86752]="Ekkal", [86791]="Gatekeeper Rageroar", [86777]="Korsa", [86792]="Korsa", [86796]="Graal",
+    [86797]="Korsa", [87346]="Gorn One Eye", [86814]="Gorn One Eye", [92065]="Gatekeeper Rageroar",
+    [86804]="Elder Bramblesnap", [86925]="Legashi Cauldron", [86926]="Legashi Cauldron",
+    [86927]="Legashi Cauldron", [86812]="Elder Bramblesnap", [86813]="Elder Bramblesnap",
+}
+local function addCampaignPreview(index,q,p,snapshot,chartNames)
+    local actor=campaignStarterNames[q.id]
+    local data=AT.ForeverLevelGuideQuests
+    local rule=actor and read(AT.GetLevelGuideCampaignRule,q.id,data and data[q.id])
+    local family=rule and rule[7]
+    if not (type(family)=="table" and #family>0 and #family<=3 and id(rule[8]) and id(rule[9])
+        and q.name==rule[5] and (p.kind=="zone" or p.kind=="dungeon" and read(AT.ForeverDungeonForQuest,q.id)==p.name)) then return end
+    -- An additional signed giver can veto a contradictory authored
+    -- contact, but a turn-in/loot/entrance coordinate can never supply one.
+    local g=q.giver
+    if g and not (g.displayOnly or g.startReference or g.pickup) and id(g.entity)
+        and (g.entity~=rule[9] or g.map~=rule[8] or g.name~=actor) then return end
+    local chart=chartNames[rule[8]]
+    if chart==nil then
+        local info=read(C_Map and C_Map.GetMapInfo,rule[8])
+        chart=type(info)=="table" and ordinary(info.mapType) and info.mapType==3 and safeTitle(info.name) or false
+        chartNames[rule[8]]=chart
+    end
+    if not chart then return end
+    local history=snapshot.completed or {}
+    local paid,waiting,needed,seen={},{},{},{}
+    for _,pred in ipairs(family) do
+        local row=id(pred) and data and data[pred]
+        local name=row and safeTitle(row[9])
+        local status=history[pred]
+        if not (name and pred~=q.id and not seen[pred] and ordinary(status) and type(status)=="boolean") then return end
+        seen[pred]=true
+        if status then paid[#paid+1]=name
+        else waiting[#waiting+1]=name;needed[#needed+1]=pred end
+    end
+    if #needed==0 then return end
+    local entry={questID=q.id,title=q.name,actor=actor,chart=chart,mapID=rule[8],
+        dungeon=p.kind=="dungeon" and safeTitle(p.name) or nil,paid=paid,waiting=waiting}
+    for _,pred in ipairs(needed) do
+        local list=index[pred]
+        if list==nil then list={};index[pred]=list end
+        if list then
+            local fresh=true
+            for _,e in ipairs(list) do if e.questID==q.id then fresh=false;break end end
+            if fresh and #list<3 then list[#list+1]=entry
+            elseif fresh then index[pred]=false end
+        end
+    end
+end
 -- A short, documented hand-off can cross a chart or change from
 -- outdoor prep to dungeon work without becoming part of today's pickup plan.
 local function strictProspectUnlocks(places,snapshot)
     local links=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
-    local unlocks={}
+    local unlocks,campaigns,charts={},{},{}
     for _,p in ipairs(places) do
         for _,q in ipairs(p.lockedChains or {}) do
             local link=links and links[q.id]
             if q.locked and q.status=="Locked follow-up" and q.eligible==true and q.fits and not q.lowXP
-                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id])
-                and type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
-                local earlier=link[1]
-                local other=unlocks[earlier]
-                if other==nil then unlocks[earlier]={quest=q,place=p}
-                elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
-                    -- Ambiguous even if the alternate isn't in this area's rows.
-                    unlocks[earlier]=false
-                end
+                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[q.id]) then
+                if type(link)=="table" and #link==1 and id(link[1]) and link[1]~=q.id then
+                    local earlier=link[1]
+                    local other=unlocks[earlier]
+                    if other==nil then unlocks[earlier]={quest=q,place=p}
+                    elseif other and (other.quest.id~=q.id or other.place.id~=p.id) then
+                        -- Ambiguous even if the alternate isn't in this area's rows.
+                        unlocks[earlier]=false
+                    end
+                elseif not link then addCampaignPreview(campaigns,q,p,snapshot,charts) end
             end
         end
     end
-    return unlocks
+    for _,list in pairs(campaigns) do
+        if list and #list>1 then table.sort(list,function(a,b)return a.questID<b.questID end) end
+    end
+    return unlocks,campaigns
 end
 
 -- These exact one-objective Forever quests have verified work on a
@@ -877,7 +939,7 @@ function AT.BuildLevelingProspects(snapshot)
         return ((target.x-origin.x)*sizeX)^2+((target.y-origin.y)*sizeY)^2<=350^2
     end
     local places=snapshot.places or {}
-    local unlocks=strictProspectUnlocks(places,snapshot)
+    local unlocks,campaigns=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
     local outgoing,incoming={},{}
@@ -904,7 +966,7 @@ function AT.BuildLevelingProspects(snapshot)
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
-                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
+                score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks,campaignNext=campaigns}
             local unique={}
             local list=p.quests or {}
             local moved=incoming[p]
@@ -1942,6 +2004,43 @@ local function unlockInstruction(area,item)
     return "After turning this in, check for "..title..(contact and (" with "..contact) or "")
         ..". It is not a confirmed pickup yet."
 end
+-- This is only a prerequisite overview, not a Chapter to arm. The
+-- audience must still be the character whose chart/level/offer was read.
+function AT.GetLevelingCampaignContinuations(area,item,snapshot)
+    local group=area and item and area.campaignNext and area.campaignNext[item.id]
+    local stamp=snapshot and snapshot.levelingOfferIdentity
+    local caller=characterKey()
+    if not (group and item.actionable and item.action=="pick_up" and not item.partyDeferred
+        and stamp and caller and caller==stamp.guid and stamp.owner==AT.char
+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==snapshot.level
+        and stamp.level==read(UnitLevel,"player") and id(snapshot.currentMap)
+        and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+        and snapshot.rawPlayerMap==snapshot.currentMap and read(IsInInstance)==false
+        and read(UnitOnTaxi,"player")==false
+        and read(C_QuestLog and C_QuestLog.IsOnQuest,item.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,item.id)~=true) then return end
+    local from=area.sources[item.id]
+    if not (from and from.offerMap==snapshot.currentMap and hasOffer(from.quest,from.offerPlaceID)
+        and from.quest.eligible==true) then return end
+    local locale=read(GetLocale)
+    if locale=="enUS" or locale=="enGB" then return group end
+end
+function AT.FormatLevelingCampaignContinuation(r,compact)
+    local all=#r.waiting==1
+    local contact=r.actor.." in "..r.chart
+    if compact then
+        return (all and ("After handing in "..r.waiting[1]..", check "..contact..".")
+            or ("Still needed: "..table.concat(r.waiting,", ").."."))
+            ..(r.dungeon and (" Dungeon objectives: "..r.dungeon..".") or "").." Pickup not confirmed."
+    end
+    local remaining=all and ("After turning this in, check for "..r.title..".")
+        or (r.title.." still needs multiple hand-ins.")
+    return remaining.."\nStill needed: "..table.concat(r.waiting,", ").."."
+        ..(#r.paid>0 and ("\nAlready handed in: "..table.concat(r.paid,", ")..".") or "")
+        .."\nRecorded contact: "..contact..". Pickup not confirmed."
+        ..(r.dungeon and ("\nDungeon objectives: "..r.dungeon..". Party, entrance and route are not verified.") or "")
+end
+
 -- Chapter continuation can use the independent stock POI + exact
 -- same-quest catalog NPC match. It does not create a shared pickup stop.
 local function chapterContact(area,item,map)
@@ -2488,7 +2587,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if self.preview or self.followHere then
             self.preview,self.followHere,self.focus,self.reading=nil,nil,nil,nil
         end
-        return zones[1],1
+        -- Ranked scout leads are for deliberate comparison, never a
+        -- destination recommendation. Verified offers are still forecasts
+        -- when the character has no space to accept anything.
+        local best=zones[1]
+        if id(w.result.level) and w.result.level<60 and questlogSlots(C_QuestLog,w.result)==0 then return nil,nil,"full" end
+        if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
+        return best,1
     end
     paint(desk,dark):SetAllPoints()
     local band=paint(desk,{.105,.088,.063,1})
@@ -3321,10 +3426,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(seam1,self,split-12,10,1,37);box(seam2,self,rightKey-12,10,1,37)
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-        local mode=self.preview and "PREVIEW" or self.followHere and "LOCAL"
+        local mode=a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
             or self.chosen and self.chosen.id==a.id and "USING PLAN" or "RECOMMENDED"
-        label(self.rank,self,60,8,split-76,16,mode..(rank>0 and "   #"..rank or "")..bandText)
+        label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
         label(self.zone,self,59,25,split-75,30,a.name)
         local starts,chains=0,0
         for _,step in ipairs(a.rows) do
@@ -3349,7 +3454,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         box(right,self,left+8,bodyTop,pane,foot-bodyTop-7)
         box(rim,self,left+8,bodyTop,2,50)
         local at=e.map==w.result.currentMap
-        local verb=(item.actionable and "Travel to " or "Scout ")..(e.hub and (e.hub..", ") or "")..e.place
+        local verb=(item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
         local point=e.directActor and "Offer open" or e.coords or "Area only"
         local travel=e.directActor or at and (e.hub or e.place) or verb
         label(self.head,self,12,bodyTop+4,106,16,("STOP %02d / %02d"):format(camp.number,#plan.stops))
@@ -3418,7 +3523,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local top=bodyTop+(short and 7 or 13)
         for _,o in ipairs({self.order,self.contact,self.detail,self.flag,self.goalLabel,self.goal,self.step,self.questHint}) do o:Show() end
         local text=cap==0 and "Free a quest slot first" or not cap and "Check quest-log space"
-            or (item.actionable and "Pick up " or "Check for ")..item.name
+            or (item.actionable and "Pick up " or "Unconfirmed: ")..item.name
         label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
             or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
@@ -3436,7 +3541,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
         local details=(not cap or cap==0) and (item.name.."  /  "..actor) or actor
         label(self.contact,self,x,headline+48,r,33,details)
-        local xp=(item.xp>0 or item.xpConfidence=="verified")
+        local xp=item.actionable and (item.xp>0 or item.xpConfidence=="verified")
             and ("   /   "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP" or " est. XP")) or ""
         local group=groupNotice(item.groupAdvice)
         self.detail:SetTextColor(unpack(item.actionable and not item.partyDeferred and mint or gold))
@@ -3450,6 +3555,11 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local goalY=line+(short and 23 or 31)
         local goal=read(AT.GetLevelingFieldGoal,item.id)
         local unlock=unlockInstruction(a,item)
+        local continuation=AT.GetLevelingCampaignContinuations(a,item,w.result)
+        for _,option in ipairs(continuation or {}) do
+            local line=AT.FormatLevelingCampaignContinuation(option)
+            unlock=unlock and (unlock.."\n\n"..line) or line
+        end
         local goalLabel=goal and (item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
         label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel..(unlock and "  /  CHAIN IN STEPS" or ""))
         local goalBottom=buttons-(noticeText and 36 or 7)
@@ -5155,8 +5265,82 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
     pane.resume:Hide()
+    local function currentWork()
+        local s,Q=w.result,C_QuestLog
+        local map=s and s.currentMap
+        local guid=characterKey()
+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
+        local best
+        for _,a in ipairs(s.places or {}) do
+            if a.kind=="zone" then
+                for _,q in ipairs(a.quests or {}) do
+                    local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
+                    local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
+                    if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat
+                        or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
+                        or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
+                        or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q.id])
+                        and s.listedQuestIDs and s.listedQuestIDs[q.id] and read(Q and Q.IsOnQuest,q.id)==true
+                        and safeTitle(q.name) then
+                        local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
+                        local actor=data and safeTitle(data.actor)
+                        if data and data.map==map and (phase~="turn_in" or actor) then
+                            local xp=id(q.exactXP) and q.exactXP or 0
+                            if not best or (phase~=best.phase and phase=="turn_in")
+                                or phase==best.phase and (xp>best.xp or xp==best.xp and q.id<best.id) then
+                                local objective
+                                if phase=="objectives" then
+                                    local list=read(Q and Q.GetQuestObjectives,q.id)
+                                    for _,o in ipairs(type(list)=="table" and list or {}) do
+                                        if type(o)=="table" and ordinary(o) and ordinary(o.finished) and o.finished==false then
+                                            objective=safeTitle(o.text)
+                                            if objective then break end
+                                        end
+                                    end
+                                end
+                                best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
+                                    name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
+                                    xp=xp,quest=q,place=a}
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+    local function sameWork(a,b)
+        return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
+            and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
+            and a.x==b.x and a.y==b.y
+    end
+    pane.localWork=theme.button(pane,"Review local quest",143,28,0,0,function(b)
+        local intent=pane.workPress
+        pane.workPress=nil
+        local before=pane.work
+        if not (b:IsShown() and pane:IsShown() and w:IsShown() and frame:IsShown() and parent:IsShown()
+            and pane.census==w.result and pane.mode=="leveling" and frame.areaMode=="leveling"
+            and before and pane.owner==AT.char and pane.character==characterKey()
+            and (intent==nil or sameWork(intent,before)) and read(w.RefreshJourneyEvidence,w)==true) then return end
+        frame:Update()
+        local fresh=pane.work
+        if sameWork(before,fresh) and pane:IsShown() and b:IsShown() then
+            read(w.ShowJourneyAreaInBrowser,fresh.place,fresh.quest)
+        end
+    end)
+    pane.localWork:SetScript("OnMouseDown",function(_,mouse)
+        if mouse=="LeftButton" then pane.workPress=pane.work or false end
+    end)
+    pane:HookScript("OnHide",function()
+        pane.work=nil
+        if pane.workPress then pane.workPress=false end
+    end)
+    pane.localWork:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-        self.chapter=nil;self.resume:Hide()
+        self.chapter,self.work=nil,nil;self.resume:Hide();self.localWork:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
         place(stripe,self,0,0,3,194)
@@ -5195,6 +5379,33 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
         self:Show()
+    end
+    function pane:PaintScoutRecovery(why,hasZones)
+        local here=safeTitle(w.result.currentPlaceName)
+        self.work=currentWork()
+        self.tag:SetText(here and ("HERE / "..here) or "LEVELING WORKSPACE")
+        if self.work then
+            local q=self.work
+            self.title:SetText(q.phase=="turn_in" and "Turn in a quest here" or "Continue a quest here")
+            self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
+                or q.name..". "..(q.objective or "Review your current objectives."))
+            self.next:SetText(why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
+                or "No new leveling pickup is verified. This quest is already in your log.")
+            place(self.localWork,self,hasZones and 181 or 15,154,143,28)
+            self.localWork:Show()
+        elseif why=="full" then
+            self.title:SetText("Your quest log is full")
+            self.summary:SetText("No new quest can be picked up yet. Finish or turn in a quest to free a slot.")
+            self.next:SetText(hasZones and "Compare areas without changing your current plan or pin."
+                or "The guide will check again when you have room.")
+        else
+            self.title:SetText("No verified leveling pickup")
+            self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
+            self.next:SetText("The guide updates as the game reports new offers or quest history.")
+        end
+        self.destination="rank"
+        self.action.caption:SetText("Preview Top 10 Zones")
+        self.action:SetShown(hasZones)
     end
     function pane:PaintChapter(chapter,hasZones)
         self:Paint(true,true,false,hasZones)
@@ -7257,6 +7468,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+        if canChoose and first then
+            local continuation=AT.GetLevelingCampaignContinuations(a,first.item,snapshot)
+            for _,r in ipairs(continuation or {}) do
+                take[#take+1]={kind="inspect",title=r.title.." (after prerequisites)",
+                    detail=AT.FormatLevelingCampaignContinuation(r,true),actor=r.actor,questID=r.questID,
+                    mapID=r.mapID,routeEvidence="unknown",actionable=false}
+            end
+        end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
             stopOrder=stopOrder,compactSteps=compactSteps,
@@ -7705,12 +7924,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil)
         end
         local recordedOnly
-        local selected,rank,chapterReview
+        local selected,rank,chapterReview,scoutRecovery
         if planner then
             -- A chart being browsed is never evidence of where the player is.
             -- Keep verified areas accessible in Top 10 while location loads.
             if knownLocation and desk then
-                selected,rank=desk:Choice(topZones,areas)
+                selected,rank,scoutRecovery=desk:Choice(topZones,areas)
                 chapterReview=desk:ChapterReview()
                 if chapterReview then selected,rank=nil,nil end
             elseif knownLocation then selected=topZones[1] end
@@ -7734,7 +7953,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if planner then frame:RefreshLevelingActivity()
         else frame.activityDecision,frame.activityCache=nil,nil end
         local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
-            and frame:PrimaryRecoveryAction(areas,chapterReview)
+            and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
         if autoNext then selected,rank,focusedArea=nil,nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
@@ -7755,6 +7974,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
         areaTitle:Show();areaHint:Show()
         local output={}
+        local comparisonRanks
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         local leadButton=areaPicker.leadToggle
         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
@@ -7776,12 +7996,44 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
-        elseif not chapterReview and not autoNext and (not planner or knownLocation) then output=recordedOnly or topZones or areas end
+        elseif top and not selected and not recordedOnly and knownLevel and not capped then
+            -- Top 10 numerals apply only to confirmed leveling prospects.
+            -- Unconfirmed references stay inspectable below those results;
+            -- order them for review, not by hypothetical rewards.
+            comparisonRanks={}
+            for _,a in ipairs(topZones) do
+                if a.confirmed>(a.pickupZero or 0) then
+                    output[#output+1]=a;comparisonRanks[a.id]=#output
+                end
+            end
+            local other={}
+            for _,a in ipairs(areas) do
+                if not comparisonRanks[a.id] and a.confirmed<=(a.pickupZero or 0) then other[#other+1]=a end
+            end
+            local function gap(a)
+                if id(a.lo) and id(a.hi) then return math.max(0,a.lo-level,level-a.hi) end
+                return math.huge
+            end
+            table.sort(other,function(a,b)
+                if a.here~=b.here then return a.here end
+                local x,y=gap(a),gap(b)
+                if x~=y then return x<y end
+                if a.name~=b.name then return a.name<b.name end
+                return a.id<b.id
+            end)
+            for _,a in ipairs(other) do
+                if #output>=10 then break end
+                output[#output+1]=a
+            end
+        elseif not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
+            output=recordedOnly or topZones or areas
+        end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
             or showLeads and ("Recorded starts: "..selected.name)
             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
-            or (top and "Top 10 leveling zones" or "Best areas to level"))
+            or (comparisonRanks and not next(comparisonRanks) and #output>0 and "Zone previews / No ranked leveling plans"
+                or top and "Top 10 leveling zones" or "Best areas to level"))
         local first=planner and selected and selected.rows[1]
         local localStart=first and (not first.crossChartWork and selected.here or first.crossChartWork
             and selected.sources[first.id].offerMap==w.result.currentMap)
@@ -7799,6 +8051,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
+            or comparisonRanks and #output>0 and (not next(comparisonRanks)
+                and "Unranked references only. No confirmed leveling pickup; check a quest giver before traveling."
+                or (questlogSlots(C_QuestLog,w.result)==0
+                    and "Quest log full. Compare confirmed pickups for later; unranked leads remain unconfirmed."
+                    or "Completed and active quests excluded. Unranked scout leads are unconfirmed."))
             or top and not selected and (w.result.historyLoaded and
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")
@@ -7838,6 +8095,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.next:SetText(("You need %s XP. Hand in manually; no walking path is verified."):format(rewardNumber(payout.evidence.xpToLevel)))
                 emptyPane.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
                 emptyPane.compare:Show()
+            elseif scoutRecovery and not autoNext then
+                emptyPane:PaintScoutRecovery(scoutRecovery,#topZones>0)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
                 if bag==autoNext then
@@ -7891,15 +8150,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.map:Hide()
             row:SetShown(item~=nil)
             if item then
-                local ordinal=top and not selected and not recordedOnly and ((areaPage-1)*areaPageSize+i)
+                local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
+                    or not comparisonRanks and ((areaPage-1)*areaPageSize+i))
                 row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
-                row.name:SetWidth(ordinal and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
-                row.detail:SetWidth(ordinal and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
+                row.name:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
+                row.detail:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
                 row.preview:ClearAllPoints()
-                row.preview:SetPoint("RIGHT",row,"RIGHT",ordinal and 0 or -88,0)
-                if ordinal then
+                row.preview:SetPoint("RIGHT",row,"RIGHT",comparing and 0 or -88,0)
+                if comparing then
                     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
+                    if not ordinal then
+                        caption=(count==0 and "Scout only" or "Zero XP")..(caption~="" and "  /  "..caption or "")
+                    end
                     if scouts>0 then
                         caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
                     end

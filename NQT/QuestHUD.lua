@@ -3306,7 +3306,7 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
     if origin and origin[qid]==2 then return end
     if recentKind then
-        -- These are exact current-build recordings, not historical NPC rates.
+        -- Date-scoped observations need confirmed current native identity.
         if b~=71346 or entry.side~=0 and entry.side~=side then return end
         local typ=o.objectiveType
         if not ordinary(typ) or typ~=nil and typ~=1 then return end
@@ -3330,6 +3330,20 @@ function lifecycle.sparseOpenedTip(qid,item,o,npc)
         if r[1]==npc and r[5]<=b then
             return ("Recorded source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nToo little evidence for a drop-rate estimate."):format(
                 r[5],r[2],r[2]==1 and "" or "s",r[3],mode==1 and "party" or "solo",r[3]==1 and "" or "s")
+        end
+    end
+    local archived,oldMode,newBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestArchivedOpenedEvidence,qid,item,o,"archived")
+    if not archived then return end
+    -- Do not compete with a newer exact, same-creature/mode receipt, even
+    -- when the latter is shown in the separate recent-evidence line.
+    local current,_,liveBuild=lifecycle.verifiedOpenedEvidence(AT.RankQuestRecentCreatureEvidence,qid,item,o,"creature")
+    for _,r in ipairs(current or {}) do
+        if r[1]==npc and r[5]<=liveBuild then return end
+    end
+    for _,r in ipairs(archived) do
+        if r[1]==npc and r[5]<newBuild then
+            return ("Historical source · Forever b%d\n%d item slot%s / %d opened %s loot%s\nHistorical sample only. No verified drop rate."):format(
+                r[5],r[2],r[2]==1 and "" or "s",r[3],oldMode==1 and "party" or "solo",r[3]==1 and "" or "s")
         end
     end
 end
@@ -3529,7 +3543,8 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     button.lootWitnessObjective=witness
     button.sparseLootSignature,button.sparseLootRecord=nil,nil
     local exact=AT.RankQuestSparseOpenedEvidence and AT.RankQuestSparseOpenedEvidence[qid]
-    if allowLoot and id(npc) and not shared and exact and exact[sourceItem] then
+    local archive=AT.RankQuestArchivedOpenedEvidence and AT.RankQuestArchivedOpenedEvidence[qid]
+    if allowLoot and id(npc) and not shared and (exact and exact[sourceItem] or archive and archive[sourceItem]) then
         button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
     end
     button.vendorItem,button.npcObjective,button.dropItem,button.objectiveAction=vendor and vendor.item,vendor and vendor.objective,sourceItem,vendor and vendor.action
