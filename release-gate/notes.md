@@ -1,5 +1,6 @@
-## Level Guide
-- Compare Plans can point out a nearby quest that will cover your current XP gap when you already carry the required materials and the same verified NPC can give and receive it. It keeps the stronger zone as the longer-term plan. Choosing the local option rechecks your materials, position, and XP before applying it; it does not automatically change tracking or a pin.
+## Routing
+- Restores walking lines for 28 tested native map pins from Tirisfal Glades into Wetlands when the route is already solved but the map omits intermediate coordinates. The original terrain, walking distances, and pin are unchanged. Unreachable paths still remain unavailable.
 
-## Rank Quest
-- Adds 43 current recorded creature-loot samples across 34 quests. The tooltip shows the exact creature, item and recorded sample size, with solo and party evidence kept separate. Existing targeting and older evidence remain available.
+## Dungeon Guide
+- Uldaman now separates Alliance and Horde necklace pickups, missing objectives, and turn-ins. The Alliance gem hand-in points to the Phial of Scrying; Horde players can see whether the Power Source is still needed before returning to Kargath.
+- After Find the Gems, the guide points out the separate Restoring the Necklace follow-up without claiming the offer is available or changing a map pin.
