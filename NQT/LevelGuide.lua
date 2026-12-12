@@ -589,7 +589,7 @@ end
 -- These class-only offers omit a class mask in the raw quest export.
 -- Forever Dungeon Journal's Zul'Farrak records identify the Rogue and Mage routes.
 local recordedClassMask={[80411]=8,[82084]=128}
-local bundledFaction={[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
+local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
     [4081]="Horde",[4082]="Horde",[96770]="Alliance",[96775]="Horde",
     [7802]="Alliance",[7807]="Alliance",[7803]="Alliance",[7808]="Alliance",[7826]="Horde",[7833]="Horde"}
 -- Recorded stock is a local, faction-compatible option, not proof of current
@@ -2586,6 +2586,15 @@ function AT.BuildLevelGuide(playerLevel,size)
         p.mix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         p.leadMix={kill=0,collect=0,mixed=0,other=0,turnin=0}
         local function normalize(q)
+            -- A leveling forecast must not inherit the legacy ratio,
+            -- which uses XP samples from quests already in the log.
+            if p.kind=="zone" and not q.held and q.fits and level<60 then
+                q.levelingPotential=q.potential
+                if not q.exactXP and q.potential>0 then
+                    q.levelingEstimatedXP=estimate(q.id,q.potential,q.level,level)
+                end
+                q.levelingForecast=true
+            end
             -- A capped character can still work on this quest, but neither
             -- a stale native amount nor an estimate is earnable leveling XP.
             if level>=60 then q.exactXP,q.estimatedXP=nil,nil;return end

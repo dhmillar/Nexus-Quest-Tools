@@ -611,9 +611,11 @@ function AT.BuildLevelingProspects(snapshot)
                         if not unique[tag] then
                             unique[q.id],unique[tag]=true,true
                             local proof=not not offer
-                            local xp=id(q.exactXP) and q.exactXP or id(q.estimatedXP) and q.estimatedXP or 0
+                            local forecastEstimate=q.levelingEstimatedXP
+                            if not q.levelingForecast then forecastEstimate=q.estimatedXP end
+                            local xp=id(q.exactXP) and q.exactXP or id(forecastEstimate) and forecastEstimate or 0
                             local effort=math.max(1,tonumber(q.work) or 10)
-                            local order=math.sqrt(xp>0 and xp or math.max(1,q.potential or 0))/effort^.5
+                            local order=math.sqrt(xp>0 and xp or math.max(1,q.levelingPotential or q.potential or 0))/effort^.5
                             if id(q.level) and q.level>level+3 then order=order/(1+.14*(q.level-level-3)) end
                             local actor=proof and type(q.journeyNativeOfferActors)=="table"
                                 and safeTitle(q.journeyNativeOfferActors[offer.id]) or nil
