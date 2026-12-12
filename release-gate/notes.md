@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1745 · WoW Forever
+## Nexus Quest Tools 1.5.1746 · WoW Forever
 
-- **Map pins:** Restored 472 previously blank verified pin routes across the surveyed terrain. For 139 cross-zone cases, the destination map either continued on a verified existing route (114) or correctly treated the destination as reached within the ordinary arrival radius (25). The original pins are unchanged.
-- **Level Guide:** A confirmed quest still shows as available to accept when you are short of a verified in-game fee, but its XP is not ranked as immediately attainable. Fixed four recommendations and one inflated XP total. The eventual reward stays visible in the preview.
-- **Rank Quest:** Surfaced recorded build-labeled loot observations for 48 material objectives. Tooltips distinguish observed loot from drop probabilities and do not change targets or routes.
+- **Flight countdown:** Added a single built-in, route-specific countdown during taxi travel, with no separate option to enable. The timer starts with 71 recorded Forever flight times and learns from your normal completed trips. An unmeasured route shows elapsed time on its first ride instead of guessing a countdown. Early landings, interrupted rides and reloads do not train it.
+- **Timing accuracy:** Directions, known intermediate stops and Frequent Flier are accounted for. Your own matching flight history takes priority over the included community measurements.
+- **Duplicate timers:** NQT temporarily masks the supported display frames from InFlight, ForeverFlightTimer, and OnFlight while showing its countdown. It restores those displays afterward without disabling the addons or changing their settings. Unrecognized addon frames are left alone.
 
-Validated in offline replays of modeled Forever builds. No claim of complete routing coverage or live performance.
+Offline routing and native-API replay verified; live flight execution was not tested.
