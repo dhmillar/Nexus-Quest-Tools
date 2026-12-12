@@ -1236,7 +1236,8 @@ function AT.ChooseLevelingPayout(s,c,sources)
             and get(Q and Q.IsQuestDisabledForSession,q)==false and get(Q and Q.IsQuestFlaggedCompleted,q)==false
             and get(Q and Q.IsQuestTrivial,q)==false and get(Q and Q.IsFailed,q)~=true
             and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q])
-            and not get(AT.GetLevelGuideTimbermawPayoutDelay,q,reactions) then
+            and not get(AT.GetLevelGuideTimbermawPayoutDelay,q,reactions)
+            and not get(AT.GetLevelGuideCentaurPayoutDelay,q,reactions) then
             local payout=get(Q and Q.GetQuestRewardXP,q)
             if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
             if id(payout) then

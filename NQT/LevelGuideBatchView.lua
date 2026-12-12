@@ -389,6 +389,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             local witnessedPickups=0
             local function add(q,originalPlace)
                 if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
+                    or q.levelingCentaurPayout and q.status~="In log"
                     or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
                 if heldOnly and not (q.held and q.status=="In log" and not q.journeyFailed
@@ -977,6 +978,7 @@ function AT.BuildLevelingProspects(snapshot)
             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
                 lo=p.rangeKnown and p.lo,hi=p.rangeKnown and p.hi,here=p.id==currentPlace,
                 rows={},sources={},blocked={},recorded={},leads=0,unknownXP=0,starts=0,followups=0,
+                reputationStarts=0,
                 verified=0,estimated=0,pickupEstimated=0,leadEstimated=0,pickupWork=0,pickupUnknown=0,pickupZero=0,
                 projectedCount=0,projectedEstimatedXP=0,projectedUnknown=0,projectedWork=0,
                 preferredCount=0,preferredZero=0,preferredVerified=0,preferredEstimated=0,preferredUnknown=0,preferredWork=0,
@@ -1002,7 +1004,18 @@ function AT.BuildLevelingProspects(snapshot)
                         and type(g.x)=="number" and g.x>0 and g.x<1 and type(g.y)=="number" and g.y>0 and g.y<1
                         and state.held==false
                         and read(C_QuestLog and C_QuestLog.IsRepeatableQuest,q.id)~=true
-                    if (offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true then
+                    local new=(offer or recorded) and state.turnedIn==false and state.eligible~=false and state.held~=true
+                    if new and q.levelingCentaurPayout then
+                        -- Keep real starts inspectable without counting a
+                        -- deferred payout as zero XP, unknown XP, or a route.
+                        if offer then
+                            local name=safeTitle(q.name) or ("Quest #"..q.id)
+                            a.reputationStarts=a.reputationStarts+1
+                            a.blocked[#a.blocked+1]={id=q.id,name=name,action="reputation_pickup",
+                                actionable=false,blockedReason="reputation_payout",localOffer=offer.map==currentMap,
+                                recordedDetail="Offer confirmed. "..q.levelingPayoutHint,requirement=q.levelingPayoutHint}
+                        end
+                    elseif new then
                         local tag=tostring(q.variantKey or q.id)
                         if not unique[tag] then
                             unique[q.id],unique[tag]=true,true
@@ -1046,6 +1059,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 action=proof and "pick_up" or "investigate",actionable=proof,
                                 xp=xp,xpConfidence=proof and (id(q.exactXP) or knownZero) and "verified" or xp>0 and "estimate" or "none",
                                 order=order,giver=actor or not proof and g.name or nil,
+                                reputationGoal=proof and q.levelingStandingGoal or nil,
                                 completionWindow=proof and completionWindow(q.id) or nil,
                                 -- Rank-only unitless evidence, never billed as XP
                                 -- or reused to infer pickup/route availability.
@@ -1159,7 +1173,7 @@ function AT.BuildLevelingProspects(snapshot)
                     end
                 end
             end
-            if #a.rows>0 then
+            if #a.rows>0 or a.reputationStarts>0 then
                 if slots and slots>0 and currentMap==p.map then
                     local bestOther=0
                     for _,row in ipairs(a.rows) do
@@ -1299,6 +1313,7 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
         return {name=name,confirmed=announced,group=a and announced-a.preferredCount or 0,
             reported=a and a.verified or 0,estimated=a and a.pickupEstimated or 0,
             unknown=a and a.pickupUnknown or 0,zero=a and a.pickupZero or 0,scouts=a and a.leads or 0,
+            reputation=a and a.reputationStarts or 0,
             paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
     end
     local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
@@ -1321,6 +1336,7 @@ end
 local function receiptScope(s)
     local parts={("%d confirmed"):format(s.confirmed)}
     if s.group>0 then parts[#parts+1]=("%d with group advice"):format(s.group) end
+    if s.reputation>0 then parts[#parts+1]=("%d offered with reputation needed for XP"):format(s.reputation) end
     if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
     if s.paid>0 then parts[#parts+1]=("%d already done"):format(s.paid) end
     if s.active>0 then parts[#parts+1]=("%d already in your log"):format(s.active) end
@@ -1383,7 +1399,8 @@ local function prospectProgress(area,level)
 end
 local function prospectPreview(area,level)
     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
-    local parts={("%d available"):format(count)}
+    local parts={("%d available"):format(count+(area.reputationStarts or 0))}
+    if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
@@ -1395,7 +1412,8 @@ local function areaProjection(area,level)
     local lo,hi=area.lo,area.hi
     local band=id(lo) and id(hi) and lo<=hi and hi<=60 and ("Levels %d-%d"):format(lo,hi) or "Level band unavailable"
     if area.prospects and area.confirmed==0 then
-        return band.."  |  No confirmed pickups. Scout rewards depend on offers."
+        return band..((area.reputationStarts or 0)>0 and "  |  Confirmed starts; reputation needed for XP"
+            or "  |  No confirmed pickups. Scout rewards depend on offers.")
     end
     local xp=area.prospects and (area.verified or 0)+(area.pickupEstimated or 0) or area.verified
     if not id(xp) then
@@ -2639,6 +2657,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local best=zones[1]
         if id(w.result.level) and w.result.level<60 and questlogSlots(C_QuestLog,w.result)==0 then return nil,nil,"full" end
         if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
+        if not best then
+            for _,a in ipairs(areas) do if (a.reputationStarts or 0)>0 then return nil,nil,"scout" end end
+        end
         return best,1
     end
     paint(desk,dark):SetAllPoints()
@@ -3599,7 +3620,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
-        local goal=read(AT.GetLevelingFieldGoal,item.id)
+        local goal=item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
         local unlock=unlockInstruction(a,item)
         local continuation=AT.GetLevelingCampaignContinuations(a,item,w.result)
         for _,option in ipairs(continuation or {}) do
@@ -4138,6 +4159,11 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local q=trackedRecord(qid)
         if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
         if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
+        local delay,requirement=read(AT.GetLevelGuideCentaurPayoutDelay,qid)
+        local nativeReady=read(Q and Q.ReadyForTurnIn,qid)
+        if delay and (q.status=="Turn in" or nativeReady==true or nativeReady==1) then
+            return "Reputation before hand-in",requirement,nil,q,true
+        end
         local progressScene=currentDialogScene(qid,"progress")
         local actor,dialog,choice=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentDialogScene(qid,"reward"))
         -- Progress certification has the same owner/chart boundary as
@@ -5333,10 +5359,12 @@ local function chapterGateRecovery(s,areas,decision)
         end
         if successor and successor.locked and not successor.confirmed and successor.status=="Locked follow-up"
             and successor.eligible==true and successor.fits and not successor.lowXP
-            and not (successor.held or successor.journeyUnavailable or successor.levelingReputationDelay)
+            and not (successor.held or successor.journeyUnavailable or successor.levelingReputationDelay
+                    or successor.levelingCentaurPayout)
             and safeTitle(successor.name) and unstarted(successor.id) and read(Q and Q.IsQuestTrivial,successor.id)~=true
             and q.confirmed and q.status=="Pick up" and q.eligible==true and not (q.held or q.locked
-                or q.journeyUnavailable or q.levelingReputationDelay or q.journeyCarriedStartItem or q.journeyUnlistedBag)
+                or q.journeyUnavailable or q.levelingReputationDelay or q.levelingCentaurPayout
+                or q.journeyCarriedStartItem or q.journeyUnlistedBag)
             and safeTitle(q.name) and unstarted(q.id) then
             local zero=q.levelingNoPayout==true and q.exactXP==0
             local gray=q.lowXP and read(Q and Q.IsQuestTrivial,q.id)==true
@@ -5596,7 +5624,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local here=safeTitle(w.result.currentPlaceName)
         self.work=currentWork()
         local check
+        local rep
         for _,a in ipairs(areas or {}) do
+            if (a.reputationStarts or 0)>0 then
+                for _,entry in ipairs(a.blocked) do
+                    if entry.localOffer and entry.requirement and (not rep or entry.id<rep.id) then rep=entry end
+                end
+            end
             if a.here and a.map==w.result.currentMap and a.confirmed==0 and (a.projectedCount or 0)>0 then
                 local r=a.rows[1]
                 if r and r.projected and not r.actionable then check=r end
@@ -5634,6 +5668,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.summary:SetText("No new quest can be picked up yet. Finish or turn in a quest to free a slot.")
             self.next:SetText(hasZones and "Compare areas without changing your current plan or pin."
                 or "The guide will check again when you have room.")
+        elseif rep then
+            self.title:SetText("A quest offer here needs reputation for XP")
+            self.summary:SetText(rep.name.." is offered. It can be accepted now if there's space.")
+            self.next:SetText(rep.requirement.." This reward isn't counted yet.")
         else
             self.title:SetText("No verified leveling pickup")
             self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
@@ -7683,7 +7721,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             if not stopOrder and first.item.actionable then
                 local q=first.item.id
-                local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
+                local goal=first.item.reputationGoal or safeTitle(read(AT.GetLevelingFieldGoal,q))
                 local actor,areaName=read(AT.GetLevelingFieldFinish,q)
                 actor,areaName=safeTitle(actor),safeTitle(areaName)
                 local delivery=first.item.delivery
@@ -8379,7 +8417,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout)
             elseif gate or scoutRecovery and not autoNext then
-                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#topZones>0,areas,gate)
+                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
                 if bag==autoNext then
@@ -8444,10 +8482,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if comparing then
                     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
+                    local unpayable=item.reputationStarts or 0
                     if not ordinal then
-                        caption=(count==0 and "Scout only" or "Zero XP")..(caption~="" and "  /  "..caption or "")
+                        caption=(unpayable>0 and "Rep. needed for XP" or count==0 and "Scout only" or "Zero XP")
+                            ..(caption~="" and "  /  "..caption or "")
+                    elseif unpayable>0 then
+                        caption=("%s | %d need rep."):format(caption,unpayable)
                     end
-                    if count==0 and (item.projectedCount or 0)>0 then
+                    if count==0 and unpayable==0 and (item.projectedCount or 0)>0 then
                         caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
                     elseif scouts>0 then
                         caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
@@ -8455,7 +8497,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.detail:SetText(caption)
                     -- Dashes denote absent evidence, not a zero-XP quest. The
                     -- unknown count applies only to the same confirmed offers.
-                    local values={[2]=tostring(count),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
+                    local values={[2]=tostring(count+unpayable),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
                         [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown)}
                     for j=2,#headings do
                         local c=row.comparison[j]

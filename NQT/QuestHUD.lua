@@ -3404,8 +3404,8 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
     if origin and origin[qid]==2 then return end
     if recentKind then
-        -- Date-scoped observations need confirmed current native identity.
-        if b~=71346 or entry.side~=0 and entry.side~=side then return end
+        -- Current quest identity and faction also constrain ordinary material receipts.
+        if (recentKind~="material" and b~=71346) or entry.side~=0 and entry.side~=side then return end
         local typ=o.objectiveType
         if not ordinary(typ) or typ~=nil and typ~=1 then return end
         local native=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
@@ -3418,6 +3418,19 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind)
     end
     local mode=group and 1 or 0
     local rows=entry[mode]
+    if recentKind=="material" then
+        -- Keep each positive source in its original observed build and mode.
+        -- The ledger is newest-first; show one per actor, never pool windows.
+        local result,seen={},{}
+        for _,r in ipairs(rows or {}) do
+            if r[6]<=b and not seen[r[1]] then
+                seen[r[1]]=true
+                result[#result+1]=r
+            end
+        end
+        if #result==0 then return end
+        return result,mode,b
+    end
     if rows then return rows,mode,b end
 end
 
@@ -3456,9 +3469,12 @@ function lifecycle.hiddenEvidenceCount(qid,item,o)
 end
 
 function lifecycle.recentOpenedCount(qid,item,o,kind)
-    local bucket=kind=="object" and AT.RankQuestObjectOpenedEvidence or AT.RankQuestRecentCreatureEvidence
-    local rows=lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,kind)
-    return rows and #rows or 0
+    local bucket
+    if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
+    elseif kind=="material" then bucket=AT.RankQuestOrdinaryMaterialEvidence
+    else bucket=AT.RankQuestRecentCreatureEvidence end
+    local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,kind)
+    return rows and #rows or 0,mode,build
 end
 
 function lifecycle.closeOpenedReceipt(anchor)
@@ -3481,11 +3497,12 @@ function lifecycle.hideOpenedReceipts(b,first)
         local a=rows[i]
         lifecycle.closeOpenedReceipt(a)
         a.qid,a.item,a.signature,a.record,a.objectSample,a.recentKind=nil,nil,nil,nil,nil,nil
+        a.materialMode,a.materialBuild=nil,nil
         a:Hide()
     end
 end
 
-function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind)
+function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,materialMode,materialBuild)
     local sig,record=lifecycle.overflowSignature(o)
     if not sig then return end
     b.lootEvidenceLinks=b.lootEvidenceLinks or {}
@@ -3496,15 +3513,18 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind)
         a:SetFrameLevel(b:GetFrameLevel()+2)
         a:SetScript("OnEnter",function(self)
             if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
+            local kind=self.recentKind
+            if kind=="material" then lifecycle.closeOpenedReceipt(self) end
             local live=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
             if not live then return end
-            local kind=self.recentKind
             local bucket
             if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
+            elseif kind=="material" then bucket=AT.RankQuestOrdinaryMaterialEvidence
             elseif kind=="creature" then bucket=AT.RankQuestRecentCreatureEvidence
             else bucket=AT.RankQuestHiddenOpenedEvidence end
             local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,kind)
             if not rows or not kind and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
+            if kind=="material" and (mode~=self.materialMode or build~=self.materialBuild) then return end
             stopQuestHover()
             local tip=GameTooltip
             tip:SetOwner(self,"ANCHOR_RIGHT")
@@ -3519,6 +3539,17 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind)
                         r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
                 end
                 tip:AddLine("Recorded pickups only. Not a drop chance or a route.",.68,.74,.80,true)
+            elseif kind=="material" then
+                tip:SetText("Recorded material sources")
+                local group=mode==1 and "party" or "solo"
+                for _,r in ipairs(rows) do
+                    local where=mapName(r[4])
+                    if not is(where,"string") or where=="" or #where>80 or where:find("[|%c]") then where=nil end
+                    tip:AddLine(("%s (NPC %d)%s"):format(r[5],r[1],where and " · "..where or ""),.88,.82,.66,true)
+                    tip:AddLine(("Forever b%d%s · %s · %d item slot%s / %d opened loot window%s"):format(
+                        r[6],r[6]~=build and " (older)" or "",group,r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
+                end
+                tip:AddLine("Ordinary materials from recorded loot. Not a drop chance, route, or exclusive source.",.68,.74,.80,true)
             elseif kind=="creature" then
                 tip:SetText("Recent creature observations")
                 tip:AddLine(("Forever b%d · %s · Dec 9–11, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
@@ -3549,6 +3580,7 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind)
         b.lootEvidenceLinks[index]=a
     else lifecycle.closeOpenedReceipt(a) end
     a.qid,a.item,a.signature,a.record,a.objectSample,a.recentKind=qid,item,sig,record,recentKind=="object" or nil,recentKind
+    a.materialMode,a.materialBuild=materialMode,materialBuild
     a:ClearAllPoints();a:SetPoint("TOPLEFT",b,"TOPLEFT",12,-y)
     local tw=call(label.GetUnboundedStringWidth,label)
     a:SetSize(is(tw,"number") and math.max(24,math.min(label:GetWidth(),tw+3)) or label:GetWidth(),h)
@@ -4001,6 +4033,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                             local f,y,h=add(("Recent creature observations (%d)"):format(count),0,.58,.83,.87)
                             lootLinks=lootLinks+1
                             lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,"creature")
+                        end
+                    end
+                    if not objectWork and not captureNames and not findNpc then
+                        local count,mode,build=lifecycle.recentOpenedCount(row.id,item,o,"material")
+                        if count>0 then
+                            local f,y,h=add(("Recorded material sources (%d)"):format(count),0,.58,.83,.87)
+                            lootLinks=lootLinks+1
+                            lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,"material",mode,build)
                         end
                     end
                 end
@@ -5864,6 +5904,11 @@ function AT.InitQuestHUD()
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
+        local material=lifecycle.openedReceiptOwner
+        if material and material.recentKind=="material" and (event=="GROUP_ROSTER_UPDATE"
+            or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
+            lifecycle.closeOpenedReceipt(material)
+        end
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_PORTRAIT_UPDATE" then
             if event=="PLAYER_TARGET_CHANGED" or (ordinary(first) and first=="target") then AT.RefreshRankQuestMobPortraits() end
             return

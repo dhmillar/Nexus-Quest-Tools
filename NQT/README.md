@@ -500,3 +500,5 @@ Held item objectives can give exact native search or preparation instructions: w
 ### Rank Quest item search directions
 
 Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
+Rank Quest can show **Recorded material sources** for exact held cooking and ingredient objectives. Each observed creature, region, Forever build, and solo or party loot-window count is shown separately. Older observations are labeled. These are ordinary materials, not quest-only drops, per-kill chances, new targets, or routes. Adapted from the [pinned Efficient Games Forever captures](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -1791,18 +1791,19 @@ function AT.LevelGuideCentaurRequirement(q,d)
     end
 end
 do
-local function levelGuideStanding(id,reactions)
-    local reaction=reactions[id]
+local function levelGuideStanding(id,reactions,strict)
+    local key=strict and -id or id
+    local reaction=reactions[key]
     if reaction==nil then
         local data=safe(C_Reputation and C_Reputation.GetFactionDataByID,id)
         local value=field(data,"reaction")
         -- Blizzard FactionData.reaction is the character's one-based
         -- standing index (4 = Neutral). Never compare a secret field.
         local header=field(data,"isHeader")
-        if field(data,"factionID")==id and header~=true and (id~=576 or header==false)
+        if field(data,"factionID")==id and header~=true and (not strict and id~=576 or header==false)
             and number(value) and value>=1 and value<=8 and value%1==0 then reaction=value
         else reaction=false end
-        reactions[id]=reaction
+        reactions[key]=reaction
     end
     return reaction
 end
@@ -1830,7 +1831,7 @@ function AT.GetLevelGuideTimbermawRequirement(q,d)
         and type(d[10])=="table" and #d[10]==(r[10] and 1 or 0)
         and (not r[10] or d[10][1][1]==2 and d[10][1][2]==r[10] and d[10][1][3]==r[11]) then return r end
 end
-local function timbermawReadable()
+local function reputationBuild()
     local v,b=safe(GetBuildInfo)
     b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
     return plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346)
@@ -1858,13 +1859,75 @@ end
 function AT.GetLevelGuideTimbermawPayoutDelay(q,reactions)
     local d=AT.ForeverLevelGuideQuests
     local r=AT.GetLevelGuideTimbermawRequirement(q,d and d[q])
-    if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},timbermawReadable()) end
+    if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},reputationBuild()) end
 end
 function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner)
-    local signed=owner and timbermawReadable()
+    local signed=owner and reputationBuild()
     local delay,hint=timbermawDelay(r,reactions,signed)
     if r[6]=="start" and delay=="unknown" and signed and actualTimbermawOffer(q,r,g,current,raw) then return end
     return delay,hint
+end
+
+-- Signed Forever 1.60.1 build 71139 type-6 quest objectives (Efficient Games,
+-- CC BY 4.0). The flat Guide catalog keeps some thresholds but loses the
+-- faction ID or discards the reputation objective entirely. These are
+-- payout conditions, never newly inferred acceptance locks. The four
+-- "gain Friendly" introductions explicitly award work for gaining it.
+-- Only cohorts with a witnessed Guide row and exact objective signature.
+local centaurPayout={
+    [1367]={30,33,405,"Magram Alliance",93,5,381144,"3:0:3000",true},
+    [1368]={30,33,405,"Gelkis Alliance",92,5,381185,"3:0:3000",true},
+    [1370]={30,35,405,"Stealing Supplies",92,5,381629,"2:6069:6,3:0:3000"},
+    [1382]={30,35,405,"Strange Alliance",92,5,381571,"3:0:3000",true},
+    [1384]={30,32,405,"Raid on the Kolkar",92,5,381348,"2:6079:10,3:0:3000"},
+    [1385]={30,35,405,"Brutal Politics",93,5,381398,"3:0:3000",true},
+    [1386]={30,32,405,"Assault on the Kolkar",93,5,381577,"1:4632:12,1:4633:12,1:4634:6,3:0:3000"},
+    [92743]={30,40,405,"A Conqueror's Crown",93,5,465539,"2:254392:1,3:0:3000"},
+    [92754]={30,35,405,"A New Need for Shadow Protection",93,5,465560,"2:13459:3,3:0:3000"},
+    [92755]={30,35,405,"Mysterious Mysticism",92,5,465564,"2:11135:3,3:0:3000"},
+    [92817]={30,35,405,"Leather Technique",92,5,465585,"2:5739:1,3:0:3000"},
+    [93041]={35,38,16651,"Facing the Truth",92,6,465989,"2:255945:1,2:255941:1"},
+    [93044]={35,38,405,"A Cleansing Cry",92,6,465992,"1:254930:1,2:255878:3"},
+    [93045]={35,38,405,"Test Your Theory",92,6,466000,"2:256061:1,1:253754:1"},
+    [93128]={35,42,405,"Khan Jehn",92,6,466189,"1:5601:1"},
+    [93196]={35,42,405,"Khan Jehn",93,6,466303,"1:254362:1"},
+}
+function AT.GetLevelGuideCentaurPayoutRule(q,d)
+    local r=positive(q) and centaurPayout[q]
+    if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0 and d[9]==r[4]
+        and type(d[10])=="table" and #d[10]>0 and #d[10]<=4) then return end
+    local tuples={}
+    for i,v in ipairs(d[10]) do
+        if type(v)~="table" or not number(v[1]) or not number(v[2]) or not number(v[3]) then return end
+        tuples[i]=v[1]..":"..v[2]..":"..v[3]
+    end
+    if table.concat(tuples,",")==r[8] then return r end
+end
+local function centaurPayoutDelay(r,reactions,owner)
+    if not reputationBuild() then return end
+    local clan=r[5]==92 and "Gelkis" or "Magram"
+    local rank=r[6]==5 and "Friendly" or "Honored"
+    local goal="Earn "..rank.." reputation with the "..clan.." Clan, then hand in."
+    local standing=owner and levelGuideStanding(r[5],reactions,true) or false
+    if standing~=false and standing>=r[6] then return end
+    local required="Reach "..rank.." with the "..clan.." Clan before hand-in."
+    if standing==false then
+        return "unknown","Check your "..clan.." standing. "..required,goal
+    end
+    return "below_required",required,goal
+end
+function AT.GetLevelGuideCentaurPayoutDelay(q,reactions)
+    local defs=AT.ForeverLevelGuideQuests
+    local r=AT.GetLevelGuideCentaurPayoutRule(q,defs and defs[q])
+    if not r then return end
+    local guid=safe(UnitGUID,"player")
+    local faction=safe(UnitFactionGroup,"player")
+    local owner=AT.char and type(guid)=="string" and plain(guid) and guid:match("^Player%-%d+%-%x+$")
+        and (faction=="Alliance" or faction=="Horde") and AT.GetLiveLevelGuideLevel()
+    return centaurPayoutDelay(r,reactions or {},owner)
+end
+function AT.GetLevelGuideCentaurPayoutState(r,reactions,owner)
+    return centaurPayoutDelay(r,reactions,owner)
 end
 end
 
@@ -3134,6 +3197,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 if repID and side~=repSide and not h then factionOkay=false end
                 local timbermaw=AT.GetLevelGuideTimbermawRequirement(q,d)
+                local centaur=AT.GetLevelGuideCentaurPayoutRule(q,d)
                 local eligible=not blocked(q)
                 -- Static cache rows can include explicitly marked internal
                 -- quests. Only a real held quest or live starting POI wins.
@@ -3419,6 +3483,18 @@ function AT.BuildLevelGuide(playerLevel,size)
                         elseif delayed then
                             score.levelingPayoutDelay,score.levelingPayoutHint=delayed,hint
                             score.potential,score.exactXP=0,nil
+                        end
+                    end
+                    if centaur and p.kind=="zone" and (liveOffer or recordedGiver or h) then
+                        local owner=level==reported and side>0 and plain(pickupGUID) and type(pickupGUID)=="string"
+                            and pickupGUID:match("^Player%-%d+%-%x+$") and AT.char==pickupOwner
+                            and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                        local delay,hint,goal=AT.GetLevelGuideCentaurPayoutState(centaur,centaurReactions,owner)
+                        if delay and centaur[9] then score.levelingStandingGoal=goal end
+                        if delay and (not centaur[9] or h and status=="Turn in") then
+                            score.levelingPayoutDelay,score.levelingPayoutHint=delay,hint
+                            score.levelingCentaurPayout=true
+                            score.potential,score.exactXP,score.efficiency=0,nil,0
                         end
                     end
                     score.journeyActiveRepeat=repeatHeld or nil
@@ -3731,7 +3807,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
-            if q.fits and not q.levelingReputationDelay and not (q.status=="Turn in" and q.levelingPayoutDelay)
+            if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
+                and not (q.status=="Turn in" and q.levelingPayoutDelay)
                 and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
                 if q.confirmed then
                     -- Best Areas may credit this independently verified
@@ -4489,6 +4566,7 @@ end
 local function heldTrackState(q,allowAuto)
     if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool or q.waitingForSilk
         or q.status~="In log" and q.status~="Turn in" then return end
+    if q.status=="Turn in" and AT.GetLevelGuideCentaurPayoutDelay(q.id) then return end
     if q.status=="In log" and mixedDungeonQuests[q.id] then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
         or not logIdentity(q.id) then return "unavailable" end
@@ -4684,7 +4762,7 @@ function AT.GetLevelGuideDungeonSubstep(q)
 end
 function AT.GetLevelGuideJourneyTrackState(q,status)
     if type(q)=="table" and (status=="turn_in" and (q.levelingPayoutDelay
-            or AT.GetLevelGuideTimbermawPayoutDelay(q.id))
+            or AT.GetLevelGuideTimbermawPayoutDelay(q.id) or AT.GetLevelGuideCentaurPayoutDelay(q.id))
         or status=="pick_up" and q.levelingReputationDelay) then return "unavailable" end
     if status=="objectives" or status=="turn_in" then
         local state=heldTrackState(q,true) or "unavailable"
@@ -4704,6 +4782,7 @@ end
 local function noRankedPOIs() end
 function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" or q.levelingPayoutDelay
+        or AT.GetLevelGuideCentaurPayoutDelay(q.id)
         or not positive(origin) or safe(IsInInstance)==true then return end
     if q.journeyDialogActor then
         if q.journeyTurnInMap==origin and outdoor(origin)==origin and validName(q.journeyDialogActor) then
@@ -10229,6 +10308,7 @@ function AT.GetLevelGuideActionText(q)
     if q.journeyUnavailable then return "Quest unavailable in this session." end
     if q.levelingReputationHint and not q.held then return q.levelingReputationHint end
     if q.levelingPayoutHint then return q.levelingPayoutHint end
+    if q.levelingStandingGoal then return q.levelingStandingGoal end
     if q.waitingForWool then return "Collect 60 Wool Cloth before turning in this quest." end
     if q.waitingForSilk then return "Collect 60 Silk Cloth before turning in this quest." end
     if q.waitingForSpace=="batch" then return "Later pickup. You can use the open slot for this quest instead." end
@@ -13670,7 +13750,8 @@ render=function()
     if browseChoice then wanted=chosen and chosen.id==browseChoice.place and browseChoice.id or nil end
     for i,q in ipairs(list) do
         total=total+1
-        if q.journeyUnavailable or q.journeyFailed or q.levelingReputationDelay then unavailable=unavailable+1
+        if q.journeyUnavailable or q.journeyFailed or q.levelingReputationDelay
+            or q.held and q.status=="Turn in" and q.levelingCentaurPayout then unavailable=unavailable+1
         else
             if q.waitingForSpace then waiting=waiting+1
             elseif q.status=="Pick up" then offers=offers+1 elseif not q.confirmed then recorded=recorded+1 end
@@ -13992,6 +14073,8 @@ render=function()
             end
             row.waypoint:SetShown(canTrack and true or false)
             if q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
+            elseif q.levelingCentaurPayout then row.detail:SetText(q.levelingPayoutHint)
+            elseif q.levelingStandingGoal then row.detail:SetText(q.levelingStandingGoal)
             elseif q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
             elseif start and start.kind=="point" then row.detail:SetText(startDescription({map=start.map,x=start.x,y=start.y,name=start.actor}))
             elseif start and start.kind=="area" then row.detail:SetText("Pickup area known; exact position not verified")

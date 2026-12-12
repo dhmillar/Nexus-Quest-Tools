@@ -2085,16 +2085,18 @@ function AT.RefreshQuests(routeAlreadyHandled)
     end
 end
 
-local function schedule(delay,playerChartEvent)
+local function schedule(delay,playerChartEvent,readyHandoff)
     if not shouldReconcile() then return end
     if queued then
-        if not (playerChartEvent and queued.routine) then return end
-        -- Do not let an unrelated buffered log event delay a positively new
-        -- player chart. Duplicate map/zone notifications stay coalesced.
-        local map=call(M and M.GetBestMapForUnit,"player")
-        local area=zoneID(map)
-        if not validID(autoFocusArea) or not validID(area) or area==autoFocusArea
-            or call(IsIndoors)==true or call(IsInInstance)==true then return end
+        if not (queued.routine and (playerChartEvent or readyHandoff)) then return end
+        if not readyHandoff then
+            -- Do not let an unrelated buffered log event delay a positively new
+            -- player chart. Duplicate map/zone notifications stay coalesced.
+            local map=call(M and M.GetBestMapForUnit,"player")
+            local area=zoneID(map)
+            if not validID(autoFocusArea) or not validID(area) or area==autoFocusArea
+                or call(IsIndoors)==true or call(IsInInstance)==true then return end
+        end
         local timer=runtime.timer
         queued,runtime.timer=nil,nil
         if timer then call(timer.Cancel,timer) end
@@ -2202,7 +2204,16 @@ function AT.InitQuests()
             -- The native log can emit a burst of updates per combat or loot
             -- action. Coalesce routine updates into one proximity scan.
             local routine=event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_WATCH_LIST_CHANGED"
-            schedule(routine and .22 or 0,autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"))
+            -- The final credit invalidates the objective leg, even when the
+            -- quest ID stays the same. Advance one waiting routine scan only
+            -- after positive readiness for this exact automatically held quest.
+            local readyHandoff=autoRoute and (not queued or queued.routine)
+                and validID(focus) and validID(autoFocusArea) and not focusTurnIn
+                and not focusFromOrder and not manualHUDQuest
+                and (event=="QUEST_POI_UPDATE" or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus)
+                and not (InCombatLockdown and InCombatLockdown()) and completed(focus)
+            schedule(routine and not readyHandoff and .22 or 0,
+                autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"),readyHandoff)
         end
     end)
     runtime.events={

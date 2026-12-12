@@ -14688,3 +14688,43 @@ AT.RankQuestRecentCreatureEvidence={
   [286259]={record=479469,count=6,title="As Above, So Below",mask="aa2aaaaa4e0ab3b2",side=2,[0]={{260428,4,8,1420,"Shadowvale Lurcher",1},{260430,1,7,1420,"Shadowvale Mystic",1},{260432,1,3,1420,"Shadowvale Mystic",1}}},
  },
 }
+
+-- Exact ordinary ingredient observations, not quest-item chances.
+-- Adapted from Efficient Games' pinned Forever client captures, CC BY 4.0.
+AT.RankQuestOrdinaryMaterialEvidence={
+    [22]={
+        [723]={[0]={{157,1,1,1436,"Goretusk",71139,0},{454,2,4,1436,"Young Goretusk",71139,0}},[1]={{454,3,11,1436,"Young Goretusk",71139,0}},record=380107,count=8,side=1,title="Goretusk Liver Pie",mask="ffffffffffffffff"},
+    },
+    [38]={
+        [729]={[0]={{154,1,3,1436,"Greater Fleshripper",71346,0},{1109,5,6,1436,"Fleshripper",71346,0}},[1]={{199,1,2,1436,"Young Fleshripper",71139,0}},record=380058,count=3,side=1,title="Westfall Stew",mask="ffffffffffffffff"},
+        [730]={[0]={{126,1,1,1436,"Murloc Coastrunner",71139,0},{456,1,2,1436,"Murloc Minor Oracle",71139,0}},[1]={},record=380059,count=3,side=1,title="Westfall Stew",mask="ffffffffffffffff"},
+        [731]={[0]={{157,1,1,1436,"Goretusk",71139,0},{454,2,4,1436,"Young Goretusk",71139,0}},[1]={{454,5,11,1436,"Young Goretusk",71139,0}},record=380060,count=3,side=1,title="Westfall Stew",mask="ffffffffffffffff"},
+        [732]={[0]={},[1]={{114,1,6,1436,"Harvest Watcher",71139,1}},record=380061,count=3,side=1,title="Westfall Stew",mask="ffffffffffffffff"},
+    },
+    [90]={
+        [1015]={[0]={{213,4,6,1431,"Starving Dire Wolf",71309,1},{565,1,2,1431,"Rabid Dire Wolf",71309,0},{628,5,6,1431,"Black Ravager",71309,0},{923,2,3,1431,"Young Black Ravager",71309,0}},[1]={{213,2,3,1431,"Starving Dire Wolf",71346,0},{565,1,2,1431,"Rabid Dire Wolf",71346,0}},record=379981,count=10,side=1,title="Seasoned Wolf Kabobs",mask="ffffffffffffffff"},
+    },
+    [92]={
+        [1080]={[0]={{428,1,2,1433,"Dire Condor",71309,0},{428,1,1,1433,"Dire Condor",71139,0}},[1]={{428,2,4,1433,"Dire Condor",71346,0}},record=380897,count=5,side=1,title="Redridge Goulash",mask="ffffffffffffffff"},
+        [1081]={[0]={{505,2,3,1433,"Greater Tarantula",71309,0}},[1]={},record=380898,count=5,side=1,title="Redridge Goulash",mask="ffffffffffffffff"},
+    },
+    [117]={
+        [1274]={[0]={{480,2,3,1436,"Rusty Harvest Golem",71139,0},{573,1,1,1436,"Foe Reaper 4000",71139,0}},[1]={{114,2,6,1436,"Harvest Watcher",71139,1}},record=380131,count=5,side=1,title="Thunderbrew",mask="ffffffffffffffff"},
+    },
+    [418]={
+        [3172]={[0]={},[1]={{1191,2,5,1432,"Mangy Mountain Boar",71346,0}},record=380291,count=3,side=1,title="Thelsamar Blood Sausages",mask="ffffffffffffffff"},
+    },
+    [703]={
+        [3404]={[0]={},[1]={{2831,4,12,1418,"Giant Buzzard",71309,1}},record=380517,count=4,side=0,title="Barbecued Buzzard Wings",mask="ffffffffffffffff"},
+    },
+    [2178]={
+        [5469]={[0]={{2321,4,7,1439,"Foreststrider Fledgling",71139,0}},[1]={},record=382002,count=5,side=1,title="Easy Strider Living",mask="ffffffffffffffff"},
+    },
+    [6610]={
+        [12207]={[0]={},[1]={{5429,1,1,1446,"Fire Roc",71309,0}},record=382882,count=12,side=0,title="Clamlette Surprise",mask="ffffffffffffffff"},
+    },
+    [92553]={
+        [5469]={[0]={{251661,10,14,2521,"Galestrider",71139,0}},[1]={{251661,13,24,2521,"Galestrider",71346,0},{251661,1,1,2521,"Galestrider",71139,0}},record=465052,count=8,side=0,title="Restocking the Larders",mask="ffffffffffffffff"},
+        [6889]={[0]={{251291,2,4,2521,"Hippogryph Youth",71309,1},{251261,1,1,2521,"Hippogryph Matriarch",71139,1},{251284,5,7,2521,"Hippogryph Protector",71139,0},{251291,1,4,2521,"Hippogryph Youth",71139,1},{251661,3,14,2521,"Galestrider",71139,0}},[1]={{251284,2,4,2521,"Hippogryph Protector",71346,0},{251661,4,24,2521,"Galestrider",71346,0},{251284,1,2,2521,"Hippogryph Protector",71139,0},{259394,1,1,2521,"Snapbeak the Quick",71139,0}},record=465053,count=3,side=0,title="Restocking the Larders",mask="ffffffffffffffff"},
+    },
+}
