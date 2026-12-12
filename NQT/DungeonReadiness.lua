@@ -401,6 +401,16 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==109 and intents and selected then
+        local altar=safe(AT.GetSunkenAltarEvidence,result,place,r.quest,status)
+        if altar then
+            plan.sunkenAltar=altar
+            plan.preparation={note=altar.note}
+            if altar.next and (altar.stage~="handoff" or plan.next.kind~="turn_in" or plan.next.actor~=altar.next.actor) then
+                plan.next=altar.next
+            end
+        end
+    end
     if inspectScene and spec[2]==230 and intents and selected and r.questID==4123 then
         local vault=safe(AT.GetBlackVaultEvidence,result,place,r.quest,status)
         if vault then

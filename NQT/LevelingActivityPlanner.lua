@@ -140,6 +140,8 @@ local function normalize(context,p)
         fullyReported=h.fullyReported==true,
         workload=finite(h.workload,1000000000) and h.workload or 0,
         onCurrentChart=first.mapID==context.mapID,
+        workTravel=steps[2] and steps[2].kind=="objectives" and steps[2].mapID
+            and steps[2].mapID==p.mapID and steps[2].mapID~=first.mapID or nil,
         firstPickupSeconds=firstPickupCost(context,p,first),
         firstPickupYards=firstPickupApproach(context,p,first),
     } or nil
@@ -174,6 +176,11 @@ local function comparableOutdoor(base,p)
     local paired,walk=at~=nil and bt~=nil,ay~=nil and by~=nil
     local coverage=p.evidence.coversNextLevel and not base.evidence.coversNextLevel
     if coverage then
+        if base.horizon.workTravel or p.horizon.workTravel then
+            -- A short approach to a giver is not a short trip to the first
+            -- reward when the documented objectives require another chart.
+            return "reported_payout_unchecked",false
+        end
         if paired and bt<=at+15 or not paired and walk and by<=ay-30 then
             return "first_reported_payout",true,paired and at,paired and bt,walk and ay,walk and by
         elseif not paired and not walk and a.onCurrentChart and b.onCurrentChart then
@@ -184,7 +191,8 @@ local function comparableOutdoor(base,p)
         return walk and "reported_payout_walk" or paired and "reported_payout_time" or "reported_payout_unchecked",
             false,paired and at,paired and bt,walk and ay,walk and by
     end
-    if p.evidence.coversNextLevel==base.evidence.coversNextLevel
+    if not (base.horizon.workTravel or p.horizon.workTravel)
+        and p.evidence.coversNextLevel==base.evidence.coversNextLevel
         and p.evidence.reportedXP>=base.evidence.reportedXP then
         if paired and bt<=at*.75 and at-bt>=30 then return "first_pickup_travel",true,at,bt end
         if not paired and walk and by<=ay*.75 and ay-by>=60 then
@@ -493,6 +501,8 @@ local function outdoorActivity(c,a,item,sourceRank)
     if not observed then blockers[1]="This is a recorded location to check, not a current offer."
     elseif item.partyDeferred then blockers[1]="Check the suggested party size before committing to these objectives."
     elseif not spot then blockers[1]="The offer is confirmed. A travel path has not been verified." end
+    local workZone=observed and item.crossChartWork~=nil and item.crossChartWork==a.name and chart~=a.map and item.crossChartWork or nil
+    if workZone then blockers[#blockers+1]="After pickup, objectives are in "..workZone..". Travel for that leg is unverified." end
     local confidence=observed and item.xpConfidence
     local goal=text(get(AT.GetLevelingFieldGoal,item.id))
     local e={available=a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
@@ -510,7 +520,8 @@ local function outdoorActivity(c,a,item,sourceRank)
             detail=item.giver and ((observed and "Quest giver: " or "Recorded contact: ")..item.giver) or nil,
             questID=item.id,actor=item.giver,mapID=chart,routeEvidence=observed and "scene" or "unknown",
             x=type(point)=="table" and point.x or nil,y=type(point)=="table" and point.y or nil},
-            {kind="objectives",title="Complete the objectives",detail=goal,routeEvidence="unknown"},
+            {kind="objectives",title=workZone and ("Do the objectives in "..workZone) or "Complete the objectives",
+                detail=goal,mapID=workZone and a.map or nil,routeEvidence="unknown"},
             {kind="turnin",title="Turn it in for the quest reward",routeEvidence="unknown"}},
         blockers=blockers,token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=chart,
             placeID=a.id,questID=item.id,actor=item.giver,method=observed}}

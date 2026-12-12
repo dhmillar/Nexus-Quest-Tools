@@ -150,11 +150,11 @@ do
         local Q=C_QuestLog
         local n=read(Q.GetNumQuestLogEntries)
         if type(n)~="number" or n<1 or n>500 then return end
-        local catalog=AT.ExactOutdoorQuestMobs
+        local catalog,native=AT.ExactOutdoorQuestMobs,AT.VerifiedNativeWorldKills
         for i=1,n do
             local q=read(Q.GetInfo,i)
             local id=type(q)=="table" and readable(q.questID) and q.questID
-            if type(id)=="number" and catalog and catalog[id] and readable(q.isHeader)
+            if type(id)=="number" and (catalog and catalog[id] or native and native[id]) and readable(q.isHeader)
                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
                 and (not Q.IsOnQuest or read(Q.IsOnQuest,id)==true)
                 and read(Q.IsFailed,id)~=true and read(Q.IsQuestDisabledForSession,id)~=true then
@@ -168,7 +168,9 @@ do
                             if readable(o) and type(o)=="table" and plain(o.text) then
                                 -- Keep all returns here; read() is intentionally a
                                 -- two-value protected reader for native APIs.
-                                local rows,_,build,have=AT.GetExactOutdoorQuestMobRows(id,o,o.text,map)
+                                local rows,_,build,have
+                                if catalog and catalog[id] then rows,_,build,have=AT.GetExactOutdoorQuestMobRows(id,o,o.text,map)
+                                else rows,_,build,have=AT.GetVerifiedNativeWorldKillRows(id,o,o.text,map,plain(q.title)) end
                                 for _,r in ipairs(rows or {}) do
                                     local objective=caption(o,r,have)
                                     local title=plain(q.title)

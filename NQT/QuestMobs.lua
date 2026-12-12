@@ -2694,14 +2694,64 @@ end
 local outdoorMapIndex
 function AT.IsExactOutdoorQuestMobMap(map)
     if not pos(map) then return false end
-    if not outdoorMapIndex and AT.ExactOutdoorQuestMobs then
+    if not outdoorMapIndex and (AT.ExactOutdoorQuestMobs or AT.VerifiedNativeWorldKills) then
         outdoorMapIndex={}
-        for _,q in pairs(AT.ExactOutdoorQuestMobs) do
+        for _,q in pairs(AT.ExactOutdoorQuestMobs or {}) do
             for _,r in ipairs(q) do outdoorMapIndex[r[5]]=true end
         end
+        for _,q in pairs(AT.VerifiedNativeWorldKills or {}) do outdoorMapIndex[q[2]]=true end
     end
     return outdoorMapIndex and outdoorMapIndex[map]==true
 end
+-- A separate coverage lane: only observed outdoor combat tooltips/markers
+-- use this table. Rank's existing click/macro/actor-resolution stays intact.
+local nativeWorldNPCFields={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","objectID","objectId"}
+local nativeWorldRecordFields={"objectiveID","objectiveId"}
+local nativeWorldOtherFields={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId",
+    "areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId","criteriaTreeID","criteriaTreeId","spellID","spellId"}
+function AT.GetVerifiedNativeWorldKillRows(qid,o,label,map,title)
+    local p=pos(qid) and AT.VerifiedNativeWorldKills and AT.VerifiedNativeWorldKills[qid]
+    if not p or not pos(map) or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
+        or not public(o,"table") or not public(o.type,"string") or (o.type~="monster" and o.type~="kill")
+        or not public(o.finished,"boolean") or o.finished then return end
+    if not public(o.objectiveType,"nil") and (not public(o.objectiveType,"number") or o.objectiveType~=0) then return end
+    local b,v=cohortClientBuild()
+    if v~="1.60.1" or (b~=71139 and b~=71309 and b~=71346) then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.IsFailed,qid)==true
+        or value(Q and Q.IsQuestDisabledForSession,qid)==true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    local line,shown,required=worldObjectiveLine(label)
+    if not line then return end
+    local have,need=o.numFulfilled,o.numRequired
+    if not pos(need) or not public(have,"number") or have%1~=0 or have<0 or have>=need
+        or shown and shown~=have or required and required~=need then return end
+    line=line:gsub("[%.!]+$","")
+    local subject=killSubject(line) or line
+    local matched
+    for _,r in ipairs(p[4]) do
+        if r[8]==line or r[8]==subject then
+            if matched then return end
+            matched=r
+        end
+    end
+    if not matched or need~=matched[4] or b<matched[7][matched[3]]
+        or not nativeActionIdentity(o,nativeWorldRecordFields,matched[1])
+        or not nativeActionIdentity(o,nativeWorldNPCFields,matched[3])
+        or AT.IsScriptedQuestObjective(qid,o,label) then return end
+    for _,k in ipairs(nativeWorldOtherFields) do if not public(o[k],"nil") then return end end
+    return {matched},true,b,have
+end
+
 -- Unsupported clients do not gain world marks or rewrite the existing Rank
 -- Quest targeting path. Map is required for world markers, optional for macro
 -- previews. Never derive an NPC from a reward, an object or an item name alone.

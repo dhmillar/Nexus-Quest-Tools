@@ -685,6 +685,73 @@ local function strictProspectUnlocks(places,snapshot)
     return unlocks
 end
 
+-- These exact one-objective Forever quests have verified work on a
+-- different world chart than their recorded quest giver. The match below
+-- separates leveling destination from first pickup; it never moves a pin,
+-- adds an offer, promises a route, or implies other quests share the route.
+local remoteWorldWork={
+    [557]={1424,1416,2,2437,3715,4}, -- Bracers of Binding
+    [580]={1434,1425,2,2491,3900,12}, -- Whiskey Slim's Lost Grog
+    [1062]={1413,1442,1,4049,3989,15}, -- Goblin Invaders
+    [1069]={1413,1442,2,3446,5570,15}, -- Deepmoss Spider Eggs
+    [1116]={1434,1435,2,773,5803,10}, -- Dream Dust in the Swamp
+    [1153]={1413,1441,2,3433,5842,1}, -- A New Ore Sample
+    [2934]={1424,1425,2,2216,9322,1}, -- Undamaged Venom Sac
+    [4061]={1418,1428,2,9079,11266,10}, -- The Rise of the Machines
+    [4502]={1413,1449,2,8496,11829,9}, -- Volcanic Activity
+    [4504]={1446,1449,2,7876,11834,12}, -- Super Sticky
+    [97538]={1456,1442,2,3024,278201,30}, -- Pigments for Paints
+}
+local function workDestination(q,p,places,localArea,snapshot)
+    local r=remoteWorldWork[q.id]
+    if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
+        and not q.held and q.fits and not q.lowXP and not q.locked and not q.journeyUnavailable
+        and not q.journeyCarriedStartItem and not q.levelingReputationDelay) then return end
+    local dest=places["zone:"..r[2]]
+    if not (dest and dest.kind=="zone" and dest.map==r[2] and dest.id~=p.id) then return end
+    local turn=snapshot.completed and snapshot.completed[q.id]
+    local stamp=snapshot.levelingOfferIdentity
+    local faction=read(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or type(stamp)~="table" or stamp.owner~=AT.char or stamp.guid~=characterKey()
+        or stamp.faction~=faction or stamp.level~=snapshot.level or read(UnitLevel,"player")~=snapshot.level
+        or stamp.rawMapID~=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        or read(IsInInstance)~=false or turn==true then return end
+    local offer=bestAreaOffer(q,p,places,localArea)
+    if not (offer==p and q.journeyOffers and q.journeyOffers[p.id]) then return end
+    local giver,xy=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q.id],q.levelingOfferPoints and q.levelingOfferPoints[p.id]
+    if type(giver)~="table" or #giver~=1 then return end
+    giver=giver[1]
+    if giver[1]~=r[1] or giver[5]~=r[4] or not (giver[4]==0 or giver[4]==side)
+        or giver[7]~=nil or not safeTitle(giver[6]) then return end
+    local name,_,entity=read(AT.GetLevelGuideOfferActor,q,offer.id)
+    local method=q.journeyOffers[offer.id]
+    if method=="map_offer" then
+        if not (type(xy)=="table" and xy.map==r[1] and ordinary(xy.x) and ordinary(xy.y)
+            and type(xy.x)=="number" and type(xy.y)=="number") or name and name~=giver[6] then return end
+        local matched,npc=read(AT.MatchLevelGuideMapOfferContact,q.id,r[1],xy.x,xy.y,side)
+        if matched~=giver[6] or npc~=r[4] or entity and entity~=r[4] then return end
+    elseif method=="gossip" or method=="greeting" or method=="detail" then
+        if not (localArea==p and q.journeyLiveOfferActor==giver[6]
+            and q.journeyLiveOfferEntity==r[4] and xy~=false) then return end
+    else return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local tuple=type(def)=="table" and def[10]
+    if not (def and def[4]==0 and type(tuple)=="table" and #tuple==1
+        and tuple[1][1]==r[3] and tuple[1][2]==r[5] and tuple[1][3]==r[6]) then return end
+    local record=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q.id]
+    local objective=record and record[1]
+    local kind=r[3]==1 and "monster" or "item"
+    if not (objective and objective[1]==kind and objective[2]==r[5] and objective[3]==r[6]
+        and type(objective[4])=="table" and #objective[4]>=2) then return end
+    for index in pairs(record) do if index~=1 then return end end
+    for _,spot in ipairs(objective[4]) do
+        if spot[1]~=r[2] or type(spot[2])~="number" or spot[2]<=0 or spot[2]>=1
+            or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
+    end
+    return dest
+end
+
 -- A leveling forecast is a pool of future pickups, not a snapshot of
 -- today's active log or a batch bounded by its available slots.
 function AT.BuildLevelingProspects(snapshot)
@@ -696,6 +763,23 @@ function AT.BuildLevelingProspects(snapshot)
     local unlocks=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
+    local outgoing,incoming={},{}
+    local playerPlace=byID[currentPlace]
+    for _,p in ipairs(places) do
+        if p.kind=="zone" then
+            for _,q in ipairs(p.quests or {}) do
+                if remoteWorldWork[q.id] then
+                    local dest=workDestination(q,p,byID,playerPlace,snapshot)
+                    if dest then
+                        outgoing[q]=dest
+                        local transfer=incoming[dest]
+                        if not transfer then transfer={};incoming[dest]=transfer end
+                        transfer[#transfer+1]=q
+                    end
+                end
+            end
+        end
+    end
     for _,p in ipairs(places) do
         if p.kind=="zone" and id(p.map) then
             local a={id=p.id,map=p.map,kind="zone",name=safeTitle(p.name) or ("Map "..p.map),
@@ -705,8 +789,15 @@ function AT.BuildLevelingProspects(snapshot)
                 preferredCount=0,preferredVerified=0,preferredEstimated=0,preferredWork=0,
                 score=0,confirmed=0,counts={pick_up=0,turn_in=0,objective=0},mix={},prospects=true,nextUnlocks=unlocks}
             local unique={}
-            for _,q in ipairs(p.quests or {}) do
-                if id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
+            local list=p.quests or {}
+            local moved=incoming[p]
+            if moved then
+                list={}
+                for _,q in ipairs(p.quests or {}) do list[#list+1]=q end
+                for _,q in ipairs(moved) do list[#list+1]=q end
+            end
+            for _,q in ipairs(list) do
+                if (not outgoing[q] or outgoing[q]==p) and id(q.id) and not unique[q.id] and not q.held and q.fits and not q.lowXP
                     and not q.journeyUnavailable and not q.journeyUnlistedBag and not q.levelingReputationDelay
                     and not q.journeyCarriedStartItem and not q.locked then
                     local offer=q.confirmed and q.status=="Pick up" and bestAreaOffer(q,p,byID,byID[currentPlace])
@@ -759,7 +850,8 @@ function AT.BuildLevelingProspects(snapshot)
                                 catalogPace=pace,
                                 actorEvidence=actorEvidence,groupAdvice=advice,partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
-                                offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,chain=q.chain==true}
+                                offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
+                                crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,chain=q.chain==true}
                             a.rows[#a.rows+1]=row
                             if row.chain then a.followups=a.followups+1 else a.starts=a.starts+1 end
                             a.sources[q.id]={quest=q,offerMap=proof and offer.map or nil,offerPlaceID=proof and offer.id or nil}
@@ -809,6 +901,11 @@ function AT.BuildLevelingProspects(snapshot)
                 table.sort(a.rows,function(x,y)
                     if x.actionable~=y.actionable then return x.actionable end
                     if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
+                    if moved and x.actionable and y.actionable then
+                        local xLocal=a.sources[x.id].offerMap==currentMap
+                        local yLocal=a.sources[y.id].offerMap==currentMap
+                        if xLocal~=yLocal then return xLocal end
+                    end
                     if x.order~=y.order then return x.order>y.order end
                     return x.id<y.id
                 end)
@@ -2335,6 +2432,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local instruction=goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
         local full=shared and (instruction.."\n\n"..shared) or instruction
+        if item.crossChartWork then
+            full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unverified.\n\n"..full
+        end
         if contactText then full=contactText.."\n\n"..full end
         if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
         if unlock then full=full.."\n\n"..unlock end
@@ -2477,9 +2577,12 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if watchControls then watchControls(false) end
         if watchBag then watchBag(false) end
     end
-    local function ownsIdentity()
-        return run and AT.db and AT.db.enabled and w:IsShown()
+    local function ownsCharacter()
+        return run and AT.db and AT.db.enabled
             and run.owner==AT.char and run.guid==characterKey() and run.faction==faction()
+    end
+    local function ownsIdentity()
+        return w:IsShown() and ownsCharacter()
     end
     local function ownsSession()
         return ownsIdentity() and frame:IsShown() and picker:IsShown() and frame.areaMode=="leveling"
@@ -2756,6 +2859,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         for _,m in ipairs(scope.members) do
             if m.phase=="complete" then picked,paid=picked+1,paid+1
             elseif m.phase=="withdrawn" then picked,skipped=picked+1,skipped+1
+            elseif m.phase=="retired" then skipped=skipped+1
             elseif m.phase=="held" then
                 picked=picked+1
                 if not pendingOnly then
@@ -3011,7 +3115,37 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     local function acceptedIntent()
         return run and (run.phase=="held" or run.phase=="complete" or run.phase=="withdrawn")
     end
+    function follow:ParkForWindowClose()
+        -- Keep only a deliberately followed, already accepted stop. A
+        -- closed window cannot acquire another quest or resume a map action.
+        if not (ownsCharacter() and acceptedIntent()) then self:Clear();return end
+        reviewing,opened="closed",nil
+        if run.members then
+            local retired=run.windowRetired or 0
+            for _,member in ipairs(run.members) do
+                if member.phase=="armed" then
+                    member.phase,member.available="retired",nil
+                    retired=retired+1
+                end
+            end
+            run.windowRetired=retired
+        end
+        hideReviewControls()
+    end
+    function follow:ValidateClosedOwner()
+        if reviewing=="closed" and not ownsCharacter() then self:Clear() end
+    end
+    function follow:ResumeFromWindow()
+        if reviewing~="closed" then return end
+        if not (ownsIdentity() and acceptedIntent()) then self:Clear();return end
+        reviewing=true
+        if ownsSession() then
+            self:ReturnToLeveling(false)
+            self:Render()
+        end
+    end
     function follow:PauseForReview()
+        if reviewing=="closed" then return end
         -- Opening the comparison tabs is not consent to replace a quest.
         -- Preserve an observed acceptance only; never retain an armed
         -- pickup that could start following a later unrelated interaction.
@@ -3020,6 +3154,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         else self:Clear() end
     end
     function follow:ReturnToLeveling(restoreDrawer)
+        if reviewing=="closed" then return end
         if reviewing and ownsIdentity() and acceptedIntent() then
             reviewing=nil
             if not restoreDrawer then opened=nil end
@@ -3063,7 +3198,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     function follow:Observe(qid,accepted,liveMap,event)
         if reviewing then
-            if not ownsIdentity() then clear();return end
+            if not ownsCharacter() or (reviewing~="closed" and not ownsIdentity()) then clear();return end
             -- Only actual removal/payout of an already followed member
             -- matters while the player is reading another section.
             if accepted then return end
@@ -3105,7 +3240,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             -- offer, not a cached map start, before it can be previewed again.
             local prior=trackedRecord(qid,true)
             local ready=read(C_QuestLog and C_QuestLog.ReadyForTurnIn,qid)
-            run.needDialogReoffer=prior and prior.status=="Turn in" or ready==true or ready==1
+            run.needDialogReoffer=reviewing=="closed" or prior and prior.status=="Turn in" or ready==true or ready==1
             run.phase,opened="withdrawn",nil
             watchControls(false)
         end
@@ -3135,7 +3270,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     function follow:Render()
         if reviewing then
-            if not ownsIdentity() then self:Clear() end
+            if not ownsCharacter() or (reviewing~="closed" and not ownsIdentity()) then self:Clear() end
             return
         end
         if run and run.quick and (not ownsSession() or run.quick~=desk.chosen and not waitingForReoffer()) then clear() end
@@ -3280,6 +3415,9 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             elseif paid==all then
                 stage,title,text,ended="Stop complete",run.contact.actor,
                     "You handed in all quests from this stop. Return to your plan for the next stop.",true
+            elseif run.windowRetired and run.windowRetired>0 and paid+run.windowRetired==all then
+                stage,title,text,ended="Stop closed",run.contact.actor,
+                    "You handed in the quests you followed. This stop is no longer waiting for pickups after you closed the guide.",true
             else
                 stage,title,text="No confirmed next quest",run.contact.actor,
                     "Check this contact or your quest log. The remaining quests are not confirmed, and have not been marked complete."
@@ -5426,8 +5564,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local goal=safeTitle(read(AT.GetLevelingFieldGoal,q))
                 local actor,areaName=read(AT.GetLevelingFieldFinish,q)
                 actor,areaName=safeTitle(actor),safeTitle(areaName)
-                take[2]={kind="objectives",title=first.item.name,detail=goal or "Read the objective after accepting.",
-                    questID=q,routeEvidence="unknown",actionable=false}
+                local work=first.item.crossChartWork
+                local objectiveText=goal or "Read the objective after accepting."
+                take[2]={kind="objectives",title=work and ("Objectives in "..work) or first.item.name,
+                    detail=work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
+                    questID=q,mapID=work and a.map or nil,routeEvidence="unknown",actionable=false}
                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
                     detail=actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
                     questID=q,routeEvidence="unknown",actionable=false}
@@ -5886,7 +6027,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
             or (top and "Top 10 leveling zones" or "Best areas to level"))
         local first=planner and selected and selected.rows[1]
-        local firstStep=first and ((selected.here and "Start here: " or "Travel to "..(first.offerPlaceName or selected.name).."  |  ")
+        local localStart=first and (not first.crossChartWork and selected.here or first.crossChartWork
+            and selected.sources[first.id].offerMap==w.result.currentMap)
+        local firstStep=first and ((localStart and "Start here: " or "Travel to "..(first.offerPlaceName or selected.name).."  |  ")
             ..(first.actionable and "Pick up " or "Check for ")..first.name
             ..(first.giver and (" at "..first.giver) or ""))
         local capacity=first and questlogSlots(C_QuestLog,w.result)

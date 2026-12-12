@@ -14419,7 +14419,7 @@ local function buildWindow()
         if w.batchView then
             safe(w.batchView.RememberClosedBagOffer,w.batchView)
             local follow=w.batchView.areaPicker and w.batchView.areaPicker.expeditionFollow
-            if follow then follow:Clear() end
+            if follow then follow:ParkForWindowClose() end
         end
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
@@ -14493,6 +14493,12 @@ local function buildWindow()
                 if w.mode=="dungeons" and w.selectedQuest==4123 and w.dungeonPlan and w.dungeonPlan.blackVault
                     and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackVaultBagChange,result)==true then
                     queueRefresh(false,true) -- selected Lower Vault quest, not the census
+                end
+                local altar=w.dungeonPlan and w.dungeonPlan.sunkenAltar
+                if w.mode=="dungeons" and altar and w.selectedQuest==altar.questID
+                    and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
+                    queueRefresh(false,true) -- exact selected temple quest items, no recensus
                 end
                 local access=w.dalaranBrowseAccess
                 if access and w.mode=="dungeons" and w.renderedPlaceID=="dungeon:city of dalaran"
@@ -14587,7 +14593,10 @@ local function buildWindow()
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local batchView=w.batchView
         if batchView and not w:IsShown() then
-            if event=="PLAYER_ENTERING_WORLD" then safe(batchView.ForgetClosedBagOffer,batchView,false,true)
+            if event=="PLAYER_ENTERING_WORLD" then
+                safe(batchView.ForgetClosedBagOffer,batchView,false,true)
+                local follow=batchView.areaPicker and batchView.areaPicker.expeditionFollow
+                if follow then follow:ValidateClosedOwner() end
             elseif event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS" then
                 safe(batchView.ForgetClosedBagOffer,batchView,outdoorForPlayer(),true)
             end
@@ -14696,5 +14705,8 @@ function AT.ToggleLevelGuide()
             end
         end
         queueRefresh(true)
+        local view=w.batchView
+        local follow=view and view.areaPicker and view.areaPicker.expeditionFollow
+        if follow then follow:ResumeFromWindow() end
     end
 end
