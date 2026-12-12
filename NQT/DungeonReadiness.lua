@@ -120,7 +120,7 @@ local function sameQuest(q,place)
     return field(tag,"tagID")==81
 end
 
-local function assess(q,result,place,pending)
+local function assess(q,result,place,pending,checkSelectedStarter)
     local Q=C_QuestLog
     local id=field(q,"id")
     if not positive(id) or not sameQuest(q,place) or field(field(result,"hiddenQuestIDs"),id)==true
@@ -150,6 +150,8 @@ local function assess(q,result,place,pending)
         return "pending"
     end
     if field(q,"lowXP") or field(q,"fits")~=true then return "out_of_band" end
+    if checkSelectedStarter and (id==6564 or id==6922) and positive(field(q,"journeyCarriedStartItem"))
+        and safe(AT.RecheckLevelGuideCarriedStarter,id,q.journeyCarriedStartItem)~=true then return "scout" end
     local proof=safe(AT.GetDungeonBrowsePickupProof,q,place,result)
     local kind=field(proof,"kind")
     if (kind=="area" or kind=="point") and positive(field(proof,"map")) then
@@ -238,7 +240,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local function add(q,lockedTable)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
-        local state,proof,stillUnheld=assess(q,result,place,paymentWaits)
+        local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID)
         if lockedTable and state=="scout" then state="locked" end
         local r={state=state,questID=q.id,name=title(q.name) and q.name or ("Quest #"..q.id),proof=proof,quest=q,
             stillUnheld=stillUnheld or nil}
@@ -401,6 +403,21 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     elseif plan.belowBand or plan.aboveBand then next("scout","Outside your current recommended level band.")
     elseif status=="scout" or plan.scouts>0 then next("scout","Recorded starters are leads, not verified pickups.",r)
     else next("scout","No new verified dungeon pickup right now.") end
+    if inspectScene and spec[2]==48 and intents and selected then
+        local bfd=safe(AT.GetBlackfathomQuestEvidence,result,place,r.quest,status)
+        if bfd then
+            plan.blackfathomQuest=bfd
+            plan.preparation={note=bfd.note}
+            if bfd.next then
+                local keepPoint=plan.next.kind=="turn_in" and plan.next.actor==bfd.next.actor
+                    and (bfd.stage=="outside_handoff" and plan.next.mapID==bfd.handoffMap
+                        or bfd.stage=="scout_handoff" and positive(plan.arrival.floorID)
+                            and plan.next.mapID==plan.arrival.floorID)
+                if keepPoint then plan.next.label=bfd.next.label
+                else plan.next=bfd.next end
+            end
+        end
+    end
     if inspectScene and spec[2]==3065 and intents and selected then
         local hall=safe(AT.GetHallOfThanesEvidence,result,place,r.quest,status)
         if hall then

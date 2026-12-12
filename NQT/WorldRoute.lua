@@ -807,6 +807,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         return
     end
     local playerMap=origin.map
+    local zephras=kind=="waypoint" and playerMap==2521
     local capital=kind=="waypoint" and (call(AT.IsKnownCrossingCapital,origin.map)==true
         or call(AT.IsKnownCrossingCapital,target.map)==true)
     local island=kind=="waypoint" and (call(AT.IsTeldrassilTravelChart,origin.map)==true
@@ -828,7 +829,7 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
     -- taxi snapshot, never the ordinary off-board advice cache.
     local scopedZone=clean(stock) and type(stock)=="table" and rawequal(stock.issuer,stockIssuance)
         and rawequal(stock.point,target) and stock.ordinaryZone==true
-    if not (capital or island or scopedZone) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
+    if not (capital or island or scopedZone or zephras) and current and not current.stockZone and not current.namedCrossing and not current.liveFlight and rawequal(current.character,character) and current.side==side and current.race==race and current.build==build
         and current.quest==quest and current.kind==kind and current.map==playerMap
         and current.ferryDeparture==ferryDeparture and current.status==status and current.goalMap==target.map and current.x==target.x and current.y==target.y
         and now>=current.at and now-current.at<.8 then
@@ -845,7 +846,10 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         originX=origin.x,originY=origin.y,stockZone=scopedZone or nil}
     local advice
     if kind=="waypoint" then
-        if island then
+        if zephras then
+            advice=call(AT.GetPinnedFerryRouteAdvice,origin,target)
+            if not advice and optionStatus(status) then advice=call(AT.GetZephrasSkycutterOption,origin,target) end
+        elseif island then
             if status=="unreachable" or status=="offmesh" or status=="provider_missing"
                 or status=="objective_missing" or status=="projection" or status=="position" then
                 local options=ferryChoices(origin,target,stock)

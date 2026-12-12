@@ -2817,7 +2817,21 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if q.journeyFailed or read(Q and Q.IsFailed,qid)==true then return "Quest failed","Check the in-game quest log for retry instructions." end
         local rows=read(Q and Q.GetQuestObjectives,qid)
         local lines,incomplete={},q.journeyLiveIncomplete==true
+        local remaining,doneRows,exactSet
         if type(rows)=="table" then
+            local n=#rows
+            exactSet=n>0 and n<=12
+            if exactSet then
+                -- The built-in array must be dense. Extra/sparse keys
+                -- can't prove that every reported objective finished.
+                local seen=0
+                for k in pairs(rows) do
+                    seen=seen+1
+                    if seen>12 or not id(k) or k>n then exactSet=false;break end
+                end
+                exactSet=exactSet and seen==n
+                if exactSet then remaining,doneRows={},{} end
+            end
             -- Only read this exact quest. Native text is display-only, never
             -- interpreted as evidence of a target, point, path or action.
             for i=1,math.min(#rows,12) do
@@ -2829,13 +2843,26 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     local exact=ordinary(have) and type(have)=="number" and have>=0 and have%1==0
                         and id(need) and have<=need
                     if exact and have<need or ordinary(done) and done==false then incomplete=true end
+                    local line=text
                     if exact then
                         -- The native localized line may already have its count.
                         local count=("%d/%d"):format(have,need)
-                        lines[#lines+1]=text and text:find("%f[%d]"..count.."%f[%D]") and text
+                        line=text and text:find("%f[%d]"..count.."%f[%D]") and text
                             or (text or ("Objective %d"):format(i)).."   "..count
-                    elseif text then lines[#lines+1]=text end
-                end
+                    end
+                    if line then lines[#lines+1]=line end
+                    if exactSet then
+                        local k=o.type
+                        -- Only ordinary kill/collect counters corroborated
+                        -- by their explicit finished bit. No conclusions
+                        -- about scripted, hidden, or contradictory goals.
+                        if exact and ordinary(k) and (k=="monster" or k=="item") and ordinary(done)
+                            and type(done)=="boolean" and done==(have==need) then
+                            local out=done and doneRows or remaining
+                            out[#out+1]=line
+                        else exactSet=false end
+                    end
+                else exactSet=false end
             end
             if #rows>12 then
                 incomplete=true
@@ -2871,6 +2898,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                 return "Next action",(action or landmark)..progress,"objectives",q,true,not not landmark
             end
         end
+        if exactSet and not incomplete and #remaining==0 and #doneRows>0 then
+            -- Finished counters are not readiness or a payout receipt.
+            -- An objective chart for a finished set is no longer a next step.
+            local n=#doneRows
+            return "Objectives complete",("%d of %d reported objectives complete. Waiting for the game to confirm the hand-in.\n\n%s")
+                :format(n,n,table.concat(doneRows,"\n")),"objectives_settled",q,true
+        end
+        if exactSet and #remaining>0 and #doneRows>0 then
+            return "In progress","Still to do\n"..table.concat(remaining,"\n").."\n\nCompleted objectives\n"
+                ..table.concat(doneRows,"\n"),"objectives",q,true
+        end
         if #lines==0 and q.status=="In log" and ready~=true and ready~=1 then
             local brief=safeTitle(read(AT.GetLevelGuideHeldRecordedBrief,q))
             if brief then
@@ -2882,10 +2920,14 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
     end
     local function mapProof(q,phase)
         if q and phase then
-            local terrain=read(AT.GetLevelingFollowTerrainStep,q,phase,w.result)
-                or read(AT.GetLevelGuideFollowLoreStep,q,phase,w.result)
-            if terrain then return terrain.preview,terrain end
-            return read(AT.GetLevelGuideFollowHeldMapProof,q,phase,w.result)
+            local settled=phase=="objectives_settled"
+            local nativePhase=settled and "objectives" or phase
+            local terrain=read(AT.GetLevelingFollowTerrainStep,q,nativePhase,w.result)
+                or read(AT.GetLevelGuideFollowLoreStep,q,nativePhase,w.result)
+            -- A specialist can still explain the state (e.g. collected
+            -- cave gear). A finished objective never lends a map action.
+            if terrain then return not settled and terrain.preview or nil,terrain end
+            if not settled then return read(AT.GetLevelGuideFollowHeldMapProof,q,nativePhase,w.result) end
         end
     end
     local function sameMap(a,b)
@@ -3605,7 +3647,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local chart=proof and safeTitle(proof.zone)
         local here=chart and proof.map==w.result.currentMap
         self.mapNote:SetText(mapNote or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
-            or mapPhase and "No verified map for this step." or "")
+            or mapPhase and mapPhase~="objectives_settled" and "No verified map for this step." or "")
         local outcome=run.quickOutcome
         if outcome then
             local level=w.result.level

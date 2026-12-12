@@ -5449,4 +5449,6 @@ AT.LevelGuideHistoricalStartLeads={
 -- Both Guide and alerts require exact, inactive live bag quest metadata.
 -- https://theforeverera.com/en/quests/1100/
 -- https://db.icy-veins.com/wow-forever/quests/1100
-AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267}
+-- Forever 71139's Globe starts #6922 only when the native slot confirms it.
+-- The legacy recorded #909 uses the same item/name and cannot supply that proof.
+AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922}

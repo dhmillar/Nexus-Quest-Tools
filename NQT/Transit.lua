@@ -763,6 +763,96 @@ end
 -- stop is attested in this lane. Expose the ports as names in their zone,
 -- not as point destinations, a boarding radius or a timed network edge.
 local tanarisRegion={[1446]=true,[1449]=true,[1441]=true}
+-- Broader manual pins deliberately get an egress option, not the existing
+-- exact-dock/quest instruction, return authorization, or a route from shore.
+-- Native quest 94946 (High Order) and 95349 (Windshapers) explicitly assign
+-- these directed trips. The above native path 11398/11457 anchors are reused
+-- verbatim. A pin across the wrong mainland never implies a second ship.
+function AT.GetZephrasSkycutterOption(origin,goal)
+    if not transitEnabled() or not verifiedTransportBuild() or not C_Map
+        or not checkedPoint(origin) or not checkedPoint(goal) or origin.map~=2521 or goal.map==2521 then return end
+    local side=safe(UnitFactionGroup,"player")
+    local _,_,race=safe(UnitRace,"player")
+    if not ordinary(side) or not num(race) then return end
+    local id=side=="Alliance" and race==95 and 94946 or side=="Horde" and race==96 and 95349
+    if not id then return end
+    local trip=skycutterTrips[id]
+    local maps,character,db=C_Map,AT.char,AT.db
+    local function eligibleNow()
+        local _,_,r=safe(UnitRace,"player")
+        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
+            or not transitEnabled() or not verifiedTransportBuild() or not num(r) or r~=race
+            or safe(UnitFactionGroup,"player")~=side or safe(maps.GetBestMapForUnit,"player")~=origin.map
+            or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
+            or safe(IsFlying)~=false or safe(InCombatLockdown)~=false or safe(UnitOnTaxi,"player")~=false
+            or type(IsFalling)=="function" and safe(IsFalling)~=false
+            or type(UnitInVehicle)=="function" and safe(UnitInVehicle,"player")~=false
+            or type(UnitIsDeadOrGhost)=="function" and safe(UnitIsDeadOrGhost,"player")~=false then return false end
+        local q=C_QuestLog
+        return q and (safe(q.IsQuestFlaggedCompleted,id)==true
+            or safe(q.IsOnQuest,id)==true and safe(AT.IsQuestReadyForTurnIn,id)==true)
+    end
+    if not eligibleNow() then return end
+    local function same(a,b)
+        return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
+    end
+    local _,kind=safe(AT.GetWalkingNavigationID)
+    if not ordinary(kind) or kind~="waypoint" then return end
+    local selected,owner,rawChart=safe(AT.GetSelectedUserWaypoint)
+    if not same(selected,goal) then return end
+    local native
+    if positiveID(rawChart) then
+        native=safe(AT.GetNativeUserWaypoint)
+        if not checkedPoint(native) or native.map~=rawChart
+            or safe(maps.HasUserWaypoint)~=true then return end
+    elseif not ordinary(owner) or type(owner)~="table" then return end
+    local function coords(p,expected)
+        local w,x,y=fromMap(p.map,p)
+        if w~=expected or not num(x) or not num(y) or x==0 and y==0 then return end
+        local m,v=safe(maps.GetMapPosFromWorldPos,w,safe(CreateVector2D,x,y),p.map)
+        if not positiveID(m) or m~=p.map then return end
+        local u,V=coordinates(v)
+        if not u or math.abs(u-p.x)>.0001 or math.abs(V-p.y)>.0001 then return end
+        local W,a,b=fromMap(m,{x=u,y=V})
+        if W==w and (x-a)^2+(y-b)^2<=.50^2 then return x,y end
+    end
+    local function chartPair()
+        local t=Enum and Enum.UIMapType
+        local zone,root=t and t.Zone or 3,t and t.World or 1
+        local src,rootInfo=safe(maps.GetMapInfo,2521),safe(maps.GetMapInfo,947)
+        return field(src,"mapID")==2521 and field(src,"mapType")==zone and field(src,"parentMapID")==947
+            and field(rootInfo,"mapID")==947 and field(rootInfo,"mapType")==root
+            and not AT.IsKnownCrossingCapital(goal.map)
+            and classicTravelChart(goal.map,trip.land.world,false)
+    end
+    if not chartPair() then return end
+    local x,y=coords(origin,trip.board.world)
+    local tx,ty=coords(goal,trip.land.world)
+    if not x or not tx or safe(AT.IsBundledColdOutdoorPin,goal,trip.land.world)~=true then return end
+    local function grounded()
+        local u,v=coordinates(safe(maps.GetPlayerMapPosition,origin.map,"player"))
+        if not u or math.abs(u-origin.x)>.0001 or math.abs(v-origin.y)>.0001 then return false end
+        local a,b,z,w=safe(UnitPosition,"player")
+        return num(a) and num(b) and num(z) and num(w) and w==trip.board.world
+            and (a-x)^2+(b-y)^2<=.50^2 and safe(AT.IsZephrasSkycutterGround,origin,a,b,z)==true
+    end
+    if not grounded() then return end
+    local depart,arrive=projectShipStop(trip.board),projectShipStop(trip.land)
+    if not depart or not arrive then return end
+    if not eligibleNow() or not chartPair() or not grounded() then return end
+    local _,source=safe(AT.GetWalkingNavigationID)
+    local current,finalOwner,finalRaw=safe(AT.GetSelectedUserWaypoint)
+    if not ordinary(source) or source~="waypoint" or not same(current,goal)
+        or not ordinary(finalRaw) or not rawequal(finalRaw,rawChart) or not rawequal(finalOwner,owner) then return end
+    if native and (safe(maps.HasUserWaypoint)~=true or not same(native,safe(AT.GetNativeUserWaypoint))) then return end
+    local zoneName=field(safe(maps.GetMapInfo,goal.map),"name")
+    if type(zoneName)~="string" or #zoneName==0 or #zoneName>90 or zoneName:find("[%c|]") then zoneName="" end
+    return {mode="skycutter_option",stage="verified_skycutter_option",complete=false,
+        board=depart,land=arrive,goal={map=goal.map,x=goal.x,y=goal.y},
+        instruction=("Take the Skycutter from %s (%.1f, %.1f) to %s. Recheck %s after landing. Walking approaches unverified."):format(
+            depart.name,depart.x*100,depart.y*100,arrive.name,zoneName=="" and "your pin" or "the "..zoneName.." pin")}
+end
+
 local function rivergladesCrossing(origin,goal,startWorld,endWorld,x,y,side,stock)
     local outgoing=startWorld==1 and endWorld==0 and tanarisRegion[origin.map] and goal.map==powder.map
     local incoming=startWorld==0 and endWorld==1 and origin.map==powder.map and tanarisRegion[goal.map]
@@ -1365,7 +1455,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
         if not (CreateFrame and UIParent) then return end
         createPinCard()
     end
-    local heading=(mode=="lift_board" or mode=="lift_approach") and "Next step: Lift" or mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
+    local heading=(mode=="lift_board" or mode=="lift_approach") and "Next step: Lift" or mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="skycutter_option" and "Skycutter option" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
     if pinCardTitleText~=heading then
         pinCardTitleText=heading;pinCardTitle:SetText(heading)
     end

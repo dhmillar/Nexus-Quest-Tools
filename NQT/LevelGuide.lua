@@ -663,6 +663,21 @@ do
 local campaign={
     [208]={28,43,33,1,"Big Game Hunter",0,{188,193,197},1434,715},
     [247]={20,30,331,0,"The Hunt Completed",2,{2,23,24},1440,12696},
+    -- Feralas leather trainers and their verified costly specialization quests.
+    [2847]={30,45,0,0,"Wild Leather Armor",1,nil,1444,7852,200},
+    [2848]={30,45,0,0,"Wild Leather Shoulders",1,{2847},1444,7852,225},
+    [2849]={30,45,0,0,"Wild Leather Vest",1,{2847},1444,7852,225},
+    [2850]={30,45,0,0,"Wild Leather Helmet",1,{2847},1444,7852,225},
+    [2851]={30,45,0,0,"Wild Leather Boots",1,{2848,2849,2850},1444,7852,225},
+    [2852]={30,45,0,0,"Wild Leather Leggings",1,{2848,2849,2850},1444,7852,225},
+    [2853]={30,45,0,0,"Master of the Wild Leather",1,{2851,2852},1444,7852,225},
+    [2854]={30,45,0,0,"Wild Leather Armor",2,nil,1444,7854,200},
+    [2855]={30,45,0,0,"Wild Leather Shoulders",2,{2854},1444,7854,225},
+    [2856]={30,45,0,0,"Wild Leather Vest",2,{2854},1444,7854,225},
+    [2857]={30,45,0,0,"Wild Leather Helmet",2,{2854},1444,7854,225},
+    [2858]={30,45,0,0,"Wild Leather Boots",2,{2855,2856,2857},1444,7854,225},
+    [2859]={30,45,0,0,"Wild Leather Leggings",2,{2855,2856,2857},1444,7854,225},
+    [2860]={30,45,0,0,"Master of the Wild Leather",2,{2858,2859},1444,7854,225},
     [4321]={47,53,490,0,"Making Sense of It",0,{4285,4287,4288},1449,9117},
     [5206]={50,60,139,0,"Marauders of Darrowshire",0,{5168,5181},1423,11063},
     [5084]={52,56,618,0,"Falling to Corruption",0,{5083},1452,9298},
@@ -670,6 +685,12 @@ local campaign={
     [5086]={52,56,618,0,"Toxic Horrors",0,{5085},1452,9298},
     [5087]={52,57,618,0,"Winterfall Runners",0,{5086},1452,9298},
     [5121]={52,59,618,1,"High Chief Winterfall",0,{5087},1452,9298},
+    [5141]={40,55,0,0,"Dragonscale Leatherworking",1,nil,1447,7866,225,10656},
+    [5143]={40,55,0,0,"Tribal Leatherworking",1,{2853},1444,7870,225,10660},
+    [5144]={40,55,0,0,"Elemental Leatherworking",1,nil,1427,7868,225,10658},
+    [5145]={40,55,0,0,"Dragonscale Leatherworking",2,nil,1418,7867,225,10656},
+    [5146]={40,55,0,0,"Elemental Leatherworking",2,nil,1417,7869,225,10658},
+    [5148]={40,55,0,0,"Tribal Leatherworking",2,{2860},1434,7871,225,10660},
     [5203]={49,55,361,0,"Rescue From Jaedenar",0,{5202},1448,11016},
     [5204]={49,57,361,0,"Retribution of the Light",0,{5203},1448,11019},
     [5385]={49,57,361,0,"The Remains of Trey Lightforge",0,{5204},1448,11020},
@@ -708,6 +729,41 @@ function AT.IsLevelGuideCampaignOffer(rule,offer,chart)
         and safe(IsInInstance)==false) then return false end
     local pane=_G.GossipFrame
     return offer.direct==true or safe(pane and pane.IsVisible,pane)==true
+end
+end
+-- The unmodified skill line rank is separate from temporary boosts. Read
+-- only the current character once per forecast; thresholds, not individual
+-- skill-up points, determine whether a refresh can change available work.
+do
+local leatherSpecializations={10656,10658,10660}
+function AT.ReadLevelGuideLeatherTier()
+    local row=safe(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,165)
+    local rank=field(row,"rank")
+    if field(row,"skillID")~=165 or field(row,"isHeader")~=false
+        or not number(rank) or rank~=floor(rank) or rank<0 or rank>1000 then return false end
+    return rank>=225 and 225 or rank>=200 and 200 or 0
+end
+function AT.ReadLevelGuideLeatherSpecialization()
+    local known,uncertain
+    for _,spell in ipairs(leatherSpecializations) do
+        local has=safe(C_SpellBook and C_SpellBook.IsSpellKnown,spell)
+        if has==true then
+            if known then return -1 end
+            known=spell
+        elseif has~=false then uncertain=true end
+    end
+    -- A historical completion doesn't prove chosen training is still known
+    -- after a legitimate reset. A positive live known specialty is stronger.
+    return known or not uncertain and 0 or false
+end
+function AT.LevelGuideLeatherChanged(snapshot,spellOnly)
+    local state=snapshot and snapshot.leatherEligibility
+    local owner=snapshot and snapshot.levelingOfferIdentity
+    if not state or spellOnly and not state.checked or not owner or owner.owner~=AT.char
+        or owner.guid~=safe(UnitGUID,"player") or owner.faction~=safe(UnitFactionGroup,"player")
+        or snapshot.level~=AT.GetLiveLevelGuideLevel() then return false end
+    if not spellOnly and AT.ReadLevelGuideLeatherTier()~=state.tier then return true end
+    return state.checked and AT.ReadLevelGuideLeatherSpecialization()~=state.specialty or false
 end
 end
 local bundledFaction={[2821]="Alliance",[2822]="Horde",[2980]="Horde",[2987]="Horde",[2769]="Alliance",[2936]="Horde",[2991]="Alliance",[4264]="Alliance",
@@ -1789,7 +1845,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-    local centaurReactions,campingSkills={},{}
+    local centaurReactions,campingSkills,leather={},{},nil
     local awaitingRace,awaitingClass
     local journal=field(_G.ForeverDungeonJournal_NS,"DB")
     local dungeonFaction={}
@@ -2746,6 +2802,29 @@ function AT.BuildLevelGuide(playerLevel,size)
                         canConsider=campingSkills[skill] or actual==true
                     end
                 end
+                if campaign and campaign[10] and canConsider and not h and isDone~=true and p.kind=="zone" then
+                    leather=leather or {tier=level==reported and AT.ReadLevelGuideLeatherTier() or false}
+                    if campaign[11] and not leather.checked and (leather.tier==false or leather.tier==225) then
+                        leather.specialty=level==reported and AT.ReadLevelGuideLeatherSpecialization() or false
+                        leather.checked=true
+                    end
+                    if (leather.tier~=false and leather.tier<campaign[10])
+                        or (campaign[11] and leather.checked and leather.specialty~=false and leather.specialty~=0) then
+                        -- Existing specialty, actual below-level skill, and
+                        -- no profession XP offer by inference. Do not send a
+                        -- learner to a rival trainer on the strength of a POI.
+                        canConsider=false
+                    elseif leather.tier==false or campaign[11] and leather.specialty~=0 then
+                        -- Unreadable skill during data load is not an offer.
+                        -- The exact opened, compatible native quest panel
+                        -- can still show a real pickup without a guessed rank.
+                        canConsider=not not (currentArea and currentArea.id==p.id and pickupOwner==AT.char
+                            and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+                            and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and AT.IsLevelGuideCampaignOffer(campaign,gossipOffer,currentMap))
+                    end
+                end
                 if canConsider and not h and not race and p.kind=="zone" and d then
                     local mask=d[5]
                     -- Broad faction masks are already checked above. A
@@ -3242,7 +3321,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
         awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
-        campingSkills=next(campingSkills) and campingSkills or nil,
+        campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
@@ -13053,6 +13132,8 @@ render=function()
     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
         selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
+    local bfdSlotUnverified=dungeonPlan and dungeonPlan.blackfathomQuest
+        and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
     local accessAction=accessStep and (not selectedQuest or selectedQuest.id==accessStep.questID)
         and not (browseChoice and browseChoice.pending) and accessStep.label or nil
     if dungeonPlan then
@@ -13085,7 +13166,7 @@ render=function()
     local heldPreview,location,pinKey=nil,nil,selectedQuest and selectedQuest.id
     local selectedHeld=selectedQuest and selectedQuest.held
     local dungeonPrep=w.mode=="dungeons" and selectedQuest and not selectedHeld
-    local pickupProof=dungeonPrep and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
+    local pickupProof=dungeonPrep and not bfdSlotUnverified and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
     if dungeonPrep then
         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
@@ -13149,7 +13230,14 @@ render=function()
     w.objectives.empty:SetShown(selectedQuest==nil)
     w.objectives.start:SetShown(selectedQuest~=nil)
     if selectedQuest then
-        drawGuideObjectives(w,selectedQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
+        local detailQuest=selectedQuest
+        if bfdSlotUnverified then
+            detailQuest={}
+            for k,v in pairs(selectedQuest) do detailQuest[k]=v end
+            detailQuest.status,detailQuest.confirmed,detailQuest.giver,detailQuest.journeyCarriedStartItem="Recorded start",false,nil,nil
+            location="Check the actual quest offer on this item."
+        end
+        drawGuideObjectives(w,detailQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
     else
         w.objectives.title:SetText(entryPrep and "Dungeon preparation" or "Quest Details")
         w.objectives.empty:SetText(accessAction or entryPrep and (entryPrep.explain or entryPrep.action)
@@ -13325,7 +13413,8 @@ render=function()
             active(row.waypoint,selected)
             fitLine(row.name,w.questWidth-(canTrack and 88 or 32))
             fitLine(row.detail,w.questWidth-(canTrack and 88 or 32))
-            local status=q.status
+            local status=picked and bfdSlotUnverified and "Recorded start" or q.status
+            if picked and bfdSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             row.status:SetText(status)
             row.status:Hide()
             row.name:SetTextColor(unpack(status=="Pick up" and palette.teal or status=="Turn in" and palette.gold or palette.ink))
@@ -14605,8 +14694,10 @@ local function buildWindow()
             if fitViewport(true) and w:IsShown() then refreshLayout() end
             return
         end
-        if event=="SKILL_LINES_CHANGED" then
-            if AT.db and AT.db.enabled~=false and w:IsShown() and AT.LevelGuideCampingSkillChanged(w.result) then queueRefresh() end
+        if event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
+            if AT.db and AT.db.enabled~=false and w:IsShown()
+                and (AT.LevelGuideLeatherChanged(w.result,event=="SPELLS_CHANGED")
+                    or event=="SKILL_LINES_CHANGED" and AT.LevelGuideCampingSkillChanged(w.result)) then queueRefresh() end
             return
         end
         if event=="PLAYER_XP_UPDATE" then
@@ -14665,6 +14756,11 @@ local function buildWindow()
                     and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckSunkenAltarBagChange,result,altar.questID)==true then
                     queueRefresh(false,true) -- exact selected temple quest items, no recensus
+                end
+                local bfd=w.dungeonPlan and w.dungeonPlan.blackfathomQuest
+                if w.mode=="dungeons" and bfd and w.selectedQuest==bfd.questID
+                    and not (w.batchView and w.batchView:IsShown()) and safe(AT.CheckBlackfathomQuestBagChange,result,bfd.questID,bfd.state)==true then
+                    queueRefresh(false,true) -- exact selected item only; no quest census
                 end
                 local hall=w.dungeonPlan and w.dungeonPlan.hallOfThanes
                 if w.mode=="dungeons" and hall and w.selectedQuest==hall.questID
@@ -14836,7 +14932,7 @@ local function buildWindow()
         queueRefresh(false,event=="USER_WAYPOINT_UPDATED" or event=="SUPER_TRACKING_CHANGED")
     end)
     layout()
-    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
+    for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
         "QUEST_COMPLETE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED"}) do
         pcall(w.RegisterEvent,w,e)
     end

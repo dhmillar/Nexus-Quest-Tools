@@ -443,6 +443,10 @@ An orange badge and unit tooltip can also identify observed creature loot for th
 
 When the game reports a running timer for a quest you hold, Rank Quest shows the remaining time beside its title, without removing the XP label. The timer is also labeled in the row tooltip. It stops updating when the quest is complete, failed, no longer on screen, or Rank Quest is hidden or disabled. An authored time window in the Level Guide is only advance notice, not a started timer or an estimate of time remaining.
 
+### Rank Quest acquisition steps
+
+Held item objectives can give exact native search or preparation instructions: which of multiple tablets is in which ruin, which barrels to inspect, a collection stage that happens after defeating an enemy, or a different area than the quest giver. These notes distinguish the intended gathering action from ordinary creature loot. They do not add drop rates, automated actions, or coordinates. Sources: [Efficient Games](https://efficient.games) [Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ### Rank Quest item search directions
 
 Exact live item objectives can show the search area or access method from their own quest. These descriptions do not add coordinates, automatic routes, source NPCs, or drop rates. Authored directions adapt [Efficient Games](https://efficient.games) Forever English client observations ([pinned data](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

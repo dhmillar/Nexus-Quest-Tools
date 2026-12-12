@@ -6050,6 +6050,22 @@ function AT.IsRecoveredWaypointOriginGround(point,world,x,y,z)
     return blocked~=nil and not intersects(blocked.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,x,y)
 end
 
+-- Dry origin evidence for Zephras transfer advice only, never a new
+-- routing capability or a substitute faction-hazard map for world 2991.
+-- Race, native progression, live map identity and motion are separately
+-- checked by the synchronous Skycutter selector.
+function AT.IsZephrasSkycutterGround(point,x,y,z)
+    if not point or point.map~=2521 or not (finite(x) and finite(y) and finite(z)) then return false end
+    local D=AT.NQTDB and AT.NQTDB.RouteTiles
+    if not (D and D.world==2991 and D.endpointFlags2 and D.navigationBuild==71139
+        and geometryEvidenceBuild()=="71139") then return false end
+    local world,a,b=project(point)
+    if world~=2991 or (a-x)^2+(b-y)^2>.50^2 then return false end
+    local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
+    local mask,h,layered,narrow=bits(D,X,Y)
+    return mask~=nil and not layered and not narrow and abs(z-h)<=3
+end
+
 function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget)
     local D=eligible(origin)
     -- Layered targets remain invalid. An exact measured origin may use

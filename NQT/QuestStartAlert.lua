@@ -70,6 +70,23 @@ local function possibleGuideStarter(index)
     end
     return false
 end
+local function guideSlotOffersQuest(r,q)
+    if not canOfferItemStarter(r.item) or itemAt(r.bag,r.slot)~=r.item then return false end
+    local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
+    return field(info,"questID")==q and field(info,"isQuestItem")==true and field(info,"isActive")==false
+        and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
+        and call(quests.IsQuestDisabledForSession,q)==false
+end
+function AT.RecheckLevelGuideCarriedStarter(q,item)
+    if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" or not guideSlots
+        or not positive(q) or not positive(item) or guideSlotOwner~=AT.char then return false end
+    local index=witnessIndex()
+    if guideSlotIndex~=index or index[item]~=q then return false end
+    for _,r in ipairs(guideSlots) do
+        if r.item==item and guideSlotOffersQuest(r,q) then return true end
+    end
+    return false
+end
 function AT.GetLevelGuideCarriedStarts()
     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" then return end
     local index=witnessIndex()
@@ -91,14 +108,7 @@ function AT.GetLevelGuideCarriedStarts()
     local found={}
     for _,r in ipairs(guideSlots) do
         local q=index[r.item]
-        if not found[q] and canOfferItemStarter(r.item) and itemAt(r.bag,r.slot)==r.item then
-            local info=call(bags.GetContainerItemQuestInfo,r.bag,r.slot)
-            if field(info,"questID")==q and field(info,"isQuestItem")==true and field(info,"isActive")==false
-                and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
-                and call(quests.IsQuestDisabledForSession,q)==false then
-                found[q]=r.item
-            end
-        end
+        if not found[q] and guideSlotOffersQuest(r,q) then found[q]=r.item end
     end
     return found
 end
