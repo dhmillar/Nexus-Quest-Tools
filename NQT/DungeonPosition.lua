@@ -2286,9 +2286,12 @@ do
 
     local clearDead="\n/cleartarget [@target,dead]"
 
-    -- Guard separately, then use the same native ping a player types.
-    local pingTarget="\n/stopmacro [noexists]\n/ping [@target] Attack"
-    local blindPing="\n/ping [@target,harm,nodead] Attack"
+    -- Forever's native ping parser maps 1 to Attack on every locale.
+    -- The positive hostile/living gate also refuses a newly nonattackable
+    -- boss or a friendly result from native exact-name acquisition.
+    local hostileTarget="[@target,harm,nodead]"
+    local attackPing=" 1"
+    local blindPing="\n/ping "..hostileTarget..attackPing
     local function reacquireTail(label)
         if not label then return "" end
         return "\n/targetexact [noexists][dead] "..label.."\n/atmob v"..planFor(label:lower())
@@ -2338,7 +2341,7 @@ do
         return body..tail..recover
     end
 
-    local krolAlive="[@target,harm,nodead]"
+    local krolAlive=hostileTarget
     local function krolNativeSearch(fallback,free,smart,maxBytes,retries)
         if #fallback==0 then return end
         local limit=smart and 900 or (maxBytes or 200)
@@ -2372,7 +2375,7 @@ do
             local step="\n/targetexact "..label
                 ..(index and ("\n/tm "..krolAlive.." ~"..index) or "")
                 ..(pingReady() and (index or not lastPress or lastPress.name~=key)
-                   and ("\n/ping "..krolAlive.." Attack") or "")
+                   and ("\n/ping "..krolAlive..attackPing) or "")
                 ..("\n/atmob n"..(index or 0)..":"..planFor(key)..":"..slot)
                 ..clearDead
             local tail=count>0 and stop or ""
@@ -2441,7 +2444,7 @@ do
             if pick.index then action=action.."\n/tm "..alive.." ~"..pick.index end
             if pingReady() and (pick.index or not lastPress or lastPress.name~=pick.label:lower()
                 or (lastPress.guid and pick.guid and lastPress.guid~=pick.guid)) then
-                action=action.."\n/ping "..alive.." Attack"
+                action=action.."\n/ping "..alive..attackPing
             end
             action=action.."\n/atmob k"..(pick.index or 0)..":"..planFor(pick.label:lower())..clearDead
             if maxBytes and #action>maxBytes then return true,nil,"Boss action does not fit." end
@@ -2514,9 +2517,8 @@ do
             body=body.."\n/targetexact "..(i==1 and "" or "[noexists] ")..label
 
         end
-        local ping=pingReady() and (pick and pingTarget or blindPing) or ""
-        local markCondition=pick and "[nodead]" or "[harm,nodead]"
-        body=body..(index and ("\n/tm "..markCondition.." ~"..index) or "")
+        local ping=pingReady() and blindPing or ""
+        body=body..(index and ("\n/tm "..hostileTarget.." ~"..index) or "")
             ..("\n/atmob k"..(index or 0)..":"..planFor(labels[1]:lower())..(not pick and "f" or ""))
         if not pick then
             if not smart then

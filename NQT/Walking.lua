@@ -818,6 +818,52 @@ local function zephrasWarmInverseGround(maps,map,current,info,blank,x,y,wx,wy,wz
         and safe(AT.IsZephrasSkycutterGround,{map=map,x=x,y=y},a,b,z)==true
 end
 
+-- Capital charts can lose only their stock position vector on a
+-- chart/transport transition. A positive city-scoped inverse may own
+-- walking XY, but not arrival, a layered berth or an inferred landing.
+local function capitalInversePhase(maps,map,world)
+    if not rawequal(C_Map,maps) or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
+        or not verifiedOutdoors() or safe(maps.IsCityMap,map)~=true then return end
+    local active=safe(maps.GetBestMapForUnit,"player")
+    if not finite(active) or active~=map then return end
+    local side=safe(UnitFactionGroup,"player")
+    local cityWorld=safe(AT.GetFriendlyCrossingCapitalWorld,map,side)
+    if not finite(cityWorld) or cityWorld~=world then return end
+    local function off(fn,...)
+        local v=safe(fn,...)
+        return clean(v) and v==false
+    end
+    if not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
+        or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
+        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
+    return side
+end
+
+local function capitalInverseStillBlank(maps,map,world,side,wx,wy,z,character,db)
+    local ok,p=pcall(maps.GetPlayerMapPosition,map,"player")
+    if not ok or not clean(p) then return end
+    if p~=nil then
+        local u,v=safe(function()return p:GetXY()end)
+        if not finite(u) or not finite(v) then return end
+        if u~=0 or v~=0 then
+            -- Never turn a now-readable native frame into inferred
+            -- state. If it contradicts live world XY, withhold outright.
+            local w,vect=safe(maps.GetWorldPosFromMapPos,map,p)
+            local X,Y
+            if clean(vect) and vect then X,Y=safe(function()return vect:GetXY()end) end
+            if finite(w) and finite(X) and finite(Y) and (w~=world or (X-wx)^2+(Y-wy)^2>.10^2) then
+                return nil,"position_conflict"
+            end
+            return
+        end
+    end
+    if not rawequal(AT.char,character) or not rawequal(AT.db,db) or capitalInversePhase(maps,map,world)~=side then return end
+    local a,b,h,w=safe(UnitPosition,"player")
+    if not (finite(a) and finite(b) and finite(h) and finite(w) and w==world
+        and (a-wx)^2+(b-wy)^2<=.10^2 and math.abs(h-z)<=.50) then return nil,"position_conflict" end
+    return true
+end
+
 -- Shared by map-pin progress and near-pin arrival. A healthy map sample
 -- remains the default. UnitPosition is not a vote to choose between two
 -- plausible but contradictory positions; that state cannot advance a route.
@@ -828,7 +874,8 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
         if clean(v) and v then return safe(function() return v:GetXY() end) end
     end
     local pos,stockOK=rawSample,true
-    if map==2521 and allowRecovery then
+    local knownCity=map>=1453 and map<=1458
+    if (map==2521 or knownCity) and allowRecovery then
         if not clean(pos) then return end
         if not pos then
             stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
@@ -836,7 +883,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
         end
     else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
     local x,y=vectorXY(pos)
-    local blankStock=map==2521 and stockOK and clean(pos)
+    local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
     local wx,wy,z,world=safe(UnitPosition,"player")
@@ -866,7 +913,15 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
     local info=safe(maps.GetMapInfo,map)
     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
     local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
-    if not finite(kind) or kind~=zone then return end
+    local city=Enum and Enum.UIMapType and Enum.UIMapType.City or 2
+    local capital=knownCity and finite(kind) and kind==city
+    local phase,character,db
+    if capital then
+        if not blankStock or current~=map then return end
+        character,db=AT.char,AT.db
+        phase=capitalInversePhase(maps,map,world)
+        if not phase then return end
+    elseif not finite(kind) or kind~=zone then return end
     local point=safe(CreateVector2D,wx,wy)
     if not clean(point) or not point then return end
     local ok,id,result=pcall(maps.GetMapPosFromWorldPos,world,point,map)
@@ -874,6 +929,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
     x,y=vectorXY(result)
     local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
     if blank then
+        if capital then return end -- no capital affine/contained recovery
         local reason
         x,y,reason=coldLandedOrigin(maps,map,current,info,world,point,wx,wy)
         if not finite(x) or not finite(y) then return nil,nil,reason end
@@ -882,7 +938,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
         local area,raw=safe(maps.GetWorldPosFromMapPos,map,result)
         local u,v=vectorXY(raw)
         if not (finite(area) and area==world and finite(u) and finite(v)
-            and (u-wx)^2+(v-wy)^2<=.5^2) then return end
+            and (u-wx)^2+(v-wy)^2<=(capital and .10^2 or .5^2)) then return end
     end
     local origin={map=map,x=x,y=y}
     -- A round trip gives a coordinate, not evidence of a ground floor
@@ -895,6 +951,15 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample)
         -- This source is still ground-derived. Both renderers must drop
         -- the recovered pixels if a later proof is unreadable; the fifth
         -- result follows that render contract even with a positive inverse.
+        return x,y,nil,true,true
+    elseif capital then
+        local still,reason=capitalInverseStillBlank(maps,map,world,phase,wx,wy,z,character,db)
+        if not still then return nil,nil,reason end
+        if safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
+            return nil,nil,"position_conflict"
+        end
+        -- Ground-derived even though a scoped native inverse was positive:
+        -- both the map and fast minimap must discard stale proof/pixels.
         return x,y,nil,true,true
     elseif safe(AT.IsRecoveredWaypointOriginGround,origin,world,wx,wy,z)~=true then
         return nil,nil,"position_conflict"
