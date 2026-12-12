@@ -1,8 +1,8 @@
-## Nexus Quest Tools 1.5.1734
+## Nexus Quest Tools 1.5.1735
 
-- Auto Focus redraws verified routes on both maps when the player's world position returns before the map position.
-- Restored 21 previously blank map-pin routes across two surveyed Un'Goro–Silithus dry crossings; nothing changes where the destination pin is placed.
-- Level Guide checks required earlier steps for 39 outdoor quests across eight zones. Blocked quests no longer inflate available XP; verified pickups return when you meet the prerequisite.
-- Rank Quest adds 17 verified object directions across five quests, including Midsummer bonfire landmarks and the Wyrmbog.
+- Auto Focus redraws both maps when WoW sends a verified waypoint or quest-watch update after a quest change, even without the usual route update.
+- Restored 70 previously blank map-pin routes at surveyed crossings, including Swamp of Sorrows–Redridge, Desolace–Shen'dralar and Hillsbrad–Hinterlands.
+- Level Guide waits until all required earlier turn-ins are complete before including 28 affected quests in available XP. Five are in Mount Hyjal.
+- Rank Quest adds verified directions for 32 objectives across 14 quests.
 
-Verified in offline replays. This does not establish full routing coverage or live-client performance.
+Verified offline. The tested cases do not establish full route coverage or live-client performance.
