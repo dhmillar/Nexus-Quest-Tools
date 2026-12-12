@@ -8822,7 +8822,8 @@ function AT.GetLevelGuideActionText(q)
             end
         end
     end
-    if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021)
+    if q.held and (q.id==849 or q.id==850 or q.id==851 or q.id==852 or q.id==855 or q.id==4021
+        or q.id==869 or q.id==903 or q.id==907 or q.id==913)
         and safe(UnitFactionGroup,"player")=="Horde"
         and exactVisibleProgressHold(q.id) and safe(Q and Q.IsFailed,q.id)~=true
         and safe(Q and Q.IsQuestDisabledForSession,q.id)~=true and safe(Q and Q.GetQuestUiMapID,q.id,false)==1413
@@ -8856,7 +8857,19 @@ function AT.GetLevelGuideActionText(q)
                 actor,npc,place="Gann Stonespire",3341,"in the southern Barrens"
             else
                 local item,need,label,source
-                if id==850 then
+                if id==869 then
+                    item,need,label,goods,source=5062,12,"Raptor Head","Raptor Heads","Loot them from Barrens raptors."
+                    actor,npc,place="Gazrog",3464,"at the Crossroads"
+                elseif id==903 then
+                    item,need,label,goods,source=5096,7,"Prowler Claws","Prowler Claws","Loot them from Savannah Prowlers."
+                    actor,npc,place="Sergra Darkthorn",3338,"at the Crossroads"
+                elseif id==907 then
+                    item,need,label,goods,source=5143,3,"Thunder Lizard Blood","Thunder Lizard Blood","Collect it from Stormsnouts, Thunderheads or Stormhides."
+                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
+                elseif id==913 then
+                    item,need,label,goods,source=5164,1,"Thunderhawk Wings","Thunderhawk Wings","Loot them from Thunderhawks."
+                    actor,npc,place="Jorn Skyseer",3387,"at Camp Taurajo"
+                elseif id==850 then
                     item,need,label,goods,source=5022,1,"Barak's Head","Barak's Head","Loot it from Barak Kodobane near the Forgotten Pools."
                 elseif id==851 then
                     item,need,label,goods,source=5023,1,"Verog's Head","Verog's Head","Loot it from Verog the Dervish."
@@ -8879,7 +8892,7 @@ function AT.GetLevelGuideActionText(q)
                         elseif phase=="pending" then phase=nil end
                     end
                 end
-                actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads"
+                if not actor then actor,npc,place="Regthar Deathgate",3389,"west of the Crossroads" end
             end
             local ready=safe(Q and Q.ReadyForTurnIn,id)
             if phase=="pending" and q.status=="In log" and (ready==false or ready==0) then return step end
