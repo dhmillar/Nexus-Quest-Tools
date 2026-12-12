@@ -1,2 +1,2 @@
-- Dungeon boss Auto Macro now checks the encounter's dungeon roster and current boss identity before updating either button. It no longer mistakes trash for a boss just because a boss unit token exists. Targeting remains player-click only, and protected updates wait until combat ends.
-- The Level Guide treats quest-line breadcrumbs as scouting leads, not confirmed pickups. They no longer override a real offer from the map or the correct NPC.
+- Five tested long-distance walks from the Barrens, Desolace, and Mulgore to Durotar now finish calculating without adding unverified terrain.
+- City of Dalaran shows the faction-specific opening quests and your next preparation step before you travel. It does not mark the dungeon accessible just because the opening quests are complete.
