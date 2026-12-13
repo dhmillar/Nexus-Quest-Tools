@@ -11624,7 +11624,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- The outdoor offer catalog can stay populated while inside a
         -- dungeon. Prefer only an exact active or ready current-visit action in
         -- Auto, never cancel a chosen trip or change the Top 10 ranking.
-        local visitWork,visitFees
+        local visitWork,visitFees,visitChecked
         if planner and knownLevel and not capped and not frame.dungeonManualOwner and not chapterReview and desk
             and not (desk.focusStamp or desk.reading)
             and read(IsInInstance)==true and read(AT.GetLevelGuideCurrentDungeonVisit,w.result) then
@@ -11638,7 +11638,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and frame.activityContextForBoard.aboveBandDungeonPrep~=false then
                 visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
             end
-            if selected and not visitWork then
+            if not visitWork then
+                -- A current dungeon task does not need an outdoor rival to
+                -- take priority. Without one, a remote dungeon preview must
+                -- not hide verified work on the floor the player is visiting.
+                visitChecked=true
                 local ready,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
                 visitWork=ready or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
                 if fees then
@@ -11834,13 +11838,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and frame.activityContextForBoard and frame.activityContextForBoard.aboveBandDungeonPrep~=false
                 and read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
             local handin,fees
-            if not visitWork and (canReviewDungeon or pickup) then
+            if not (visitWork or visitChecked) and (canReviewDungeon or pickup) then
                 handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
             end
-            local personal=not (visitWork or handin or pickup) and canReviewDungeon
+            local personal=not (visitWork or visitChecked or handin or pickup) and canReviewDungeon
                 and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
             local exterior,exteriorFees
-            if freeReview and not (visitWork or handin or pickup or personal) then
+            if freeReview and not (visitWork or visitChecked or handin or pickup or personal) then
                 exterior,exteriorFees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
             end
             emptyPane.dungeonFees=visitFees or fees or exteriorFees

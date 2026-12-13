@@ -1255,6 +1255,13 @@ local function renderControllerCrossing(map,status,quest)
     -- components of one chart. Neither point proves a pier walk.
     local canonical,opposite,dry=AT.GetFeathermoonCanonicalPinOption,AT.GetFeathermoonFerryOption,AT.GetFeathermoonDryShore
     local suspension=AT.GetWalkingTravelSuspension
+    -- The direct path 301 towers and the first path 11167 ferry leg
+    -- are on the same continent. Mirror the existing card only for
+    -- these exact local stop pairs, never a remote or inferred board.
+    local localMode=sw==0 and gw==0 and not alias and not stock and not recovered
+        and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
+        and (side=="Horde" and (origin.map==1434 and goal.map==1420 or origin.map==1420 and goal.map==1434)
+            and "zeppelin" or side=="Alliance" and origin.map==1437 and goal.map==1424 and "ferry")
     local skycutter=origin.map==2521 and sw==2991 and (gw==0 or gw==1)
         and not alias and not stock and not recovered
     local feralas=build=="71346" and side=="Alliance" and sw==1 and gw==1
@@ -1267,7 +1274,7 @@ local function renderControllerCrossing(map,status,quest)
         end
         return call(ground,origin,sw,x,y,z)==true
     end
-    if not ((skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas))
+    if not ((skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode))
         and startWorld==sw and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
         and signedGround(startX,startY,startZ)) then return false end
@@ -1351,8 +1358,43 @@ local function renderControllerCrossing(map,status,quest)
         end
     end
     end
-    local options=not (feralas or skycutter) and ferryChoices(origin,target,stock,recovered)
-    local first=skycutter and skyChoice() or feralas and feralasChoice()
+    local function localChoice()
+        if not (localMode and type(exactFerry)=="function" and rawequal(exactFerry,AT.GetPinnedFerryRouteAdvice)
+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap)
+            and skyOwns() and samePin() and sameScene()) then return end
+        local function typed(id)
+            local row=call(info,id)
+            return clean(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==id
+                and finite(rawget(row,"mapType")) and rawget(row,"mapType")== (Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+                and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==1415 and call(city,id)==false
+        end
+        local function exact(point,expected)
+            if not (clean(point) and type(point)=="table" and finite(point.map) and point.map==expected
+                and fraction(point.x,point.y) and (point.x~=0 or point.y~=0)) then return end
+            local w,v=call(forward,expected,call(vector,point.x,point.y))
+            local x,y=travelXY(v)
+            if not finite(w) or w~=0 or not finite(x) or not finite(y) then return end
+            local id,p=call(inverse,w,v,expected)
+            local u,k=travelXY(p)
+            if finite(id) and id==expected and fraction(u,k)
+                and math.abs(u-point.x)<=1e-7 and math.abs(k-point.y)<=1e-7 then return x,y end
+        end
+        if not typed(origin.map) or not typed(goal.map) or not exact(origin,origin.map) then return end
+        local a,b=exact(goal,goal.map)
+        if not a then return end
+        local choice=call(exactFerry,origin,goal)
+        if not (clean(choice) and type(choice)=="table" and clean(choice.mode) and choice.mode==localMode
+            and clean(choice.instruction) and type(choice.instruction)=="string" and #choice.instruction>0
+            and not choice.eta and not choice.waypoints and not choice.complete and not choice.transfer and not choice.via
+            and exact(choice.board,origin.map)) then return end
+        local x,y=exact(choice.land,goal.map)
+        if not x or (a-x)^2+(b-y)^2>.10^2 then return end
+        local message,_,mode=flightInstruction(status,quest,"waypoint",nil,origin,target)
+        if clean(message) and message==choice.instruction and clean(mode) and mode==localMode
+            and sameScene() and skyOwns() and samePin() then return choice end
+    end
+    local options=not (feralas or skycutter or localMode) and ferryChoices(origin,target,stock,recovered)
+    local first=skycutter and skyChoice() or feralas and feralasChoice() or localMode and localChoice()
         or clean(options) and type(options)=="table" and rawget(options,1)
     local readCard=AT.GetPinnedTravelCardInstruction
     local function islandOption(v)
@@ -1366,7 +1408,7 @@ local function renderControllerCrossing(map,status,quest)
     if not (clean(first) and type(first)=="table" and clean(first.instruction)
         and type(first.instruction)=="string" and #first.instruction>0
         and #first.instruction<=510 and not first.instruction:find("[%c|]")
-        and (skycutter or feralas or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+        and (skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
@@ -1422,6 +1464,11 @@ local function renderControllerCrossing(map,status,quest)
             elseif feralas then
                 local fresh=feralasChoice()
                 return fresh~=nil and fresh.instruction==first.instruction and fresh.stage==first.stage and current(false)
+            elseif localMode then
+                local fresh=localChoice()
+                return fresh~=nil and fresh.instruction==first.instruction
+                    and sameTravelPoint(fresh.board,first.board) and sameTravelPoint(fresh.land,first.land)
+                    and current(false) and skyOwns() and samePin()
             elseif first.menethilThrough==true then
                 local again=ferryChoices(origin,target,stock,recovered)
                 local v=clean(again) and type(again)=="table" and rawget(again,1)
@@ -1443,7 +1490,7 @@ local function renderControllerCrossing(map,status,quest)
     legend:SetJustifyH("CENTER")
     legend:SetWordWrap(true)
     legend:SetTextColor(.62,.88,1)
-    legend:SetText(first.instruction)
+    legend:SetText(localMode and (first.instruction..". Walking and boarding paths are unverified.") or first.instruction)
     overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
     if not current(true) then return false end
     worldRouteDisplay="travel advice only (OpenMap controller)"

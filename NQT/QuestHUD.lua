@@ -1428,6 +1428,71 @@ function lifecycle.supplementalToolStillActive(qid,info)
     return true
 end
 
+-- Exact English Forever b71346 authored quest roles, retrieved from the
+-- Efficient Games native quest export (CC BY 4.0, quest blob 6870e125...).
+-- The possession backlink and an on-use spell do not say "use on this quest".
+-- No automatic actions. The client-supplied quest slot always wins.
+lifecycle.carryOnlyTools={
+    [8952]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [8953]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [8954]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [8959]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [9017]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [9019]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [9020]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [9021]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [9022]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [9030]={22047,"Anthion's Parting Words","55155555b1354c4d",2557,1},
+    [84179]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [84181]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [84182]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [84186]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [84187]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [84188]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [84190]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [84191]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [84192]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [84193]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [84194]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [97413]={22047,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [97449]={22047,"Anthion's Parting Words","55155555b1354c4d",1537,1},
+    [9018]={21986,"Anthion's Parting Words","aa2aaaaa4e0ab3b2",1637,2},
+    [92684]={253666,"Ornery Ornery Galestriders","ffffffffffffffff",16593,0},
+    [95162]={268521,"Paletusk Harvesting","aa2aaaaa4e0ab3b2",16591,2},
+    [1029]={5462,"Raene's Cleansing","ffffffffffffffff",331,0},
+    [1196]={5868,"The Sacred Flame","ffffffffffffffff",1638,0},
+    [3461]={10445,"Return to Tymor","ffffffffffffffff",1537,0},
+    [5159]={12906,"Cleansed Water Returns to Felwood","ffffffffffffffff",361,0},
+    [8977]={22115,"Return to Deliana","55155555b1354c4d",1537,1},
+    [8978]={22115,"Return to Mokvar","aa2aaaaa4e0ab3b2",1637,2},
+    [92752]={254553,"Explosive Consultation","55155555b1354c4d",40,1},
+}
+
+function lifecycle.carryOnlyTool(qid,info)
+    local role=lifecycle.carryOnlyTools[qid]
+    if not role or not is(info,"table") or field(info,"questID")~=qid or field(info,"title")~=role[2] then return end
+    local title,held=call(Q and Q.GetTitleForQuestID,qid),call(Q and Q.IsOnQuest,qid)
+    if not is(title,"string") or title~=role[2] or not is(held,"boolean") or not held then return end
+    for _,k in ipairs({"isHeader","isHidden","isBounty","isTask","isAutoComplete"}) do
+        local v=info[k]
+        if not ordinary(v) or v~=nil and v~=false then return end
+    end
+    local locale=call(GetLocale)
+    local version,build=call(GetBuildInfo)
+    if not is(locale,"string") or locale~="enUS" and locale~="enGB"
+        or not is(version,"string") or version~="1.60.1"
+        or not (is(build,"number") or is(build,"string")) or tonumber(build)~=71346 then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if def and (def[3]~=role[4] or def[5]~=role[3] or def[9]~=role[2]) then return end
+    local faction=call(UnitFactionGroup,"player")
+    if not is(faction,"string") then return end
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local _,_,race=call(UnitRace,"player")
+    if not side or role[5]~=0 and side~=role[5] or not id(race) or (race>64 and race~=95 and race~=96)
+        or call(AT.QuestCatalogRaceAllows,role[3],race,side)~=true then return end
+    return role[1]
+end
+
 local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local results,seen={},{}
     if not Q then return results end
@@ -1459,6 +1524,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         local _,item=call(AT.GetRankQuestHeldLandmark,qid)
         landmarkSuppression=item
     end
+    local carryOnlyTool=lifecycle.carryOnlyTool(qid,info)
     local retiredTool=call(AT.GetRankQuestRetiredToolTile,qid)
     local finishedTool=call(AT.GetRankQuestToolPhaseHandoff,qid)
     local chainSuppression=call(AT.GetRankQuestChainTileSuppression,qid)
@@ -1470,7 +1536,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local function addVerifiedUses(pack)
         for _,record in ipairs(pack and pack[qid] or {}) do
             local item,expectedSpell=unpack(record)
-            if item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
@@ -1506,7 +1572,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         for item in pairs(held) do ids[#ids+1]=item end
         table.sort(ids)
         for _,item in ipairs(ids) do
-            if item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then add(held[item],nil,count) end
             end
