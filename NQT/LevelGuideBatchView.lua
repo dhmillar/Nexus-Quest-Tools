@@ -9847,7 +9847,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and t.actor==visit.actor and t.mapID==visit.map and t.method=="native_ready_point"
             and plan.evidence and plan.evidence.coversNextLevel==false then return plan end
     end
-    function frame:CanPauseOffChartLevelingPlan(area)
+    function frame:CanPauseOffChartLevelingPlan(area,outdoorFinish)
         local s=w.result
         local stamp=s and s.levelingOfferIdentity
         local chart=s and s.currentMap
@@ -9859,7 +9859,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and stamp.rawMapID==chart and s.rawPlayerMap==chart
             and read(C_Map and C_Map.GetBestMapForUnit,"player")==chart
             and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false and read(IsInInstance)==false
-            and read(UnitIsDeadOrGhost,"player")==false and dungeonPreference(stamp.guid)~=false) then return end
+            and read(UnitIsDeadOrGhost,"player")==false
+            and (outdoorFinish==true or dungeonPreference(stamp.guid)~=false)) then return end
         -- A work-zone label can hide a pickup here. Only interrupt an
         -- actual trip, not a useful local start or a scout/unknown plan.
         local reported
@@ -9872,6 +9873,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         return reported
+    end
+    function frame:SameNearbyOutdoorFinish(a,b)
+        if a==b then return true end
+        return a and b and a.nearbyFinish and b.nearbyFinish
+            and a.id==b.id and a.actor==b.actor and a.recipientEntity==b.recipientEntity
+            and a.x==b.x and a.y==b.y and a.xp==b.xp and a.map==b.map and a.raw==b.raw
+            and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.level==b.level
+        -- Yards can change on either side of a settled result without
+        -- needing a redraw. A transition between work and nil does not.
     end
     function frame:MatchNearbyDungeonHandIn(plan,allowed)
         local t=plan and plan.token
@@ -12136,9 +12146,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local autoNext=foregroundDungeon or emptyPane and emptyPane.compare and planner and knownLocation and not capped
             and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
         local automaticPayout=selected and not (chapterReview or visitWork or foregroundDungeon) and frame:AutomaticLevelingPayout()
-        local nearbyFinish=planner and selected and selected.map~=w.result.currentMap and not selected.here
-            and not (autoNext or visitWork or automaticPayout or chapterReview or frame.dungeonManualOwner)
+        local nearbyFinish=planner and selected and not (autoNext or visitWork or automaticPayout or chapterReview)
             and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
+            and frame:CanPauseOffChartLevelingPlan(selected,true)
             and frame.activityDecision and frame.activityDecision.nearbyFinish
         local afterRun=planner and selected and selected.map~=w.result.currentMap and not selected.here
             and not (autoNext or visitWork or automaticPayout or nearbyFinish or chapterReview or frame.dungeonManualOwner)
@@ -12626,14 +12636,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local c=read(AT.ReadLevelingActivityContext,w.result)
                 local visit=frame:RecentDungeonExterior()
                 local canCheckNearby=frame:CanPauseOffChartLevelingPlan(frame.activityBestArea)
-                local nextPayout,_,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil or canCheckNearby)
+                local nextPayout,nextFinish,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil or canCheckNearby)
                 local nextRun=frame:MatchAfterRunHandIn(ready,visit)
                 local nextNearby=frame:MatchNearbyDungeonHandIn(ready,canCheckNearby)
                 local old=frame.activityDecision
                 local prior,priorRun,priorNearby=old and old.payout,old and old.afterRun,old and old.nearbyDungeonHandIn
+                -- This was already calculated by the scoped payout read,
+                -- but outdoor hand-ins did not wake on crossing 75 yards.
+                local shownFinish=emptyPane and emptyPane:IsShown() and emptyPane.work
+                    and emptyPane.work.nearbyFinish and emptyPane.work or nil
+                local oldFinish=old and old.nearbyFinish
+                local entered=nextFinish and not frame:SameNearbyOutdoorFinish(oldFinish,nextFinish)
+                local canFinish=(shownFinish or entered) and frame:CanPauseOffChartLevelingPlan(frame.activityBestArea,true)
+                local outdoorChanged=(shownFinish and not frame:SameNearbyOutdoorFinish(shownFinish,canFinish and nextFinish or nil)
+                    or entered and canFinish) and frame:GetLevelingColdScope()
                 if (prior or nextPayout) and read(AT.SameLevelingPayout,prior,nextPayout)~=true
                     or (priorRun or nextRun) and read(AT.SameLevelingPayout,priorRun,nextRun,true)~=true
-                    or (priorNearby or nextNearby) and read(AT.SameLevelingPayout,priorNearby,nextNearby,true)~=true then
+                    or (priorNearby or nextNearby) and read(AT.SameLevelingPayout,priorNearby,nextNearby,true)~=true
+                    or outdoorChanged then
                     frame:Update();return
                 end
             end

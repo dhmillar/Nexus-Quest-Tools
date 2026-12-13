@@ -3797,7 +3797,11 @@ function AT.InitQuestRoute()
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
-            local chartEndpoint=normal and not otherNormalEvent and endpoint and endpoint.source==nil
+            -- A tagged sole-manual-watch objective has its own strict
+            -- current stock and watch proof, even when this same batch
+            -- contains an untagged notice for the unchanged player chart.
+            local chartEndpoint=normal and not otherNormalEvent and endpoint
+                and (endpoint.source==nil or endpoint.source=="watched")
             local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
             local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
                 and not otherNormalEvent and delayedTaxiChart
