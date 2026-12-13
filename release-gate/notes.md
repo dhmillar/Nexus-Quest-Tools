@@ -1,3 +1,3 @@
-- **OpenMap:** Restored verified walking lines for Quest Search quest-giver bookmarks. Tested 55 paths to 28 NPCs across 10 zones; pins, paths, and distances stay unchanged.
-- **Level Guide:** Compare held quests shows dungeon quests already in your log separately from available pickups. This does not change XP totals or replace your outdoor plan.
-- **Quest tooltips:** Shows verified creature sources for unfinished item objectives across 28 multi-objective quests. Each objective keeps its own counter; no drop rates were added.
+- **OpenMap:** Restored existing Zephras Skycutter directions for verified manual pins. No walking route, boarding confirmation, or ETA was added.
+- **Level Guide:** After accepting a quest, Auto can show another verified offer at the same NPC instead of immediately sending you elsewhere. Manual plans, saved Follow, and tracking stay unchanged.
+- **Nameplates:** Restored the orange quest marker for verified creatures tied to unfinished item objectives, including Shadowsworn Dreadweavers in Blasted Lands. Health-bar colors, tooltips, and targeting stay unchanged.
