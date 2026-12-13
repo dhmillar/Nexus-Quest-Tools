@@ -1,2 +1,2 @@
-- The Level Guide and Top 10 now refresh when you turn in and accept a quest without changing your quest log's total count. Once the game confirms the change, the guide stops recommending the pickup you already took.
-- OpenMap redraws the last leg of 32 verified pin routes when the game supplies the missing endpoint, without waiting for the generic retry or changing the rest of the path.
+- The Level Guide now offers a verified dungeon reward hand-in within 75 yards before sending you to a different leveling zone, even after a reload. Local outdoor work and manual plans stay intact.
+- The continent-map view rejects inconsistent map coordinates that could draw false bends on 32 verified paths. It redraws the original route when WoW provides consistent coordinates; the route itself is unchanged.
