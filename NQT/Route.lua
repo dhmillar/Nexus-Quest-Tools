@@ -1609,10 +1609,13 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     local ax,ay=offset(d,candidate)
     if not ax then return end
     local total, toTurn, turn = math.sqrt(best), nil, nil
-    local vx,vy
+    local vx,vy,previous,bend
+    local points=d.path.waypoints
+    local localLeg=points[candidate].map==d.origin.map
     for i=candidate+1,math.min(count,candidate+32) do
         local bx,by=offset(d,i)
-        if not bx then return {remain=remain,turn=turn,toTurn=toTurn} end
+        if not bx then return {remain=remain,turn=turn,toTurn=toTurn,bend=bend} end
+        localLeg=localLeg and points[i].map==d.origin.map
         local dx,dy=bx-ax,by-ay
         local len=math.sqrt(dx*dx+dy*dy)
         if len>3 then
@@ -1622,9 +1625,10 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
                     local cross=vx*dy/len-vy*dx/len
                     turn=dot<-.85 and "Turn back" or (cross>0 and "Turn left" or "Turn right")
                     toTurn=total
+                    if localLeg and previous==i-1 and turn~="Turn back" then bend=i-1 end
                 end
             end
-            vx,vy=dx/len,dy/len
+            vx,vy,previous=dx/len,dy/len,i
         end
         total=total+(i==candidate+1 and (1-fraction) or 1)*len
         ax,ay=bx,by
@@ -1632,7 +1636,7 @@ local function detailedProgress(d,candidate,fraction,best,count,remain)
     if not remain and measure and measure.suffix[candidate+1] and measure.leg[candidate] then
         remain=math.sqrt(best)+(1-fraction)*measure.leg[candidate]+measure.suffix[candidate+1]
     elseif not remain and count-candidate<=32 then remain=total end
-    return {remain=remain,turn=turn,toTurn=toTurn}
+    return {remain=remain,turn=turn,toTurn=toTurn,bend=bend}
 end
 -- Static same-chart projection envelope for one rim edge. It bounds
 -- every eligible offscreen edge, independently of player or rotation.
@@ -2240,6 +2244,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
     end
     if not remain then measureSome(d,count) end -- Existing provider or invalid/missing cost metadata.
     travelDetail = detailedProgress(d,candidate,fraction,best,count,remain)
+    d.turnFit=best
     local targetX, targetY
     if d.selected and d.selected.map == d.origin.map and frac(d.selected.x,d.selected.y) then
         targetX,targetY = d.selected.x,d.selected.y
@@ -2458,8 +2463,40 @@ local function meterOffset()
     return math.max(2,clockOffset+2)
 end
 
+local function clearTurnCue()
+    if meter and meter.turnCueVisible then
+        meter.turnCue:Hide()
+        meter.turnCueVisible=nil
+    end
+end
+
+local function showTurnCue(cue,segment,fraction,resize)
+    if not (cue and finite(segment) and segment<cue.index and finite(fraction)
+        and fraction>=0 and fraction<=1) then clearTurnCue();return end
+    local cost=cue.path.cumulativeYards
+    local a,b,at=cost[segment],cost[segment+1],cost[cue.index]
+    if not (finite(a) and finite(b) and finite(at) and b>a and at>=b) then clearTurnCue();return end
+    local left=at-(a+(b-a)*fraction)
+    local width=resize and call(Minimap.GetWidth,Minimap)
+    if left<=0 or left>55 or resize and (not finite(width) or width<108) then clearTurnCue();return end
+    -- Round to five yards. This is distance along the signed path, not
+    -- an ETA or a new compass bearing.
+    local message=left<3 and cue.text or cue.text.." in "..math.max(5,math.floor(left/5+.5)*5).." yd"
+    if not meter.turnCueVisible or meter.turnCue.routeShown~=message then
+        if call(cue.current)~=true then clearTurnCue();return end
+        setHudLabel(meter.turnCue,message)
+        if call(cue.current,true)~=true then clearTurnCue();return end
+        meter.turnCue.routeShown=message
+        meter.turnCue:Show()
+        meter.turnCueVisible=true
+    end
+end
+
 local function drawMeter(yards)
     if not meter then return end
+    if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
+        showTurnCue(painted.turn,painted.minimapSegment,painted.minimapFraction,true)
+    else clearTurnCue() end
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
     if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
     if routeStatus=="lift_staging" then setHudLabel(meter.label,"LIFT APPROACH");meter:Show();return end
@@ -2491,6 +2528,13 @@ local function makeMeter()
     if label.SetShadowColor then label:SetShadowColor(0,0,0,1) end
     if label.SetShadowOffset then label:SetShadowOffset(1,-1) end
     labelFrame.label=label
+    local cue=labelFrame:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    cue:SetPoint("BOTTOM",labelFrame,"TOP",0,-2)
+    cue:SetTextColor(.64,.89,1)
+    if cue.SetShadowColor then cue:SetShadowColor(0,0,0,1) end
+    if cue.SetShadowOffset then cue:SetShadowOffset(1,-1) end
+    cue:Hide()
+    labelFrame.turnCue=cue
     labelFrame:Hide()
     meter=labelFrame
 end
@@ -2830,6 +2874,82 @@ local function noteHandedOffPose(previous)
         targetX=x,targetY=y,at=now}
 end
 
+-- Expose an already calculated turn only for an unambiguous, current
+-- ordinary local pin route. Neither this cue nor its reads can create a
+-- path, move a pin, authorize arrival, or choose any transport.
+local function localPinTurn(d,previous,side)
+    local detail,path,from=travelDetail,d.path,d.origin
+    local selected=d.selected
+    -- Stay within roughly half an ordinary atlas cell of this signed leg.
+    if not (scopeWaypoint and d.quest==-1 and side
+        and detail and (detail.turn=="Turn left" or detail.turn=="Turn right")
+        and detail and finite(detail.bend) and finite(detail.toTurn) and detail.toTurn>0 and detail.toTurn<=55
+        and finite(d.turnFit) and d.turnFit<=4^2
+        and selected and selected.map==from.map and d.rawPlayerChart==from.map and path.roadAware==false
+        and not (d.bodyPainted or d.recoveredOrigin or d.metricWitness or d.coldGround or d.caveStaging or d.minimapRecovering
+            or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach or path.measuredFloorOrigin
+            or path.surveyedNarrowOrigin or path.questSurveyPhase or path.coldForwardWaypoint or path.verifiedDryFeeder
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach or path.signedAlternative)) then return end
+    local index=detail.bend
+    local cost=path.cumulativeYards
+    local segment,fraction=d.minimapSegment,d.minimapFraction
+    if not (finite(segment) and finite(fraction) and index>segment and index<=#path.waypoints-1
+        and ordinary(cost) and type(cost)=="table" and #cost==#path.waypoints and cost[1]==0
+        and cost[#cost]==path.yards and finite(cost[segment]) and finite(cost[segment+1])
+        and finite(cost[index]) and cost[index]>cost[segment]) then return end
+    local maps,character,settings=C_Map,AT.char,AT.db
+    local a=maps and call(maps.GetMapInfo,from.map)
+    local area=ordinary(a) and type(a)=="table" and a.parentMapID
+    local _,build=call(GetBuildInfo)
+    if not (build=="71139" or build=="71309" or build=="71346") or not ordinary(area)
+        or area~=1414 and area~=1415 or not finite(a.mapID) or a.mapID~=from.map
+        or not finite(a.mapType) or a.mapType~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+        or call(maps.IsCityMap,from.map)~=false then return end
+    local world=area==1414 and 1 or 0
+    local body,ground,pose,forward=UnitPosition,AT.IsRecoveredWaypointOriginGround,maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos
+    local function grounded()
+        if type(body)~="function" or not rawequal(body,UnitPosition) or not rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+            or not rawequal(pose,maps.GetPlayerMapPosition) or not rawequal(forward,maps.GetWorldPosFromMapPos) then return end
+        local ok,x,y,z,w=pcall(body,"player")
+        local p=call(pose,from.map,"player")
+        local u,v
+        if ordinary(p) and p then u,v=call(p.GetXY,p) end
+        if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==world and frac(u,v) and (u~=0 or v~=0)) then return end
+        local area,point=call(forward,from.map,p)
+        local X,Y
+        if ordinary(point) and point then X,Y=call(point.GetXY,point) end
+        return finite(area) and area==world and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.10^2
+            and call(ground,{map=from.map,x=u,y=v},world,x,y,z)==true
+    end
+    local e,c,o,raw=worldRetreadOwner(d)
+    if not raw or raw.map~=selected.map or raw.x~=selected.x or raw.y~=selected.y then return end
+    local mg,xg,yg=raw.map,raw.x,raw.y
+    local function off(fn,...)
+        local state=call(fn,...)
+        return ordinary(state) and state==false
+    end
+    local function current(checkGround)
+        if not (rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(settings,AT.db) and currentPath==path
+            and settings.enabled~=false and settings.showQuestRoute~=false and routeStatus=="routed"
+            and call(maps.GetBestMapForUnit,"player")==from.map and routeFaction()==side
+            and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+            and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+            and off(InCombatLockdown) and call(AT.GetWalkingTravelSuspension)==nil) then return end
+        local epoch,chart,owner,point=worldRetreadOwner(d)
+        return epoch==e and chart==c and rawequal(owner,o) and point
+            and point.map==mg and point.x==xg and point.y==yg and (not checkGround or grounded())
+    end
+    if not current(true) then return end
+    local basis={path=path,epoch=e,chart=c,owner=o,map=mg,x=xg,y=yg,side=side,character=character}
+    local before=previous and previous.turnBasis
+    local now=lastRefreshAt
+    local stable=before and previous.status=="routed" and previous.minimapData and finite(now) and finite(previous.at)
+        and now>=previous.at and now-previous.at<=.8 and before.path==path and before.epoch==e and before.chart==c
+        and rawequal(before.owner,o) and before.map==mg and before.x==xg and before.y==yg
+        and before.side==side and rawequal(before.character,character)
+    return stable and {index=index,text=detail.turn,path=path,current=current} or nil,basis
+end
+
 local function draw()
     travelDetail,mapRoute=nil,nil
     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
@@ -2878,6 +2998,7 @@ local function draw()
     end
     local ok,d,reason,gapMap,pausedChart,observedTaxi=pcall(data,quest)
     if not ok or not d then
+        if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
         worldRetread=nil
         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
             and wasLocalReadyHandoffOrigin(oldPaint,old,oldSource,gapMap) then
@@ -3016,6 +3137,10 @@ local function draw()
         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
+    if count then
+        painted.turn,painted.turnBasis=localPinTurn(d,oldPaint,painted.faction)
+        if painted.turn then painted.turnSeenAt=lastRefreshAt end
+    end
     if d.metricWitness and not d.metricWitness() then
         mapRoute,painted,travelDetail=nil,nil,nil
         routeStatus="position_conflict"
@@ -3189,6 +3314,7 @@ local function fastMinimap()
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
+    if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
         or p.faction~=routeFaction() or cached.metricWitness and not cached.metricWitness() then return false end
     local nav,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
@@ -3228,6 +3354,7 @@ local function fastMinimap()
         end
     end
     if not frac(x,y) or (x==0 and y==0) then
+        clearTurnCue();p.turn,p.turnBasis=nil,nil
         if p.coldGround or p.bodyX then return false end
         return holdFastMinimapWithoutPosition(p,cached,nav,now)
     end
@@ -3235,9 +3362,9 @@ local function fastMinimap()
     if (cached.path.signedAlternative or cached.path.measuredFloorOrigin or cached.path.freewindApproach or cached.path.gromgolApproach)
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
-    if not ordinary(rotating) or type(rotating)~="boolean" then return not p.bodyX and heldMinimapProjectionMatches(p) end
+    if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not p.bodyX and heldMinimapProjectionMatches(p) end
     local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
-    if not finite(heading) then return not p.bodyX and heldMinimapProjectionMatches(p) end
+    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not p.bodyX and heldMinimapProjectionMatches(p) end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
@@ -3324,6 +3451,10 @@ local function fastMinimap()
     clearLines(count+1)
     p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask=now,scale,xLimit,yLimit,mask
     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
+    if p.turn then
+        if d.minimapRecovering or p.bodyX or recovered or coldGround or best>4^2 then p.turn=nil end
+        showTurnCue(p.turn,segment,pct,true)
+    end
     return true
 end
 
@@ -3557,6 +3688,10 @@ function AT.InitQuestRoute()
         end
         -- A manual clear/re-pin at the same coordinates is still a new
         -- destination. Invalidate synchronously, before coalescing paint.
+        if event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="USER_WAYPOINT_UPDATED" then
+            clearTurnCue()
+            if painted then painted.turn,painted.turnBasis=nil,nil end
+        end
         if event=="USER_WAYPOINT_UPDATED" then
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             if indoorManual then setIndoorPinReceipt(nil) end

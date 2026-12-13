@@ -9819,7 +9819,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and t.actor==visit.actor and t.mapID==visit.map and t.method=="native_ready_point"
             and plan.evidence and plan.evidence.coversNextLevel==false then return plan end
     end
-    function frame:CanCheckNearbyDungeonHandIn(area)
+    function frame:CanPauseOffChartLevelingPlan(area)
         local s=w.result
         local stamp=s and s.levelingOfferIdentity
         local chart=s and s.currentMap
@@ -9927,7 +9927,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local visit=self:RecentDungeonExterior()
         local board=areaPicker.planBoard
         local compareReady=board and board:IsShown() and not board.bagOnly
-        local canCheckNearby=self:CanCheckNearbyDungeonHandIn(self.activityBestArea)
+        local canCheckNearby=self:CanPauseOffChartLevelingPlan(self.activityBestArea)
         local payout,nearbyFinish,readyReview=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources,
             compareReady or visit~=nil or canCheckNearby)
         self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
@@ -11184,6 +11184,65 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         self:Update()
     end
+    -- A signed outdoor NPC offer already open in WoW is a current
+    -- action, not a recommendation to run that dungeon. Keep other
+    -- zone rankings and choices; only interrupt a new off-chart trip.
+    function frame:ReadForegroundDungeonAccept(area)
+        if not self:CanPauseOffChartLevelingPlan(area) then return end
+        local live,s,Q=self.activityDecision,w.result,C_QuestLog
+        local panel,accept,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+        local reward=type(info)=="table" and ordinary(info) and info.rewardsFrame
+        local xpFrame=ordinary(reward) and reward and reward.XPFrame
+        local enabled=read(accept and accept.IsEnabled,accept)
+        local root=_G.QuestFrame
+        if not (live and Q and panel and accept and root and read(root.IsVisible,root)==true and type(info)=="table" and ordinary(info)
+            and ordinary(info.acceptButton) and info.acceptButton==accept and ordinary(info.questLog) and info.questLog~=true
+            and ordinary(info.mapView) and info.mapView~=true and ordinary(reward) and reward and reward==_G.QuestInfoRewardsFrame
+            and read(panel.IsVisible,panel)==true and read(accept.IsVisible,accept)==true
+            and (enabled==true or enabled==1) and read(reward.IsVisible,reward)==true
+            and ordinary(xpFrame) and xpFrame and read(xpFrame.IsShown,xpFrame)==true
+            and read(UnitExists,"questnpc")==true and read(UnitIsPlayer,"questnpc")==false
+            and id(questlogSlots(Q,s))) then return end
+        local q,who,xp=read(GetQuestID),read(UnitGUID,"questnpc"),read(GetRewardXP)
+        local actor=read(UnitName,"questnpc")
+        local def=id(q) and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+        local name=def and safeTitle(def[9])
+        if not (name and read(GetTitleText)==name and safeTitle(actor) and safeTitle(who) and id(xp)
+            and s.completed and s.completed[q]==false and not (s.listedQuestIDs and s.listedQuestIDs[q]
+                or s.hiddenQuestIDs and s.hiddenQuestIDs[q] or s.pendingAccepted and s.pendingAccepted[q]
+                or s.retiredPending and s.retiredPending[q]
+                or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q])
+            and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+            and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
+            and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true
+            and read(Q.ShouldShowQuestRewards,q)==true and type(Q.GetLogIndexForQuestID)=="function") then return end
+        local ok,index=pcall(Q.GetLogIndexForQuestID,q)
+        if not (ok and ordinary(index) and (index==nil or index==0)) then return end
+        local stamp=s.levelingOfferIdentity
+        local entity=tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+        local function exact(p)
+            local t,e,step=p.token,p.evidence,p.steps and p.steps[1]
+            if p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and t and e and step
+                and not (t.prepAboveBand or t.prepBelowBand or t.earlyMenu)
+                and t.inPerson==true and t.method=="detail" and t.actorGUID==who and id(entity) and t.entity==entity
+                and t.owner==stamp.owner and t.guid==stamp.guid and t.level==stamp.level and t.faction==stamp.faction
+                and t.rawMapID==s.currentMap and t.mapID==s.currentMap and t.questID==q and t.actor==actor
+                and t.exactPickupXP==xp and e.available==1 and e.reportedXP==xp and e.estimatedXP==0 and e.unknownRewards==0
+                and e.rewardScope=="after_dungeon_quest" and step.kind=="pickup" and step.routeEvidence=="none"
+                and step.actionable and step.questID==q and step.mapID==t.mapID and step.actor==actor
+                and step.x==nil and step.y==nil and t.x==nil and t.y==nil then return p end
+        end
+        -- This is the same signed contact Compare already admits,
+        -- including the open alternate of a mapped same-dungeon pickup.
+        for _,p in ipairs(live.ranked or {}) do
+            local checked=exact(p)
+            if checked then return checked end
+            for _,a in ipairs(live.prepOptions and live.prepOptions[p.id] or {}) do
+                checked=exact(a)
+                if checked then return checked end
+            end
+        end
+    end
     -- Auto should not send a player scouting or show a vague fallback
     -- when the same census already has a concrete next pickup. This
     -- changes neither the outdoor ranking nor an explicit player choice.
@@ -11986,9 +12045,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             if visitWork then selected,rank,focusedArea=nil,nil,nil end
         end
-        local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
+        local foregroundDungeon=emptyPane and emptyPane.compare and planner and knownLocation and not capped
+            and selected and not (chapterReview or visitWork or frame.dungeonManualOwner)
+            and frame:ReadForegroundDungeonAccept(selected)
+        local autoNext=foregroundDungeon or emptyPane and emptyPane.compare and planner and knownLocation and not capped
             and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
-        local automaticPayout=selected and not chapterReview and not visitWork and frame:AutomaticLevelingPayout()
+        local automaticPayout=selected and not (chapterReview or visitWork or foregroundDungeon) and frame:AutomaticLevelingPayout()
         local nearbyFinish=planner and selected and selected.map~=w.result.currentMap and not selected.here
             and not (autoNext or visitWork or automaticPayout or chapterReview or frame.dungeonManualOwner)
             and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
@@ -11997,7 +12059,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not (autoNext or visitWork or automaticPayout or nearbyFinish or chapterReview or frame.dungeonManualOwner)
             and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
             and frame.activityDecision and (frame.activityDecision.afterRun
-                or frame:CanCheckNearbyDungeonHandIn(selected) and frame.activityDecision.nearbyDungeonHandIn)
+                or frame:CanPauseOffChartLevelingPlan(selected) and frame.activityDecision.nearbyDungeonHandIn)
         local finalObjective
         if planner and selected and selected.map~=w.result.currentMap and not selected.here
             and not (autoNext or visitWork or automaticPayout or nearbyFinish or afterRun or chapterReview
@@ -12216,7 +12278,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     ..(p.readiness.prepAboveBand and "Above the run's usual level range. "
                         or p.readiness.prepBelowBand and "Below the run's usual level range. " or "")
                     .."Party, entry and travel not verified.")
-                emptyPane.compare.caption:SetText("Review pickup")
+                if foregroundDungeon then
+                    emptyPane.tag:SetText("OFFER OPEN / DUNGEON QUEST")
+                    emptyPane.title:SetText("Accept the open quest in WoW")
+                    emptyPane.next:SetText(("%s reported XP after completion. Party, entry and travel are not verified.")
+                        :format(rewardNumber(xp)))
+                    emptyPane.compare.caption:SetText("Compare plans")
+                else emptyPane.compare.caption:SetText("Review pickup") end
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout,automaticPayout and #topZones>0)
@@ -12472,7 +12540,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- or route search when the player crosses the local threshold.
                 local c=read(AT.ReadLevelingActivityContext,w.result)
                 local visit=frame:RecentDungeonExterior()
-                local canCheckNearby=frame:CanCheckNearbyDungeonHandIn(frame.activityBestArea)
+                local canCheckNearby=frame:CanPauseOffChartLevelingPlan(frame.activityBestArea)
                 local nextPayout,_,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil or canCheckNearby)
                 local nextRun=frame:MatchAfterRunHandIn(ready,visit)
                 local nextNearby=frame:MatchNearbyDungeonHandIn(ready,canCheckNearby)

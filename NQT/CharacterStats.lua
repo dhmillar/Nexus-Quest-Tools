@@ -594,6 +594,9 @@ local function gearSpot(character)
 end
 
 local strataRank={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
+local function characterTabLabel(v)
+    return v and (v==_G.CHARACTER_FRAME_TAB_CHARACTER or v==_G.CHARACTER)
+end
 local function stockSpot(ch,cached)
     local frame=projectionBounds(ch,ch)
     if not frame then return end
@@ -609,13 +612,16 @@ local function stockSpot(ch,cached)
         if not a then return end
         local w,h=a.r-a.l,a.t-a.b
         local cy=(a.t+a.b)*.5
-        if unknown and not (w>=14 and w<=40 and h>=14 and h<=40
+        local caption,tooltip=text(call(f.GetText,f)),text(f.tooltipText)
+        local exact=witness or characterTabLabel(caption) or characterTabLabel(tooltip)
+        if unknown and not exact and not (w>=14 and w<=40 and h>=14 and h<=40
             and w/h>=.66 and w/h<=1.55 and gy and abs(gy-cy)<=9
             and right and a.l>=right.l-42 and a.r<frame.r+2) then return end
         seen[f]=true;others[#others+1]=a
-        if not isTab or a.t>frame.t or a.b<frame.t-145 or a.l<frame.l or a.l>frame.r+12 then return end
-        local caption=text(call(f.GetText,f)) or text(f.tooltipText)
-        local exact=witness or caption and (caption==_G.CHARACTER_FRAME_TAB_CHARACTER or caption==_G.CHARACTER)
+        -- Camelot also has a native side strip outside the Character edge.
+        -- Only a verified Character tab may extend this admission band.
+        if not isTab or a.t>frame.t or a.b<frame.t-145 or a.l<frame.l
+            or a.l>frame.r+(exact and 28 or 12) then return end
         top[#top+1]={frame=f,a=a,row=not gy or abs(gy-cy)<=12,exact=exact,
             inside=a.r<=frame.r+2,cy=cy}
     end
@@ -659,9 +665,12 @@ local function stockSpot(ch,cached)
         children(system);children(modes);children(side);children(ch.RightPaneHost);children(ch)
     end
     table.sort(top,function(a,b)
+        -- The Pet/gear row is only a fallback ruler, never evidence that
+        -- its nearest icon is the Character button.
+        if not not a.exact~=not not b.exact then return not not a.exact end
+        if a.exact and a.inside~=b.inside then return a.inside end
         if a.row~=b.row then return a.row end
         if a.inside~=b.inside then return a.inside end
-        if not not a.exact~=not not b.exact then return not not a.exact end
         return a.a.l<b.a.l
     end)
 
@@ -675,15 +684,20 @@ local function stockSpot(ch,cached)
     -- A mode flip can rebind or temporarily hide the native compact tab
     -- objects. Hold the measured place on the main Character frame, not
     -- an anchor attached to a tab whose lifetime we do not own.
-    if cached and (UI.stockMode or not hasCompactIdentity) and cached.w==w and cached.h==h
+    local anchor=top[1]
+    if cached and not (anchor and anchor.exact) and cached.w==w and cached.h==h
         and openSpace(frame.l+cached.x,frame.t+cached.y,cached.size) then
         return cached.x,cached.y,cached.size,w,h,cached.reference
     end
-    local anchor=top[1]
     for _,space in ipairs({3,5,8,24,29,46,53,70}) do
         for size=20,14,-2 do
             local y=anchor and anchor.cy or gy or frame.t-44
             local xr=(anchor and anchor.a.l or right and right.l+18 or frame.r-111)-space
+            -- Keep B on the frame's side of an external Character tab;
+            -- never draw outside the main window onto another panel.
+            if anchor and anchor.exact and anchor.a.l>frame.r then
+                xr=min(xr,frame.r-2-space+3)
+            end
             if openSpace(xr,y,size) then return xr-frame.l,y-frame.t,size,w,h,anchor and anchor.frame end
         end
     end
