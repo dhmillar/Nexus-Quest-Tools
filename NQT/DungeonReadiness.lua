@@ -599,6 +599,130 @@ local function openPickupMenu(row,result,scope,place,memo)
     return menu.guid,difficulty
 end
 
+-- A hard-locked quest is intentionally not an available row. Surface a
+-- single proven blocker on Browse without admitting it to the itinerary.
+local function dungeonPrerequisiteRecovery(result,place,plan,scope)
+    if not (scope and plan.next and plan.next.kind=="scout" and plan.readyPickupCount==0
+        and plan.pending==0 and plan.accessStatus=="not_verified" and not (plan.aboveBand or plan.belowBand)
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    local Q=C_QuestLog
+    local known=AT.ForeverLevelGuideQuests
+    local locked,rule,state,entry
+    for _,r in ipairs(plan.rows) do
+        local q=r.quest
+        if r.state=="locked" and field(q,"dungeonHardPrior") then
+            if locked then return end -- don't choose between distinct prerequisites
+            locked=r.questID
+            entry=q
+            rule=safe(AT.GetLevelGuideDungeonPrerequisite,locked,field(known,locked),place)
+            state=q.dungeonHardPrior
+        end
+    end
+    local predecessors=field(rule,9)
+    if not (positive(locked) and usable(predecessors,"table") and #predecessors>=1 and #predecessors<=2
+        and (state=="unpaid_dungeon_prior" or state=="unknown_dungeon_prior")
+        and title(entry.name) and safe(Q and Q.IsOnQuest,locked)==false
+        and safe(Q and Q.IsRepeatableQuest,locked)==false and safe(Q and Q.IsQuestDisabledForSession,locked)==false
+        and safe(Q and Q.IsQuestFlaggedCompleted,locked)==false) then return end
+    local predecessorSet={}
+    for _,prior in ipairs(predecessors) do predecessorSet[prior]=true end
+    for _,r in ipairs(plan.rows) do
+        if (r.state=="held" or r.state=="ready" or r.state=="reward_deferred" or r.state=="leg_done")
+            and not predecessorSet[r.questID] then return end
+    end
+    local owner,found,remaining=scope.owner,nil,true
+    local function corroboratedReady(prior,record)
+        local definitions=field(record,10)
+        local objectives=safe(Q.GetQuestObjectives,prior)
+        if not (usable(definitions,"table") and usable(objectives,"table") and #definitions<=8
+            and #definitions==#objectives) then return false end
+        local present=0
+        for k,row in pairs(objectives) do
+            local need=field(row,"numRequired")
+            if not (positive(k) and k<=#definitions and field(row,"finished")==true
+                and positive(need) and field(field(definitions,k),3)==need
+                and field(row,"numFulfilled")==need) then return false end
+            present=present+1
+        end
+        return present==#definitions
+    end
+    local suffix={}
+    for _,prior in ipairs(predecessors) do
+        local record=field(known,prior)
+        local name=field(record,9)
+        if not (positive(prior) and title(name)) then return end
+        suffix[prior]=name
+        local held=safe(Q.IsOnQuest,prior)
+        local completion=safe(Q.IsQuestFlaggedCompleted,prior)
+        if held==true and completion==false and field(field(result,"listedQuestIDs"),prior)==true
+            and not (field(field(result,"hiddenQuestIDs"),prior) or field(field(result,"retiredPending"),prior)
+                or field(field(owner,"levelGuideTurnIns"),prior)) and safe(Q.IsQuestDisabledForSession,prior)==false
+            and safe(Q.IsFailed,prior)==false and safe(Q.IsRepeatableQuest,prior)==false then
+            local index=safe(Q.GetLogIndexForQuestID,prior)
+            local row=positive(index) and index<=512 and safe(Q.GetInfo,index)
+            local ready,complete=safe(Q.ReadyForTurnIn,prior),safe(Q.IsComplete,prior)
+            if field(row,"questID")==prior and field(row,"title")==name and field(row,"isHeader")==false
+                and field(row,"isHidden")==false and field(row,"isTask")==false
+                and field(row,"level")==field(record,2) and (ready==true and complete==true and corroboratedReady(prior,record)
+                    or ready==false and complete==false) then
+                if found then return end -- two held OR predecessors do not authorize one choice
+                found={id=prior,name=name,phase=ready and "ready" or "objectives"}
+            else remaining=false end
+        elseif not (held==false and completion==false) then remaining=false end
+    end
+    local root=found and found.id or predecessors[1]
+    local name=suffix[root]
+    local orBranches=#predecessors==2
+    local qualified=found and remaining and state=="unpaid_dungeon_prior"
+    local phrase=(orBranches or name==entry.name) and name..(" (#%d)"):format(root) or name
+    local label
+    if qualified then
+        local period=phrase:find("[.!?]$") and "" or "."
+        label=(found.phase=="ready" and "Ready to hand in: " or "Finish the objectives for ")..phrase..period
+    elseif orBranches then
+        label=state=="unpaid_dungeon_prior" and "Complete either earlier A Taste of Flame quest (#4022 or #4023)."
+            or "Check either earlier A Taste of Flame quest (#4022 or #4023)."
+    elseif remaining and state=="unpaid_dungeon_prior" then
+        label="Complete "..phrase.." first."
+    else
+        label="Check whether you completed "..phrase.."."
+    end
+    return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
+        blockedID=locked,blockedName=entry.name,priorID=qualified and found.id or nil,phase=qualified and found.phase or nil,
+        priorName=qualified and found.name or nil,label=label}
+end
+
+function AT.SameDungeonPrerequisiteReview(a,b,samePhase)
+    if not (a and b and positive(a.priorID) and a.priorID==b.priorID) then return false end
+    for _,k in ipairs({"owner","guid","faction","level","raw","place","blockedID","blockedName","priorName"}) do
+        if a[k]~=b[k] then return false end
+    end
+    return not samePhase or a.phase==b.phase
+end
+
+function AT.ReadDungeonPrerequisiteReviewText(recovery)
+    if not (recovery and positive(recovery.priorID)) then return end
+    local Q=C_QuestLog
+    local lines={}
+    local list=safe(Q and Q.GetQuestObjectives,recovery.priorID)
+    if usable(list,"table") and #list<=8 then
+        for _,objective in ipairs(list) do
+            local text=field(objective,"text")
+            local done=field(objective,"finished")
+            if title(text) and done==false then lines[#lines+1]=text end
+        end
+    end
+    local opening=recovery.phase=="ready" and "Ready in your quest log. Hand it in before returning to this dungeon plan."
+        or "This quest is already in your log."
+    if recovery.phase~="ready" then
+        opening=opening.."\n\n"..(#lines>0 and table.concat(lines,"\n") or "Check its remaining steps in WoW's quest log.")
+    end
+    return opening
+end
+
 function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local spec=matchingPlace(place)
     if not spec or not usable(result,"table") then return end
@@ -1166,6 +1290,9 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             plan.scene=scene
             plan.next=step
         end
+    end
+    if inspectScene and not selectedQuestID then
+        plan.prerequisiteRecovery=dungeonPrerequisiteRecovery(result,place,plan,scope)
     end
     return plan
 end

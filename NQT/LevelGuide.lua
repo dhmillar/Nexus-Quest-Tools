@@ -14893,6 +14893,10 @@ render=function()
         local levelBand=band and ("LEVELS  "..band.."   /   ") or ""
         w.heroBand:SetText(levelBand.."Entrance area: "..entryName..(foreign and (" ("..territory.." territory)") or ""))
     end
+    local prior=field(dungeonPlan,"prerequisiteRecovery")
+    if not (not selectedQuest and AT.SameDungeonPrerequisiteReview(w.openDungeonPrerequisite,prior)) then
+        w.openDungeonPrerequisite=nil
+    end
     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
     local starterSlotUnverified=dungeonPlan and (dungeonPlan.blackfathomQuest
         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"
@@ -14997,7 +15001,8 @@ render=function()
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
             or hereAction
-            or accessAction or entryPrep and entryPrep.action or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
+            or accessAction or entryPrep and entryPrep.action or prior and prior.label
+            or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
             or waiting>0 and (result.pickupCapacity=="unknown" and "Check your quest-log space before picking up more quests."
@@ -15025,6 +15030,14 @@ render=function()
     w.objectives.scroll:SetShown(selectedQuest~=nil)
     w.objectives.empty:SetShown(selectedQuest==nil)
     w.objectives.start:SetShown(selectedQuest~=nil)
+    if w.reviewDungeonPrerequisite then
+        w.reviewDungeonPrerequisite.proof=not selectedQuest and prior and positive(prior.priorID) and prior or nil
+        w.reviewDungeonPrerequisite:SetShown(w.reviewDungeonPrerequisite.proof~=nil)
+        w.reviewDungeonPrerequisite.caption:SetText(w.openDungeonPrerequisite and "Back to dungeon" or "Review prerequisite")
+        local width=min(174,w.questWidth-18)
+        w.reviewDungeonPrerequisite:SetWidth(width)
+        fitLine(w.reviewDungeonPrerequisite.caption,width-8)
+    end
     if selectedQuest then
         local detailQuest=selectedQuest
         if starterSlotUnverified then
@@ -15034,10 +15047,20 @@ render=function()
             location="Check the actual quest offer on this item."
         end
         drawGuideObjectives(w,detailQuest,location,chosen);fitLine(w.objectives.title,w.questWidth-18)
+    elseif w.openDungeonPrerequisite and prior then
+        local detail=w.objectives
+        detail.title:SetText(prior.priorName)
+        detail.empty:Hide();detail.scroll:Show();detail.text:Show()
+        detail.scroll:ClearAllPoints()
+        detail.scroll:SetPoint("TOPLEFT",9,-26);detail.scroll:SetPoint("BOTTOMRIGHT",-9,29)
+        for _,row in ipairs(detail.rows) do row:Hide() end
+        detail.text:SetText(AT.ReadDungeonPrerequisiteReviewText(prior))
+        w.objectivesContent:SetHeight(max(2,(safe(detail.text.GetStringHeight,detail.text) or 24)+2))
+        fitLine(detail.title,w.questWidth-18)
     else
-        w.objectives.title:SetText(entryPrep and "Dungeon preparation" or "Quest Details")
+        w.objectives.title:SetText(entryPrep and "Dungeon preparation" or prior and "Blocked dungeon quest" or "Quest Details")
         w.objectives.empty:SetText(accessAction or entryPrep and (entryPrep.explain or entryPrep.action)
-            or "Select a quest to see its starting point and objectives.")
+            or prior and prior.blockedName or "Select a quest to see its starting point and objectives.")
         fitLine(w.objectives.title,w.questWidth-18)
     end
     w.art:SetHeight(w.mapHeight)
@@ -16386,6 +16409,31 @@ local function buildWindow()
     end)
     details.text=label(content,"GameFontHighlightSmall","",palette.ink)
     details.text:SetPoint("TOPLEFT",0,-1);details.text:SetWordWrap(true)
+    w.reviewDungeonPrerequisite=button(details,"Review prerequisite",174,20,0,0,function(self)
+        local before=self.proof
+        if not (before and self:IsShown() and w:IsShown() and w.mode=="dungeons" and not w.selectedQuest
+            and w.renderedPlaceID==before.place and not (w.batchView and w.batchView:IsShown())) then return end
+        if AT.SameDungeonPrerequisiteReview(w.openDungeonPrerequisite,before) then
+            w.openDungeonPrerequisite=nil
+            render();return
+        end
+        if not w:RefreshJourneyEvidence() then return end
+        for _,place in ipairs(w.result.places or {}) do
+            if place.id==before.place and place.kind=="dungeon" then
+                local plan=AT.GetLevelGuideDungeonPlan(w.result,place,nil,{intent=false})
+                local after=plan and plan.prerequisiteRecovery
+                if AT.SameDungeonPrerequisiteReview(before,after,true) then
+                    w.openDungeonPrerequisite=after
+                    details.scroll:SetVerticalScroll(0)
+                end
+                break
+            end
+        end
+        render()
+    end)
+    w.reviewDungeonPrerequisite:ClearAllPoints()
+    w.reviewDungeonPrerequisite:SetPoint("BOTTOMLEFT",details,"BOTTOMLEFT",9,5)
+    w.reviewDungeonPrerequisite:Hide()
     details:Hide()
     w.areaTitle=label(browse,"GameFontNormal","Location",palette.gold)
     w.questTitle=label(browse,"GameFontNormal","Quests",palette.gold)
@@ -16670,6 +16718,7 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.openDungeonPrerequisite=nil
         AT.SetLevelGuideIntroMenu(false)
         w.RefreshSuntaraRecovery()
         w.levelingProbe=nil

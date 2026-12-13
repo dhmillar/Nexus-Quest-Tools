@@ -1057,16 +1057,42 @@ end
 -- Exact native outbound path-285 witness for the separate Grom'gol
 -- ordinary ground stage. The berth points are not walking destinations.
 function AT.GetGromgolStagePinWitness(goal,origin,inland)
-    local maps,character=C_Map,AT.char
+    local maps,character,settings=C_Map,AT.char,AT.db
+    local function observed(fn,want,...)
+        local v=safe(fn,...)
+        return ordinary(v) and v==want
+    end
     if not transitEnabled() or buildEpoch()~="71346" or not maps or not checkedPoint(goal)
-        or (not inland and goal.map~=1411) or safe(UnitFactionGroup,"player")~="Horde" then return end
+        or (not inland and goal.map~=1411) or not observed(UnitFactionGroup,"Horde","player") then return end
+    local direct,has,get=AT.GetManualTaxiWalkingPin,maps.HasUserWaypoint,maps.GetUserWaypoint
+    local function exact(raw)
+        return checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
+    end
     local function owns()
-        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or safe(maps.HasUserWaypoint)~=true then return end
+        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
+        local present=safe(maps.HasUserWaypoint)
+        if not ordinary(present) or present~=true and (not inland or present~=false) then return end
         local nav,kind=safe(AT.GetWalkingNavigationID)
         if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
-        local raw=safe(AT.GetNativeUserWaypoint)
-        if checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
-            and (not inland or safe(AT.IsActiveTownServiceWaypoint,raw)~=true) then return raw end
+        if present==true then
+            local raw=safe(AT.GetNativeUserWaypoint)
+            if exact(raw) and (not inland or safe(AT.IsActiveTownServiceWaypoint,raw)~=true) then return raw end
+        elseif rawequal(direct,AT.GetManualTaxiWalkingPin)
+            and rawequal(has,maps.HasUserWaypoint) and rawequal(get,maps.GetUserWaypoint) then
+            -- Only the already-admitted inland path 285 option can add
+            -- a direct OpenMap owner. A chart-derived pin or hidden
+            -- stock claimant cannot supply the selected destination.
+            local raw,owner,epoch,source=safe(direct,goal.map)
+            if ordinary(source) and source=="openmap" and ordinary(owner) and type(owner)=="table"
+                and num(epoch) and exact(raw) and observed(maps.IsCityMap,false,goal.map)
+                and observed(maps.GetBestMapForUnit,1434,"player")
+                and observed(UnitFactionGroup,"Horde","player") and buildEpoch()=="71346" and transitEnabled()
+                and rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(settings,AT.db)
+                and rawequal(direct,AT.GetManualTaxiWalkingPin)
+                and rawequal(has,maps.HasUserWaypoint) and rawequal(get,maps.GetUserWaypoint) then
+                return {map=raw.map,x=raw.x,y=raw.y,stageOpenOwner=owner,stageOpenEpoch=epoch,stageOpenReader=direct}
+            end
+        end
     end
     local original=owns()
     if not original then return end
@@ -1085,7 +1111,7 @@ function AT.GetGromgolStagePinWitness(goal,origin,inland)
         local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
         if field(info,"mapID")~=goal.map or field(info,"mapType")~=zone
             or field(info,"parentMapID")~=1414 then return end
-        if type(maps.IsCityMap)=="function" and safe(maps.IsCityMap,goal.map)~=false then return end
+        if type(maps.IsCityMap)=="function" and not observed(maps.IsCityMap,false,goal.map) then return end
         local id,position=safe(maps.GetMapPosFromWorldPos,bw,safe(CreateVector2D,bx,by),goal.map)
         local u,v=coordinates(position)
         if not positiveID(id) or id~=goal.map or not u
@@ -1109,9 +1135,18 @@ function AT.GetGromgolStagePinWitness(goal,origin,inland)
     if w~=0 or W~=1 or (x-gromgolToOrgrimmar.wx)^2+(y-gromgolToOrgrimmar.wy)^2>.10^2
         or (X-orgrimmarFromGromgol.wx)^2+(Y-orgrimmarFromGromgol.wy)^2>.10^2
         or (not inland and (X-bx)^2+(Y-by)^2>.10^2) then return end
-    if inland and (safe(maps.GetBestMapForUnit,"player")~=1434 or buildEpoch()~="71346"
-        or safe(UnitFactionGroup,"player")~="Horde") then return end
-    return owns()
+    if inland and (not observed(maps.GetBestMapForUnit,1434,"player") or buildEpoch()~="71346"
+        or not observed(UnitFactionGroup,"Horde","player")) then return end
+    local latest=owns()
+    if not latest then return end
+    -- Preserve the same pin placement through the independent route
+    -- and stop lookups. A matching replacement may solve separately.
+    if original.stageOpenOwner or latest.stageOpenOwner then
+        if not rawequal(original.stageOpenOwner,latest.stageOpenOwner)
+            or original.stageOpenEpoch~=latest.stageOpenEpoch
+            or not rawequal(original.stageOpenReader,latest.stageOpenReader) then return end
+    end
+    return latest
 end
 
 -- The verified neutral ferry can also advise a manual pin at the opposite
