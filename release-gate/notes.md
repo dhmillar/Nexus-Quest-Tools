@@ -1,2 +1,3 @@
-- The Level Guide now offers a verified dungeon reward hand-in within 75 yards before sending you to a different leveling zone, even after a reload. Local outdoor work and manual plans stay intact.
-- The continent-map view rejects inconsistent map coordinates that could draw false bends on 32 verified paths. It redraws the original route when WoW provides consistent coordinates; the route itself is unchanged.
+- Character: moves the blue Blizzard stats toggle immediately to the left of the Character tab, with the same position when switching between Blizzard and Nexus stats.
+- Level Guide: keeps an open, verified dungeon quest offer as the immediate pickup step rather than sending you to another zone. Closing the offer restores the existing recommendation; no automatic acceptance or travel.
+- Routing: shows upcoming left or right turns on the minimap for verified local paths when the turn is close. Travel transitions and uncertain turns stay unlabeled.
