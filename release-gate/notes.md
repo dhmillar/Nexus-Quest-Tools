@@ -1,2 +1,2 @@
-- OpenMap preserves 32 verified nearby turn-in routes when WoW switches a quest between selected and solely watched tracking. It reuses the same validated walk and does not move the user's pin.
-- Dungeon Browse correctly recognizes tracked exterior stages for 29 dungeon quests across six dungeons. It keeps the actual pickup or hand-in zone, and does not count experience twice.
+- Dungeon Browse separates known quests from the results shown by the current filters. Headers, rows, and tooltips agree, and an empty result explains what to change.
+- OpenMap restores 31 verified turn-in routes when WoW finishes loading the exact quest marker, without touching the path, distance, tracker, or waypoint.
