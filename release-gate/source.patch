@@ -1,1033 +1,1529 @@
---- /dev/null
+--- a/NQT/CharacterGear.lua
 +++ b/NQT/CharacterGear.lua
-@@ -0,0 +1,291 @@
-+local _,AT=...
-+local driver,watching,paper
-+local displays,items,requested={},{},{}
-+local revision,queued=0,false
-+local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
-+-- Names, positions and native inventory IDs are checked against the active
-+-- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
-+local slots={
-+    {"HeadSlot","left"},{"NeckSlot","left"},{"ShoulderSlot","left"},{"BackSlot","left"},
-+    {"ChestSlot","left"},{"WristSlot","left"},
-+    {"HandsSlot","right"},{"WaistSlot","right"},{"LegsSlot","right"},{"FeetSlot","right"},
-+    {"Finger0Slot","right"},{"Finger1Slot","right"},{"Trinket0Slot","right"},{"Trinket1Slot","right"},
-+    {"MainHandSlot","bottom"},{"SecondaryHandSlot","bottom"},{"RangedSlot","bottom"},
-+}
-+-- Exact item equipLoc, not merely the physical slot. These ordinary armor
-+-- categories have permanent Forever recipes: 7771/7748/7457/13887/7863.
-+local armorTargets={
-+    BackSlot={INVTYPE_CLOAK=true},
-+    ChestSlot={INVTYPE_CHEST=true,INVTYPE_ROBE=true},
-+    WristSlot={INVTYPE_WRIST=true}, HandsSlot={INVTYPE_HAND=true}, FeetSlot={INVTYPE_FEET=true},
-+}
-+-- Axes, maces, swords, polearms, staves, daggers: ordinary melee only.
-+-- Prospecting/fishing, wands, thrown, shields and held-in-offhand are not
-+-- assumed to use a melee enchant. Shield 13378 has its own exact target.
-+local melee={ [0]=true,[1]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[10]=true,[15]=true }
-+local function plain(v) return not issecretvalue or not issecretvalue(v) end
-+local function own(v) if plain(v) then return v end end
-+local function safe(fn,...)
-+    if type(fn)~="function" then return end
-+    local ok,a,b,c,d,e,f,g=pcall(fn,...)
-+    if ok then return own(a),own(b),own(c),own(d),own(e),own(f),own(g) end
+@@ -61,12 +61,57 @@
+     local out=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$","")
+     if out~="" then return out end
+ end
+-local function noteFont(parent,sz)
++local function points(key,default,lo,hi)
++    local value=field(AT.db,key)
++    if type(value)~="number" or value~=value then return default end
++    return math.floor(math.max(lo,math.min(hi,value))+.5)
 +end
-+local function field(t,k) if plain(t) and type(t)=="table" then return own(t[k]) end end
-+local function integer(v,hi) return type(v)=="number" and v>=1 and v<=hi and v%1==0 end
-+local function text(v) return type(v)=="string" and v~="" and #v<=1024 end
-+local function shown(f) return f and safe(f.IsVisible,f)==true end
-+local function combat() return safe(InCombatLockdown)==true end
-+local function toggles()
-+    local d=AT.db
-+    return d and d.enabled==true and d.characterGearILVL==true,
-+           d and d.enabled==true and d.characterShowEnchants==true
-+end
-+local function knownRules()
-+    local version,build=safe(GetBuildInfo)
-+    return version=="1.60.1" and supportedBuilds[tonumber(build)]==true
-+end
-+local function itemPayload(link)
-+    if not text(link) then return end
-+    local payload=link:match("|Hitem:([^|]+)|h")
-+    if not payload then return end
-+    local id=tonumber(payload:match("^(%d+)"))
-+    if not integer(id,2147483647) then return end
-+    -- Require a real payload field delimiter after enchant. Bare preview
-+    -- links and malformed fields are not evidence of an absent enchant.
-+    local raw=payload:match("^%d+:([^:]*):")
-+    local enchant=raw=="" and 0 or raw and raw:match("^%d+$") and tonumber(raw) or nil
-+    return id,enchant
-+end
-+local function norm(s)
-+    if not text(s) then return end
-+    local out=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$","")
-+    if out~="" then return out end
-+end
-+local function noteFont(parent,sz)
-+    local label=parent:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++local function sizeFont(label,sz)
 +    local file=safe(label.GetFont,label)
-+    if file and label.SetFont then label:SetFont(file,sz,"OUTLINE") end
-+    if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
-+    return label
++    if type(file)=="string" and label.SetFont then label:SetFont(file,sz,"OUTLINE") end
 +end
-+local function make(slot)
-+    local overlay=CreateFrame("Frame",nil,UIParent)
-+    overlay:EnableMouse(false)
-+    overlay:SetFrameStrata("DIALOG")
-+    overlay:SetFrameLevel(1)
-+    overlay:SetPoint("TOPLEFT",slot,"TOPLEFT",0,0)
-+    overlay:SetPoint("BOTTOMRIGHT",slot,"BOTTOMRIGHT",0,0)
-+    local badge=overlay:CreateTexture(nil,"ARTWORK")
-+    badge:SetColorTexture(.018,.020,.026,.91)
-+    badge:SetSize(28,13);badge:SetPoint("BOTTOM",overlay,"BOTTOM",0,2)
-+    local value=noteFont(overlay,11)
-+    value:SetPoint("CENTER",badge,"CENTER",0,.5);value:SetTextColor(1,.86,.55)
-+    local detail=noteFont(overlay,10)
-+    local secondary=noteFont(overlay,9)
-+    detail:SetWordWrap(true);secondary:SetWordWrap(true)
-+    if detail.SetMaxLines then detail:SetMaxLines(2);secondary:SetMaxLines(2) end
-+    overlay:Hide()
-+    return {frame=overlay,value=value,badge=badge,detail=detail,secondary=secondary,slot=slot}
++local function noteFont(parent)
+     local label=parent:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+-    local file=safe(label.GetFont,label)
+-    if file and label.SetFont then label:SetFont(file,sz,"OUTLINE") end
+     if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
+     return label
 +end
-+local function hide()
-+    for _,ui in pairs(displays) do ui.frame:Hide() end
++local function widthOf(label,s)
++    label:SetText(s)
++    local width=safe(label.GetUnboundedStringWidth,label)
++    return type(width)=="number" and width or 0
 +end
-+local function visibleSlot(token)
-+    local slot=_G["Character"..token]
-+    if not shown(slot) then return end
-+    local id=safe(slot.GetID,slot)
-+    local native=safe(GetInventorySlotInfo,token)
-+    if integer(id,40) and (native==nil or native==id) then return slot,id end
-+end
-+local function scaleFor(slot)
-+    local source=safe(slot.GetEffectiveScale,slot)
-+    local dest=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
-+    local ratio=type(source)=="number" and type(dest)=="number" and dest>0 and source/dest
-+    if ratio and ratio>=.3 and ratio<=3 then return ratio end
-+    return 1
-+end
-+local function setup(ui,side,dual)
-+    local f=ui.frame
-+    f:SetScale(scaleFor(ui.slot))
-+    ui.detail:ClearAllPoints();ui.secondary:ClearAllPoints()
-+    if side=="bottom" then
-+        -- Native weapon buttons are only six pixels apart. Give each its
-+        -- own above-slot two-line lane instead of crossing a neighbor.
-+        local w=safe(ui.slot.GetWidth,ui.slot)
-+        w=type(w)=="number" and math.max(27,math.min(52,w+3)) or 41
-+        ui.detail:SetSize(w,22)
-+        ui.secondary:SetSize(w,22)
-+        ui.detail:SetJustifyH("CENTER");ui.secondary:SetJustifyH("CENTER")
-+        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and 20 or 1)
-+        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,1)
-+    else
-+        local left=side=="left"
-+        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 5 or -5
-+        local head,hand=CharacterHeadSlot,CharacterHandsSlot
-+        local insideL=safe(head and head.GetRight,head)
-+        local insideR=safe(hand and hand.GetLeft,hand)
-+        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-6)
-+        local width=available and math.max(33,math.min(99,available)) or 99
-+        ui.detail:SetSize(width,22);ui.secondary:SetSize(width,13)
-+        ui.detail:SetJustifyH(a);ui.secondary:SetJustifyH(a)
-+        ui.detail:SetPoint(a,f,b,x,dual and 5 or 0)
-+        ui.secondary:SetPoint(a,f,b,x,-8)
-+    end
-+end
-+local function eligible(token,link,iLevel)
-+    if not iLevel then return false end -- native item metadata is not ready
-+    local _,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
-+    local bucket=armorTargets[token]
-+    if bucket and bucket[inventory] and class==4 then
-+        if token=="BackSlot" then return sub==0 or sub==1 end
-+        return sub==1 or sub==2 or sub==3 or sub==4
-+    end
-+    if token=="SecondaryHandSlot" and inventory=="INVTYPE_SHIELD" then return class==4 and sub==6 end
-+    if class==2 and melee[sub] then
-+        if token=="MainHandSlot" then return inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_2HWEAPON" or inventory=="INVTYPE_WEAPONMAINHAND" end
-+        if token=="SecondaryHandSlot" then return inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_WEAPONOFFHAND" end
-+    end
-+    return false
-+end
-+local socketTypes={"RED","YELLOW","BLUE","META","PRISMATIC","COGWHEEL","HYDRAULIC"}
-+local function emptySocket(caption)
-+    for _,kind in ipairs(socketTypes) do
-+        if caption==own(_G["EMPTY_SOCKET_"..kind]) then return true end
-+    end
-+    return false
-+end
-+local function enchantData(slot,id)
-+    -- Pull the real equipped item's structured data; never touch a visible
-+    -- or hidden GameTooltip or compare arbitrary green text.
-+    local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
-+    local lines,reported=field(info,"lines"),field(info,"id")
-+    if type(lines)~="table" or (reported~=nil and reported~=id) then return end
-+    local kinds=Enum and Enum.TooltipDataLineType
-+    local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
-+    local label,n
-+    for i=1,math.min(#lines,64) do
-+        local line=field(lines,i)
-+        local kind=field(line,"type")
-+        local value=norm(field(line,"leftText"))
-+        if value and ench~=nil and kind==ench then
-+            label=label or value
-+        elseif value and gem~=nil and kind==gem and emptySocket(value) then
-+            n=(n or 0)+1
++local function countRows(label,caption,width)
++    local count=0
++    for para in (caption.."\n"):gmatch("(.-)\n") do
++        local line
++        for word in para:gmatch("%S+") do
++            local nextText=line and line.." "..word or word
++            if widthOf(label,nextText)>width-1 then
++                if not line or widthOf(label,word)>width-1 then return math.huge end
++                count=count+1;line=word
++            else line=nextText end
 +        end
++        count=count+1
 +    end
-+    return label,(n and n<=4) and n or nil
++    return count
 +end
-+local function liveItemLevel(slot,link)
-+    local level
-+    local at=safe(ItemLocation and ItemLocation.CreateFromEquipmentSlot,ItemLocation,slot)
-+    if at then level=safe(C_Item and C_Item.GetCurrentItemLevel,at) end
-+    if not integer(level,9999) then level=safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link) end
-+    if integer(level,9999) then return level end
-+end
-+local function paint()
-+    local checkLevel,checkDetail=toggles()
-+    if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
-+    local rules=checkDetail and knownRules()
-+    local oldItems=items
-+    items={}
-+    for _,known in ipairs(slots) do
-+        local token,side=known[1],known[2]
-+        local button,slot=visibleSlot(token)
-+        local ui=displays[token]
-+        if ui and ui.slot~=button then ui.frame:Hide();ui=nil;displays[token]=nil end
-+        local link=slot and safe(GetInventoryItemLink,"player",slot)
-+        local id,enchant=itemPayload(link)
-+        local iLevel,label,gems,missing
-+        if id then
-+            items[id]=true
-+            if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
-+            if checkDetail then
-+                label,gems=enchantData(slot,id)
-+                if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
-+                if not label and enchant==0 and rules and eligible(token,link,iLevel) then
-+                    label,missing="Missing Enchant",true
-+                end
-+            end
-+            local c=C_Item
-+            if not iLevel and (checkLevel or rules) and not requested[id]
-+                and safe(c and c.IsItemDataCachedByID,id)==false and c and type(c.RequestLoadItemDataByID)=="function" then
-+                requested[id]=true
-+                safe(c.RequestLoadItemDataByID,id)
-+            end
++local function fit(label,caption,size,width,lines)
++    local font=size
++    if caption~="" then
++        for i=size,9,-1 do
++            sizeFont(label,i);font=i
++            if countRows(label,caption,width)<=lines then break end
 +        end
-+        local badge=checkLevel and iLevel
-+        if badge or label or gems then
-+            if not ui then ui=make(button);displays[token]=ui end
-+            local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
-+            local dual=label~=nil and gemText~=nil
-+            local hostWidth=safe(CharacterFrameLeftPaneHost and CharacterFrameLeftPaneHost.GetWidth,CharacterFrameLeftPaneHost)
-+            local signature=(side or "")..":"..tostring(dual)..":"..tostring(scaleFor(button))..":"..tostring(hostWidth)
-+            if ui.layout~=signature then setup(ui,side,dual);ui.layout=signature end
-+            ui.value:SetText(badge and tostring(badge) or "")
-+            ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-+            ui.detail:SetText(label or gemText or "")
-+            ui.detail:SetTextColor((missing or not label) and 1 or .72,(missing or not label) and .57 or .91,(missing or not label) and .37 or .84)
-+            ui.detail:SetShown(not not (label or gemText))
-+            ui.secondary:SetText(dual and gemText or "")
-+            ui.secondary:SetTextColor(1,.57,.37);ui.secondary:SetShown(dual)
-+            ui.frame:Show()
-+        elseif ui then ui.frame:Hide() end
-+    end
-+    for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
++    else sizeFont(label,size) end
++    label:SetText(caption)
++    if label.SetMaxLines then label:SetMaxLines(lines) end
++    return font
 +end
-+local function queue()
-+    if not watching or not shown(paper) or queued then return end
-+    if not (C_Timer and C_Timer.After) then paint();return end
-+    local rev=revision
-+    queued=true
-+    C_Timer.After(0,function()
-+        if rev~=revision then return end
-+        queued=false;paint()
-+    end)
-+end
-+local hooked=setmetatable({},{__mode="k"})
-+local function attach()
-+    local panel=PaperDollFrame
-+    if panel~=paper then paper=panel;hide() end
-+    if panel and not hooked[panel] and type(panel.HookScript)=="function" then
-+        panel:HookScript("OnShow",queue)
-+        panel:HookScript("OnHide",function()
-+            if paper==panel and watching then
-+                revision=revision+1;queued=false;hide()
++local function warningCaption(caption)
++    -- Native weapon slots are close together. Break at the word boundary
++    -- instead of showing the old ambiguous "Miss..." on the first line.
++    if caption:match("^Missing ") then return (caption:gsub("^Missing ","Missing\n",1)) end
++    return caption
+ end
+ local function make(slot)
+     local overlay=CreateFrame("Frame",nil,UIParent)
+@@ -78,12 +123,11 @@
+     local badge=overlay:CreateTexture(nil,"ARTWORK")
+     badge:SetColorTexture(.018,.020,.026,.91)
+     badge:SetSize(28,13);badge:SetPoint("BOTTOM",overlay,"BOTTOM",0,2)
+-    local value=noteFont(overlay,11)
++    local value=noteFont(overlay)
+     value:SetPoint("CENTER",badge,"CENTER",0,.5);value:SetTextColor(1,.86,.55)
+-    local detail=noteFont(overlay,10)
+-    local secondary=noteFont(overlay,9)
++    local detail=noteFont(overlay)
++    local secondary=noteFont(overlay)
+     detail:SetWordWrap(true);secondary:SetWordWrap(true)
+-    if detail.SetMaxLines then detail:SetMaxLines(2);secondary:SetMaxLines(2) end
+     overlay:Hide()
+     return {frame=overlay,value=value,badge=badge,detail=detail,secondary=secondary,slot=slot}
+ end
+@@ -104,32 +148,53 @@
+     if ratio and ratio>=.3 and ratio<=3 then return ratio end
+     return 1
+ end
+-local function setup(ui,side,dual)
++local function setup(ui,side,levelText,primary,gemText,missing,ilvlSize,noteSize)
+     local f=ui.frame
+     f:SetScale(scaleFor(ui.slot))
+     ui.detail:ClearAllPoints();ui.secondary:ClearAllPoints()
++    local slotWidth=safe(ui.slot.GetWidth,ui.slot)
++    if type(slotWidth)~="number" or slotWidth<26 or slotWidth>70 then slotWidth=40 end
++    local badgeWidth=math.min(slotWidth-2,math.max(23,math.ceil(ilvlSize*2.30)))
++    local badgeFont=fit(ui.value,levelText,ilvlSize,badgeWidth-4,1)
++    ui.badge:SetSize(badgeWidth,badgeFont+3)
++
++    local dual=primary~="" and gemText~=""
+     if side=="bottom" then
+-        -- Native weapon buttons are only six pixels apart. Give each its
+-        -- own above-slot two-line lane instead of crossing a neighbor.
+-        local w=safe(ui.slot.GetWidth,ui.slot)
+-        w=type(w)=="number" and math.max(27,math.min(52,w+3)) or 41
+-        ui.detail:SetSize(w,22)
+-        ui.secondary:SetSize(w,22)
++        -- Stay within each button's individual lane. The first seven units
++        -- above the button belong to Blizzard's native socket display.
++        local width=math.min(73,slotWidth+3)
++        local caption=primary~="" and primary or gemText
++        if missing or primary=="" then caption=warningCaption(caption) end
++        local rows=(missing or primary=="") and 2 or 3
++        local mainFont=fit(ui.detail,caption,noteSize,width,rows)
++        local gemFont=fit(ui.secondary,dual and warningCaption(gemText) or "",noteSize,width,2)
++        local bottom=9
++        local gemHeight=2*(gemFont+2)
++        ui.detail:SetSize(width,rows*(mainFont+2))
++        ui.secondary:SetSize(width,gemHeight)
+         ui.detail:SetJustifyH("CENTER");ui.secondary:SetJustifyH("CENTER")
+-        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and 20 or 1)
+-        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,1)
++        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and (bottom+gemHeight+2) or bottom)
++        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,bottom)
+     else
+         local left=side=="left"
+-        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 5 or -5
++        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 15 or -15
+         local head,hand=CharacterHeadSlot,CharacterHandsSlot
+         local insideL=safe(head and head.GetRight,head)
+         local insideR=safe(hand and hand.GetLeft,hand)
+-        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-6)
+-        local width=available and math.max(33,math.min(99,available)) or 99
+-        ui.detail:SetSize(width,22);ui.secondary:SetSize(width,13)
++        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-17)
++        local width=available and math.max(25,math.min(125,available)) or 105
++        local caption=primary~="" and primary or gemText
++        -- In dual alerts keep each full phrase on its own line whenever
++        -- possible. Trimming the font to fit keeps neighboring slots clear.
++        local mainRows=dual and 1 or 2
++        local aSize=fit(ui.detail,caption,noteSize,width,mainRows)
++        local bSize=fit(ui.secondary,dual and gemText or "",noteSize,width,1)
++        local mainHeight=mainRows*(aSize+2)
++        local gemHeight=bSize+2
++        ui.detail:SetSize(width,mainHeight);ui.secondary:SetSize(width,gemHeight)
+         ui.detail:SetJustifyH(a);ui.secondary:SetJustifyH(a)
+-        ui.detail:SetPoint(a,f,b,x,dual and 5 or 0)
+-        ui.secondary:SetPoint(a,f,b,x,-8)
++        ui.detail:SetPoint(a,f,b,x,dual and (gemHeight/2+1) or 0)
++        ui.secondary:SetPoint(a,f,b,x,-mainHeight/2-1)
+     end
+ end
+ local function eligible(token,link,iLevel)
+@@ -186,6 +251,8 @@
+     local checkLevel,checkDetail=toggles()
+     if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
+     local rules=checkDetail and knownRules()
++    local ilvlSize=points("characterGearILVLTextSize",12,9,16)
++    local noteSize=points("characterEnhancementTextSize",11,9,15)
+     local oldItems=items
+     items={}
+     for _,known in ipairs(slots) do
+@@ -218,16 +285,19 @@
+             if not ui then ui=make(button);displays[token]=ui end
+             local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
+             local dual=label~=nil and gemText~=nil
++            local levelText=badge and tostring(badge) or ""
+             local hostWidth=safe(CharacterFrameLeftPaneHost and CharacterFrameLeftPaneHost.GetWidth,CharacterFrameLeftPaneHost)
+-            local signature=(side or "")..":"..tostring(dual)..":"..tostring(scaleFor(button))..":"..tostring(hostWidth)
+-            if ui.layout~=signature then setup(ui,side,dual);ui.layout=signature end
+-            ui.value:SetText(badge and tostring(badge) or "")
++            local signature=table.concat({side,tostring(scaleFor(button)),tostring(hostWidth),ilvlSize,noteSize,
++                levelText,label or "",gemText or "",missing and "missing" or "known"},"\031")
++            if ui.layout~=signature then
++                setup(ui,side,levelText,label or "",gemText or "",missing,ilvlSize,noteSize)
++                ui.layout=signature
 +            end
-+        end)
-+        hooked[panel]=true
-+    end
-+end
-+function AT.RefreshCharacterGear()
-+    local checkLevel,checkDetail=toggles()
-+    if not checkLevel and not checkDetail then
-+        if watching then
-+            watching=false;revision=revision+1;queued=false
-+            driver:UnregisterAllEvents();hide();items,requested={},{}
-+        end
-+        return
-+    end
-+    if not driver then
-+        driver=CreateFrame("Frame")
-+        driver:SetScript("OnEvent",function(_,event,itemID,ok)
-+            if event=="ADDON_LOADED" then
-+                if PaperDollFrame~=paper then attach();queue() end
-+                return
-+            end
-+            if event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED" then
-+                if not (plain(itemID) and plain(ok) and items[itemID] and ok~=false) then return end
-+            elseif event=="PLAYER_REGEN_DISABLED" then hide();return end
-+            queue()
-+        end)
-+    end
-+    if not watching then
-+        watching=true
-+        for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
-+            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
-+            pcall(driver.RegisterEvent,driver,event)
-+        end
-+    end
-+    attach()
-+    paint()
-+end
---- /dev/null
+             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
+-            ui.detail:SetText(label or gemText or "")
+-            ui.detail:SetTextColor((missing or not label) and 1 or .72,(missing or not label) and .57 or .91,(missing or not label) and .37 or .84)
++            if missing or not label then ui.detail:SetTextColor(1,.39,.44)
++            else ui.detail:SetTextColor(.50,.96,.58) end
+             ui.detail:SetShown(not not (label or gemText))
+-            ui.secondary:SetText(dual and gemText or "")
+-            ui.secondary:SetTextColor(1,.57,.37);ui.secondary:SetShown(dual)
++            ui.secondary:SetTextColor(1,.39,.44);ui.secondary:SetShown(dual)
+             ui.frame:Show()
+         elseif ui then ui.frame:Hide() end
+     end
+--- a/NQT/CharacterStats.lua
 +++ b/NQT/CharacterStats.lua
-@@ -0,0 +1,524 @@
-+-- NQT Character stats. Read the live WoW Forever paper-doll projection;
-+-- never replace, hide, reparent, or write to a Blizzard frame or set.
-+local _, AT = ...
-+local UI = {}
-+local MAX_STATS = 128
-+local min, max, floor, abs = math.min, math.max, math.floor, math.abs
-+local noop = function() end
-+
-+local bronze = {1,.78,.43}
-+local light = {.95,.91,.83}
-+local soft = {.76,.73,.66}
-+local muted = {.55,.55,.52}
-+local teal = {.38,.78,.70}
-+local black = {.078,.077,.072,1}
-+local card = {.122,.113,.090,1}
-+local active = {.200,.166,.108,1}
-+local outline = {.300,.256,.182,1}
-+local header = {.111,.106,.087,1}
-+
-+local function plain(x) return not issecretvalue or not issecretvalue(x) end
-+local function field(t,k)
-+    if plain(t) and type(t)=="table" then
-+        local p=t[k];if plain(p) then return p end
+@@ -48,6 +48,11 @@
+ local function isEnabled()
+     return AT.db and AT.db.characterStatsEdit==true
+ end
++local function settingScale(key,low,high)
++    local v=field(AT.db,key)
++    if type(v)=="string" and v:match("^%d+%.?%d*$") then v=tonumber(v) end
++    return min(high,max(low,number(v) or 100))*.01
++end
+ local function stockPane()
+     local character=_G.CharacterFrame
+     local pane=character and call(character.GetStatsPane,character)
+@@ -63,6 +68,37 @@
+ local function canOverlay()
+     return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
+         and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
++end
++-- Screen positions returned by WoW are in each frame's scaled coordinate
++-- system. Convert both right edges to screen space before spending room.
++local function panelBounds(pane)
++    local width,height=number(call(pane.GetWidth,pane)),number(call(pane.GetHeight,pane))
++    if not (width and height and width>0 and height>0) then return end
++    if field(AT.db,"characterStatsWide")~=true then return width,height,false end
++    local scale=number(call(pane.GetEffectiveScale,pane))
++    local screenScale=UIParent and number(call(UIParent.GetEffectiveScale,UIParent))
++    local at=number(call(pane.GetRight,pane))
++    local edge=UIParent and number(call(UIParent.GetRight,UIParent))
++    if not (scale and scale>0 and screenScale and screenScale>0 and at and edge) then return width,height,false end
++    local free=(edge*screenScale-at*scale)/scale-8
++    local want=min(662,max(370,width*2+18))
++    local combined=floor(min(want,width+max(0,free)))
++    local need=max(350,width*1.56)
++    if combined<need or combined<=width+48 then return width,height,false end
++    return combined,height,true
++end
++local function setPanelBounds(p)
++    local pane=UI.stock
++    if not pane or UI.settingBounds then return end
++    local w,h,wide=panelBounds(pane)
++    if not w then return end
++    if p.anchorW~=w or p.anchorH~=h or p.wide~=wide then
++        UI.settingBounds=true
++        p.anchorW,p.anchorH,p.wide=w,h,wide
++        p:ClearAllPoints();p:SetPoint("TOPLEFT",pane,"TOPLEFT",0,0);p:SetSize(w,h)
++        UI.layout=nil
++        UI.settingBounds=nil
++    end
+ end
+ local function hideTip(frame)
+     if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,frame)==true then GameTooltip:Hide() end
+@@ -147,7 +183,7 @@
+     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
+     local groups,index,activeGroup,found={},{},nil,0
+     local function group(name)
+-        local g={name=name,rows={}}
++        local g={name=name,rows={},number=#groups+1}
+         groups[#groups+1]=g
+         return g
+     end
+@@ -172,6 +208,21 @@
+     end
+     if found==0 then return end
+     local catalog=_G.PAPERDOLL_STATCATEGORIES
++    local signatures,assigned={},{}
++    for _,schema in ipairs(type(catalog)=="table" and catalog or {}) do
++        if field(schema,"unit")~="pet" then
++            local name=text(field(schema,"categoryName"))
++            local first=field(field(field(schema,"stats"),1),"stat")
++            if name and type(first)=="string" and not signatures[name] then signatures[name]="stat:"..first end
++        end
++    end
++    for _,g in ipairs(groups) do
++        local k=signatures[g.name]
++        if not k and g.rows[1] and g.rows[1].key:find("atlas:UI-Character-Info-Resistance-",1,true)==1 then k="stat:resistances" end
++        k=k or ("section:"..g.name)
++        local seen=(assigned[k] or 0)+1;assigned[k]=seen
++        g.key=seen==1 and k or (k..":"..seen)
++    end
+     if type(catalog)=="table" then
+         local waiting,indexCount=nil,found
+         for _,category in ipairs(catalog) do
+@@ -183,6 +234,7 @@
+                     if key and not index[key] and indexCount<MAX_STATS then
+                         local row={key=key,label=fallbackLabel(identifier,id),available=false}
+                         waiting=waiting or group("Not currently shown")
++                        waiting.key="unavailable"
+                         index[key]=row;waiting.rows[#waiting.rows+1]=row;indexCount=indexCount+1
+                     end
+                 end
+@@ -202,7 +254,48 @@
+     f:SetTextColor(unpack(color or light));f:SetJustifyH("LEFT");f:SetJustifyV("MIDDLE")
+     if f.SetMaxLines then f:SetMaxLines(1) end
+     f:SetWordWrap(false)
++    local path,size,flags=f:GetFont()
++    f.nqtBasePath,f.nqtBaseSize,f.nqtBaseFlags=path,number(size) or 11,flags
+     return f
++end
++local function resizeFont(f,scale)
++    if f.nqtScale~=scale then
++        local size=max(8,floor(f.nqtBaseSize*scale+.5))
++        if f.nqtBasePath then f:SetFont(f.nqtBasePath,size,f.nqtBaseFlags) end
++        f.nqtScale,f.nqtSize=scale,size
 +    end
 +end
-+local function call(f,...)
-+    if type(f)~="function" then return end
-+    local ok,a,b=pcall(f,...)
-+    if ok and plain(a) then return a,plain(b) and b or nil end
++local function cleanCount(s)
++    local clean=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
++    local _,chars=clean:gsub("[^\128-\191]","")
++    return chars
 +end
-+local function number(n)
-+    return plain(n) and type(n)=="number" and n==n and abs(n)<1e12 and n
++local function width(f)
++    local actual=number(call(f.GetUnboundedStringWidth,f)) or number(call(f.GetStringWidth,f))
++    if actual and actual>0 then return actual end
++    return cleanCount(f:GetText() or "")*(f.nqtSize or 11)*.58
 +end
-+local function text(v,limit)
-+    if not plain(v) then return end
-+    if type(v)=="number" and number(v) then v=tostring(v) end
-+    if type(v)=="string" and #v>0 and #v<=(limit or 240) then return v end
++local function wrap(f,on)
++    f:SetWordWrap(on)
++    if f.SetNonSpaceWrap then f:SetNonSpaceWrap(on) end
++    if f.SetMaxLines then f:SetMaxLines(on and 0 or 1) end
 +end
-+local function visible(frame)
-+    return frame and call(frame.IsVisible,frame)==true
++local function lineHeight(f)
++    return math.ceil((f.nqtSize or f.nqtBaseSize or 11)*1.22)
 +end
-+local function owner()
-+    local guid=call(UnitGUID,"player")
-+    if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") and type(AT.char)=="table" then
-+        return AT.char,guid
++local function wrappedHeight(f,message,w)
++    f:SetText(message);wrap(f,true)
++    f:SetWidth(max(1,w));f:SetHeight(0)
++    local native=number(call(f.GetStringHeight,f))
++    local fallback=lineHeight(f)*max(1,math.ceil(width(f)/max(1,w)))
++    -- Native font metrics handle word boundaries and locale-specific fonts;
++    -- a conservative advance estimate only covers old/missing metrics.
++    return math.ceil(max(lineHeight(f),native and native>0 and native or fallback))
++end
++local function fitText(f,message,short,w)
++    f:SetText(message)
++    if short and width(f)>w then f:SetText(short) end
++    return width(f)
+ end
+ local function place(f,p,x,y,w,h)
+     f:ClearAllPoints();f:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y);f:SetSize(max(1,w),max(1,h))
+@@ -211,6 +304,56 @@
+     place(f,p,x,y,w,h);if message~=nil then f:SetText(message) end
+ end
+ local function fill(r,color) r:SetColorTexture(unpack(color)) end
++-- Draw a small real toothed gear using native textures. No glyph/font or
++-- external texture dependency. The hollow ring is part of the silhouette.
++local function makeGear(parent,callback)
++    local g=CreateFrame("Button",nil,parent)
++    g.bg=rect(g,"BACKGROUND",card);g.bg:SetAllPoints()
++    g.border=rect(g,"BORDER",outline);g.border:SetPoint("BOTTOMLEFT");g.border:SetPoint("BOTTOMRIGHT");g.border:SetHeight(1)
++    g.teeth,g.ring={},{}
++    for i=1,8 do g.teeth[i]=rect(g,"ARTWORK",soft);g.ring[i]=rect(g,"ARTWORK",soft) end
++    g:SetScript("OnClick",callback)
++    g:SetScript("OnEnter",function(self)
++        fill(self.bg,active)
++        if self.active then tip(self,"Done editing stats","Return to your collapsed categories and chosen values.")
++        else tip(self,"Edit stats","Choose which stats this character shows.") end
++    end)
++    g:SetScript("OnLeave",function(self)
++        fill(self.bg,self.active and active or card);hideTip(self)
++    end)
++    return g
++end
++local function paintGear(g,size,editing)
++    local color=editing and bronze or soft
++    fill(g.bg,editing and active or card);fill(g.border,editing and bronze or outline)
++    g.active=editing
++    local center,radius=size*.5,size*.238
++    for i,t in ipairs(g.teeth) do
++        local theta=(i-1)*math.pi*.25
++        local nx,ny=math.cos(theta),math.sin(theta)
++        local roll=g.ring[i]
++        local ringW,ringH=radius*.90,max(1,radius*.33)
++        place(roll,g,center+nx*radius*.68-ringW*.5,center-ny*radius*.68-ringH*.5,ringW,ringH)
++        roll:SetRotation(theta+math.pi*.5);fill(roll,color)
++        local qW,qH=radius*.64,radius*.49
++        place(t,g,center+nx*radius-qW*.5,center-ny*radius-qH*.5,qW,qH)
++        t:SetRotation(theta);fill(t,color)
 +    end
 +end
-+local function isEnabled()
-+    return AT.db and AT.db.characterStatsEdit==true
-+end
-+local function stockPane()
-+    local character=_G.CharacterFrame
-+    local pane=character and call(character.GetStatsPane,character)
-+    if pane and pane==_G.CharacterStatsPaneScrollBox and pane.ScrollBox and type(pane.UpdateStats)=="function" then
-+        return character,pane
-+    end
-+end
-+local function hasVisibleOwner()
-+    local char,pane=stockPane()
-+    return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
-+        and call(pane.GetUnit,pane)=="player"
-+end
-+local function canOverlay()
-+    return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
-+        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
-+end
-+local function hideTip(frame)
-+    if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,frame)==true then GameTooltip:Hide() end
-+end
-+local function tip(frame,title,detail,more)
-+    if not GameTooltip then return end
-+    GameTooltip:SetOwner(frame,"ANCHOR_RIGHT")
-+    GameTooltip:SetText(title)
-+    if detail then GameTooltip:AddLine(detail,.83,.80,.73,true) end
-+    if more then GameTooltip:AddLine(more,.83,.80,.73,true) end
-+    GameTooltip:Show()
-+end
-+
-+-- Known definitions that may be temporarily absent from the stock output.
-+-- These are preferences in Edit only; no zero or unavailable stat is invented.
-+local labels = {
-+    HEALTH={"HEALTH","Maximum health"},POWER={"POWER_TYPE_POWER","Primary resource"},
-+    ALTERNATEMANA={"MANA","Mana"},ITEMLEVEL={"STAT_AVERAGE_ITEM_LEVEL","Item level"},
-+    MOVESPEED={"STAT_MOVEMENT_SPEED","Movement speed"},
-+    STRENGTH={"SPELL_STAT1_NAME","Strength"},AGILITY={"SPELL_STAT2_NAME","Agility"},
-+    STAMINA={"SPELL_STAT3_NAME","Stamina"},INTELLECT={"SPELL_STAT4_NAME","Intellect"},
-+    SPIRIT={"SPELL_STAT5_NAME","Spirit"},MAINHAND_DAMAGE={"INVTYPE_WEAPONMAINHAND","Main hand"},
-+    OFFHAND_DAMAGE={"INVTYPE_WEAPONOFFHAND","Off hand"},RANGED_DAMAGE={"INVTYPE_RANGED","Ranged"},
-+    ATTACK_AP={"ATTACK_POWER","Attack power"},RANGED_ATTACK_AP={"RANGED_ATTACK_POWER","Ranged attack power"},
-+    HITCHANCE={"STAT_HIT_CHANCE","Hit chance"},CRITCHANCE={"STAT_CRITICAL_STRIKE","Critical strike"},
-+    HASTE={"STAT_HASTE","Haste"},EXPERTISE={"STAT_EXPERTISE","Expertise"},
-+    ARMORPEN={"STAT_ARMOR_PENETRATION","Armor penetration"},SPELLPOWER={"STAT_SPELLPOWER","Spell power"},
-+    SPELLHEALING={"STAT_SPELLHEALING","Bonus healing"},SPELLPENETRATION={"STAT_SPELLPENETRATION","Spell penetration"},
-+    DEFENSE={"DEFENSE","Defense"},DODGE={"STAT_DODGE","Dodge"},PARRY={"STAT_PARRY","Parry"},
-+    BLOCK={"STAT_BLOCK","Block"},ARMOR={"ARMOR","Armor"},MANAREGEN={"MANA_REGEN","Mana regeneration"},
-+    WEAPON_SKILL={nil,"Weapon skill"},
-+}
-+local function fallbackLabel(key,id)
-+    local p=labels[key]
-+    if key=="WEAPON_SKILL" and id then
-+        local skill=call(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,id)
-+        local n=text(field(skill,"name"))
-+        if n then return n end
-+    end
-+    return p and (p[1] and text(_G[p[1]]) or p[2]) or (key:gsub("_"," "))
-+end
-+
-+local function nativeKey(raw)
-+    local key=text(field(raw,"name"),64)
-+    local detail=number(field(raw,"id"))
-+    if key and key:match("^[A-Z][A-Z0-9_]*$") then
-+        if detail and detail>0 and detail%1==0 then return key..":"..detail,key,detail end
-+        return key,key
-+    end
-+    local atlas=text(field(raw,"atlas"),80)
-+    if atlas and atlas:match("^[%w_-]+$") then return "atlas:"..atlas end
-+    local label=text(field(raw,"labelText"),160)
-+    if label then return "native:"..label end
-+end
-+
-+local function layerText()
-+    return {SetText=function(self,v) self.value=v end,SetTextColor=noop}
-+end
-+local function materialize(raw,identifier,id)
-+    local name=text(field(raw,"labelText"))
-+    local value=text(field(raw,"valueText"))
-+    if value then
-+        return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200)
-+    end
-+    local info=field(_G.PAPERDOLL_STATINFO,identifier)
-+    local update=field(info,"updateFunc")
-+    if type(update)~="function" then return end
-+    -- Native stat formatters set text and local tooltip fields on this
-+    -- disposable sink. It has no access to the original frames or scripts.
-+    local sink={Label=layerText(),Value=layerText(),Show=noop,Hide=noop}
-+    local ok=pcall(update,sink,"player",id)
-+    if not ok then return end
-+    name=text(sink.Label.value) or name
-+    value=text(sink.Value.value)
-+    if not (name and value) then return end
-+    return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200)
-+end
-+-- Native UpdateStats has applied official class/form/rating visibility. Build
-+-- a display-only list from its rows and leave its ScrollBox data provider alone.
-+local function readNative(pane)
-+    local rows=field(pane,"elementData")
-+    if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
-+    local groups,index,activeGroup,found={},{},nil,0
-+    local function group(name)
-+        local g={name=name,rows={}}
-+        groups[#groups+1]=g
-+        return g
-+    end
-+    for _,raw in ipairs(rows) do
-+        local isHeader=field(raw,"isHeader")
-+        if isHeader==true then
-+            local label=text(field(raw,"name"))
-+            if not label then return end
-+            activeGroup=group(label)
-+        elseif isHeader==false then
-+            local key,identifier,id=nativeKey(raw)
-+            local unit=field(raw,"unit")
-+            if not key or index[key] or unit~=nil and unit~="player" then return end
-+            local label,value,detail,more=materialize(raw,identifier,id)
-+            if not label or value==nil then return end -- exact stock fallback on unhandled fields
-+            activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
-+            local row={key=key,label=label,value=value,detail=detail,more=more,available=true}
-+            activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
++local function drawChevron(f,row,editing)
++    for _,t in ipairs(f.chevron) do t:SetShown(not editing) end
++    if editing then return end
++    local c,l,w,y=2,8,6,row.h*.5-1
++    for i,t in ipairs(f.chevron) do
++        if row.collapsed then
++            place(t,f,l,y+(i-1)*c-(i==1 and 2 or 0),w,2)
++            t:SetRotation(i==1 and -math.pi*.25 or math.pi*.25)
 +        else
-+            return
++            place(t,f,l+(i-1)*3,y,w,2)
++            t:SetRotation(i==1 and -math.pi*.25 or math.pi*.25)
 +        end
 +    end
-+    if found==0 then return end
-+    local catalog=_G.PAPERDOLL_STATCATEGORIES
-+    if type(catalog)=="table" then
-+        local waiting,indexCount=nil,found
-+        for _,category in ipairs(catalog) do
-+            local side,list=field(category,"unit"),field(category,"stats")
-+            if (side==nil or side=="player") and type(list)=="table" then
-+                for _,schema in ipairs(list) do
-+                    local identifier=field(schema,"stat")
-+                    local key,_,id=nativeKey({name=identifier,id=field(schema,"id")})
-+                    if key and not index[key] and indexCount<MAX_STATS then
-+                        local row={key=key,label=fallbackLabel(identifier,id),available=false}
-+                        waiting=waiting or group("Not currently shown")
-+                        index[key]=row;waiting.rows[#waiting.rows+1]=row;indexCount=indexCount+1
-+                    end
-+                end
-+            end
-+        end
-+    end
-+    return groups,index,found
 +end
-+
-+local function rect(parent,layer,color)
-+    local r=parent:CreateTexture(nil,layer)
-+    r:SetColorTexture(unpack(color))
-+    return r
+ local function button(parent,caption,callback,highlight)
+     local b=CreateFrame("Button",nil,parent)
+     b.bg=rect(b,"BACKGROUND",highlight and active or card);b.bg:SetAllPoints()
+@@ -226,6 +369,7 @@
+ local function release()
+     local p=UI.panel
+     if p then
++        hideTip(p.gear)
+         for _,f in ipairs(p.cards) do
+             hideTip(f);hideTip(f.check)
+             f.data=nil;f:Hide()
+@@ -233,7 +377,7 @@
+         p:Hide()
+     end
+     if UI.returnTo then UI.returnTo:Hide();hideTip(UI.returnTo) end
+-    UI.groups,UI.index,UI.view,UI.live=nil,nil,nil,nil
++    UI.groups,UI.index,UI.view,UI.live,UI.layout,UI.raw=nil,nil,nil,nil,nil,nil
+ end
+ 
+ local refresh, repaint, resetScroll
+@@ -247,7 +391,17 @@
+     local prefs=settings()
+     if type(prefs)~="table" then prefs={};p.characterStatsHidden=prefs end
+     if prefs[key]==true then prefs[key]=nil else prefs[key]=true end
+-    repaint()
++    UI.layout=nil;repaint()
 +end
-+local function font(parent,template,color)
-+    local f=parent:CreateFontString(nil,"OVERLAY",template or "GameFontHighlightSmall")
-+    f:SetTextColor(unpack(color or light));f:SetJustifyH("LEFT");f:SetJustifyV("MIDDLE")
-+    if f.SetMaxLines then f:SetMaxLines(1) end
-+    f:SetWordWrap(false)
-+    return f
-+end
-+local function place(f,p,x,y,w,h)
-+    f:ClearAllPoints();f:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y);f:SetSize(max(1,w),max(1,h))
-+end
-+local function labelAt(f,p,x,y,w,h,message)
-+    place(f,p,x,y,w,h);if message~=nil then f:SetText(message) end
-+end
-+local function fill(r,color) r:SetColorTexture(unpack(color)) end
-+local function button(parent,caption,callback,highlight)
-+    local b=CreateFrame("Button",nil,parent)
-+    b.bg=rect(b,"BACKGROUND",highlight and active or card);b.bg:SetAllPoints()
-+    b.border=rect(b,"BORDER",outline);b.border:SetPoint("BOTTOMLEFT");b.border:SetPoint("BOTTOMRIGHT");b.border:SetHeight(1)
-+    b.text=font(b,"GameFontHighlightSmall",highlight and bronze or light)
-+    b.text:SetPoint("LEFT",4,0);b.text:SetPoint("RIGHT",-4,0);b.text:SetJustifyH("CENTER")
-+    b.text:SetText(caption)
-+    b:SetScript("OnClick",callback)
-+    b:SetScript("OnEnter",function(self) fill(self.bg,active) end)
-+    b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
-+    return b
-+end
-+local function release()
-+    local p=UI.panel
-+    if p then
-+        for _,f in ipairs(p.cards) do
-+            hideTip(f);hideTip(f.check)
-+            f.data=nil;f:Hide()
-+        end
-+        p:Hide()
-+    end
-+    if UI.returnTo then UI.returnTo:Hide();hideTip(UI.returnTo) end
-+    UI.groups,UI.index,UI.view,UI.live=nil,nil,nil,nil
-+end
-+
-+local refresh, repaint, resetScroll
-+local function settings()
-+    return UI.owner and field(UI.owner,"characterStatsHidden") or nil
-+end
-+local function toggleHidden(key)
-+    if not canOverlay() or not UI.edit or UI.stockMode or not UI.panel:IsVisible() or not UI.index or not UI.index[key] then return end
++local function toggleCategory(row)
++    if not row or not row.categoryKey or not canOverlay() or UI.edit or UI.stockMode or not visible(UI.panel) then return end
 +    local p,g=owner()
 +    if not p or p~=UI.owner or g~=UI.guid then refresh();return end
-+    local prefs=settings()
-+    if type(prefs)~="table" then prefs={};p.characterStatsHidden=prefs end
-+    if prefs[key]==true then prefs[key]=nil else prefs[key]=true end
-+    repaint()
-+end
-+local function scrollBy(delta)
-+    if not (UI.panel and visible(UI.panel) and UI.view) then return end
-+    local nextOffset=max(0,min(UI.limit or 0,UI.offset+delta))
-+    if nextOffset~=UI.offset then UI.offset=nextOffset;repaint() end
++    local prefs=field(p,"characterStatsCollapsed")
++    if type(prefs)~="table" then prefs={};p.characterStatsCollapsed=prefs end
++    if prefs[row.categoryKey] then prefs[row.categoryKey]=nil else prefs[row.categoryKey]=true end
++    UI.categoryAnchor={key=row.categoryKey,delta=UI.offset-row.y}
++    UI.layout=nil;repaint()
+ end
+ local function scrollBy(delta)
+     if not (UI.panel and visible(UI.panel) and UI.view) then return end
+@@ -257,9 +411,14 @@
+ 
+ local function makeCard(p)
+     local b=CreateFrame("Button",nil,p)
++    b:EnableMouseWheel(true)
++    b:SetScript("OnMouseWheel",function(_,d)
++        if number(d) then scrollBy(d>0 and -(UI.wheelStep or 28) or (UI.wheelStep or 28)) end
++    end)
+     b.bg=rect(b,"BACKGROUND",card);b.bg:SetAllPoints()
+     b.mark=rect(b,"ARTWORK",teal);b.mark:SetWidth(2)
+     b.heading=font(b,"GameFontNormalSmall",bronze)
++    b.chevron={rect(b,"ARTWORK",bronze),rect(b,"ARTWORK",bronze)}
+     b.label=font(b)
+     b.value=font(b,"GameFontNormalSmall",light)
+     b.value:SetJustifyH("RIGHT")
+@@ -271,13 +430,19 @@
+     check:SetCheckedTexture(tick)
+     b.check=check
+     b:SetScript("OnClick",function(self)
+-        if self.data and self.data.key then toggleHidden(self.data.key) end
++        if self.data and self.data.key then toggleHidden(self.data.key)
++        elseif self.data and self.data.category then toggleCategory(self.data) end
+     end)
+     check:SetScript("OnClick",function()
+         if b.data and b.data.key then toggleHidden(b.data.key) end
+     end)
+     local function hover(frame)
+         local data=b.data
++        if data and data.category and not UI.edit then
++            fill(b.bg,active)
++            tip(frame,data.category,data.collapsed and "Click to expand this category." or "Click to collapse this category.")
++            return
++        end
+         if not data or not data.key then return end
+         fill(b.bg,active)
+         local detail=data.detail or (data.available and "Current value from the game." or "This stat does not currently appear in the game's character panel.")
+@@ -295,24 +460,33 @@
+ local function create(pane)
+     local p=CreateFrame("Frame","NQTCharacterStatsPanel",pane)
+     p:Hide()
+-    p:SetAllPoints(pane)
+     p:SetFrameLevel(pane:GetFrameLevel()+12)
+     p:EnableMouse(true)
+     p:EnableMouseWheel(true)
+     p.bg=rect(p,"BACKGROUND",black);p.bg:SetAllPoints()
+     p.cards={}
++    local viewport=CreateFrame("Frame",nil,p)
++    viewport:SetClipsChildren(true);viewport:EnableMouseWheel(true)
++    viewport:SetScript("OnMouseWheel",function(_,d)
++        if number(d) then scrollBy(d>0 and -(UI.wheelStep or 28) or (UI.wheelStep or 28)) end
++    end)
++    p.viewport=viewport
++    p.columnDivider=rect(viewport,"BACKGROUND",outline);p.columnDivider:Hide()
++    p.measure={label=font(p),value=font(p,"GameFontNormalSmall"),heading=font(p,"GameFontNormalSmall")}
++    for _,f in pairs(p.measure) do f:Hide() end
+     p.header=rect(p,"BORDER",header)
+     p.accent=rect(p,"ARTWORK",bronze);p.accent:SetPoint("TOPLEFT");p.accent:SetPoint("TOPRIGHT");p.accent:SetHeight(2)
+-    p.kicker=font(p,"GameFontNormalSmall",bronze)
+-    p.title=font(p,"GameFontNormalLarge",light)
+-    p.description=font(p,"GameFontHighlightSmall",soft)
+     p.footer=font(p,"GameFontHighlightSmall",soft)
+     p.footerDot=rect(p,"ARTWORK",teal);p.footerDot:SetSize(4,4)
+     p.empty=font(p,"GameFontHighlight",light)
+-    local edit=button(p,"Edit",function()
++    local gear=makeGear(p,function(self)
+         if not canOverlay() or not visible(p) then return end
+-        UI.edit=not UI.edit;resetScroll();repaint()
+-    end,true)
++        hideTip(self)
++        -- Leave the normal scroll position and collapse preferences alone.
++        if not UI.edit then UI.normalOffset=UI.offset;resetScroll()
++        else UI.offset=UI.normalOffset or 0;UI.normalOffset=nil end
++        UI.edit=not UI.edit;UI.layout=nil;repaint()
++    end)
+     local normal=button(p,"Blizzard",function()
+         if not canOverlay() or not visible(p) then return end
+         UI.stockMode=true;UI.edit=false;resetScroll();refresh()
+@@ -321,13 +495,15 @@
+         if not (canOverlay() and visible(p) and UI.edit) then return end
+         local o,g=owner()
+         if o and o==UI.owner and g==UI.guid then
+-            o.characterStatsHidden=nil;resetScroll();repaint()
+-        end
+-    end)
+-    p.edit,p.normal,p.restore=edit,normal,restore
+-    p:SetScript("OnMouseWheel",function(_,d) if number(d) then scrollBy(d>0 and -3 or 3) end end)
++            o.characterStatsHidden=nil;UI.layout=nil;resetScroll();repaint()
++        end
++    end)
++    p.gear,p.normal,p.restore=gear,normal,restore
++    p:SetScript("OnMouseWheel",function(_,d)
++        if number(d) then scrollBy(d>0 and -(UI.wheelStep or 28) or (UI.wheelStep or 28)) end
++    end)
+     p:SetScript("OnSizeChanged",function(_,w,h)
+-        if UI.groups and canOverlay() and number(w) and number(h) and w>=158 and h>=177 then
++        if not UI.settingBounds and UI.groups and canOverlay() and number(w) and number(h) and w>=158 and h>=177 then
+             p:Show();repaint()
+         end
+     end)
+@@ -350,121 +526,239 @@
+         if not canOverlay() then return end
+         UI.stockMode=false;resetScroll();refresh()
+     end,true)
+-    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,5);returnTo:SetSize(82,21)
++    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,3);returnTo:SetSize(82,21)
+     returnTo:SetFrameLevel(pane:GetFrameLevel()+13)
+     returnTo:Hide()
+     UI.returnTo=returnTo
+-end
+-
+-repaint=function()
+-    local p=UI.panel
+-    if not (p and UI.groups) then return end
+-    local w,h=call(p.GetWidth,p),call(p.GetHeight,p)
+-    if not (number(w) and number(h) and w>=158 and h>=177) then p:Hide();return end
+-    place(p.header,p,0,2,w,68)
+-    labelAt(p.kicker,p,10,5,w-20,14,"NQT / CHARACTER")
+-    labelAt(p.title,p,10,20,w-65,24,UI.edit and "Choose stats" or "Attributes")
+-    labelAt(p.description,p,10,47,w-84,16,UI.edit and "Check what to show" or "Character sheet")
+-    place(p.edit,p,w-49,20,40,23);p.edit.text:SetText(UI.edit and "Done" or "Edit")
+-    local side=p[UI.edit and "restore" or "normal"]
++    setPanelBounds(p)
 +end
 +
-+local function makeCard(p)
-+    local b=CreateFrame("Button",nil,p)
-+    b.bg=rect(b,"BACKGROUND",card);b.bg:SetAllPoints()
-+    b.mark=rect(b,"ARTWORK",teal);b.mark:SetWidth(2)
-+    b.heading=font(b,"GameFontNormalSmall",bronze)
-+    b.label=font(b)
-+    b.value=font(b,"GameFontNormalSmall",light)
-+    b.value:SetJustifyH("RIGHT")
-+    local check=CreateFrame("CheckButton",nil,b)
-+    check.box=rect(check,"BACKGROUND",black);check.box:SetAllPoints()
-+    check.frame=rect(check,"BORDER",outline);check.frame:SetPoint("BOTTOMLEFT");check.frame:SetPoint("BOTTOMRIGHT");check.frame:SetHeight(1)
-+    local tick=check:CreateTexture(nil,"ARTWORK")
-+    tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check");tick:SetAllPoints()
-+    check:SetCheckedTexture(tick)
-+    b.check=check
-+    b:SetScript("OnClick",function(self)
-+        if self.data and self.data.key then toggleHidden(self.data.key) end
-+    end)
-+    check:SetScript("OnClick",function()
-+        if b.data and b.data.key then toggleHidden(b.data.key) end
-+    end)
-+    local function hover(frame)
-+        local data=b.data
-+        if not data or not data.key then return end
-+        fill(b.bg,active)
-+        local detail=data.detail or (data.available and "Current value from the game." or "This stat does not currently appear in the game's character panel.")
-+        tip(frame,data.label..(data.value and "  "..data.value or ""),detail,data.more)
++local function layout(p,w,h,scale,density)
++    local gap=floor(4*density+.5)
++    local pad=max(6,floor(9*density+.5))
++    local inner=w-2*pad
++    for _,f in ipairs({p.footer,p.empty,p.restore.text,p.normal.text,p.measure.label,p.measure.value,p.measure.heading}) do
++        resizeFont(f,scale)
 +    end
-+    local function leave(frame) hideTip(frame);if b.color then fill(b.bg,b.color) end end
-+    b:SetScript("OnEnter",hover);b:SetScript("OnLeave",leave)
-+    check:SetScript("OnEnter",hover);check:SetScript("OnLeave",leave)
-+    return b
-+end
++    local gearSize=max(22,floor(23*math.sqrt(scale*density)+.5))
++    local headHeight=gearSize+2*gap
++    local footerH=max(lineHeight(p.footer),lineHeight(p.normal.text))+gap*2
++    local bodyY=headHeight+gap
++    local footY=h-footerH
++    local bodyH=max(1,footY-bodyY-gap)
++    local scrollW=11
++    place(p.header,p,0,2,w,headHeight)
++    place(p.gear,p,w-pad-gearSize,gap,gearSize,gearSize)
++    paintGear(p.gear,gearSize,UI.edit)
++    place(p.viewport,p,pad,bodyY,inner,bodyH)
++    place(p.slider,p,w-pad-scrollW,bodyY,scrollW,bodyH)
+     p.restore:SetShown(UI.edit);p.normal:SetShown(not UI.edit)
+-    place(side,p,w-73,45,64,20)
++    local side=UI.edit and p.restore or p.normal
++    local sideW=fitText(side.text,UI.edit and "Reset" or "Blizzard",UI.edit and nil or "Stock",inner*.50)+2*gap+8
++    place(side,p,w-pad-sideW,footY+gap-1,sideW,footerH-gap)
++    p.footerDot:ClearAllPoints();p.footerDot:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",pad,max(2,footerH*.5-2))
++    local footerW=max(1,inner-sideW-9-gap)
++    labelAt(p.footer,p,pad+9,footY,footerW,footerH)
 +
-+resetScroll=function()
-+    UI.offset=0
-+end
-+local function create(pane)
-+    local p=CreateFrame("Frame","NQTCharacterStatsPanel",pane)
-+    p:Hide()
-+    p:SetAllPoints(pane)
-+    p:SetFrameLevel(pane:GetFrameLevel()+12)
-+    p:EnableMouse(true)
-+    p:EnableMouseWheel(true)
-+    p.bg=rect(p,"BACKGROUND",black);p.bg:SetAllPoints()
-+    p.cards={}
-+    p.header=rect(p,"BORDER",header)
-+    p.accent=rect(p,"ARTWORK",bronze);p.accent:SetPoint("TOPLEFT");p.accent:SetPoint("TOPRIGHT");p.accent:SetHeight(2)
-+    p.kicker=font(p,"GameFontNormalSmall",bronze)
-+    p.title=font(p,"GameFontNormalLarge",light)
-+    p.description=font(p,"GameFontHighlightSmall",soft)
-+    p.footer=font(p,"GameFontHighlightSmall",soft)
-+    p.footerDot=rect(p,"ARTWORK",teal);p.footerDot:SetSize(4,4)
-+    p.empty=font(p,"GameFontHighlight",light)
-+    local edit=button(p,"Edit",function()
-+        if not canOverlay() or not visible(p) then return end
-+        UI.edit=not UI.edit;resetScroll();repaint()
-+    end,true)
-+    local normal=button(p,"Blizzard",function()
-+        if not canOverlay() or not visible(p) then return end
-+        UI.stockMode=true;UI.edit=false;resetScroll();refresh()
-+    end)
-+    local restore=button(p,"Reset",function()
-+        if not (canOverlay() and visible(p) and UI.edit) then return end
-+        local o,g=owner()
-+        if o and o==UI.owner and g==UI.guid then
-+            o.characterStatsHidden=nil;resetScroll();repaint()
-+        end
-+    end)
-+    p.edit,p.normal,p.restore=edit,normal,restore
-+    p:SetScript("OnMouseWheel",function(_,d) if number(d) then scrollBy(d>0 and -3 or 3) end end)
-+    p:SetScript("OnSizeChanged",function(_,w,h)
-+        if UI.groups and canOverlay() and number(w) and number(h) and w>=158 and h>=177 then
-+            p:Show();repaint()
-+        end
-+    end)
++    local prefs,collapsed=settings(),field(UI.owner,"characterStatsCollapsed")
+     local list,enabled,hidden={},0,0
+-    local prefs=settings()
+     for _,g in ipairs(UI.groups) do
+         local began=false
++        local folded=not UI.edit and field(collapsed,g.key)==true
+         for _,r in ipairs(g.rows) do
+             local off=field(prefs,r.key)==true
+             if r.available then
+                 if off then hidden=hidden+1 else enabled=enabled+1 end
+             end
+             if UI.edit or r.available and not off then
+-                if not began then list[#list+1]={category=g.name};began=true end
+-                list[#list+1]=r
++                if not began then list[#list+1]={category=g.name,categoryKey=g.key,collapsed=folded};began=true end
++                if not folded then
++                    list[#list+1]={key=r.key,label=r.label,value=r.value,detail=r.detail,more=r.more,available=r.available,off=off}
++                end
+             end
+         end
+     end
+-    local rowH=(w<220 or UI.edit) and 30 or 24
+-    local count=max(1,min(32,floor((h-101)/rowH)))
+-    UI.view,UI.limit=list,max(0,#list-count)
++    local footer=UI.edit and ("%d shown · %d hidden"):format(enabled,hidden) or ("WoW values · %d stats"):format(enabled)
++    local compact=UI.edit and ("%d/%d on"):format(enabled,enabled+hidden) or ("%d stats"):format(enabled)
++    fitText(p.footer,footer,compact,footerW)
++    p.empty:SetShown(#list==0)
++    if #list==0 then
++        local emptyText="No active stats selected"
++        local emptyH=wrappedHeight(p.empty,emptyText,inner-2*gap)
++        labelAt(p.empty,p.viewport,gap,gap,inner-2*gap,min(emptyH,bodyH-gap))
++    end
 +
-+    local slider=CreateFrame("Slider",nil,p)
-+    slider:SetOrientation("VERTICAL");slider:SetValueStep(1)
-+    slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
-+    local thumb=slider:GetThumbTexture()
-+    if thumb then thumb:SetSize(10,22) end
-+    slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
-+    slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
-+    slider:SetScript("OnValueChanged",function(_,v)
-+        if UI.settingScroll or not number(v) or not visible(slider) then return end
-+        local off=max(0,min(UI.limit or 0,(UI.limit or 0)-floor(v+.5)))
-+        if off~=UI.offset then UI.offset=off;repaint() end
-+    end)
-+    p.slider=slider
-+    UI.panel=p
-+    local returnTo=button(pane,"NQT stats",function()
-+        if not canOverlay() then return end
-+        UI.stockMode=false;resetScroll();refresh()
-+    end,true)
-+    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,5);returnTo:SetSize(82,21)
-+    returnTo:SetFrameLevel(pane:GetFrameLevel()+13)
-+    returnTo:Hide()
-+    UI.returnTo=returnTo
++    local colGap=2*gap+4
++    local checkSize=max(13,floor(15*math.sqrt(scale*density)+.5))
++    local rowGap=max(1,floor(2*density+.5))
++    local meter=p.measure
++    local function measureRows(wide)
++        local y=0
++        local rowPad=max(2,gap-1)
++        local nameL=max(5,gap+2)
++        for _,r in ipairs(list) do
++            r.y=y
++            if r.category then
++                r.headX=UI.edit and nameL or nameL+15
++                r.headH=wrappedHeight(meter.heading,r.category,wide-r.headX-nameL)
++                r.h=r.headH+2*rowPad
++            else
++                local labelX=nameL+(UI.edit and checkSize+gap or 0)
++                local free=wide-labelX-nameL
++                local val=r.value or "—"
++                r.labelX,r.val,r.textY=labelX,val,rowPad
++                meter.label:SetText(r.label);meter.value:SetText(val)
++                local wantedValue,wantedLabel=width(meter.value)+1,width(meter.label)+1
++                local statusW=min(free*.54,max(26*density,wantedValue))
++                local compactMode=wantedLabel+statusW+gap>free and wantedLabel>free-statusW-gap
++                if compactMode then
++                    r.labelW,r.valueW=free,free
++                    r.labelH=wrappedHeight(meter.label,r.label,free)
++                    r.valueH=wrappedHeight(meter.value,val,free)
++                    r.valueX,r.valueY=labelX,rowPad+r.labelH+max(1,rowGap-1)
++                    r.h=r.valueY+r.valueH+rowPad
++                else
++                    r.labelW,r.valueW=free-statusW-gap,statusW
++                    r.labelH=wrappedHeight(meter.label,r.label,r.labelW)
++                    r.valueH=wrappedHeight(meter.value,val,statusW)
++                    r.valueX,r.valueY=wide-nameL-statusW,rowPad
++                    r.h=max(r.labelH,r.valueH)+2*rowPad
++                end
++                if UI.edit then r.h=max(r.h,checkSize+2*rowPad) end
++            end
++            y=y+r.h+rowGap
++        end
++        local height=max(0,y-rowGap)
++        if not p.wide or #list<2 then return height end
++        -- Keep categories contiguous. Prefer the natural section break with
++        -- the shortest taller column; ties leave the first column fuller.
++        local split,tall
++        for i,r in ipairs(list) do
++            if i>1 and r.category then
++                local left=max(0,r.y-rowGap)
++                local span=max(left,height-r.y)
++                if not tall or span<tall or span==tall and i>split then split,tall=i,span end
++            end
++        end
++        -- If all rows belong to one section, keep its heading with the
++        -- section in the left column rather than inventing another header.
++        if not split then return height end
++        local cutoff=list[split].y
++        for i=split,#list do local r=list[i];r.col=2;r.y=r.y-cutoff end
++        return tall
++    end
++    local function measure(gutter)
++        local allW=inner-gutter
++        local width=p.wide and floor((allW-colGap)*.5) or allW
++        for _,r in ipairs(list) do r.col=1 end
++        return measureRows(width),width
++    end
++    -- Measure with a reserved gutter first. Rows can only become shorter
++    -- without that gutter, so this decision never oscillates on repaint.
++    local total,rowWidth=measure(scrollW+gap)
++    if total<=bodyH then total,rowWidth=measure(0) end
++    p.columnDivider:SetShown(p.wide)
++    if p.wide then place(p.columnDivider,p.viewport,rowWidth+floor(colGap*.5),0,1,bodyH) end
++    local l={w=w,h=h,font=scale,density=density,rows=list,total=total,bodyH=bodyH,cardW=rowWidth,checks=checkSize,
++        columnSpan=rowWidth+colGap}
++    UI.layout=l
++    return l
 +end
 +
 +repaint=function()
 +    local p=UI.panel
 +    if not (p and UI.groups) then return end
++    setPanelBounds(p)
 +    local w,h=call(p.GetWidth,p),call(p.GetHeight,p)
 +    if not (number(w) and number(h) and w>=158 and h>=177) then p:Hide();return end
-+    place(p.header,p,0,2,w,68)
-+    labelAt(p.kicker,p,10,5,w-20,14,"NQT / CHARACTER")
-+    labelAt(p.title,p,10,20,w-65,24,UI.edit and "Choose stats" or "Attributes")
-+    labelAt(p.description,p,10,47,w-84,16,UI.edit and "Check what to show" or "Character sheet")
-+    place(p.edit,p,w-49,20,40,23);p.edit.text:SetText(UI.edit and "Done" or "Edit")
-+    local side=p[UI.edit and "restore" or "normal"]
-+    p.restore:SetShown(UI.edit);p.normal:SetShown(not UI.edit)
-+    place(side,p,w-73,45,64,20)
-+    local list,enabled,hidden={},0,0
-+    local prefs=settings()
-+    for _,g in ipairs(UI.groups) do
-+        local began=false
-+        for _,r in ipairs(g.rows) do
-+            local off=field(prefs,r.key)==true
-+            if r.available then
-+                if off then hidden=hidden+1 else enabled=enabled+1 end
-+            end
-+            if UI.edit or r.available and not off then
-+                if not began then list[#list+1]={category=g.name};began=true end
-+                list[#list+1]=r
-+            end
++    local scale=settingScale("characterStatsTextScale",100,160)
++    local density=settingScale("characterStatsLayoutScale",85,150)
++    local l=UI.layout
++    if not l or l.w~=w or l.h~=h or l.font~=scale or l.density~=density then l=layout(p,w,h,scale,density) end
++    local list=l.rows
++    UI.view,UI.limit=list,max(0,l.total-l.bodyH)
++    if UI.categoryAnchor then
++        for _,r in ipairs(list) do
++            if r.categoryKey==UI.categoryAnchor.key then UI.offset=r.y+UI.categoryAnchor.delta;break end
++        end
++        UI.categoryAnchor=nil
++    end
+     UI.offset=max(0,min(UI.limit,UI.offset))
+-    local scrollbar=UI.limit>0
++    UI.wheelStep=max(12,min(floor(l.bodyH*.65),floor(l.checks*1.7)))
+     UI.settingScroll=true
+     p.slider:SetMinMaxValues(0,max(1,UI.limit));p.slider:SetValue(UI.limit-UI.offset)
+-    p.slider:SetShown(scrollbar)
++    p.slider:SetShown(UI.limit>0)
+     UI.settingScroll=nil
+-    if scrollbar then place(p.slider,p,w-15,75,11,max(22,h-106)) end
+-    p.footerDot:ClearAllPoints();p.footerDot:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",11,13)
+-    labelAt(p.footer,p,20,h-25,w-27,19,UI.edit and ("%d shown  /  %d hidden"):format(enabled,hidden)
+-        or ("WoW values  ·  %d stats"):format(enabled))
+-    p.empty:SetShown(#list==0)
+-    if #list==0 then labelAt(p.empty,p,12,94,w-24,23,"No active stats selected") end
+-    local countNow=min(count,#list-UI.offset)
+-    for i=1,countNow do
+-        local f=p.cards[i]
+-        if not f then f=makeCard(p);p.cards[i]=f end
+-        local r=list[UI.offset+i]
+-        local cardW=w-(scrollbar and 28 or 18)
+-        local y=74+(i-1)*rowH
+-        place(f,p,9,y,cardW,rowH-2)
+-        f.data=r
+-        f:Show()
+-        f.heading:SetShown(r.category~=nil)
+-        f.label:SetShown(r.key~=nil);f.value:SetShown(r.key~=nil)
+-        f.mark:SetShown(r.category~=nil)
+-        f.check:SetShown(UI.edit and r.key~=nil)
+-        f:EnableMouse(r.key~=nil)
+-        if r.category then
+-            f.color=header
+-            place(f.mark,f,0,4,2,13)
+-            labelAt(f.heading,f,8,1,cardW-14,rowH-4,r.category)
+-        else
+-            local off=field(prefs,r.key)==true
+-            f.color=off and black or (i%2==0 and card or header)
+-            local checkPad=UI.edit and 22 or 0
+-            if UI.edit then place(f.check,f,3,3,15,15);f.check:SetChecked(not off) end
+-            local value=r.value or "—"
+-            f.value:SetText(value)
+-            local measured=number(call(f.value.GetUnboundedStringWidth,f.value)) or #value*5.3
+-            local valueW=min(floor(cardW*.49),max(32,measured+5))
+-            local left=7+checkPad
+-            f.label:SetText(r.label)
+-            local labelW=number(call(f.label.GetUnboundedStringWidth,f.label)) or #r.label*5.3
+-            if rowH>=30 and labelW>cardW-17-checkPad-valueW then
+-                labelAt(f.label,f,left,1,cardW-left-6,14)
+-                labelAt(f.value,f,left,14,cardW-left-6,13)
++    local used=0
++    for _,r in ipairs(list) do
++        if r.y+r.h>UI.offset and r.y<UI.offset+l.bodyH then
++            used=used+1
++            local f=p.cards[used]
++            if not f then f=makeCard(p.viewport);p.cards[used]=f end
++            if f.data and f.data~=r then hideTip(f);hideTip(f.check) end
++            resizeFont(f.heading,scale);resizeFont(f.label,scale);resizeFont(f.value,scale)
++            place(f,p.viewport,(r.col-1)*l.columnSpan,r.y-UI.offset,l.cardW,r.h)
++            f.data=r
++            f:Show()
++            f.heading:SetShown(r.category~=nil)
++            f.label:SetShown(r.key~=nil);f.value:SetShown(r.key~=nil);f.mark:SetShown(r.category~=nil)
++            f.check:SetShown(UI.edit and r.key~=nil)
++            f:EnableMouse(r.key~=nil or r.category~=nil and not UI.edit)
++            for _,t in ipairs(f.chevron) do t:Hide() end
++            if r.category then
++                f.color=header
++                place(f.mark,f,0,3,2,max(1,r.h-6))
++                wrap(f.heading,true)
++                labelAt(f.heading,f,r.headX,(r.h-r.headH)*.5,l.cardW-r.headX-5,r.headH,r.category)
++                drawChevron(f,r,UI.edit)
+             else
+-                labelAt(f.label,f,left,1,cardW-17-checkPad-valueW,rowH-4)
+-                labelAt(f.value,f,cardW-valueW-7,1,valueW,rowH-4)
++                f.color=r.off and black or (used%2==0 and card or header)
++                if UI.edit then
++                    place(f.check,f,2,(r.h-l.checks)*.5,l.checks,l.checks);f.check:SetChecked(not r.off)
++                end
++                wrap(f.label,true);wrap(f.value,true)
++                labelAt(f.label,f,r.labelX,r.textY,r.labelW,r.labelH,r.label)
++                labelAt(f.value,f,r.valueX,r.valueY,r.valueW,r.valueH,r.val)
++                f.label:SetTextColor(unpack((r.off or not r.available) and muted or light))
++                f.value:SetTextColor(unpack((r.off or not r.available) and muted or bronze))
+             end
+-            f.label:SetTextColor(unpack((off or not r.available) and muted or light))
+-            f.value:SetTextColor(unpack((off or not r.available) and muted or bronze))
+-        end
+-        fill(f.bg,f.color)
+-    end
+-    for i=countNow+1,#p.cards do
++            fill(f.bg,f.color)
 +        end
 +    end
-+    local rowH=(w<220 or UI.edit) and 30 or 24
-+    local count=max(1,min(32,floor((h-101)/rowH)))
-+    UI.view,UI.limit=list,max(0,#list-count)
-+    UI.offset=max(0,min(UI.limit,UI.offset))
-+    local scrollbar=UI.limit>0
-+    UI.settingScroll=true
-+    p.slider:SetMinMaxValues(0,max(1,UI.limit));p.slider:SetValue(UI.limit-UI.offset)
-+    p.slider:SetShown(scrollbar)
-+    UI.settingScroll=nil
-+    if scrollbar then place(p.slider,p,w-15,75,11,max(22,h-106)) end
-+    p.footerDot:ClearAllPoints();p.footerDot:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",11,13)
-+    labelAt(p.footer,p,20,h-25,w-27,19,UI.edit and ("%d shown  /  %d hidden"):format(enabled,hidden)
-+        or ("WoW values  ·  %d stats"):format(enabled))
-+    p.empty:SetShown(#list==0)
-+    if #list==0 then labelAt(p.empty,p,12,94,w-24,23,"No active stats selected") end
-+    local countNow=min(count,#list-UI.offset)
-+    for i=1,countNow do
-+        local f=p.cards[i]
-+        if not f then f=makeCard(p);p.cards[i]=f end
-+        local r=list[UI.offset+i]
-+        local cardW=w-(scrollbar and 28 or 18)
-+        local y=74+(i-1)*rowH
-+        place(f,p,9,y,cardW,rowH-2)
-+        f.data=r
-+        f:Show()
-+        f.heading:SetShown(r.category~=nil)
-+        f.label:SetShown(r.key~=nil);f.value:SetShown(r.key~=nil)
-+        f.mark:SetShown(r.category~=nil)
-+        f.check:SetShown(UI.edit and r.key~=nil)
-+        f:EnableMouse(r.key~=nil)
-+        if r.category then
-+            f.color=header
-+            place(f.mark,f,0,4,2,13)
-+            labelAt(f.heading,f,8,1,cardW-14,rowH-4,r.category)
-+        else
-+            local off=field(prefs,r.key)==true
-+            f.color=off and black or (i%2==0 and card or header)
-+            local checkPad=UI.edit and 22 or 0
-+            if UI.edit then place(f.check,f,3,3,15,15);f.check:SetChecked(not off) end
-+            local value=r.value or "—"
-+            f.value:SetText(value)
-+            local measured=number(call(f.value.GetUnboundedStringWidth,f.value)) or #value*5.3
-+            local valueW=min(floor(cardW*.49),max(32,measured+5))
-+            local left=7+checkPad
-+            f.label:SetText(r.label)
-+            local labelW=number(call(f.label.GetUnboundedStringWidth,f.label)) or #r.label*5.3
-+            if rowH>=30 and labelW>cardW-17-checkPad-valueW then
-+                labelAt(f.label,f,left,1,cardW-left-6,14)
-+                labelAt(f.value,f,left,14,cardW-left-6,13)
-+            else
-+                labelAt(f.label,f,left,1,cardW-17-checkPad-valueW,rowH-4)
-+                labelAt(f.value,f,cardW-valueW-7,1,valueW,rowH-4)
-+            end
-+            f.label:SetTextColor(unpack((off or not r.available) and muted or light))
-+            f.value:SetTextColor(unpack((off or not r.available) and muted or bronze))
++    for i=used+1,#p.cards do
+         local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
+     end
+ end
+ 
+-refresh=function()
++refresh=function(nativeUpdated)
+     if UI.refreshing then return end
+     local o,g=owner()
+     if not (canOverlay() and o) then release();return end
+     if UI.owner~=o or UI.guid~=g then
+         UI.owner,UI.guid=o,g
+-        UI.stockMode,UI.edit=false,false;resetScroll();release()
++        UI.stockMode,UI.edit,UI.normalOffset,UI.categoryAnchor=false,false,nil,nil;resetScroll();release()
+     end
+     if UI.stockMode then
+         release()
+-        if UI.returnTo then UI.returnTo:Show() end
++        if UI.returnTo then
++            local scale=settingScale("characterStatsTextScale",100,160)
++            local density=settingScale("characterStatsLayoutScale",85,150)
++            resizeFont(UI.returnTo.text,scale)
++            local w=number(call(UI.stock.GetWidth,UI.stock)) or 200
++            UI.returnTo:SetSize(min(w-16,width(UI.returnTo.text)+12*density),min(25,lineHeight(UI.returnTo.text)+4*density))
++            UI.returnTo:Show()
 +        end
-+        fill(f.bg,f.color)
-+    end
-+    for i=countNow+1,#p.cards do
-+        local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
-+    end
-+end
-+
-+refresh=function()
-+    if UI.refreshing then return end
-+    local o,g=owner()
-+    if not (canOverlay() and o) then release();return end
-+    if UI.owner~=o or UI.guid~=g then
-+        UI.owner,UI.guid=o,g
-+        UI.stockMode,UI.edit=false,false;resetScroll();release()
-+    end
-+    if UI.stockMode then
-+        release()
-+        if UI.returnTo then UI.returnTo:Show() end
-+        return
-+    end
-+    UI.refreshing=true
-+    local groups,index,live=readNative(UI.stock)
-+    if groups then
-+        if not UI.panel then create(UI.stock) end
-+        UI.groups,UI.index,UI.live=groups,index,live
-+        UI.returnTo:Hide()
-+        UI.panel:Show()
-+        repaint()
-+    else
-+        release()
-+    end
-+    UI.refreshing=nil
-+end
-+
-+local function attach()
-+    local character,pane=stockPane()
-+    if not pane or UI.stock and UI.stock~=pane then return end
-+    if UI.stock then return true end
-+    if call(InCombatLockdown)==true or type(hooksecurefunc)~="function" then return end
-+    -- Native post-update is the authoritative point; no OnUpdate, timer,
-+    -- native reinitialization, equipment interactions, or parallel stat polling.
-+    local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
-+        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh() end
-+    end)
-+    if not ok then return end
-+    UI.stock=pane
-+    pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
-+    pane:HookScript("OnHide",function() if isEnabled() then release() end end)
-+    character:HookScript("OnHide",function()
-+        if isEnabled() then
-+            UI.stockMode,UI.edit=false,false;resetScroll();release()
+         return
+     end
++    local raw=field(UI.stock,"elementData")
++    -- Sliders only reflow the existing snapshot. The real stock update
++    -- callback can repeat with the same table, so it forces a fresh read.
++    if not nativeUpdated and UI.groups and raw==UI.raw then repaint();return end
+     UI.refreshing=true
+     local groups,index,live=readNative(UI.stock)
+     if groups then
+         if not UI.panel then create(UI.stock) end
+-        UI.groups,UI.index,UI.live=groups,index,live
++        UI.groups,UI.index,UI.live,UI.layout,UI.raw=groups,index,live,nil,raw
+         UI.returnTo:Hide()
+         UI.panel:Show()
+         repaint()
+@@ -482,15 +776,25 @@
+     -- Native post-update is the authoritative point; no OnUpdate, timer,
+     -- native reinitialization, equipment interactions, or parallel stat polling.
+     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
+-        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh() end
++        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh(true) end
+     end)
+     if not ok then return end
+     UI.stock=pane
+     pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
+     pane:HookScript("OnHide",function() if isEnabled() then release() end end)
++    local function shifted()
++        if canOverlay() and UI.panel and not UI.stockMode then
++            if UI.groups then UI.panel:Show();repaint() else refresh() end
 +        end
-+    end)
-+    return true
-+end
-+
-+local eventFrame
-+local function event(_,ev,name)
-+    if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
-+    if ev=="PLAYER_REGEN_DISABLED" then release();return end
-+    AT.RefreshCharacterStats()
-+end
-+
-+function AT.RefreshCharacterStats()
-+    if not isEnabled() then
-+        if eventFrame then eventFrame:UnregisterAllEvents() end
-+        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
-+        resetScroll();release()
-+        return
 +    end
-+    if not eventFrame then
-+        eventFrame=CreateFrame("Frame")
-+        eventFrame:SetScript("OnEvent",event)
++    pane:HookScript("OnSizeChanged",shifted)
++    character:HookScript("OnSizeChanged",shifted)
++    if type(_G.UpdateUIPanelPositions)=="function" then
++        pcall(hooksecurefunc,"UpdateUIPanelPositions",shifted)
 +    end
-+    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-+    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-+    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-+    eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
-+    if attach() then eventFrame:UnregisterEvent("ADDON_LOADED")
-+    else eventFrame:RegisterEvent("ADDON_LOADED") end
-+    refresh()
-+end
+     character:HookScript("OnHide",function()
+         if isEnabled() then
+-            UI.stockMode,UI.edit=false,false;resetScroll();release()
++            UI.stockMode,UI.edit,UI.normalOffset,UI.categoryAnchor=false,false,nil,nil;resetScroll();release()
+         end
+     end)
+     return true
+@@ -506,7 +810,7 @@
+ function AT.RefreshCharacterStats()
+     if not isEnabled() then
+         if eventFrame then eventFrame:UnregisterAllEvents() end
+-        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
++        UI.owner,UI.guid,UI.edit,UI.stockMode,UI.normalOffset,UI.categoryAnchor=nil,nil,false,false,nil,nil
+         resetScroll();release()
+         return
+     end
+@@ -518,6 +822,8 @@
+     eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+     eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
++    eventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
++    eventFrame:RegisterEvent("UI_SCALE_CHANGED")
+     if attach() then eventFrame:UnregisterEvent("ADDON_LOADED")
+     else eventFrame:RegisterEvent("ADDON_LOADED") end
+     refresh()
 --- a/NQT/Core.lua
 +++ b/NQT/Core.lua
-@@ -13,7 +13,9 @@
- end
- local defaults = {
-     enabled = true,
--    companionEnabled = false,
-+    characterGearILVL = false,
-+    characterShowEnchants = false,
-+    characterStatsEdit = false,
+@@ -16,6 +16,11 @@
+     characterGearILVL = false,
+     characterShowEnchants = false,
+     characterStatsEdit = false,
++    characterGearILVLTextSize = 12,
++    characterEnhancementTextSize = 11,
++    characterStatsTextScale = 100,
++    characterStatsLayoutScale = 100,
++    characterStatsWide = false,
      playerILVLEnabled = false,
      playerILVLFloating = false,
      flightTimerEnabled = true,
-@@ -132,39 +134,6 @@
-     else AT.Say("Use /nqt perf start or /nqt perf stop.") end
- end
- 
---- Optional desktop exporter. Never load it on a fresh/default-off profile.
--function AT.RefreshCompanion()
--    local want=AT.db and AT.db.enabled==true and AT.db.companionEnabled==true
--    local bridge=NQTCompanionBridge
--    if want and (not bridge or bridge.version~=2) then
--        local load=C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
--        if type(load)=="function" then pcall(load,"NQTCompanionExport") end
--        bridge=NQTCompanionBridge
--    end
--    if not bridge or bridge.version~=2 or type(bridge.SetManagedEnabled)~="function" then
--        return not want, "Install or enable NQT Companion Snapshot Export, then reload WoW."
--    end
--    bridge.GetReadyTurnIn=want and AT.GetReadyQuestTurnInPoint or nil
--    if want and AT.GetObservedQuestObjectiveSpots then
--        bridge.GetObjectiveLocations=AT.GetObservedQuestObjectiveSpots
--    else
--        bridge.GetObjectiveLocations=nil
--    end
--    local ok,result=pcall(bridge.SetManagedEnabled,want)
--    if not ok or result~=true then return false,"The Companion signal could not start. Reload WoW and check AddOns." end
--    return true
--end
--
--function AT.GetCompanionStatus()
--    if not AT.db.companionEnabled then return "Live sync is off." end
--    if not AT.db.enabled then return "Live sync is paused with Nexus Quest Tools." end
--    local bridge=NQTCompanionBridge
--    if bridge and bridge.version==2 and type(bridge.IsEnabled)=="function" and bridge.IsEnabled() then
--        return "Signal on. Open NQT Companion from your desktop."
--    end
--    return "Exporter not available. Enable NQT Companion Snapshot Export in AddOns."
--end
--
- local function safeInit(label, fn)
-     if not fn then return end
-     local ok, err = pcall(fn)
-@@ -182,6 +151,7 @@
-         safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
-         AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
-         AT.db.questHUDCompact = nil
-+        AT.db.companionEnabled = nil -- Retire the old optional desktop integration setting.
-         local oldBarScale = AT.db.friendlyBarScale
-         if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then
-             if type(AT.db.friendlyBarWidth)~="number" then AT.db.friendlyBarWidth=math.floor(64*oldBarScale/100+.5) end
-@@ -221,7 +191,8 @@
-         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
-         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
-         safeInit("Smart Buff", AT.InitSmartBuff)
--        safeInit("Companion", AT.RefreshCompanion)
-+        safeInit("Character gear", AT.RefreshCharacterGear)
-+        safeInit("Character stats", AT.RefreshCharacterStats)
-         safeInit("Player ILVL", AT.RefreshPlayerILVL)
-         safeInit("Flight timer", AT.RefreshFlightTimer)
-         safeInit("Settings", AT.InitOptions)
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -9524,6 +9524,26 @@
+             end
+         end
+     end
++    local function otherDungeonPlans(activity,primary)
++        if not primary then return end
++        local choices,seen={},{}
++        local key=primary.token and primary.token.placeID
++        if key then seen[key]=true end
++        for _,p in ipairs(activity.ranked or {}) do
++            local t,step=p.token,p.steps and p.steps[1]
++            if p.id~=primary.id and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable"
++                and t and type(t.placeID)=="string" and not seen[t.placeID] and step and step.kind=="pickup" then
++                seen[t.placeID]=true
++                local options={}
++                for _,alt in ipairs(activity.prepOptions and activity.prepOptions[p.id] or {}) do
++                    options[#options+1]=dungeonBoardCard(alt)
++                end
++                choices[#choices+1]={plan=dungeonBoardCard(p),pickups=options,
++                    different=activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]}
++            end
++        end
++        if #choices>0 then return choices end
++    end
+     function frame:RefreshPlanBoard()
+         if not (planBoard and planBoard:IsShown()) then return end
+         local zones=self.activityBoardZones
+@@ -9678,6 +9698,9 @@
+             d.reason=AT.FormatLevelingDecisionLine(r) or d.reason
+         end
+         d.prepOptions,d.prepDifferentContacts=dungeonOptions,differentContacts
++        -- Expose independently actionable dungeon pickups, not estimated
++        -- routes/entry or extra XP. The recommended card does not move.
++        d.otherDungeonPlans=otherDungeonPlans(activity,dungeonPlan)
+         d.payout=activity and activity.payout
+         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
+         d.bagPlans=activity and activity.bags
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -218,10 +218,27 @@
+     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
+         if not sheet.preview then
+             sheet.compareOutdoor=not sheet.compareOutdoor or nil
++            sheet.dungeonChoice=nil
+             handlers.refresh()
+         end
+     end)
+     sheet.compareAlternative:Hide()
++    sheet.moreDungeons=button(sheet,"Other dungeon prep",154,function()
++        local nextPlan=sheet.nextDungeon
++        if not sheet.preview and not sheet.bagOnly and nextPlan~=nil then
++            if nextPlan==false then
++                sheet.dungeonChoice=nil
++            elseif handlers.inspectDungeon and handlers.inspectDungeon(nextPlan) then
++                sheet.dungeonChoice=nextPlan.id
++            else
++                sheet.dungeonChoice=nil
++                sheet.notice="That dungeon pickup changed. Review the refreshed plans."
++            end
++            sheet.compareOutdoor=nil
++            handlers.refresh()
++        end
++    end)
++    sheet.moreDungeons:Hide()
+     sheet.walks=button(sheet,"Check walks",112,function()
+         if handlers.checkWalks then handlers.checkWalks() end
+     end)
+@@ -287,6 +304,11 @@
+                 sheet.payoutReview=nil
+                 sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
+                 if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
++            elseif c.plan.kind=="dungeon" and c.plan.stage=="prep" and c.plan.disposition=="actionable"
++                and sheet.dungeonChoice==c.plan.id then
++                sheet.payoutReview=nil
++                if handlers.inspectDungeon and handlers.inspectDungeon(c.plan) then sheet.preview=c.plan
++                else sheet.dungeonChoice=nil;sheet.notice="That dungeon pickup changed. Review the refreshed plans." end
+             else sheet.payoutReview=nil;sheet.preview=c.plan end
+             handlers.refresh()
+         end)
+@@ -321,7 +343,8 @@
+             hideStepPager(c)
+             c:Hide()
+         end
+-        for _,b in ipairs({self.handIn,self.compareAlternative,self.walks,self.dungeons,self.bags,self.bagMore}) do b:Hide() end
++        self.nextDungeon=nil
++        for _,b in ipairs({self.handIn,self.compareAlternative,self.moreDungeons,self.walks,self.dungeons,self.bags,self.bagMore}) do b:Hide() end
+         self:SetScript("OnUpdate",nil)
+         fieldText(self.tag,self,14,9,195,14,"LEVEL GUIDE / PLAN BOARD")
+         fieldText(self.title,self,14,25,w-120,27,"Preview changed")
+@@ -344,7 +367,8 @@
+     function sheet:Close()
+         self.payoutReview=nil
+         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
+-        self.stepAnchor=nil
++        self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
++        self.moreDungeons:Hide()
+         for _,c in ipairs(self.cards) do hideStepPager(c) end
+         recovery:Hide();self.reviewPlans:Hide()
+         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
+@@ -354,7 +378,8 @@
+         if handlers.allowed() then
+             self.payoutReview=nil
+             self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil
+-            self.stepAnchor=nil;self:Show()
++            self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
++            self:Show()
+             if handlers.refreshBag then handlers.refreshBag() end
+             handlers.refresh()
+         end
+@@ -391,12 +416,28 @@
+         end
+         local prepOptions=decision.prepOptions
+         local prepContacts=decision.prepDifferentContacts
++        local extra=type(decision.otherDungeonPlans)=="table" and decision.otherDungeonPlans or {}
++        local function prepGroup(p)
++            if prepOptions then
++                for _,q in ipairs(prepOptions) do if samePlan(p,q) then return prepOptions,prepContacts end end
++            end
++            for _,g in ipairs(extra) do
++                if samePlan(g.plan,p) then return g.pickups,g.different,g.plan end
++                for _,q in ipairs(g.pickups) do if samePlan(p,q) then return g.pickups,g.different,g.plan end end
++            end
++        end
+         if self.preview then
+             local before=self.preview
+-            local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans
+-                or before.kind=="dungeon" and before.stage=="prep" and prepOptions or choices
+-            for _,p in ipairs(scope) do
+-                if samePreview(before,p) then preview=p;break end
++            local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans or choices
++            if before.kind=="dungeon" and before.stage=="prep" then
++                local group,_,own=prepGroup(before)
++                if samePreview(before,own) then preview=own end
++                scope=group or choices
++            end
++            if not preview then
++                for _,p in ipairs(scope) do
++                    if samePreview(before,p) then preview=p;break end
++                end
+             end
+             if not preview then
+                 local step=before.steps and before.steps[1]
+@@ -456,7 +497,19 @@
+         local switch=outdoor and dungeon and mode~="unknownLocation"
+         if not switch then self.compareOutdoor=nil end
+         local primarySecond=switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
+-        local first,second=preview or choices[1],not preview and primarySecond or nil
++        local selected,alternate
++        if not self.bagOnly and mode~="unknownLocation" and not self.compareOutdoor then
++            for i,g in ipairs(extra) do
++                if g.plan.id==self.dungeonChoice then selected,alternate=i,g.plan;break end
++            end
++        end
++        if not alternate then self.dungeonChoice=nil end
++        local nextGroup=extra[(selected or 0)+1]
++        self.nextDungeon=nil
++        if not self.bagOnly and not preview and mode~="unknownLocation" and #extra>0 then
++            if nextGroup then self.nextDungeon=nextGroup.plan else self.nextDungeon=false end
++        end
++        local first,second=preview or choices[1],not preview and (alternate or primarySecond) or nil
+         for i,c in ipairs(self.cards) do
+             local p=i==1 and first or i==2 and second
+             c.plan,c.prepSibling=p or nil,nil
+@@ -498,18 +551,27 @@
+                         risk="Game reports no XP for this quest"
+                     elseif int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
+                     elseif p.evidence.coversNextLevel then risk="This payout would cover the next level after hand-in" end
+-                    if preview and prepOptions and #prepOptions>1 and mode~="unknownLocation" then
+-                        for j,localPick in ipairs(prepOptions) do
+-                            if samePlan(p,localPick) then
+-                                avail=(prepContacts and "Same chart / pickup %d of %d" or
+-                                    "Same contact / pickup %d of %d"):format(j,#prepOptions)
+-                                c.prepSibling=prepOptions[j%#prepOptions+1]
+-                                break
++                    local group,contacts,own=prepGroup(p)
++                    if group and #group>0 and mode~="unknownLocation" then
++                        local size=#group+(own and 1 or 0)
++                        local first=own or group[1]
++                        if preview then
++                            local function sibling(i)
++                                avail=(contacts and "Same chart / pickup %d of %d" or
++                                    "Same contact / pickup %d of %d"):format(i,size)
++                                local following=i%size+1
++                                c.prepSibling=own and following==1 and own or group[following-(own and 1 or 0)]
+                             end
++                            if own and samePlan(p,own) then sibling(1)
++                            else
++                                for j,localPick in ipairs(group) do
++                                    if samePlan(p,localPick) then sibling(j+(own and 1 or 0));break end
++                                end
++                            end
++                        elseif samePlan(p,first) then
++                            avail=(contacts and "Compare %d pickups on this map" or
++                                "Compare %d pickups at this contact"):format(size)
+                         end
+-                    elseif not preview and prepOptions and samePlan(p,prepOptions[1]) then
+-                        avail=(prepContacts and "Compare %d pickups on this map" or
+-                            "Compare %d pickups at this contact"):format(#prepOptions)
+                     end
+                 elseif short then
+                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
+@@ -666,6 +728,13 @@
+             self.bagMore.caption:SetText(self.bagOffset+1>=#bagPlans and "First bag quests" or "More bag quests")
+         end
+         local x=(showSwitch or showMore) and 170 or 14
++        self.moreDungeons:SetShown(self.nextDungeon~=nil)
++        if self.nextDungeon~=nil then
++            box(self.moreDungeons,self,x,h-33,154,24)
++            self.moreDungeons.caption:SetText(self.nextDungeon==false and "Back to first plans"
++                or ("Other dungeon prep (%d)"):format(#extra))
++            x=x+162
++        end
+         local check=decision.walkCheck and not self.bagOnly and not preview and mode~="unknownLocation" and w-x>=245
+         self.walks:SetShown(not not check)
+         if check then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1804
-+## Version: 1.5.1805
+-## Version: 1.5.1805
++## Version: 1.5.1806
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -107,6 +107,8 @@
- SmartBuff.lua
- PlayerXPBar.lua
- PlayerILVL.lua
-+CharacterGear.lua
-+CharacterStats.lua
- Options.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -12032,6 +12032,10 @@
+     [9455653]="",
+ }},
+ }
++-- The existing path-285 endpoints have only an outbound dry witness.
++-- This object tags the exact direct OpenMap stage, not the inland option
++-- or the reverse from Orgrimmar's layered platform.
++local directPath285={world=0,i=-1566,j=24,walk=gromgolSignedStage,direct285=true}
+ local function zeppelinPortRule(from,goal)
+     if not from or not goal then return end
+     local earlier=gromgolUndercityStages[from.map]
+@@ -12080,7 +12084,8 @@
+     local p=projectOut(worldID,x,y,from.map,true)
+     if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
+     local witness=AT.GetGromgolUndercityStageWitness
+-    if rule.station then witness=AT.GetOrgrimmarUndercityStageWitness end
++    if rule.direct285 then witness=AT.GetGromgolOrgrimmarDirectStageWitness
++    elseif rule.station then witness=AT.GetOrgrimmarUndercityStageWitness end
+     local raw=call(witness,from,goal)
+     if not raw or issecretvalue and issecretvalue(raw) or not rawequal(maps,C_Map)
+         or not rawequal(character,AT.char) or not rawequal(db,AT.db) or not rawequal(body,UnitPosition)
+@@ -12147,7 +12152,13 @@
+             or not approachSafe(target,h,goal,a,b) then return end
+     end
+     local raw=call(AT.GetGromgolStagePinWitness,goal,from,inland)
+-    if not plain(raw) or type(raw)~="table" then return end
++    if not plain(raw) or type(raw)~="table" then
++        if not inland then
++            local present=call(C_Map.HasUserWaypoint)
++            if plain(present) and present==false then return briefingZeppelinScope(directPath285,from,goal) end
++        end
++        return
++    end
+     return D,i,j,order,raw,x,y
+ end
  
+@@ -12199,7 +12210,7 @@
+     if d~=D or a~=A or b~=B or again~=order or not sameZeppelinOpenAuthority(raw,latest) then return end
+     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
+         gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
+-            atlas=rule and D or nil,tiles=rule and D.tiles or nil}}
++            atlas=rule and D or nil,tiles=rule and D.tiles or nil,direct285=rule==directPath285 or nil}}
+ end
+ 
+ function AT.IsGromgolWalkStageCurrent(path,from)
+@@ -12214,7 +12225,7 @@
+     local d,_,_,_,_,x,y,rule=gromgolScope(from,goal)
+     if not d then return false end
+     local A,B=((rule and rule.i or -1566)+.5)*TILE/67,((rule and rule.j or 24)+.5)*TILE/67
+-    return (x-A)^2+(y-B)^2<=6^2,rule and (rule.station or (rule.goal==1420 and "Undercity" or "Grom'gol")),
++    return (x-A)^2+(y-B)^2<=6^2,rule and not rule.direct285 and (rule.station or (rule.goal==1420 and "Undercity" or "Grom'gol")),
+         rule and rule.master
+ end
  
 --- a/NQT/Options.lua
 +++ b/NQT/Options.lua
-@@ -2,7 +2,7 @@
- local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
- local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
- local playerILVLOpen
--local homeTabButton,homeCategoryButton,companionStatus,ammoPreviewButton
-+local homeTabButton,homeCategoryButton,ammoPreviewButton
- local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
- local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
- local function finderChoice(choices,key)
-@@ -37,7 +37,6 @@
-         checks.playerILVLFloating:SetEnabled(not not active)
-         playerILVLOpen:SetEnabled(not not active)
-     end
--    if companionStatus and AT.GetCompanionStatus then companionStatus:SetText(AT.GetCompanionStatus()) end
-     if homeTabButton then
-         local show=AT.db.enabled and AT.db.dungeonFinderTools and AT.db.dungeonFinderHomeEnabled
-         checks.dungeonFinderHomeEnabled:SetEnabled(not not (AT.db.enabled and AT.db.dungeonFinderTools))
-@@ -90,6 +89,8 @@
-     -- Honor the global enable/pause immediately, even if a later unrelated
-     -- settings refresh reports a client error.
-     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
-+    if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
-+    if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
-     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
-     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
-     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
-@@ -117,7 +118,6 @@
-     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
-     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
-     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
--    if AT.RefreshCompanion then AT.RefreshCompanion() end
-     refreshPanel()
-     if minimapButton then
-         minimapButton.icon:SetDesaturated(not AT.db.enabled)
-@@ -341,10 +341,10 @@
-     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
-     surface(rail,.063,.056,.044)
-     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
--    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Companion"}
--    local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
-+    local names={"General","Character","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
-+    local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
-         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
--        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Read-only world map and quest log on a second screen."}
-+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
-     local pages,tabs={},{}
-     local function showPage(which)
-         for i,page in ipairs(pages) do
-@@ -359,11 +359,11 @@
-         page:SetPoint("TOPLEFT",198,-86);page:SetPoint("BOTTOMRIGHT",-16,16)
-         surface(page,.072,.064,.051)
-         shellText(page,name,18,-15,20)
--        if i~=5 then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
-+        if name~="Classes" then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
-         pages[i]=page
-         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
-     end
--    local general, macro, rank, dungeon, classes, nameplates, bags, finder, companion = unpack(pages)
-+    local general, character, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
-     local function option(page, key, label, y, hint, x, width)
-         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-         check:SetPoint("TOPLEFT", x or 14, controlY(y))
-@@ -384,15 +384,17 @@
+@@ -390,7 +390,7 @@
+                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
                  refreshPanel()
                  return
-             end
--            if key=="companionEnabled" then
--                AT.db[key]=self:GetChecked() and true or false
--                local ok,why=AT.RefreshCompanion()
--                if not ok and why then AT.Say(why) end
-+            local was=AT.db[key]
-+            AT.db[key] = self:GetChecked() and true or false
-+            if key == "characterGearILVL" or key == "characterShowEnchants" then
-+                if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+-            elseif key == "characterStatsEdit" then
++            elseif key == "characterStatsEdit" or key == "characterStatsWide" then
+                 if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
                  refreshPanel()
                  return
--            end
--            local was=AT.db[key]
--            AT.db[key] = self:GetChecked() and true or false
-+            elseif key == "characterStatsEdit" then
-+                if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
-+                refreshPanel()
-+                return
-+            end
-             if key == "flightTimerEnabled" then
-                 AT.RefreshFlightTimer(true)
-                 refreshPanel()
-@@ -417,11 +419,26 @@
-         AT.AttachSettingsTooltip(check, label, hint)
-         checks[key] = check
+@@ -427,18 +427,19 @@
+         shellText(card,label,13,-12,14,{.95,.75,.42})
+         return card
      end
--    option(companion,"companionEnabled","Enable Companion",-2,
--        "Broadcast your current map position and active quest log to NQT Companion on this PC. This adds a small grayscale signal at the bottom-left of WoW and never sends commands back. Off by default.")
--    companionStatus=shellText(companion,"",19,-120,14,{.84,.76,.59})
--    shellText(companion,"Requires the NQT Companion desktop app and snapshot exporter.",19,-149,13,{.78,.72,.61})
--    shellText(companion,"You can browse the desktop map without enabling live sync.",19,-172,13,{.78,.72,.61})
-+    local function characterCard(top,bottom,label)
-+        local card=CreateFrame("Frame",nil,character,"BackdropTemplate")
-+        card:SetPoint("TOPLEFT",14,top);card:SetPoint("TOPRIGHT",-14,top)
-+        card:SetHeight(top-bottom)
-+        surface(card,.091,.078,.057)
-+        shellText(card,label,13,-12,14,{.95,.75,.42})
-+        return card
-+    end
-+    characterCard(-66,-223,"EQUIPPED GEAR")
-+    characterCard(-237,-358,"STATS & LAYOUT")
-+    option(character,"characterGearILVL","Enable Ilvl on Gear",-22,
-+        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
-+    shellText(character,"Item level on each equipped icon.",61,-129,13,{.78,.72,.61})
-+    option(character,"characterShowEnchants","Enable Show Enchants",-69,
-+        "Show enchant names beside equipped gear. Flag missing enchants or gems only when the item's eligibility or open socket is known.",26,500)
-+    shellText(character,"Enchant names and verified missing enhancements.",61,-184,13,{.78,.72,.61})
-+    option(character,"characterStatsEdit","Enable Stats Edit",-164,
-+        "Replace the Character stats pane with NQT's customizable view. Use Edit Stats in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
-+    shellText(character,"Turn off to return to WoW's default stats panel.",61,-296,13,{.78,.72,.61})
-+    shellText(character,"These options affect your Character window, not the group item-level list.",20,-378,13,{.78,.72,.61})
+-    characterCard(-66,-223,"EQUIPPED GEAR")
+-    characterCard(-237,-358,"STATS & LAYOUT")
+-    option(character,"characterGearILVL","Enable Ilvl on Gear",-22,
++    characterCard(-66,-241,"EQUIPPED GEAR")
++    characterCard(-251,-434,"STATS & LAYOUT")
++    option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
+         "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
+-    shellText(character,"Item level on each equipped icon.",61,-129,13,{.78,.72,.61})
+-    option(character,"characterShowEnchants","Enable Show Enchants",-69,
+-        "Show enchant names beside equipped gear. Flag missing enchants or gems only when the item's eligibility or open socket is known.",26,500)
+-    shellText(character,"Enchant names and verified missing enhancements.",61,-184,13,{.78,.72,.61})
+-    option(character,"characterStatsEdit","Enable Stats Edit",-164,
+-        "Replace the Character stats pane with NQT's customizable view. Use Edit Stats in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
+-    shellText(character,"Turn off to return to WoW's default stats panel.",61,-296,13,{.78,.72,.61})
+-    shellText(character,"These options affect your Character window, not the group item-level list.",20,-378,13,{.78,.72,.61})
++    option(character,"characterShowEnchants","Enable Show Enchants",-55,
++        "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500)
++    shellText(character,"Green: applied enchant. Red: missing enchant or gem.",61,-169,13,{.78,.72,.61})
++    option(character,"characterStatsEdit","Enable Stats Edit",-176,
++        "Turn on NQT's customizable Character stats pane. Use the gear at the top of the stats panel to choose what is shown. Turning this off restores the default pane.",26,500)
++    option(character,"characterStatsWide","Enable Wide Stat Panel",-207,
++        "Use two columns when the custom stats panel has room to extend right. Only affects the Character window while Enable Stats Edit is on.",26,500)
++    shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
++    shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
      option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
      local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
      local classHelp={
+@@ -664,6 +665,20 @@
+         end)
+     end
+     -- Direct entry lets a Hunter choose an exact stack count.
++    local function applyCharacterGearSizes()
++        if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
++    end
++    local function applyCharacterStatsSizes()
++        if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
++    end
++    sizeSlider("characterGearILVLTextSize","Item level text",-105,9,16,1,12," pt",
++        "Change the size of the item level on each equipped gear icon.",applyCharacterGearSizes,26,224,character)
++    sizeSlider("characterEnhancementTextSize","Enchant & gem text",-105,9,15,1,11," pt",
++        "Change the text size of enhancements and their warnings beside equipment.",applyCharacterGearSizes,305,224,character)
++    sizeSlider("characterStatsTextScale","Stats text size",-246,100,160,5,100,"%",
++        "Resize text throughout the custom stats panel, including labels, values and controls.",applyCharacterStatsSizes,26,224,character)
++    sizeSlider("characterStatsLayoutScale","Stats layout size",-246,85,150,5,100,"%",
++        "Resize row spacing and controls within the custom stats pane without changing the WoW window.",applyCharacterStatsSizes,305,224,character)
+     local function ammoThreshold(key,y,fallback,help,refresh)
+         shellText(hunter,"Ammo at or below",19,controlY(y)-6,13,{.87,.78,.62})
+         local input=CreateFrame("EditBox",nil,hunter,"InputBoxTemplate")
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3673,6 +3673,13 @@
+     -- storage scope, leave the original quest guidance entirely untouched.
+     local have=lifecycle.bankReadQuantity(field(o,"numFulfilled"))
+     if not have or have>=need or not lifecycle.currentVendorQuest(row.id) then return end
++    local count,scope=lifecycle.bankStockForMissing(item,have)
++    if count then return ("Bank stock: %d (%s) · retrieve first"):format(count,scope) end
++end
++
++-- Keep one native bank/bag lookup per item per render across both display
++-- layers. A different gear/material requirement cannot reserve shared stock.
++function lifecycle.bankStockForMissing(item,have)
+     lifecycle.bankInterest=true
+     local getCount=C_Item and C_Item.GetItemCount
+     if type(getCount)~="function" then return end
+@@ -3691,7 +3698,7 @@
+     end
+     if state.banked then
+         local scope=lifecycle.bankOpen and "shared" or "last known, shared"
+-        return ("Bank stock: %d (%s) · retrieve first"):format(state.banked,scope)
++        return state.banked,scope
+     end
+ end
+ 
+@@ -4742,49 +4749,49 @@
+ lifecycle.handInGearSlots={{"WristSlot","Wrists"},{"WaistSlot","Waist"},{"HandsSlot","Hands"},
+     {"HeadSlot","Head"},{"ChestSlot","Chest"}}
+ lifecycle.handInGearItems={
+-    [16666]={5,"Vest of Elements"},
+-    [16667]={4,"Coif of Elements"},
+-    [16671]={1,"Bindings of Elements"},
+-    [16672]={3,"Gauntlets of Elements"},
+-    [16673]={2,"Cord of Elements"},
+-    [16674]={5,"Beaststalker's Tunic"},
+-    [16676]={3,"Beaststalker's Gloves"},
+-    [16677]={4,"Beaststalker's Cap"},
+-    [16680]={2,"Beaststalker's Belt"},
+-    [16681]={1,"Beaststalker's Bindings"},
+-    [16683]={1,"Magister's Bindings"},
+-    [16686]={4,"Magister's Crown"},
+-    [16688]={5,"Magister's Robes"},
+-    [16690]={5,"Devout Robe"},
+-    [16692]={3,"Devout Gloves"},
+-    [16693]={4,"Devout Crown"},
+-    [16696]={2,"Devout Belt"},
+-    [16697]={1,"Devout Bracers"},
+-    [16698]={4,"Dreadmist Mask"},
+-    [16700]={5,"Dreadmist Robe"},
+-    [16702]={2,"Dreadmist Belt"},
+-    [16703]={1,"Dreadmist Bracers"},
+-    [16705]={3,"Dreadmist Wraps"},
+-    [16706]={5,"Wildheart Vest"},
+-    [16707]={4,"Shadowcraft Cap"},
+-    [16710]={1,"Shadowcraft Bracers"},
+-    [16712]={3,"Shadowcraft Gloves"},
+-    [16713]={2,"Shadowcraft Belt"},
+-    [16714]={1,"Wildheart Bracers"},
+-    [16716]={2,"Wildheart Belt"},
+-    [16717]={3,"Wildheart Gloves"},
+-    [16720]={4,"Wildheart Cowl"},
+-    [16721]={5,"Shadowcraft Tunic"},
+-    [16722]={1,"Lightforge Bracers"},
+-    [16723]={2,"Lightforge Belt"},
+-    [16724]={3,"Lightforge Gauntlets"},
+-    [16726]={5,"Lightforge Breastplate"},
+-    [16727]={4,"Lightforge Helm"},
+-    [16730]={5,"Breastplate of Valor"},
+-    [16731]={4,"Helm of Valor"},
+-    [16735]={1,"Bracers of Valor"},
+-    [16736]={2,"Belt of Valor"},
+-    [16737]={3,"Gauntlets of Valor"},
++    [16666]={5,"Vest of Elements",7},
++    [16667]={4,"Coif of Elements",7},
++    [16671]={1,"Bindings of Elements",7},
++    [16672]={3,"Gauntlets of Elements",7},
++    [16673]={2,"Cord of Elements",7},
++    [16674]={5,"Beaststalker's Tunic",3},
++    [16676]={3,"Beaststalker's Gloves",3},
++    [16677]={4,"Beaststalker's Cap",3},
++    [16680]={2,"Beaststalker's Belt",3},
++    [16681]={1,"Beaststalker's Bindings",3},
++    [16683]={1,"Magister's Bindings",8},
++    [16686]={4,"Magister's Crown",8},
++    [16688]={5,"Magister's Robes",8},
++    [16690]={5,"Devout Robe",5},
++    [16692]={3,"Devout Gloves",5},
++    [16693]={4,"Devout Crown",5},
++    [16696]={2,"Devout Belt",5},
++    [16697]={1,"Devout Bracers",5},
++    [16698]={4,"Dreadmist Mask",9},
++    [16700]={5,"Dreadmist Robe",9},
++    [16702]={2,"Dreadmist Belt",9},
++    [16703]={1,"Dreadmist Bracers",9},
++    [16705]={3,"Dreadmist Wraps",9},
++    [16706]={5,"Wildheart Vest",11},
++    [16707]={4,"Shadowcraft Cap",4},
++    [16710]={1,"Shadowcraft Bracers",4},
++    [16712]={3,"Shadowcraft Gloves",4},
++    [16713]={2,"Shadowcraft Belt",4},
++    [16714]={1,"Wildheart Bracers",11},
++    [16716]={2,"Wildheart Belt",11},
++    [16717]={3,"Wildheart Gloves",11},
++    [16720]={4,"Wildheart Cowl",11},
++    [16721]={5,"Shadowcraft Tunic",4},
++    [16722]={1,"Lightforge Bracers",2},
++    [16723]={2,"Lightforge Belt",2},
++    [16724]={3,"Lightforge Gauntlets",2},
++    [16726]={5,"Lightforge Breastplate",2},
++    [16727]={4,"Lightforge Helm",2},
++    [16730]={5,"Breastplate of Valor",1},
++    [16731]={4,"Helm of Valor",1},
++    [16735]={1,"Bracers of Valor",1},
++    [16736]={2,"Belt of Valor",1},
++    [16737]={3,"Gauntlets of Valor",1},
+ }
+ lifecycle.handInGearQuests={
+     [8905]={1,1,381496,16714},
+@@ -4859,8 +4866,9 @@
+     [97450]={3,1,475933,16667,475934,16666},
+ }
+ function lifecycle.handInGearRead(slot)
+-    local item=call(GetInventoryItemID,"player",slot)
+-    return id(item) and item or false
++    local ok,item=pcall(GetInventoryItemID,"player",slot)
++    local known=ok and ordinary(item) and (item==nil or id(item))
++    return known and item or false,known==true
+ end
+ function lifecycle.handInGear(row,list,add)
+     local profile=lifecycle.handInGearQuests[row.id]
+@@ -4891,6 +4899,14 @@
+     if field(info,"questID")~=row.id or field(info,"title")~=title then return end
+     local logTitle=call(Q.GetTitleForQuestID,row.id)
+     if not is(logTitle,"string") or logTitle~=title then return end
++    -- Stock still owns gear progress and readiness. Banks are an optional
++    -- location clue for a specific missing piece, never part of bag progress.
++    local class
++    if not row.complete and lifecycle.bankCountPass~=nil then
++        local _,_,classID=call(UnitClass,"player")
++        if id(classID) and field(info,"isHidden")==false and field(info,"isHeader")==false
++            and call(Q.ReadyForTurnIn,row.id)~=true then class=classID end
++    end
+     -- Ready cards do not normally render the checklist. Read it only for
+     -- the exact personally held upgrades to identify currently worn gear.
+     if row.complete then list=call(Q.GetQuestObjectives,row.id) end
+@@ -4899,14 +4915,23 @@
+         local criterion,item=profile[i],profile[i+1]
+         local pieces=lifecycle.handInGearItems[item]
+         local name=pieces[2]
+-        local matches,valid=0,false
++        local matches,valid,bankProof=0,false
+         for _,objective in ipairs(list) do
+             local t=field(objective,"text")
+             local caption=is(t,"string") and #t<=240 and dropName(t:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1"))
+             if caption and caption:lower()==name:lower() then
+                 matches=matches+1
+-                local exact,record,need=lifecycle.vendorObjectiveProof(row.id,objective,item,name,true)
++                local exact,record,need,have=lifecycle.vendorObjectiveProof(row.id,objective,item,name,true)
+                 valid=exact and need==1 and (not record or record==criterion)
++                bankProof=valid and class==pieces[3] and have==0 and field(objective,"numFulfilled")==0
++                    and field(objective,"numRequired")==1 and field(objective,"finished")==false
++                if bankProof then
++                    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable","typeID","typeId"}) do
++                        local v=objective[key]
++                        if not ordinary(v) or v~=nil and v~=(key=="isAvailable" and true
++                            or (key=="typeID" or key=="typeId") and 1 or false) then bankProof=false;break end
++                    end
++                end
+             end
+         end
+         if matches==1 and valid then
+@@ -4921,12 +4946,19 @@
+             if slot then
+                 local known=batch.slots[slot]
+                 if not known then
+-                    known={item=lifecycle.handInGearRead(slot),required={}}
++                    local equipped,proof=lifecycle.handInGearRead(slot)
++                    known={item=equipped,proof=proof,required={}}
+                     batch.slots[slot]=known
+                 end
+                 known.required[item]=true
+                 if known.item==item then
+                     add("Equipped turn-in gear: "..name.." ("..slotInfo[2]..").",0,1,.78,.46)
++                elseif bankProof then
++                    known.bankPending=true
++                    if known.proof then
++                        local stored,scope=lifecycle.bankStockForMissing(item,0)
++                        if stored then add(("Banked turn-in gear: %s · %d (%s) · retrieve first"):format(name,stored,scope),0,.72,.86,1) end
++                    end
+                 end
+             end
+         end
+@@ -6182,11 +6214,11 @@
+     local known=id(slot) and batch and batch.slots[slot]
+     if not known or not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
+         or hud.IsVisible and not hud:IsVisible() then return end
+-    local now=lifecycle.handInGearRead(slot)
+-    local previous=known.item
+-    if now==previous then return end
+-    known.item=now
+-    if known.required[previous] or known.required[now] then pushRefresh() end
++    local now,proof=lifecycle.handInGearRead(slot)
++    local previous,oldProof=known.item,known.proof
++    if now==previous and proof==oldProof then return end
++    known.item,known.proof=now,proof
++    if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
+ end
+ 
+ local function arrange()
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -364,6 +364,8 @@
+ 
+ Rank Quest calls out **equipped turn-in gear** on verified Dungeon Set upgrades (*An Earnest Proposition*, *Just Compensation*, and *Saving the Best for Last*) on Forever build 71346. The warning appears only for an exact required piece currently in one of the player’s equipment slots. It updates when that slot changes and leaves the stock objectives, readiness, and turn-in controls alone. NQT never equips or unequips gear and does not turn in the quest. Source: [Efficient Games’ pinned Forever quest and item records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ 
++For the same verified Forever b71346 Dungeon Set upgrades, Rank Quest also points out when a **missing turn-in piece is in your bank**. Each required piece is checked separately; the closed-bank count is labeled last known. It is a retrieval hint, not readiness or proof that multiple quests can each use the same copy. Existing equipped-piece, carried-item, dungeon-source, and coin-cost details stay separate. Uses the [same pinned native quest and item source](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0, and the character-bank count (excluding reagent and account storage).
++
+ Rank Quest shows the current **base profession rank** toward skill 20 on verified active Camping 101 objectives, alongside the same exact trainer. Temporary bonuses do not count in this display. If WoW has not reported the matching base skill, the original trainer instruction remains without a progress number or a ready claim. Only the expanded Rank list with relevant instructions listens for changes; no extra polling. See [Blizzard’s Forever Camping guide](https://news.blizzard.com/en-gb/article/24301516/gather-around-the-campfire-in-world-of-warcraft-forever).
+ 
+ Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -982,11 +982,11 @@
+ -- The opposite stop must be independently proved, with each native
+ -- chart on its own continent. Platforms are not interchangeable and
+ -- transport anchors never become walk goals.
+-local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed)
++local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed,directOnly)
+     local maps,character,db=C_Map,AT.char,AT.db
+     if not maps or not transitEnabled() or not verifiedTransportBuild()
+         or not checkedPoint(origin) or not checkedPoint(goal) then return end
+-    if origin.map==to.map then from,to=to,from end
++    if not directOnly and origin.map==to.map then from,to=to,from end
+     if origin.map~=from.map or goal.map~=to.map then return end
+     local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
+         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
+@@ -994,14 +994,16 @@
+     local direct=AT.GetManualTaxiWalkingPin
+     local function current()
+         if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
+-            or not transitEnabled() or not verifiedTransportBuild() or safe(UnitFactionGroup,"player")~="Horde"
++            or not transitEnabled() or not verifiedTransportBuild() or directOnly and buildEpoch()~="71346"
++            or safe(UnitFactionGroup,"player")~="Horde"
+             or not rawequal(read,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
+             or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(info,maps.GetMapInfo)
+             or not rawequal(city,maps.IsCityMap) or not rawequal(position,maps.GetPlayerMapPosition)
+             or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+             or safe(best,"player")~=from.map then return end
+         local present=safe(has)
+-        if not ordinary(present) or present~=true and (not openAllowed or present~=false) then return end
++        if not ordinary(present) or directOnly and present~=false
++            or present~=true and (not openAllowed or present~=false) then return end
+         local nav,kind=safe(AT.GetWalkingNavigationID)
+         if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
+         if present==true then
+@@ -1073,6 +1075,13 @@
+ end
+ function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
+     return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar,true)
++end
++
++-- Path 285's outbound stop is distinct from the Undercity tower.
++-- This adds only an actively owned, exact OpenMap berth on Durotar's
++-- typed chart. The old stock and inland decisions stay separate.
++function AT.GetGromgolOrgrimmarDirectStageWitness(origin,goal)
++    return zeppelinDryStageWitness(origin,goal,gromgolToOrgrimmar,orgrimmarFromGromgol,true,true)
+ end
+ 
+ -- Exact native outbound path-285 witness for the separate Grom'gol
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1179,15 +1179,16 @@
+         end
+     end
+ 
+-    -- The only short approach the controller can display is the same
+-    -- audited path-301/OpenMap dry route the ordinary map already has.
++    -- The controller can display only independently audited direct
++    -- OpenMap dry approaches on paths 301 and outbound 285.
+     -- Its actual waypoint remains the layered far berth, never a stop
+     -- that this painter (or these routes) can claim to reach.
+     local stage=pad and walk and snapshot.path.gromgolApproach
+     local stagePin=clean(stage) and type(stage)=="table" and stage.goal
+     local padStage=clean(stagePin) and type(stagePin)=="table" and clean(stagePin.stageOpenOwner)
+         and type(stagePin.stageOpenOwner)=="table" and finite(stagePin.stageOpenEpoch)
+-        and (stage.source==1434 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1434)
++        and (stage.source==1434 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1434
++            or stage.direct285==true and stage.source==1434 and stagePin.map==1411)
+     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
+         or snapshot.path.freewindApproach or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
+         or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc

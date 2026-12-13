@@ -1,5 +1,5 @@
-- Replaced the Companion tab and live-sync integration with **Character** settings.
-- **Enable Ilvl on Gear** shows the equipped item’s level at the bottom center of its icon.
-- **Enable Show Enchants** names actual enchants beside your gear and flags a missing enchant or gem on supported items only when the game data can confirm it. Unknown or unsupported items are left unmarked.
-- **Enable Stats Edit** turns on the redesigned Character stats pane. Click **Edit** there to choose which rows to display. The selection is saved per character; turn the option off to use WoW’s original stats panel.
-- All three controls are off by default. Group Player ILVL remains in General and works separately.
+- **Character readability:** Added separate size controls for item-level numbers, enchant and gem text, stats text, and stats spacing. Applied enchants are green; confirmed missing enchants and gems are red. Gear annotations keep their full warning words.
+- **Stats panel:** A gear in the top right replaces the header and Edit button. Stat categories can be collapsed independently. The redesigned pane still only appears when **Enable Stats Edit** is on. **Enable Wide Stat Panel** uses two columns when the window has enough room to the right, and falls back to one when it does not.
+- **Level Guide → Compare Plans:** Browse other verified dungeon pickups without losing the recommended plan. Verified 19 previously missing choices across 11 distinct quests in eight dungeons; the Guide still does not assume entry, travel or XP.
+- **OpenMap:** Restored the surveyed Grom'gol-to-Orgrimmar zeppelin walking approach across 43 test starts. Guidance stops before the tower where the verified ground path ends; boarding and onward travel are not inferred.
+- **Rank Quest:** Added verified character-bank reminders for 109 Dungeon Set upgrade requirements across 70 quests. Banked gear is not counted as ready to turn in.
