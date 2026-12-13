@@ -1,3 +1,5 @@
-### OpenMap route continuity
-- Keep the existing walking line on the world map and minimap when the same OpenMap continent pin resolves to another verified zone. The route does not need to be recalculated.
-- 206 presentations across 117 distinct tested journeys passed on each of three supported Forever builds. Stock pin behavior is unchanged. This does not add terrain or transport routes.
+### Level Guide
+- Compare Plans can recommend a different dungeon when its independently verified quest pickups together could cover the XP you need for your next level. The preview separates the first quest’s XP from the potential total after hand-ins. It does not assume a single run, dungeon access, or travel time.
+
+### Rank Quest
+- Added instructions for using supplied items on 34 objectives across 28 quests, including Morbent’s Bane, Fire Plume Forged, and the Goaz Stone. Existing item buttons and targeting are unchanged.
