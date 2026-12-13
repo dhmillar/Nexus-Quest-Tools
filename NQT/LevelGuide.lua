@@ -15136,7 +15136,16 @@ render=function()
         local levelBand=band and ("LEVELS  "..band.."   /   ") or ""
         w.heroBand:SetText(levelBand.."Entrance area: "..entryName..(foreign and (" ("..territory.." territory)") or ""))
     end
-    local prior=field(dungeonPlan,"prerequisiteRecovery")
+    local reviews=not selectedQuest and field(dungeonPlan,"prerequisiteRecoveries")
+    local prior,priorIndex
+    if reviews and #reviews>0 then
+        prior,priorIndex=reviews[1],1
+        if w.selectedDungeonPrerequisite and w.selectedDungeonPrerequisite.place==chosen.id then
+            for i,r in ipairs(reviews) do
+                if r.blockedID==w.selectedDungeonPrerequisite.id then prior,priorIndex=r,i;break end
+            end
+        end
+    end
     if not (not selectedQuest and AT.SameDungeonPrerequisiteReview(w.openDungeonPrerequisite,prior)) then
         w.openDungeonPrerequisite=nil
     end
@@ -15244,7 +15253,8 @@ render=function()
     else
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
             or hereAction
-            or accessAction or entryPrep and entryPrep.action or prior and prior.label
+            or accessAction or entryPrep and entryPrep.action
+            or prior and dungeonPlan and dungeonPlan.next.kind=="scout" and prior.label
             or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
@@ -15277,7 +15287,17 @@ render=function()
         w.reviewDungeonPrerequisite.proof=not selectedQuest and prior and positive(prior.priorID) and prior or nil
         w.reviewDungeonPrerequisite:SetShown(w.reviewDungeonPrerequisite.proof~=nil)
         w.reviewDungeonPrerequisite.caption:SetText(w.openDungeonPrerequisite and "Back to dungeon" or "Review prerequisite")
-        local width=min(174,w.questWidth-18)
+        local multiple=reviews and #reviews>1
+        if w.cycleDungeonPrerequisite then
+            w.cycleDungeonPrerequisite.entries=multiple and reviews or nil
+            w.cycleDungeonPrerequisite.index=multiple and priorIndex or nil
+            w.cycleDungeonPrerequisite:SetShown(not not multiple)
+            if multiple then
+                w.cycleDungeonPrerequisite.caption:SetText(("%d / %d   >"):format(priorIndex,#reviews))
+                fitLine(w.cycleDungeonPrerequisite.caption,60)
+            end
+        end
+        local width=min(174,w.questWidth-(multiple and 92 or 18))
         w.reviewDungeonPrerequisite:SetWidth(width)
         fitLine(w.reviewDungeonPrerequisite.caption,width-8)
     end
@@ -15297,13 +15317,18 @@ render=function()
         detail.scroll:ClearAllPoints()
         detail.scroll:SetPoint("TOPLEFT",9,-26);detail.scroll:SetPoint("BOTTOMRIGHT",-9,29)
         for _,row in ipairs(detail.rows) do row:Hide() end
-        detail.text:SetText(AT.ReadDungeonPrerequisiteReviewText(prior))
+        local context=reviews and #reviews>1 and ("Unlocks: "..prior.blockedName.." (#"..prior.blockedID..")\n\n") or ""
+        detail.text:SetText(context..(AT.ReadDungeonPrerequisiteReviewText(prior) or ""))
         w.objectivesContent:SetHeight(max(2,(safe(detail.text.GetStringHeight,detail.text) or 24)+2))
         fitLine(detail.title,w.questWidth-18)
     else
-        w.objectives.title:SetText(entryPrep and "Dungeon preparation" or prior and "Blocked dungeon quest" or "Quest Details")
+        local multiple=reviews and #reviews>1
+        w.objectives.title:SetText(entryPrep and "Dungeon preparation"
+            or multiple and ("Blocked dungeon quests (%d)"):format(#reviews) or prior and "Blocked dungeon quest" or "Quest Details")
         w.objectives.empty:SetText(accessAction or entryPrep and (entryPrep.explain or entryPrep.action)
-            or prior and prior.blockedName or "Select a quest to see its starting point and objectives.")
+            or prior and (prior.blockedName..(multiple and (" (#%d)"):format(prior.blockedID) or "")
+                ..(dungeonPlan and dungeonPlan.next.kind~="scout" and ("\n"..prior.label) or ""))
+            or "Select a quest to see its starting point and objectives.")
         fitLine(w.objectives.title,w.questWidth-18)
     end
     w.art:SetHeight(w.mapHeight)
@@ -16703,10 +16728,12 @@ local function buildWindow()
         for _,place in ipairs(w.result.places or {}) do
             if place.id==before.place and place.kind=="dungeon" then
                 local plan=AT.GetLevelGuideDungeonPlan(w.result,place,nil,{intent=false})
-                local after=plan and plan.prerequisiteRecovery
-                if AT.SameDungeonPrerequisiteReview(before,after,true) then
-                    w.openDungeonPrerequisite=after
-                    details.scroll:SetVerticalScroll(0)
+                for _,after in ipairs(plan and plan.prerequisiteRecoveries or {}) do
+                    if AT.SameDungeonPrerequisiteReview(before,after,true) then
+                        w.openDungeonPrerequisite=after
+                        details.scroll:SetVerticalScroll(0)
+                        break
+                    end
                 end
                 break
             end
@@ -16716,6 +16743,31 @@ local function buildWindow()
     w.reviewDungeonPrerequisite:ClearAllPoints()
     w.reviewDungeonPrerequisite:SetPoint("BOTTOMLEFT",details,"BOTTOMLEFT",9,5)
     w.reviewDungeonPrerequisite:Hide()
+    w.cycleDungeonPrerequisite=button(details,"Next blocker",68,20,0,0,function(self)
+        local entries,i=self.entries,self.index
+        local before=entries and entries[i]
+        if not (self:IsShown() and w:IsShown() and w.mode=="dungeons" and not w.selectedQuest
+            and before and #entries>1 and before.place==w.renderedPlaceID and before.owner==AT.char
+            and before.guid==safe(UnitGUID,"player") and not (w.batchView and w.batchView:IsShown())) then return end
+        local after=entries[i%#entries+1]
+        w.selectedDungeonPrerequisite={place=after.place,id=after.blockedID}
+        w.openDungeonPrerequisite=nil
+        details.scroll:SetVerticalScroll(0)
+        render()
+    end)
+    w.cycleDungeonPrerequisite:ClearAllPoints()
+    w.cycleDungeonPrerequisite:SetPoint("BOTTOMRIGHT",details,"BOTTOMRIGHT",-9,5)
+    w.cycleDungeonPrerequisite:SetScript("OnEnter",function(self)
+        if not GameTooltip or not (self.entries and self.index) then return end
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        GameTooltip:SetText("Next blocked dungeon quest")
+        GameTooltip:AddLine(self.entries[self.index%#self.entries+1].blockedName,.88,.86,.80,true)
+        GameTooltip:Show()
+    end)
+    w.cycleDungeonPrerequisite:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    w.cycleDungeonPrerequisite:Hide()
     details:Hide()
     w.areaTitle=label(browse,"GameFontNormal","Location",palette.gold)
     w.questTitle=label(browse,"GameFontNormal","Quests",palette.gold)

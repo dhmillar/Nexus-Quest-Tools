@@ -700,10 +700,17 @@ local function openPickupMenu(row,result,scope,place,memo)
     return menu.guid,difficulty
 end
 
--- A hard-locked quest is intentionally not an available row. Surface a
--- single proven blocker on Browse without admitting it to the itinerary.
-local function dungeonPrerequisiteRecovery(result,place,plan,scope)
-    if not (scope and plan.next and plan.next.kind=="scout" and plan.readyPickupCount==0
+-- A hard-locked quest isn't an available quest row. Keep each eligible
+-- independent blocker in a separate read-only Browse review. Never award
+-- pickup availability, XP, party access or a route from a prerequisite.
+local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
+    local step,barrier=field(plan.next,"kind"),plan.entryBarrier
+    -- Informational key/door checks retain their own headline. The
+    -- blocked quests may still be inspected below; actionable key work
+    -- or a confirmed pickup must not be eclipsed by the review.
+    local supplemental=field(barrier,"scope")=="scholomance_door" and field(barrier,"priority")==false
+        and (step=="check_key" or step=="check_contact" or step=="check_door")
+    if not (scope and (step=="scout" or supplemental) and plan.readyPickupCount==0
         and plan.pending==0 and plan.accessStatus=="not_verified" and not (plan.aboveBand or plan.belowBand)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
     local version,build=safe(GetBuildInfo)
@@ -711,30 +718,30 @@ local function dungeonPrerequisiteRecovery(result,place,plan,scope)
     if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
     local Q=C_QuestLog
     local known=AT.ForeverLevelGuideQuests
-    local locked,rule,state,entry
+    local candidates,predecessorSet={},{}
     for _,r in ipairs(plan.rows) do
         local q=r.quest
-        if r.state=="locked" and field(q,"dungeonHardPrior") then
-            if locked then return end -- don't choose between distinct prerequisites
-            locked=r.questID
-            entry=q
-            rule=safe(AT.GetLevelGuideDungeonPrerequisite,locked,field(known,locked),place)
-            state=q.dungeonHardPrior
+        local state=field(q,"dungeonHardPrior")
+        local locked=r.questID
+        if r.state=="locked" and positive(locked) and (state=="unpaid_dungeon_prior" or state=="unknown_dungeon_prior") then
+            local rule=safe(AT.GetLevelGuideDungeonPrerequisite,locked,field(known,locked),place)
+            local predecessors=field(rule,9)
+            if usable(predecessors,"table") and #predecessors>=1 and #predecessors<=2
+                and (field(rule,5)==0 or field(rule,5)==(scope.faction=="Alliance" and 1 or 2))
+                and title(q.name) and q.name==field(rule,4) and safe(Q and Q.IsOnQuest,locked)==false
+                and safe(Q and Q.IsRepeatableQuest,locked)==false and safe(Q and Q.IsQuestDisabledForSession,locked)==false
+                and safe(Q and Q.IsQuestFlaggedCompleted,locked)==false then
+                for _,prior in ipairs(predecessors) do predecessorSet[prior]=true end
+                candidates[#candidates+1]={id=locked,predecessors=predecessors,state=state,name=q.name}
+            end
         end
     end
-    local predecessors=field(rule,9)
-    if not (positive(locked) and usable(predecessors,"table") and #predecessors>=1 and #predecessors<=2
-        and (state=="unpaid_dungeon_prior" or state=="unknown_dungeon_prior")
-        and title(entry.name) and safe(Q and Q.IsOnQuest,locked)==false
-        and safe(Q and Q.IsRepeatableQuest,locked)==false and safe(Q and Q.IsQuestDisabledForSession,locked)==false
-        and safe(Q and Q.IsQuestFlaggedCompleted,locked)==false) then return end
-    local predecessorSet={}
-    for _,prior in ipairs(predecessors) do predecessorSet[prior]=true end
+    if #candidates==0 then return end
     for _,r in ipairs(plan.rows) do
         if (r.state=="held" or r.state=="ready" or r.state=="reward_deferred" or r.state=="leg_done")
             and not predecessorSet[r.questID] then return end
     end
-    local owner,found,remaining=scope.owner,nil,true
+    local owner=scope.owner
     local function corroboratedReady(prior,record)
         local definitions=field(record,10)
         local objectives=safe(Q.GetQuestObjectives,prior)
@@ -750,50 +757,65 @@ local function dungeonPrerequisiteRecovery(result,place,plan,scope)
         end
         return present==#definitions
     end
-    local suffix={}
-    for _,prior in ipairs(predecessors) do
-        local record=field(known,prior)
-        local name=field(record,9)
-        if not (positive(prior) and title(name)) then return end
-        suffix[prior]=name
-        local held=safe(Q.IsOnQuest,prior)
-        local completion=safe(Q.IsQuestFlaggedCompleted,prior)
-        if held==true and completion==false and field(field(result,"listedQuestIDs"),prior)==true
-            and not (field(field(result,"hiddenQuestIDs"),prior) or field(field(result,"retiredPending"),prior)
-                or field(field(owner,"levelGuideTurnIns"),prior)) and safe(Q.IsQuestDisabledForSession,prior)==false
-            and safe(Q.IsFailed,prior)==false and safe(Q.IsRepeatableQuest,prior)==false then
-            local index=safe(Q.GetLogIndexForQuestID,prior)
-            local row=positive(index) and index<=512 and safe(Q.GetInfo,index)
-            local ready,complete=safe(Q.ReadyForTurnIn,prior),safe(Q.IsComplete,prior)
-            if field(row,"questID")==prior and field(row,"title")==name and field(row,"isHeader")==false
-                and field(row,"isHidden")==false and field(row,"isTask")==false
-                and field(row,"level")==field(record,2) and (ready==true and complete==true and corroboratedReady(prior,record)
-                    or ready==false and complete==false) then
-                if found then return end -- two held OR predecessors do not authorize one choice
-                found={id=prior,name=name,phase=ready and "ready" or "objectives"}
-            else remaining=false end
-        elseif not (held==false and completion==false) then remaining=false end
+    local function check(candidate)
+        local predecessors,state=candidate.predecessors,candidate.state
+        local found,remaining,ambiguous=nil,true,false
+        local suffix={}
+        for _,prior in ipairs(predecessors) do
+            local record=field(known,prior)
+            local name=field(record,9)
+            if not (positive(prior) and title(name)) then return end
+            suffix[prior]=name
+            local held=safe(Q.IsOnQuest,prior)
+            local completion=safe(Q.IsQuestFlaggedCompleted,prior)
+            if held==true and completion==false and field(field(result,"listedQuestIDs"),prior)==true
+                and not (field(field(result,"hiddenQuestIDs"),prior) or field(field(result,"retiredPending"),prior)
+                    or field(field(owner,"levelGuideTurnIns"),prior)) and safe(Q.IsQuestDisabledForSession,prior)==false
+                and safe(Q.IsFailed,prior)==false and safe(Q.IsRepeatableQuest,prior)==false then
+                local index=safe(Q.GetLogIndexForQuestID,prior)
+                local row=positive(index) and index<=512 and safe(Q.GetInfo,index)
+                local ready,complete=safe(Q.ReadyForTurnIn,prior),safe(Q.IsComplete,prior)
+                if field(row,"questID")==prior and field(row,"title")==name and field(row,"isHeader")==false
+                    and field(row,"isHidden")==false and field(row,"isTask")==false
+                    and field(row,"level")==field(record,2) and (ready==true and complete==true and corroboratedReady(prior,record)
+                        or ready==false and complete==false) then
+                    if found then ambiguous=true end -- never choose between both held OR alternatives
+                    found=found or {id=prior,name=name,phase=ready and "ready" or "objectives"}
+                else remaining=false end
+            elseif not (held==false and completion==false) then remaining=false end
+        end
+        local root=found and found.id or predecessors[1]
+        local name=suffix[root]
+        local orBranches=#predecessors==2
+        local qualified=found and remaining and not ambiguous and state=="unpaid_dungeon_prior"
+        local phrase=(orBranches or name==candidate.name) and name..(" (#%d)"):format(root) or name
+        local label
+        if qualified then
+            local period=phrase:find("[.!?]$") and "" or "."
+            label=(found.phase=="ready" and "Ready to hand in: " or "Finish the objectives for ")..phrase..period
+        elseif orBranches then
+            label=state=="unpaid_dungeon_prior" and "Complete either earlier A Taste of Flame quest (#4022 or #4023)."
+                or "Check either earlier A Taste of Flame quest (#4022 or #4023)."
+        elseif remaining and state=="unpaid_dungeon_prior" then
+            label="Complete "..phrase.." first."
+        else
+            label="Check whether you completed "..phrase.."."
+        end
+        return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
+            blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or nil,phase=qualified and found.phase or nil,
+            priorName=qualified and found.name or nil,label=label}
     end
-    local root=found and found.id or predecessors[1]
-    local name=suffix[root]
-    local orBranches=#predecessors==2
-    local qualified=found and remaining and state=="unpaid_dungeon_prior"
-    local phrase=(orBranches or name==entry.name) and name..(" (#%d)"):format(root) or name
-    local label
-    if qualified then
-        local period=phrase:find("[.!?]$") and "" or "."
-        label=(found.phase=="ready" and "Ready to hand in: " or "Finish the objectives for ")..phrase..period
-    elseif orBranches then
-        label=state=="unpaid_dungeon_prior" and "Complete either earlier A Taste of Flame quest (#4022 or #4023)."
-            or "Check either earlier A Taste of Flame quest (#4022 or #4023)."
-    elseif remaining and state=="unpaid_dungeon_prior" then
-        label="Complete "..phrase.." first."
-    else
-        label="Check whether you completed "..phrase.."."
+    local reviews={}
+    for _,candidate in ipairs(candidates) do
+        local value=check(candidate)
+        if value then reviews[#reviews+1]=value end
     end
-    return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
-        blockedID=locked,blockedName=entry.name,priorID=qualified and found.id or nil,phase=qualified and found.phase or nil,
-        priorName=qualified and found.name or nil,label=label}
+    table.sort(reviews,function(a,b)
+        local function priority(x) return x.phase=="ready" and 3 or x.phase=="objectives" and 2 or 1 end
+        local x,y=priority(a),priority(b)
+        return x==y and a.blockedID<b.blockedID or x>y
+    end)
+    return #reviews>0 and reviews or nil
 end
 
 function AT.SameDungeonPrerequisiteReview(a,b,samePhase)
@@ -1393,7 +1415,11 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         end
     end
     if inspectScene and not selectedQuestID then
-        plan.prerequisiteRecovery=dungeonPrerequisiteRecovery(result,place,plan,scope)
+        plan.prerequisiteRecoveries=dungeonPrerequisiteRecoveries(result,place,plan,scope)
+        -- Preserve consumers that expect a unique, unambiguous blocker.
+        if plan.prerequisiteRecoveries and #plan.prerequisiteRecoveries==1 then
+            plan.prerequisiteRecovery=plan.prerequisiteRecoveries[1]
+        end
     end
     return plan
 end

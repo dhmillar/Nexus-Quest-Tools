@@ -3463,7 +3463,10 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         local t=math.abs(k-found)>1 and match(k,X,Y)
         if t then return false end
     end
-    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,r.floorZ,X,Y,h)~=true then return false end
+    -- A native Zone boundary can settle inside one packed ground
+    -- cell. Only the exact direct OpenMap owner above may retain
+    -- this already-solved segment without a lattice crossing.
+    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,r.floorZ,X,Y,h,open and true or false)~=true then return false end
     local function providers()
         return rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
             and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)

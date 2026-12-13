@@ -13179,7 +13179,7 @@ end
 
 -- Re-check an existing short signed segment's reciprocal ordinary ground.
 -- No point, edge or fallback route is produced here.
-function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H)
+function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,openSameCell)
     if (world~=0 and world~=1) or geometryEvidenceBuild()~="71139"
         or not (finite(x) and finite(y) and finite(z) and finite(X) and finite(Y) and finite(H)) then return false end
     local D=eligible(origin)
@@ -13194,7 +13194,18 @@ function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H)
     local function cell(u,v)return floor(u/step)-D.tx*D.cells,floor(v/step)-D.ty*D.cells end
     local i,j=cell(x,y)
     local I,J=cell(X,Y)
-    if i==I and j==J then return false end
+    if i==I and j==J then
+        if openSameCell~=true or len<.50^2 then return false end
+        -- The verified native body and projected coordinates may
+        -- differ slightly. Both observations must stay inside
+        -- this same cell even at the outer accepted sample error.
+        local a,b=(i+D.tx*D.cells)*step,(j+D.ty*D.cells)*step
+        local A,B=a+step,b+step
+        if math.min(x-a,X-a,y-b,Y-b,A-x,A-X,B-y,B-Y)<=.20 then return false end
+        local mask,floorZ,layered,narrow=bits(D,i,j)
+        return finite(mask) and mask>0 and finite(floorZ) and not layered and not narrow
+            and component(D,i,j)~=nil and abs(z-floorZ)<=2 and abs(H-floorZ)<=2
+    end
     local group=component(D,i,j)
     local function surface(a,b)
         if not group or component(D,a,b)~=group then return end
