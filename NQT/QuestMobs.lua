@@ -5616,6 +5616,106 @@ do
 end
 
 
+-- Exact Forever quest-briefing landmarks for held Incursion battle and rescue
+-- objectives (Efficient Games CC BY 4.0, b71346 English). This is a read-only
+-- checklist note, not a layer, portal, route or new combat/NPC target.
+do
+    local missions={
+        [81730]={"Duskwood Mission I: Defeat Worgen",10,"Hunt the worgen at the Rotting Orchard inside the Duskwood Nightmare Incursion.",{{448713,221171,10,0,"nightmare runner slain"},{448714,221172,10,5,"nightmare weaver slain"}}},
+        [81731]={"Duskwood Mission II: Defeat Ogres",10,"Hunt the ogres inside the Nightmare Incursion at the Vul’gol Ogre Mound.",{{448715,221174,3,1,"deranged ogre slain"},{448716,221175,3,2,"demented fire weaver slain"}}},
+        [81732]={"Duskwood Mission III: Defeat Dragonkin",10,"Look at the Yorgen Farmstead inside the Duskwood Nightmare Incursion.",{{448717,221200,3,0,"wyrmkin terrorwalker slain"},{448718,221176,10,3,"nightterror whelp slain"}}},
+        [81742]={"Duskwood Mission XIII: Defeat Ylanthrius",10,"Find Ylanthrius in the Yorgen Farmstead field inside the Nightmare Incursion.",{{448730,221204,1,1,"ylanthrius slain"}}},
+        [81744]={"Duskwood Mission XV: Defeat Amokarok",10,"Look for Amokarok at the campsite near the Rotting Orchard barn inside the Incursion.",{{448736,221207,1,1,"amokarok slain"}}},
+        [81745]={"Duskwood Mission XVI: Rescue Kroll Mountainshade",10,"Find sleeping Kroll in the Rotting Orchard guest house inside the Incursion. Escort him to safety.",{{448737,221210,1,0,"rescue kroll mountainshade"}}},
+        [81746]={"Duskwood Mission XVII: Rescue Alara Grovemender",10,"Find sleeping Alara in the Yorgen Farmstead stable inside the Incursion. Escort her to safety.",{{448738,221215,1,1,"rescue alara grovemender"}}},
+        [81747]={"Duskwood Mission XVIII: Rescue Elenora Marshwalker",10,"Find Elenora at the ruined farmhouse near Vul’gol Ogre Mound inside the Incursion. Escort her to safety.",{{448739,221216,1,0,"rescue elenora marshwalker"}}},
+        [81770]={"Ashenvale Mission III: Defeat Dragonkin",331,"Look for the dragonkin at Forest Song inside the Ashenvale Nightmare Incursion.",{{448804,221259,3,1,"wyrmkin nightstalker slain"},{448805,221260,10,2,"terror whelp slain"}}},
+        [81786]={"Hinterlands Mission I: Defeat Moonkin",47,"Find the Fallen Moonkin at Skulk Rock inside the Hinterlands Nightmare Incursion.",{{448821,221330,20,1,"fallen moonkin slain"}}},
+        [81787]={"Hinterlands Mission II: Defeat Giant Turtles",47,"Look for the turtles at Shaol’watha inside the Hinterlands Nightmare Incursion.",{{448822,221328,20,0,"dreamwater visejaw slain"}}},
+        [81788]={"Hinterlands Mission III: Defeat Dragonkin",47,"Look for the dragonkin at Agol’watha inside the Hinterlands Nightmare Incursion.",{{448823,221326,10,1,"wrath whelp slain"},{448824,221325,3,2,"wyrmkin starhunter slain"}}},
+        [81838]={"Hinterlands Mission XIV: Defeat Doomkin",47,"Find Doomkin on the deep ledge inside Skulk Rock in the Nightmare Incursion.",{{448878,221333,1,0,"doomkin slain"}}},
+        [81839]={"Hinterlands Mission XV: Defeat Ghamoo-Raja",47,"Look for Ghamoo-Raja in the Shaol’watha courtyard inside the Nightmare Incursion.",{{448882,221334,1,1,"ghamoo-raja slain"}}},
+        [81850]={"Hinterlands Mission XVI: Rescue Elianar Shadowdrinker",47,"Find Elianar at the troll fortification by Agol’watha inside the Incursion. Escort the druid to safety.",{{448889,221335,1,0,"rescue elianar shadowdrinker"}}},
+        [81851]={"Hinterlands Mission XVII: Rescue Serlina Starbright",47,"Find Serlina at the troll fortification nearest Shaol’watha inside the Incursion. Escort her to safety.",{{448890,221336,1,1,"rescue serlina starbright"}}},
+        [81855]={"Feralas Mission I: Defeat Children of Cenarius",357,"Look for the targets at the Twin Colossals inside the Feralas Nightmare Incursion.",{{448899,221375,10,0,"lost daughter slain"},{448900,221377,10,2,"vengeful son slain"}}},
+        [81857]={"Feralas Mission III: Defeat Dragonkin",357,"Look for the dragonkin at Oneiros inside the Feralas Nightmare Incursion.",{{448903,221369,10,0,"frenzied whelp slain"},{448904,221367,3,2,"wyrmkin berserker slain"}}},
+        [81868]={"Feralas Mission XIII: Defeat Tyrannikus",357,"Find Tyrannikus at the ruined temple at Oneiros inside the Nightmare Incursion.",{{448927,221393,1,0,"tyrannikus slain"}}},
+        [81871]={"Feralas Mission XV: Defeat Slirena",357,"Look for Slirena near the ziggurat at the Ruins of Ravenwind inside the Nightmare Incursion.",{{448931,221391,1,0,"slirena slain"}}},
+        [81872]={"Feralas Mission XVI: Rescue Mellias Earthtender",357,"Find Mellias by the stairs at Jademir Lake in Oneiros inside the Incursion. Escort the druid to safety.",{{448933,221395,1,1,"rescue mellias earthtender"}}},
+        [81873]={"Feralas Mission XVII: Rescue Nerene Brooksinger",357,"Find Nerene at the Twin Colossals campfire inside the Incursion. Escort the druid to safety.",{{448934,221398,1,0,"rescue nerene brooksinger"}}},
+        [81874]={"Feralas Mission XVIII: Rescue Jamniss Treemender",357,"Find Jamniss at the north edge of the Ruins of Ravenwind inside the Incursion. Escort her to safety.",{{448935,221399,1,1,"rescue jamniss treemender"}}},
+    }
+    local function clearStatus(Q,key,id)
+        local read=Q[key]
+        if not read then return true end
+        if type(read)~="function" then return end
+        local ok,s=pcall(read,id)
+        return ok and (public(s,"nil") or public(s,"boolean") and not s or public(s,"number") and s==0)
+    end
+    function AT.GetRankQuestIncursionMissionStep(qid,list)
+        local p=pos(qid) and missions[qid]
+        if not p or not public(list,"table") or #list~=#p[4] or not english() then return end
+        local build,version=cohortClientBuild()
+        if build~=71346 or version~="1.60.1" then return end
+        local Q=C_QuestLog
+        local faction=value(UnitFactionGroup,"player")
+        if faction~="Alliance" and faction~="Horde" then return end
+        if value(Q and Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        if not def or def[3]~=p[2] or def[9]~=p[1] or def[5]~="ffffffffffffffff" then return end
+        local i=value(Q.GetLogIndexForQuestID,qid)
+        local info=pos(i) and value(Q.GetInfo,i)
+        if not public(info,"table") or not pos(info.questID) or info.questID~=qid or not public(info.title,"string") or info.title~=p[1] then return end
+        for _,key in ipairs({"isHeader","isHidden","isComplete"}) do
+            local s=info[key]
+            if not public(s,"nil") and (not public(s,"boolean") or s) then return end
+        end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","ReadyForTurnIn","IsComplete"}) do
+            if not clearStatus(Q,key,qid) then return end
+        end
+        if type(Q.IsQuestFlaggedCompleted)=="function" then
+            local ok,paid=pcall(Q.IsQuestFlaggedCompleted,qid)
+            if not ok then return end
+            if public(paid,"boolean") and paid or public(paid,"number") and paid==1 then
+                if value(Q.IsRepeatableQuest,qid)~=true then return end
+            elseif not (public(paid,"nil") or public(paid,"boolean") and not paid or public(paid,"number") and paid==0) then return end
+        end
+        local touched,open={},false
+        for _,o in ipairs(list) do
+            if not public(o,"table") or not public(o.type,"string") or o.type~="monster" and o.type~="kill"
+                or not public(o.finished,"boolean") or not public(o.text,"string") or #o.text>190 then return end
+            local caption=cleanObjective(o.text)
+            local r
+            for _,w in ipairs(p[4]) do
+                if caption==w[5] then if r then return end;r=w end
+            end
+            if not r or touched[r[1]] then return end
+            if not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldGenericSubject,r[2])
+                or not nativeActionIdentity(o,fieldNPCSubject,r[2]) or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+            for _,fields in ipairs(fieldTypedSubjects) do
+                if fields~=fieldNPCSubject then
+                    for _,k in ipairs(fields) do if not public(o[k],"nil") then return end end
+                end
+            end
+            for _,k in ipairs({"objectiveType","typeId","typeID"}) do
+                local typ=o[k]
+                if not public(typ,"nil") and (not public(typ,"number") or typ~=0) then return end
+            end
+            local storage=o.storageIndex
+            if not public(storage,"nil") and (not public(storage,"number") or storage~=r[4]) then return end
+            local have,need=o.numFulfilled,o.numRequired
+            if not public(need,"number") or need~=r[3] or not public(have,"number") or have%1~=0 or have<0
+                or o.finished and have~=need or not o.finished and have>=need then return end
+            local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
+            if a and (tonumber(a)~=have or tonumber(b)~=need) then return end
+            touched[r[1]]=true
+            if not o.finished then open=true end
+        end
+        if open then return p[3] end
+    end
+end
+
+
 -- Native b71346 objective instructions cross-checked against actual
 -- progress observations. This is a passive note, never an actor or GPS pin.
 do

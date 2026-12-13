@@ -5842,6 +5842,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
+        local missionStep=call(AT.GetRankQuestIncursionMissionStep,row.id,list)
+        if is(missionStep,"string") then add(missionStep,0,.56,.86,.83) end
         local methods=knownToolMethods
         if methods==nil then methods=call(AT.GetRankQuestSuppliedToolMethods,row.id,list) end
         for _,method in ipairs(is(methods,"table") and methods or {}) do

@@ -1398,7 +1398,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.
         local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="nearby" or kind=="nearby-turn-in")
-        if (waypoint or auto) and status=="routed" and controllerWalkPhase() then
+        local explicit=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="hud"
+        if (waypoint or auto or explicit) and status=="routed" and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
         if not pad then suspendWorldProjection("OpenMap controller view");return end
@@ -1421,7 +1422,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if pad and not waypoint then
         pad.autoSource=kind
         pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
-            kind=="nearby-turn-in")
+            kind=="nearby-turn-in",kind=="hud")
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
     if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then

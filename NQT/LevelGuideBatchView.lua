@@ -6737,6 +6737,38 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             or q.journeyTurnInActor and actor~=q.journeyTurnInActor then return end
         return {map=map,actor=actor,textOnly=true,faction=faction,neighborhood=neighborhood}
     end
+    local function localOrdinaryObjectives(q,rows)
+        if not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>12 then return end
+        -- Full native counters must agree with the complete ordinary
+        -- template. Some updates expose a dense partial objective list.
+        local definition=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+        local template=definition and definition[9]==q.name and definition[10]
+        if type(template)~="table" or #template~=#rows then return end
+        local expected,seen={},{}
+        for _,o in ipairs(template) do
+            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+            if not kind or not id(o[3]) then return end
+            local token=kind..":"..o[3]
+            expected[token]=(expected[token] or 0)+1
+        end
+        local n,done=0,0
+        for i,o in pairs(rows) do
+            n=n+1
+            if not id(i) or i>#rows or n>#rows or not ordinary(o) or type(o)~="table"
+                or not ordinary(o.type) or (o.type~="item" and o.type~="monster")
+                or not id(o.numRequired) or not ordinary(o.numFulfilled) or type(o.numFulfilled)~="number"
+                or o.numFulfilled<0 or o.numFulfilled>o.numRequired or o.numFulfilled%1~=0
+                or not ordinary(o.finished) or type(o.finished)~="boolean"
+                or o.finished~=(o.numFulfilled==o.numRequired) then return end
+            local title=safeTitle(o.text)
+            local token=o.type..":"..o.numRequired
+            if not title or seen[title] or not expected[token] or expected[token]<1
+                or read(AT.IsScriptedQuestObjective,q.id,o,title)~=false then return end
+            expected[token]=expected[token]-1;seen[title]=true
+            if o.finished then done=done+1 end
+        end
+        if n==#rows then return n,done end
+    end
     -- Reached the end of the visible ordinary kill/collect work, not the
     -- end of the quest. A surviving native waypoint cannot prove there
     -- is an objective left. This state never supplies a map or XP.
@@ -6764,33 +6796,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and ordinary(live.isHeader) and live.isHeader~=true and ordinary(live.isHidden) and live.isHidden~=true
             and ordinary(live.isTask) and live.isTask~=true and safeTitle(live.title)==q.name
             and ordinary(live.isComplete) and (live.isComplete==nil or live.isComplete==false or live.isComplete==0)) then return end
-        if type(rows)~="table" or #rows<1 or #rows>12 then return end
-        -- Full native counters must agree with the complete ordinary
-        -- template. Some updates expose a dense partial objective list.
-        local definition=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-        local template=definition and definition[9]==q.name and definition[10]
-        if type(template)~="table" or #template~=#rows then return end
-        local expected,seen={},{}
-        for _,o in ipairs(template) do
-            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
-            if not kind or not id(o[3]) then return end
-            local token=kind..":"..o[3]
-            expected[token]=(expected[token] or 0)+1
-        end
-        local n=0
-        for i,o in pairs(rows) do
-            n=n+1
-            if not id(i) or i>#rows or n>#rows or not ordinary(o) or type(o)~="table"
-                or not ordinary(o.type) or (o.type~="item" and o.type~="monster")
-                or not id(o.numRequired) or not id(o.numFulfilled) or o.numFulfilled~=o.numRequired
-                or not ordinary(o.finished) or o.finished~=true then return end
-            local title=safeTitle(o.text)
-            local token=o.type..":"..o.numRequired
-            if not title or seen[title] or not expected[token] or expected[token]<1
-                or read(AT.IsScriptedQuestObjective,q.id,o,title)~=false then return end
-            expected[token]=expected[token]-1;seen[title]=true
-        end
-        if n==#rows then return n end
+        local n,done=localOrdinaryObjectives(q,rows)
+        if n and n==done then return n end
     end
     local localWorkOrder={awaiting_hand_in=1,objectives=2,turn_in=3}
     -- This is explanatory only. Don't resurrect a stale cached block after
@@ -6865,7 +6872,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         return {id=q.id,name=q.name,ready=ready,delay=delay,hint=hint,objective=objective}
     end
-    function pane:ReadCurrentWork()
+    function pane:ReadCurrentWork(only,liveObjectives)
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
         local guid=characterKey()
@@ -6875,9 +6882,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
         local best,stalled,reputation
         local reactions={}
-        for _,a in ipairs(s.places or {}) do
+        for _,a in ipairs(only and {only.place} or s.places or {}) do
             if a.kind=="zone" then
-                for _,q in ipairs(a.quests or {}) do
+                for _,q in ipairs(only and {only.quest} or a.quests or {}) do
                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
                     local standing
@@ -6899,7 +6906,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                         -- An exact conflicting chart wins over a native
                         -- quest's associated area, even without local POIs.
                         local objectives=phase=="objectives" and (not data or data.map==map)
-                            and read(Q and Q.GetQuestObjectives,q.id)
+                            and (liveObjectives or read(Q and Q.GetQuestObjectives,q.id))
                         if phase=="objectives" and type(objectives)=="table" then
                             local settled=localObjectivesSettled(q,a,s,map,data,objectives)
                             if settled then phase,data="awaiting_hand_in",{map=map,textOnly=true,settled=settled} end
@@ -6942,6 +6949,89 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and a.x==b.x and a.y==b.y and a.textOnly==b.textOnly and a.faction==b.faction
             and (not a.textOnly or a.objective==b.objective and a.hint==b.hint
                 and a.team==b.team and a.neighborhood==b.neighborhood)
+    end
+    do
+        local function pulseScope()
+            local s,Q=w.result,C_QuestLog
+            local active=pane.work
+            local stamp=s and s.levelingOfferIdentity
+            local scope=frame.areaMode=="leveling" and frame:GetLevelingColdScope()
+            if not (scope and active and pane:IsVisible() and pane.census==s and stamp and Q
+                and (active.phase=="objectives" or active.phase=="awaiting_hand_in")
+                and active.owner==AT.char and stamp.owner==active.owner
+                and active.guid==characterKey() and stamp.guid==active.guid
+                and active.level==s.level and active.level==read(AT.GetLiveLevelGuideLevel)
+                and stamp.faction==read(UnitFactionGroup,"player")
+                and active.map==s.currentMap and active.raw==s.rawPlayerMap
+                and stamp.rawMapID==active.raw and active.raw==read(C_Map and C_Map.GetBestMapForUnit,"player")
+                and active.place.map==active.map and active.place.id==s.currentPlaceID
+                and read(IsInInstance)==false and read(IsIndoors)==false
+                and read(UnitOnTaxi,"player")==false) then return end
+            return scope,active,s,Q
+        end
+        local pulse
+        function frame:ObserveSettlingLevelingWork()
+            local scope,active=pulseScope()
+            if not scope then pulse=nil;return end
+            -- This is a short follow-up to a native progress notice, not
+            -- periodic quest-log scanning. Retain the same visible quest
+            -- across the normal rebuild that handles the original event.
+            pulse={scope=scope,id=active.id,owner=active.owner,guid=active.guid,map=active.raw,level=active.level,left=3}
+        end
+        function frame:RefreshSettlingLevelingWork()
+            local pending=pulse
+            if not pending then return end
+            local scope,active,s,Q=pulseScope()
+            if not scope or scope~=pending.scope or active.id~=pending.id or active.owner~=pending.owner
+                or active.guid~=pending.guid or active.raw~=pending.map or active.level~=pending.level then
+                pulse=nil;return
+            end
+            if w:HasQueuedGuideCensus() then return end
+            if pending.delay then
+                pending.delay=pending.delay-1
+                if pending.delay>0 then return end
+                pending.delay=nil
+            end
+            pending.left=pending.left-1
+            if pending.left==1 then pending.delay=3 elseif pending.left==0 then pulse=nil end
+            local q=active.id
+            local entries,count=read(Q.GetNumQuestLogEntries)
+            local index=read(Q.GetLogIndexForQuestID,q)
+            local row=id(index) and id(entries) and index<=entries and read(Q.GetInfo,index)
+            if not (ordinary(count) and type(count)=="number" and count==s.listedQuestCount
+                and type(row)=="table" and ordinary(row) and id(row.questID) and row.questID==q
+                and ordinary(row.isHeader) and row.isHeader==false and ordinary(row.isHidden) and row.isHidden==false
+                and ordinary(row.isTask) and row.isTask~=true and safeTitle(row.title)==active.name
+                and ordinary(row.isComplete) and s.listedQuestIDs and s.listedQuestIDs[q]
+                and read(Q.IsOnQuest,q)==true and read(Q.IsQuestFlaggedCompleted,q)==false
+                and read(Q.IsFailed,q)==false and read(Q.IsQuestDisabledForSession,q)==false
+                and active.quest.journeyNativeMap==active.map
+                and read(AT.GetLevelGuidePlayerZoneChart,read(Q.GetQuestUiMapID,q,true))==active.map) then return end
+            local rows=read(Q.GetQuestObjectives,q)
+            local n,done=localOrdinaryObjectives(active.quest,rows)
+            if not n then return end
+            local ok,ready=pcall(Q.ReadyForTurnIn,q)
+            if not ok or not ordinary(ready) then return end
+            if ready==true or ready==1 then
+                -- A stale positive flag can arrive before the final ordinary
+                -- counter. Let the canonical census validate the named hand-in.
+                if n==done and (row.isComplete==true or row.isComplete==1)
+                    and w:RefreshJourneyEvidence(s.level,s.levelingOfferIdentity) then
+                    pulse=nil
+                    w.OnJourneyViewChanged()
+                    return true
+                end
+            elseif (ready==nil or ready==false or ready==0)
+                and (row.isComplete==nil or row.isComplete==false or row.isComplete==0) then
+                local next=pane:ReadCurrentWork(active,rows)
+                if next and (next.phase~=active.phase or next.objective~=active.objective or next.hint~=active.hint) then
+                    -- Rendering uses the same current census; changing a
+                    -- local objective never changes new-offer totals or XP.
+                    frame:Update()
+                    return true
+                end
+            end
+        end
     end
     pane.localWork=theme.button(pane,"Review local quest",143,28,0,0,function(b)
         local intent=pane.workPress
@@ -11094,7 +11184,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             locationElapsed=locationElapsed+delta
             if locationElapsed>=1 then
                 locationElapsed=0
-                if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster() then fieldElapsed=0;return end
+                if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
+                    or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
             end
         else locationElapsed=0 end
         if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then

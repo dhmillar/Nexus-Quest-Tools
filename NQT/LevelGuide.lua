@@ -17993,6 +17993,9 @@ local function buildWindow()
         end
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
         local batchView=w.batchView
+        if batchView and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ITEM_UPDATE" or event=="QUEST_COMPLETE") then
+            safe(batchView.ObserveSettlingLevelingWork,batchView)
+        end
         if batchView and not w:IsShown() then
             if event=="PLAYER_ENTERING_WORLD" then
                 safe(batchView.ForgetClosedBagOffer,batchView,false,true)

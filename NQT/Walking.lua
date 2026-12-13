@@ -2420,10 +2420,11 @@ end
 -- OpenMap controller. A rendered line is not a new target, tracking,
 -- route solve, pin/arrival authority, or permission to use recorded-only
 -- or protected positions.
-function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
+function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit)
     local saved,c=lastPublished,candidateCache
     local warm=c and c.warmNative
-    local issued=saved and (turnIn and saved.readyController or not turnIn and saved.autoController)
+    local issued=saved and (explicit and saved.explicitController or not explicit
+        and (turnIn and saved.readyController or not turnIn and saved.autoController))
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
     if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
         and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.road
@@ -2432,7 +2433,11 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
         and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
             or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
             or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
-    if turnIn then
+    if explicit then
+        warm=issued.owner
+        if turnIn or not (warm and safe(issued.current)==true and not saved.turnIn and not c.turnIn
+            and #c.points==1 and exactDryRetryGoal(c.points[1],goal)) then return end
+    elseif turnIn then
         warm=issued.owner
         if not (saved.turnIn and c.turnIn and not c.liveUnit and #c.points==1
             and exactDryRetryGoal(saved.primary,goal) and exactDryRetryGoal(c.points[1],goal)) then return end
@@ -2471,14 +2476,16 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
     local build,atlas,worlds,terrain,tiles=issued.build,issued.atlas,issued.worlds,issued.terrain,issued.tiles
     local epoch=nativePinPlacementRevision
     local startX,startY,startZ,startWorld
-    local sourceMode=turnIn and "nearby-turn-in" or "nearby"
+    local sourceMode=explicit and "hud" or turnIn and "nearby-turn-in" or "nearby"
     local function same()
         return rawequal(lastPublished,saved) and rawequal(candidateCache,c) and rawequal(path.waypoints,points)
             and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
             and rawequal(worlds[issued.world],terrain) and rawequal(terrain.tiles,tiles)
             and rawequal(C_Map,maps) and rawequal(C_QuestLog,log) and rawequal(C_SuperTrack,stock)
             and rawequal(AT.char,character) and rawequal(AT.db,settings) and settings.enabled~=false
-            and settings.showQuestRoute~=false and settings.autoFocus==true and warm.generation==warmNativeGeneration
+            and settings.showQuestRoute~=false
+            and (explicit and safe(issued.current)==true
+                or not explicit and settings.autoFocus==true and warm.generation==warmNativeGeneration)
             and rawequal(warm.maps,maps) and rawequal(warm.owner,character) and rawequal(warm.settings,settings)
             and rawequal(warm.stock,stock) and rawequal(warm.log,log) and epoch==nativePinPlacementRevision
             and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
@@ -2511,7 +2518,12 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
             and goal.map==goalMap and goal.x==goalX and goal.y==goalY and #points<=128
             and off(failed,quest) and off(disabled,quest)) then return false end
         local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
-        if kind~=nil and safe(stock.GetHighestPrioritySuperTrackingType)~=kind then return false end
+        if kind~=nil then
+            if explicit then
+                local ok,priority=pcall(stock.GetHighestPrioritySuperTrackingType)
+                if not ok or not clean(priority) or (priority~=nil and priority~=kind) then return false end
+            elseif safe(stock.GetHighestPrioritySuperTrackingType)~=kind then return false end
+        end
         for _,name in ipairs(postCreditStockConflicts) do
             local read=rawget(stock,name)
             if not clean(read) or type(read)=="function" and not off(read) then return false end
@@ -2617,6 +2629,8 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
         local lok,a,b=pcall(localRead,quest,map)
         local gok,m,u,v=pcall(globalRead,quest)
         if not (lok and gok and clean(a) and clean(b) and clean(m) and clean(u) and clean(v)) then return false end
+        if explicit and not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
+            and a==goalX and b==goalY and u==goalX and v==goalY and currentOrdinaryPOI()) then return false end
         if a==nil and b==nil and m==nil and u==nil and v==nil then
             -- The stock map can load an exact typed objective before
             -- either waypoint accessor. A throw/partial answer never
@@ -2654,8 +2668,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
         local playerSide=safe(UnitFactionGroup,"player")
         local tracked=safe(watch)
         if not (same() and clean(stamp) and stamp==build and clean(playerSide) and playerSide==side
-            and finite(id) and id==quest and clean(source) and source==sourceMode and finite(tracked) and tracked==quest
-            and safe(tracking)==true and safe(held,quest)==true
+            and finite(id) and id==quest and clean(source) and source==sourceMode
+            and (explicit or finite(tracked) and tracked==quest and safe(tracking)==true)
+            and safe(held,quest)==true
             and (turnIn and safe(ready,quest)==true or not turnIn and off(ready,quest))
             and finite(active) and active==goal.map and off(city,active) and verifiedOutdoors()
             and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
@@ -2707,6 +2722,13 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
             local Z,W,X,Y=currentFloorSample()
             if not (finite(Z) and W==world and (X-x)^2+(Y-y)^2<=.03^2 and math.abs(Z-z)<=.20
                 and rawequal(mapHit,maps.GetMapInfoAtPosition) and same()) then return false end
+        end
+        if explicit then
+            local a,k=safe(AT.GetWalkingNavigationID)
+            local Z,W,X,Y=currentFloorSample()
+            if a~=quest or not clean(k) or k~=sourceMode or not finite(Z) or W~=world
+                or (X-x)^2+(Y-y)^2>.03^2 or math.abs(Z-z)>.20
+                or not noPin() or not pointCurrent() or not same() then return false end
         end
         startX,startY,startZ,startWorld=x,y,z,world
         return true
@@ -4696,6 +4718,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
             firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
+        if not road and source=="hud" and not turnIn and #cache.points==1 then
+            state.explicitOpenMapObjective=safe(AT.CaptureExplicitOpenMapObjectiveScope,quest)
+        end
         if quest==WAYPOINT_ID and not road and cache.nativeProjection and cache.rawPin
             and (cache.nativeOwner or cache.openOwner) and C_Map
             and (cache.rawPin.map==947 or cache.rawPin.map==1414 or cache.rawPin.map==1415) then
@@ -4836,7 +4861,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         local readyProof=state.turnIn and not cache.liveUnit and #cache.points==1
             and not state.path.nearbyApproach and not state.path.verifiedTurnInApproach
             and exactDryRetryGoal(state.primaryTargets[1],state.best)
-        if not state.road and (objectiveProof or readyProof) then
+        local explicitProof=type(state.explicitOpenMapObjective)=="function" and not state.turnIn
+            and not cache.stale and #cache.points==1 and #state.primaryTargets==1
+            and exactDryRetryGoal(state.primaryTargets[1],state.best)
+            and exactDryRetryGoal(cache.points[1],state.best) and safe(state.explicitOpenMapObjective)==true
+        if not state.road and (objectiveProof or readyProof or explicitProof) then
             -- Only remember the original build, character and atlas of
             -- the ordinary path. This is not a native marker or new authority.
             local atlas,world=AT.NQTDB,state.originWorld
@@ -4846,10 +4875,16 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                 local _,build=safe(GetBuildInfo)
                 if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
                     local issued={build=build,atlas=atlas,worlds=worlds,world=world,terrain=terrain,tiles=terrain.tiles}
-                    if objectiveProof then lastPublished.autoController=issued else
+                    if objectiveProof then lastPublished.autoController=issued end
+                    if explicitProof or readyProof then
                         issued.owner={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,maps=C_Map,
                             log=C_QuestLog,stock=C_SuperTrack,side=state.faction==1 and "Alliance" or state.faction==2 and "Horde"}
-                        lastPublished.readyController=issued
+                        if explicitProof then
+                            issued.current=state.explicitOpenMapObjective
+                            lastPublished.explicitController=issued
+                        else
+                            lastPublished.readyController=issued
+                        end
                     end
                 end
             end

@@ -821,12 +821,33 @@ end
 function AT.FocusQuestFromOpenMap(id)
     if (InCombatLockdown and InCombatLockdown()) or not manualEligible(id,true) then return false end
     retireCrossWalkForManual(id)
+    local previous=runtime.openMapObjectiveChoice
+    if manualHUDQuest~=id or manualFromMap~="openmap" or not previous
+        or not rawequal(previous.char,AT.char) or not rawequal(previous.db,AT.db) then
+        runtime.openMapObjectiveChoice={quest=id,char=AT.char,db=AT.db}
+    end
     manualHUDQuest,manualWasReady,manualFromMap=id,completed(id),"openmap"
     restoreMapQuestOnce,reassertMapQuestOnce=nil,nil
     local releasedPickup=call(AT.ReleaseLevelGuideJourneyPickup)==true
     call(AT.RefreshQuestRoute)
     if releasedPickup then call(AT.RefreshWorldRoute) end
     return true
+end
+
+-- This private receipt proves an actual explicit OpenMap quest choice.
+-- It does not pick an objective or grant any stock supertracking rights.
+function AT.CaptureExplicitOpenMapObjectiveScope(id)
+    local choice=runtime.openMapObjectiveChoice
+    if not choice or choice.quest~=id then return end
+    local function current()
+        local nav,source=AT.GetQuestNavigationID()
+        return nav==id and source=="hud" and manualHUDQuest==id and manualFromMap=="openmap"
+            and not manualWasReady and rawequal(runtime.openMapObjectiveChoice,choice)
+            and rawequal(choice.char,AT.char) and rawequal(choice.db,AT.db)
+            and rawequal(Q,C_QuestLog) and rawequal(M,C_Map)
+            and call(Q.IsOnQuest,id)==true and call(Q.ReadyForTurnIn,id)==false
+    end
+    if current() then return current end
 end
 
 local function rejectsCensusFocus(ids)
