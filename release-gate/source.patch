@@ -1,81 +1,341 @@
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index dcf4bad..00b5f2f 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -880,32 +880,33 @@ do
+             and far.preferredCount-far.preferredZero<=16) then return end
+         local Q=C_QuestLog
+         if not Q then return end
+-        local peak,second,total,count=0,0,0,0
++        local awards,total,count={},0,0
+         for _,r in ipairs(far.rows) do
+             if r.actionable and not r.partyDeferred and not knownNoXP(r) then
+                 local source=far.sources[r.id]
+                 if not (source and source.offerMap==far.map and far.map~=snapshot.currentMap
+                     and r.action=="pick_up" and r.xpConfidence=="verified" and id(r.xp)
+                     and not (r.completionWindow or r.delivery or r.crossChartWork or r.groupAdvice)) then return end
+-                if r.xp>peak then peak,second=r.xp,peak
+-                elseif r.xp>second then second=r.xp end
++                awards[#awards+1]=r.xp
+                 total,count=total+r.xp,count+1
+             end
+         end
+         if total~=far.preferredVerified or count~=far.preferredCount-far.preferredZero then return end
++        table.sort(awards,function(a,b)return a>b end)
+         for i=2,#candidates do
+             local candidate=candidates[i]
+             if candidate.tier~=2 then break end
+             local near=candidate.area
+             if near.here and near.map==snapshot.currentMap then
+                 -- This is a first-level choice, not a replacement for
+-                -- the larger complete-zone forecast. Limit the pair to
+-                -- ordinary logs with space, avoiding the separate capacity
+-                -- comparison and its own character-sized first batch.
++                -- the larger complete-zone forecast. Only compare bounded
++                -- same-contact courses with space, apart from slot ranking.
+                 local n=near.confirmed
+-                local pair=n==2 and count>=3 and slots>=5
+-                local bound=pair and peak+second or peak
+-                if not (near.prospects and (n==1 or pair) and near.preferredCount==n
++                local course=n>=2 and n<=4 and count>n and slots>=5
++                if n~=1 and not course then return end
++                local bound=0
++                for j=1,n do bound=bound+awards[j] end
++                if not (near.prospects and near.preferredCount==n
+                     and near.preferredEstimated==0 and near.preferredUnknown==0
+                     and near.preferredZero==0 and id(near.preferredVerified)
+                     and near.preferredVerified>bound and near.preferredVerified<total) then return end
+@@ -925,16 +926,24 @@ do
+                 local proof=read(AT.GetLevelingLocalPayoutEvidence,near,snapshot,slots)
+                 if not (proof and proof.count==n and proof.reported==near.preferredVerified and not proof.carriedPreparation) then return end
+                 local row,peer,actor=rows[1],rows[2]
+-                if pair then
++                local titles
++                if course then
+                     if not exactKnownStandardSlots(Q,snapshot,slots) then return end
+-                    actor=read(AT.GetLevelingLocalLevelPair,near,row,peer,snapshot)
++                    actor=read(AT.GetLevelingLocalLevelCourse,near,rows,snapshot)
+                     if not actor then return end
+-                    -- If one local quest can bridge the gap on its own,
+-                    -- don't claim that both payouts are needed.
+-                    bound=math.max(bound,row.xp,peer.xp)
++                    -- The recommendation is for a complete course. Do not
++                    -- advertise n stops when a smaller subset can already pay.
++                    local least=rows[1].xp
++                    titles={}
++                    for _,step in ipairs(rows) do
++                        least=math.min(least,step.xp)
++                        titles[#titles+1]=step.name
++                    end
++                    bound=math.max(bound,proof.reported-least)
+                 end
+                 local witness={otherId=far.id,quest=row.id,questName=row.name,localXP=proof.reported,
+-                    remotePeak=bound,remoteXP=total,count=n,peer=peer and peer.id,peerName=peer and peer.name,actor=actor}
++                    remotePeak=bound,remoteXP=total,count=n,peer=peer and peer.id,peerName=peer and peer.name,
++                    actor=actor,titles=titles}
+                 snapshot.levelingNextLevelRank=witness
+                 witness.applied=inside(witness,rewardGap(snapshot))
+                 if witness.applied then
+@@ -946,7 +955,9 @@ do
+                             and read(Q.IsQuestDisabledForSession,r.id)==false
+                             and read(Q.IsQuestTrivial,r.id)==false
+                     end
+-                    if not stillExact(row) or peer and not stillExact(peer) then snapshot.levelingNextLevelRank=nil;return end
++                    for _,step in ipairs(rows) do
++                        if not stillExact(step) then snapshot.levelingNextLevelRank=nil;return end
++                    end
+                     for _,r in ipairs(far.rows) do
+                         if r.actionable and not r.partyDeferred and not knownNoXP(r) and not stillExact(r) then
+                             snapshot.levelingNextLevelRank=nil;return
+@@ -1832,6 +1843,9 @@ function AT.FormatLevelingDecisionLine(receipt)
+         if advance.count==2 then
+             return ("%s: two local quests can cover the next level (%s XP after both hand-ins). %s has more total XP.")
+                 :format(a.name,rewardNumber(advance.localXP),b.name)
++        elseif advance.count>2 then
++            return ("%s: %d local quests can cover the next level (%s XP after all hand-ins). %s has more total XP.")
++                :format(a.name,advance.count,rewardNumber(advance.localXP),b.name)
+         end
+         return ("%s: one quest can cover the next level (%s XP after hand-in). %s has more total XP.")
+             :format(a.name,rewardNumber(advance.localXP),b.name)
+@@ -1881,7 +1895,11 @@ local function showDecisionReceipt(button)
+                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
+     end
+     local advance=decision.localNextLevel
+-    if advance and advance.count==2 then
++    if advance and advance.count>2 then
++        tip:AddLine(("%s: %s reported XP after all %d hand-ins to %s. All pickups and recorded work are here; %s has %s across more quests. No time comparison.")
++            :format(table.concat(advance.titles,", "),rewardNumber(advance.localXP),advance.count,advance.actor,
++                decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
++    elseif advance and advance.count==2 then
+         tip:AddLine(("%s and %s: %s reported XP after both hand-ins to %s. Both pickups and all recorded work are here; %s has %s across more quests. No time comparison.")
+             :format(advance.questName,advance.peerName,rewardNumber(advance.localXP),advance.actor,
+                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
+@@ -2212,21 +2230,31 @@ local function pickupCompatible(a,b)
+ end
+ AT.LookupIndependentLevelingSlotPair=pickupCompatible
+ 
+--- Match both native starts independently and require one exact NPC for
+--- pickup and both hand-ins. The caller has separately proved that all
+--- work is on this chart and each reward is a current native amount.
+-function AT.GetLevelingLocalLevelPair(area,first,peer,s)
+-    if not pickupCompatible(first,peer) then return end
+-    local a=pickupContact(area,first,area.map) or stockPreviewContact(area,first,s)
+-    local b=pickupContact(area,peer,area.map) or stockPreviewContact(area,peer,s)
+-    if not (a and b and a.map==b.map and a.npc==b.npc and a.actor==b.actor and a.faction==b.faction
+-        and math.abs(a.x-b.x)+math.abs(a.y-b.y)<=.003) then return end
+-    local used={}
+-    for _,item in ipairs({first,peer}) do
++-- Match each native pickup independently. Every member starts and pays
++-- at the same verified NPC; all objectives are already proved on this chart.
++function AT.GetLevelingLocalLevelCourse(area,rows,s)
++    if #rows<2 or #rows>4 then return end
++    local start
++    local contacts,used={},{}
++    for i,item in ipairs(rows) do
++        for j=1,i-1 do
++            if not pickupCompatible(item,rows[j]) then return end
++        end
++        local contact=pickupContact(area,item,area.map) or stockPreviewContact(area,item,s)
++        if not contact then return end
++        start=start or contact
++        if contact.map~=start.map or contact.npc~=start.npc or contact.actor~=start.actor
++            or contact.faction~=start.faction then return end
+         local ending=read(AT.GetLevelingSameChartPayout,item.id,area.map,s)
+         local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[item.id]
+-        if not (ending and ending.entity==a.npc and ending.actor==a.actor
++        if not (ending and ending.entity==start.npc and ending.actor==start.actor
+             and def and type(def[10])=="table") then return end
++        -- Tight point agreement for each pair, not a chained tolerance.
++        contacts[i]=contact
++        for j=1,i-1 do
++            local other=contacts[j]
++            if math.abs(contact.x-other.x)+math.abs(contact.y-other.y)>.003 then return end
++        end
+         for _,o in ipairs(def[10]) do
+             if o[1]==2 then
+                 if not id(o[2]) or used[o[2]] and used[o[2]]~=item.id then return end
+@@ -2234,7 +2262,11 @@ function AT.GetLevelingLocalLevelPair(area,first,peer,s)
+             end
+         end
+     end
+-    return a.actor
++    return start.actor
++end
++-- Keep the two-member evidence API for adjacent planner paths/tests.
++function AT.GetLevelingLocalLevelPair(area,first,peer,s)
++    return AT.GetLevelingLocalLevelCourse(area,{first,peer},s)
+ end
+ 
+ local function contactCompanions(plan,active,slots,previewOnly)
+@@ -5272,7 +5304,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
+                 comparison=fmt(r.slotPass.localXP).." XP with current log space"
+                 upside=r.compared.name.." / more total XP"
+             elseif r and r.localNextLevel then
+-                comparison=fmt(r.localNextLevel.localXP)..(r.localNextLevel.count==2 and " XP after two hand-ins" or " XP after one hand-in")
++                local n=r.localNextLevel.count
++                comparison=fmt(r.localNextLevel.localXP)..(n>=3 and (" XP after %d hand-ins"):format(n)
++                    or n==2 and " XP after two hand-ins" or " XP after one hand-in")
+                 upside=r.compared.name.." / more total XP"
+             elseif r and r.localPayout then
+                 comparison=fmt(r.localPayout.reported).." XP reported here"
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 1a220f2..2736921 100644
+index 2736921..2639834 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1870
-+## Version: 1.5.1871
+-## Version: 1.5.1871
++## Version: 1.5.1872
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PlayerILVL.lua b/NQT/PlayerILVL.lua
-index d79465a..c4a436c 100644
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -694,9 +694,17 @@ local function makeWindow()
-     local title=label(header,"GameFontNormalLarge");title:SetPoint("TOPLEFT",10,-8);title:SetText("Player ILVL")
-     summary=label(window)
-     summary:SetPoint("TOPLEFT",16,-39);summary:SetTextColor(.77,.69,.55)
--    local close=button(window,"NQTPlayerILVLClose","×",29,26);close:SetPoint("TOPRIGHT",-9,-8)
-+    local function input(b)
-+        -- All header controls must win over the mouse-enabled title strip.
-+        if b.SetFrameLevel and header.GetFrameLevel then b:SetFrameLevel(header:GetFrameLevel()+2) end
-+        b:EnableMouse(true)
-+        if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
-+        if b.Enable then b:Enable() end
-+        return b
-+    end
-+    local close=input(button(window,"NQTPlayerILVLClose","×",29,26));close:SetPoint("TOPRIGHT",-9,-8)
-     close:SetScript("OnClick",function() window:Hide() end)
--    local refresh=button(window,"NQTPlayerILVLRefresh","",26,26)
-+    local refresh=input(button(window,"NQTPlayerILVLRefresh","",26,26))
-     refresh:SetPoint("RIGHT",close,"LEFT",-4,0)
-     local arrow=refresh:CreateTexture(nil,"ARTWORK")
-     arrow:SetSize(18,18);arrow:SetPoint("CENTER")
-@@ -719,16 +727,26 @@ local function makeWindow()
-     window.levelColumn=label(window,"GameFontNormal");window.levelColumn:SetText("Item level")
-     scroll=CreateFrame("ScrollFrame","NQTPlayerILVLScroll",window,"UIPanelScrollFrameTemplate")
-     body=CreateFrame("Frame",nil,scroll);body:SetHeight(1);scroll:SetScrollChild(body)
--    local function check(name,caption,x,y)
--        local b=CreateFrame("CheckButton",name,window,"UICheckButtonTemplate")
--        b:SetSize(21,21);b:SetPoint("TOPLEFT",x,y)
--        local l=label(b);l:SetPoint("LEFT",b,"RIGHT",3,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
--        if b.SetHitRectInsets then b:SetHitRectInsets(0,-69,0,0) end
-+    local function check(name,caption,width)
-+        -- The caption is inside the CheckButton, not an extended hit area
-+        -- across the draggable title. Keep the native checkbox art square.
-+        local b=input(CreateFrame("CheckButton",name,window,"UICheckButtonTemplate"))
-+        b:SetSize(width,22)
-+        if b.SetHitRectInsets then b:SetHitRectInsets(0,0,0,0) end
-+        for _,getter in ipairs({"GetNormalTexture","GetPushedTexture","GetHighlightTexture",
-+            "GetCheckedTexture","GetDisabledCheckedTexture","GetDisabledTexture"}) do
-+            local t=safe(b[getter],b)
-+            if t then
-+                t:ClearAllPoints();t:SetPoint("LEFT",b,"LEFT",0,0);t:SetSize(21,21)
-+            end
-+        end
-+        local l=label(b);l:SetPoint("LEFT",b,"LEFT",24,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
-         return b
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+index 6416b62..1c70cb2 100644
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -627,11 +627,17 @@ do
+             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
+             local finished=field(row,"finished")
+             if (kind=="item" or kind=="monster") and id(total) and number(count) and count%1==0 then
+-                local complete=finished==true or count>=total
++                -- A full counter can precede native credit. An unavailable
++                -- completion flag is not evidence that this step just changed.
++                local complete
++                if finished==false then complete=false
++                elseif finished==true and count>=total then complete=true end
+                 local previous=rows[i]
+                 if not previous or previous.kind~=kind or previous.total~=total then
+                     rows[i]={kind=kind,total=total,completed=complete}
+-                elseif complete and not previous.completed then
++                elseif previous.completed==nil then
++                    previous.completed=complete
++                elseif complete==true and previous.completed==false then
+                     previous.completed=true
+                     if allow and not state.completed and #queue<12 then
+                         local label=cleanChatText(field(row,"text"))
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+index b4611b8..6040a18 100644
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1162,6 +1162,7 @@ local function renderControllerCrossing(map,status,quest)
+     local scoped,hit,info,city,cell=maps.GetUserWaypointPositionForMap,maps.GetMapInfoAtPosition,maps.GetMapInfo,
+         maps.IsCityMap,AT.IsBundledRawStockWaypointCell
+     local alias=aliasWorld==0 or aliasWorld==1
++    local islandChart=AT.IsTeldrassilTravelChart
+     local initialX,initialY
+     local function overviewSame()
+         if not alias then return true end
+@@ -1181,8 +1182,11 @@ local function renderControllerCrossing(map,status,quest)
+         end
+         local types=Enum and Enum.UIMapType
+         local zone,continent=types and types.Zone or 3,types and types.Continent or 2
++        local island=call(islandChart,goal.map)
+         if raw.map~=rawChart or not apiSame() or type(read)~="function" or not clean(read)
+-            or call(AT.IsTeldrassilTravelChart,goal.map)~=false or call(city,goal.map)~=false
++            or not rawequal(islandChart,AT.IsTeldrassilTravelChart)
++            or not (island==false or island==true and goal.map==1438 and side=="Alliance")
++            or call(city,goal.map)~=false
+             or not typed(call(info,rawChart),rawChart,continent,947)
+             or not typed(call(info,goal.map),goal.map,zone,rawChart)
+             or not typed(call(hit,rawChart,raw.x,raw.y),goal.map,zone,rawChart) then return false end
+@@ -1246,11 +1250,16 @@ local function renderControllerCrossing(map,status,quest)
+     local gw=call(forward,target.map,call(vector,target.x,target.y))
+     local X,Y=travelXY(s)
+     local startX,startY,startZ,startWorld=call(body,"player")
+-    local islandChart=AT.IsTeldrassilTravelChart
+-    local islandOrigin=call(islandChart,origin.map)==true
+-    if alias and (stock or recovered or sw==gw or islandOrigin or call(maps.IsCityMap,origin.map)~=false) then return false end
++    local islandOrigin,goalIsland=call(islandChart,origin.map),call(islandChart,goal.map)
++    -- A regular stock continent pin with a freshly proven child may
++    -- display the existing two-boat choice, not a continuation line.
++    local islandOverview=alias and side=="Alliance" and gw==aliasWorld
++        and (sw==1 and gw==0 and origin.map==1438 and islandOrigin==true and goalIsland==false
++            or sw==0 and gw==1 and goal.map==1438 and goalIsland==true and islandOrigin==false)
++    if alias and (stock or recovered or sw==gw or not islandOverview and (islandOrigin~=false or goalIsland~=false)
++        or call(maps.IsCityMap,origin.map)~=false) then return false end
+     local sameIslandCrossing=sw==1 and gw==1 and side=="Alliance"
+-        and islandOrigin~=(call(islandChart,goal.map)==true)
++        and (islandOrigin==true)~=(goalIsland==true)
+     -- Mainland Feralas and Feathermoon are different verified dry
+     -- components of one chart. Neither point proves a pier walk.
+     local canonical,opposite,dry=AT.GetFeathermoonCanonicalPinOption,AT.GetFeathermoonFerryOption,AT.GetFeathermoonDryShore
+@@ -1401,8 +1410,8 @@ local function renderControllerCrossing(map,status,quest)
+         return clean(v) and type(v)=="table" and clean(v.board) and type(v.board)=="table"
+             and clean(v.land) and type(v.land)=="table"
+             and v.stage=="island_ferry_option" and v.mode=="ferry_option"
+-            and finite(v.board.map) and v.board.map==(islandOrigin and 1438 or 1439)
+-            and finite(v.land.map) and v.land.map==(islandOrigin and 1439 or 1438)
++            and finite(v.board.map) and v.board.map==(islandOrigin==true and 1438 or 1439)
++            and finite(v.land.map) and v.land.map==(islandOrigin==true and 1439 or 1438)
+             and v.transfer==nil and v.via==nil
      end
--    stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",138,-10)
--    stats.shareCheck=check("NQTPlayerILVLShareStats","Share with this group",16,-66)
--    if stats.shareCheck.SetHitRectInsets then stats.shareCheck:SetHitRectInsets(0,-119,0,0) end
-+    stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",102)
-+    stats.viewCheck:SetPoint("TOPRIGHT",-13,-39)
-+    stats.shareCheck=check("NQTPlayerILVLShareStats","Share with this group",150)
-+    stats.shareCheck:SetPoint("TOPLEFT",16,-66)
-     stats.viewCheck:SetScript("OnClick",function(self)
-         if not shown(window) or not active then return end
-         stats.show=self:GetChecked()==true
-@@ -745,7 +763,7 @@ local function makeWindow()
-         elseif not statsVisible() then frame:UnregisterEvent("CHAT_MSG_ADDON") end
-         layoutStats()
-     end)
--    stats.modeButton=button(window,"NQTPlayerILVLStatMode","Melee",88,21)
-+    stats.modeButton=input(button(window,"NQTPlayerILVLStatMode","Melee",88,21))
-     stats.modeButton:SetPoint("TOPRIGHT",-13,-66)
-     stats.modeButton:SetScript("OnClick",function()
-         if not statsVisible() then return end
+     if not (clean(first) and type(first)=="table" and clean(first.instruction)
+@@ -1412,6 +1421,40 @@ local function renderControllerCrossing(map,status,quest)
+             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
+                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
+             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
++    local function islandTransferKey(v)
++        if not (clean(v) and type(v)=="table" and v.stage=="ferry_transfer_option" and v.mode=="ferry_option"
++            and v.complete==false and not v.eta and not v.waypoints and sameTravelPoint(v.goal,goal)
++            and clean(v.id) and type(v.id)=="string" and #v.id>0 and #v.id<=200
++            and clean(v.instruction) and type(v.instruction)=="string" and #v.instruction>0
++            and #v.instruction<=510 and not v.instruction:find("[%c|]")) then return end
++        local transfer=v.transfer
++        if not (clean(transfer) and type(transfer)=="table" and not transfer.eta and not transfer.waypoints) then return end
++        local function eastern(map) return map==1424 or map==1437 or map==1453 end
++        local function stop(p,map,east)
++            if not (clean(p) and type(p)=="table" and finite(p.map)
++                and (map and p.map==map or east and eastern(p.map)) and fraction(p.x,p.y)
++                and (p.x~=0 or p.y~=0) and clean(p.name) and type(p.name)=="string" and #p.name>0
++                and #p.name<=90 and not p.name:find("[%c|]")) then return end
++            return ("%d:%.17g:%.17g:%s"):format(p.map,p.x,p.y,p.name)
++        end
++        local function via(p)
++            if clean(p) and p==nil then return "-" end
++            return stop(p,nil,true)
++        end
++        local outbound=islandOrigin==true
++        local board=outbound and stop(v.board,1438) or not outbound and stop(v.board,nil,true)
++        local land=stop(v.land,1439)
++        local board2=stop(transfer.board,1439)
++        local land2=outbound and stop(transfer.land,nil,true) or not outbound and stop(transfer.land,1438)
++        if not (board and land and board2 and land2 and not sameTravelPoint(v.land,transfer.board)) then return end
++        if outbound and (not clean(v.via) or v.via~=nil)
++            or not outbound and (not clean(transfer.via) or transfer.via~=nil) then return end
++        local v1,v2=via(v.via),via(transfer.via)
++        if not v1 or not v2 then return end
++        return table.concat({v.id,board,land,board2,land2,v1,v2,v.instruction},"\031")
++    end
++    local transferKey=islandOverview and islandTransferKey(first)
++    if islandOverview and not transferKey then return false end
+     local function islandStillCurrent()
+         if not sameIslandCrossing then return true end
+         -- Do not tell the player to board when the actual route card
+@@ -1432,6 +1475,15 @@ local function renderControllerCrossing(map,status,quest)
+         if not alias then return true end
+         local options=ferryChoices(origin,target,nil,nil)
+         local next=clean(options) and type(options)=="table" and rawget(options,1)
++        if islandOverview then
++            -- Recheck both quays, the ordered transfer and the same
++            -- stock card wording after patient projection/layout reads.
++            if not (rawequal(readCard,AT.GetPinnedTravelCardInstruction)
++                and rawequal(islandChart,AT.IsTeldrassilTravelChart)
++                and islandTransferKey(next)==transferKey) then return false end
++            local message,_,mode=call(readCard,status,quest,origin,target)
++            return clean(message) and message==first.instruction and mode=="ferry_option"
++        end
+         return clean(next) and type(next)=="table" and next.complete==false and not next.eta and not next.waypoints
+             and next.stage==first.stage and next.mode==first.mode and next.instruction==first.instruction
+             and sameTravelPoint(next.goal,goal) and sameTravelPoint(next.board,first.board) and sameTravelPoint(next.land,first.land)
+@@ -1477,7 +1529,8 @@ local function renderControllerCrossing(map,status,quest)
+                     and sameTravelPoint(v.board,first.board) and sameTravelPoint(v.via,first.via)
+                     and sameTravelPoint(v.land,first.land) and sameTravelPoint(v.goal,goal)
+                     and v.instruction==first.instruction and current(false)
+-            elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false end
++            elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false
++            elseif islandOverview and not current(false) then return false end
+         end
+         return samePin() and sameScene()
+     end

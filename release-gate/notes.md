@@ -1,1 +1,3 @@
-- Group iLvL: Fix Show Stats not receiving clicks by moving it outside the title drag area. Click either the checkbox or its label. The window still resizes and the header refresh and close controls are unchanged.
+- Routing: Show the verified two-ferry transfer via Auberdine for continent-map pins where the target zone is confirmed. The map uses existing itinerary advice rather than inventing walking paths, timings, or new pins.
+- Level Guide: Consider verified local groups of three or four independent nearby quests when they reach the next level and the same number of quests in the higher-XP alternative do not.
+- Rank Quest: Optional party announcements no longer announce completion at a full counter if WoW still lists the objective as unfinished. Announce when the objective is confirmed instead.
