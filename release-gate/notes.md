@@ -1,2 +1,5 @@
-### Rank Quest
-- If you are already hovering over a mob when a verified quest clue becomes relevant, show it on the open tooltip without asking you to move your cursor away and back. Verified offline across 169 existing quests, including six Blasted Lands Hellboar quests. No changes to orange markers or drop rates.
+### Level Guide
+- Compare Plans separates reported XP for unfinished dungeon quests already in your log from XP for new pickups. Neither total assumes a single run or verified entry. Your current recommendation and map pin stay unchanged.
+
+### Routing
+- Resume the existing Tarren Mill to Alterac walking route on the first verified update after landing, without replacing your pin or calculating a different path. Verified offline on eight existing routes across stock maps and OpenMap.

@@ -1,82 +1,467 @@
---- a/NQT/MacroMobTooltip.lua
-+++ b/NQT/MacroMobTooltip.lua
-@@ -322,22 +322,50 @@
-         if regular then appendRows(t,regular,count) end
-         if sources then appendRows(t,sources,count) end
-     end
-+    local function worldCursorOwner(t,info,unit,guid)
-+        local data=info.tooltipData
-+        -- Native GetUnit resolves a unit token from this GUID. Recheck it
-+        -- against the live unit; a recycled token is not a displayed actor.
-+        if plain(info.getterName)~="GetWorldCursor" or not readable(data) or type(data)~="table"
-+            or plain(data.guid)~=guid then return end
-+        local owner=read(t.GetOwner,t)
-+        if not owner then return end
-+        if owner==UIParent or owner==WorldFrame then return owner end
-+        local plate=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
-+        if plate and owner==plate then return owner end
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -1186,15 +1186,64 @@
+ -- A cache of reported quest rewards is not a cleared instance, route,
+ -- or proof that these quests finish together in one visit.
+ local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
+-local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map)
++-- An already accepted dungeon quest needs no second slot. Only use
++-- complete, indexed native progress and the current by-ID reward.
++local function heldDungeonPayout(q,def,snapshot)
++    local Q,id=C_QuestLog,q.id
++    local index=safe(Q and Q.GetLogIndexForQuestID,id)
++    local log=positive(index) and index<=512 and safe(Q.GetInfo,index)
++    if not (field(log,"questID")==id and field(log,"title")==q.name
++        and field(log,"isHeader")==false and field(log,"isHidden")==false
++        and q.held==true and q.status=="In log" and q.eligible==true
++        and field(field(snapshot,"listedQuestIDs"),id)==true
++        and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false and safe(Q.IsComplete,id)==false
++        and safe(Q.IsFailed,id)==false and safe(Q.IsQuestFlaggedCompleted,id)==false
++        and safe(_G.GetQuestLogRewardXP,id)==q.exactXP) then return end
++    local recipe=field(def,10)
++    local live=safe(Q.GetQuestObjectives,id)
++    if not (usable(recipe,"table") and #recipe>=1 and #recipe<=8
++        and usable(live,"table") and #live==#recipe) then return end
++    local shapes={}
++    for i=1,#recipe do
++        local o=recipe[i]
++        local kind=field(o,1)
++        local units=field(o,3)
++        if (kind~=1 and kind~=2) or not positive(units) then return end
++        local k=(kind==1 and "monster" or "item")..":"..units
++        shapes[k]=(shapes[k] or 0)+1
 +    end
-     local function refreshVisibleTooltip()
-         local old,t=watchedTooltip,GameTooltip
--        if not old then return end
--        if not t or read(t.IsShown,t)~=true or nativeUnitInfo(t)~=old.info then
--            watchedTooltip=nil;return
--        end
-+        if not old and (not active or not next(byNPC) and not next(lootByNPC)) then return end
-+        if not t or read(t.IsShown,t)~=true then watchedTooltip=nil;return end
-+        local info=nativeUnitInfo(t)
-+        if not info or old and (info~=old.info
-+                or old.firstOwner and read(t.GetOwner,t)~=old.firstOwner) then watchedTooltip=nil;return end
-         local _,unit=read(t.GetUnit,t)
-         unit=plain(unit)
-         local id,guid=npc(unit)
--        if not id or unit~=old.unit or guid~=old.guid then watchedTooltip=nil;return end
-+        if not id or old and (unit~=old.unit or guid~=old.guid) then watchedTooltip=nil;return end
-         local regular,sources=tooltipRows(id)
--        if old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) then return end
-+        if not old then
-+            -- The tooltip may have opened before this exact creature became
-+            -- needed. Only adopt a currently shown native Unit tooltip when
-+            -- the freshly indexed objective actually adds an eligible line.
-+            if not regular and not sources then return end
-+            local owner=worldCursorOwner(t,info,unit,guid)
-+            if not owner then return end
-+            old={info=info,unit=unit,guid=guid,firstOwner=owner}
-+            watchedTooltip=old
-+        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) then
-+            return
-+        end
-         -- Let Blizzard do its ordinary next-update rebuild. It keeps native
-         -- content/owner selection and reruns the safe Unit tooltip post-call.
-         -- No ClearLines, SetUnit, named region rewrite, or new ticking job.
--        old.pending=pcall(t.RefreshDataNextUpdate,t)
-+        old.pending=true
-+        if not pcall(t.RefreshDataNextUpdate,t) and watchedTooltip==old then
-+            old.pending=nil
-+            if old.firstOwner then watchedTooltip=nil end
-+        end
++    local pending,nativeCount
++    for k in pairs(live) do
++        if not positive(k) or k>#recipe then return end
++        nativeCount=(nativeCount or 0)+1
++    end
++    if nativeCount~=#recipe then return end
++    for i=1,#live do
++        local o=field(live,i)
++        local kind,units,credit,done=field(o,"type"),field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
++        if (kind~="monster" and kind~="item") or not positive(units) or not number(credit)
++            or credit%1~=0 or credit>units or done~=(credit==units) then return end
++        local k=kind..":"..units
++        if not shapes[k] or shapes[k]==0 then return end
++        shapes[k]=shapes[k]-1
++        pending=pending or not done
++    end
++    return pending
++end
++
++local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map,withHeld)
+     local arrival,entry=plan.arrival,plan.entry
+     local slots=field(context,"slots")
+-    if not (positive(slots) and slots>=2 and context.rawMapID==map and context.raid==false
++    if not (positive(slots) and slots>=(withHeld and 1 or 2) and context.rawMapID==map and context.raid==false
+         and context.inInstance==false and context.onTaxi==false and title(place.name)
+         and plan.accessStatus=="not_verified" and not splitOrGatedRuns[arrival.instanceID]
+         and not entry.territoryWarning and positive(entry.mapID)
+         and positive(plan.readyPickupCount) and plan.readyPickupCount<=math.min(3,slots)
+         and plan.openPickup==nil and not (plan.aboveBand or plan.belowBand)) then return end
++    if withHeld and not (plan.inLogCount>0 and plan.readyToTurnIn==0
++        and plan.inLogCount+plan.readyPickupCount<=3 and not plan.openMenuPickup
++        and safe(UnitIsDeadOrGhost,"player")==false and safe(IsInInstance)==false
++        and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false) then return end
+     local known=AT.ForeverLevelGuideQuests
+     local Q=C_QuestLog
+     local db=AT.NQTDB or {}
+@@ -1221,17 +1270,18 @@
+         end
+         return #left>0
      end
-     local function rebuild()
-         index();refreshPlates();refreshVisibleTooltip()
++    local heldCount,pickupCount=0,0
+     for _,r in ipairs(plan.rows) do
+         -- The base census marks later offers `batch` before this comparison.
+         -- Do not call its in-slot subset the full set of confirmed pickups.
+         if r.state=="pending" and field(r.quest,"waitingForSpace")=="batch" then return end
+-        if r.state=="pickup" then
++        local held=withHeld and r.state=="held"
++        if r.state=="pickup" or held then
+             local q,p,id=r.quest,r.proof,r.questID
+             local def=field(known,id)
+             local names=safe(AT.ForeverDungeonsForQuest,id)
+             local objectives=field(def,10)
+-            if not (r.stillUnheld and comparePrepContact(p,owner,guid,map) and p.method=="map_offer"
+-                and field(q,"confirmed")==true and field(q,"held")==false and field(q,"fits")==true
++            if not (field(q,"confirmed")==true and field(q,"held")== (held==true) and field(q,"fits")==true
+                 and field(q,"verifiedLevel")==true and positive(field(q,"min")) and field(def,1)==q.min
+                 and context.level>=q.min and field(def,4)==81 and field(def,9)==q.name
+                 and title(q.name) and positive(field(q,"exactXP")) and field(snapshot.completed,id)==false
+@@ -1243,10 +1293,15 @@
+                 and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
+                 and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true
+                 and usable(names,"table") and #names==1 and names[1]==place.name and usable(objectives,"table")
+-                and #objectives<=8 and not ids[id] and not variants[q.name]
+-                and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
++                and #objectives<=8 and (not withHeld or #objectives>=1) and not ids[id] and not variants[q.name]
++                and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+                 and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsQuestTrivial,id)==false
+                 and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.GetRequiredMoney,id)==0) then return end
++            if held then
++                if not heldDungeonPayout(q,def,snapshot) then return end
++            elseif not (r.stillUnheld and comparePrepContact(p,owner,guid,map) and p.method=="map_offer"
++                and safe(Q and Q.IsOnQuest,id)==false and (not withHeld
++                    or safe(_G.GetQuestLogRewardXP,id)==q.exactXP)) then return end
+             for _,m in ipairs(members) do
+                 if hasDependency(id,m.questID) or hasDependency(m.questID,id) then return end
+             end
+@@ -1260,10 +1315,16 @@
+                 elseif field(o,1)~=1 then return end
+             end
+             ids[id],variants[q.name]=true,true
+-            members[#members+1]={questID=id,name=q.name,xp=q.exactXP,actor=p.actor,entity=p.entity,x=p.x,y=p.y}
+-        end
+-    end
+-    if #members~=plan.readyPickupCount then return end
++            if held then
++                heldCount=heldCount+1
++                members[#members+1]={questID=id,name=q.name,xp=q.exactXP,held=true}
++            else
++                pickupCount=pickupCount+1
++                members[#members+1]={questID=id,name=q.name,xp=q.exactXP,actor=p.actor,entity=p.entity,x=p.x,y=p.y}
++            end
++        end
++    end
++    if pickupCount~=plan.readyPickupCount or withHeld and heldCount~=plan.inLogCount then return end
+     table.sort(members,function(a,b)return a.questID<b.questID end)
+     return {owner=owner,guid=guid,faction=context.faction,level=context.level,mapID=map,
+         placeID=place.id,instanceID=arrival.instanceID,entryMap=entry.mapID,members=members}
+@@ -1456,9 +1517,12 @@
+     end
+     -- Do not perform quest-by-ID comparisons for an unpaired pickup
+     -- or an overlarge cohort. These reuse the existing offer census.
+-    if context.aboveBandDungeonPrep~=false and #courses>=2 and #courses<=4 then
++    if context.aboveBandDungeonPrep~=false and #courses<=4 then
+         for _,c in ipairs(courses) do
+-            c.primary.dungeonXP=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map)
++            if #courses>=2 then
++                c.primary.dungeonXP=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map)
++            end
++            c.primary.dungeonRemaining=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map,true)
+         end
+     end
+     table.sort(list,function(a,b) return a.id<b.id end)
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -8981,9 +8981,11 @@
+         local upper=picked.readiness and picked.readiness.upperAccessCheck
+         local steps={first}
+         local course=picked.dungeonRewardCourse
+-        if course then
+-            for _,q in ipairs(course.own.members) do
+-                if q.questID~=first.questID then
++        local remaining=not course and picked.dungeonRemaining or nil
++        local group=course or remaining
++        if group then
++            for _,q in ipairs(group.own.members) do
++                if not q.held and q.questID~=first.questID then
+                     steps[#steps+1]={kind="pickup",title=q.name,questID=q.questID,
+                         detail="Also pick up from "..q.actor..". No checked route.",routeEvidence="unknown"}
+                 end
+@@ -8992,15 +8994,24 @@
+         steps[#steps+1]={kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
+             detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
+             routeEvidence="unknown"}
+-        steps[#steps+1]={kind="objectives",title="Review objectives",detail=course and "Complete the listed dungeon quests. One run is not verified."
++        if remaining then
++            for _,q in ipairs(remaining.own.members) do
++                if q.held then
++                    steps[#steps+1]={kind="objectives",title=q.name,questID=q.questID,
++                        detail="Already in your quest log. Continue its unfinished objectives.",routeEvidence="unknown"}
++                end
++            end
++        end
++        steps[#steps+1]={kind="objectives",title="Review objectives",detail=group and "Complete the listed dungeon quests. One run is not verified."
+             or goal or "Check the quest log after accepting.",routeEvidence="unknown"}
+-        steps[#steps+1]={kind="turnin",title=course and "Hand in the listed quests" or actor and place and (actor.." in "..place) or "Check the quest log",
+-            detail=course and "XP is paid separately when each quest is handed in." or actor and place and "Recorded recipient only."
++        steps[#steps+1]={kind="turnin",title=group and "Hand in the listed quests" or actor and place and (actor.." in "..place) or "Check the quest log",
++            detail=group and "XP is paid separately when each quest is handed in." or actor and place and "Recorded recipient only."
+                 or "Verify the recipient after objectives.",routeEvidence="unknown"}
+         return {kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
+             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
+             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
+-            dungeonRewardCourse=picked.dungeonRewardCourse,blockers=picked.blockers,token=picked.token}
++            dungeonRewardCourse=picked.dungeonRewardCourse,dungeonRemaining=picked.dungeonRemaining,
++            blockers=picked.blockers,token=picked.token}
+     end
+     local function nextDungeonAlternatives(activity)
+         for _,p in ipairs(activity and activity.ranked or {}) do
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -59,6 +59,8 @@
+         end
+         if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
+     end
++    if (a.dungeonRemaining or b.dungeonRemaining)
++        and not AT.SameLevelingDungeonRemaining(a.dungeonRemaining,b.dungeonRemaining) then return false end
+     if (a.dungeonRewardCourse or b.dungeonRewardCourse)
+         and not AT.SameLevelingDungeonRewardCourse(a.dungeonRewardCourse,b.dungeonRewardCourse) then return false end
+     -- Match all four displayed steps, including grouped pickup labels.
+@@ -465,6 +467,7 @@
+                 local fieldW=width-24
+                 local dungeon=p and p.kind=="dungeon"
+                 local dungeonXP=dungeon and p.dungeonRewardCourse
++                local remaining=dungeon and not dungeonXP and p.dungeonRemaining
+                 local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
+                 local belowBand=dungeon and p.readiness and p.readiness.prepBelowBand
+                 local bag=p and p.kind=="bag"
+@@ -529,6 +532,11 @@
+                     avail=("%d verified quest pickups"):format(#dungeonXP.own.members)
+                     xp=("First quest: %s XP after hand-in"):format(numbers(int(p.evidence.reportedXP)))
+                     risk=("%s XP after all hand-ins / %s needed"):format(numbers(dungeonXP.amount),numbers(dungeonXP.gap))
++                elseif remaining then
++                    avail=("%d in log / %d available"):format(remaining.heldCount,remaining.pickupCount)
++                    xp=("%s held XP / %s pickup XP"):format(numbers(remaining.heldXP),numbers(remaining.pickupXP))
++                    risk=remaining.gap and ("%s XP / %s to level"):format(numbers(remaining.amount),numbers(remaining.gap))
++                        or ("%s XP after hand-ins"):format(numbers(remaining.amount))
+                 end
+                 if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
+                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
+@@ -554,6 +562,8 @@
+                 if dungeonXP then
+                     note=("%s: %s XP. Entry, travel and one run unverified.")
+                         :format(dungeonXP.comparedTitle,numbers(dungeonXP.comparedXP))
++                elseif remaining then
++                    note="Reported after hand-ins. Entry, travel and one run unverified."
+                 end
+                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
+                 if short then note="Returns to Auto after the quest closes or you level." end
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -371,7 +371,7 @@
+ end
+ 
+ 
+-local function preparedDungeonXP(c,p,witness)
++local function preparedDungeonXP(c,p,witness,withHeld)
+     local t=p.token
+     if not (type(witness)=="table" and type(t)=="table" and t.method=="map_offer"
+         and t.inPerson~=true and not (p.readiness.prepAboveBand or p.readiness.prepBelowBand
+@@ -379,18 +379,31 @@
+         and witness.owner==c.owner and witness.guid==c.guid and witness.faction==c.faction
+         and witness.level==c.level and witness.mapID==c.mapID and witness.mapID==c.rawMapID
+         and witness.placeID==t.placeID and id(witness.instanceID) and id(witness.entryMap)
+-        and type(witness.members)=="table" and #witness.members>=1 and #witness.members<=min(3,c.slots)) then return end
+-    local found,total,prior=false,0,0
++        and type(witness.members)=="table" and #witness.members>=1 and #witness.members<=3
++        and id(c.slots)) then return end
++    local found,total,prior,heldXP,heldCount=false,0,0,0,0
+     for _,m in ipairs(witness.members) do
+-        if not (id(m.questID) and m.questID>prior and id(m.xp) and text(m.name) and text(m.actor)
+-            and id(m.entity) and coordinate(m.x) and coordinate(m.y)) then return end
+-        if m.questID==t.questID then
+-            if m.actor~=t.actor or m.entity~=t.entity or m.x~=t.x or m.y~=t.y or m.xp~=p.evidence.reportedXP then return end
+-            found=true
++        if not (id(m.questID) and m.questID>prior and id(m.xp) and text(m.name)) then return end
++        if withHeld and m.held==true then
++            if m.questID==t.questID or m.actor or m.entity or m.x or m.y then return end
++            heldXP,heldCount=heldXP+m.xp,heldCount+1
++        else
++            if m.held or not (text(m.actor) and id(m.entity) and coordinate(m.x) and coordinate(m.y)) then return end
++            if m.questID==t.questID then
++                if m.actor~=t.actor or m.entity~=t.entity or m.x~=t.x or m.y~=t.y or m.xp~=p.evidence.reportedXP then return end
++                found=true
++            end
+         end
+         prior=m.questID;total=total+m.xp
+     end
+-    if found and id(total) then return total end
++    local picks=#witness.members-heldCount
++    if found and id(total) and picks<=c.slots then
++        if not withHeld then return total end
++        if heldCount>0 and picks>0 then
++            return {own=witness,heldCount=heldCount,pickupCount=picks,heldXP=heldXP,pickupXP=total-heldXP,
++                amount=total,gap=p.evidence.xpToLevel}
++        end
++    end
+ end
+ 
+ local function promoteDungeonXP(c,admitted,prepared,open)
+@@ -419,8 +432,26 @@
+             compared=first.proof,comparedXP=first.total,comparedTitle=first.plan.title}
+         -- Only exchange the two dungeon prep positions; never outrank
+         -- an independently chosen outdoor expedition or another kind.
++        possible.plan.dungeonRemaining=nil -- keep the existing new-pickup comparison independent
+         admitted[first.index],admitted[possible.index]=possible.plan,first.plan
+     end
++end
++
++function AT.SameLevelingDungeonRemaining(a,b)
++    if a==b then return true end
++    if type(a)~="table" or type(b)~="table" or a.heldCount~=b.heldCount or a.pickupCount~=b.pickupCount
++        or a.amount~=b.amount or a.heldXP~=b.heldXP or a.pickupXP~=b.pickupXP then return false end
++    local x,y=a.own,b.own
++    if type(x)~="table" or type(y)~="table" or #x.members~=#y.members then return false end
++    for _,k in ipairs({"owner","guid","faction","level","mapID","placeID","instanceID","entryMap"}) do
++        if x[k]~=y[k] then return false end
++    end
++    for i,m in ipairs(x.members) do
++        for _,k in ipairs({"questID","name","actor","entity","xp","x","y","held"}) do
++            if m[k]~=y.members[i][k] then return false end
++        end
++    end
++    return true
+ end
+ 
+ function AT.SameLevelingDungeonRewardCourse(a,b)
+@@ -489,6 +520,17 @@
+                     dungeonOpen[chosen.id]=true
+                 end
+                 dungeonXP[chosen.id]=p.dungeonXP
++                -- Supplemental progress, not an input to ordering. Never
++                -- erase the clear distinction between held and new offers.
++                if type(p.dungeonRemaining)=="table" and context.aboveBandDungeonPrep~=false
++                    and context.inInstance==false and context.onTaxi==false
++                    and context.raid==false and get(UnitIsDeadOrGhost,"player")==false
++                    and not (open and open.disposition=="actionable") then
++                    chosen.dungeonRemaining=preparedDungeonXP(context,chosen,p.dungeonRemaining,true)
++                    for _,alt in ipairs(options) do
++                        alt.dungeonRemaining=preparedDungeonXP(context,alt,p.dungeonRemaining,true)
++                    end
++                end
+                 if #options>0 then out.prepOptions[chosen.id]=options end
+                 if different then out.prepDifferentContacts[chosen.id]=true end
+                 nextPlan=chosen
+@@ -1880,6 +1922,7 @@
+     if type(before)~="table" or type(after)~="table" or before.id~=after.id
+         or before.stage~=after.stage or before.kind~=after.kind or before.disposition~="actionable"
+         or after.disposition~="actionable" then return false end
++    if not AT.SameLevelingDungeonRemaining(before.dungeonRemaining,after.dungeonRemaining) then return false end
+     local a,b=before.token,after.token
+     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
+         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1770
-+## Version: 1.5.1771
+-## Version: 1.5.1771
++## Version: 1.5.1772
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -7,6 +7,8 @@
- Rank Quest labels a quest **Failed** when WoW reports that state. It hides only that quest’s inactive objective, item, and target prompts; the quest can still be inspected or manually abandoned. A countdown reaching zero does not by itself mark a quest failed. Other quests and existing tracking or macro choices are left alone.
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -653,12 +653,25 @@
+     if not (finite(back) and back==w and finite(bx) and finite(by)
+         and (bx-x)^2+(by-y)^2<=.10^2
+         and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
+-    if initial then
++    if initial or t.goal.map~=t.map then
+         local goal=t.goal
+         local targetWorld,s=call(t.forward,goal.map,call(t.vector,goal.x,goal.y))
+         local gx,gy=xy(s)
+         if not (finite(targetWorld) and targetWorld==w and finite(gx) and finite(gy)
+             and (gx-x)^2+(gy-y)^2>12^2 and call(t.endpoint,goal,w)==true) then return end
++        if goal.map~=t.map then
++            -- At a cross-chart handoff the native goal must independently
++            -- round-trip on its OWN map. This is not evidence of a taxi
++            -- destination or authority to build a same-world shortcut.
++            local gid,v=call(t.inverse,w,call(t.vector,gx,gy),goal.map)
++            local gu,gv=xy(v)
++            if not (finite(gid) and gid==goal.map and frac(gu,gv)
++                and math.abs(gu-goal.x)<=1e-6 and math.abs(gv-goal.y)<=1e-6) then return end
++            local gw,b=call(t.forward,gid,v)
++            local X,Y=xy(b)
++            if not (finite(gw) and gw==w and finite(X) and finite(Y)
++                and (X-gx)^2+(Y-gy)^2<=.10^2) then return end
++        end
+     end
+     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
+     -- Reject a phase/position swap from the last native owner observation.
+@@ -794,7 +807,8 @@
+         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
+         autoExactExitGoal=exactExit}
+     if manualExit then
+-        origin.manualTaxiPaint={goal=manualExit.goal,current=function()return manualTaxiPose(manualExit,false) end}
++        origin.manualTaxiPaint={goal=manualExit.goal,crossChart=manualExit.goal.map~=manualExit.map,
++            current=function()return manualTaxiPose(manualExit,false) end}
+     end
+     local path, selected, why
+     if staging and playerMap==1446 then
+@@ -810,6 +824,9 @@
+     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
+     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
+         or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
++        or manualExit.goal.map~=manualExit.map
++            and (not sameColdQuestPath(path,selected,manualExit.goal) or path.verifiedDryFeeder
++                or path.durotarFloorArc or path.teldrassilFloorArc)
+         or not manualTaxiPose(manualExit,false)) then
+         call(AT.CancelQuestWalking)
+         return nil,"replan"
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -2343,8 +2343,9 @@
+ end
  
- Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
-+
-+When an already-open native world mob tooltip first becomes relevant to a held Rank Quest objective, the existing native tooltip update now shows the verified quest clue without needing to hover again. This does not expand the set of marked mobs, change loot evidence, or alter the selected macro.
  
- Rank Quest adds exact held-item guidance and missing manual source choices for Forever build 71346. These notes use the native quest/item text and exact creature templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The two Ashenvale items have separate recorded actors; the dagger source is shown only in the observed solo mode. Existing sources, loot notes, and manually selected targets are preserved. No new rates or route points are implied.
+--- Observation only. Direct outdoor pins on the current chart can sponsor
+--- a taxi handoff; provider replacement, hidden stock priority and a raw
++-- Observation only. Direct outdoor pins can sponsor a taxi handoff; a
++-- separate destination chart must positively share the outdoor world.
++-- Provider replacement, hidden stock priority and a raw
+ -- position/projection gap cannot. No map, focus, or pin is written here.
+ function AT.GetManualTaxiWalkingPin(map)
+     local maps=C_Map
+@@ -2373,7 +2374,25 @@
+         open=openMapWalkOwner
+         if owns~=true or not open or not noStock() then return end
+     end
+-    if not goodPlace(pin) or pin.map~=map or (pin.x==0 and pin.y==0) then return end
++    if not goodPlace(pin) or (pin.x==0 and pin.y==0) then return end
++    local chartOK
++    if pin.map~=map then
++        local info,city=maps.GetMapInfo,maps.IsCityMap
++        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++        local function parent(id)
++            local row,urban=safe(info,id),safe(city,id)
++            if not (clean(row) and type(row)=="table" and clean(urban) and urban==false) then return end
++            local mapID,kind,root=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++            if finite(mapID) and mapID==id and finite(kind) and kind==zone
++                and finite(root) and (root==1414 or root==1415) then return root end
++        end
++        chartOK=function()
++            local old,new=parent(map),parent(pin.map)
++            return old~=nil and old==new and rawequal(C_Map,maps)
++                and rawequal(maps.GetMapInfo,info) and rawequal(maps.IsCityMap,city)
++        end
++        if not chartOK() then return end
++    end
+     local town,guide=AT.IsActiveTownServiceWaypoint,AT.IsLevelGuideNativeWaypoint
+     if not clean(guide) or not clean(town) then return end
+     local service,giver=safe(town,pin),safe(guide,pin)
+@@ -2386,6 +2405,21 @@
+         if not goodPlace(live) or live.map~=pin.map or live.x~=pin.x or live.y~=pin.y
+             or not rawequal(nativeRoutingOwner,native) or not stockPlaced() or now~=nativePinPlacementRevision then return end
+     elseif not rawequal(open,openMapWalkOwner) or not noStock() then return end
++    if chartOK then
++        if not chartOK() or now~=nativePinPlacementRevision then return end
++        local live
++        if native then
++            live=rawNativeWaypoint()
++            if not stockPlaced() or not rawequal(nativeRoutingOwner,native) then return end
++        else
++            local owns
++            live,_,owns=openMapWaypoint()
++            if owns~=true or not rawequal(open,openMapWalkOwner) or not noStock() then return end
++        end
++        if not exactDryRetryGoal(live,pin) or not rawequal(C_Map,maps)
++            or not rawequal(maps.HasUserWaypoint,presence) or not rawequal(maps.GetUserWaypoint,reader)
++            or now~=nativePinPlacementRevision then return end
++    end
+     return pin,native or open,now
+ end
  
+@@ -2794,6 +2828,8 @@
+                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
+                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
+                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
++                    and (not taxi.crossChart or not (path.verifiedDryFeeder or path.questSurveyPhase
++                        or path.signedAlternative or path.verifiedTurnInApproach or path.caveStaging))
+                     and exactDryRetryGoal(job.best,taxi.goal) and last.map==taxi.goal.map
+                     and math.abs(last.x-taxi.goal.x)<=1e-10 and math.abs(last.y-taxi.goal.y)<=1e-10 then
+                     AT.QueueCurrentAutoQuestPaint(path,function()
