@@ -1,3 +1,3 @@
-- Routing: Keep the verified walking line to an unchanged continent-map pin through a delayed zone-border handoff when both traveled edges still match. No new terrain paths or guesses.
-- Dungeon Guide: Open held quests on their verified current objective or turn-in map. Pickup is still a separate view; missing pickup data no longer erases the current objective marker.
-- Rank Quest: Keep a teammate's reported pending quest visible even when the objective counters are full. Clear it when completion is confirmed.
+- Group iLvL: Show Stats adds crit, hit bonus, spell power, and attack power per player, with Melee, Ranged, and Spell views. Teammates can opt in using Share with this group. No estimated values for unshared stats. Resize from the lower-right corner, and use the circular refresh arrow beside the X. Removed both helper prompts.
+- Routing: After a verified taxi landing in another chart, draw the existing signed outdoor walking route to an unchanged manual pin. This does not add taxi routes, estimates, or unverified ground.
+- Level Guide: Count 14 verified cross-zone report quests as travel work instead of local work. Keep their XP visible for comparison and prefer verified nearby options when appropriate.

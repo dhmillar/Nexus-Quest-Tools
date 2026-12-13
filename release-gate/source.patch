@@ -1,280 +1,853 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 156d859..5e24e8b 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -16177,8 +16177,6 @@ render=function()
-     local dungeonPrep=w.mode=="dungeons" and selectedQuest and not selectedHeld
-     local pickupProof=dungeonPrep and not selectedQuest.dungeonReference and not starterSlotUnverified
-         and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
--    if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
--        selectedQuest,chosen,result,pickupProof) end
-     if dungeonPrep then
-         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
-             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
-@@ -16211,6 +16209,10 @@ render=function()
-         heldPreview,dest,pinKey=nil,nil,nil
-         location=dungeonPlan.next.label
-     end
-+    -- Resolve the view only after the current objective / recipient or
-+    -- its explicit no-map guard has been decided independently.
-+    if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-+        selectedQuest,chosen,result,pickupProof,heldPreview) end
-     if selectedQuest then
-         local start=dungeonPrep and location or startDescription(selectedStart)
-         w.heroAction:SetText(selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
-@@ -16332,7 +16334,7 @@ render=function()
-         w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
-     end
-     local dossierLabel
--    if w.dungeonDossier and w.dungeonDossierMap~="quest" then
-+    if w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
-         local d=w.dungeonDossier
-         local g=d.places[w.dungeonDossierChoice]
-         local passive=d.focus~=d.id or selectedQuest.dungeonReference or not (g and pickupProof and g.map==pickupProof.map
-@@ -16347,7 +16349,9 @@ render=function()
-             pinKey=dest and ("%d:%d:%d:%.5f:%.5f"):format(d.id,d.focus,g.map,g.x,g.y) or nil
-             dossierLabel=(not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
-         else
--            map=d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
-+            -- An explicit pickup lookup for a held quest must not swap in
-+            -- its objective or suggest the entrance is the pickup.
-+            map=not selectedHeld and d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
-             dest,pinKey=nil,nil
-             dossierLabel=map and "DUNGEON OVERVIEW" or "NO VERIFIED PICKUP"
-         end
-@@ -16355,7 +16359,7 @@ render=function()
-         w.mapButton:Hide();w.nextDungeonMap:Hide()
-     end
-     local starts,considered={},{}
--    if positive(map) and not dossierLabel then
-+    if positive(map) and not dossierLabel and not (w.dungeonDossier and selectedHeld) then
-         for _,p in ipairs(result.places) do
-             for _,q in ipairs(currentQuestView(p,w.mode,w.hideHeld)) do
-                 local g=q.giver
-@@ -16379,7 +16383,8 @@ render=function()
-     end
-     local displayMap=positive(map) and field(mapInfo(map),"name")
-     local mapLabel=dossierLabel or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
--        or "DUNGEON OVERVIEW") or "QUEST MAP"
-+        or "DUNGEON OVERVIEW") or w.dungeonDossier and selectedHeld and heldPreview
-+        and (selectedQuest.status=="Turn in" and "TURN-IN MAP" or "QUEST OBJECTIVES") or "QUEST MAP"
-     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
-     fitLine(w.mapHeading,w.art:GetWidth()-12)
-     local mapBand=band
-@@ -17886,7 +17891,7 @@ local function buildWindow()
-     w.dungeonDossierToggle=button(preview,"Quest map",90,19,5,-28,function(self)
-         if not dungeonDossierVisible() or not self:IsShown() then return end
-         w.dungeonDossierFocus=nil;w.dungeonDossierChoice=1
--        if w.dungeonDossierMap=="quest" then w.dungeonDossierMap=nil else w.dungeonDossierMap="quest" end
-+        w.dungeonDossierMap=w.dungeonDossierShowing=="quest" and "pickup" or "quest"
-         render()
-     end)
-     w.dungeonDossierChoiceButton=button(preview,"Next pickup",66,19,99,-28,function(self)
-@@ -17908,7 +17913,7 @@ local function buildWindow()
-         else return end
-         render()
-     end
--    function w:UpdateDungeonDossier(wanted,q,place,result,live)
-+    function w:UpdateDungeonDossier(wanted,q,place,result,live,heldMap)
-         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
-         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
-         local who=scope and safe(UnitGUID,"player")
-@@ -17926,11 +17931,17 @@ local function buildWindow()
-         active(self.dungeonDossierTab,self.dungeonDossierChain)
-         local showMap=d and not q.dungeonReference and (q.held or #d.places>0)
-         if not showMap then self.dungeonDossierMap=nil end
--        self.dungeonDossierToggle:SetShown(not not showMap)
--        self.dungeonDossierToggle.caption:SetText(self.dungeonDossierMap=="quest" and "Pickup map" or q and q.held and "Objectives" or "Overview")
-         local choices=d and #d.places or 0
-+        -- A chosen chain node still inspects its own giver. The root
-+        -- defaults to the live held phase; an explicit choice persists
-+        -- across a progress redraw of the same quest, not across roots.
-+        self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
-+            or q.held and (positive(heldMap) or choices==0) and "quest" or "pickup") or nil
-+        self.dungeonDossierToggle:SetShown(not not showMap)
-+        self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
-+            or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
-         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
--        self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierMap~="quest")
-+        self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")
-         self.dungeonDossierChoiceButton.caption:SetText(("%d/%d >"):format(self.dungeonDossierChoice,choices))
-     end
-     w.reviewDungeonPrerequisite=button(details,"Review prerequisite",174,20,0,0,function(self)
+diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
+index f6f5e00..ea1412c 100644
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -789,6 +789,24 @@ end
+ -- The full quest fingerprint and endpoint identity are independently
+ -- confirmed. QuestInfo source: Efficient Games, CC BY 4.0 (NQTDB notice).
+ local courier={
++    -- Forever 1.60.1 (71139) original objectives and observed start/end:
++    -- https://efficient.games/wowf/quests/ (EG Link quest by exact ID).
++    -- Compare the declared report with the bundled typed endpoints. Empty
++    -- objectives did not admit orders, escorts or reputation requirements.
++    [65]={14,18,40,0,"The Defias Brotherhood",1,1436,0.5629,0.476,234,"Gryan Stoutmantle",0,false,1433,266,"Wiley the Black","report"},
++    [495]={34,39,1497,0,"The Crown of Will",2,1458,0.5736,0.9393,2227,"Sharlindra",0,false,1424,2278,"Melisara","report"},
++    [1061]={13,17,406,0,"The Spirits of Stonetalon",2,1454,0.3883,0.3843,4047,"Zor Lonetree",0,false,1413,4049,"Seereth Stonebreak","report"},
++    [1137]={28,38,400,0,"News for Fizzle",0,1418,0.4216,0.5289,4618,"Martek the Exiled",0,false,1441,4454,"Fizzle Brassbolts","report"},
++    [1159]={26,30,400,0,"Test of Lore",2,1442,0.7873,0.4564,4489,"Braug Dimspirit",0,false,1458,4488,"Parqual Fintallas","report"},
++    [1180]={29,37,400,0,"Goblin Sponsorship",0,1413,0.6267,0.363,3391,"Gazlowe",0,false,1434,4631,"Wharfmaster Lozgil","report"},
++    [1184]={28,35,400,0,"Parts of the Swarm",2,1413,0.5108,0.2963,3428,"Korran",0,false,1454,4485,"Belgrom Rockmaul","report"},
++    [1394]={26,36,400,0,"Final Passage",2,1458,0.5763,0.6573,4488,"Parqual Fintallas",0,false,1441,2986,"Dorn Plainstalker","report"},
++    [1444]={38,44,47,0,"Return to Fel'Zerul",2,1425,0.3381,0.7524,5598,"Atal'ai Exile",0,false,1435,1443,"Fel'zerul","report"},
++    [1483]={16,21,17,0,"Ziz Fizziks",0,1413,0.6296,0.3725,3442,"Sputtervalve",0,false,1442,4201,"Ziz Fizziks","report"},
++    [2981]={38,43,1637,0,"A Threat in Feralas",2,1454,0.7494,0.3413,4485,"Belgrom Rockmaul",0,false,1444,7777,"Rok Orhan","report"},
++    [5093]={50,50,28,0,"A Call to Arms: The Plaguelands!",2,1454,0.5134,0.4634,10880,"Warcaller Gorlach",0,false,1420,10837,"High Executor Derrington","report"},
++    [92432]={30,33,279,0,"An Alarming Request",1,1424,0.483,0.6,247264,"Emissary Jacques",0,false,1421,269127,"Image of Archmage Modera","report"},
++    [95295]={36,40,16591,0,"I Know a Guy",0,2548,0.7707,0.5297,255897,"Friz Frazzlespark",0,false,1434,3945,"Caravaneer Ruzzgot","report"},
+     [514]={30,34,36,0,"Letter to Stormpike",1,1424,.5057,.5709,2277,"Loremaster Dibbs",3521,true,1455,1356,"Prospector Stormpike"},
+     [697]={30,39,45,1,"Malin's Request",1,1417,.4665,.4701,2789,"Skuerto",4533,true,1453,2708,"Archmage Malin"},
+     [1052]={34,40,405,0,"Down the Scarlet Path",1,1443,.6649,.0786,1182,"Brother Anton",5539,true,1424,3980,"Raleigh the Devout"},
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 5e5a498..a12e53c 100644
+index a12e53c..8e45d0c 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1867
-+## Version: 1.5.1868
+-## Version: 1.5.1868
++## Version: 1.5.1869
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
-index cdf757c..b972a8f 100644
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -10565,9 +10565,13 @@ local function checkedDryContinuationCell(D,i,j,group,height)
+diff --git a/NQT/PlayerILVL.lua b/NQT/PlayerILVL.lua
+index 5e34e18..d79465a 100644
+--- a/NQT/PlayerILVL.lua
++++ b/NQT/PlayerILVL.lua
+@@ -5,7 +5,7 @@ local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
+ local pending,timer,hover,nextInspect,rangeUntil,busyTimer
+ local generation=0
+ local interval,timeout,ttl=2.25,4,120
+-local worker
++local worker,paint
+ local function plain(v) return not issecretvalue or not issecretvalue(v) end
+ local function safe(fn,...)
+     if type(fn)~="function" then return end
+@@ -102,6 +102,7 @@ local function button(parent,name,text,w,h)
+     b:SetSize(w,h);fill(b,.14,.109,.077)
+     local l=label(b)
+     l:SetPoint("CENTER");l:SetTextColor(.98,.85,.60);l:SetText(text)
++    b.caption=l
+     return b
  end
- 
- local stockDryFeederSeamProofs=setmetatable({},{__mode="k"})
-+local openDryFeederSeamProofs=setmetatable({},{__mode="k"})
- function AT.GetVerifiedStockDryFeederSeamProof(path)
-     return stockDryFeederSeamProofs[path]
+ local function floatingShortcut()
+@@ -158,31 +159,381 @@ local function status(r)
+     if (retries[r.guid] or 0)>=2 then return "Unavailable" end
+     return "Waiting..."
  end
-+function AT.GetVerifiedOpenMapDryFeederSeamProof(path)
-+    return openDryFeederSeamProofs[path]
+-local function paint()
++-- Stats are sampled only from the local character. Inspect still owns only
++-- item level. Group replies are optional peer snapshots, never inferred gear.
++local STAT_PREFIX="NQTILVLSTATS1"
++local modeNames={"Melee","Ranged","Spell"}
++local statEvents={"UNIT_AURA","UNIT_DAMAGE","UNIT_ATTACK_POWER","UNIT_RANGED_ATTACK_POWER",
++    "COMBAT_RATING_UPDATE","PLAYER_DAMAGE_DONE_MODS","SPELL_POWER_CHANGED","PLAYER_TALENT_UPDATE","UPDATE_SHAPESHIFT_FORM"}
++local stats={mode=1,seq=0,data={}}
++local layoutStats,fitWindow
++local function bounded(v,lo,hi)
++    return finite(v) and v>=lo and v<=hi and v or nil
 +end
- 
- local function exactDryPinFeeder(rows,from,to)
-     if not to or not C_Map or geometryEvidenceBuild()~="71139" then return end
-@@ -11060,12 +11064,34 @@ local function exactDryPinFeeder(rows,from,to)
-     end
-     local path={waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
-         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
--    local hazardSource=overview and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
--    if overview and not follow and not reentry and not witness.restart and hazardSource==hazardData
-+    local openOwns
-+    if not overview and open and open.map==continent and from.map~=to.map
-+        and not follow and not reentry and not witness.restart then
-+        local read,epoch=AT.GetManualTaxiWalkingPin,AT.GetSignedOverviewPinEpoch
-+        local _,revision=call(epoch)
-+        local api,addon=OpenMapAPI,OpenMap
-+        if clean(api) and type(api)=="table" and finite(api.version) and api.version>=7
-+            and clean(addon) and type(addon)=="table" and type(read)=="function" and finite(revision) then
-+            local root={map=open.map,x=open.x,y=open.y}
-+            local function current()
-+                local ok,p,claim,n,provider=pcall(read,continent)
-+                local _,currentRevision=call(epoch)
-+                return ok and clean(provider) and provider=="openmap" and same(p,root)
-+                    and rawequal(claim,open) and finite(n) and n==revision and finite(currentRevision)
-+                    and currentRevision==revision and rawequal(read,AT.GetManualTaxiWalkingPin)
-+                    and rawequal(epoch,AT.GetSignedOverviewPinEpoch) and rawequal(api,OpenMapAPI)
-+                    and rawequal(addon,OpenMap) and finite(api.version) and api.version>=7
-+                    and rawequal(apiMap,C_Map) and rawequal(owner,AT.char)
-+            end
-+            if current() and unblocked() and liveGround(h) and inBudget() then openOwns=current end
++local function rounded(v,scale,lo,hi)
++    v=bounded(v,lo,hi)
++    return v and math.floor(v*scale+.5) or nil
++end
++local function hit(getModifier,index)
++    local m=safe(getModifier)
++    local b=safe(GetCombatRatingBonus,index)
++    if finite(m) and finite(b) then return rounded(m+b,10,-100,200) end
++end
++local function schoolPower()
++    local lo
++    for i=2,7 do
++        local v=safe(GetSpellBonusDamage,i)
++        if not bounded(v,-100000,100000) then return end
++        lo=not lo and v or math.min(lo,v)
++    end
++    return lo
++end
++local function attackPower(fn,sp)
++    if type(GetOverrideAPBySpellPower)=="function" then
++        local override=safe(GetOverrideAPBySpellPower)
++        if not finite(override) then return end
++        if override>0 then
++            local healing=safe(GetSpellBonusHealing)
++            if finite(sp) and finite(healing) then return rounded(math.min(sp,healing)*override,1,0,100000) end
++            return
 +        end
 +    end
-+    local hazardSource=(overview or openOwns) and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
-+    if (overview or openOwns) and not follow and not reentry and not witness.restart and hazardSource==hazardData
-         and hazardSource and hazardSource[world] and AT.NQTDB.MapPinDryLinks==all and all[world]==domain
-         and domain.rows[witness.row]==bridge and bridge[5]==rows and #rows==meta[7]
-         and matchesDryContinuationHash(rows,reverse~=nil,meta[8]) and inBudget() then
--        -- Attach only to this already-certified stock overview path. Preserve
-+        -- Attach only to this already-certified one-link overview path. Preserve
-         -- the exact ordered points and signed row, not a transferable boolean;
-         -- this is not permission for a different floor, chart or itinerary.
-         local proof={count=#points,rawCount=#rows,signature=meta[8],version=path.navVersion,
-@@ -11078,8 +11104,10 @@ local function exactDryPinFeeder(rows,from,to)
++    if type(fn)~="function" then return end
++    -- The three native returns are separately guarded; never treat a
++    -- restricted modifier as zero.
++    local ok,base,buff,debuff=pcall(fn,"player")
++    if ok and plain(base) and plain(buff) and plain(debuff) and finite(base) and finite(buff) and finite(debuff) then
++        return rounded(math.max(0,base+buff+debuff),1,0,100000)
++    end
++end
++local function sampleStats()
++    -- Forever 1.60.1 Camelot PaperDollFrameStats: native crit; each hit
++    -- rating bonus plus its own modifier; lowest nonphysical spell power.
++    local sp=schoolPower()
++    return {rounded(safe(GetCritChance),10,0,200),rounded(safe(GetRangedCritChance),10,0,200),
++        rounded(safe(GetSpellCritChance),10,0,200),
++        hit(GetHitModifier,CR_HIT_MELEE or 6),hit(GetRangedHitModifier,CR_HIT_RANGED or 7),hit(GetSpellHitModifier,CR_HIT_SPELL or 8),
++        rounded(sp,1,-100000,100000),attackPower(UnitAttackPower,sp),attackPower(UnitRangedAttackPower,sp)}
++end
++local function statsVisible() return active and stats.show and shown(window) end
++local function statsGUID(g)
++    return type(g)=="string" and #g<=36 and g:match("^Player%-%d+%-%x+$") and g
++end
++local function groupProof()
++    local cat=LE_PARTY_CATEGORY_INSTANCE
++    local instance=cat~=nil and safe(IsInGroup,cat)==true
++    -- Party unit tokens aren't a safe witness for two overlapping rosters.
++    if instance and LE_PARTY_CATEGORY_HOME~=nil and safe(IsInGroup,LE_PARTY_CATEGORY_HOME)==true then return end
++    if not instance and safe(IsInGroup)~=true then return end
++    local category=instance and cat or nil
++    local raid,n
++    if category~=nil then
++        raid,n=safe(IsInRaid,category),safe(GetNumGroupMembers,category)
++    else raid,n=safe(IsInRaid),safe(GetNumGroupMembers) end
++    if raid~=true and raid~=false then return end
++    if not finite(n) or n%1~=0 or n<2 or n>(raid and 40 or 5) then return end
++    local me=statsGUID(id("player"))
++    if not me then return end
++    local members,ids={[me]="player"},{me}
++    for i=1,raid and n or n-1 do
++        local u=(raid and "raid" or "party")..i
++        local g=statsGUID(id(u))
++        if not g then return end
++        if not members[g] then members[g]=u;ids[#ids+1]=g end
++    end
++    if #ids~=n then return end
++    table.sort(ids)
++    local channel=instance and "INSTANCE_CHAT" or raid and "RAID" or "PARTY"
++    return {key=channel..":"..me..":"..table.concat(ids,","),channel=channel,members=members,me=me}
++end
++local function realmName(s)
++    if type(s)=="string" and #s>0 and #s<=64 then
++        s=s:gsub("%s",""):lower()
++        if s~="" then return s end
++    end
++end
++local function actualSender(proof,g,sender)
++    local u=proof.members[g]
++    if not u or u=="player" or safe(UnitIsConnected,u)~=true then return end
++    if type(sender)~="string" or #sender>100 then return end
++    local n,realm=safe(UnitFullName,u)
++    if type(n)~="string" or n=="" then return end
++    local home=realmName(safe(GetNormalizedRealmName))
++    local from,fromRealm=sender:match("^([^%-]+)%-(.+)$")
++    if not from then from,fromRealm=sender,home end
++    realm=realmName(realm) or home
++    return realm and from:lower()==n:lower() and realmName(fromRealm)==realm
++end
++local function wireAllowed()
++    return C_ChatInfo and type(C_ChatInfo.SendAddonMessage)=="function"
++        and not combat() and safe(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)~=true
++end
++local function sendStats(message,proof)
++    local value=safe(C_ChatInfo.SendAddonMessage,STAT_PREFIX,message,proof.channel)
++    local e=Enum and Enum.SendAddonMessageResult
++    -- Forever's native enum uses 0 (not true) for success. Legacy bool
++    -- support is harmless; failures never create a receive receipt.
++    return value==true or e and e.Success~=nil and value==e.Success
++end
++local function statsPrefix()
++    if stats.prefix then return true end
++    if not C_ChatInfo then return end
++    local val=safe(C_ChatInfo.RegisterAddonMessagePrefix,STAT_PREFIX)
++    local e=Enum and Enum.RegisterAddonMessagePrefixResult
++    stats.prefix=val==true or e and (e.Success~=nil and val==e.Success
++        or e.DuplicatePrefix~=nil and val==e.DuplicatePrefix)
++    return stats.prefix
++end
++local function stopStatsTimer()
++    if stats.expiry then stats.expiry:Cancel();stats.expiry=nil end
++end
++local function resetStatsScope()
++    stats.request,stats.share,stats.scope,stats.refreshAfterCombat=nil,nil,nil,nil
++    stats.data,stats.replied={},{}
++    stopStatsTimer()
++    if not statsVisible() and frame and frame.UnregisterEvent then frame:UnregisterEvent("CHAT_MSG_ADDON") end
++end
++local function applyStatsScope(proof)
++    local key=proof and proof.key
++    if stats.scope~=key then
++        resetStatsScope();stats.scope=key
++        if shown(window) and layoutStats then layoutStats() end
++    end
++end
++local function requestStats()
++    if not statsVisible() then return end
++    local proof=groupProof()
++    applyStatsScope(proof)
++    local t=now()
++    if not proof or t<(stats.nextRequest or 0) or not wireAllowed() or not statsPrefix() then return end
++    stats.nextRequest=t+6;stats.seq=stats.seq+1
++    local token=tostring(math.floor(t*1000)).."."..tostring(stats.seq)
++    if not sendStats("Q1:"..token..":"..proof.me,proof) then return end
++    stopStatsTimer()
++    stats.data={}
++    local receipt={key=proof.key,token=token,replyUntil=t+6,expires=t+35}
++    stats.request=receipt
++    if C_Timer and C_Timer.NewTimer then
++        -- Single expiry timer; no periodic requests or stat traffic.
++        stats.expiry=C_Timer.NewTimer(35,function()
++            if stats.request==receipt then stats.request,stats.expiry=nil,nil;stats.data={};paint() end
++        end)
++    end
++end
++local function encodeStats(a)
++    local values={}
++    for i=1,9 do values[i]=a[i] and tostring(a[i]) or "-" end
++    return table.concat(values,",")
++end
++local function decodeStats(raw)
++    local a,i,some={},0,false
++    if raw=="" or raw:find(",,",1,true) or raw:sub(1,1)=="," or raw:sub(-1)=="," then return end
++    for v in raw:gmatch("[^,]+") do
++        i=i+1
++        if i>9 or #v>7 then return end
++        if v~="-" then
++            local minv=i<=3 and 0 or i<=6 and -1000 or i==7 and -100000 or 0
++            local maxv=i<=6 and 2000 or 100000
++            local n=v:match("^%-?%d+$") and tonumber(v)
++            if not bounded(n,minv,maxv) then return end
++            a[i],some=n,true
++        end
++    end
++    if i==9 and some then return a end
++end
++local queueStatsPaint
++local function statsMessage(prefix,payload,channel,sender)
++    if not active or not (statsVisible() or stats.share) or not (plain(prefix) and plain(payload) and plain(channel) and plain(sender))
++        or prefix~=STAT_PREFIX or type(payload)~="string" or #payload>168 then return end
++    if channel~="PARTY" and channel~="RAID" and channel~="INSTANCE_CHAT" then return end
++    local t=now()
++    local token,g=payload:match("^Q1:(%d+%.%d+):([^:]+)$")
++    if token then
++        if not stats.share or #token>25 or not statsGUID(g)
++            or t<(stats.replied[g] or 0) or not wireAllowed()
++            or stats.replyWindow and t<stats.replyWindow and stats.replyCount>=4 then return end
++        local proof=groupProof()
++        applyStatsScope(proof)
++        if not proof or proof.channel~=channel or stats.share~=proof.key or not actualSender(proof,g,sender) then return end
++        if not stats.replyWindow or t>=stats.replyWindow then stats.replyWindow,stats.replyCount=t+1,0 end
++        stats.replyCount=stats.replyCount+1;stats.replied[g]=t+5
++        local a=sampleStats()
++        if next(a) then sendStats("R1:"..token..":"..g..":"..proof.me..":"..encodeStats(a),proof) end
++        return
++    end
++    local receipt=stats.request
++    if not statsVisible() or not receipt or t>=receipt.replyUntil then return end
++    local key,to,from,raw=payload:match("^R1:(%d+%.%d+):([^:]+):([^:]+):([%d,%-]+)$")
++    if key~=receipt.token or not statsGUID(from) or stats.data[from] then return end
++    local proof=groupProof()
++    applyStatsScope(proof)
++    if not proof or receipt.key~=proof.key or proof.channel~=channel
++        or to~=proof.me or not actualSender(proof,from,sender) then return end
++    local values=decodeStats(raw)
++    if values then stats.data[from]=values;queueStatsPaint() end
++end
++local function roundText(n)
++    return n and (n%1==0 and ("%d"):format(n) or ("%.1f"):format(n)) or "–"
++end
++local function statsCells(a)
++    local m=stats.mode
++    local crit,hitBonus=a[m],a[m+3]
++    return {"Crit "..(crit and roundText(crit/10).."%" or "–"),
++        "Hit "..(hitBonus and (hitBonus>0 and "+" or "")..roundText(hitBonus/10).."%" or "–"),
++        "Spell Power "..roundText(a[7]),
++        (m==2 and "Ranged AP " or "Melee AP ")..roundText(a[m==2 and 9 or 8])}
++end
++
++local function retireStatsView(revoke)
++    if revoke then resetStatsScope()
++    else
++        stats.request,stats.data,stats.refreshAfterCombat=nil,{},nil
++        stopStatsTimer()
++    end
++    stats.self=nil
++    stats.epoch=(stats.epoch or 0)+1;stats.paintQueued,stats.sampleQueued=nil,nil
++    for _,e in ipairs(statEvents) do if frame and frame.UnregisterEvent then frame:UnregisterEvent(e) end end
++    if not stats.share and frame and frame.UnregisterEvent then frame:UnregisterEvent("CHAT_MSG_ADDON") end
++end
++local function activateStatsView()
++    if not statsVisible() then return end
++    for _,e in ipairs(statEvents) do pcall(frame.RegisterEvent,frame,e) end
++    if statsPrefix() then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON") end
++    stats.self=nil;requestStats()
++end
++queueStatsPaint=function(sample)
++    if sample then stats.sampleQueued=true end
++    if stats.paintQueued then return end
++    local epoch=stats.epoch
++    local function redraw()
++        if stats.epoch~=epoch then return end
++        stats.paintQueued=nil
++        if stats.sampleQueued then stats.self=nil;stats.sampleQueued=nil end
++        if statsVisible() then paint() end
++    end
++    if not C_Timer or not C_Timer.After then redraw();return end
++    stats.paintQueued=true;C_Timer.After(.12,redraw)
++end
++local bottomInset=20
++local function limits()
++    local sw,sh=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
++    local w=finite(sw) and sw>0 and math.min(780,math.max(1,math.floor(sw)-12)) or 780
++    local h=finite(sh) and sh>0 and math.min(760,math.max(1,math.floor(sh)-12)) or 760
++    return math.min(306,w),math.min(240,h),w,h
++end
++local function clampSize(w,h)
++    local minW,minH,maxW,maxH=limits()
++    return math.max(minW,math.min(maxW,w)),math.max(minH,math.min(maxH,h))
++end
++local function finishResize()
++    if not window or not window.resizing then return end
++    window.resizing=nil;window:StopMovingOrSizing()
++    local w,h=clampSize(window:GetWidth(),window:GetHeight())
++    window:SetSize(w,h)
++    if AT.char then
++        AT.char.playerILVLWindowSize={math.floor(w+.5),math.floor(h+.5)}
++        local x,y=window:GetCenter()
++        local px,py=UIParent:GetCenter()
++        if finite(x) and finite(y) and finite(px) and finite(py) then AT.char.playerILVLWindowPoint={x-px,y-py} end
++    end
++end
++fitWindow=function()
++    local minW,minH,maxW,maxH=limits()
++    if window.SetResizeBounds then window:SetResizeBounds(minW,minH,maxW,maxH)
++    elseif window.SetMinResize and window.SetMaxResize then
++        window:SetMinResize(minW,minH);window:SetMaxResize(maxW,maxH)
++    end
++    local size=AT.char and AT.char.playerILVLWindowSize
++    local w=type(size)=="table" and size[1]
++    local h=type(size)=="table" and size[2]
++    if not finite(w) or w<=0 then w=stats.show and 432 or 358 end
++    if not finite(h) or h<=0 then h=stats.show and 428 or 380 end
++    window:SetSize(clampSize(w,h))
++end
++layoutStats=function()
++    local extra=stats.show
++    local controls=extra or stats.share~=nil
++    body:SetWidth(math.max(1,window:GetWidth()-44))
++    scroll:ClearAllPoints()
++    scroll:SetPoint("TOPLEFT",13,controls and -117 or -92);scroll:SetPoint("BOTTOMRIGHT",-30,bottomInset)
++    window.playerColumn:ClearAllPoints()
++    window.playerColumn:SetPoint("TOPLEFT",21,controls and -94 or -68)
++    window.levelColumn:ClearAllPoints()
++    window.levelColumn:SetPoint("TOPRIGHT",-36,controls and -94 or -68)
++    stats.shareCheck:SetShown(controls==true);stats.modeButton:SetShown(extra==true)
++    stats.shareCheck:SetChecked(stats.share~=nil)
++end
++paint=function(geometryOnly)
+     if not shown(window) then return end
+-    body:SetHeight(math.max(1,#ordered*23))
++    local extra=statsVisible()
++    local stride=extra and 42 or 23
++    body:SetHeight(math.max(1,#ordered*stride))
++    if extra then
++        if not stats.self then stats.self=sampleStats() end
++        stats.shareCheck:SetChecked(stats.share~=nil)
++        stats.modeButton.caption:SetText(modeNames[stats.mode])
++    end
+     for i,r in ipairs(ordered) do
+         local row=rows[i]
+         if not row then
+             row=CreateFrame("Frame",nil,body)
+-            row:SetHeight(23);row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-(i-1)*23)
+-            row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-(i-1)*23)
+             local bg=row:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints()
+             bg:SetColorTexture(.9,.77,.56,i%2==0 and .045 or .018)
+-            row.name=label(row,"GameFontHighlight");row.name:SetPoint("LEFT",8,0)
+-            row.name:SetWidth(208);row.name:SetJustifyH("LEFT");row.name:SetWordWrap(false)
+-            row.value=label(row,"GameFontHighlight");row.value:SetPoint("RIGHT",-8,0)
++            row.name=label(row,"GameFontHighlight")
++            row.name:SetJustifyH("LEFT");row.name:SetWordWrap(false)
++            row.value=label(row,"GameFontHighlight")
+             rows[i]=row
          end
-         for i,p in ipairs(rows) do proof.vertices[i*2-1],proof.vertices[i*2]=p[1],p[2] end
-         if inBudget() then
--            stockDryFeederSeamProofs[path]=function(candidate,liveOwner)
--                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side or not overviewStillOwns()) then return false end
-+            local bankForSeam=overview and stockDryFeederSeamProofs or openDryFeederSeamProofs
-+            bankForSeam[path]=function(candidate,liveOwner)
-+                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side
-+                    or not (overview and overviewStillOwns() or not overview and openOwns and openOwns())) then return false end
-                 -- Everything below is an identity/data check only, also used
-                 -- after the final current-state and body observations.
-                 if not (type(candidate)=="table" and rawequal(candidate.waypoints,points)
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
-index eb1f6d4..6416b62 100644
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -215,11 +215,15 @@ end
- local function coversSharedObjectives(data,shared)
-     if not completeReport(data) or #data.counts<#shared.counts then return false end
-     if shared.hasUnknown and #data.counts<=#shared.counts then return false end
-+    local fullButPending=shared.needs
-     for _,o in ipairs(shared.counts) do
-         local row=data.counts[o.index]
-         if not row or row.total~=o.total then return false end
-+        if o.current<o.total then fullButPending=false end
-     end
--    return true
-+    -- The sender can know an objective is unfinished after every reported
-+    -- counter fills. More full numbers are not an explicit Ready status.
-+    return not fullButPending
- end
- 
- local function receive(payload,channel,sender)
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 74abfbd..32df5a6 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4751,7 +4751,43 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
-         if t and s and s>t and (s-t)*(costs[k+1]-costs[k])<=18.01 then found=found or k end
-     end
-     local turnStill,turnReader,turnEpoch
--    if not found and not overview and not stockOverview and not aliasEnd
-+    local turnFeedRead,turnFeed,turnStockOtherPin
-+    if not found and (overview or stockOverview) and saved.path.verifiedDryFeeder==true then
-+        turnFeedRead=overview and AT.GetVerifiedOpenMapDryFeederSeamProof or AT.GetVerifiedStockDryFeederSeamProof
-+        turnFeed=safe(turnFeedRead,saved.path)
-+        if not (clean(turnFeed) and type(turnFeed)=="function" and safe(turnFeed,saved.path,true)==true
-+            and (not stockOverview or rawequal(turnFeed,stockOverview.feeder))) then turnFeed=nil end
-+        if turnFeed and stockOverview then
-+            local noncompeting=AT.IsNoncompetingOpenMapNativePin
-+            local api,addon=OpenMapAPI,OpenMap
-+            local resolve,module,read
-+            if clean(api) and clean(addon) and clean(noncompeting) and type(noncompeting)=="function" then
-+                if api==nil and addon==nil then
-+                    turnStockOtherPin=function()return OpenMapAPI==nil and OpenMap==nil end
-+                elseif type(api)=="table" and finite(api.version) and api.version>=7
-+                    and clean(api.major) and api.major==1 and type(addon)=="table"
-+                    and clean(addon.GetModule) and type(addon.GetModule)=="function" then
-+                    resolve=addon.GetModule
-+                    module=safe(resolve,addon,"worldmap",true)
-+                    read=clean(module) and type(module)=="table" and module.WaypointPoint
-+                    if clean(read) and type(read)=="function" then
-+                        turnStockOtherPin=function()
-+                            if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
-+                                and clean(api.major) and api.major==1 and finite(api.version) and api.version>=7
-+                                and rawequal(resolve,addon.GetModule) and rawequal(module,safe(resolve,addon,"worldmap",true))
-+                                and rawequal(read,module.WaypointPoint) and rawequal(noncompeting,AT.IsNoncompetingOpenMapNativePin)) then return false end
-+                            local ok,m,x,y,owns=pcall(read)
-+                            return safe(noncompeting,ok,m,x,y,owns,stockOverview.raw)==true
-+                                and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
-+                                and rawequal(read,module.WaypointPoint)
-+                        end
-+                    end
+-        local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
+-        row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
+-        row.name:SetText(r.name)
+-        local value,known=status(r)
+-        row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
+-        row.value:SetText(value);row:Show()
++        if row.stride~=stride or row.width~=body:GetWidth() then
++            row.stride,row.width=stride,body:GetWidth()
++            row:SetHeight(stride);row:ClearAllPoints()
++            row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-(i-1)*stride)
++            row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-(i-1)*stride)
++            row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",8,extra and -5 or -4)
++            row.name:SetWidth(math.max(112,math.min(240,row.width-102)))
++            row.value:ClearAllPoints();row.value:SetPoint("TOPRIGHT",-8,extra and -5 or -4)
++        end
++        if extra then
++            if not row.stats then
++                row.stats={}
++                for k=1,4 do
++                    local f=label(row)
++                    f:SetJustifyH("LEFT");f:SetWordWrap(false);f:SetTextColor(.87,.78,.63)
++                    row.stats[k]=f
 +                end
 +            end
-+            if not turnStockOtherPin or not turnStockOtherPin() then turnFeed=nil end
++            local reply=stats.request
++            local a=r.unit=="player" and stats.self or reply and now()<reply.expires
++                and safe(UnitIsConnected,r.unit)==true and id(r.unit)==r.guid and stats.data[r.guid]
++            local text=a and next(a) and statsCells(a)
++            local available=row.width-16
++            local fractions={0,.205,.405,.728,1}
++            for k,f in ipairs(row.stats) do
++                f:ClearAllPoints();f:SetPoint("TOPLEFT",8+math.floor(available*fractions[k]),-23)
++                f:SetWidth(text and math.floor(available*(fractions[k+1]-fractions[k]))-2 or available)
++                f:SetText(text and text[k] or k==1 and (r.unit=="player" and "Stats unavailable"
++                    or safe(UnitIsConnected,r.unit)==false and "Offline" or "Stats not shared") or "")
++                f:SetShown(not not (text or k==1))
++            end
++        elseif row.stats then for _,f in ipairs(row.stats) do f:Hide() end end
++        if not geometryOnly or row.owner~=r.guid then
++            row.owner=r.guid
++            local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
++            row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
++            row.name:SetText(r.name)
++            local value,known=status(r)
++            row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
++            row.value:SetText(value)
++        end
++        row:Show()
+     end
+     for i=#ordered+1,#rows do rows[i]:Hide() end
+-    summary:SetText(#ordered>1 and ("%d players • equipped gear"):format(#ordered) or "Join a party or raid to see your group.")
++    summary:SetText(#ordered>1 and ("%d players • equipped gear"):format(#ordered) or "")
++    summary:SetShown(#ordered>1)
++    local offset=safe(scroll.GetVerticalScroll,scroll)
++    local top=(stats.show or stats.share~=nil) and 117 or 92
++    local maxOffset=math.max(0,body:GetHeight()-math.max(1,window:GetHeight()-top-bottomInset))
++    if finite(offset) and offset>maxOffset then scroll:SetVerticalScroll(maxOffset) end
+ end
+ local function tooltipUnit(t)
+     local _,u=safe(t.GetUnit,t)
+@@ -283,8 +634,19 @@ worker=function()
+     paint()
+     schedule(ok and timeout or interval)
+ end
+-local function event(_,e,guid)
++local function event(_,e,guid,...)
+     if not active then return end
++    if e=="CHAT_MSG_ADDON" then statsMessage(guid,...);return end
++    if e=="DISPLAY_SIZE_CHANGED" or e=="UI_SCALE_CHANGED" then
++        if window then finishResize();fitWindow();layoutStats();paint(true) end
++        return
++    end
++    for _,ev in ipairs(statEvents) do
++        if e==ev then
++            if statsVisible() and (ev:sub(1,5)~="UNIT_" or guid=="player") then queueStatsPaint(true) end
++            return
 +        end
 +    end
-+    if not found and (not overview and not stockOverview or turnFeed) and not aliasEnd
-         and not saved.path.observedApproach and not saved.path.verifiedTurnInApproach
-         and not saved.path.questSurveyPhase then
-         local k=r.segment
-@@ -4802,8 +4838,8 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
-         and current() and providers() and samePin()) then return false end
-     if turnStill then
-         -- Never turn two live samples into a durable navigation grant.
--        -- This receipt can only preserve the old direct pin, not a
--        -- service/Guide owner, a projected pin, or current arrival.
-+        -- A continent pin additionally needs its original signed trace
-+        -- and both independent provider/child-chart checks above.
-         if turnEpoch~=nativePinPlacementRevision or not rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn)
-             or safe(turnStill)~=true or not off(AT.IsActiveTownServiceWaypoint,saved.target)
-             or AT.IsLevelGuideNativeWaypoint and not off(AT.IsLevelGuideNativeWaypoint,saved.target)
-@@ -4812,11 +4848,14 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
-         if not U or not typed(safe(hit,root,U,V),id,zone,root)
-             or not zoneChart(r.from.map) or not zoneChart(id)
-             or not typed(safe(info,root),root,kind and kind.Continent or 2,947)
-+            or turnFeed and (safe(turnFeed,saved.path,true)~=true or turnStockOtherPin and not turnStockOtherPin())
-             or not samePin() or not current() then return false end
-         local Z,J,X2,Y2=currentFloorSample()
-         return finite(Z) and J==world and (X2-p)^2+(Y2-q)^2<=.03^2 and math.abs(Z-h)<=.20
-             and providers() and turnEpoch==nativePinPlacementRevision
-             and rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn) and safe(turnStill)==true
-+            and (not turnFeed or rawequal(turnFeedRead,overview and AT.GetVerifiedOpenMapDryFeederSeamProof or AT.GetVerifiedStockDryFeederSeamProof)
-+                and rawequal(turnFeed,safe(turnFeedRead,saved.path)) and safe(turnFeed,saved.path,false)==true)
+     if e=="UNIT_IN_RANGE_UPDATE" then
+         if shown(window) then rangeUntil=now()+60;schedule() end
+         return
+@@ -302,43 +664,121 @@ local function event(_,e,guid)
      end
-     if stockOverview then
-         -- The final hit/scoped stock projection can itself be followed
+     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
+         rebuild(e=="PLAYER_ENTERING_WORLD")
++        if statsVisible() or stats.share then
++            local before=stats.scope
++            local proof=groupProof()
++            applyStatsScope(proof)
++            if statsVisible() and proof and proof.key~=before and e~="UNIT_NAME_UPDATE" then requestStats() end
++            if shown(window) and before~=stats.scope then layoutStats() end
++        end
+         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
+     end
++    if statsVisible() and (e=="PLAYER_EQUIPMENT_CHANGED" or e=="PLAYER_REGEN_DISABLED" or e=="PLAYER_REGEN_ENABLED") then
++        stats.self=nil
++        if e=="PLAYER_REGEN_ENABLED" and stats.refreshAfterCombat then
++            local wanted,proof=stats.refreshAfterCombat,groupProof()
++            stats.refreshAfterCombat=nil
++            if proof and proof.key==wanted then requestStats() end
++        end
++    end
+     if e=="PLAYER_REGEN_DISABLED" then pending=nil;clearTimer() end
+     paint();paintHover()
+     if interest() then schedule() end
+ end
+ local function makeWindow()
+     window=CreateFrame("Frame","NQTPlayerILVLWindow",UIParent,"BackdropTemplate")
+-    window:SetSize(358,380);window:SetFrameStrata("DIALOG");fill(window,.075,.063,.048,.99)
++    window:SetResizable(true);window:SetFrameStrata("DIALOG");fill(window,.075,.063,.048,.99)
+     local header=CreateFrame("Frame",nil,window)
+-    header:SetPoint("TOPLEFT",6,-4);header:SetPoint("TOPRIGHT",-56,-4);header:SetHeight(43)
++    header:SetPoint("TOPLEFT",6,-4);header:SetPoint("TOPRIGHT",-75,-4);header:SetHeight(33)
+     movable(window,"playerILVLWindowPoint",0,0,header)
+     local title=label(header,"GameFontNormalLarge");title:SetPoint("TOPLEFT",10,-8);title:SetText("Player ILVL")
+     summary=label(window)
+     summary:SetPoint("TOPLEFT",16,-39);summary:SetTextColor(.77,.69,.55)
+-    local close=button(window,nil,"×",29,26);close:SetPoint("TOPRIGHT",-9,-8)
++    local close=button(window,"NQTPlayerILVLClose","×",29,26);close:SetPoint("TOPRIGHT",-9,-8)
+     close:SetScript("OnClick",function() window:Hide() end)
+-    local refresh=button(window,nil,"Refresh",76,24);refresh:SetPoint("TOPRIGHT",-13,-39)
++    local refresh=button(window,"NQTPlayerILVLRefresh","",26,26)
++    refresh:SetPoint("RIGHT",close,"LEFT",-4,0)
++    local arrow=refresh:CreateTexture(nil,"ARTWORK")
++    arrow:SetSize(18,18);arrow:SetPoint("CENTER")
++    arrow:SetTexture("Interface\\AddOns\\NQT\\ResumeAuto.tga")
++    if AT.AttachSettingsTooltip then
++        AT.AttachSettingsTooltip(refresh,"Refresh group","Refresh equipped item levels and shared stats. Nearby inspections and outgoing stat requests wait until combat ends.")
++    end
+     refresh:SetScript("OnClick",function()
+         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
+         rebuild(true)
+         if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
+-        rangeUntil=now()+60;paint();schedule()
++        rangeUntil=now()+60;stats.self=nil
++        if combat() and statsVisible() then
++            local proof=groupProof()
++            stats.refreshAfterCombat=proof and proof.key
++        else requestStats() end
++        paint();schedule()
+     end)
+-    local name=label(window,"GameFontNormal");name:SetPoint("TOPLEFT",21,-68);name:SetText("Player")
+-    local column=label(window,"GameFontNormal");column:SetPoint("TOPRIGHT",-36,-68);column:SetText("Item level")
++    window.playerColumn=label(window,"GameFontNormal");window.playerColumn:SetText("Player")
++    window.levelColumn=label(window,"GameFontNormal");window.levelColumn:SetText("Item level")
+     scroll=CreateFrame("ScrollFrame","NQTPlayerILVLScroll",window,"UIPanelScrollFrameTemplate")
+-    scroll:SetPoint("TOPLEFT",13,-92);scroll:SetPoint("BOTTOMRIGHT",-30,34)
+-    body=CreateFrame("Frame",nil,scroll);body:SetSize(314,1);scroll:SetScrollChild(body)
+-    local hint=label(window);hint:SetPoint("BOTTOMLEFT",16,12);hint:SetTextColor(.72,.65,.54)
+-    hint:SetText("Nearby group members only. Inspects pause in combat.")
++    body=CreateFrame("Frame",nil,scroll);body:SetHeight(1);scroll:SetScrollChild(body)
++    local function check(name,caption,x,y)
++        local b=CreateFrame("CheckButton",name,window,"UICheckButtonTemplate")
++        b:SetSize(21,21);b:SetPoint("TOPLEFT",x,y)
++        local l=label(b);l:SetPoint("LEFT",b,"RIGHT",3,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
++        if b.SetHitRectInsets then b:SetHitRectInsets(0,-69,0,0) end
++        return b
++    end
++    stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",138,-10)
++    stats.shareCheck=check("NQTPlayerILVLShareStats","Share with this group",16,-66)
++    if stats.shareCheck.SetHitRectInsets then stats.shareCheck:SetHitRectInsets(0,-119,0,0) end
++    stats.viewCheck:SetScript("OnClick",function(self)
++        if not shown(window) or not active then return end
++        stats.show=self:GetChecked()==true
++        if AT.char then AT.char.playerILVLShowStats=stats.show end
++        if stats.show then activateStatsView() else retireStatsView() end
++        fitWindow();layoutStats();paint()
++    end)
++    stats.shareCheck:SetScript("OnClick",function(self)
++        if not active or not shown(window) or not shown(self) then return end
++        local group=groupProof()
++        applyStatsScope(group)
++        stats.share=self:GetChecked() and group and wireAllowed() and statsPrefix() and group.key or nil
++        if stats.share then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON")
++        elseif not statsVisible() then frame:UnregisterEvent("CHAT_MSG_ADDON") end
++        layoutStats()
++    end)
++    stats.modeButton=button(window,"NQTPlayerILVLStatMode","Melee",88,21)
++    stats.modeButton:SetPoint("TOPRIGHT",-13,-66)
++    stats.modeButton:SetScript("OnClick",function()
++        if not statsVisible() then return end
++        stats.mode=stats.mode%#modeNames+1;paint()
++    end)
++    if AT.AttachSettingsTooltip then
++        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","See your live stats and recent snapshots other NQT users share. Use Refresh to check again.")
++        AT.AttachSettingsTooltip(stats.shareCheck,"Share with this group","Reply to this group's NQT stat requests even with this window closed. Sharing stops when you turn it off, disable Player ILVL, or your group changes.")
++        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Click to switch Melee, Ranged and Spell crit and hit. Hit is your bonus, not a chance against a particular enemy. Spell Power is the lowest damage bonus across nonphysical schools.")
++    end
+     window:SetScript("OnHide",function()
+-        rangeUntil=nil
++        rangeUntil=nil;finishResize();retireStatsView()
+         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
+         if not interest() then clearTimer() end
+     end)
+     if UISpecialFrames then UISpecialFrames[#UISpecialFrames+1]="NQTPlayerILVLWindow" end
++    local grip=CreateFrame("Button","NQTPlayerILVLResizeGrip",window)
++    grip:SetSize(18,18);grip:SetPoint("BOTTOMRIGHT",-3,3)
++    local handle=grip:CreateTexture(nil,"ARTWORK");handle:SetAllPoints()
++    handle:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
++    grip:SetScript("OnMouseDown",function(_,mouse)
++        if mouse=="LeftButton" and shown(window) and not window.resizing then
++            window.resizing=true;window:StartSizing("BOTTOMRIGHT")
++        end
++    end)
++    grip:SetScript("OnMouseUp",function(_,mouse)
++        if mouse=="LeftButton" then finishResize() end
++    end)
++    window:SetScript("OnSizeChanged",function()
++        if not shown(window) then return end
++        layoutStats();paint(true)
++    end)
++    stats.show=false;fitWindow();layoutStats()
+     window:Hide()
+ end
+ function AT.TogglePlayerILVL()
+@@ -351,7 +791,12 @@ function AT.TogglePlayerILVL()
+     end
+     rangeUntil=now()+60
+     pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
+-    window:Show();paint();schedule()
++    window:Show()
++    stats.show=AT.char and AT.char.playerILVLShowStats==true or false
++    stats.viewCheck:SetChecked(stats.show)
++    fitWindow();layoutStats()
++    activateStatsView()
++    paint();schedule()
+ end
+ local function hook()
+     if hooked or not GameTooltip then return end
+@@ -379,6 +824,7 @@ function AT.RefreshPlayerILVL()
+             fs:SetText("")
+         end
+         active=false;generation=generation+1;clearTimer();pending=nil;hover=nil
++        retireStatsView(true)
+         frame:UnregisterAllEvents()
+         if window then window:Hide() end
+         if shortcut then shortcut:Hide() end
+@@ -389,7 +835,7 @@ function AT.RefreshPlayerILVL()
+         active=true
+         if not frame then frame=CreateFrame("Frame");frame:SetScript("OnEvent",event) end
+         for _,e in ipairs({"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","UNIT_NAME_UPDATE","INSPECT_READY",
+-            "PLAYER_EQUIPMENT_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do
++            "PLAYER_EQUIPMENT_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
+             pcall(frame.RegisterEvent,frame,e)
+         end
+         if not inspectHooked and type(NotifyInspect)=="function" and hooksecurefunc then
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+index f4f3709..0db4fd2 100644
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -835,7 +835,7 @@ local function sameTaxiPin(t,pin,owner,epoch)
+         and rawequal(t.owner,owner) and finite(epoch) and t.epoch==epoch
+ end
+ 
+-local function indoorPinProviderCurrent(t)
++local function manualPinProviderCurrent(t)
+     local api,addon=t.openAPI,t.openAddon
+     if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)) then return false end
+     if addon==nil then return api==nil and t.pinKind=="native" end
+@@ -854,19 +854,19 @@ local function indoorPinProviderCurrent(t)
+         and rawequal(t.openModule.WaypointPoint,t.openRead)
+ end
+ 
+-local function captureIndoorPinProvider(t,kind)
++local function captureManualPinProvider(t,kind)
+     if kind~="native" and kind~="openmap" then return false end
+     local api,addon=OpenMapAPI,OpenMap
+     t.openAPI,t.openAddon,t.pinKind=api,addon,kind
+     if not ordinary(api) or not ordinary(addon) then return false end
+-    if api==nil and addon==nil then return indoorPinProviderCurrent(t) end
++    if api==nil and addon==nil then return manualPinProviderCurrent(t) end
+     if type(api)~="table" or type(addon)~="table" or not ordinary(addon.GetModule)
+         or type(addon.GetModule)~="function" then return false end
+     local module=call(addon.GetModule,addon,"worldmap",true)
+     if not ordinary(module) or type(module)~="table" or not ordinary(module.WaypointPoint)
+         or type(module.WaypointPoint)~="function" then return false end
+     t.openResolve,t.openModule,t.openRead=addon.GetModule,module,module.WaypointPoint
+-    return indoorPinProviderCurrent(t)
++    return manualPinProviderCurrent(t)
+ end
+ 
+ local function notePausedManualPin(map,prior,inside)
+@@ -888,12 +888,8 @@ local function notePausedManualPin(map,prior,inside)
+     local row=call(m.GetMapInfo,map)
+     local parent=ordinary(row) and type(row)=="table" and rawget(row,"parentMapID")
+     if not finite(parent) or parent~=1414 and parent~=1415 then return end
+-    local pin,owner,epoch,kind
+-    if inside then
+-        local ok
+-        ok,pin,owner,epoch,kind=pcall(AT.GetManualTaxiWalkingPin,map)
+-        if not ok then return end
+-    else pin,owner,epoch=call(AT.GetManualTaxiWalkingPin,map) end
++    local ok,pin,owner,epoch,kind=pcall(AT.GetManualTaxiWalkingPin,map)
++    if not ok then return end
+     if not pin or inside and pin.map~=map then return end
+     local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
+         indoor=inside,indoorReader=inside and IsIndoors or nil,
+@@ -901,7 +897,9 @@ local function notePausedManualPin(map,prior,inside)
+         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
+         inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
+         ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
+-    if (not inside or captureIndoorPinProvider(t,kind))
++    local capturedProvider=captureManualPinProvider(t,kind)
++    t.taxiPinProvider=not inside and capturedProvider or nil
++    if (not inside or capturedProvider)
+         and manualTaxiPhase(t,not inside,inside) and sameTaxiPin(t,call(t.pin,map)) then return t end
+ end
+ 
+@@ -910,7 +908,7 @@ end
+ local function manualTaxiPose(t,initial)
+     local now=call(GetTime)
+     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
+-        or t.indoor and not indoorPinProviderCurrent(t) then return end
++        or (t.indoor or t.changedTaxiChart) and not manualPinProviderCurrent(t) then return end
+     local nav,source=call(AT.GetWalkingNavigationID)
+     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
+     local function xy(v)
+@@ -958,9 +956,9 @@ local function manualTaxiPose(t,initial)
+     end
+     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
+     -- Reject a phase/position swap from the last native owner observation.
+-    if t.indoor then
+-        if not indoorPinProviderCurrent(t) then return end
+-        local outside=call(t.indoorReader)
++    if t.indoor or t.changedTaxiChart then
++        if not manualPinProviderCurrent(t) then return end
++        local outside=call(t.indoor and t.indoorReader or IsIndoors)
+         if not ordinary(outside) or outside~=false then return end
+     end
+     local fresh,a,b,c,world=pcall(t.body,"player")
+@@ -989,9 +987,10 @@ local function currentManualTaxiGround(t)
+     local ground={}
+     for k,v in pairs(t) do ground[k]=v end
+     ground.map=map
+-    -- manualTaxiPose proves typed outdoor chart, same world and side,
+-    -- current raw owner and epoch, matching native forward/inverse
+-    -- position and actual admitted dry floor on the NEW chart.
++    -- The extra terminal-cell paint is only for a changed chart with
++    -- the same uncontested provider observed in flight, not a new owner.
++    if t.taxiPinProvider and manualPinProviderCurrent(t) then ground.changedTaxiChart=true end
++    -- Existing exact-terminal continuation retains its normal path.
+     if manualTaxiPose(ground,true) then return ground end
+ end
+ 
+@@ -1205,8 +1204,8 @@ local function data(quest)
+         end}
+     end
+     if manualExit then
+-        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,crossChart=manualExit.goal.map~=manualExit.map,
+-            current=function()return manualTaxiPose(manualExit,false) end}
++        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,changedTaxiChart=manualExit.changedTaxiChart,
++            crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
+     end
+     local path, selected, why
+     if staging and playerMap==1446 then
+@@ -3402,18 +3401,26 @@ end
+ 
+ -- Walking finishes cooperatively. Give the exact current job one shared
+ -- minimap/world-map repaint instead of waiting for an unrelated poll.
+-function AT.QueueCurrentAutoQuestPaint(path,stillCurrent)
++function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard)
+     if not (observer and wantRoute() and type(stillCurrent)=="function"
+-        and type(path)=="table" and C_Timer and C_Timer.After) then return end
+-    if autoPaintPending then autoPaintPending.valid,autoPaintPending.path=stillCurrent,path;return end
+-    local pending={valid=stillCurrent,path=path}
++        and type(path)=="table" and C_Timer and C_Timer.After) then call(discard);return end
++    if autoPaintPending then
++        if autoPaintPending.path~=path then call(autoPaintPending.discard) end
++        autoPaintPending.valid,autoPaintPending.path,autoPaintPending.discard=stillCurrent,path,discard
++        return
++    end
++    local pending={valid=stillCurrent,path=path,discard=discard}
+     autoPaintPending=pending
+     C_Timer.After(0,function()
+         if autoPaintPending~=pending then return end
+         autoPaintPending=nil
+-        if not refreshing and not (mapRoute and mapRoute.path==pending.path) and wantRoute()
+-            and call(InCombatLockdown)~=true and call(pending.valid)==true then
++        if mapRoute and mapRoute.path==pending.path then return end
++        if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
+             AT.RefreshQuestRoute()
++        else
++            -- The scoped taxi-cell solve may not survive a withheld paint,
++            -- even when combat stops us before its live read can run.
++            call(pending.discard)
+         end
+     end)
+ end
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+index 32df5a6..cb8a3bb 100644
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4041,29 +4041,49 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
+                 local last=path.waypoints[#path.waypoints]
+                 local endpoint=last.map==taxi.goal.map and math.abs(last.x-taxi.goal.x)<=1e-10
+                     and math.abs(last.y-taxi.goal.y)<=1e-10
+-                if taxi.strict and not endpoint and last.map==taxi.goal.map then
+-                    -- A plain signed walker publishes its final cell
+-                    -- center, not necessarily the exact clicked fraction.
+-                    -- Keep the pin exact; the same certified dry cell is
+-                    -- evidence for paint, not authority to clear a pin.
++                local recheckTaxiCell
++                if (taxi.strict or taxi.changedTaxiChart) and not endpoint and last.map==taxi.goal.map then
++                    -- A plain signed walk may end at the clicked cell's
++                    -- center. This permits paint, never clearing the pin.
+                     local map=C_Map
+-                    local world,point
+-                    if map then
+-                        world,point=safe(map.GetWorldPosFromMapPos,last.map,safe(CreateVector2D,last.x,last.y))
+-                    end
++                    local forward=map and map.GetWorldPosFromMapPos
++                    local vector,cell=CreateVector2D,AT.IsBundledRawStockWaypointCell
++                    local world,point=safe(forward,last.map,safe(vector,last.x,last.y))
+                     local x,y=safe(function()return point:GetXY()end)
+                     endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
+-                        and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true
++                        and safe(cell,taxi.goal,world,x,y)==true
++                    if endpoint and taxi.changedTaxiChart then
++                        local atlas,points,distances=AT.NQTDB,path.waypoints,path.cumulativeYards
++                        local l,m,n=last.map,last.x,last.y
++                        local count,yards,nav=#points,path.yards,path.navVersion
++                        recheckTaxiCell=function()
++                            if not (rawequal(C_Map,map) and rawequal(map.GetWorldPosFromMapPos,forward)
++                                and rawequal(CreateVector2D,vector) and rawequal(AT.NQTDB,atlas)
++                                and rawequal(AT.IsBundledRawStockWaypointCell,cell)
++                                and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,distances)
++                                and #points==count and path.yards==yards and path.navVersion==nav
++                                and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
++                                and exactDryRetryGoal(job.best,taxi.goal)) then return false end
++                            local w,v=safe(forward,l,safe(vector,m,n))
++                            local a,b=safe(function()return v:GetXY()end)
++                            return finite(w) and w==world and finite(a) and finite(b)
++                                and (a-x)^2+(b-y)^2<=1e-10 and safe(cell,taxi.goal,w,a,b)==true
++                        end
++                    end
+                 end
+                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
+                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
+                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
+-                    and (not (taxi.crossChart or taxi.strict) or not (path.verifiedDryFeeder or path.questSurveyPhase
++                    and (not (taxi.crossChart or taxi.strict or recheckTaxiCell) or not (path.verifiedDryFeeder or path.questSurveyPhase
+                         or path.signedAlternative or path.verifiedTurnInApproach or path.caveStaging))
+                     and exactDryRetryGoal(job.best,taxi.goal) and endpoint then
++                    local function discard()
++                        if state==job and job.path==path then clear() end
++                    end
+                     AT.QueueCurrentAutoQuestPaint(path,function()
+                         return state==job and job.path==path and safe(taxi.current)==true
+-                    end)
++                            and (not recheckTaxiCell or safe(recheckTaxiCell)==true and safe(taxi.current)==true)
++                    end,recheckTaxiCell and discard or nil)
+                 end
+             elseif cooperative and job.quest==WAYPOINT_ID and job.manualFirstPaint then
+                 queueManualFirstPaint(job,path,latest)
