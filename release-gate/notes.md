@@ -1,4 +1,2 @@
-### OpenMap routing
-- Show the verified Southshore to Menethil ferry itinerary, including the existing instruction to stay aboard at Auberdine. The distinct direct trip in the other direction is unchanged.
-### Dungeon Guide
-- Dungeon chain steps now show known eligible, prerequisite-locked and class/faction-restricted states from the current dungeon's verified quest list rather than just “Not completed.” Unscoped quests retain the generic history view.
+### Level Guide
+- When completed outdoor and dungeon quests are ready to hand in to the same verified NPC outside, the guide can group the reported rewards and show when the combined XP is enough to level up. It doesn't recommend a dungeon run for those quests or count completed work as new offers.
