@@ -2335,6 +2335,34 @@ function AT.BeginQuestWalkingScope(quest,automatic)
 end
 
 local nativePinPlacementRevision=0
+
+-- A continent-scoped native pin can keep an already-authenticated
+-- reciprocal walking crossing only if its exact raw placement and live
+-- independently projected stock child remain the same. No arrival
+-- authority is derived from a world map or from an old terrain cache.
+function AT.CaptureNativeOverviewSeamAuthority(s)
+    local maps,raw,goal,r=C_Map,s.rawPin,s.target,s.nativeProjection
+    local owner=s.nativeOwner
+    if not (maps and owner and not s.openOwner and s.road==false and goodPlace(raw) and goodPlace(goal)
+        and s.map~=goal.map and (raw.map==1414 or raw.map==1415) and s.nativeRawChart==raw.map
+        and r and r.source=="native" and r.rawType==(Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2)
+        and r.world==(raw.map==1414 and 1 or 0) and exactDryRetryGoal(raw,r)
+        and exactDryRetryGoal(goal,r.child) and rawequal(r.nativeOwner,owner)
+        and rawequal(r.maps,maps) and rawequal(r.character,AT.char)
+        and rawequal(owner,nativeRoutingOwner) and rawequal(owner.has,maps.HasUserWaypoint)
+        and rawequal(owner.get,maps.GetUserWaypoint)) then return end
+    local atlas,stock=AT.NQTDB,maps.GetUserWaypointPositionForMap
+    local worlds=atlas and atlas.RouteWorlds
+    local terrain=worlds and worlds[r.world]
+    local _,build=safe(GetBuildInfo)
+    if not (terrain and terrain.tiles and clean(stock) and type(stock)=="function" and clean(build)
+        and (build=="71139" or build=="71309" or build=="71346")) then return end
+    return {maps=maps,stock=stock,owner=owner,settings=AT.db,character=AT.char,epoch=nativePinPlacementRevision,
+        build=build,faction=s.faction,atlas=atlas,worlds=worlds,terrain=terrain,tiles=terrain.tiles,
+        cell=AT.IsBundledRawStockWaypointCell,body=UnitPosition,vector=CreateVector2D,root=raw.map,
+        raw={map=raw.map,x=raw.x,y=raw.y},goal={map=goal.map,x=goal.x,y=goal.y}}
+end
+
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
     if lastPublished and path==lastPublished.path and goodPlace(from) and finite(yards) and yards<=8 then
         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
@@ -2343,10 +2371,11 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
             and lastPublished.road==false
             and (exactDryRetryGoal(open,lastPublished.target) or overviewOpenSeamReceipt(lastPublished))
         if lastPublished.quest==WAYPOINT_ID and lastPublished.target and lastPublished.target.map~=from.map
-            and (not open and lastPublished.nativeRawChart==lastPublished.target.map or directOpen)
+            and (not open and (lastPublished.nativeRawChart==lastPublished.target.map or lastPublished.stockOverview) or directOpen)
             and finite(lastPublished.floorZ) then
             local r=lastRouteProgress
             r.floorX,r.floorY,r.floorZ,r.floorWorld=lastPublished.floorX,lastPublished.floorY,lastPublished.floorZ,lastPublished.floorWorld
+            r.stockOverview=lastPublished.stockOverview
             if directOpen then
                 r.openOwner,r.openEpoch=open,nativePinPlacementRevision
                 r.openMap,r.openReader=openMapOwner,openMapReader
@@ -3697,7 +3726,7 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         or saved.path.signedAlternative or saved.path.nearbyApproach then return false end
     local open,openRead=saved.openOwner,AT.GetManualTaxiWalkingPin
     local aliasEnd
-    local overview,scope
+    local overview,scope,stockOverview
     if open then
         -- A direct placement still uses the original proof. An exact
         -- continent placement needs its own fresh positive native child
@@ -3725,7 +3754,25 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
             if overview or not goodPlace(terminal) or terminal.map==raw.map then return false end
             aliasEnd=terminal
         end
-    elseif not saved.nativeOwner or saved.nativeRawChart~=from.map then return false end
+    elseif not saved.nativeOwner then return false
+    elseif saved.nativeRawChart~=from.map then
+        stockOverview=r.stockOverview
+        local raw,goal=cache.rawPin,cache.points[1]
+        local old,current=saved.nativeProjection,cache.nativeProjection
+        local terminal=saved.path.waypoints[#saved.path.waypoints]
+        if not (stockOverview and rawequal(stockOverview,saved.stockOverview)
+            and saved.road==false and saved.path.roadAware==false and not saved.path.observedApproach
+            and not saved.path.verifiedTurnInApproach and not saved.path.verifiedDryFeeder and not saved.path.questSurveyPhase
+            and stockOverview.epoch==nativePinPlacementRevision and saved.nativeRawChart==stockOverview.root
+            and exactDryRetryGoal(saved.rawPin,stockOverview.raw) and exactDryRetryGoal(raw,stockOverview.raw)
+            and exactDryRetryGoal(goal,stockOverview.goal) and exactDryRetryGoal(goal,terminal) and goal.map==from.map
+            and old and current and old.source=="native" and current.source=="native"
+            and rawequal(old.nativeOwner,stockOverview.owner) and rawequal(current.nativeOwner,stockOverview.owner)
+            and exactDryRetryGoal(old,raw) and exactDryRetryGoal(current,raw)
+            and exactDryRetryGoal(old.child,goal) and exactDryRetryGoal(current.child,goal)
+            and rawequal(old.maps,maps) and rawequal(current.maps,maps)
+            and rawequal(old.character,AT.char) and rawequal(current.character,AT.char)) then return false end
+    end
     local world=r.floorWorld
     if world~=0 and world~=1 then return false end
     local character,settings,side=AT.char,AT.db,safe(UnitFactionGroup,"player")
@@ -3809,8 +3856,54 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
             and typed(safe(info,root),root,kind and kind.Continent or 2,947) and zoneChart(goal.map)
             and providers()
     end
+    local function stockOverviewProviders()
+        local t=stockOverview
+        return t and rawequal(t.maps,maps) and rawequal(C_Map,maps)
+            and rawequal(t.owner,nativeRoutingOwner) and rawequal(t.owner,saved.nativeOwner)
+            and t.epoch==nativePinPlacementRevision and t.root==root and t.build==build
+            and t.faction==saved.faction and (t.faction==1 and side=="Alliance" or t.faction==2 and side=="Horde")
+            and rawequal(t.character,AT.char) and rawequal(t.settings,AT.db)
+            and rawequal(t.atlas,AT.NQTDB) and rawequal(t.worlds,t.atlas.RouteWorlds)
+            and rawequal(t.terrain,t.worlds[world]) and rawequal(t.tiles,t.terrain.tiles)
+            and rawequal(t.cell,AT.IsBundledRawStockWaypointCell) and rawequal(t.stock,maps.GetUserWaypointPositionForMap)
+            and rawequal(t.owner.get,get) and rawequal(t.owner.has,has)
+            and rawequal(t.body,UnitPosition) and rawequal(t.vector,CreateVector2D)
+            and rawequal(back,maps.GetMapPosFromWorldPos) and rawequal(forward,maps.GetWorldPosFromMapPos)
+            and rawequal(hit,maps.GetMapInfoAtPosition) and rawequal(info,maps.GetMapInfo)
+            and rawequal(city,maps.IsCityMap)
+    end
+    local function exactStockOverview()
+        if not stockOverviewProviders() then return false end
+        local t=stockOverview
+        local raw,goal=t.raw,t.goal
+        for _,p in ipairs({saved.nativeProjection,cache.nativeProjection}) do
+            if p.world~=world or not rawequal(p.get,get) or not rawequal(p.hit,hit) or not rawequal(p.info,info)
+                or not rawequal(p.forward,forward) or not rawequal(p.inverse,back) then return false end
+        end
+        local x,y=toWorld(raw)
+        local X,Y=toWorld(goal)
+        if not x or not X or (X-x)^2+(Y-y)^2>1e-10 then return false end
+        local a,b=inverse(root,x,y)
+        local u,v=inverse(goal.map,x,y)
+        local U,V=xy(safe(t.stock,goal.map))
+        local function owned()
+            return safe(has)==true and exactDryRetryGoal(safe(AT.GetNativeUserWaypoint),raw)
+                and off(AT.IsActiveTownServiceWaypoint,raw)
+                and (not AT.IsLevelGuideNativeWaypoint or off(AT.IsLevelGuideNativeWaypoint,raw))
+                and stockOverviewProviders()
+        end
+        return a and u and finite(U) and finite(V) and math.abs(a-raw.x)<=1e-10 and math.abs(b-raw.y)<=1e-10
+            and math.abs(u-goal.x)<=1e-10 and math.abs(v-goal.y)<=1e-10
+            and math.abs(U-goal.x)<=1e-7 and math.abs(V-goal.y)<=1e-7
+            and typed(safe(hit,root,a,b),goal.map,zone,root)
+            and zoneChart(goal.map) and typed(safe(info,root),root,kind and kind.Continent or 2,947)
+            and safe(t.cell,goal,world,x,y)==true and owned()
+    end
     local function samePin()
         local q,source=safe(AT.GetWalkingNavigationID)
+        if stockOverview then
+            return finite(q) and q==WAYPOINT_ID and clean(source) and source=="waypoint" and exactStockOverview()
+        end
         if open then
             if not (finite(q) and q==WAYPOINT_ID and clean(source) and source=="waypoint") then return false end
             local p,owner,epoch,kind=safe(openRead,overview and root or id)
@@ -3909,6 +4002,16 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local z,W,P,Q=currentFloorSample()
     if not (finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20
         and current() and providers() and samePin()) then return false end
+    if stockOverview then
+        -- The final hit/scoped stock projection can itself be followed
+        -- by a floor or phase change. Never retag the solved ground until
+        -- the live body and same raw owner have both been read again.
+        if not exactDryRetryGoal(safe(AT.GetNativeUserWaypoint),stockOverview.raw)
+            or safe(has)~=true or not current() then return false end
+        local Z,J,X,Y=currentFloorSample()
+        return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
+            and providers() and stockOverviewProviders()
+    end
     if not open then return true end
     if aliasMatches and (not aliasMatches() or not providers()) then return false end
     -- The addon reader is a separate provider. A late change while it is
@@ -4628,6 +4731,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
         if quest==WAYPOINT_ID and state.road==false and state.best then
+            if state.nativeRawChart==1414 or state.nativeRawChart==1415 then
+                lastPublished.stockOverview=safe(AT.CaptureNativeOverviewSeamAuthority,lastPublished)
+            end
             local open=state.openOwner and not state.nativeOwner and state.nativeRawChart==nil
                 and exactDryRetryGoal(cache.directManualRaw,state.best) and exactDryRetryGoal(state.openOwner,state.best)
                 and rawequal(state.openOwner,openMapWalkOwner) and not state.nativeProjection

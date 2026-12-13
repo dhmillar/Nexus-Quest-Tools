@@ -3218,6 +3218,94 @@ function lifecycle.rankLootSampleArea(qid,item,o,npc,sample,mode,objectives)
     return "Recorded loot area: "..name
 end
 
+-- Efficient Games loot/kill exports b71139/b71309/b71346 (CC BY 4.0).
+-- Quest-conditioned solo windows, item slots and inspected deaths. Admission
+-- requires equal known non-empty corpses/opened windows, no unknown deaths,
+-- unshared item slots, one contributor per aggregate and unchanged objective.
+-- This is not number of kills that dropped the item or a live drop chance.
+lifecycle.inspectedSoloCorpseRecords={
+    [18]={[38]={752,381191,12,0,"Brotherhood of Thieves",9,"ffffffffffffffff",71139,12,19,19}},
+    [101]={[1270]={1129,381501,10,0,"The Totem of Infliction",10,"ffffffffffffffff",71309,2,10,10},[203]={2378,381503,10,2,"The Totem of Infliction",10,"ffffffffffffffff",71309,4,19,19}},
+    [156]={[202]={1598,380959,8,0,"Gather Rot Blossoms",10,"ffffffffffffffff",71309,8,19,19}},
+    [789]={[3124]={4862,380649,10,0,"Sting of the Scorpid",363,"ffffffffffffffff",71346,9,13,13}},
+    [867]={[3277]={5064,380967,8,0,"Harpy Raiders",17,"ffffffffffffffff",71139,4,12,12}},
+    [964]={[1783]={14619,381054,15,0,"Skeletal Fragments",28,"ffffffffffffffff",71309,4,10,10}},
+    [4084]={[8960]={11172,380772,11,0,"Silver Heart",490,"ffffffffffffffff",71309,5,13,15}},
+    [84162]={[11735]={22381,451880,15,0,"An Earnest Proposition",1637,"aa2aaaaa4e0ab3b2",71309,5,24,27}},
+    [92515]={[251245]={252670,465002,10,0,"The Problem With Prideclaws",16593,"ffffffffffffffff",71139,8,12,12}},
+    [92551]={[252068]={252760,465048,10,0,"Stolen Supplies",16593,"ffffffffffffffff",71309,5,10,10}},
+    [92684]={[251707]={253597,465409,7,1,"Ornery Ornery Galestriders",16593,"ffffffffffffffff",71346,7,17,17}},
+    [92685]={[252820]={253596,465408,7,1,"The Hills Have Eyes",16593,"ffffffffffffffff",71346,7,13,13}},
+    [93317]={[254588]={257941,466417,6,3,"Crab Season",16593,"ffffffffffffffff",71139,4,10,10}},
+    [93319]={[251918]={257945,466421,10,1,"Pilfered Windstones",16593,"ffffffffffffffff",71139,10,18,18}},
+    [95121]={[256807]={268345,469860,6,4,"A Taste of the Sea",16591,"ffffffffffffffff",71139,5,12,12}},
+    [97282]={[3130]={277665,475722,5,0,"Stormy Potential",14,"ffffffffffffffff",71346,5,7,12}},
+    [97558]={[1547]={278243,476114,6,1,"Hides for the Forsaken",85,"ffffffffffffffff",71139,4,9,10}},
+    [98245]={[1018]={280103,477104,10,0,"Razormaw Needling",11,"55155555b1354c4d",71346,10,15,18}},
+}
+
+local function inspectedCorpseRecord(qid,item,npc)
+    if not (id(qid) and id(item) and id(npc)) then return end
+    local bucket=lifecycle.inspectedSoloCorpseRecords[qid]
+    local r=bucket and bucket[npc]
+    if r and r[1]==item then return r end
+end
+
+local function inspectedCorpseNote(qid,item,r,o,list)
+    if not r or not Q or not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then return end
+    local version,build=call(GetBuildInfo)
+    local locale,group=call(GetLocale),call(IsInGroup)
+    if not is(version,"string") or version~="1.60.1" or not (is(build,"string") or id(build))
+        or tonumber(build)~=71346 or not is(locale,"string") or locale~="enUS" and locale~="enGB"
+        or not is(group,"boolean") or group then return end
+    if not is(list,"table") or #list<1 or #list>32 or field(o,"finished")~=false then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=r[5] or def[3]~=r[6] or def[5]~=r[7] then return end
+    local signed
+    for _,rec in ipairs(def[10] or {}) do
+        if rec[1]==2 and rec[2]==item and rec[3]==r[3] then
+            if signed then return end
+            signed=true
+        end
+    end
+    if not signed then return end
+    local side=call(UnitFactionGroup,"player")
+    if not is(side,"string") or side~="Alliance" and side~="Horde" then return end
+    if r[7]~="ffffffffffffffff" then
+        local _,_,race=call(UnitRace,"player")
+        if not id(race) or call(AT.QuestCatalogRaceAllows,r[7],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    local title,paid,ready=call(Q.GetTitleForQuestID,qid),call(Q.IsQuestFlaggedCompleted,qid),call(Q.ReadyForTurnIn,qid)
+    local index=call(Q.GetLogIndexForQuestID,qid)
+    local info=id(index) and call(Q.GetInfo,index)
+    if field(info,"questID")~=qid or field(info,"title")~=r[5] or not is(title,"string") or title~=r[5]
+        or not is(paid,"boolean") or paid or not is(ready,"boolean") or ready
+        or not ordinary(info.isHidden) or info.isHidden~=nil and info.isHidden~=false
+        or not lifecycle.supplementalToolStillActive(qid,info) then return end
+    local caption=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
+    local cap,record,need=lifecycle.vendorObjectiveProof(qid,o,item,caption,true)
+    if not cap or not is(caption,"string") or need~=r[3] or record and record~=r[2] then return end
+    for _,k in ipairs({"storageIndex","typeId","typeID"}) do
+        local value=o[k]
+        if not ordinary(value) or value~=nil and value~=(k=="storageIndex" and r[4] or 1) then return end
+    end
+    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local value=o[k]
+        if not ordinary(value) or value~=nil and value~=(k=="isAvailable") then return end
+    end
+    local unique
+    for _,candidate in ipairs(list) do
+        if candidate==o or field(candidate,"type")=="item" and (lifecycle.overflowRecord(candidate)==r[2]
+            or dropName(field(candidate,"text"))==cap) then
+            if unique then return end
+            unique=candidate
+        end
+    end
+    if unique~=o then return end
+    return ("%s solo b%d: %d item slots in %d opened loots; %d inspected kills. Not a drop chance."):format(
+        r[8]==71346 and "Recorded" or "Historical",r[8],r[9],r[10],r[11])
+end
+
 local function showObjectiveMobTip(owner,liveCombat)
     local name=owner.mobName
     if not name then
@@ -3230,7 +3318,7 @@ local function showObjectiveMobTip(owner,liveCombat)
         return
     end
     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
-    local sample,mode,itemContext,alternateObjective,alternateContext,sampleObjective,sampleList
+    local sample,mode,itemContext,alternateObjective,alternateContext,alternateList,sampleObjective,sampleList
     if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
         local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
         if evidence then
@@ -3238,7 +3326,7 @@ local function showObjectiveMobTip(owner,liveCombat)
             if not live then hideObjectiveMobTip(owner);return end
             sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
             if sample then itemContext,sampleObjective,sampleList=description,live,activeList
-            else alternateObjective,alternateContext=live,description end
+            else alternateObjective,alternateContext,alternateList=live,description,activeList end
         end
     end
     if not objectiveMobTip then
@@ -3279,12 +3367,12 @@ local function showObjectiveMobTip(owner,liveCombat)
     tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
-    local recorded,liveEvidence
+    local recorded,liveEvidence,liveEvidenceList
     local hasRecent=AT.db.rankQuestDropRates~=false and (not sample or sample[5]<71346)
         and lifecycle.hasRecentPortraitEvidence(qid,item)
     if owner.sparseLootSignature and id(npc) and not owner.sharedDropPortrait
         and (hasRecent or not sample and lifecycle.hasExactChoiceOpenedEvidence(qid,item)) then
-        liveEvidence=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
+        liveEvidence,liveEvidenceList=lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
         if not sample and liveEvidence then recorded=lifecycle.exactChoiceOpenedTip(qid,item,liveEvidence,npc) end
     end
     local source
@@ -3321,9 +3409,22 @@ local function showObjectiveMobTip(owner,liveCombat)
     if showComparison then
         loot,itemContext=otherModeLootText(alternate,alternateMode),alternateContext
     end
+    local inspected
+    local r=not owner.sharedDropPortrait and not owner.vendorItem and not owner.npcObjective
+        and not owner.objectiveAction and inspectedCorpseRecord(qid,item,npc)
+    local observedGroup=r and call(IsInGroup)
+    if r and AT.db.rankQuestDropRates~=false and is(observedGroup,"boolean") and not observedGroup then
+        local live,list=sampleObjective or alternateObjective or liveEvidence,sampleList or alternateList or liveEvidenceList
+        if not live then
+            local ignored
+            live,ignored,list=lifecycle.publishedLootHoverObjective(owner,{count=r[3],record=r[2]})
+        end
+        inspected=inspectedCorpseNote(qid,item,r,live,list)
+        if inspected then loot=loot and (loot.."\n"..inspected) or inspected end
+    end
     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
-    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil
+    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil
     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
     tip.combatAreaReceipt=combatArea~=nil
     local context=itemContext or combatArea
@@ -4289,8 +4390,8 @@ function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record
         or not owner.overflow or owner.overflow[slot]~=name or owner.dropItem~=item
         or owner.overflowSignature~=signature or not lifecycle.lootClickCurrent(owner,name) then return end
     if signature then
-        local objective=lifecycle.overflowObjective(qid,item,signature,record)
-        if objective then return true,objective end
+        local objective,list=lifecycle.overflowObjective(qid,item,signature,record)
+        if objective then return true,objective,list end
     else
         -- Non-item choices must still name this live combat objective.
         return lifecycle.combatClickCurrent(owner,name)
@@ -4768,7 +4869,7 @@ function lifecycle.openOverflow(owner,row)
                         lifecycle.otherModeMenuTip=nil
                     end
                     tip:SetText(name)
-                    local alive,objective=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
+                    local alive,objective,list=lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
                     if not alive then
                         tip:AddLine("This objective changed. Open the source list again.",.76,.82,.86,true)
                         return
@@ -4776,13 +4877,19 @@ function lifecycle.openOverflow(owner,row)
                     if objective then
                         local ids=owner.overflowNPCs
                         local note,comparison,area=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
-                        if comparison or area then
+                        local inspected
+                        if lifecycle.inspectedSoloCorpseRecords[qid] and AT.db.rankQuestDropRates~=false then
+                            local _,npc,shared=call(AT.GetQuestMobDisplayID,name,true,qid,item,ids and ids[name])
+                            local r=not shared and inspectedCorpseRecord(qid,item,npc)
+                            inspected=inspectedCorpseNote(qid,item,r,objective,list)
+                        end
+                        if comparison or area or inspected then
                             local anchor=call(tip.GetOwner,tip)
                             if anchor and type(tip.Hide)=="function" then
                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
                             else
                                 if comparison then note=nil end
-                                area=nil
+                                area,inspected=nil,nil
                             end
                         end
                         if note then
@@ -4790,7 +4897,10 @@ function lifecycle.openOverflow(owner,row)
                             if area then tip:AddLine(area,.88,.82,.66,true) end
                         elseif AT.db.rankQuestDropRates==false then
                             tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
-                        else tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true) end
+                        elseif not inspected then
+                            tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true)
+                        end
+                        if inspected then tip:AddLine(inspected,.88,.82,.66,true) end
                     end
                     tip:AddLine("Click to set Auto Macro",.55,.89,.80,true)
                 end)

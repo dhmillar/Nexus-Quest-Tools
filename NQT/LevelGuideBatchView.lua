@@ -10495,6 +10495,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame.activityBoardZones=planner and topZones or nil
         if planner then frame:RefreshLevelingActivity()
         else frame.activityDecision,frame.activityCache=nil,nil end
+        -- The outdoor offer catalog can stay populated while inside a
+        -- dungeon. Prefer only an exact active or ready current-visit action in
+        -- Auto, never cancel a chosen trip or change the Top 10 ranking.
+        local visitWork,visitFees
+        if planner and selected and not frame.dungeonManualOwner and not chapterReview and desk
+            and not (desk.focusStamp or desk.reading)
+            and read(IsInInstance)==true and read(AT.GetLevelGuideCurrentDungeonVisit,w.result) then
+            visitWork,visitFees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
+            visitWork=visitWork or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
+            if visitWork then selected,rank,focusedArea=nil,nil,nil end
+        end
         local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
             and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
         if autoNext then selected,rank,focusedArea=nil,nil,nil end
@@ -10596,7 +10607,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 output[#output+1]=a
                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
             end
-        elseif not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
+        elseif not visitWork and not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
             output=recordedOnly or topZones or areas
         end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
@@ -10659,9 +10670,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and frame.activityContextForBoard and frame.activityContextForBoard.aboveBandDungeonPrep~=false
                 and read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
             local handin,fees
-            if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
-            emptyPane.dungeonFees=fees
-            local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
+            if not visitWork and (canReviewDungeon or pickup) then
+                handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
+            end
+            emptyPane.dungeonFees=visitFees or fees
+            local partyWork=visitWork or handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
             local outdoorWork,stalledWork,reputationWork
             if planner and knownLevel and knownLocation and not capped
                 and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork) then
