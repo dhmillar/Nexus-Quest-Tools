@@ -832,6 +832,21 @@ local dungeonPrerequisites={
     [5515]={55,60,2057,"Krastinov's Bag of Horrors",0,1422,11216,"Eva Sarkhoff",{5382},"scholomance"},
     [6565]={17,26,719,"Allegiance to the Old Gods",2,1440,12736,"Je'neu Sancrea",{6564},"blackfathom deeps"},
 }
+function AT.GetLevelGuideQuestSearchDungeonEdges()
+    local edges={}
+    for q,r in pairs(dungeonPrerequisites) do
+        local d=(AT.ForeverLevelGuideQuests or {})[q]
+        local signed=AT.GetLevelGuideDungeonPrerequisite(q,d,{kind="dungeon",id="dungeon:"..r[10]})
+        if signed then
+            local any=#r[9]>1
+            for _,prior in ipairs(r[9]) do
+                edges[#edges+1]={from=prior,to=q,kind=any and "hard_any" or "hard_all",
+                    group=any and ("dungeon:"..q) or nil}
+            end
+        end
+    end
+    return edges
+end
 function AT.GetLevelGuideDungeonPrerequisite(q,d,place)
     local r=dungeonPrerequisites[q]
     if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==81 and d[9]==r[4]
@@ -988,6 +1003,22 @@ function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
+end
+-- Project only signed Guide relationships into the read-only catalog. A
+-- faction-specific alternative is a separate branch, not another required turn-in.
+function AT.GetLevelGuideQuestSearchOutdoorEdges()
+    local data,edges=AT.ForeverLevelGuideQuests or {},{}
+    for _,rules in ipairs({outdoorPaidPrior,outdoorPaidGroup,outdoorPaidAlternative}) do
+        for q,r in pairs(rules) do
+            if AT.GetLevelGuideOutdoorPaidPrior(q,data[q],{kind="zone",map=r[7]}) then
+                for _,prior in ipairs(type(r[10])=="table" and r[10] or {r[10]}) do
+                    edges[#edges+1]={from=prior,to=q,kind=r[11] and "hard_any" or "hard_all",
+                        group=r[11] and ("outdoor:"..q) or nil}
+                end
+            end
+        end
+    end
+    return edges
 end
 local function outdoorPriorPaid(id,done,held)
     local live=safe(Q and Q.IsOnQuest,id)
@@ -1280,6 +1311,67 @@ local function mapSet()
     end
     return places,zones,categories,dungeonAreas,dungeons,map,areasByName,dungeonMaps,current
 end
+
+-- Quest Search groups by authored zone/category, not by current availability.
+-- A broad area label is never repurposed as a quest location or map pin.
+function AT.GetLevelGuideQuestSearchZoneResolver()
+    local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
+    local fromArea={}
+    local extra={[616]=2482,[16591]=2548,[16593]=2521}
+    local starts={}
+    for chart,list in pairs(AT.ObservedQuestStarts or {}) do
+        for _,entry in ipairs(list) do
+            local q=entry[1]
+            if positive(q) then
+                local place=zones[chart]
+                if starts[q]==nil then starts[q]=place or false
+                elseif starts[q]~=place then starts[q]=false end
+            end
+        end
+    end
+    local givers={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},AT.NQTDB and AT.NQTDB.ClassicStarts or {}}
+    return function(area,q)
+        local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
+        if linked and #linked==1 then
+            local dungeon=dungeons[dungeonKey(linked[1])]
+            if dungeon then return {key=dungeon.id,label=dungeon.name} end
+        end
+        if positive(area) then
+            local cached=fromArea[area]
+            if cached==nil then
+                local p=categories[area] or dungeonAreas[area] or zones[extra[area]]
+                if not p then
+                    local name=safe(M and M.GetAreaInfo,area)
+                    local chart=validName(name) and names[key(name)]
+                    p=chart and zones[chart]
+                    if not p and validName(name) then p={id="area:"..area,name=name} end
+                end
+                cached=p and {key=p.id,label=p.name} or false
+                fromArea[area]=cached
+            end
+            if cached then return cached end
+        end
+        -- Some profession/class quests have no AreaTable category. A unique
+        -- recorded starter area can group them; never pick between rival maps.
+        if linked and #linked>0 then return end
+        local found=starts[q]
+        if found==false then return end
+        local campaign=AT.GetLevelGuideCampaignRule(q,(AT.ForeverLevelGuideQuests or {})[q])
+        if campaign then
+            local mapped=zones[campaign[8]]
+            if found and mapped~=found then return end
+            found=mapped
+        end
+        for _,source in ipairs(givers) do
+            for _,row in ipairs(source[q] or {}) do
+                local place=zones[row[1]]
+                if not place or found and place~=found then return end
+                found=place
+            end
+        end
+        if found then return {key=found.id,label=found.name} end
+    end
+end
 -- Rank Quest's geography census is intentionally independent of For You:
 -- a pickup need not be available right now to count toward zone completion.
 local zoneCensus,zoneCensusData,zoneCompleted,zoneBulkLoaded
@@ -1337,6 +1429,13 @@ local function completionFlag(q)
     local b=safe(_G.IsQuestFlaggedCompleted,q)
     if b==true then return true end
     if a==false or b==false then return false end
+end
+-- Keep Quest Search on the same modern/legacy completion rules as Guide.
+function AT.ReadLevelGuideQuestSearchHistory()
+    return completedQuestIDs()
+end
+function AT.ReadLevelGuideQuestSearchFlag(q)
+    return completionFlag(q)
 end
 local function rememberTurnIn(q)
     if not AT.char then return end
@@ -14668,10 +14767,13 @@ end
 end
 render=function()
     local w=guide
-    if not w or not w:IsShown() or not w.result then return end
-    w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion()
+    if not w or not w:IsShown() then return end
     local journey=w.batchView and w.batchView:IsShown()
-    if not journey then
+    local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
+    if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
+    if not w.result and not questSearch then return end
+    if not questSearch then w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion() end
+    if not journey and not questSearch then
         if w.mode=="dungeons" then
             w.hideHeld=w.dungeonHideHeld
             if w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(w.selection or w.renderedPlaceID)
@@ -14679,13 +14781,13 @@ render=function()
         else w.hideHeld=w.zoneHideHeld end
         if w.inQuestLog then w.inQuestLog:SetChecked(w.hideHeld) end
     end
-    local result=w.result
+    local result=w.result or {}
     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
     -- Separate tab ownership, not an overlay: Browse rows and map controls
     -- must neither draw outside Journey nor receive input behind it.
-    w.browseLayer:SetShown(not journey)
-    if w.inQuestLog then w.inQuestLog:SetShown(not journey) end
-    if journey then w.npcMenu:Hide() end
+    w.browseLayer:SetShown(not (journey or questSearch))
+    if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch)) end
+    if journey or questSearch then w.npcMenu:Hide() end
     -- Party pace is shared by Journey and Browse; update the header before
     -- Journey returns to its own renderer.
     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
@@ -14696,9 +14798,14 @@ render=function()
     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
-        or w.mode=="dungeons" and "Dungeons" or "Zone details"
+        or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
     w.headerSub:SetText(section.."   /   "..levelText)
     w.RefreshSuntaraRecovery()
+    if questSearch then
+        w.dalaranBrowseAccess=nil
+        questSearch:Refresh(AT.char,safe(UnitGUID,"player"))
+        return
+    end
     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
     local manual=w.mode~="forYou"
     local browseChoice=manual and rememberedBrowseQuest(w,result)
@@ -15997,6 +16104,25 @@ local function buildWindow()
             end
         end
     end
+    if AT.CreateLevelGuideQuestSearch then
+        w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
+        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function()
+            if w.batchView then
+                local p=w.batchView.areaPicker
+                if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
+                w.batchView:Hide()
+            end
+            rememberCurrentBrowseTab()
+            w.temporaryDungeonReview,w.openDungeonPrerequisite=nil,nil
+            w.mode="questSearch"
+            if w.partyMenu then w.partyMenu:Hide() end
+            if w.scaleMenu then w.scaleMenu:Hide() end
+            w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+            if w.layout then w.layout() end
+            render()
+        end)
+        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",4)
+    end
     w.ShowCurrentDungeonWork=function(work)
         if not (w.batchView and w.batchView:IsShown() and type(work)=="table" and work.owner==AT.char
             and work.guid==safe(UnitGUID,"player") and positive(work.questID)
@@ -16626,6 +16752,7 @@ local function buildWindow()
         local rail=w.sectionNav:Layout(ww,hh)
         page:ClearAllPoints();page:SetPoint("TOPLEFT",canvas,"TOPLEFT",rail,0)
         page:SetSize(ww-rail,hh)
+        if w.questSearchPanel then w.questSearchPanel:Layout(ww-rail,hh) end
         local gutter,edge=8,17
         local usable=ww-rail-edge*2-gutter*2
         -- Match the traced section boundaries: Location 20%, Map 52%, right rail 28%.
@@ -16727,7 +16854,7 @@ local function buildWindow()
         local section=w.sectionNav.current
         -- Remember only the visible section within this character/session.
         -- A transient zone detail and a quest preview never become a default.
-        w.closedSection=not w.temporaryDungeonReview and (section=="rank" or section=="dungeons") and validName(who)
+        w.closedSection=not w.temporaryDungeonReview and (section=="rank" or section=="dungeons" or section=="questSearch") and validName(who)
             and {name=section,character=who,owner=AT.char} or nil
         if w.batchView then
             safe(w.batchView.RememberClosedBagOffer,w.batchView)
@@ -16737,6 +16864,13 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        local searchPanel=w.questSearchPanel
+        if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
+            or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
+            or event=="QUEST_QUERY_COMPLETE" or event=="PLAYER_ENTERING_WORLD") then
+            if event=="QUEST_TURNED_IN" then safe(AT.NoteLevelGuideQuestSearchTurnIn,qid) end
+            searchPanel:InvalidateProgress()
+        end
         if event=="FACTION_STANDING_CHANGED" then
             if positive(qid) and (qid==92 or qid==93 or qid==576) then queueRefresh() end
             return
@@ -16788,6 +16922,7 @@ local function buildWindow()
             return
         end
         if event=="PLAYER_XP_UPDATE" then
+            if w.questSearchPanel and w.questSearchPanel:IsShown() then return end
             if qid=="player" and w:IsShown() and w.result then
                 local journey=w.batchView
                 if journey and journey:IsShown() and journey.UpdateAreaProgress then
@@ -17121,7 +17256,8 @@ function AT.ToggleLevelGuide()
             w.closedSection=nil
             local same=saved and saved.owner==AT.char and saved.character==safe(UnitGUID,"player")
             local resume=same and (saved.name=="rank" and w.batchView:IsShown() and w.batchView:IsTopZonesShown()
-                or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons")
+                or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons"
+                or saved.name=="questSearch" and not w.batchView:IsShown() and w.mode=="questSearch")
             if not resume then
                 if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
                 elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
