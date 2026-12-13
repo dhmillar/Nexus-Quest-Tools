@@ -371,7 +371,7 @@ local function comparePrepContacts(context,base,raw,options)
 end
 
 
-local function preparedDungeonXP(c,p,witness)
+local function preparedDungeonXP(c,p,witness,withHeld)
     local t=p.token
     if not (type(witness)=="table" and type(t)=="table" and t.method=="map_offer"
         and t.inPerson~=true and not (p.readiness.prepAboveBand or p.readiness.prepBelowBand
@@ -379,18 +379,31 @@ local function preparedDungeonXP(c,p,witness)
         and witness.owner==c.owner and witness.guid==c.guid and witness.faction==c.faction
         and witness.level==c.level and witness.mapID==c.mapID and witness.mapID==c.rawMapID
         and witness.placeID==t.placeID and id(witness.instanceID) and id(witness.entryMap)
-        and type(witness.members)=="table" and #witness.members>=1 and #witness.members<=min(3,c.slots)) then return end
-    local found,total,prior=false,0,0
+        and type(witness.members)=="table" and #witness.members>=1 and #witness.members<=3
+        and id(c.slots)) then return end
+    local found,total,prior,heldXP,heldCount=false,0,0,0,0
     for _,m in ipairs(witness.members) do
-        if not (id(m.questID) and m.questID>prior and id(m.xp) and text(m.name) and text(m.actor)
-            and id(m.entity) and coordinate(m.x) and coordinate(m.y)) then return end
-        if m.questID==t.questID then
-            if m.actor~=t.actor or m.entity~=t.entity or m.x~=t.x or m.y~=t.y or m.xp~=p.evidence.reportedXP then return end
-            found=true
+        if not (id(m.questID) and m.questID>prior and id(m.xp) and text(m.name)) then return end
+        if withHeld and m.held==true then
+            if m.questID==t.questID or m.actor or m.entity or m.x or m.y then return end
+            heldXP,heldCount=heldXP+m.xp,heldCount+1
+        else
+            if m.held or not (text(m.actor) and id(m.entity) and coordinate(m.x) and coordinate(m.y)) then return end
+            if m.questID==t.questID then
+                if m.actor~=t.actor or m.entity~=t.entity or m.x~=t.x or m.y~=t.y or m.xp~=p.evidence.reportedXP then return end
+                found=true
+            end
         end
         prior=m.questID;total=total+m.xp
     end
-    if found and id(total) then return total end
+    local picks=#witness.members-heldCount
+    if found and id(total) and picks<=c.slots then
+        if not withHeld then return total end
+        if heldCount>0 and picks>0 then
+            return {own=witness,heldCount=heldCount,pickupCount=picks,heldXP=heldXP,pickupXP=total-heldXP,
+                amount=total,gap=p.evidence.xpToLevel}
+        end
+    end
 end
 
 local function promoteDungeonXP(c,admitted,prepared,open)
@@ -419,8 +432,26 @@ local function promoteDungeonXP(c,admitted,prepared,open)
             compared=first.proof,comparedXP=first.total,comparedTitle=first.plan.title}
         -- Only exchange the two dungeon prep positions; never outrank
         -- an independently chosen outdoor expedition or another kind.
+        possible.plan.dungeonRemaining=nil -- keep the existing new-pickup comparison independent
         admitted[first.index],admitted[possible.index]=possible.plan,first.plan
     end
+end
+
+function AT.SameLevelingDungeonRemaining(a,b)
+    if a==b then return true end
+    if type(a)~="table" or type(b)~="table" or a.heldCount~=b.heldCount or a.pickupCount~=b.pickupCount
+        or a.amount~=b.amount or a.heldXP~=b.heldXP or a.pickupXP~=b.pickupXP then return false end
+    local x,y=a.own,b.own
+    if type(x)~="table" or type(y)~="table" or #x.members~=#y.members then return false end
+    for _,k in ipairs({"owner","guid","faction","level","mapID","placeID","instanceID","entryMap"}) do
+        if x[k]~=y[k] then return false end
+    end
+    for i,m in ipairs(x.members) do
+        for _,k in ipairs({"questID","name","actor","entity","xp","x","y","held"}) do
+            if m[k]~=y.members[i][k] then return false end
+        end
+    end
+    return true
 end
 
 function AT.SameLevelingDungeonRewardCourse(a,b)
@@ -489,6 +520,17 @@ function AT.DecideLevelingActivity(context,candidates)
                     dungeonOpen[chosen.id]=true
                 end
                 dungeonXP[chosen.id]=p.dungeonXP
+                -- Supplemental progress, not an input to ordering. Never
+                -- erase the clear distinction between held and new offers.
+                if type(p.dungeonRemaining)=="table" and context.aboveBandDungeonPrep~=false
+                    and context.inInstance==false and context.onTaxi==false
+                    and context.raid==false and get(UnitIsDeadOrGhost,"player")==false
+                    and not (open and open.disposition=="actionable") then
+                    chosen.dungeonRemaining=preparedDungeonXP(context,chosen,p.dungeonRemaining,true)
+                    for _,alt in ipairs(options) do
+                        alt.dungeonRemaining=preparedDungeonXP(context,alt,p.dungeonRemaining,true)
+                    end
+                end
                 if #options>0 then out.prepOptions[chosen.id]=options end
                 if different then out.prepDifferentContacts[chosen.id]=true end
                 nextPlan=chosen
@@ -1880,6 +1922,7 @@ function AT.SameLevelingActivityChoice(before,after)
     if type(before)~="table" or type(after)~="table" or before.id~=after.id
         or before.stage~=after.stage or before.kind~=after.kind or before.disposition~="actionable"
         or after.disposition~="actionable" then return false end
+    if not AT.SameLevelingDungeonRemaining(before.dungeonRemaining,after.dungeonRemaining) then return false end
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end

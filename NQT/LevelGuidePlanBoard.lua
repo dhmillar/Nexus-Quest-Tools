@@ -59,6 +59,8 @@ local function samePreview(a,b)
         end
         if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
     end
+    if (a.dungeonRemaining or b.dungeonRemaining)
+        and not AT.SameLevelingDungeonRemaining(a.dungeonRemaining,b.dungeonRemaining) then return false end
     if (a.dungeonRewardCourse or b.dungeonRewardCourse)
         and not AT.SameLevelingDungeonRewardCourse(a.dungeonRewardCourse,b.dungeonRewardCourse) then return false end
     -- Match all four displayed steps, including grouped pickup labels.
@@ -465,6 +467,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
                 local dungeonXP=dungeon and p.dungeonRewardCourse
+                local remaining=dungeon and not dungeonXP and p.dungeonRemaining
                 local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
                 local belowBand=dungeon and p.readiness and p.readiness.prepBelowBand
                 local bag=p and p.kind=="bag"
@@ -529,6 +532,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     avail=("%d verified quest pickups"):format(#dungeonXP.own.members)
                     xp=("First quest: %s XP after hand-in"):format(numbers(int(p.evidence.reportedXP)))
                     risk=("%s XP after all hand-ins / %s needed"):format(numbers(dungeonXP.amount),numbers(dungeonXP.gap))
+                elseif remaining then
+                    avail=("%d in log / %d available"):format(remaining.heldCount,remaining.pickupCount)
+                    xp=("%s held XP / %s pickup XP"):format(numbers(remaining.heldXP),numbers(remaining.pickupXP))
+                    risk=remaining.gap and ("%s XP / %s to level"):format(numbers(remaining.amount),numbers(remaining.gap))
+                        or ("%s XP after hand-ins"):format(numbers(remaining.amount))
                 end
                 if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
@@ -554,6 +562,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if dungeonXP then
                     note=("%s: %s XP. Entry, travel and one run unverified.")
                         :format(dungeonXP.comparedTitle,numbers(dungeonXP.comparedXP))
+                elseif remaining then
+                    note="Reported after hand-ins. Entry, travel and one run unverified."
                 end
                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
                 if short then note="Returns to Auto after the quest closes or you level." end

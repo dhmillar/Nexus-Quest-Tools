@@ -653,12 +653,25 @@ local function manualTaxiPose(t,initial)
     if not (finite(back) and back==w and finite(bx) and finite(by)
         and (bx-x)^2+(by-y)^2<=.10^2
         and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
-    if initial then
+    if initial or t.goal.map~=t.map then
         local goal=t.goal
         local targetWorld,s=call(t.forward,goal.map,call(t.vector,goal.x,goal.y))
         local gx,gy=xy(s)
         if not (finite(targetWorld) and targetWorld==w and finite(gx) and finite(gy)
             and (gx-x)^2+(gy-y)^2>12^2 and call(t.endpoint,goal,w)==true) then return end
+        if goal.map~=t.map then
+            -- At a cross-chart handoff the native goal must independently
+            -- round-trip on its OWN map. This is not evidence of a taxi
+            -- destination or authority to build a same-world shortcut.
+            local gid,v=call(t.inverse,w,call(t.vector,gx,gy),goal.map)
+            local gu,gv=xy(v)
+            if not (finite(gid) and gid==goal.map and frac(gu,gv)
+                and math.abs(gu-goal.x)<=1e-6 and math.abs(gv-goal.y)<=1e-6) then return end
+            local gw,b=call(t.forward,gid,v)
+            local X,Y=xy(b)
+            if not (finite(gw) and gw==w and finite(X) and finite(Y)
+                and (X-gx)^2+(Y-gy)^2<=.10^2) then return end
+        end
     end
     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
     -- Reject a phase/position swap from the last native owner observation.
@@ -794,7 +807,8 @@ local function data(quest)
         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
         autoExactExitGoal=exactExit}
     if manualExit then
-        origin.manualTaxiPaint={goal=manualExit.goal,current=function()return manualTaxiPose(manualExit,false) end}
+        origin.manualTaxiPaint={goal=manualExit.goal,crossChart=manualExit.goal.map~=manualExit.map,
+            current=function()return manualTaxiPose(manualExit,false) end}
     end
     local path, selected, why
     if staging and playerMap==1446 then
@@ -810,6 +824,9 @@ local function data(quest)
     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
         or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
+        or manualExit.goal.map~=manualExit.map
+            and (not sameColdQuestPath(path,selected,manualExit.goal) or path.verifiedDryFeeder
+                or path.durotarFloorArc or path.teldrassilFloorArc)
         or not manualTaxiPose(manualExit,false)) then
         call(AT.CancelQuestWalking)
         return nil,"replan"

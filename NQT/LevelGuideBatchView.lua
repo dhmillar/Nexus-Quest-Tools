@@ -8981,9 +8981,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local upper=picked.readiness and picked.readiness.upperAccessCheck
         local steps={first}
         local course=picked.dungeonRewardCourse
-        if course then
-            for _,q in ipairs(course.own.members) do
-                if q.questID~=first.questID then
+        local remaining=not course and picked.dungeonRemaining or nil
+        local group=course or remaining
+        if group then
+            for _,q in ipairs(group.own.members) do
+                if not q.held and q.questID~=first.questID then
                     steps[#steps+1]={kind="pickup",title=q.name,questID=q.questID,
                         detail="Also pick up from "..q.actor..". No checked route.",routeEvidence="unknown"}
                 end
@@ -8992,15 +8994,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         steps[#steps+1]={kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
             detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
             routeEvidence="unknown"}
-        steps[#steps+1]={kind="objectives",title="Review objectives",detail=course and "Complete the listed dungeon quests. One run is not verified."
+        if remaining then
+            for _,q in ipairs(remaining.own.members) do
+                if q.held then
+                    steps[#steps+1]={kind="objectives",title=q.name,questID=q.questID,
+                        detail="Already in your quest log. Continue its unfinished objectives.",routeEvidence="unknown"}
+                end
+            end
+        end
+        steps[#steps+1]={kind="objectives",title="Review objectives",detail=group and "Complete the listed dungeon quests. One run is not verified."
             or goal or "Check the quest log after accepting.",routeEvidence="unknown"}
-        steps[#steps+1]={kind="turnin",title=course and "Hand in the listed quests" or actor and place and (actor.." in "..place) or "Check the quest log",
-            detail=course and "XP is paid separately when each quest is handed in." or actor and place and "Recorded recipient only."
+        steps[#steps+1]={kind="turnin",title=group and "Hand in the listed quests" or actor and place and (actor.." in "..place) or "Check the quest log",
+            detail=group and "XP is paid separately when each quest is handed in." or actor and place and "Recorded recipient only."
                 or "Verify the recipient after objectives.",routeEvidence="unknown"}
         return {kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
-            dungeonRewardCourse=picked.dungeonRewardCourse,blockers=picked.blockers,token=picked.token}
+            dungeonRewardCourse=picked.dungeonRewardCourse,dungeonRemaining=picked.dungeonRemaining,
+            blockers=picked.blockers,token=picked.token}
     end
     local function nextDungeonAlternatives(activity)
         for _,p in ipairs(activity and activity.ranked or {}) do

@@ -2343,8 +2343,9 @@ function AT.GetSignedOverviewPinEpoch()
 end
 
 
--- Observation only. Direct outdoor pins on the current chart can sponsor
--- a taxi handoff; provider replacement, hidden stock priority and a raw
+-- Observation only. Direct outdoor pins can sponsor a taxi handoff; a
+-- separate destination chart must positively share the outdoor world.
+-- Provider replacement, hidden stock priority and a raw
 -- position/projection gap cannot. No map, focus, or pin is written here.
 function AT.GetManualTaxiWalkingPin(map)
     local maps=C_Map
@@ -2373,7 +2374,25 @@ function AT.GetManualTaxiWalkingPin(map)
         open=openMapWalkOwner
         if owns~=true or not open or not noStock() then return end
     end
-    if not goodPlace(pin) or pin.map~=map or (pin.x==0 and pin.y==0) then return end
+    if not goodPlace(pin) or (pin.x==0 and pin.y==0) then return end
+    local chartOK
+    if pin.map~=map then
+        local info,city=maps.GetMapInfo,maps.IsCityMap
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        local function parent(id)
+            local row,urban=safe(info,id),safe(city,id)
+            if not (clean(row) and type(row)=="table" and clean(urban) and urban==false) then return end
+            local mapID,kind,root=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            if finite(mapID) and mapID==id and finite(kind) and kind==zone
+                and finite(root) and (root==1414 or root==1415) then return root end
+        end
+        chartOK=function()
+            local old,new=parent(map),parent(pin.map)
+            return old~=nil and old==new and rawequal(C_Map,maps)
+                and rawequal(maps.GetMapInfo,info) and rawequal(maps.IsCityMap,city)
+        end
+        if not chartOK() then return end
+    end
     local town,guide=AT.IsActiveTownServiceWaypoint,AT.IsLevelGuideNativeWaypoint
     if not clean(guide) or not clean(town) then return end
     local service,giver=safe(town,pin),safe(guide,pin)
@@ -2386,6 +2405,21 @@ function AT.GetManualTaxiWalkingPin(map)
         if not goodPlace(live) or live.map~=pin.map or live.x~=pin.x or live.y~=pin.y
             or not rawequal(nativeRoutingOwner,native) or not stockPlaced() or now~=nativePinPlacementRevision then return end
     elseif not rawequal(open,openMapWalkOwner) or not noStock() then return end
+    if chartOK then
+        if not chartOK() or now~=nativePinPlacementRevision then return end
+        local live
+        if native then
+            live=rawNativeWaypoint()
+            if not stockPlaced() or not rawequal(nativeRoutingOwner,native) then return end
+        else
+            local owns
+            live,_,owns=openMapWaypoint()
+            if owns~=true or not rawequal(open,openMapWalkOwner) or not noStock() then return end
+        end
+        if not exactDryRetryGoal(live,pin) or not rawequal(C_Map,maps)
+            or not rawequal(maps.HasUserWaypoint,presence) or not rawequal(maps.GetUserWaypoint,reader)
+            or now~=nativePinPlacementRevision then return end
+    end
     return pin,native or open,now
 end
 
@@ -2794,6 +2828,8 @@ local function acceptPath(job,path,why,projectionReady)
                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
+                    and (not taxi.crossChart or not (path.verifiedDryFeeder or path.questSurveyPhase
+                        or path.signedAlternative or path.verifiedTurnInApproach or path.caveStaging))
                     and exactDryRetryGoal(job.best,taxi.goal) and last.map==taxi.goal.map
                     and math.abs(last.x-taxi.goal.x)<=1e-10 and math.abs(last.y-taxi.goal.y)<=1e-10 then
                     AT.QueueCurrentAutoQuestPaint(path,function()

@@ -1186,15 +1186,64 @@ end
 -- A cache of reported quest rewards is not a cleared instance, route,
 -- or proof that these quests finish together in one visit.
 local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
-local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map)
+-- An already accepted dungeon quest needs no second slot. Only use
+-- complete, indexed native progress and the current by-ID reward.
+local function heldDungeonPayout(q,def,snapshot)
+    local Q,id=C_QuestLog,q.id
+    local index=safe(Q and Q.GetLogIndexForQuestID,id)
+    local log=positive(index) and index<=512 and safe(Q.GetInfo,index)
+    if not (field(log,"questID")==id and field(log,"title")==q.name
+        and field(log,"isHeader")==false and field(log,"isHidden")==false
+        and q.held==true and q.status=="In log" and q.eligible==true
+        and field(field(snapshot,"listedQuestIDs"),id)==true
+        and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false and safe(Q.IsComplete,id)==false
+        and safe(Q.IsFailed,id)==false and safe(Q.IsQuestFlaggedCompleted,id)==false
+        and safe(_G.GetQuestLogRewardXP,id)==q.exactXP) then return end
+    local recipe=field(def,10)
+    local live=safe(Q.GetQuestObjectives,id)
+    if not (usable(recipe,"table") and #recipe>=1 and #recipe<=8
+        and usable(live,"table") and #live==#recipe) then return end
+    local shapes={}
+    for i=1,#recipe do
+        local o=recipe[i]
+        local kind=field(o,1)
+        local units=field(o,3)
+        if (kind~=1 and kind~=2) or not positive(units) then return end
+        local k=(kind==1 and "monster" or "item")..":"..units
+        shapes[k]=(shapes[k] or 0)+1
+    end
+    local pending,nativeCount
+    for k in pairs(live) do
+        if not positive(k) or k>#recipe then return end
+        nativeCount=(nativeCount or 0)+1
+    end
+    if nativeCount~=#recipe then return end
+    for i=1,#live do
+        local o=field(live,i)
+        local kind,units,credit,done=field(o,"type"),field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+        if (kind~="monster" and kind~="item") or not positive(units) or not number(credit)
+            or credit%1~=0 or credit>units or done~=(credit==units) then return end
+        local k=kind..":"..units
+        if not shapes[k] or shapes[k]==0 then return end
+        shapes[k]=shapes[k]-1
+        pending=pending or not done
+    end
+    return pending
+end
+
+local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map,withHeld)
     local arrival,entry=plan.arrival,plan.entry
     local slots=field(context,"slots")
-    if not (positive(slots) and slots>=2 and context.rawMapID==map and context.raid==false
+    if not (positive(slots) and slots>=(withHeld and 1 or 2) and context.rawMapID==map and context.raid==false
         and context.inInstance==false and context.onTaxi==false and title(place.name)
         and plan.accessStatus=="not_verified" and not splitOrGatedRuns[arrival.instanceID]
         and not entry.territoryWarning and positive(entry.mapID)
         and positive(plan.readyPickupCount) and plan.readyPickupCount<=math.min(3,slots)
         and plan.openPickup==nil and not (plan.aboveBand or plan.belowBand)) then return end
+    if withHeld and not (plan.inLogCount>0 and plan.readyToTurnIn==0
+        and plan.inLogCount+plan.readyPickupCount<=3 and not plan.openMenuPickup
+        and safe(UnitIsDeadOrGhost,"player")==false and safe(IsInInstance)==false
+        and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false) then return end
     local known=AT.ForeverLevelGuideQuests
     local Q=C_QuestLog
     local db=AT.NQTDB or {}
@@ -1221,17 +1270,18 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
         end
         return #left>0
     end
+    local heldCount,pickupCount=0,0
     for _,r in ipairs(plan.rows) do
         -- The base census marks later offers `batch` before this comparison.
         -- Do not call its in-slot subset the full set of confirmed pickups.
         if r.state=="pending" and field(r.quest,"waitingForSpace")=="batch" then return end
-        if r.state=="pickup" then
+        local held=withHeld and r.state=="held"
+        if r.state=="pickup" or held then
             local q,p,id=r.quest,r.proof,r.questID
             local def=field(known,id)
             local names=safe(AT.ForeverDungeonsForQuest,id)
             local objectives=field(def,10)
-            if not (r.stillUnheld and comparePrepContact(p,owner,guid,map) and p.method=="map_offer"
-                and field(q,"confirmed")==true and field(q,"held")==false and field(q,"fits")==true
+            if not (field(q,"confirmed")==true and field(q,"held")== (held==true) and field(q,"fits")==true
                 and field(q,"verifiedLevel")==true and positive(field(q,"min")) and field(def,1)==q.min
                 and context.level>=q.min and field(def,4)==81 and field(def,9)==q.name
                 and title(q.name) and positive(field(q,"exactXP")) and field(snapshot.completed,id)==false
@@ -1243,10 +1293,15 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
                 and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
                 and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true
                 and usable(names,"table") and #names==1 and names[1]==place.name and usable(objectives,"table")
-                and #objectives<=8 and not ids[id] and not variants[q.name]
-                and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+                and #objectives<=8 and (not withHeld or #objectives>=1) and not ids[id] and not variants[q.name]
+                and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
                 and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsQuestTrivial,id)==false
                 and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.GetRequiredMoney,id)==0) then return end
+            if held then
+                if not heldDungeonPayout(q,def,snapshot) then return end
+            elseif not (r.stillUnheld and comparePrepContact(p,owner,guid,map) and p.method=="map_offer"
+                and safe(Q and Q.IsOnQuest,id)==false and (not withHeld
+                    or safe(_G.GetQuestLogRewardXP,id)==q.exactXP)) then return end
             for _,m in ipairs(members) do
                 if hasDependency(id,m.questID) or hasDependency(m.questID,id) then return end
             end
@@ -1260,10 +1315,16 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
                 elseif field(o,1)~=1 then return end
             end
             ids[id],variants[q.name]=true,true
-            members[#members+1]={questID=id,name=q.name,xp=q.exactXP,actor=p.actor,entity=p.entity,x=p.x,y=p.y}
+            if held then
+                heldCount=heldCount+1
+                members[#members+1]={questID=id,name=q.name,xp=q.exactXP,held=true}
+            else
+                pickupCount=pickupCount+1
+                members[#members+1]={questID=id,name=q.name,xp=q.exactXP,actor=p.actor,entity=p.entity,x=p.x,y=p.y}
+            end
         end
     end
-    if #members~=plan.readyPickupCount then return end
+    if pickupCount~=plan.readyPickupCount or withHeld and heldCount~=plan.inLogCount then return end
     table.sort(members,function(a,b)return a.questID<b.questID end)
     return {owner=owner,guid=guid,faction=context.faction,level=context.level,mapID=map,
         placeID=place.id,instanceID=arrival.instanceID,entryMap=entry.mapID,members=members}
@@ -1456,9 +1517,12 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
     end
     -- Do not perform quest-by-ID comparisons for an unpaired pickup
     -- or an overlarge cohort. These reuse the existing offer census.
-    if context.aboveBandDungeonPrep~=false and #courses>=2 and #courses<=4 then
+    if context.aboveBandDungeonPrep~=false and #courses<=4 then
         for _,c in ipairs(courses) do
-            c.primary.dungeonXP=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map)
+            if #courses>=2 then
+                c.primary.dungeonXP=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map)
+            end
+            c.primary.dungeonRemaining=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map,true)
         end
     end
     table.sort(list,function(a,b) return a.id<b.id end)
