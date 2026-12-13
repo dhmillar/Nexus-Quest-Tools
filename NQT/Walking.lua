@@ -4261,7 +4261,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     local x,y=safe(function()return point:GetXY()end)
                     endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
                         and safe(cell,taxi.goal,world,x,y)==true
-                    if endpoint and taxi.changedTaxiChart then
+                    if endpoint and (taxi.changedTaxiChart or taxi.coalescedIndoor) then
                         local atlas,points,distances=AT.NQTDB,path.waypoints,path.cumulativeYards
                         local l,m,n=last.map,last.x,last.y
                         local count,yards,nav=#points,path.yards,path.navVersion
@@ -4271,6 +4271,8 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                                 and rawequal(AT.IsBundledRawStockWaypointCell,cell)
                                 and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,distances)
                                 and #points==count and path.yards==yards and path.navVersion==nav
+                                and (not taxi.coalescedIndoor or finite(yards) and clean(distances) and type(distances)=="table"
+                                    and #distances==count and distances[count]==yards)
                                 and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
                                 and exactDryRetryGoal(job.best,taxi.goal)) then return false end
                             local w,v=safe(forward,l,safe(vector,m,n))
@@ -4278,6 +4280,20 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                             return finite(w) and w==world and finite(a) and finite(b)
                                 and (a-x)^2+(b-y)^2<=1e-10 and safe(cell,taxi.goal,w,a,b)==true
                         end
+                    end
+                end
+                if endpoint and taxi.coalescedIndoor and not recheckTaxiCell then
+                    -- A coalesced indoor exit also binds an exact endpoint:
+                    -- a later callback cannot substitute a path/cost/target.
+                    local points,costs=path.waypoints,path.cumulativeYards
+                    local count,yards,version=#points,path.yards,path.navVersion
+                    local l,m,n=last.map,last.x,last.y
+                    recheckTaxiCell=function()
+                        return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
+                            and path.yards==yards and path.navVersion==version and #points==count
+                            and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
+                            and finite(yards) and clean(costs) and type(costs)=="table"
+                            and #costs==count and costs[count]==yards and exactDryRetryGoal(job.best,taxi.goal)
                     end
                 end
                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach

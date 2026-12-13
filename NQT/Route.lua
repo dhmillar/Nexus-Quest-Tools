@@ -1235,6 +1235,7 @@ local function data(quest)
     end
     if manualExit then
         origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,changedTaxiChart=manualExit.changedTaxiChart,
+            coalescedIndoor=manualExit.coalescedIndoor,
             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
     end
     local path, selected, why
@@ -3702,6 +3703,7 @@ function AT.InitQuestRoute()
             if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
                 and ordinary(questID) and questID==nil then
                 if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
+                elseif indoorManual and routeStatus=="interior" then manualChartWake=indoorManual
                 elseif delayedTaxiChart then manualChartWake=delayedTaxiChart end
             else
                 otherNormalEvent=true
@@ -3737,6 +3739,7 @@ function AT.InitQuestRoute()
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
+            local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
             local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
                 and not otherNormalEvent and delayedTaxiChart
             interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
@@ -3815,8 +3818,14 @@ function AT.InitQuestRoute()
                     -- Consume this one observation. The event alone does
                     -- not identify a cave mouth or supply any coordinate.
                     setIndoorPinReceipt(nil)
-                    wakingManual=not normal and manualTaxiPose(leftInterior,true) and leftInterior
-                    if wakingManual then manualTaxiWake=wakingManual end
+                    -- Ordinary untagged map notices do not invalidate a
+                    -- same-chart indoor exit. The event still supplies no
+                    -- position: prove the exact pin and current dry body.
+                    wakingManual=(not normal or indoorChart) and manualTaxiPose(leftInterior,true) and leftInterior
+                    if wakingManual then
+                        wakingManual.coalescedIndoor=normal and indoorChart or nil
+                        manualTaxiWake=wakingManual
+                    end
                 end
                 local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
                     and selectedEndpointAdvance(endpoint)

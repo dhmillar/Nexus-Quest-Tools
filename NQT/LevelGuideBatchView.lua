@@ -11496,6 +11496,63 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
+    -- Dungeon prep uses a separate provider and isn't in prospectRank.
+    -- Inspect a few previously verified local starts only on deliberate
+    -- Leveling/Compare entry. A recovered reward wakes the normal census;
+    -- never upgrade estimates or change a cached offer in this probe.
+    local function lateDungeonPickupReward(s,Q,open,reward)
+        local cache,stamp=frame.activityCache,s.levelingOfferIdentity
+        if not (cache and cache.snapshot==s and cache.owner==stamp.owner and cache.guid==stamp.guid
+            and cache.faction==stamp.faction and cache.level==stamp.level and cache.rawMapID==cache.mapID
+            and cache.mapID==s.currentMap and cache.dungeons==true and type(cache.dungeon)=="table"
+            and s.rawPlayerMap==s.currentMap and id(questlogSlots(Q,s))
+            and not (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
+                or desk.focus or desk.pickupHandoff
+                or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
+            and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false) then return false end
+        for _,panel in ipairs({"QuestFrameDetailPanel","QuestFrameRewardPanel","QuestFrameGreetingPanel","GossipFrame"}) do
+            local f=_G[panel]
+            if f and read(f.IsVisible,f)==true then return false end
+        end
+        local seen,n={},0
+        local function changed(p)
+            local t,step,e=p.token,p.steps and p.steps[1],p.evidence
+            local q=t and t.questID
+            if not (n<12 and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and id(q)
+                and q~=open and not seen[q] and t.method=="map_offer" and not t.inPerson
+                and not (t.prepBelowBand or t.prepAboveBand) and id(t.entity)
+                and t.owner==stamp.owner and t.guid==stamp.guid and t.faction==stamp.faction and t.level==stamp.level
+                and t.mapID==s.currentMap and safeTitle(t.actor) and pickupCoord(t.x) and pickupCoord(t.y)
+                and step and step.kind=="pickup" and step.actionable==true and step.routeEvidence=="scene"
+                and step.questID==q and step.mapID==t.mapID and step.actor==t.actor and step.x==t.x and step.y==t.y
+                and e and e.rewardScope=="after_dungeon_quest" and id(e.available)
+                and not (id(e.deferredRewards) or id(e.reportedZeroRewards))) then return false end
+            seen[q],n=true,n+1
+            local places=read(AT.ForeverDungeonsForQuest,q)
+            if not (type(places)=="table" and #places==1 and places[1]==p.title
+                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+                and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
+                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true) then return false end
+            local value=read(reward,q)
+            if not id(value) then value=read(Q.GetQuestRewardXP,q) end
+            return id(value) and value<=2147483647 and value~=e.reportedXP
+        end
+        for i=1,math.min(8,#cache.dungeon) do
+            local p=cache.dungeon[i]
+            if changed(p) then return true end
+        end
+        for i=1,math.min(8,#cache.dungeon) do
+            local p=cache.dungeon[i]
+            for _,key in ipairs({"sameContact","otherContacts"}) do
+                local rows=p[key]
+                for j=1,type(rows)=="table" and math.min(4,#rows) or 0 do
+                    if changed(rows[j]) then return true end
+                    if n>=12 then return false end
+                end
+            end
+        end
+        return false
+    end
     -- An explicit Leveling/Compare click can arrive before any QUEST_*
     -- event even though an existing offer's by-ID total has loaded. Probe
     -- the displayed Auto comparison only; the normal census still owns all
@@ -11535,7 +11592,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
-        return false
+        return lateDungeonPickupReward(s,Q,open,reward)
     end
     -- A native phase flag can change before the same stock map marker
     -- changes. Only deliberate Auto visits can recheck these exact IDs.
