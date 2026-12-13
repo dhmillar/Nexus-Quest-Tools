@@ -1,2 +1,2 @@
-- The Level Guide updates Main and Top 10 as later quest offers load after you finish a shared prerequisite, rather than stopping at the first marker.
-- At the verified lower Freewind lift stop, navigation switches from the walking line to the existing lift instruction. No route is drawn onto the moving platform.
+- Selected quest routes follow the new objective if a map notification arrives at the same time without a real map change.
+- Compare Plans keeps a verified nearby recommendation during one brief missing location reading. Moving out of range, losing a required item, or losing eligibility still updates the result.

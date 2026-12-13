@@ -1,187 +1,167 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 48e81db..a45b5db 100644
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -16934,13 +16934,24 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
-             candidates[id]=matched and candidates[id]~=false or false
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index 3ccc8cf..c7e28f6 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -12658,12 +12658,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 end
+                 local board=areaPicker.planBoard
+                 if board and board:IsShown() and not board.preview and not board.bagOnly
+-                    and frame.activityCache and frame.activityCache.snapshot==w.result
+-                    and read(AT.LevelingPreparedApproachChanged,frame.activityContextForBoard,frame.activityDecision)==true then
+-                    -- Re-evaluate the open decision only. The longer Atlas
+-                    -- plan, manual choices, offer census and route stay put.
+-                    frame:RefreshLevelingActivity(true)
+-                    frame:RefreshPlanBoard()
++                    and frame.activityCache and frame.activityCache.snapshot==w.result then
++                    local changed,carried=read(AT.LevelingPreparedApproachChanged,
++                        frame.activityContextForBoard,frame.activityDecision,w.result)
++                    if changed then
++                        if carried and frame:RefreshCarriedForecastForVisit() then frame:Update();return end
++                        -- Re-evaluate the open decision only. The longer Atlas
++                        -- plan, manual choices, offer census and route stay put.
++                        frame:RefreshLevelingActivity(true)
++                        frame:RefreshPlanBoard()
++                    end
+                 end
+                 desk:Moved()
+                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Moved() end
+diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
+index 83b7b86..a56da6f 100644
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -562,7 +562,8 @@ function AT.DecideLevelingActivity(context,candidates)
+                 local point=h.preparedPoint
+                 out.preparedApproaches=out.preparedApproaches or {}
+                 out.preparedApproaches[#out.preparedApproaches+1]={q=p.steps[1].questID,
+-                    x=point.x,y=point.y,near=h.preparedHere==true}
++                    actor=p.steps[1].actor,xp=p.evidence.reportedXP,x=point.x,y=point.y,near=h.preparedHere==true,
++                    lastNear=h.preparedHere==true and get(GetTime) or nil}
+             end
          end
      end
-+    local wake
-     for id,match in pairs(candidates) do
-         if match and safe(Q and Q.IsOnQuest,id)==false and completionFlag(id)==false
-             and safe(Q and Q.IsQuestDisabledForSession,id)==false
-             and safe(Q and Q.IsRepeatableQuest,id)==false then
--            probe.unlock=nil
--            return true
-+            u.ids[id]=nil
-+            wake=true
+@@ -1210,26 +1211,74 @@ local function preparedOrigin(c)
+         and c.faction==get(UnitFactionGroup,"player") and c.mapID==get(map.GetBestMapForUnit,"player")
+         and get(IsInInstance)==false and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
+     local pos=get(map.GetPlayerMapPosition,c.mapID,"player")
+-    if not pos then return end
+-    local ok,x,y=pcall(function() return pos:GetXY() end)
+-    local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
+-    if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
+-        and mw>0 and mh>0 then return x,y,mw,mh end
++    if pos then
++        local ok,x,y=pcall(function() return pos:GetXY() end)
++        local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
++        if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
++            and mw>0 and mh>0 then return x,y,mw,mh,true end
++    end
++    -- The exact live character still owns this chart, but no distance
++    -- was observed. Different scope is deliberately not this case.
++    return nil,nil,nil,nil,true
+ end
+ local function preparedInRange(point,x,y,mw,mh)
+     return x~=nil and ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
+ end
+-function AT.LevelingPreparedApproachChanged(c,decision)
++local function preparedOfferStillVerified(c,p,s,Q)
++    if not (Q and id(p.q) and id(p.xp) and get(UnitIsDeadOrGhost,"player")==false
++        and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
++        and get(Q.IsQuestDisabledForSession,p.q)==false and get(Q.IsQuestTrivial,p.q)==false
++        and get(Q.IsRepeatableQuest,p.q)==false and get(Q.IsQuestReplayable,p.q)~=true
++        and get(Q.GetRequiredMoney,p.q)==0 and type(c.outdoorOptions)=="table"
++        and type(s)=="table" and s.currentMap==c.mapID and s.rawPlayerMap==c.rawMapID) then return false end
++    local progress,ceiling=get(UnitXP,"player"),get(UnitXPMax,"player")
++    if not (n(progress) and id(ceiling) and progress<ceiling and p.xp>=ceiling-progress) then return false end
++    local xp=get(_G.GetQuestLogRewardXP,p.q)
++    if not id(xp) then xp=get(Q.GetQuestRewardXP,p.q) end
++    if xp~=p.xp then return false end
++    for i=1,min(4,#c.outdoorOptions) do
++        local option=c.outdoorOptions[i]
++        local a,item=option.area,option.step
++        if item and item.id==p.q and item.actionable and item.action=="pick_up" and item.giver==p.actor
++            and item.xpConfidence=="verified" and item.xp==p.xp
++            and not (item.partyDeferred or item.completionWindow or item.delivery or item.crossChartWork)
++            and a and a.map==c.mapID then
++            local source=a.sources[item.id]
++            if not (source and source.offerPlaceID==a.id and source.offerMap==c.mapID) then return false end
++            local proof=get(AT.GetLevelingMaterialPrep,source.quest,a,s,{})
++            return proof and id(proof.entity) and proof.actor==p.actor and proof.map==c.mapID
++                and proof.x==p.x and proof.y==p.y
 +        end
 +    end
-+    if wake then
-+        -- One native marker is evidence for that quest, not its siblings.
-+        -- Keep only independent signed requests with the original remaining
-+        -- probes; do not re-arm the event or rescan a settled/seen quest.
-+        for id,expected in pairs(u.ids) do
-+            if not expected.rule then u.ids[id]=nil end
-         end
-+        if not next(u.ids) then probe.unlock=nil end
-+        return true
++    return false
++end
++function AT.LevelingPreparedApproachChanged(c,decision,snapshot)
+     local watched=decision and decision.preparedApproaches
+     if not (c and watched) then return false end
+-    local x,y,mw,mh=preparedOrigin(c)
++    local x,y,mw,mh,sameScope=preparedOrigin(c)
++    local now=get(GetTime)
+     local Q=C_QuestLog
+     for i=1,min(3,#watched) do
+         local p=watched[i]
+-        local inside=preparedInRange(p,x,y,mw,mh)
+-        if inside~=p.near and (not inside or Q and id(p.q)
+-            and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
+-            and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
++        if x==nil and p.near and sameScope and not p.missing and finite(now,2147483647)
++            and finite(p.lastNear,2147483647) and now>=p.lastNear and now-p.lastNear<=4 then
++            -- Keep one previous observed near decision through a blind
++            -- read, never create one from it. Only this grace path checks
++            -- the already known carried stacks. A changed stack uses
++            -- the existing light forecast invalidation, not a census.
++            if get(AT.CheckLevelingMaterialChange,snapshot)==true then return true,true end
++            if not preparedOfferStillVerified(c,p,snapshot,Q) then return true end
++            p.missing=true
++        else
++            local inside=preparedInRange(p,x,y,mw,mh)
++            if inside~=p.near and (not inside or Q and id(p.q)
++                and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
++                and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
++            if x~=nil then
++                p.missing=nil
++                if inside and p.near then p.lastNear=now end
++            end
++        end
      end
+     return false
  end
- do
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index b49fc0a..6a6795b 100644
+index 6a6795b..68efa9d 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1890
-+## Version: 1.5.1891
+-## Version: 1.5.1891
++## Version: 1.5.1892
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
-index b972a8f..6fd2df8 100644
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -11565,11 +11565,12 @@ local function freewindApproachScope(from,goal)
-             and (U-px)^2+(V-py)^2<=.10^2 and abs(Z-z)<=.25
-             and no(has) and sameFreewindPin(raw,freewindDirectPin(read,goal)) and current()) then return end
-     end
--    return stage,D,A,B,order,x,y,raw
-+    return stage,D,A,B,order,x,y,raw,z
- end
- local function freewindApproachPath(from,goal)
-     local stage,D,A,B,order,_,_,raw=freewindApproachScope(from,goal)
-     if not stage or #order==0 then return end
-+    local _,epoch=call(AT.GetSignedOverviewPinEpoch)
-     local maps,character=C_Map,AT.char
-     local h=factionHazards(1);if not h then return end
-     local function exactPoint(x,y)
-@@ -11606,8 +11607,10 @@ local function freewindApproachPath(from,goal)
-     local after,geo,U,V,again,_,_,recent=freewindApproachScope(from,goal)
-     if after~=stage or geo~=D or U~=A or V~=B or again~=order
-         or not sameFreewindPin(raw,recent) then return end
-+    local _,finalEpoch=call(AT.GetSignedOverviewPinEpoch)
-     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
--        freewindApproach={stage=stage,goal=raw,maps=maps,character=character}}
-+        freewindApproach={stage=stage,goal=raw,maps=maps,character=character,
-+            dryStopEpoch=finite(epoch) and finite(finalEpoch) and epoch==finalEpoch and epoch or nil}}
- end
- function AT.IsFreewindWalkStageCurrent(path,from)
-     local mark=path.freewindApproach
-@@ -11616,12 +11619,55 @@ function AT.IsFreewindWalkStageCurrent(path,from)
-     local stage,_,_,_,_,_,_,recent=freewindApproachScope(from,mark.goal)
-     return stage==mark.stage and sameFreewindPin(mark.goal,recent)
- end
--function AT.GetFreewindWalkStageAt(from,goal)
--    local stage,_,_,_,_,x,y=freewindApproachScope(from,goal)
-+function AT.GetFreewindWalkStageAt(from,goal,path)
-+    local stage,_,_,_,_,x,y,pin,floorZ=freewindApproachScope(from,goal)
-     if not stage then return end
-     local s=freewindWalkStages[stage]
-     local A,B=(s.x+.5)*TILE/67,(s.y+.5)*TILE/67
--    if (x-A)^2+(y-B)^2<=6^2 then return stage==1 and "lower" or "upper" end
-+    if (x-A)^2+(y-B)^2>6^2 then return end
-+    if path~=nil then
-+        -- The visual recovery must prove the last vertex of the very same
-+        -- already solved dry approach. Do not accept a destination proxy.
-+        local function plain(v) return not issecretvalue or not issecretvalue(v) end
-+        local mark=plain(path) and type(path)=="table" and path.freewindApproach
-+        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
-+        if not (plain(mark) and type(mark)=="table" and mark.stage==1 and stage==1
-+            and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)
-+            and finite(epoch) and finite(mark.dryStopEpoch) and mark.dryStopEpoch==epoch
-+            and plain(mark.goal) and type(mark.goal)=="table" and finite(mark.goal.map) and finite(mark.goal.x) and finite(mark.goal.y)
-+            and mark.goal.map==goal.map and mark.goal.x==goal.x and mark.goal.y==goal.y
-+            and sameFreewindPin(mark.goal,pin) and plain(path.waypoints) and type(path.waypoints)=="table") then return end
-+        local last=path.waypoints[#path.waypoints]
-+        if not (plain(last) and type(last)=="table" and last.map==1441) then return end
-+        local W,X,Y=project(last)
-+        if W~=1 or not finite(X) or not finite(Y) or (X-A)^2+(Y-B)^2>.10^2 then return end
-+        local maps,settings,character=C_Map,AT.db,AT.char
-+        local body,best,pose=UnitPosition,maps.GetBestMapForUnit,maps.GetPlayerMapPosition
-+        return "lower",function()
-+            local function no(fn,...)
-+                local value=call(fn,...)
-+                return plain(value) and value==false
-+            end
-+            local _,build=call(GetBuildInfo)
-+            local active=call(best,"player")
-+            if not (rawequal(maps,C_Map) and rawequal(settings,AT.db) and rawequal(character,AT.char)
-+                and rawequal(body,UnitPosition) and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
-+                and settings.enabled~=false and settings.showQuestRoute~=false and settings.showQuestFlightAdvice~=false
-+                and playerSide()==2 and plain(build) and build=="71346" and finite(active) and active==1441) then return false end
-+            local bx,by,z,world=call(body,"player")
-+            local sample=call(pose,1441,"player")
-+            local u,v
-+            if plain(sample) and (type(sample)=="table" or type(sample)=="userdata") then u,v=call(sample.GetXY,sample) end
-+            return finite(bx) and finite(by) and finite(z) and finite(world) and world==1
-+                and (bx-x)^2+(by-y)^2<=.10^2 and abs(z-floorZ)<=.25
-+                and finite(u) and finite(v) and abs(u-from.x)<1e-7 and abs(v-from.y)<1e-7
-+                and no(IsIndoors) and no(IsInInstance) and no(IsSwimming)
-+                and no(IsFlying) and no(IsFalling) and no(InCombatLockdown)
-+                and no(UnitOnTaxi,"player") and no(UnitInVehicle,"player") and no(UnitIsDeadOrGhost,"player")
-+                and rawequal(maps,C_Map) and rawequal(settings,AT.db) and rawequal(character,AT.char)
-+        end
-+    end
-+    return stage==1 and "lower" or "upper"
- end
- 
- local gromgolSignedStage={
 diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 27e97a2..bffe084 100644
+index bffe084..ab4591b 100644
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -2280,6 +2280,49 @@ local function walk(d, scale, xLimit, yLimit, mask)
-     elseif d.path.freewindApproach or d.path.gromgolApproach then
-         arrival=nil
-         if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
-+        local approach=d.path.freewindApproach
-+        -- The signed lower dry stop can be in front of the bounded progress
-+        -- scan after a missed refresh. It is not the pin or a lift platform.
-+        if ordinary(approach) and type(approach)=="table" and approach.stage==1
-+            and scopeWaypoint and d.quest==-1 and d.rawPlayerChart==1441 and d.origin.map==1441
-+            and not d.metricWitness and d.path.roadAware==false and worldRetreadPoint(d.selected)
-+            and d.selected.map==1441 and d.path.waypoints[count].map==1441 then
-+            local ox,oy=offset(d,count)
-+            if ox and ox*ox+oy*oy<=6^2 then
-+                local revision,chart,owner,pin=worldRetreadOwner(d)
-+                local proof=AT.GetFreewindWalkStageAt
-+                if revision and (chart==1441 or owner and chart==nil) and worldRetreadPoint(pin)
-+                    and pin.map==1441 and pin.x==d.selected.x and pin.y==d.selected.y then
-+                    local isPad=AT.IsOpenMapPadSurfaceActive
-+                    local pad=call(isPad)
-+                    if not ordinary(pad) then pad=nil end
-+                    local addon,api=OpenMap,OpenMapAPI
-+                    local get=ordinary(addon) and type(addon)=="table" and addon.GetModule
-+                    local mod=not owner and pad==true and call(get,addon,"worldmap",true)
-+                    local read=ordinary(mod) and type(mod)=="table" and mod.WaypointPoint
-+                    local echo=AT.IsNoncompetingOpenMapNativePin
-+                    local function uncontested()
-+                        if owner or pad==false then return true end
-+                        if not (pad==true and ordinary(read) and type(read)=="function"
-+                            and rawequal(addon,OpenMap) and rawequal(api,OpenMapAPI)
-+                            and rawequal(get,addon.GetModule) and rawequal(mod,call(get,addon,"worldmap",true))
-+                            and rawequal(read,mod.WaypointPoint) and rawequal(echo,AT.IsNoncompetingOpenMapNativePin)) then return false end
-+                        local ok,a,b,c,h=pcall(read)
-+                        return call(echo,ok,a,b,c,h,pin)==true
-+                    end
-+                    if uncontested() then
-+                        local stage,still=call(proof,d.origin,d.selected,d.path)
-+                        if stage=="lower" and rawequal(proof,AT.GetFreewindWalkStageAt) then
-+                            local now,raw,current,target=worldRetreadOwner(d)
-+                            if now==revision and raw==chart and rawequal(current,owner) and worldRetreadPoint(target)
-+                                and target.map==pin.map and target.x==pin.x and target.y==pin.y
-+                                and rawequal(isPad,AT.IsOpenMapPadSurfaceActive) and rawequal(pad,call(isPad)) and uncontested()
-+                                and call(still)==true then return 0,"lift_staging" end
-+                        end
-+                    end
-+                end
-+            end
-+        end
-     elseif not d.caveStaging and insideObjectiveArea(d,targetX,targetY,remaining) then return 0 end
-     if not targetX or not targetY or remaining==math.huge then arrival = nil end
-     -- Geometry follows a one-way trim for this solved path, independent
+@@ -3797,6 +3797,7 @@ function AT.InitQuestRoute()
+             local pendingWaypoint,interior=questWaypoint,interiorWake
+             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
+             local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
++            local chartEndpoint=normal and not otherNormalEvent and endpoint and endpoint.source==nil
+             local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
+             local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
+                 and not otherNormalEvent and delayedTaxiChart
+@@ -3885,7 +3886,13 @@ function AT.InitQuestRoute()
+                         manualTaxiWake=wakingManual
+                     end
+                 end
+-                local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
++                -- Untagged map notices can share the current frame with
++                -- the selected quest's new stock objective. Let that exact
++                -- same-chart receipt prove itself before the ordinary poll.
++                -- Other events, real chart changes and manual owners do not
++                -- gain any endpoint authority from the map notification.
++                local confirmed=endpoint and (not normal or chartEndpoint)
++                    and not (wake or advanced or moved or first or outside or wakingManual)
+                     and selectedEndpointAdvance(endpoint)
+                 if confirmed then
+                     exteriorWake=confirmed
