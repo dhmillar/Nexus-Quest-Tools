@@ -136,6 +136,13 @@ local function construct()
         GameTooltip:SetText("Flight timer")
         GameTooltip:AddLine(widgets.from:GetText() or "",.84,.80,.72,true)
         GameTooltip:AddLine(widgets.to:GetText() or "",.96,.93,.85,true)
+        local sample=trip and trip.observedETA
+        if sample and not trip.early then
+            local rides=sample.rides==1 and "One community ride (limited sample)" or (sample.rides.." community rides")
+            GameTooltip:AddLine(rides,.96,.79,.47,true)
+            local range=sample.low~=sample.high and (textTime(sample.low).."–"..textTime(sample.high)) or textTime(sample.low)
+            GameTooltip:AddLine("Observed: "..range..". Estimate, not a live ETA.",.82,.76,.68,true)
+        end
         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
         GameTooltip:Show()
     end)
@@ -206,7 +213,7 @@ local function draw(t)
     elseif trip.duration then
         seconds=math.max(0,trip.duration-elapsed)
         value=math.min(1,elapsed/trip.duration)
-        unit="TIME LEFT"
+        unit=trip.observedETA and "EST. TIME LEFT" or "TIME LEFT"
         if seconds<=0 then
             note="Waiting for landing"
         elseif trip.timingKind=="measured" then
@@ -257,6 +264,9 @@ local function lookup(tr)
             table.sort(v)
             return #v == 2 and (v[1] + v[2]) / 2 or v[math.ceil(#v / 2)]
         end
+    end
+    if tr.observed and minutes(tr.observed.seconds) then
+        return tr.observed.seconds, true, tr.observed
     end
     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
     local group = side and side[tr.from]
@@ -320,7 +330,13 @@ local function tick(_, elapsed)
         trip = pending
         trip.since = trip.lostAt or t
         trip.confirmed = true
-        if not trip.cancelled then trip.duration, trip.community = lookup(trip) end
+        if trip.observed then
+            local _, currentBoost = speed()
+            if currentBoost ~= trip.boost or faction() ~= trip.side then
+                trip.key, trip.observed = nil, nil
+            end
+        end
+        if not trip.cancelled then trip.duration, trip.community, trip.observedETA = lookup(trip) end
         pending = nil
     end
     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
@@ -344,6 +360,42 @@ local function armTicks()
     tick(frame, 0.15)
 end
 
+local function observedProfiles(side, from, to)
+    if safe(GetBuildInfo) ~= "1.60.1" then return end
+    local pack = NQT.ForeverTaxiObserved and NQT.ForeverTaxiObserved[build]
+    local routes = pack and pack[side]
+    local fromRows = routes and routes[from]
+    if not fromRows or not to then return fromRows end
+    return fromRows[to]
+end
+
+-- Called only for a direction with attributed same-build observations, in
+-- the existing open-map snapshot. Both endpoint slots of each leg must be
+-- readable and connect in order. Neither display names nor a guessed hop
+-- (including an inferred final destination) can qualify this source.
+local function exactObservedChain(slots, originSlot, lastSlot, legs)
+    local count = safe(NumTaxiNodes)
+    if not id(count) or count > 512 or originSlot > count or lastSlot > count
+        or legs > count - 1 or slots[originSlot].state ~= 0 or slots[lastSlot].state ~= 1
+        or not slots[originSlot].ordinary or safe(TaxiNodeGetType, originSlot) ~= "CURRENT" then return end
+    local previous, chain, seen = originSlot, { slots[originSlot].id }, { [slots[originSlot].id] = true }
+    for leg = 1, legs do
+        local from = safe(TaxiGetNodeSlot, lastSlot, leg, true)
+        local to = safe(TaxiGetNodeSlot, lastSlot, leg, false)
+        if from ~= previous or not id(to) or to > count or not slots[to] or not slots[to].ordinary
+            or (to == lastSlot) ~= (leg == legs) or seen[slots[to].id] then return end
+        local kind = safe(TaxiNodeGetType, to)
+        local state = slots[to].state
+        if kind == "REACHABLE" then
+            if state ~= 1 then return end
+        elseif leg == legs or kind ~= "DISTANT" or state ~= 2 then return end
+        previous = to
+        local stop = slots[to].id
+        chain[#chain + 1], seen[stop] = stop, true
+    end
+    return table.concat(chain, ">")
+end
+
 local function snapshot()
     local getMap = FlightMapFrame and FlightMapFrame.GetMapID
     local map = safe(getMap, FlightMapFrame)
@@ -351,7 +403,8 @@ local function snapshot()
     if not id(map) or type(C_TaxiMap) ~= "table" then return end
     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
     if type(list) ~= "table" then return end
-    local slots, origin, originName, seen = {}, nil, nil, {}
+    local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
+    local nodesSeen, duplicateNode = {}, false
     if #list > 512 then return end
     for _, raw in ipairs(list) do
         if type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
@@ -361,16 +414,22 @@ local function snapshot()
             local slot = raw.slotIndex
             if seen[slot] then return end
             seen[slot] = true
+            if nodesSeen[raw.nodeID] then duplicateNode = true end
+            nodesSeen[raw.nodeID] = true
             local state = raw.state
             if type(issecretvalue) == "function" and issecretvalue(state) then state = nil end
-            slots[slot] = { id = raw.nodeID, name = raw.name, state = state }
+            local layer = raw.isMapLayerTransition
+            local ordinary = not (type(issecretvalue) == "function" and issecretvalue(layer))
+                and (layer == nil or layer == false)
+            slots[slot] = { id = raw.nodeID, name = raw.name, state = state, ordinary = ordinary }
             if state == 0 or safe(TaxiNodeGetType, slot) == "CURRENT" then
                 if origin then return end
-                origin, originName = raw.nodeID, raw.name
+                origin, originName, originSlot = raw.nodeID, raw.name, slot
             end
         end
     end
     if not origin then return end
+    local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
     for slot, dst in pairs(slots) do
         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
             local n = safe(GetNumRoutes, slot)
@@ -386,6 +445,9 @@ local function snapshot()
                 if ok then
                     ids[#ids+1] = dst.id
                     dst.chain = table.concat(ids, ">")
+                end
+                if exactProfiles and exactProfiles[dst.id] then
+                    dst.observedChain = exactObservedChain(slots, originSlot, slot, n)
                 end
             end
             dst.reachable = true
@@ -407,10 +469,16 @@ local function take(slot)
     if not (dst and dst.reachable and dst.id ~= map.origin) then return end
     local side = faction()
     local factor, boost = speed()
-    local key = side and factor and dst.chain and id(tonumber(build))
-        and table.concat({build, side, boost, dst.chain}, ":") or nil
+    local profiles = observedProfiles(side, map.origin, dst.id)
+    local chain = dst.chain
+    if profiles then chain = dst.observedChain end
+    local key = side and factor and chain and id(tonumber(build))
+        and table.concat({build, side, boost, chain}, ":") or nil
+    local observed = key and profiles and profiles[boost]
+    if observed and observed.chain ~= chain then observed = nil end
     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
-        side=side, factor=factor, boost=boost, key=key, lostAt=onTaxi()==true and t or nil }
+        side=side, factor=factor, boost=boost, key=key, observed=observed,
+        lostAt=onTaxi()==true and t or nil }
     current, dormant = nil, nil
     armTicks()
 end

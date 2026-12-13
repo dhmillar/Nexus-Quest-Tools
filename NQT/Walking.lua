@@ -2453,6 +2453,41 @@ function AT.GetManualTaxiWalkingPin(map)
     return pin,native or open,now,native and "native" or "openmap"
 end
 
+-- Exact manual OpenMap placement authority for an already searched
+-- ordinary path with clean inverse gaps, never for arrival, normalizing
+-- an overview pin, or selecting a different endpoint.
+function AT.GetDirectOpenMapWalkProjectionOwner(goal)
+    if not goodPlace(goal) then return end
+    local maps,character,db=C_Map,AT.char,AT.db
+    local read=AT.GetManualTaxiWalkingPin
+    local pin,owner,epoch,kind=safe(read,goal.map)
+    if not (clean(kind) and kind=="openmap" and owner and exactDryRetryGoal(pin,goal)) then return end
+    local api,addon,resolver=openMapAPISeen,openMapAddonSeen,openMapResolverSeen
+    local mod,waypoint=openMapOwner,openMapReader
+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
+    local function unchanged()
+        return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,db)
+            and db and db.enabled~=false and db.showQuestRoute~=false and epoch==nativePinPlacementRevision
+            and rawequal(AT.GetManualTaxiWalkingPin,read) and rawequal(maps.GetUserWaypoint,get)
+            and rawequal(maps.HasUserWaypoint,has) and nativeRoutingOwner==nil
+            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolver)
+            and rawequal(openMapOwner,mod) and rawequal(openMapReader,waypoint)
+            and rawequal(mod.WaypointPoint,waypoint) and rawequal(openMapWalkOwner,owner)
+    end
+    local function verified()
+        if not unchanged() then return false end
+        local live,observed,revision,source=safe(read,goal.map)
+        if not (clean(source) and source=="openmap" and rawequal(observed,owner)
+            and revision==epoch and exactDryRetryGoal(live,goal) and unchanged()) then return false end
+        local point,provider,present=openMapWaypoint()
+        local a,b=pcall(has)
+        local c,d=pcall(get)
+        return present==true and rawequal(provider,mod) and exactDryRetryGoal(point,goal)
+            and a and c and clean(b) and b==false and clean(d) and d==nil and unchanged()
+    end
+    if verified() then return verified,unchanged end
+end
+
 function AT.RevokeStationaryNativePinHold()
     nativePinPlacementRevision=nativePinPlacementRevision+1
     if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end

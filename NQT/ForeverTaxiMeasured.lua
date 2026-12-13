@@ -182,3 +182,17 @@ local measured = {
 }
 
 NQT.ForeverTaxiMeasured = measured
+
+
+-- Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0
+-- (https://creativecommons.org/licenses/by/4.0/). Condensed to unique, directed
+-- native paths and same-build/faction/perk median and endpoint evidence.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/flights.json
+-- The route's newest observed stops and pooled times are separate in the source.
+-- Do not admit routes with alternative native itineraries. These are estimates
+-- from community rides, not this character's history or live server ETAs.
+NQT.ForeverTaxiObserved = { ["71346"] = { Horde = {
+        [53] = { [3242] = { [0] = { chain = "53>3242", seconds = 82, rides = 2, low = 82, high = 82 } } },
+        [80] = { [25] = { [0] = { chain = "80>25", seconds = 69, rides = 2, low = 69, high = 69 } } },
+        [3242] = { [53] = { [0] = { chain = "3242>53", seconds = 80, rides = 1, low = 80, high = 80 } } },
+} } }

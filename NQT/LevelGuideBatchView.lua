@@ -6617,6 +6617,49 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         if first then return {map=map,textOnly=true,objective=detailObjective or first,hint=detail,faction=faction,team=team} end
     end
+    -- The normal map/dialog proof still wins. If it is not available,
+    -- a separately witnessed outdoor recipient may name the hand-in for
+    -- an exactly held, native-ready quest. This is never a pin or route.
+    local function maplessReady(q,a,s,map)
+        local Q=C_QuestLog
+        local quest=q.id
+        local record=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
+        if not (type(record)=="table" and safeTitle(record[9])==q.name
+            and q.eligible==true and q.status=="Turn in" and a.map==map and a.id==s.currentPlaceID
+            and read(IsIndoors)==false and not (q.journeyLiveIncomplete or q.journeyActiveRepeat
+                or q.levelingPayoutDelay or q.journeyDialogActor or q.journeyReadyElsewhere
+                or q.journeyWingMap or q.journeySplitDungeonProgress
+                or s.retiredPending and s.retiredPending[quest])
+            and (not q.journeyTurnInMap or q.journeyTurnInMap==map)
+            and (not q.journeyRankedReadyMap or q.journeyRankedReadyMap==map)
+            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false
+            and read(Q and Q.IsFailed,quest)~=true and read(Q and Q.IsQuestDisabledForSession,quest)~=true) then return end
+        local faction=read(UnitFactionGroup,"player")
+        if faction~="Alliance" and faction~="Horde" then return end
+        local index=read(Q and Q.GetLogIndexForQuestID,quest)
+        local row=id(index) and read(Q and Q.GetInfo,index)
+        if not (type(row)=="table" and id(row.questID) and row.questID==quest
+            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
+            and ordinary(row.isComplete) and (row.isComplete==nil or row.isComplete==true or row.isComplete==1)
+            and safeTitle(row.title)==q.name) then return end
+        local ready=read(Q and Q.ReadyForTurnIn,quest)
+        if ready~=true and ready~=1 then return end
+        local destination=read(Q and Q.GetQuestUiMapID,quest,true)
+        if destination~=nil and read(AT.GetLevelGuidePlayerZoneChart,destination)~=map then return end
+        local rows=read(Q and Q.GetQuestObjectives,quest)
+        if type(rows)=="table" then
+            if #rows>24 then return end
+            for i,o in ipairs(rows) do
+                if i>24 or not ordinary(o) or type(o)~="table" or not ordinary(o.finished)
+                    or o.finished==false then return end
+            end
+        end
+        local actor,area,neighborhood=read(AT.GetRankQuestRecordedReadyRecipient,quest,map,a.name)
+        actor,area,neighborhood=safeTitle(actor),safeTitle(area),safeTitle(neighborhood)
+        if not actor or not area or area~=a.name
+            or q.journeyTurnInActor and actor~=q.journeyTurnInActor then return end
+        return {map=map,actor=actor,textOnly=true,faction=faction,neighborhood=neighborhood}
+    end
     function pane:ReadCurrentWork()
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
@@ -6640,7 +6683,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                         local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
                         -- An exact conflicting chart wins over a native
                         -- quest's associated area, even without local POIs.
-                        if not data and phase=="objectives" then data=maplessObjective(q,a,s,map) end
+                        if not data then
+                            if phase=="objectives" then data=maplessObjective(q,a,s,map)
+                            elseif phase=="turn_in" then data=maplessReady(q,a,s,map) end
+                        end
                         local actor=data and safeTitle(data.actor)
                         if data and data.map==map and (phase~="turn_in" or actor) then
                             local xp=id(q.exactXP) and q.exactXP or 0
@@ -6660,7 +6706,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                                 end
                                 best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
                                     name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
-                                    hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,xp=xp,quest=q,place=a}
+                                    hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,
+                                    neighborhood=data.neighborhood,xp=xp,quest=q,place=a}
                             end
                         end
                     end
@@ -6673,7 +6720,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
             and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
             and a.x==b.x and a.y==b.y and a.textOnly==b.textOnly and a.faction==b.faction
-            and (not a.textOnly or a.objective==b.objective and a.hint==b.hint and a.team==b.team)
+            and (not a.textOnly or a.objective==b.objective and a.hint==b.hint
+                and a.team==b.team and a.neighborhood==b.neighborhood)
     end
     pane.localWork=theme.button(pane,"Review local quest",143,28,0,0,function(b)
         local intent=pane.workPress
@@ -6842,19 +6890,26 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             local q=self.work
             self.title:SetText(q.phase=="turn_in" and "Turn in a quest here"
                 or q.textOnly and "Continue your current quest" or "Continue a quest here")
-            self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
+            local recipient=q.actor and q.actor..(q.neighborhood and " in "..q.neighborhood or "")
+            self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,recipient)
                 or q.name.."\n"..(q.hint or q.objective or "Review your current objectives."))
             self.afterSlot=why=="full" and q.phase=="turn_in"
                 and afterFreeSlot(w.result,frame.activityContextForBoard,frame.activityCache,q,areas) or nil
             self.next:SetText(self.afterSlot and ("After hand-in, recheck %s with the same NPC when a slot opens."):format(self.afterSlot.name)
                 or why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
                 or "No new leveling pickup is verified. This quest is already in your log.")
-            self.localWork.caption:SetText(q.textOnly and "Review quest steps" or "Review local quest")
+            self.localWork.caption:SetText(q.textOnly and q.phase=="turn_in" and "Review hand-in"
+                or q.textOnly and "Review quest steps" or "Review local quest")
             local actionY=154
             if q.textOnly then
-                self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
-                self.next:SetText((q.hint and ("Current objective: "..q.objective.."\n") or "")
-                    ..(q.team or "")..(why=="full" and "Quest log full. " or "").."No verified route for this step.")
+                self.tag:SetText(q.phase=="turn_in" and "NEXT ACTION / READY TO HAND IN"
+                    or "NEXT ACTION / ALREADY IN YOUR LOG")
+                local detail=q.phase=="turn_in" and (self.afterSlot
+                    and ("After hand-in, recheck "..self.afterSlot.name.." with the same NPC. ")
+                    or why=="full" and "Hand in to free a quest slot. " or "The game reports this quest ready. ")
+                    or (q.hint and ("Current objective: "..q.objective.."\n") or "")
+                        ..(q.team or "")..(why=="full" and "Quest log full. " or "")
+                self.next:SetText(detail.."No verified route for this step.")
                 local width=self:GetWidth()
                 local compact=width<490
                 local body,note=compact and 82 or 61,compact and 58 or 45

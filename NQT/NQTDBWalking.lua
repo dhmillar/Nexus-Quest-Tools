@@ -1212,11 +1212,11 @@ local function startCell(from)
     verified[from]=nil
     return D,sx,sy,witness
 end
--- Only a real direct stock Zone pin can sponsor missing intermediate
--- coordinate projections. The two native endpoint anchors still have
--- to be readable; pre-existing overview and special-floor routes are
--- separate. This cannot authorize a terrain edge or arrival.
-local function directProjectionOwner(D,from,to,coastOpen)
+-- A direct, actively owned Zone pin can sponsor clean missing intermediate
+-- projections for an already searched ordinary path. The two native
+-- endpoints are still readable, and overview/special floors are separate.
+-- No new terrain, placement or arrival authority.
+local function directProjectionOwner(D,from,to,coastOpen,allowOpen)
     local maps,character,db=C_Map,AT.char,AT.db
     if not maps or type(character)~="table" or not db or db.enabled==false or db.showQuestRoute==false
         or type(AT.ProjectExactColdWalkChart)~="function" or not (D.world==0 or D.world==1)
@@ -1230,6 +1230,9 @@ local function directProjectionOwner(D,from,to,coastOpen)
     if side~=1 and side~=2 then return end
     local root=D.world==0 and 1415 or 1414
     local types=Enum and Enum.UIMapType
+    local open,openStable,openReader,atlas,worlds,tiles,components,endpointFlags,topology,build,hazards,decidedOpen
+    local buildRead,sideRead=GetBuildInfo,UnitFactionGroup
+    local floorProof,endpointProof,chartProof=AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin,AT.ProjectExactColdWalkChart
     local function typed(map,kind,parent)
         local row=call(meta,map)
         if not clean(row) or type(row)~="table" then return false end
@@ -1252,12 +1255,54 @@ local function directProjectionOwner(D,from,to,coastOpen)
         local q,kind=call(AT.GetWalkingNavigationID)
         local has=call(hasPin)
         if not (finite(map) and map==from.map and finite(q) and q==-1 and clean(kind) and kind=="waypoint"
-            and clean(has) and has==(not coastOpen) and off(IsIndoors) and off(IsInInstance)
+            and clean(has) and (has==true or has==false) and off(IsIndoors) and off(IsInInstance)
             and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
             and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
-        -- The only non-stock caller is the two already-signed same-Zone
-        -- coastal corridors. Never offer this proof to general projection.
+        -- Read OpenMap only after a positive no-stock result, and only
+        -- once this actual ordinary projection fallback is necessary.
+        if allowOpen and not coastOpen and not decidedOpen and has==false then
+            decidedOpen=true
+            -- Cross-Zone chart-edge rendering is separately qualified.
+            if from.map~=to.map or from.coldCapitalSource or from.surveyedNarrowOrigin or from.manualTaxiPaint then return false end
+            openReader=AT.GetDirectOpenMapWalkProjectionOwner
+            local receipt,stable=call(openReader,to)
+            if type(receipt)~="function" or type(stable)~="function" then return false end
+            atlas=AT.NQTDB
+            worlds=atlas and atlas.RouteWorlds
+            if not worlds or not rawequal(worlds[D.world],D) then return false end
+            tiles,components,endpointFlags,topology=D.tiles,atlas.DryComponents,D.endpointFlags2,D.topologyProof
+            build=select(2,call(buildRead))
+            hazards=factionHazards(D.world)
+            if not (clean(build) and (build=="71139" or build=="71309" or build=="71346") and hazards) then return false end
+            open,openStable=receipt,stable
+        end
+        if has~=(not (coastOpen or open)) then return false end
+        -- Coastal authority is still only the original two exact corridors.
         if coastOpen then return from.map==to.map and coastOpen() end
+        if open then
+            local function scope()
+                local live=select(2,call(buildRead))
+                return clean(live) and live==build and playerSide()==side
+                    and rawequal(GetBuildInfo,buildRead) and rawequal(UnitFactionGroup,sideRead)
+                    and rawequal(AT.GetDirectOpenMapWalkProjectionOwner,openReader)
+                    and rawequal(AT.IsRecoveredWaypointOriginGround,floorProof)
+                    and rawequal(AT.IsBundledColdOutdoorPin,endpointProof) and rawequal(AT.ProjectExactColdWalkChart,chartProof)
+                    and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds) and rawequal(worlds[D.world],D)
+                    and rawequal(D.tiles,tiles) and rawequal(atlas.DryComponents,components)
+                    and rawequal(D.endpointFlags2,endpointFlags) and rawequal(D.topologyProof,topology)
+                    and rawequal(factionHazards(D.world),hazards)
+                    and rawequal(C_Map,maps) and rawequal(maps.GetMapPosFromWorldPos,inv)
+                    and rawequal(maps.GetWorldPosFromMapPos,fwd) and rawequal(maps.GetMapInfo,meta)
+                    and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.GetBestMapForUnit,best)
+                    and rawequal(maps.IsCityMap,isCity) and rawequal(UnitPosition,body)
+            end
+            if not scope() or not open() then return false end
+            local active=call(best,"player")
+            return finite(active) and active==from.map and off(IsIndoors) and off(IsInInstance)
+                and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
+                and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+                and scope() and openStable()
+        end
         local p=call(AT.GetNativeUserWaypoint)
         return clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
             and p.map==to.map and p.x==to.x and p.y==to.y
@@ -1287,9 +1332,16 @@ local function directProjectionOwner(D,from,to,coastOpen)
         local live={map=from.map,x=a,y=b}
         local w,x,y=project(live)
         local wx,wy,z,world=call(body,"player")
-        return w==D.world and finite(world) and world==w and finite(wx) and finite(wy) and finite(z)
+        local valid=w==D.world and finite(world) and world==w and finite(wx) and finite(wy) and finite(z)
             and (X-x)^2+(Y-y)^2<=18^2 and (wx-x)^2+(wy-y)^2<=.10^2
             and call(AT.IsRecoveredWaypointOriginGround,live,w,x,y,z)==true and still()
+        if not valid or not open then return valid end
+        local a,b,c,d=call(body,"player")
+        return finite(a) and finite(b) and finite(c) and finite(d) and d==w
+            and (a-wx)^2+(b-wy)^2<=.03^2 and abs(c-z)<=.20
+            and rawequal(UnitPosition,body) and rawequal(AT.IsRecoveredWaypointOriginGround,floorProof)
+            and rawequal(AT.IsBundledColdOutdoorPin,endpointProof)
+            and rawequal(AT.ProjectExactColdWalkChart,chartProof) and openStable()
     end
     if not verify() then return end
     if from.map==to.map then return verify end
@@ -1422,7 +1474,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         -- A reverse search uses swapped computational
                         -- endpoints, not swapped native pin ownership.
                         decision,parentProof,parentChart=directProjectionOwner(D,
-                            authority and authority.origin or from,authority and authority.goal or to)
+                            authority and authority.origin or from,authority and authority.goal or to,nil,true)
                         decision=decision or false
                     end
                     if decision then
