@@ -107,6 +107,16 @@ local function build()
     for to,list in pairs(db.RecordedStartPrerequisites or {}) do
         for _,from in ipairs(list) do prerequisite(from,to,"hard_all") end
     end
+    for to,links in pairs(db.QuestSearchRecordedRelations or {}) do
+        for _,link in ipairs(links) do
+            local from,kind=link[1],link[2]
+            if kind=="hard_all" or kind=="hard_any" then
+                prerequisite(from,to,kind,link[3])
+            elseif kind=="sequence" or kind=="breadcrumb" then
+                edge(from,to,kind,link[3])
+            end
+        end
+    end
     for _,e in ipairs(call(AT.GetLevelGuideQuestSearchDungeonEdges) or {}) do
         prerequisite(e.from,e.to,e.kind,e.group)
     end
@@ -126,6 +136,7 @@ local function build()
     local related={}
     local different=AT.QuestSearchDifferentEligibility or {}
     local heldBack=AT.QuestSearchUnpaired or {}
+    local expanded=db.QuestSearchExpandedSequence or {}
     local function rel(a,b)
         if not byID[a] or not byID[b] or byID[a].source=="internal" or byID[b].source=="internal" then return end
         related[a]=related[a] or {};related[b]=related[b] or {}
@@ -133,7 +144,7 @@ local function build()
     end
     for to,list in pairs(db.GuideChainPredecessors or {}) do
         for _,from in ipairs(list) do
-            if not hard[from..":"..to] then
+            if not hard[from..":"..to] and expanded[from]~=to then
                 if heldBack[from]==to then unresolved[from]=true
                 elseif different[from]==to or id(nextFor[from]) and nextFor[from]~=to then rel(from,to)
                 else edge(from,to,"sequence") end
@@ -141,9 +152,11 @@ local function build()
         end
     end
     for from,to in pairs(nextFor) do
-        if heldBack[from]==to then unresolved[from]=true
-        elseif different[from]==to then rel(from,to)
-        elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
+        if expanded[from]~=to then
+            if heldBack[from]==to then unresolved[from]=true
+            elseif different[from]==to then rel(from,to)
+            elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
+        end
     end
     cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved}
     return cache

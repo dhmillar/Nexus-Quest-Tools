@@ -44,6 +44,30 @@ db.RecordedStartPrerequisites={
  [95913]={95561},
  [95961]={95913},
 }
+-- Read-only Quest Search relations; not imported into Guide offer or route gates.
+-- Native quest/title/object facts: Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf
+-- Positive branch handoffs and optional Outfox: https://www.method.gg/wow-forever/how-to-get-the-horn-of-vehan-in-wow-forever
+-- The three completion requirements: https://legacyofwarcraft.com/db/forever/quest/90647.html
+-- End branches: https://pd.zroot.it/forever/quests/99670
+-- https://www.method.gg/wow-forever/guardians-of-hyjal-reputation-guide-and-all-item-rewards-in-wow-forever
+-- Do not infer hidden gates for Prey and Predator or Bone Sweet Bone.
+db.QuestSearchRecordedRelations={
+ [92171]={{93773,"sequence"}}, -- The Pact -> shrine branch
+ [96939]={{96931,"sequence"}}, -- Jereman -> Marrosis branch
+ [96964]={{96931,"sequence"}}, -- Jereman -> Renalard branch
+ [96978]={{96931,"sequence"}}, -- Jereman -> Kala'th branch
+ [93617]={{96978,"sequence"}},
+ [96957]={{96939,"sequence"}},
+ [96971]={{96964,"breadcrumb"}}, -- Renalard's side quest, not part of the staff requirements
+ [90647]={{92317,"hard_all"},{92500,"hard_all"},{92335,"hard_all"}},
+ [99670]={{92833,"breadcrumb"}}, -- Return to Jereman
+ [93521]={{92833,"breadcrumb"}}, -- Challenger of the Gods, object follow-up
+}
+-- The native display-next packet bypasses the recorded conversation step.
+-- Keep the real Jereman -> Renalard handoff and the Renalard -> Ashes link.
+db.QuestSearchExpandedSequence={[96931]=92335}
+
 function AT.RecordedQuestPrerequisitesMet(quest,isComplete)
  local needed=db.RecordedStartPrerequisites[quest]
  if not needed then return true end

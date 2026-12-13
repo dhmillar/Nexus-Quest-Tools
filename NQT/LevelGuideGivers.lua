@@ -1977,6 +1977,8 @@ AT.LevelGuideQuestGivers={
 -- Additional Forever pickup references: Wowhead object 2656, Wowhead/EG object 3076
 -- (Brambleblade coordinates from the Forever UrGameTips walkthrough); Forever Quest Log item 270888 vendor table.
 -- Pickup kind 3 is vendor; optional field 9 gates an individual pickup spot by faction.
+-- Outfox/Ve'han Hyjal NPC introductions give their quest tools. A client
+-- startItemId alone does not mean using that item accepts the quest.
 AT.LevelGuideItemStarts={
  -- Typed Forever item records and observed acquisition. Named areas only; no route points.
  [94926]={266889,{},1},
@@ -2992,7 +2994,6 @@ AT.LevelGuideItemStarts={
  [88812]={238449,{}},
  [89013]={238501,{}},
  [89470]={239609,{}},
- [90647]={267079,{}},
  [91500]={249390,{}},
  [91531]={10597,{}},
  [91538]={246770,{}},
@@ -3011,7 +3012,6 @@ AT.LevelGuideItemStarts={
  [92020]={275903,{}},
  [92101]={274795,{}},
  [92102]={274795,{}},
- [92169]={267079,{}},
  [92415]={251522,{}},
  [92434]={279469,{}},
  [92446]={251780,{}},
@@ -3031,7 +3031,6 @@ AT.LevelGuideItemStarts={
  [92579]={253152,{}},
  [92591]={274411,{}},
  [92592]={274411,{}},
- [92612]={272925,{}},
  [92644]={273852,{}},
  [92683]={253666,{}},
  [92701]={253152,{}},
@@ -3039,7 +3038,6 @@ AT.LevelGuideItemStarts={
  [92751]={254552,{}},
  [92752]={254553,{}},
  [92753]={254553,{}},
- [92833]={267079,{}},
  [92840]={254584,{}},
  [92872]={278543,{}},
  [92873]={254870,{}},
@@ -3171,7 +3169,6 @@ AT.LevelGuideItemStarts={
  [96084]={281229,{}},
  [96103]={271777,{}},
  [96105]={271779,{}},
- [96131]={273845,{}},
  [96135]={268582,{}},
  [96137]={281143,{{1431,0.1144,0.4549,0.0789,1,272260,"Lost Stalker"}}},
  [96138]={281142,{{1431,0.2904,0.647,0.036,1,272273,"Lost Watcher"}}},
@@ -3180,7 +3177,6 @@ AT.LevelGuideItemStarts={
  [96301]={274162,{{2482,0.6923,0.2286,0.036,1,264867,"Ghansurok"}}},
  [96302]={273801,{}},
  [96303]={273857,{}},
- [96321]={273845,{}},
  [96337]={274077,{}},
  [96391]={274268,{{1426,0.7791,0.6262,0.036,1,6124,"Captain Beld"}}},
  [96435]={273296,{}},
@@ -3198,7 +3194,6 @@ AT.LevelGuideItemStarts={
  [96796]={272977,{}},
  [96876]={275722,{{1411,0.494,0.5674,0.036,1,266851,"Ukorsbane"}}},
  [96877]={275723,{{1411,0.4312,0.2428,0.036,1,266852,"Halikor"}}},
- [96971]={275957,{}},
  [96979]={275991,{}},
  [96984]={277507,{}},
  [96991]={275998,{}},
