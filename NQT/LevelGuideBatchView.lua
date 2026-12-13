@@ -3639,6 +3639,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.compare=click("Compare plans",function()
         if not picker.planBoard then return end
         if w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
+            or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
             or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
             or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
             if not w:RefreshJourneyEvidence() then return end
@@ -10045,7 +10046,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if gainedLocalOffer(s.currentMap,s.offerKey) or s.rawPlayerMap~=s.currentMap
             and gainedLocalOffer(s.rawPlayerMap,s.microKey) then return true end
-        if prospectCensus~=s then return false end
+        return self:HasFreshLevelingPickupPhaseInput(s,Q)
+    end
+    -- Compare reuses Leveling's exact, bounded acceptance/redemption
+    -- checks. It need not re-query a map to drop a stale offer from its
+    -- already confirmed plan. Normal census owns the new ranking/XP.
+    function w:HasFreshLevelingPickupPhaseInput(s,Q)
+        if not s then s,Q=autoProspectSnapshot(self) end
+        if not (s and self:IsShown() and prospectCensus==s) then return false end
         local checked,count={},0
         local function changed(row)
             if count>=6 or not (row and id(row.id) and row.actionable and row.action=="pick_up"

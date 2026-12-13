@@ -24,8 +24,6 @@ local active = {.200,.166,.108,1}
 local outline = {.300,.256,.182,1}
 local header = {.111,.106,.087,1}
 local extensionBody = {.103,.095,.079,1}
-local bevelDark = {.27,.20,.110,1}
-local bevelLight = {.61,.45,.235,1}
 
 local function plain(x) return not issecretvalue or not issecretvalue(x) end
 local function field(t,k)
@@ -483,7 +481,7 @@ local function release()
         p:Hide()
     end
     if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
-    if UI.returnTo then UI.returnTo:Hide();hideTip(UI.returnTo) end
+    if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
     UI.flowPlan,UI.autoPlacement=nil,nil
 end
@@ -581,6 +579,76 @@ local function gearSpot(character)
         local size=reserve(l,y,20)
         if size then return character,"LEFT","TOPLEFT",l-frame.l,y-frame.t,size end
     end
+end
+
+local function stockSpot(ch)
+    local frame=projectionBounds(ch,ch)
+    if not frame then return end
+    local modes,system,side=ch.ModeTabs,ch.TabSystem,_G.PaperDollSidebarTabs
+    local seen,others,top={},{},{}
+    local chosen
+    local function tab(f,witness,isTab)
+        if not f or seen[f] then return end
+        local a=projectionBounds(f,ch)
+        if not a then return end
+        seen[f]=true;others[#others+1]=a
+        if not isTab or a.t>frame.t or a.b<frame.t-112 or a.l<frame.l or a.l>frame.r+12 then return end
+        top[#top+1]={frame=f,a=a}
+        local caption=text(call(f.GetText,f)) or text(f.tooltipText)
+        if not chosen and (witness or caption and (caption==_G.CHARACTER_FRAME_TAB_CHARACTER or caption==_G.CHARACTER)) then
+            chosen=top[#top]
+        end
+    end
+    tab(modes and modes.CharacterTab,true,true)
+    tab(ch.CharacterTab,true,true)
+    tab(system and system.CharacterTab,true,true)
+    tab(_G.CharacterFrameModeTab1,true,true)
+    tab(_G.CharacterFrameTabCharacter,true,true)
+    tab(ch.PetTab,false,true)
+    tab(UI.gear,false,false)
+    tab(ch.CloseButton or _G.CharacterFrameCloseButton,false,false)
+    tab(ch.RightPaneToggleButton or _G.CharacterFrameRightPaneToggleButton,false,false)
+    for _,list in ipairs({modes and modes.Tabs or {},system and system.Tabs or {},side and side.Tabs or {}}) do
+        for i=1,min(#list,12) do tab(list[i],false,true) end
+    end
+    for i=1,7 do
+        tab(_G["CharacterFrameTab"..i],false,true)
+        tab(_G["PaperDollSidebarTab"..i],false,true)
+    end
+    table.sort(top,function(a,b) return a.a.l<b.a.l end)
+    local anchor=chosen or top[1]
+    -- Prefer immediately left of the real tab, slightly further left on
+    -- the same strip only if another live button occupies that gap.
+    for _,space in ipairs({3,7,25,30,47,52}) do
+        for size=20,16,-2 do
+            local y=anchor and (anchor.a.t+anchor.a.b)*.5 or frame.t-38
+            local xr=(anchor and anchor.a.l or frame.r-92)-space
+            local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
+            local free=a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-7 and a.b>frame.t-108
+            if free then
+                for _,used in ipairs(others) do if intersects(a,used) then free=false;break end end
+            end
+            if free then
+                if anchor then return anchor.frame,"RIGHT","LEFT",-space,0,size end
+                return ch,"RIGHT","TOPLEFT",xr-frame.l,y-frame.t,size
+            end
+        end
+    end
+end
+local function showStockButton()
+    local b,ch=UI.stockButton,UI.character
+    if not b or not ch then return end
+    local target,p,rp,x,y,size=stockSpot(ch)
+    if not target then b:Hide();hideTip(b);return end
+    b:ClearAllPoints();b:SetPoint(p,target,rp,x,y);b:SetSize(size,size)
+    local u=size/20
+    local run={{0,0,2,12},{2,0,5,2},{7,1,2,4},{2,5,5,2},{8,6,2,4},{2,10,6,2},{7,8,2,2}}
+    for i,t in ipairs(b.mark) do
+        local a=run[i];local slant=(12-a[2])*.12
+        place(t,b,(4+a[1]+slant)*u,(4+a[2])*u,a[3]*u,a[4]*u)
+    end
+    fill(b.bg,UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
+    b:Show()
 end
 local function showGear()
     local gear,character=UI.gear,UI.character
@@ -837,35 +905,90 @@ end
 resetScroll=function()
     for _,p in pairs(UI.panels or {}) do p.offset=0;p.normalOffset=nil;p.categoryAnchor=nil end
 end
-local function nativeArt(dst,src,fallback)
+-- The projected lower rim is a relocation of the live art, not a newly
+-- drawn border. Use full bounds, including negative NineSlice insets.
+local function artBox(src,ch)
+    if not src then return end
+    local box=projectionBounds(src,ch)
+    if box then return box end
+    if type(src.GetRect)~="function" or call(src.IsShown,src)==false then return end
+    local parent=call(src.GetParent,src)
+    local scale=number(call(src.GetEffectiveScale,src)) or parent and number(call(parent.GetEffectiveScale,parent))
+    local base=number(call(ch.GetEffectiveScale,ch))
+    local ok,l,b,w,h=pcall(src.GetRect,src)
+    if not (ok and scale and base and scale>0 and base>0 and number(l) and number(b)
+        and number(w) and number(h) and w>0 and h>0) then return end
+    local k=scale/base
+    return {l=l*k,r=(l+w)*k,b=b*k,t=(b+h)*k}
+end
+
+local pieceNames={"BottomEdge","BottomLeftCorner","BottomRightCorner","LeftEdge","RightEdge"}
+local otherNames={"Bottom","BottomLeft","BottomRight","Left","Right"}
+local stockArt={"_UI-Frame-Bot","UI-Frame-BotCornerLeft","UI-Frame-BotCornerRight","!UI-Frame-LeftTile","!UI-Frame-RightTile"}
+local function artSource(outer,index)
+    local name=pieceNames[index]
+    local src=outer and (call(outer.GetNineSlicePiece,outer,name) or outer[name] or outer[otherNames[index]])
     local atlas=src and text(call(src.GetAtlas,src))
-    local info=call(C_Texture and C_Texture.GetAtlasInfo,atlas or fallback)
     local file=src and call(src.GetTexture,src)
-    if atlas or info and not (type(file)=="number" or type(file)=="string" and file~="") then
-        dst:SetAtlas(atlas or fallback,false)
-        if dst.SetHorizTile then dst:SetHorizTile(info and info.tilesHorizontally==true or false) end
-        if dst.SetVertTile then dst:SetVertTile(info and info.tilesVertically==true or false) end
-    elseif type(file)=="number" or type(file)=="string" and file~="" then
-        dst:SetTexture(file)
-        if type(src.GetTexCoord)=="function" then
-            local v={pcall(src.GetTexCoord,src)}
-            local n=#v
-            if v[1] and (n==5 or n==9) then
-                for i=2,n do if not number(v[i]) then return end end
-                dst:SetTexCoord(unpack(v,2,n))
-            end
+    if not (number(file) and file>0 or type(file)=="string" and file~="") then
+        file=src and number(call(src.GetTextureFileID,src))
+        if not (file and file>0) then file=nil end
+    end
+    if not atlas and not file then
+        local fallback=stockArt[index]
+        if not call(C_Texture and C_Texture.GetAtlasInfo,fallback) then return nil,src end
+        atlas=fallback
+    end
+    local info=atlas and call(C_Texture and C_Texture.GetAtlasInfo,atlas)
+    local function tile(horizontal)
+        if not src then return not not field(info,horizontal and "tilesHorizontally" or "tilesVertically") end
+        local v
+        if horizontal then v=call(src.GetHorizTile or src.IsHorizTile,src)
+        else v=call(src.GetVertTile or src.IsVertTile,src) end
+        if type(v)=="boolean" then return v end
+        if info then return field(info,horizontal and "tilesHorizontally" or "tilesVertically")==true end
+        return index==1 and horizontal or index>=4 and not horizontal
+    end
+    local uv,rgba
+    if src and type(src.GetTexCoord)=="function" then
+        local v={pcall(src.GetTexCoord,src)}
+        if v[1] and (#v==5 or #v==9) then
+            uv={}
+            for i=2,#v do if not number(v[i]) then uv=nil;break end;uv[#uv+1]=v[i] end
         end
     end
+    if src and type(src.GetVertexColor)=="function" then
+        local ok,r,g,b,a=pcall(src.GetVertexColor,src)
+        if ok and number(r) and number(g) and number(b) and number(a) then rgba={r,g,b,a} end
+    end
+    return {atlas=atlas,file=file,uv=uv,rgba=rgba,horiz=tile(true),vert=tile(false),
+        alpha=src and number(call(src.GetAlpha,src)) or 1,
+        blend=src and text(call(src.GetBlendMode,src),20)},src
 end
+local function nativeArt(dst,art)
+    if not art then dst:Hide();return end
+    -- Do not seed with transparent vertex paint; only the stock texture
+    -- and its own alpha should determine the visible corner silhouette.
+    if art.atlas then dst:SetAtlas(art.atlas,false)
+    else dst:SetTexture(art.file) end
+    if art.uv then dst:SetTexCoord(unpack(art.uv))
+    elseif not art.atlas then dst:SetTexCoord(0,1,0,1) end
+    if dst.SetHorizTile then dst:SetHorizTile(art.horiz) end
+    if dst.SetVertTile then dst:SetVertTile(art.vert) end
+    if dst.SetBlendMode then dst:SetBlendMode(art.blend or "BLEND") end
+    if dst.SetAlpha then dst:SetAlpha(art.alpha) end
+    dst:SetVertexColor(unpack(art.rgba or {1,1,1,1}))
+    dst:Show()
+end
+
 local function attachLowerArt(p)
-    -- Opaque interior and a warm fallback trim always fill the silhouette.
     p.join=rect(p,"BACKGROUND",extensionBody);p.join:SetDrawLayer("BACKGROUND",1)
     p.joinSide=rect(p,"BACKGROUND",black);p.joinSide:SetDrawLayer("BACKGROUND",2)
+    p.innerFoot=rect(p,"BACKGROUND",extensionBody)
     p.lowerTrim={}
-    for i=1,5 do p.lowerTrim[i]=rect(p,(i==2 or i==3) and "ARTWORK" or "BORDER",{0,0,0,0}) end
-    p.seamTrim={}
-    for i=1,3 do p.seamTrim[i]=rect(p,"BACKGROUND",bevelDark);p.seamTrim[i]:SetDrawLayer("BACKGROUND",3) end
-    for i=4,6 do p.seamTrim[i]=rect(p,"BACKGROUND",bevelLight);p.seamTrim[i]:SetDrawLayer("BACKGROUND",4) end
+    for i=1,5 do
+        p.lowerTrim[i]=p:CreateTexture(nil,(i==2 or i==3) and "ARTWORK" or "BORDER")
+    end
 end
 local function positionLowerArt(p)
     local ch=UI.character
@@ -876,69 +999,91 @@ local function positionLowerArt(p)
     if p:GetFrameLevel()~=level then p:SetFrameLevel(level) end
     local strata=outer and call(outer.GetFrameStrata,outer) or call(ch.GetFrameStrata,ch)
     if type(strata)=="string" and strata~="PARENT" and call(p.GetFrameStrata,p)~=strata then p:SetFrameStrata(strata) end
-    local bottom=outer and (outer.BottomEdge or outer.Bottom)
-    local left=outer and (outer.BottomLeftCorner or outer.BottomLeft)
-    local right=outer and (outer.BottomRightCorner or outer.BottomRight)
-    local le=outer and (outer.LeftEdge or outer.Left)
-    local re=outer and (outer.RightEdge or outer.Right)
+
     local w=p.anchorW
     local root=projectionBounds(ch,ch)
-    local bb,bl,br=projectionBounds(bottom,ch),projectionBounds(left,ch),projectionBounds(right,ch)
-    local rl,rr=projectionBounds(le,ch),projectionBounds(re,ch)
-    local function x(a,which,default)
-        local n=root and a and a[which]-root.l
-        return n and n>=-20 and n<=w+20 and n or default
+    local slices,style={},{}
+    local key={tostring(outer),w}
+    for i=1,5 do
+        local art,region=artSource(outer,i)
+        style[i]=art
+        local a=artBox(region,ch)
+        if root and a and a.l>=root.l-36 and a.r<=root.r+36 then
+            slices[i]={l=a.l-root.l,r=a.r-root.l,b=a.b-root.b,t=a.t-root.b}
+            for _,offset in ipairs({slices[i].l,slices[i].r,slices[i].b,slices[i].t}) do key[#key+1]=offset end
+        else key[#key+1]="unmeasured" end
+        if art then
+            for _,v in ipairs({art.atlas or "",art.file or "",art.blend or "",art.alpha,tostring(art.horiz),tostring(art.vert)}) do key[#key+1]=v end
+            for _,v in ipairs(art.uv or {}) do key[#key+1]=v end
+            for _,v in ipairs(art.rgba or {}) do key[#key+1]=v end
+        else key[#key+1]="untextured" end
     end
-    local xl,xr=x(rl or bl,"l",0),x(rr or br,"r",w)
-    if xl>=25 or xr<w-25 or xr-xl<w-40 then xl,xr=0,w end
-    local function span(a,k,k2,default,maxSize)
-        local n=a and a[k]-a[k2]
-        return n and n>=2 and n<=maxSize and n or default
-    end
-    local lw,rw=span(bl,"r","l",14,30),span(br,"r","l",12,30)
-    local lh,rh=span(bl,"t","b",14,30),span(br,"t","b",12,30)
-    local bh=span(bb,"t","b",8,24)
-    local ew,rhw=span(rl,"r","l",6,20),span(rr,"r","l",6,20)
-    local function above(a) return root and a and a.t-root.b or 0 end
-    local over=min(24,max(2,above(bb)+1,above(bl)+1,above(br)+1))
-    -- Bound cosmetic overlap so it cannot cover known equipment buttons.
+    local b,l,r,le,re=unpack(slices,1,5)
+    local exact=b and l and r and le and re and style[1] and style[2] and style[3] and style[4] and style[5]
+        and l.r<r.l and le.r<re.l
+        and min(b.b,l.b,r.b)>-28 and max(b.t,l.t,r.t)<34
+    local seam=exact and min(26,max(1,b.t+1,l.t+1,r.t+1)) or 0
+    -- Keep the join mask off known equipment buttons, regardless of UI scale.
     for _,name in ipairs({"CharacterMainHandSlot","CharacterSecondaryHandSlot","CharacterRangedSlot","CharacterAmmoSlot"}) do
         local box=projectionBounds(_G[name],ch)
-        if root and box and box.b>=root.b then over=min(over,max(0,box.b-root.b-1)) end
+        if root and box and box.b>=root.b then seam=min(seam,max(0,box.b-root.b-1)) end
     end
-    local foot=projectionBounds(ch.RightPaneHost,ch) or projectionBounds(UI.stock,ch)
-    local divider=x(foot,"l",w*.63)
-    local key=table.concat({w,xl,xr,lw,rw,lh,rh,bh,ew,rhw,over,divider,tostring(outer)},":")
+    local ft=projectionBounds(ch.RightPaneHost,ch) or projectionBounds(UI.stock,ch)
+    local split=root and ft and ft.l-root.l or w*.63
+    key[#key+1]=seam;key[#key+1]=split
+    key=table.concat(key,":")
     if p.artKey==key then return end
-    p.artKey=key;p.trimFloor=max(6,bh+2);p.trimPad=max(6,min(22,max(xl+ew,w-xr+rhw)+2));p.layout=nil
-    local b,l,r,lrail,rrail=unpack(p.lowerTrim)
-    nativeArt(b,bottom,"_UI-Frame-Bot")
-    nativeArt(l,left,"UI-Frame-BotCornerLeft")
-    nativeArt(r,right,"UI-Frame-BotCornerRight")
-    nativeArt(lrail,le,"!UI-Frame-LeftTile")
-    nativeArt(rrail,re,"!UI-Frame-RightTile")
-    local function anchored(t,point,px,py,nextPoint,nx,ny)
-        t:ClearAllPoints();t:SetPoint(point,p,point,px,py)
-        if nextPoint then t:SetPoint(nextPoint,p,nextPoint,nx,ny) end
+    p.artKey=key;p.layout=nil
+
+    local function box(t,a,c,top,topY,floor,floorY)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT",p,top,a,topY)
+        t:SetPoint("BOTTOMRIGHT",p,floor,c-w,floorY)
     end
-    local function seam(t,a,c,height)
-        anchored(t,"TOPLEFT",a,over,"TOPRIGHT",c-w,over);t:SetHeight(height)
+    local tl,tr,bl,br="TOPLEFT","TOPRIGHT","BOTTOMLEFT","BOTTOMRIGHT"
+    -- SetPoint points relative to the matching edge so both outputs
+    -- remain aligned when the content-sized extension becomes shorter.
+    local function rim(t,a,c,topRelative,topY,bottomY)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT",p,topRelative,a,topY)
+        t:SetPoint("BOTTOMRIGHT",p,br,c-w,bottomY)
     end
-    anchored(p.bg,"TOPLEFT",xl,0,"BOTTOMRIGHT",xr-w,0)
-    seam(p.join,xl,xr,max(1,over+2))
-    seam(p.joinSide,max(xl,min(xr-1,divider)),xr,max(1,over))
-    anchored(b,"BOTTOMLEFT",xl+lw-1,0,"BOTTOMRIGHT",xr-w-rw+1,0);b:SetHeight(bh)
-    anchored(l,"BOTTOMLEFT",xl,0);l:SetSize(lw,lh)
-    anchored(r,"BOTTOMRIGHT",xr-w,0);r:SetSize(rw,rh)
-    anchored(lrail,"TOPLEFT",xl,over,"BOTTOMLEFT",xl,lh-1);lrail:SetWidth(ew)
-    anchored(rrail,"TOPRIGHT",xr-w,over,"BOTTOMRIGHT",xr-w,rh-1);rrail:SetWidth(rhw)
-    -- Visible highlight underneath the atlas transparency.
-    anchored(p.seamTrim[1],"TOPLEFT",xl,over,"BOTTOMLEFT",xl,0);p.seamTrim[1]:SetWidth(3)
-    anchored(p.seamTrim[2],"TOPRIGHT",xr-w,over,"BOTTOMRIGHT",xr-w,0);p.seamTrim[2]:SetWidth(3)
-    anchored(p.seamTrim[3],"BOTTOMLEFT",xl,0,"BOTTOMRIGHT",xr-w,0);p.seamTrim[3]:SetHeight(3)
-    anchored(p.seamTrim[4],"TOPLEFT",xl+1,over,"BOTTOMLEFT",xl+1,1);p.seamTrim[4]:SetWidth(1)
-    anchored(p.seamTrim[5],"TOPRIGHT",xr-w-1,over,"BOTTOMRIGHT",xr-w-1,1);p.seamTrim[5]:SetWidth(1)
-    anchored(p.seamTrim[6],"BOTTOMLEFT",xl+1,1,"BOTTOMRIGHT",xr-w-1,1);p.seamTrim[6]:SetHeight(1)
+    if not exact then
+        -- A themed/nonstock frame without all five actual pieces has no
+        -- authenticated outer contour. Keep the controls usable, but never
+        -- paint synthetic borders or mask native artwork on guesses.
+        p.trimFloor,p.trimPad=6,10
+        box(p.bg,8,w-8,tl,0,br,3)
+        p.join:Hide();p.joinSide:Hide();p.innerFoot:Hide()
+        for _,t in ipairs(p.lowerTrim) do t:Hide() end
+        return
+    end
+    p.trimFloor=max(6,max(b.t,l.t,r.t)+2)
+    p.trimPad=max(6,min(40,max(le.r,w-re.l)+2))
+
+    for i,t in ipairs(p.lowerTrim) do nativeArt(t,style[i]) end
+    -- Keep bottom edge endpoints, both corner rectangles, and exact
+    -- edge-to-corner intersections identical to the native pieces.
+    for i=1,3 do
+        local a=slices[i];rim(p.lowerTrim[i],a.l,a.r,bl,a.t,a.b)
+    end
+    rim(p.lowerTrim[4],le.l,le.r,tl,seam,le.b)
+    rim(p.lowerTrim[5],re.l,re.r,tl,seam,re.b)
+
+    -- The body fill stops BEFORE the corner footprints. Its narrower
+    -- bottom continuation sits strictly between them. No flat rim or
+    -- square background remains showing through transparent corners.
+    local il,ir=le.r-1,re.l+1
+    box(p.bg,il,ir,tl,0,br,max(l.t,r.t))
+    box(p.innerFoot,l.r,r.l,bl,max(l.t,r.t)+1,br,max(b.b+2,min(b.t,b.b+4)))
+    p.innerFoot:Show()
+    -- Narrow mask crosses only the old footer rule and meets the same
+    -- inner rails. The alpha outside the native art is untouched.
+    local ml,mr=min(il,b.l),max(ir,b.r)
+    box(p.join,ml,mr,tl,seam,tr,-2)
+    local inside=max(ml,min(mr-1,split))
+    box(p.joinSide,inside,mr,tl,seam,tr,0)
+    p.join:SetShown(seam>0);p.joinSide:SetShown(seam>0)
 end
 local function create(pane,area)
     local below=area=="below"
@@ -1007,10 +1152,27 @@ local function create(pane,area)
             hideTip(self)
         end)
         c:Hide()
-        p.normal=button(p,"Blizzard",function()
-            if not canOverlay() or not visible(p) then return end
-            UI.stockMode=true;UI.edit=false;resetScroll();refresh()
+        local b=CreateFrame("Button","NQTCharacterStatsStockToggle",UI.character)
+        b:SetFrameLevel(UI.character:GetFrameLevel()+520)
+        b.bg=rect(b,"BACKGROUND",{.023,.069,.129,1});b.bg:SetAllPoints()
+        b.edge=rect(b,"BORDER",{.24,.56,.85,1})
+        b.edge:SetPoint("BOTTOMLEFT");b.edge:SetPoint("BOTTOMRIGHT");b.edge:SetHeight(1)
+        b.mark={}
+        for i=1,7 do b.mark[i]=rect(b,"ARTWORK",{.41,.80,1,1}) end
+        b:SetScript("OnClick",function(self)
+            if not canOverlay() or not visible(self) then return end
+            hideTip(self);UI.stockMode=not UI.stockMode;UI.edit=false
+            resetScroll();refresh()
         end)
+        b:SetScript("OnEnter",function(self)
+            fill(self.bg,{.11,.27,.44,1})
+            tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
+                "Click to switch the Character stats view.")
+        end)
+        b:SetScript("OnLeave",function(self) hideTip(self);showStockButton() end)
+        b:Hide()
+        UI.stockButton=b
+        p.normal=b -- compatibility handle, no footer Blizzard control
         p.restore=button(p,"Reset",function()
             if not (canOverlay() and visible(p) and UI.edit) then return end
             local o,g=owner()
@@ -1045,14 +1207,6 @@ local function create(pane,area)
     UI.panels[area]=p
     if below then return p end
     UI.panel=p
-    local returnTo=button(pane,"NQT stats",function()
-        if not canOverlay() then return end
-        UI.stockMode=false;resetScroll();refresh()
-    end,true)
-    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,3);returnTo:SetSize(82,21)
-    returnTo:SetFrameLevel(pane:GetFrameLevel()+13)
-    returnTo:Hide()
-    UI.returnTo=returnTo
     return p
 end
 
@@ -1062,8 +1216,8 @@ local function layout(p,w,h,scale,density,groups,measureOnly)
     local pad=max(p.trimPad or 6,floor(9*density+.5))
     local inner=w-2*pad
     for _,f in ipairs({p.empty,p.measure.label,p.measure.value,p.measure.heading}) do resizeFont(f,scale) end
-    if p.normal then resizeFont(p.normal.text,scale);resizeFont(p.restore.text,scale) end
-    local controlsH=p.normal and lineHeight(p.normal.text)+gap*2 or (p.trimFloor or 10)
+    if p.restore then resizeFont(p.restore.text,scale) end
+    local controlsH=p.restore and max(18,lineHeight(p.restore.text)+gap) or (p.trimFloor or 10)
     local bodyY=gap
     local footY=h-controlsH
     local bodyH=max(1,footY-bodyY-gap)
@@ -1072,12 +1226,12 @@ local function layout(p,w,h,scale,density,groups,measureOnly)
          p.viewport:SetShown(not p.collapsed)
         place(p.viewport,p,pad,bodyY,inner,bodyH)
         place(p.slider,p,w-pad-scrollW,bodyY,scrollW,bodyH)
-        if p.normal then
-            p.restore:SetShown(editing and not p.collapsed);p.normal:SetShown(not editing and not p.collapsed)
-            local side=editing and p.restore or p.normal
-            local sideW=fitText(side.text,editing and "Reset" or "Blizzard",editing and nil or "Stock",inner*.50)+2*gap+8
-            local arrowRoom=UI.dropActive and (17+gap) or 0
-            place(side,p,w-pad-sideW-arrowRoom,footY+gap-1,sideW,controlsH-gap)
+        if p.restore then
+            p.restore:SetShown(editing)
+            if editing then
+                local sideW=fitText(p.restore.text,"Reset",nil,inner*.50)+2*gap+8
+                place(p.restore,p,w-pad-sideW,footY+gap-1,sideW,controlsH-gap)
+            end
             if p.collapse then place(p.collapse,p,w-pad-16,footY+(controlsH-16)*.5,16,16) end
         end
     end
@@ -1324,7 +1478,7 @@ repaint=function()
         if not dropActive then UI.drag=nil;if p.dropCue then p.dropCue:Hide() end end
     end
     if dropActive and not lower then lower=create(UI.character,"below") end
-    p:Show();showGear()
+    p:Show();showGear();showStockButton()
     renderPanel(p,groups,scale,density)
     if p.collapse then
         p.collapse.folded=collapsed
@@ -1342,7 +1496,7 @@ repaint=function()
             lower:Show();positionLowerArt(lower);renderPanel(lower,added,scale,density)
             local mainControls=lower:GetFrameLevel()+13
             local chrome=call(lower.GetFrameStrata,lower)
-            for _,c in ipairs({p.collapse,p.normal,p.restore}) do
+            for _,c in ipairs({p.collapse,p.restore}) do
                 if c:GetFrameLevel()~=mainControls then c:SetFrameLevel(mainControls) end
                 if type(chrome)=="string" and chrome~="PARENT" and call(c.GetFrameStrata,c)~=chrome then c:SetFrameStrata(chrome) end
             end
@@ -1362,15 +1516,7 @@ refresh=function(nativeUpdated)
     end
     if UI.stockMode then
         release()
-        if UI.returnTo then
-            local scale=settingScale("characterStatsTextScale",100,160)
-            local density=settingScale("characterStatsLayoutScale",85,150)
-            resizeFont(UI.returnTo.text,scale)
-            local w=number(call(UI.stock.GetWidth,UI.stock)) or 200
-            UI.returnTo:SetSize(min(w-16,width(UI.returnTo.text)+12*density),min(25,lineHeight(UI.returnTo.text)+4*density))
-            UI.returnTo:Show()
-        end
-        showGear()
+        showGear();showStockButton()
         return
     end
     local raw=field(UI.stock,"elementData")
@@ -1384,7 +1530,6 @@ refresh=function(nativeUpdated)
         if not UI.panel then create(UI.stock,"side") end
         UI.groups,UI.index,UI.live,UI.raw,UI.equippedSkillOption=groups,index,live,raw,equipment
         invalidate()
-        UI.returnTo:Hide()
         UI.panel:Show()
         repaint()
     else
@@ -1409,7 +1554,7 @@ local function attach()
     pane:HookScript("OnHide",function() if isEnabled() then release() end end)
     local function shifted()
         if canOverlay() and UI.panel then
-            if UI.stockMode then showGear()
+            if UI.stockMode then showGear();showStockButton()
             elseif UI.groups then UI.panel:Show();repaint()
             else refresh() end
         end

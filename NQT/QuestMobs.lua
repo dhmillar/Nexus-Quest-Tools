@@ -1923,6 +1923,7 @@ local nativeTrainingObjectives={
     [97904]={{476492,231033,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","aa2aaaaa4e0ab3b2","Lau'Tiki","near Sen'jin Village",0},
     [97905]={{476494,231035,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","aa2aaaaa4e0ab3b2","Jandi","in Orgrimmar",0},
     [97906]={{476496,231050,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Karolek","in Orgrimmar",0},
+    [97907]={{476498,231052,"raise your mining skill to 20"},false,71346,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Krunn","in Razor Hill",0},
     [97908]={{476500,231054,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Thuwd","in Orgrimmar",0},
     [97915]={{476513,231064,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","55155555b1354c4d","Alchemist Mallory","in Elwynn Forest near Stormwind",0},
     [97916]={{476515,231066,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Smith Argus","in Goldshire",0},
@@ -1932,6 +1933,7 @@ local nativeTrainingObjectives={
     [97920]={{476523,231076,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Lee Brown","near Goldshire",0},
     [97921]={{476525,231078,"raise your herbalism skill to 20"},false,71139,"Camping 101: Herbalism","55155555b1354c4d","Herbalist Pomeroy","in Elwynn Forest",0},
     [97922]={{476527,231080,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Adele Fielder","in Goldshire",0},
+    [97923]={{476529,231082,"raise your mining skill to 20"},false,71346,"Camping 101: Mining","55155555b1354c4d","Gelman Stonehand","in Stormwind",0},
     [97924]={{476531,231084,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Helene Peltskinner","in Goldshire",0},
     [97925]={{476533,231086,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Eldrin","in the Eastvale Logging Camp in Elwynn Forest",0},
     [97927]={{476535,231088,"raise your alchemy skill to 20"},false,71139,"Camping 101: Alchemy","aa2aaaaa4e0ab3b2","Kray","in Thunder Bluff",0},
@@ -1943,11 +1945,13 @@ local nativeTrainingObjectives={
     [97934]={{476552,231102,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","aa2aaaaa4e0ab3b2","Chaw Stronghide","in Bloodhoof Village",0},
     [97935]={{476554,231104,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","aa2aaaaa4e0ab3b2","Brek Stonehoof","in Thunder Bluff",0},
     [97936]={{476557,231106,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","aa2aaaaa4e0ab3b2","Yonn Deepcut","in Bloodhoof Village",0},
+    [97938]={{476564,231110,"raise your alchemy skill to 20"},false,71346,"Camping 101: Alchemy","55155555b1354c4d","Cyndra Kindwhisper","in Dolanaar",0},
     [97939]={{476569,231112,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","55155555b1354c4d","Elisa Steelhand","in Auberdine in Darkshore",0},
     [97940]={{476571,231114,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","55155555b1354c4d","Alanna Raveneye","in the Oracle Glade in Teldrassil",0},
     [97941]={{476574,231116,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","55155555b1354c4d","Jenna Lemkenilli","in Auberdine in Darkshore",0},
     [97942]={{476576,231118,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","55155555b1354c4d","Byancie","in Dolanaar",0},
     [97943]={{476578,231120,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","55155555b1354c4d","Astaia","in Darnassus",0},
+    [97944]={{476580,231122,"raise your herbalism skill to 20"},false,71346,"Camping 101: Herbalism","55155555b1354c4d","Malorne Bladeleaf","in Dolanaar",0},
     [97946]={{476583,231124,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","55155555b1354c4d","Nadyia Maneweaver","on the road to Darnassus from Dolanaar",0},
     [97948]={{476585,231126,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","55155555b1354c4d","Kurdram Stonehammer","in Auberdine",0},
     [97949]={{476587,231128,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","55155555b1354c4d","Radnaal Maneweaver","on the road to Darnassus from Dolanaar",0},
@@ -1966,6 +1970,7 @@ local nativeTrainingObjectives={
     [97964]={{476624,231158,"raise your blacksmithing skill to 20"},false,71139,"Camping 101: Blacksmithing","ffffffffffffffff","Aedi Thriceforged","in Shen'dar Village",0},
     [97965]={{476626,231162,"raise your first aid skill to 20"},false,71139,"Camping 101: First Aid","ffffffffffffffff","Naleeia Tattermend","in Shen'dar Village",0},
     [97967]={{476628,231164,"raise your fishing skill to 20"},false,71139,"Camping 101: Fishing","ffffffffffffffff","Fenn Fairweather","in Shen'dar Village",0},
+    [97968]={{476630,231166,"raise your herbalism skill to 20"},false,71346,"Camping 101: Herbalism","ffffffffffffffff","Syriel Nightrain","in Valanaar",0},
     [97969]={{476632,231168,"raise your leatherworking skill to 20"},false,71139,"Camping 101: Leatherworking","ffffffffffffffff","Indari Sunseam","in Shen'dar Village",0},
     [97970]={{476634,231170,"raise your mining skill to 20"},false,71139,"Camping 101: Mining","ffffffffffffffff","Messana Crestwind","in Shen'dar Village",0},
     [97971]={{476636,231172,"raise your skinning skill to 20"},false,71139,"Camping 101: Skinning","ffffffffffffffff","Mendalass Tattermend","in Shen'dar Village",0},
@@ -1973,6 +1978,8 @@ local nativeTrainingObjectives={
     [97973]={{476641,231176,"raise your tailoring skill to 20"},false,71139,"Camping 101: Tailoring","55155555b1354c4d","Taleen Shimmerthread","in Shen'dar Village",0},
     [98284]={{477266,231647,"raise your enchanting skill to 20"},false,71139,"Camping 101: Enchanting","aa2aaaaa4e0ab3b2","Nasalanna Windsinger","in Shen'dar Village",0},
     [98285]={{477267,231649,"raise your engineering skill to 20"},false,71139,"Camping 101: Engineering","ffffffffffffffff","Strange Hermit","in Shadowgale Forest",0},
+    [98286]={{477268,231651,"raise your enchanting skill to 20"},false,71346,"Camping 101: Enchanting","55155555b1354c4d","Nasalanna Windsinger","in Shen'dar Village",0},
+    [98287]={{477270,231653,"raise your engineering skill to 20"},false,71346,"Camping 101: Engineering","55155555b1354c4d","Sprite Jumpsprocket","in Stormwind",0},
     [99201]={{479615,234945,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000080","Xar'ti","in Durotar",2},
     [99202]={{479617,234949,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000000000020","Kar Stormsinger","in Mulgore",2},
     [99203]={{479618,234953,"learn: journeyman riding"},false,71139,"Swift as the Wind","0000000300000000","Genn Fairweather","on Zephras Isle",2},
@@ -2016,18 +2023,12 @@ function AT.ReadRankCampingBaseSkill(skill)
     local rank=data.rank
     if public(rank,"number") and rank>=0 and rank<=1000 and rank%1==0 then return rank end
 end
-local function exactCampingSkillCard(qid,o,view,p)
-    if not public(view,"table") or not public(view.ranks,"table")
-        or not nativeActionIdentity(o,{"questID","questId"},qid)
-        or not nativeActionIdentity(o,{"objectiveType","typeId","typeID"},14) then return end
-    local name=p[4]:match("^Camping 101: (.+)$")
-    local line=campingSkillLines[name]
-    if not line or p[1][3]~="raise your "..name:lower().." skill to 20" then return end
+local function pendingTrainingQuest(qid,title)
     local Q=C_QuestLog
     local ix=value(Q and Q.GetLogIndexForQuestID,qid)
     local info=pos(ix) and value(Q and Q.GetInfo,ix)
     if not public(info,"table") or not pos(info.questID) or info.questID~=qid
-        or not public(info.title,"string") or info.title~=p[4]
+        or not public(info.title,"string") or info.title~=title
         or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden) then return end
     local function clear(status)
         return public(status,"nil") or public(status,"boolean") and not status or public(status,"number") and status==0
@@ -2040,12 +2041,63 @@ local function exactCampingSkillCard(qid,o,view,p)
             if not ok or not clear(state) or flag=="ReadyForTurnIn" and public(state,"nil") then return end
         elseif flag=="ReadyForTurnIn" or not public(fn,"nil") then return end
     end
+    return true
+end
+local function readTrainingRank(view,line)
     local rank=view.ranks[line]
     if rank==nil then
-        rank=AT.ReadRankCampingBaseSkill(line)
-        view.ranks[line]=rank or false
+        rank=AT.ReadRankCampingBaseSkill(line) or false
+        view.ranks[line]=rank
     end
-    return line,rank
+    return rank
+end
+local function exactCampingSkillCard(qid,o,view,p)
+    if not public(view,"table") or not public(view.ranks,"table")
+        or not nativeActionIdentity(o,{"questID","questId"},qid)
+        or not nativeActionIdentity(o,{"objectiveType","typeId","typeID"},14) then return end
+    local name=p[4]:match("^Camping 101: (.+)$")
+    local line=campingSkillLines[name]
+    if not line or p[1][3]~="raise your "..name:lower().." skill to 20" or not pendingTrainingQuest(qid,p[4]) then return end
+    return line,readTrainingRank(view,line)
+end
+-- Forever #96351 has one uncaptioned native criterion. The current authored
+-- quest log describes an OR across three trades, not three prerequisites.
+-- The readout is base skill only; native quest state alone grants credit.
+local skillIssueLines={164,165,197}
+local skillIssueNames={"Blacksmithing","Leatherworking","Tailoring"}
+function AT.GetRankQuestSkillIssue(qid,list,view)
+    if qid~=96351 or not english() or not public(list,"table") or #list~=1
+        or not public(view,"table") or not public(view.ranks,"table") then return end
+    local o=list[1]
+    if not public(o,"table") or not public(o.text,"string") or cleanObjective(o.text)~=""
+        or not public(o.type,"string") or o.type~="criteriaTree"
+        or not public(o.finished,"boolean") or o.finished
+        or not public(o.numRequired,"number") or o.numRequired~=1
+        or not public(o.numFulfilled,"number") or o.numFulfilled~=0
+        or not nativeActionIdentity(o,nativeTrainingFields,472960)
+        or not nativeActionIdentity(o,nativeCriterionFields,225581)
+        or not nativeActionIdentity(o,{"questID","questId"},qid)
+        or not nativeActionIdentity(o,{"objectiveType","typeId","typeID"},14) then return end
+    for _,k in ipairs(nativeTrainingNotCriteria) do if not public(o[k],"nil") then return end end
+    local n,need=o.text:match("(%d+)%s*/%s*(%d+)")
+    if n and (tonumber(n)~=0 or tonumber(need)~=1) then return end
+    local build,version=cohortClientBuild()
+    local faction,level=value(UnitFactionGroup,"player"),value(UnitLevel,"player")
+    if build~=71346 or version~="1.60.1" or not (faction=="Alliance" or faction=="Horde")
+        or not pos(level) or level<60 then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or not pendingTrainingQuest(qid,"Skill Issue") then return end
+    local progress,threshold={},false
+    for i,line in ipairs(skillIssueLines) do
+        local rank=readTrainingRank(view,line)
+        local known=public(rank,"number")
+        if known and rank>=300 then threshold=true end
+        progress[i]=skillIssueNames[i].." "..(known and (("%d/300"):format(rank)) or "unknown")
+    end
+    local contact="Speak with Aisarra Nightmeadow atop Mount Hyjal."
+    local hint=threshold and "One profession has reached 300 base skill. Waiting for quest credit. "..contact
+        or "Reach 300 in any one of these professions. Then speak with Aisarra Nightmeadow atop Mount Hyjal."
+    return hint,"Base skill: "..table.concat(progress,"; "),skillIssueLines
 end
 function AT.GetRankQuestNativeTrainingHint(qid,item,o,campingView)
     local p=pos(qid) and nativeTrainingObjectives[qid]

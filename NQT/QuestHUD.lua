@@ -5204,6 +5204,16 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         local shownFieldHint,shownCreditHints,shownWitnessedField
         local vendorQuestActive,shownRubbing,shownHuntLandmarks
         local shownNativeObjects,shownAccess
+        if not ready and not row.partyOnly and lifecycle.campingView then
+            local training,ranks,skills=call(AT.GetRankQuestSkillIssue,row.id,list,lifecycle.campingView)
+            if is(training,"string") and is(ranks,"string") and is(skills,"table") then
+                add(training,0,.56,.86,.83)
+                add(ranks,0,.56,.86,.83)
+                for _,skill in ipairs(skills) do
+                    if id(skill) then lifecycle.campingView.shown[skill]=true end
+                end
+            end
+        end
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
