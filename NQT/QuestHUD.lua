@@ -4319,15 +4319,37 @@ function lifecycle.combatClickCurrent(owner,choice,includeObjective)
     return matched,matched and includeObjective and o or nil
 end
 
+-- The native counter and its completion bit are separate. Do not treat
+-- unknown counts as fulfilled, but a source is not an active loot action
+-- when the exact synchronized count is already met before the flag updates.
+function lifecycle.lootClickQuota(o)
+    local need,have=o.numRequired,o.numFulfilled
+    if not ordinary(need) or not ordinary(have)
+        or need~=nil and (not is(need,"number") or need<0 or need>=math.huge or need%1~=0)
+        or have~=nil and (not is(have,"number") or have<0 or have>=math.huge or have%1~=0) then return end
+    local text=field(o,"text")
+    local h,n
+    if is(text,"string") and #text<240 then
+        h,n=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("[%s:(](%d+)%s*/%s*(%d+)%)?%s*$")
+        h,n=tonumber(h),tonumber(n)
+        if n and n>0 then
+            if need and need~=n or have and have~=h then return end
+            need,have=need or n,have or h
+        end
+    end
+    return id(need) and need or nil,true,id(need) and have~=nil and have>=need
+end
+
 -- A player can click just before the queued Quest Log redraw. Check the
 -- same native row, without polling or touching their selected macro.
 function lifecycle.bindLootClick(owner,item,objective,index)
-    owner.lootClickIndex,owner.lootClickCaption,owner.lootClickRecord=nil,nil,nil
+    owner.lootClickIndex,owner.lootClickCaption,owner.lootClickRecord,owner.lootClickNeed=nil,nil,nil,nil
     if id(item) and id(index) and is(objective,"table") then
         local caption=dropName(field(objective,"text"))
         local record,valid=lifecycle.overflowRecord(objective)
+        local need=field(objective,"numRequired")
         if valid and caption and caption~="" then
-            owner.lootClickIndex,owner.lootClickCaption,owner.lootClickRecord=index,caption,record
+            owner.lootClickIndex,owner.lootClickCaption,owner.lootClickRecord,owner.lootClickNeed=index,caption,record,id(need) and need or nil
         end
     end
 end
@@ -4355,15 +4377,24 @@ function lifecycle.lootClickCurrent(owner,choice)
     if not id(item) then return lifecycle.combatClickCurrent(owner) end
     if not lifecycle.wants() or not id(qid) or not id(index) then return end
     if type(Q and Q.IsOnQuest)=="function" and call(Q.IsOnQuest,qid)~=true then return end
-    local ready=call(Q and Q.ReadyForTurnIn,qid)
-    if ready==true or ready==1 or call(Q and Q.IsFailed,qid)==true
-        or call(Q and Q.IsQuestDisabledForSession,qid)==true then return end
+    local function veto(v) return not ordinary(v) or v==true or v==1 end
+    if veto(call(Q and Q.ReadyForTurnIn,qid)) or veto(call(Q and Q.IsFailed,qid))
+        or veto(call(Q and Q.IsQuestDisabledForSession,qid)) or veto(call(Q and Q.IsComplete,qid)) then return end
     local list=call(Q and Q.GetQuestObjectives,qid)
     local o=is(list,"table") and list[index]
     if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
     local record,valid=lifecycle.overflowRecord(o)
-    if not valid or record~=owner.lootClickRecord
-        or dropName(field(o,"text"))~=owner.lootClickCaption then return end
+    local need,readable,fulfilled=lifecycle.lootClickQuota(o)
+    if not valid or not readable or fulfilled or need and owner.lootClickNeed and need~=owner.lootClickNeed
+        or record~=owner.lootClickRecord or dropName(field(o,"text"))~=owner.lootClickCaption then return end
+    for _,k in ipairs({"objectiveType","typeId","typeID"}) do
+        local v=o[k]
+        if not ordinary(v) or v~=nil and v~=1 then return end
+    end
+    for _,k in ipairs({"questID","questId"}) do
+        local v=o[k]
+        if not ordinary(v) or v~=nil and v~=qid then return end
+    end
     for _,key in ipairs(lifecycle.overflowItemIDs) do
         local v=o[key]
         if not ordinary(v) or v~=nil and v~=item then return end
@@ -4968,7 +4999,7 @@ local function resetObjectiveMobButtons(buttons,first)
         button.allowLootSample=nil;button.lootWitnessObjective=nil
         button.sparseLootSignature,button.sparseLootRecord=nil,nil
         button.overflowSignature,button.overflowRecord,button.overflowNPCs=nil,nil,nil
-        button.lootClickIndex,button.lootClickCaption,button.lootClickRecord=nil,nil,nil
+        button.lootClickIndex,button.lootClickCaption,button.lootClickRecord,button.lootClickNeed=nil,nil,nil,nil
         lifecycle.bindCombatClick(button)
         button.authoredMobIDs=nil
         button:Hide()

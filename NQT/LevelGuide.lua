@@ -16385,6 +16385,28 @@ local function reconsiderColdLeveling(s,probe)
     if s.awaitingClass and AT.ReadLevelGuideClassIdentity() then return true end
     return s.localStarterUnreadable and levelGuideReadableStarts(safe(Q and Q.GetQuestsOnMap,s.currentMap))
 end
+-- Native level can settle after the level-up event/census. A visible
+-- forecast cannot keep offering work from the old level until a tab click.
+function AT.RefreshVisibleLevelingPlayerLevel(self)
+    local view,s=self.batchView,self.result
+    if not (s and self:IsShown() and not self:HasQueuedGuideCensus() and AT.db and AT.db.enabled~=false
+        and view and view:IsShown() and view.areaPicker and view.areaPicker:IsShown()
+        and (view.areaMode=="leveling" or view.areaMode=="topZones")) then return end
+    local live=AT.GetLiveLevelGuideLevel()
+    if not live or live==s.level then return end
+    local stamp=s.levelingOfferIdentity
+    local raw=safe(M and M.GetBestMapForUnit,"player")
+    if not (stamp and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player")
+        and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==s.level
+        and positive(raw) and raw==s.rawPlayerMap and raw==stamp.rawMapID
+        and safe(UnitOnTaxi,"player")==false) then return end
+    -- The normal census and producer still own all quests and rewards.
+    -- Validate the new level/owner/chart before replacing the old result.
+    if self:RefreshJourneyEvidence(live,stamp) then
+        render()
+        return true
+    end
+end
 -- A zone notification can precede the actual map change. The visible
 -- guide checks only the player's chart, never the user's world map.
 -- For a few seconds after arrival, compare just local starter witnesses
@@ -16392,6 +16414,7 @@ end
 function AT.FollowLevelingLocation(self)
     local snap=self.result
     if not snap or not positive(snap.level) or self:HasQueuedGuideCensus() or not self:IsShown() then return end
+    if AT.RefreshVisibleLevelingPlayerLevel(self) then return true end
     local raw=safe(M and M.GetBestMapForUnit,"player")
     local probe=self.levelingProbe
     if not probe or probe.map~=snap.currentMap or probe.raw~=snap.rawPlayerMap then
@@ -16829,10 +16852,21 @@ local function buildWindow()
         end
         return false
     end
-    function w:RefreshJourneyEvidence()
+    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner)
         AT.LevelGuidePartyPreference(self)
         local result=safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end
+        if expectedOwner then
+            local actual=result.levelingOfferIdentity
+            if not (actual and actual.owner==expectedOwner.owner and actual.owner==AT.char
+                and actual.guid==expectedOwner.guid and actual.guid==safe(UnitGUID,"player")
+                and actual.faction==expectedOwner.faction and actual.faction==safe(UnitFactionGroup,"player")
+                and actual.level==expectedLevel and result.level==expectedLevel and AT.GetLiveLevelGuideLevel()==expectedLevel
+                and positive(actual.rawMapID) and result.rawPlayerMap==actual.rawMapID
+                and actual.rawMapID==expectedOwner.rawMapID and actual.rawMapID==safe(M and M.GetBestMapForUnit,"player")) then
+                return false
+            end
+        end
         if self.partyAuto then result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(result) end
         self.result=result
         -- An explicit click just read the full census. Consume its older
@@ -17728,6 +17762,7 @@ local function buildWindow()
         if event=="PLAYER_XP_UPDATE" then
             if w.questSearchPanel and w.questSearchPanel:IsShown() then return end
             if qid=="player" and w:IsShown() and w.result then
+                if AT.RefreshVisibleLevelingPlayerLevel(w) then return end
                 local journey=w.batchView
                 if journey and journey:IsShown() and journey.UpdateAreaProgress then
                     journey:UpdateAreaProgress()
