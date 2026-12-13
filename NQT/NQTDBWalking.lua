@@ -10552,8 +10552,10 @@ local function exactDryPinFeeder(rows,from,to)
     local continent=world==0 and 1415 or 1414
     local overview,overviewStarted,overviewStillOwns
     local function overviewProof(raw)
-        if from.map==to.map or witness.reverseScope or witness.follow
-            or witness.reentry or witness.requiresReentry then return end
+        if from.map==to.map or witness.follow or witness.reentry or witness.requiresReentry then return end
+        -- Only a pre-existing, independently surveyed reverse row may
+        -- use the same Stock overview authority as the forward row.
+        local reverseScope=witness.reverseScope
         local epoch,db=AT.GetSignedOverviewPinEpoch,AT.db
         local ownerToken,revision=call(epoch)
         if not ownerToken or not finite(revision) or not clean(db) or type(db)~="table" then return end
@@ -10589,7 +10591,8 @@ local function exactDryPinFeeder(rows,from,to)
                 and rawequal(AT.GetNativeUserWaypoint,native) and rawequal(D.tiles,tiles)
                 and rawequal(AT.NQTDB,signed) and rawequal(signed.DryComponents,components)
                 and rawequal(AT.IsActiveTownServiceWaypoint,service) and D.topologyProof==dryFeederTopology[world]
-                and not witness.reverseScope and not witness.follow and not witness.reentry and not witness.requiresReentry
+                and rawequal(witness.reverseScope,reverseScope)
+                and not witness.follow and not witness.reentry and not witness.requiresReentry
                 and same(from,origin) and same(to,goal)
         end
         local function matches(point,id,v)
@@ -10879,8 +10882,15 @@ local function exactDryPinFeeder(rows,from,to)
         if not unblocked() or not liveGround(h) or not outside(InCombatLockdown)
             or not AT.NQTDB or AT.NQTDB.MapPinDryLinks~=all or not all or all[world]~=domain
             or domain.rows[witness.row]~=bridge or bridge[5]~=rows
-            or not matchesDryContinuationHash(rows,false,meta[8])
+            or not matchesDryContinuationHash(rows,reverse~=nil,meta[8])
             or not inBudget() or not overviewStillOwns() then return end
+        -- Native owner readers also run here. The old forward scope is
+        -- unchanged; for reverse keep its direction and exact ordered
+        -- source trace certified through the final synchronous read.
+        if reverse and (not unblocked() or not liveGround(h) or not outside(InCombatLockdown)
+            or not rawequal(witness.bridge,meta) or not rawequal(rows,bridge[5])
+            or not matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta)
+            or not matchesDryContinuationHash(rows,true,meta[8]) or not inBudget()) then return end
     end
     return {waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
