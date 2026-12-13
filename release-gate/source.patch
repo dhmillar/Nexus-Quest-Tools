@@ -1,443 +1,90 @@
 --- a/NQT/CharacterStats.lua
 +++ b/NQT/CharacterStats.lua
-@@ -1074,8 +1074,13 @@
- end
+@@ -1075,7 +1075,7 @@
  
  local function attachLowerArt(p)
--    p.join=rect(p,"BACKGROUND",extensionBody);p.join:SetDrawLayer("BACKGROUND",1)
--    p.joinSide=rect(p,"BACKGROUND",black);p.joinSide:SetDrawLayer("BACKGROUND",2)
-+    p.skinJoin,p.skinCurve={},{}
-+    for i=1,11 do
-+        p.skinJoin[i]=rect(p,"BACKGROUND",extensionBody)
-+        p.skinJoin[i]:SetDrawLayer("BACKGROUND",1);p.skinJoin[i]:Hide()
-+    end
-+    p.join=p.skinJoin[1]
-+    for i=1,8 do p.skinCurve[i]=rect(p,"BACKGROUND",extensionBody);p.skinCurve[i]:Hide() end
-     p.innerFoot=rect(p,"BACKGROUND",extensionBody)
-     p.lowerTrim={}
-     for i=1,5 do
-@@ -1133,15 +1138,26 @@
-         for _,v in ipairs(art.uv or {}) do key[#key+1]=v end
-         for _,v in ipairs(art.rgba or {}) do key[#key+1]=v end
+     p.skinJoin,p.skinCurve={},{}
+-    for i=1,11 do
++    for i=1,13 do
+         p.skinJoin[i]=rect(p,"BACKGROUND",extensionBody)
+         p.skinJoin[i]:SetDrawLayer("BACKGROUND",1);p.skinJoin[i]:Hide()
      end
--    local seam=exact and min(26,max(2,b.t+1)) or 0
--    -- Keep the join mask off known equipment buttons, regardless of UI scale.
--    for _,name in ipairs({"CharacterMainHandSlot","CharacterSecondaryHandSlot","CharacterRangedSlot","CharacterAmmoSlot"}) do
--        local box=projectionBounds(_G[name],ch)
--        if root and box and box.b>=root.b then seam=min(seam,max(0,box.b-root.b-1)) end
--    end
--    local ft=projectionBounds(ch.RightPaneHost,ch) or projectionBounds(UI.stock,ch)
--    local split=root and ft and ft.l-root.l or w*.63
--    key[#key+1]=seam;key[#key+1]=split
-+
-+    local scale=number(call(ch.GetEffectiveScale,ch)) or 1
-+    local pixel=max(.55,min(1.4,1/scale))
-+    local seam=exact and max(.5,b.t+pixel) or 0
-+    local seamBottom=exact and min(-pixel,b.b-pixel) or 0
-+    key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
-+    local obstacles={}
-+    -- A low weapon button in the middle of the model may not erase the
-+    -- mask on the far left/right. Only its own horizontal span is clipped.
-+    if root and exact then
-+        for _,f in ipairs({_G.CharacterMainHandSlot or false,_G.CharacterSecondaryHandSlot or false,
-+            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,UI.panel and UI.panel.collapse or false}) do
-+            local a=projectionBounds(f or nil,ch)
-+            if a and a.b-root.b<seam and a.t-root.b>seamBottom then
-+                a={l=a.l-root.l-pixel,r=a.r-root.l+pixel,b=a.b-root.b-pixel}
-+                obstacles[#obstacles+1]=a
-+                for _,n in ipairs({a.l,a.r,a.b}) do key[#key+1]=n end
-+            end
-+        end
-+    end
-     key=table.concat(key,":")
-     if p.artKey==key then return end
-     p.artKey=key;p.layout=nil;p.rimOrigin=exact and origin or nil
-@@ -1165,7 +1181,9 @@
-         -- paint synthetic borders or mask native artwork on guesses.
-         p.trimFloor,p.trimPad=6,10
-         box(p.bg,8,w-8,tl,0,br,3)
--        p.join:Hide();p.joinSide:Hide();p.innerFoot:Hide()
-+        for _,t in ipairs(p.skinJoin) do t:Hide() end
-+        for _,t in ipairs(p.skinCurve) do t:Hide() end
-+        p.innerFoot:Hide()
+@@ -1141,15 +1141,22 @@
+ 
+     local scale=number(call(ch.GetEffectiveScale,ch)) or 1
+     local pixel=max(.55,min(1.4,1/scale))
+-    local seam=exact and max(.5,b.t+pixel) or 0
+-    local seamBottom=exact and min(-pixel,b.b-pixel) or 0
+-    key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
++    -- UV bounds describe the full metal atlas, including transparent
++    -- padding. They can be dozens of units taller than the visible rule.
++    -- Keep the rail geometry; opaque paint may cross the character edge
++    -- by at most three screen pixels, whatever the atlas and UI scale.
++    local railJoin=exact and max(.5,b.t+pixel) or 0
++    local fence=min(4,3/max(.1,scale))
++    local seam=min(railJoin,fence)
++    local seamBottom=exact and min(-pixel,max(-fence,b.b-pixel)) or 0
++    key[#key+1]=railJoin;key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
+     local obstacles={}
+     -- A low weapon button in the middle of the model may not erase the
+     -- mask on the far left/right. Only its own horizontal span is clipped.
+     if root and exact then
+         for _,f in ipairs({_G.CharacterMainHandSlot or false,_G.CharacterSecondaryHandSlot or false,
+-            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,UI.panel and UI.panel.collapse or false}) do
++            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,
++            UI.panel and UI.panel.collapse or false,UI.panel and UI.panel.viewport or false}) do
+             local a=projectionBounds(f or nil,ch)
+             if a and a.b-root.b<seam and a.t-root.b>seamBottom then
+                 a={l=a.l-root.l-pixel,r=a.r-root.l+pixel,b=a.b-root.b-pixel}
+@@ -1187,7 +1194,10 @@
          for _,t in ipairs(p.lowerTrim) do t:Hide() end
          return
      end
-@@ -1181,22 +1199,58 @@
-     rim(p.lowerTrim[4],le.l,le.r,tl,seam,le.b)
-     rim(p.lowerTrim[5],re.l,re.r,tl,seam,re.b)
- 
--    -- The body fill stops BEFORE the corner footprints. Its narrower
--    -- bottom continuation sits strictly between them. No flat rim or
--    -- square background remains showing through transparent corners.
--    -- Keep the fill inside the native geometry and away from stock atlas
--    -- transparent outer padding, regardless of the raw frame's nominal x.
--    local il,ir=max(1,le.r-1),min(w-1,re.l+1)
--    box(p.bg,il,ir,tl,0,br,max(l.t,r.t))
--    box(p.innerFoot,l.r,r.l,bl,max(l.t,r.t)+1,br,max(b.b+2,min(b.t,b.b+4)))
-+    -- Opaque inset runs just under the visible bevel, rather than starting
-+    -- at the far edge of the texture's transparent/overlaid padding.
-+    local marginL=max(1.5,min(5,(le.r-le.l)*.22))
-+    local marginR=max(1.5,min(5,(re.r-re.l)*.22))
-+    local il,ir=le.l+marginL,re.r-marginR
+-    p.trimFloor=min(52,max(6,max(b.t,l.t,r.t)+2))
++    -- Size from the small opaque foot, not the padded atlas corners.
++    -- The outer pieces below are unchanged; only the content box shrinks.
 +    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
-+    local radiusL=min(12,max(4,min(l.r-l.l,l.t-l.b)*.28))
-+    local radiusR=min(12,max(4,min(r.r-r.l,r.t-r.b)*.28))
-+    local roundedH=max(radiusL,radiusR)
-+    box(p.bg,il,ir,tl,0,br,floorY+roundedH-pixel*.4)
-+    box(p.innerFoot,il+radiusL-pixel*.25,ir-radiusR+pixel*.25,bl,floorY+roundedH+pixel*.5,br,floorY)
-     p.innerFoot:Show()
--    -- Narrow mask crosses only the old footer rule and meets the same
--    -- inner rails. The alpha outside the native art is untouched.
--    local ml,mr=min(il,b.l),max(ir,b.r)
--    box(p.join,ml,mr,tl,seam,tr,-2)
--    local inside=max(ml,min(mr-1,split))
--    box(p.joinSide,inside,mr,tl,seam,tr,0)
--    p.join:SetShown(seam>0);p.joinSide:SetShown(seam>0)
-+    local function inward(radius,y)
-+        local drop=max(0,radius-y)
-+        return radius-math.sqrt(max(0,radius*radius-drop*drop))
-+    end
-+    -- These rows are only the background inside the native alpha contour.
-+    -- They depopulate just the small, rounded foot, not a whole atlas corner.
-+    for i,t in ipairs(p.skinCurve) do
-+        local low=(i-1)*roundedH/#p.skinCurve
-+        local high=i*roundedH/#p.skinCurve+pixel*.35
-+        box(t,il+inward(radiusL,low),ir-inward(radiusR,low),bl,floorY+high,br,floorY+low)
-+        t:Show()
-+    end
-+
-+    -- The old horizontal edge runs through both corner interiors; bridge
-+    -- the entire inset on that one measured y plane. Never add a separate
-+    -- darker rectangle over the stock character or stats area.
-+    local cuts={il,ir}
-+    for _,o in ipairs(obstacles) do
-+        if o.r>il and o.l<ir then
-+            cuts[#cuts+1]=max(il,o.l);cuts[#cuts+1]=min(ir,o.r)
-+        end
-+    end
-+    table.sort(cuts)
-+    local used=0
-+    for i=1,#cuts-1 do
-+        local x0,x1=cuts[i],cuts[i+1]
-+        if x1>x0 then
-+            local highest=seam
-+            for _,o in ipairs(obstacles) do
-+                if x0<o.r and x1>o.l then highest=min(highest,o.b) end
-+            end
-+            if highest>seamBottom then
-+                used=used+1
-+                local t=p.skinJoin[used]
-+                box(t,x0,x1,tl,highest,tr,seamBottom)
-+                t:Show()
-+            end
-+        end
-+    end
-+    for i=used+1,#p.skinJoin do p.skinJoin[i]:Hide() end
- end
- local function create(pane,area)
-     local below=area=="below"
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6580,7 +6580,7 @@
-     -- A live quest's own map may be known while the game has no
-     -- actionable POI. Allow a short, text-only next action for that exact
-     -- held objective, not a destination, new offer, or XP forecast.
--    local function maplessObjective(q,a,s,map)
-+    local function maplessObjective(q,a,s,map,list)
-         local Q=C_QuestLog
-         local quest=q.id
-         if not (q.eligible==true and q.status=="In log" and a.map==map
-@@ -6605,7 +6605,6 @@
-         local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
-         local team=advice==true and "Group recommended. "
-             or id(advice) and advice>(s.size or 1) and ("Group of %d suggested. "):format(advice) or nil
--        local list=read(Q and Q.GetQuestObjectives,quest)
-         if type(list)~="table" or #list==0 or #list>24 then return end
-         local first,detail,detailObjective
-         for i,o in ipairs(list) do
-@@ -6670,6 +6669,62 @@
-             or q.journeyTurnInActor and actor~=q.journeyTurnInActor then return end
-         return {map=map,actor=actor,textOnly=true,faction=faction,neighborhood=neighborhood}
++    p.trimFloor=max(5,min(10,math.ceil(max(0,floorY)+4)))
+     p.trimPad=max(6,min(40,max(le.r,w-re.l)+2))
+ 
+     for i,t in ipairs(p.lowerTrim) do nativeArt(t,style[i]) end
+@@ -1196,15 +1206,14 @@
+     for i=1,3 do
+         local a=slices[i];rim(p.lowerTrim[i],a.l,a.r,bl,a.t,a.b)
      end
-+    -- Reached the end of the visible ordinary kill/collect work, not the
-+    -- end of the quest. A surviving native waypoint cannot prove there
-+    -- is an objective left. This state never supplies a map or XP.
-+    local function localObjectivesSettled(q,a,s,map,data,rows)
-+        local Q=C_QuestLog
-+        local stamp=s.levelingOfferIdentity
-+        local faction=read(UnitFactionGroup,"player")
-+        if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
-+            and (faction=="Alliance" or faction=="Horde") and stamp.faction==faction
-+            and stamp.level==s.level and stamp.rawMapID==s.rawPlayerMap
-+            and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-+            and a.map==map and a.id==s.currentPlaceID and q.journeyNativeMap==map
-+            and (not data or data.map==map) and read(IsIndoors)==false
-+            and not (q.journeyWingMap or q.journeyBrowseMap or q.journeySplitDungeonProgress
-+                or s.retiredPending and s.retiredPending[q.id])
-+            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,q.id,true))==map
-+            and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
-+            and read(Q and Q.IsFailed,q.id)~=true and read(Q and Q.IsQuestDisabledForSession,q.id)~=true
-+            and type(Q and Q.ReadyForTurnIn)=="function") then return end
-+        local ok,ready=pcall(Q.ReadyForTurnIn,q.id)
-+        if not ok or not ordinary(ready) or (ready~=nil and ready~=false and ready~=0) then return end
-+        local index=read(Q.GetLogIndexForQuestID,q.id)
-+        local live=id(index) and read(Q.GetInfo,index)
-+        if not (type(live)=="table" and ordinary(live) and id(live.questID) and live.questID==q.id
-+            and ordinary(live.isHeader) and live.isHeader~=true and ordinary(live.isHidden) and live.isHidden~=true
-+            and ordinary(live.isTask) and live.isTask~=true and safeTitle(live.title)==q.name
-+            and ordinary(live.isComplete) and (live.isComplete==nil or live.isComplete==false or live.isComplete==0)) then return end
-+        if type(rows)~="table" or #rows<1 or #rows>12 then return end
-+        -- Full native counters must agree with the complete ordinary
-+        -- template. Some updates expose a dense partial objective list.
-+        local definition=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-+        local template=definition and definition[9]==q.name and definition[10]
-+        if type(template)~="table" or #template~=#rows then return end
-+        local expected,seen={},{}
-+        for _,o in ipairs(template) do
-+            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
-+            if not kind or not id(o[3]) then return end
-+            local token=kind..":"..o[3]
-+            expected[token]=(expected[token] or 0)+1
-+        end
-+        local n=0
-+        for i,o in pairs(rows) do
-+            n=n+1
-+            if not id(i) or i>#rows or n>#rows or not ordinary(o) or type(o)~="table"
-+                or not ordinary(o.type) or (o.type~="item" and o.type~="monster")
-+                or not id(o.numRequired) or not id(o.numFulfilled) or o.numFulfilled~=o.numRequired
-+                or not ordinary(o.finished) or o.finished~=true then return end
-+            local title=safeTitle(o.text)
-+            local token=o.type..":"..o.numRequired
-+            if not title or seen[title] or not expected[token] or expected[token]<1
-+                or read(AT.IsScriptedQuestObjective,q.id,o,title)~=false then return end
-+            expected[token]=expected[token]-1;seen[title]=true
-+        end
-+        if n==#rows then return n end
-+    end
-+    local localWorkOrder={awaiting_hand_in=1,objectives=2,turn_in=3}
-     function pane:ReadCurrentWork()
-         local s,Q=w.result,C_QuestLog
-         local map=s and s.currentMap
-@@ -6693,21 +6748,26 @@
-                         local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
-                         -- An exact conflicting chart wins over a native
-                         -- quest's associated area, even without local POIs.
-+                        local objectives=phase=="objectives" and (not data or data.map==map)
-+                            and read(Q and Q.GetQuestObjectives,q.id)
-+                        if phase=="objectives" and type(objectives)=="table" then
-+                            local settled=localObjectivesSettled(q,a,s,map,data,objectives)
-+                            if settled then phase,data="awaiting_hand_in",{map=map,textOnly=true,settled=settled} end
-+                        end
-                         if not data then
--                            if phase=="objectives" then data=maplessObjective(q,a,s,map)
-+                            if phase=="objectives" then data=maplessObjective(q,a,s,map,objectives)
-                             elseif phase=="turn_in" then data=maplessReady(q,a,s,map) end
-                         end
-                         local actor=data and safeTitle(data.actor)
-                         if data and data.map==map and (phase~="turn_in" or actor) then
--                            local xp=id(q.exactXP) and q.exactXP or 0
--                            if not best or (phase~=best.phase and phase=="turn_in")
-+                            local xp=phase~="awaiting_hand_in" and id(q.exactXP) and q.exactXP or 0
-+                            if not best or localWorkOrder[phase]>localWorkOrder[best.phase]
-                                 or phase==best.phase and (best.textOnly and not data.textOnly
-                                     or (not best.textOnly)==(not data.textOnly) and
-                                         (xp>best.xp or xp==best.xp and q.id<best.id)) then
-                                 local objective=data.objective
-                                 if phase=="objectives" and not objective then
--                                    local list=read(Q and Q.GetQuestObjectives,q.id)
--                                    for _,o in ipairs(type(list)=="table" and list or {}) do
-+                                    for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
-                                         if type(o)=="table" and ordinary(o) and ordinary(o.finished) and o.finished==false then
-                                             objective=safeTitle(o.text)
-                                             if objective then break end
-@@ -6717,7 +6777,7 @@
-                                 best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
-                                     name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
-                                     hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,
--                                    neighborhood=data.neighborhood,xp=xp,quest=q,place=a}
-+                                    neighborhood=data.neighborhood,xp=xp,quest=q,place=a,settled=data.settled}
-                             end
-                         end
-                     end
-@@ -6899,7 +6959,13 @@
-             end
-         end
-         self.tag:SetText(here and ("HERE / "..here) or "LEVELING WORKSPACE")
--        if self.work then
-+        if self.work and self.work.phase=="awaiting_hand_in" then
-+            self.tag:SetText("ALREADY IN YOUR LOG / HAND-IN PENDING")
-+            self.title:SetText("Objectives complete")
-+            local total=self.work.settled
-+            self.summary:SetText(("%s\n%d of %d reported objectives complete."):format(self.work.name,total,total))
-+            self.next:SetText("Wait for WoW to confirm that this quest can be turned in.")
-+        elseif self.work then
-             local q=self.work
-             self.title:SetText(q.phase=="turn_in" and "Turn in a quest here"
-                 or q.textOnly and "Continue your current quest" or "Continue a quest here")
+-    rim(p.lowerTrim[4],le.l,le.r,tl,seam,le.b)
+-    rim(p.lowerTrim[5],re.l,re.r,tl,seam,re.b)
++    rim(p.lowerTrim[4],le.l,le.r,tl,railJoin,le.b)
++    rim(p.lowerTrim[5],re.l,re.r,tl,railJoin,re.b)
+ 
+     -- Opaque inset runs just under the visible bevel, rather than starting
+     -- at the far edge of the texture's transparent/overlaid padding.
+     local marginL=max(1.5,min(5,(le.r-le.l)*.22))
+     local marginR=max(1.5,min(5,(re.r-re.l)*.22))
+     local il,ir=le.l+marginL,re.r-marginR
+-    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
+     local radiusL=min(12,max(4,min(l.r-l.l,l.t-l.b)*.28))
+     local radiusR=min(12,max(4,min(r.r-r.l,r.t-r.b)*.28))
+     local roundedH=max(radiusL,radiusR)
+@@ -1225,8 +1234,8 @@
+     end
+ 
+     -- The old horizontal edge runs through both corner interiors; bridge
+-    -- the entire inset on that one measured y plane. Never add a separate
+-    -- darker rectangle over the stock character or stats area.
++    -- the entire inset on that one clipped join. No opaque part of the
++    -- extension reaches into the stock character/model or the stat rows.
+     local cuts={il,ir}
+     for _,o in ipairs(obstacles) do
+         if o.r>il and o.l<ir then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1812
-+## Version: 1.5.1813
+-## Version: 1.5.1813
++## Version: 1.5.1814
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -12740,6 +12740,17 @@
-     end
-     return call(AT.IsRecoveredWaypointOriginGround,p,1,x,y,z)==true
- end
-+-- Presentation only. A path flag is not authority for the layered
-+-- trace; the privately issued direct-OpenMap receipt must still prove
-+-- the current player height, signed route and original raw placement.
-+function AT.GetCertifiedOpenMapCoastChart(path)
-+    local mark=coastArcPaths[path]
-+    local chart=mark and mark.rule.chart
-+    if (chart==1411 or chart==1438) and rawequal(mark.rule,coastArcRules[chart])
-+        and mark.openGoal and not mark.overviewGoal and AT.IsCertifiedCoastArcCurrent(path)==true then
-+        return chart
-+    end
-+end
- local function certifiedCoastCrossing(rule,from,to,callback,onWork)
-     if playerSide()~=rule.side or geometryEvidenceBuild()~="71139" then return end
-     local D=data(from)
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -111,6 +111,25 @@
-     if locale~="koKR" and locale~="zhCN" and locale~="zhTW" and name:find("[\227-\237]") then return end
-     return name
- end
-+-- Positive Forever 71346 merchant interactions with the matching Creature,
-+-- faction and chart in both records. Efficient Games, CC BY 4.0.
-+-- These are observed points near the merchant, not live stock or routing.
-+-- vendors.json / npcs.json, d74e924305bd6b602a99ee6973e0d3b0c6b6ea89
-+local exactVendorWindows71346={
-+    {340,"Kendor Kabonka",1453,0.7741,0.5287,1},
-+    {1303,"Felicia Gump",1453,0.6941,0.7152,1},
-+    {1325,"Jasper Fel",1453,0.8021,0.699,1},
-+    {1326,"Sloan McCoy",1453,0.7869,0.709,1},
-+    {1452,"Gruham Rumdnul",1437,0.1197,0.579,1},
-+    {1678,"Vernon Hale",1433,0.2231,0.4797,1},
-+    {3133,"Herble Baubbletump",1431,0.7799,0.4826,1},
-+    {3314,"Urtharo",1454,0.4742,0.687,2},
-+    {3331,"Kareth",1454,0.4542,0.557,2},
-+    {3361,"Shoma",1454,0.8153,0.1916,2},
-+    {5111,"Innkeeper Firebrew",1455,0.1871,0.5144,1},
-+    {5494,"Catherine Leland",1453,0.5508,0.6967,1},
-+    {267328,"Norzsh",1411,0.4056,0.6805,2},
-+}
- local function dataset()
-     if index then return index end
-     local list,byMap,seen,exactNames={}, {}, {}, {}
-@@ -119,10 +138,12 @@
-     b=(type(b)=="number" or type(b)=="string") and tonumber(b)
-     local verifiedNative=v=="1.60.1" and db.ExactObservedTownTrainers and db.ExactObservedTownTrainers[b]
-     local repairs=v=="1.60.1" and db.ExactObservedTownRepairs and db.ExactObservedTownRepairs[b]
-+    local locale=call(GetLocale)
-+    local vendors=v=="1.60.1" and b==71346 and (locale=="enUS" or locale=="enGB") and exactVendorWindows71346
-     for _,r in ipairs(AT.TownServiceData or {}) do
-         if r.id and not r.object and displayName(r.name) then exactNames[r.id]=r.name end
-     end
--    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild)
-+    local function add(map,id,name,role,x,y,faction,group,capital,shop,trainerBuild,repairBuild,merchantBuild)
-         if not byRole[role] or not point(map,x,y) then return end
-         local native=verifiedNative and id and verifiedNative[id]
-         local generic=clean(group)
-@@ -146,7 +167,7 @@
-         local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
-         if seen[k] then return end
-         seen[k]=true
--        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild}
-+        local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild}
-         list[#list+1]=row
-         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
-     end
-@@ -158,6 +179,9 @@
-     end
-     for _,r in ipairs(repairs or {}) do
-         add(r[3],r[1],r[2],"repair",r[4],r[5],r[6],nil,nil,nil,nil,b)
-+    end
-+    for _,r in ipairs(vendors or {}) do
-+        add(r[3],r[1],r[2],"vendor",r[4],r[5],r[6],nil,nil,true,nil,nil,b)
-     end
-     local towns=AT.ObservedTownPins or {}
-     for map,rows in pairs(towns) do
-@@ -312,7 +336,7 @@
-         end
-         if not capital and not x0 and (not d or d>1800) then return end
-         if not capital and d and d>1800 then return end
--        local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild}
-+        local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild}
-         local function collect(kind)
-             local rows=lists[kind] or {};lists[kind]=rows
-             rows[#rows+1]=result
-@@ -537,7 +561,7 @@
-         -- recorded display spelling when it already names that specialty.
-         local shownGroup=specialty and (clean(r.group)==specialty and r.group or specialty) or r.group
-         local row={map=r.map,id=r.id,name=r.name,role=r.role,group=shownGroup,
--            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,specialty=specialty}
-+            x=r.x,y=r.y,rank=distance,localOnly=localOnly or nil,trainerBuild=r.trainerBuild,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild,specialty=specialty}
-         if trainerSearchRoles[role] and finite(r.id) and r.id>0 then
-             -- Multiple data samples of the same NPC are not multiple people.
-             -- Different IDs with the same name, and anonymous placements, are
-@@ -1033,12 +1057,13 @@
-                 end
-                 b:HookScript("OnEnter",function(self)
-                     local r=self.result
--                    local build=r and (r.trainerBuild or r.repairBuild)
-+                    local build=r and (r.trainerBuild or r.repairBuild or r.merchantBuild)
-                     if not build or not GameTooltip then return end
-                     GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-                     GameTooltip:SetText(r.name)
--                    GameTooltip:AddLine((r.trainerBuild and "Training menu" or "Equipment repair").." observed on Forever "..build..".",.78,.86,.94,true)
--                    GameTooltip:AddLine("Recorded location, not live tracking.",.68,.78,.85,true)
-+                    local evidence=r.trainerBuild and "Training menu" or r.repairBuild and "Equipment repair" or "Merchant menu"
-+                    GameTooltip:AddLine(evidence.." observed on Forever "..build..".",.78,.86,.94,true)
-+                    GameTooltip:AddLine(r.merchantBuild and "Recorded location; current stock not checked." or "Recorded location, not live tracking.",.68,.78,.85,true)
-                     GameTooltip:Show()
-                 end)
-                 b:HookScript("OnLeave",closeRecordedTip)
-@@ -1049,7 +1074,7 @@
-         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61);b.detail:SetWidth(resultColumn-17)
-         b.distance:SetText(finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
-         if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
--        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild) and GameTooltip
-+        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild) and GameTooltip
-             and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-         b.result=r
-         b.title:SetText(r.name)
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -1198,10 +1198,15 @@
-     local padLift=clean(liftPin) and type(liftPin)=="table" and liftPin.map==1441
-         and (lift.stage==1 or lift.stage==2) and clean(liftPin.openOwner)
-         and type(liftPin.openOwner)=="table" and finite(liftPin.openEpoch)
-+    -- The two exact layered coastal walks have their own proof. The
-+    -- normal controller must not turn another measured floor into a pin.
-+    local padCoast=pad and walk and (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc)
-+        and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)
-     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
-         or snapshot.path.freewindApproach and not padLift
-         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
--        or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc
-+        or snapshot.path.surveyedNarrowOrigin
-+        or (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc) and not padCoast
-         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
-         or call(AT.GetWalkingTravelSuspension)~=nil) then
-         suspendWorldProjection("OpenMap controller walk unavailable")
-@@ -1567,6 +1572,10 @@
-             return
-         end
-     end
-+    if padCoast and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)~=padCoast then
-+        suspendWorldProjection("OpenMap controller coastal floor or pin changed")
-+        return
-+    end
-     if pad then
-         -- Both the shown provider and exact target can change inside a
-         -- getter during resize/close/repin. Never leave stale pixels behind.
