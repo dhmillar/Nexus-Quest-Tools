@@ -789,6 +789,24 @@ end
 -- The full quest fingerprint and endpoint identity are independently
 -- confirmed. QuestInfo source: Efficient Games, CC BY 4.0 (NQTDB notice).
 local courier={
+    -- Forever 1.60.1 (71139) original objectives and observed start/end:
+    -- https://efficient.games/wowf/quests/ (EG Link quest by exact ID).
+    -- Compare the declared report with the bundled typed endpoints. Empty
+    -- objectives did not admit orders, escorts or reputation requirements.
+    [65]={14,18,40,0,"The Defias Brotherhood",1,1436,0.5629,0.476,234,"Gryan Stoutmantle",0,false,1433,266,"Wiley the Black","report"},
+    [495]={34,39,1497,0,"The Crown of Will",2,1458,0.5736,0.9393,2227,"Sharlindra",0,false,1424,2278,"Melisara","report"},
+    [1061]={13,17,406,0,"The Spirits of Stonetalon",2,1454,0.3883,0.3843,4047,"Zor Lonetree",0,false,1413,4049,"Seereth Stonebreak","report"},
+    [1137]={28,38,400,0,"News for Fizzle",0,1418,0.4216,0.5289,4618,"Martek the Exiled",0,false,1441,4454,"Fizzle Brassbolts","report"},
+    [1159]={26,30,400,0,"Test of Lore",2,1442,0.7873,0.4564,4489,"Braug Dimspirit",0,false,1458,4488,"Parqual Fintallas","report"},
+    [1180]={29,37,400,0,"Goblin Sponsorship",0,1413,0.6267,0.363,3391,"Gazlowe",0,false,1434,4631,"Wharfmaster Lozgil","report"},
+    [1184]={28,35,400,0,"Parts of the Swarm",2,1413,0.5108,0.2963,3428,"Korran",0,false,1454,4485,"Belgrom Rockmaul","report"},
+    [1394]={26,36,400,0,"Final Passage",2,1458,0.5763,0.6573,4488,"Parqual Fintallas",0,false,1441,2986,"Dorn Plainstalker","report"},
+    [1444]={38,44,47,0,"Return to Fel'Zerul",2,1425,0.3381,0.7524,5598,"Atal'ai Exile",0,false,1435,1443,"Fel'zerul","report"},
+    [1483]={16,21,17,0,"Ziz Fizziks",0,1413,0.6296,0.3725,3442,"Sputtervalve",0,false,1442,4201,"Ziz Fizziks","report"},
+    [2981]={38,43,1637,0,"A Threat in Feralas",2,1454,0.7494,0.3413,4485,"Belgrom Rockmaul",0,false,1444,7777,"Rok Orhan","report"},
+    [5093]={50,50,28,0,"A Call to Arms: The Plaguelands!",2,1454,0.5134,0.4634,10880,"Warcaller Gorlach",0,false,1420,10837,"High Executor Derrington","report"},
+    [92432]={30,33,279,0,"An Alarming Request",1,1424,0.483,0.6,247264,"Emissary Jacques",0,false,1421,269127,"Image of Archmage Modera","report"},
+    [95295]={36,40,16591,0,"I Know a Guy",0,2548,0.7707,0.5297,255897,"Friz Frazzlespark",0,false,1434,3945,"Caravaneer Ruzzgot","report"},
     [514]={30,34,36,0,"Letter to Stormpike",1,1424,.5057,.5709,2277,"Loremaster Dibbs",3521,true,1455,1356,"Prospector Stormpike"},
     [697]={30,39,45,1,"Malin's Request",1,1417,.4665,.4701,2789,"Skuerto",4533,true,1453,2708,"Archmage Malin"},
     [1052]={34,40,405,0,"Down the Scarlet Path",1,1443,.6649,.0786,1182,"Brother Anton",5539,true,1424,3980,"Raleigh the Devout"},

@@ -835,7 +835,7 @@ local function sameTaxiPin(t,pin,owner,epoch)
         and rawequal(t.owner,owner) and finite(epoch) and t.epoch==epoch
 end
 
-local function indoorPinProviderCurrent(t)
+local function manualPinProviderCurrent(t)
     local api,addon=t.openAPI,t.openAddon
     if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)) then return false end
     if addon==nil then return api==nil and t.pinKind=="native" end
@@ -854,19 +854,19 @@ local function indoorPinProviderCurrent(t)
         and rawequal(t.openModule.WaypointPoint,t.openRead)
 end
 
-local function captureIndoorPinProvider(t,kind)
+local function captureManualPinProvider(t,kind)
     if kind~="native" and kind~="openmap" then return false end
     local api,addon=OpenMapAPI,OpenMap
     t.openAPI,t.openAddon,t.pinKind=api,addon,kind
     if not ordinary(api) or not ordinary(addon) then return false end
-    if api==nil and addon==nil then return indoorPinProviderCurrent(t) end
+    if api==nil and addon==nil then return manualPinProviderCurrent(t) end
     if type(api)~="table" or type(addon)~="table" or not ordinary(addon.GetModule)
         or type(addon.GetModule)~="function" then return false end
     local module=call(addon.GetModule,addon,"worldmap",true)
     if not ordinary(module) or type(module)~="table" or not ordinary(module.WaypointPoint)
         or type(module.WaypointPoint)~="function" then return false end
     t.openResolve,t.openModule,t.openRead=addon.GetModule,module,module.WaypointPoint
-    return indoorPinProviderCurrent(t)
+    return manualPinProviderCurrent(t)
 end
 
 local function notePausedManualPin(map,prior,inside)
@@ -888,12 +888,8 @@ local function notePausedManualPin(map,prior,inside)
     local row=call(m.GetMapInfo,map)
     local parent=ordinary(row) and type(row)=="table" and rawget(row,"parentMapID")
     if not finite(parent) or parent~=1414 and parent~=1415 then return end
-    local pin,owner,epoch,kind
-    if inside then
-        local ok
-        ok,pin,owner,epoch,kind=pcall(AT.GetManualTaxiWalkingPin,map)
-        if not ok then return end
-    else pin,owner,epoch=call(AT.GetManualTaxiWalkingPin,map) end
+    local ok,pin,owner,epoch,kind=pcall(AT.GetManualTaxiWalkingPin,map)
+    if not ok then return end
     if not pin or inside and pin.map~=map then return end
     local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
         indoor=inside,indoorReader=inside and IsIndoors or nil,
@@ -901,7 +897,9 @@ local function notePausedManualPin(map,prior,inside)
         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
         inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
         ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
-    if (not inside or captureIndoorPinProvider(t,kind))
+    local capturedProvider=captureManualPinProvider(t,kind)
+    t.taxiPinProvider=not inside and capturedProvider or nil
+    if (not inside or capturedProvider)
         and manualTaxiPhase(t,not inside,inside) and sameTaxiPin(t,call(t.pin,map)) then return t end
 end
 
@@ -910,7 +908,7 @@ end
 local function manualTaxiPose(t,initial)
     local now=call(GetTime)
     if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
-        or t.indoor and not indoorPinProviderCurrent(t) then return end
+        or (t.indoor or t.changedTaxiChart) and not manualPinProviderCurrent(t) then return end
     local nav,source=call(AT.GetWalkingNavigationID)
     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
     local function xy(v)
@@ -958,9 +956,9 @@ local function manualTaxiPose(t,initial)
     end
     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
     -- Reject a phase/position swap from the last native owner observation.
-    if t.indoor then
-        if not indoorPinProviderCurrent(t) then return end
-        local outside=call(t.indoorReader)
+    if t.indoor or t.changedTaxiChart then
+        if not manualPinProviderCurrent(t) then return end
+        local outside=call(t.indoor and t.indoorReader or IsIndoors)
         if not ordinary(outside) or outside~=false then return end
     end
     local fresh,a,b,c,world=pcall(t.body,"player")
@@ -989,9 +987,10 @@ local function currentManualTaxiGround(t)
     local ground={}
     for k,v in pairs(t) do ground[k]=v end
     ground.map=map
-    -- manualTaxiPose proves typed outdoor chart, same world and side,
-    -- current raw owner and epoch, matching native forward/inverse
-    -- position and actual admitted dry floor on the NEW chart.
+    -- The extra terminal-cell paint is only for a changed chart with
+    -- the same uncontested provider observed in flight, not a new owner.
+    if t.taxiPinProvider and manualPinProviderCurrent(t) then ground.changedTaxiChart=true end
+    -- Existing exact-terminal continuation retains its normal path.
     if manualTaxiPose(ground,true) then return ground end
 end
 
@@ -1205,8 +1204,8 @@ local function data(quest)
         end}
     end
     if manualExit then
-        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,crossChart=manualExit.goal.map~=manualExit.map,
-            current=function()return manualTaxiPose(manualExit,false) end}
+        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,changedTaxiChart=manualExit.changedTaxiChart,
+            crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
     end
     local path, selected, why
     if staging and playerMap==1446 then
@@ -3402,18 +3401,26 @@ end
 
 -- Walking finishes cooperatively. Give the exact current job one shared
 -- minimap/world-map repaint instead of waiting for an unrelated poll.
-function AT.QueueCurrentAutoQuestPaint(path,stillCurrent)
+function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard)
     if not (observer and wantRoute() and type(stillCurrent)=="function"
-        and type(path)=="table" and C_Timer and C_Timer.After) then return end
-    if autoPaintPending then autoPaintPending.valid,autoPaintPending.path=stillCurrent,path;return end
-    local pending={valid=stillCurrent,path=path}
+        and type(path)=="table" and C_Timer and C_Timer.After) then call(discard);return end
+    if autoPaintPending then
+        if autoPaintPending.path~=path then call(autoPaintPending.discard) end
+        autoPaintPending.valid,autoPaintPending.path,autoPaintPending.discard=stillCurrent,path,discard
+        return
+    end
+    local pending={valid=stillCurrent,path=path,discard=discard}
     autoPaintPending=pending
     C_Timer.After(0,function()
         if autoPaintPending~=pending then return end
         autoPaintPending=nil
-        if not refreshing and not (mapRoute and mapRoute.path==pending.path) and wantRoute()
-            and call(InCombatLockdown)~=true and call(pending.valid)==true then
+        if mapRoute and mapRoute.path==pending.path then return end
+        if not refreshing and wantRoute() and call(InCombatLockdown)~=true and call(pending.valid)==true then
             AT.RefreshQuestRoute()
+        else
+            -- The scoped taxi-cell solve may not survive a withheld paint,
+            -- even when combat stops us before its live read can run.
+            call(pending.discard)
         end
     end)
 end

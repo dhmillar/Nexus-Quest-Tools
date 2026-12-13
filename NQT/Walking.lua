@@ -4041,29 +4041,49 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 local last=path.waypoints[#path.waypoints]
                 local endpoint=last.map==taxi.goal.map and math.abs(last.x-taxi.goal.x)<=1e-10
                     and math.abs(last.y-taxi.goal.y)<=1e-10
-                if taxi.strict and not endpoint and last.map==taxi.goal.map then
-                    -- A plain signed walker publishes its final cell
-                    -- center, not necessarily the exact clicked fraction.
-                    -- Keep the pin exact; the same certified dry cell is
-                    -- evidence for paint, not authority to clear a pin.
+                local recheckTaxiCell
+                if (taxi.strict or taxi.changedTaxiChart) and not endpoint and last.map==taxi.goal.map then
+                    -- A plain signed walk may end at the clicked cell's
+                    -- center. This permits paint, never clearing the pin.
                     local map=C_Map
-                    local world,point
-                    if map then
-                        world,point=safe(map.GetWorldPosFromMapPos,last.map,safe(CreateVector2D,last.x,last.y))
-                    end
+                    local forward=map and map.GetWorldPosFromMapPos
+                    local vector,cell=CreateVector2D,AT.IsBundledRawStockWaypointCell
+                    local world,point=safe(forward,last.map,safe(vector,last.x,last.y))
                     local x,y=safe(function()return point:GetXY()end)
                     endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
-                        and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true
+                        and safe(cell,taxi.goal,world,x,y)==true
+                    if endpoint and taxi.changedTaxiChart then
+                        local atlas,points,distances=AT.NQTDB,path.waypoints,path.cumulativeYards
+                        local l,m,n=last.map,last.x,last.y
+                        local count,yards,nav=#points,path.yards,path.navVersion
+                        recheckTaxiCell=function()
+                            if not (rawequal(C_Map,map) and rawequal(map.GetWorldPosFromMapPos,forward)
+                                and rawequal(CreateVector2D,vector) and rawequal(AT.NQTDB,atlas)
+                                and rawequal(AT.IsBundledRawStockWaypointCell,cell)
+                                and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,distances)
+                                and #points==count and path.yards==yards and path.navVersion==nav
+                                and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
+                                and exactDryRetryGoal(job.best,taxi.goal)) then return false end
+                            local w,v=safe(forward,l,safe(vector,m,n))
+                            local a,b=safe(function()return v:GetXY()end)
+                            return finite(w) and w==world and finite(a) and finite(b)
+                                and (a-x)^2+(b-y)^2<=1e-10 and safe(cell,taxi.goal,w,a,b)==true
+                        end
+                    end
                 end
                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
-                    and (not (taxi.crossChart or taxi.strict) or not (path.verifiedDryFeeder or path.questSurveyPhase
+                    and (not (taxi.crossChart or taxi.strict or recheckTaxiCell) or not (path.verifiedDryFeeder or path.questSurveyPhase
                         or path.signedAlternative or path.verifiedTurnInApproach or path.caveStaging))
                     and exactDryRetryGoal(job.best,taxi.goal) and endpoint then
+                    local function discard()
+                        if state==job and job.path==path then clear() end
+                    end
                     AT.QueueCurrentAutoQuestPaint(path,function()
                         return state==job and job.path==path and safe(taxi.current)==true
-                    end)
+                            and (not recheckTaxiCell or safe(recheckTaxiCell)==true and safe(taxi.current)==true)
+                    end,recheckTaxiCell and discard or nil)
                 end
             elseif cooperative and job.quest==WAYPOINT_ID and job.manualFirstPaint then
                 queueManualFirstPaint(job,path,latest)

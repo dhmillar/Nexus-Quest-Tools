@@ -5,7 +5,7 @@ local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
 local pending,timer,hover,nextInspect,rangeUntil,busyTimer
 local generation=0
 local interval,timeout,ttl=2.25,4,120
-local worker
+local worker,paint
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function safe(fn,...)
     if type(fn)~="function" then return end
@@ -102,6 +102,7 @@ local function button(parent,name,text,w,h)
     b:SetSize(w,h);fill(b,.14,.109,.077)
     local l=label(b)
     l:SetPoint("CENTER");l:SetTextColor(.98,.85,.60);l:SetText(text)
+    b.caption=l
     return b
 end
 local function floatingShortcut()
@@ -158,31 +159,381 @@ local function status(r)
     if (retries[r.guid] or 0)>=2 then return "Unavailable" end
     return "Waiting..."
 end
-local function paint()
+-- Stats are sampled only from the local character. Inspect still owns only
+-- item level. Group replies are optional peer snapshots, never inferred gear.
+local STAT_PREFIX="NQTILVLSTATS1"
+local modeNames={"Melee","Ranged","Spell"}
+local statEvents={"UNIT_AURA","UNIT_DAMAGE","UNIT_ATTACK_POWER","UNIT_RANGED_ATTACK_POWER",
+    "COMBAT_RATING_UPDATE","PLAYER_DAMAGE_DONE_MODS","SPELL_POWER_CHANGED","PLAYER_TALENT_UPDATE","UPDATE_SHAPESHIFT_FORM"}
+local stats={mode=1,seq=0,data={}}
+local layoutStats,fitWindow
+local function bounded(v,lo,hi)
+    return finite(v) and v>=lo and v<=hi and v or nil
+end
+local function rounded(v,scale,lo,hi)
+    v=bounded(v,lo,hi)
+    return v and math.floor(v*scale+.5) or nil
+end
+local function hit(getModifier,index)
+    local m=safe(getModifier)
+    local b=safe(GetCombatRatingBonus,index)
+    if finite(m) and finite(b) then return rounded(m+b,10,-100,200) end
+end
+local function schoolPower()
+    local lo
+    for i=2,7 do
+        local v=safe(GetSpellBonusDamage,i)
+        if not bounded(v,-100000,100000) then return end
+        lo=not lo and v or math.min(lo,v)
+    end
+    return lo
+end
+local function attackPower(fn,sp)
+    if type(GetOverrideAPBySpellPower)=="function" then
+        local override=safe(GetOverrideAPBySpellPower)
+        if not finite(override) then return end
+        if override>0 then
+            local healing=safe(GetSpellBonusHealing)
+            if finite(sp) and finite(healing) then return rounded(math.min(sp,healing)*override,1,0,100000) end
+            return
+        end
+    end
+    if type(fn)~="function" then return end
+    -- The three native returns are separately guarded; never treat a
+    -- restricted modifier as zero.
+    local ok,base,buff,debuff=pcall(fn,"player")
+    if ok and plain(base) and plain(buff) and plain(debuff) and finite(base) and finite(buff) and finite(debuff) then
+        return rounded(math.max(0,base+buff+debuff),1,0,100000)
+    end
+end
+local function sampleStats()
+    -- Forever 1.60.1 Camelot PaperDollFrameStats: native crit; each hit
+    -- rating bonus plus its own modifier; lowest nonphysical spell power.
+    local sp=schoolPower()
+    return {rounded(safe(GetCritChance),10,0,200),rounded(safe(GetRangedCritChance),10,0,200),
+        rounded(safe(GetSpellCritChance),10,0,200),
+        hit(GetHitModifier,CR_HIT_MELEE or 6),hit(GetRangedHitModifier,CR_HIT_RANGED or 7),hit(GetSpellHitModifier,CR_HIT_SPELL or 8),
+        rounded(sp,1,-100000,100000),attackPower(UnitAttackPower,sp),attackPower(UnitRangedAttackPower,sp)}
+end
+local function statsVisible() return active and stats.show and shown(window) end
+local function statsGUID(g)
+    return type(g)=="string" and #g<=36 and g:match("^Player%-%d+%-%x+$") and g
+end
+local function groupProof()
+    local cat=LE_PARTY_CATEGORY_INSTANCE
+    local instance=cat~=nil and safe(IsInGroup,cat)==true
+    -- Party unit tokens aren't a safe witness for two overlapping rosters.
+    if instance and LE_PARTY_CATEGORY_HOME~=nil and safe(IsInGroup,LE_PARTY_CATEGORY_HOME)==true then return end
+    if not instance and safe(IsInGroup)~=true then return end
+    local category=instance and cat or nil
+    local raid,n
+    if category~=nil then
+        raid,n=safe(IsInRaid,category),safe(GetNumGroupMembers,category)
+    else raid,n=safe(IsInRaid),safe(GetNumGroupMembers) end
+    if raid~=true and raid~=false then return end
+    if not finite(n) or n%1~=0 or n<2 or n>(raid and 40 or 5) then return end
+    local me=statsGUID(id("player"))
+    if not me then return end
+    local members,ids={[me]="player"},{me}
+    for i=1,raid and n or n-1 do
+        local u=(raid and "raid" or "party")..i
+        local g=statsGUID(id(u))
+        if not g then return end
+        if not members[g] then members[g]=u;ids[#ids+1]=g end
+    end
+    if #ids~=n then return end
+    table.sort(ids)
+    local channel=instance and "INSTANCE_CHAT" or raid and "RAID" or "PARTY"
+    return {key=channel..":"..me..":"..table.concat(ids,","),channel=channel,members=members,me=me}
+end
+local function realmName(s)
+    if type(s)=="string" and #s>0 and #s<=64 then
+        s=s:gsub("%s",""):lower()
+        if s~="" then return s end
+    end
+end
+local function actualSender(proof,g,sender)
+    local u=proof.members[g]
+    if not u or u=="player" or safe(UnitIsConnected,u)~=true then return end
+    if type(sender)~="string" or #sender>100 then return end
+    local n,realm=safe(UnitFullName,u)
+    if type(n)~="string" or n=="" then return end
+    local home=realmName(safe(GetNormalizedRealmName))
+    local from,fromRealm=sender:match("^([^%-]+)%-(.+)$")
+    if not from then from,fromRealm=sender,home end
+    realm=realmName(realm) or home
+    return realm and from:lower()==n:lower() and realmName(fromRealm)==realm
+end
+local function wireAllowed()
+    return C_ChatInfo and type(C_ChatInfo.SendAddonMessage)=="function"
+        and not combat() and safe(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)~=true
+end
+local function sendStats(message,proof)
+    local value=safe(C_ChatInfo.SendAddonMessage,STAT_PREFIX,message,proof.channel)
+    local e=Enum and Enum.SendAddonMessageResult
+    -- Forever's native enum uses 0 (not true) for success. Legacy bool
+    -- support is harmless; failures never create a receive receipt.
+    return value==true or e and e.Success~=nil and value==e.Success
+end
+local function statsPrefix()
+    if stats.prefix then return true end
+    if not C_ChatInfo then return end
+    local val=safe(C_ChatInfo.RegisterAddonMessagePrefix,STAT_PREFIX)
+    local e=Enum and Enum.RegisterAddonMessagePrefixResult
+    stats.prefix=val==true or e and (e.Success~=nil and val==e.Success
+        or e.DuplicatePrefix~=nil and val==e.DuplicatePrefix)
+    return stats.prefix
+end
+local function stopStatsTimer()
+    if stats.expiry then stats.expiry:Cancel();stats.expiry=nil end
+end
+local function resetStatsScope()
+    stats.request,stats.share,stats.scope,stats.refreshAfterCombat=nil,nil,nil,nil
+    stats.data,stats.replied={},{}
+    stopStatsTimer()
+    if not statsVisible() and frame and frame.UnregisterEvent then frame:UnregisterEvent("CHAT_MSG_ADDON") end
+end
+local function applyStatsScope(proof)
+    local key=proof and proof.key
+    if stats.scope~=key then
+        resetStatsScope();stats.scope=key
+        if shown(window) and layoutStats then layoutStats() end
+    end
+end
+local function requestStats()
+    if not statsVisible() then return end
+    local proof=groupProof()
+    applyStatsScope(proof)
+    local t=now()
+    if not proof or t<(stats.nextRequest or 0) or not wireAllowed() or not statsPrefix() then return end
+    stats.nextRequest=t+6;stats.seq=stats.seq+1
+    local token=tostring(math.floor(t*1000)).."."..tostring(stats.seq)
+    if not sendStats("Q1:"..token..":"..proof.me,proof) then return end
+    stopStatsTimer()
+    stats.data={}
+    local receipt={key=proof.key,token=token,replyUntil=t+6,expires=t+35}
+    stats.request=receipt
+    if C_Timer and C_Timer.NewTimer then
+        -- Single expiry timer; no periodic requests or stat traffic.
+        stats.expiry=C_Timer.NewTimer(35,function()
+            if stats.request==receipt then stats.request,stats.expiry=nil,nil;stats.data={};paint() end
+        end)
+    end
+end
+local function encodeStats(a)
+    local values={}
+    for i=1,9 do values[i]=a[i] and tostring(a[i]) or "-" end
+    return table.concat(values,",")
+end
+local function decodeStats(raw)
+    local a,i,some={},0,false
+    if raw=="" or raw:find(",,",1,true) or raw:sub(1,1)=="," or raw:sub(-1)=="," then return end
+    for v in raw:gmatch("[^,]+") do
+        i=i+1
+        if i>9 or #v>7 then return end
+        if v~="-" then
+            local minv=i<=3 and 0 or i<=6 and -1000 or i==7 and -100000 or 0
+            local maxv=i<=6 and 2000 or 100000
+            local n=v:match("^%-?%d+$") and tonumber(v)
+            if not bounded(n,minv,maxv) then return end
+            a[i],some=n,true
+        end
+    end
+    if i==9 and some then return a end
+end
+local queueStatsPaint
+local function statsMessage(prefix,payload,channel,sender)
+    if not active or not (statsVisible() or stats.share) or not (plain(prefix) and plain(payload) and plain(channel) and plain(sender))
+        or prefix~=STAT_PREFIX or type(payload)~="string" or #payload>168 then return end
+    if channel~="PARTY" and channel~="RAID" and channel~="INSTANCE_CHAT" then return end
+    local t=now()
+    local token,g=payload:match("^Q1:(%d+%.%d+):([^:]+)$")
+    if token then
+        if not stats.share or #token>25 or not statsGUID(g)
+            or t<(stats.replied[g] or 0) or not wireAllowed()
+            or stats.replyWindow and t<stats.replyWindow and stats.replyCount>=4 then return end
+        local proof=groupProof()
+        applyStatsScope(proof)
+        if not proof or proof.channel~=channel or stats.share~=proof.key or not actualSender(proof,g,sender) then return end
+        if not stats.replyWindow or t>=stats.replyWindow then stats.replyWindow,stats.replyCount=t+1,0 end
+        stats.replyCount=stats.replyCount+1;stats.replied[g]=t+5
+        local a=sampleStats()
+        if next(a) then sendStats("R1:"..token..":"..g..":"..proof.me..":"..encodeStats(a),proof) end
+        return
+    end
+    local receipt=stats.request
+    if not statsVisible() or not receipt or t>=receipt.replyUntil then return end
+    local key,to,from,raw=payload:match("^R1:(%d+%.%d+):([^:]+):([^:]+):([%d,%-]+)$")
+    if key~=receipt.token or not statsGUID(from) or stats.data[from] then return end
+    local proof=groupProof()
+    applyStatsScope(proof)
+    if not proof or receipt.key~=proof.key or proof.channel~=channel
+        or to~=proof.me or not actualSender(proof,from,sender) then return end
+    local values=decodeStats(raw)
+    if values then stats.data[from]=values;queueStatsPaint() end
+end
+local function roundText(n)
+    return n and (n%1==0 and ("%d"):format(n) or ("%.1f"):format(n)) or "–"
+end
+local function statsCells(a)
+    local m=stats.mode
+    local crit,hitBonus=a[m],a[m+3]
+    return {"Crit "..(crit and roundText(crit/10).."%" or "–"),
+        "Hit "..(hitBonus and (hitBonus>0 and "+" or "")..roundText(hitBonus/10).."%" or "–"),
+        "Spell Power "..roundText(a[7]),
+        (m==2 and "Ranged AP " or "Melee AP ")..roundText(a[m==2 and 9 or 8])}
+end
+
+local function retireStatsView(revoke)
+    if revoke then resetStatsScope()
+    else
+        stats.request,stats.data,stats.refreshAfterCombat=nil,{},nil
+        stopStatsTimer()
+    end
+    stats.self=nil
+    stats.epoch=(stats.epoch or 0)+1;stats.paintQueued,stats.sampleQueued=nil,nil
+    for _,e in ipairs(statEvents) do if frame and frame.UnregisterEvent then frame:UnregisterEvent(e) end end
+    if not stats.share and frame and frame.UnregisterEvent then frame:UnregisterEvent("CHAT_MSG_ADDON") end
+end
+local function activateStatsView()
+    if not statsVisible() then return end
+    for _,e in ipairs(statEvents) do pcall(frame.RegisterEvent,frame,e) end
+    if statsPrefix() then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON") end
+    stats.self=nil;requestStats()
+end
+queueStatsPaint=function(sample)
+    if sample then stats.sampleQueued=true end
+    if stats.paintQueued then return end
+    local epoch=stats.epoch
+    local function redraw()
+        if stats.epoch~=epoch then return end
+        stats.paintQueued=nil
+        if stats.sampleQueued then stats.self=nil;stats.sampleQueued=nil end
+        if statsVisible() then paint() end
+    end
+    if not C_Timer or not C_Timer.After then redraw();return end
+    stats.paintQueued=true;C_Timer.After(.12,redraw)
+end
+local bottomInset=20
+local function limits()
+    local sw,sh=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
+    local w=finite(sw) and sw>0 and math.min(780,math.max(1,math.floor(sw)-12)) or 780
+    local h=finite(sh) and sh>0 and math.min(760,math.max(1,math.floor(sh)-12)) or 760
+    return math.min(306,w),math.min(240,h),w,h
+end
+local function clampSize(w,h)
+    local minW,minH,maxW,maxH=limits()
+    return math.max(minW,math.min(maxW,w)),math.max(minH,math.min(maxH,h))
+end
+local function finishResize()
+    if not window or not window.resizing then return end
+    window.resizing=nil;window:StopMovingOrSizing()
+    local w,h=clampSize(window:GetWidth(),window:GetHeight())
+    window:SetSize(w,h)
+    if AT.char then
+        AT.char.playerILVLWindowSize={math.floor(w+.5),math.floor(h+.5)}
+        local x,y=window:GetCenter()
+        local px,py=UIParent:GetCenter()
+        if finite(x) and finite(y) and finite(px) and finite(py) then AT.char.playerILVLWindowPoint={x-px,y-py} end
+    end
+end
+fitWindow=function()
+    local minW,minH,maxW,maxH=limits()
+    if window.SetResizeBounds then window:SetResizeBounds(minW,minH,maxW,maxH)
+    elseif window.SetMinResize and window.SetMaxResize then
+        window:SetMinResize(minW,minH);window:SetMaxResize(maxW,maxH)
+    end
+    local size=AT.char and AT.char.playerILVLWindowSize
+    local w=type(size)=="table" and size[1]
+    local h=type(size)=="table" and size[2]
+    if not finite(w) or w<=0 then w=stats.show and 432 or 358 end
+    if not finite(h) or h<=0 then h=stats.show and 428 or 380 end
+    window:SetSize(clampSize(w,h))
+end
+layoutStats=function()
+    local extra=stats.show
+    local controls=extra or stats.share~=nil
+    body:SetWidth(math.max(1,window:GetWidth()-44))
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT",13,controls and -117 or -92);scroll:SetPoint("BOTTOMRIGHT",-30,bottomInset)
+    window.playerColumn:ClearAllPoints()
+    window.playerColumn:SetPoint("TOPLEFT",21,controls and -94 or -68)
+    window.levelColumn:ClearAllPoints()
+    window.levelColumn:SetPoint("TOPRIGHT",-36,controls and -94 or -68)
+    stats.shareCheck:SetShown(controls==true);stats.modeButton:SetShown(extra==true)
+    stats.shareCheck:SetChecked(stats.share~=nil)
+end
+paint=function(geometryOnly)
     if not shown(window) then return end
-    body:SetHeight(math.max(1,#ordered*23))
+    local extra=statsVisible()
+    local stride=extra and 42 or 23
+    body:SetHeight(math.max(1,#ordered*stride))
+    if extra then
+        if not stats.self then stats.self=sampleStats() end
+        stats.shareCheck:SetChecked(stats.share~=nil)
+        stats.modeButton.caption:SetText(modeNames[stats.mode])
+    end
     for i,r in ipairs(ordered) do
         local row=rows[i]
         if not row then
             row=CreateFrame("Frame",nil,body)
-            row:SetHeight(23);row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-(i-1)*23)
-            row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-(i-1)*23)
             local bg=row:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints()
             bg:SetColorTexture(.9,.77,.56,i%2==0 and .045 or .018)
-            row.name=label(row,"GameFontHighlight");row.name:SetPoint("LEFT",8,0)
-            row.name:SetWidth(208);row.name:SetJustifyH("LEFT");row.name:SetWordWrap(false)
-            row.value=label(row,"GameFontHighlight");row.value:SetPoint("RIGHT",-8,0)
+            row.name=label(row,"GameFontHighlight")
+            row.name:SetJustifyH("LEFT");row.name:SetWordWrap(false)
+            row.value=label(row,"GameFontHighlight")
             rows[i]=row
         end
-        local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
-        row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
-        row.name:SetText(r.name)
-        local value,known=status(r)
-        row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
-        row.value:SetText(value);row:Show()
+        if row.stride~=stride or row.width~=body:GetWidth() then
+            row.stride,row.width=stride,body:GetWidth()
+            row:SetHeight(stride);row:ClearAllPoints()
+            row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-(i-1)*stride)
+            row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-(i-1)*stride)
+            row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",8,extra and -5 or -4)
+            row.name:SetWidth(math.max(112,math.min(240,row.width-102)))
+            row.value:ClearAllPoints();row.value:SetPoint("TOPRIGHT",-8,extra and -5 or -4)
+        end
+        if extra then
+            if not row.stats then
+                row.stats={}
+                for k=1,4 do
+                    local f=label(row)
+                    f:SetJustifyH("LEFT");f:SetWordWrap(false);f:SetTextColor(.87,.78,.63)
+                    row.stats[k]=f
+                end
+            end
+            local reply=stats.request
+            local a=r.unit=="player" and stats.self or reply and now()<reply.expires
+                and safe(UnitIsConnected,r.unit)==true and id(r.unit)==r.guid and stats.data[r.guid]
+            local text=a and next(a) and statsCells(a)
+            local available=row.width-16
+            local fractions={0,.205,.405,.728,1}
+            for k,f in ipairs(row.stats) do
+                f:ClearAllPoints();f:SetPoint("TOPLEFT",8+math.floor(available*fractions[k]),-23)
+                f:SetWidth(text and math.floor(available*(fractions[k+1]-fractions[k]))-2 or available)
+                f:SetText(text and text[k] or k==1 and (r.unit=="player" and "Stats unavailable"
+                    or safe(UnitIsConnected,r.unit)==false and "Offline" or "Stats not shared") or "")
+                f:SetShown(not not (text or k==1))
+            end
+        elseif row.stats then for _,f in ipairs(row.stats) do f:Hide() end end
+        if not geometryOnly or row.owner~=r.guid then
+            row.owner=r.guid
+            local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
+            row.name:SetTextColor(color and color.r or .91,color and color.g or .87,color and color.b or .76)
+            row.name:SetText(r.name)
+            local value,known=status(r)
+            row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
+            row.value:SetText(value)
+        end
+        row:Show()
     end
     for i=#ordered+1,#rows do rows[i]:Hide() end
-    summary:SetText(#ordered>1 and ("%d players • equipped gear"):format(#ordered) or "Join a party or raid to see your group.")
+    summary:SetText(#ordered>1 and ("%d players • equipped gear"):format(#ordered) or "")
+    summary:SetShown(#ordered>1)
+    local offset=safe(scroll.GetVerticalScroll,scroll)
+    local top=(stats.show or stats.share~=nil) and 117 or 92
+    local maxOffset=math.max(0,body:GetHeight()-math.max(1,window:GetHeight()-top-bottomInset))
+    if finite(offset) and offset>maxOffset then scroll:SetVerticalScroll(maxOffset) end
 end
 local function tooltipUnit(t)
     local _,u=safe(t.GetUnit,t)
@@ -283,8 +634,19 @@ worker=function()
     paint()
     schedule(ok and timeout or interval)
 end
-local function event(_,e,guid)
+local function event(_,e,guid,...)
     if not active then return end
+    if e=="CHAT_MSG_ADDON" then statsMessage(guid,...);return end
+    if e=="DISPLAY_SIZE_CHANGED" or e=="UI_SCALE_CHANGED" then
+        if window then finishResize();fitWindow();layoutStats();paint(true) end
+        return
+    end
+    for _,ev in ipairs(statEvents) do
+        if e==ev then
+            if statsVisible() and (ev:sub(1,5)~="UNIT_" or guid=="player") then queueStatsPaint(true) end
+            return
+        end
+    end
     if e=="UNIT_IN_RANGE_UPDATE" then
         if shown(window) then rangeUntil=now()+60;schedule() end
         return
@@ -302,7 +664,22 @@ local function event(_,e,guid)
     end
     if e=="GROUP_ROSTER_UPDATE" or e=="PLAYER_ENTERING_WORLD" or e=="UNIT_NAME_UPDATE" then
         rebuild(e=="PLAYER_ENTERING_WORLD")
+        if statsVisible() or stats.share then
+            local before=stats.scope
+            local proof=groupProof()
+            applyStatsScope(proof)
+            if statsVisible() and proof and proof.key~=before and e~="UNIT_NAME_UPDATE" then requestStats() end
+            if shown(window) and before~=stats.scope then layoutStats() end
+        end
         if pending and not roster[pending.guid] then pending=nil;clearTimer() end
+    end
+    if statsVisible() and (e=="PLAYER_EQUIPMENT_CHANGED" or e=="PLAYER_REGEN_DISABLED" or e=="PLAYER_REGEN_ENABLED") then
+        stats.self=nil
+        if e=="PLAYER_REGEN_ENABLED" and stats.refreshAfterCombat then
+            local wanted,proof=stats.refreshAfterCombat,groupProof()
+            stats.refreshAfterCombat=nil
+            if proof and proof.key==wanted then requestStats() end
+        end
     end
     if e=="PLAYER_REGEN_DISABLED" then pending=nil;clearTimer() end
     paint();paintHover()
@@ -310,35 +687,98 @@ local function event(_,e,guid)
 end
 local function makeWindow()
     window=CreateFrame("Frame","NQTPlayerILVLWindow",UIParent,"BackdropTemplate")
-    window:SetSize(358,380);window:SetFrameStrata("DIALOG");fill(window,.075,.063,.048,.99)
+    window:SetResizable(true);window:SetFrameStrata("DIALOG");fill(window,.075,.063,.048,.99)
     local header=CreateFrame("Frame",nil,window)
-    header:SetPoint("TOPLEFT",6,-4);header:SetPoint("TOPRIGHT",-56,-4);header:SetHeight(43)
+    header:SetPoint("TOPLEFT",6,-4);header:SetPoint("TOPRIGHT",-75,-4);header:SetHeight(33)
     movable(window,"playerILVLWindowPoint",0,0,header)
     local title=label(header,"GameFontNormalLarge");title:SetPoint("TOPLEFT",10,-8);title:SetText("Player ILVL")
     summary=label(window)
     summary:SetPoint("TOPLEFT",16,-39);summary:SetTextColor(.77,.69,.55)
-    local close=button(window,nil,"×",29,26);close:SetPoint("TOPRIGHT",-9,-8)
+    local close=button(window,"NQTPlayerILVLClose","×",29,26);close:SetPoint("TOPRIGHT",-9,-8)
     close:SetScript("OnClick",function() window:Hide() end)
-    local refresh=button(window,nil,"Refresh",76,24);refresh:SetPoint("TOPRIGHT",-13,-39)
+    local refresh=button(window,"NQTPlayerILVLRefresh","",26,26)
+    refresh:SetPoint("RIGHT",close,"LEFT",-4,0)
+    local arrow=refresh:CreateTexture(nil,"ARTWORK")
+    arrow:SetSize(18,18);arrow:SetPoint("CENTER")
+    arrow:SetTexture("Interface\\AddOns\\NQT\\ResumeAuto.tga")
+    if AT.AttachSettingsTooltip then
+        AT.AttachSettingsTooltip(refresh,"Refresh group","Refresh equipped item levels and shared stats. Nearby inspections and outgoing stat requests wait until combat ends.")
+    end
     refresh:SetScript("OnClick",function()
         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
         rebuild(true)
         if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
-        rangeUntil=now()+60;paint();schedule()
+        rangeUntil=now()+60;stats.self=nil
+        if combat() and statsVisible() then
+            local proof=groupProof()
+            stats.refreshAfterCombat=proof and proof.key
+        else requestStats() end
+        paint();schedule()
     end)
-    local name=label(window,"GameFontNormal");name:SetPoint("TOPLEFT",21,-68);name:SetText("Player")
-    local column=label(window,"GameFontNormal");column:SetPoint("TOPRIGHT",-36,-68);column:SetText("Item level")
+    window.playerColumn=label(window,"GameFontNormal");window.playerColumn:SetText("Player")
+    window.levelColumn=label(window,"GameFontNormal");window.levelColumn:SetText("Item level")
     scroll=CreateFrame("ScrollFrame","NQTPlayerILVLScroll",window,"UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT",13,-92);scroll:SetPoint("BOTTOMRIGHT",-30,34)
-    body=CreateFrame("Frame",nil,scroll);body:SetSize(314,1);scroll:SetScrollChild(body)
-    local hint=label(window);hint:SetPoint("BOTTOMLEFT",16,12);hint:SetTextColor(.72,.65,.54)
-    hint:SetText("Nearby group members only. Inspects pause in combat.")
+    body=CreateFrame("Frame",nil,scroll);body:SetHeight(1);scroll:SetScrollChild(body)
+    local function check(name,caption,x,y)
+        local b=CreateFrame("CheckButton",name,window,"UICheckButtonTemplate")
+        b:SetSize(21,21);b:SetPoint("TOPLEFT",x,y)
+        local l=label(b);l:SetPoint("LEFT",b,"RIGHT",3,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
+        if b.SetHitRectInsets then b:SetHitRectInsets(0,-69,0,0) end
+        return b
+    end
+    stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",138,-10)
+    stats.shareCheck=check("NQTPlayerILVLShareStats","Share with this group",16,-66)
+    if stats.shareCheck.SetHitRectInsets then stats.shareCheck:SetHitRectInsets(0,-119,0,0) end
+    stats.viewCheck:SetScript("OnClick",function(self)
+        if not shown(window) or not active then return end
+        stats.show=self:GetChecked()==true
+        if AT.char then AT.char.playerILVLShowStats=stats.show end
+        if stats.show then activateStatsView() else retireStatsView() end
+        fitWindow();layoutStats();paint()
+    end)
+    stats.shareCheck:SetScript("OnClick",function(self)
+        if not active or not shown(window) or not shown(self) then return end
+        local group=groupProof()
+        applyStatsScope(group)
+        stats.share=self:GetChecked() and group and wireAllowed() and statsPrefix() and group.key or nil
+        if stats.share then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON")
+        elseif not statsVisible() then frame:UnregisterEvent("CHAT_MSG_ADDON") end
+        layoutStats()
+    end)
+    stats.modeButton=button(window,"NQTPlayerILVLStatMode","Melee",88,21)
+    stats.modeButton:SetPoint("TOPRIGHT",-13,-66)
+    stats.modeButton:SetScript("OnClick",function()
+        if not statsVisible() then return end
+        stats.mode=stats.mode%#modeNames+1;paint()
+    end)
+    if AT.AttachSettingsTooltip then
+        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","See your live stats and recent snapshots other NQT users share. Use Refresh to check again.")
+        AT.AttachSettingsTooltip(stats.shareCheck,"Share with this group","Reply to this group's NQT stat requests even with this window closed. Sharing stops when you turn it off, disable Player ILVL, or your group changes.")
+        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Click to switch Melee, Ranged and Spell crit and hit. Hit is your bonus, not a chance against a particular enemy. Spell Power is the lowest damage bonus across nonphysical schools.")
+    end
     window:SetScript("OnHide",function()
-        rangeUntil=nil
+        rangeUntil=nil;finishResize();retireStatsView()
         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
         if not interest() then clearTimer() end
     end)
     if UISpecialFrames then UISpecialFrames[#UISpecialFrames+1]="NQTPlayerILVLWindow" end
+    local grip=CreateFrame("Button","NQTPlayerILVLResizeGrip",window)
+    grip:SetSize(18,18);grip:SetPoint("BOTTOMRIGHT",-3,3)
+    local handle=grip:CreateTexture(nil,"ARTWORK");handle:SetAllPoints()
+    handle:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetScript("OnMouseDown",function(_,mouse)
+        if mouse=="LeftButton" and shown(window) and not window.resizing then
+            window.resizing=true;window:StartSizing("BOTTOMRIGHT")
+        end
+    end)
+    grip:SetScript("OnMouseUp",function(_,mouse)
+        if mouse=="LeftButton" then finishResize() end
+    end)
+    window:SetScript("OnSizeChanged",function()
+        if not shown(window) then return end
+        layoutStats();paint(true)
+    end)
+    stats.show=false;fitWindow();layoutStats()
     window:Hide()
 end
 function AT.TogglePlayerILVL()
@@ -351,7 +791,12 @@ function AT.TogglePlayerILVL()
     end
     rangeUntil=now()+60
     pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
-    window:Show();paint();schedule()
+    window:Show()
+    stats.show=AT.char and AT.char.playerILVLShowStats==true or false
+    stats.viewCheck:SetChecked(stats.show)
+    fitWindow();layoutStats()
+    activateStatsView()
+    paint();schedule()
 end
 local function hook()
     if hooked or not GameTooltip then return end
@@ -379,6 +824,7 @@ function AT.RefreshPlayerILVL()
             fs:SetText("")
         end
         active=false;generation=generation+1;clearTimer();pending=nil;hover=nil
+        retireStatsView(true)
         frame:UnregisterAllEvents()
         if window then window:Hide() end
         if shortcut then shortcut:Hide() end
@@ -389,7 +835,7 @@ function AT.RefreshPlayerILVL()
         active=true
         if not frame then frame=CreateFrame("Frame");frame:SetScript("OnEvent",event) end
         for _,e in ipairs({"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD","UNIT_NAME_UPDATE","INSPECT_READY",
-            "PLAYER_EQUIPMENT_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do
+            "PLAYER_EQUIPMENT_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
             pcall(frame.RegisterEvent,frame,e)
         end
         if not inspectHooked and type(NotifyInspect)=="function" and hooksecurefunc then
