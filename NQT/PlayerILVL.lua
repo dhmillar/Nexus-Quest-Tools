@@ -2,7 +2,7 @@ local _,AT=...
 local frame,window,shortcut,scroll,body,summary,hooked
 local active,ownRequest=false,false
 local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
-local pending,timer,hover,nextInspect,rangeUntil
+local pending,timer,hover,nextInspect,rangeUntil,busyTimer
 local generation=0
 local interval,timeout,ttl=2.25,4,120
 local worker
@@ -42,17 +42,29 @@ local function available(r)
     return r and id(r.unit)==r.guid and safe(UnitIsConnected,r.unit)~=false
         and safe(CanInspect,r.unit,false)==true
 end
-local function inspectBusy() return shown(InspectFrame) or shown(InspectPaperDollFrame) end
+local function inspectVisible(f)
+    if not f then return false end
+    local visible=safe(f.IsVisible,f)
+    if visible~=nil then return visible==true end
+    return safe(f.IsShown,f)==true
+end
+local function inspectBusy()
+    -- Blizzard leaves the selected paper-doll tab shown when its parent
+    -- closes. Native Inspect owns the channel only while a view is visible.
+    return inspectVisible(InspectFrame) or inspectVisible(InspectPaperDollFrame)
+        or (inspectVisible(PlayerSpellsFrame) and safe(PlayerSpellsFrame.IsInspecting,PlayerSpellsFrame)==true)
+end
 local function schedule(delay)
     if not active or timer or not C_Timer or not C_Timer.NewTimer then return end
     local g=generation
     timer=C_Timer.NewTimer(delay or .05,function()
         if g~=generation then return end
-        timer=nil;worker()
+        timer,busyTimer=nil,nil;worker()
     end)
 end
 local function clearTimer()
     if timer then timer:Cancel();timer=nil end
+    busyTimer=nil
 end
 local function add(unit)
     local guid=id(unit)
@@ -207,6 +219,18 @@ end
 local function interest()
     return shown(window) or (hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid])
 end
+local hookedInspectFrames=setmetatable({},{__mode="k"})
+local function inspectClosed()
+    if not active or not interest() or inspectBusy() then return end
+    -- Only replace the busy retry, never an owned reply or cadence timer.
+    if busyTimer and timer==busyTimer then clearTimer() end
+    schedule()
+end
+local function hookInspectClose(f)
+    if f and not hookedInspectFrames[f] and type(f.HookScript)=="function" then
+        hookedInspectFrames[f]=pcall(f.HookScript,f,"OnHide",inspectClosed) or nil
+    end
+end
 worker=function()
     if not active or not interest() then return end
     local t=now()
@@ -216,8 +240,11 @@ worker=function()
     end
     if not canRead() or combat() then paint();return end
     if inspectBusy() then
+        hookInspectClose(InspectFrame)
+        hookInspectClose(InspectPaperDollFrame)
+        hookInspectClose(PlayerSpellsFrame)
         paint()
-        if shown(window) and t<(rangeUntil or 0) then schedule(4) end
+        if shown(window) and t<(rangeUntil or 0) then schedule(4);busyTimer=timer end
         return
     end
     local function eligible(r)
