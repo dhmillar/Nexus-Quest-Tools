@@ -1,3 +1,3 @@
-- **OpenMap:** Restored walking lines for 72 Blizzard-tracked quest objectives across 15 zones when NQT Auto Focus is off. Existing routes, distances, and minimap behavior stay the same.
-- **Level Guide:** Top 10 and Compare now count only XP and offers that match your party setting. Quests that need a larger party still appear in the zone preview. A zero-XP quest no longer makes a zone look like a usable leveling plan when the paying quests require a larger party.
-- **Rank Quest:** Added 35 verified pickup directions across 24 quests, including Scholomance deeds, Wailing Caverns Serpentbloom, and Scarlet library books. Existing source buttons and Blizzard quest-item slots stay unchanged.
+- **OpenMap:** Keeps 54 verified same-zone manual pin routes visible through brief missing player-map reads while standing still. Covers both Blizzard pins and directly owned OpenMap pins; paths and distances stay unchanged.
+- **Level Guide:** Names the next character to check for 24 quest follow-ups across 14 areas, even with an empty log. It marks availability unconfirmed until WoW supplies the pickup.
+- **Quest tooltips:** Added world-hover source hints for 30 verified quest–creature pairs across 15 quests. The hint names a listed source, not a confirmed drop chance.
