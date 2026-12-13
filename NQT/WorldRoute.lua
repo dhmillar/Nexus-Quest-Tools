@@ -2639,6 +2639,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             return
         end
     end
+    if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
+        suspendWorldProjection("world-map placement or calibrated scale changed")
+        return false
+    end
     if recoveryUsed and recoveryUsed()~=true then
         suspendWorldProjection("world-map placement or ground changed during preview recovery")
         return

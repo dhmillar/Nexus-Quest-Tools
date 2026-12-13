@@ -10877,13 +10877,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- The outdoor rank remains meaningful, but a verified immediate
     -- level-up is a better first action in Auto than starting a new trip.
     -- Use the same native reward/recipient proof as Compare; never prefer
-    -- an estimated, distant, unaffordable or unready hand-in.
+    -- an estimated, distant, unaffordable or unready hand-in. An exact
+    -- native Accept window already opened by the player is an in-progress
+    -- choice, not a request to replace it with a different ready quest.
     function frame:AutomaticLevelingPayout()
         local payout=self.activityDecision and self.activityDecision.payout
         if not (payout and payout.disposition=="actionable" and payout.evidence.coversNextLevel
             and self.areaMode=="leveling" and emptyPane and emptyPane.compare and desk
             and not (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
-                or desk.focusStamp or desk.reading or desk.chosen or desk.chapterRun or desk.preview
+                or desk.autoOpenPickup or desk.focusStamp or desk.reading or desk.chosen or desk.chapterRun or desk.preview
                 or desk.roadbook or desk.followHere)) then return end
         local follow=areaPicker.expeditionFollow
         if not (follow and follow:HasAcceptedIntent()) then return payout end

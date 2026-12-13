@@ -210,6 +210,155 @@ local function routeMapSize(map)
     return -a[4],-a[5]
 end
 
+-- A direct manual pin can still have two independently readable map
+-- observations while the dimension API and its usual center probe load.
+-- Recover only the current chart's measured cardinal scale, never a route
+-- point or a replacement pin. Both endpoints must already stand on ground.
+local function manualMapMetrics(map,u,v)
+    local maps,ownerReader,body=C_Map,AT.GetManualTaxiWalkingPin,UnitPosition
+    if not maps or type(ownerReader)~="function" or type(body)~="function" or not frac(u,v)
+        or u==0 and v==0 or (map>=1453 and map<=1458) then return end
+    local info,best,position,city,size,forward,inverse=maps.GetMapInfo,maps.GetBestMapForUnit,maps.GetPlayerMapPosition,
+        maps.IsCityMap,maps.GetMapWorldSize,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    if type(size)~="function" or type(inverse)~="function" or type(forward)~="function" then return end
+    local vector,ground,endpoint=CreateVector2D,AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
+    local char,settings=AT.char,AT.db
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not ordinary(build)
+        or (build~="71139" and build~="71309" and build~="71346") then return end
+    local function off(fn,...)
+        local r=call(fn,...)
+        return ordinary(r) and r==false
+    end
+    local function typed(id,world)
+        local q=call(info,id)
+        if not ordinary(q) or type(q)~="table" then return end
+        local i,k,p=rawget(q,"mapID"),rawget(q,"mapType"),rawget(q,"parentMapID")
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        return finite(i) and i==id and finite(k) and k==zone and finite(p)
+            and (world==0 and p==1415 or world==1 and p==1414) and off(city,id)
+    end
+    local function currentPhase(w)
+        if not (rawequal(maps,C_Map) and rawequal(AT.char,char) and rawequal(AT.db,settings)
+            and rawequal(body,UnitPosition) and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(endpoint,AT.IsBundledColdOutdoorPin) and rawequal(ownerReader,AT.GetManualTaxiWalkingPin)
+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap) and rawequal(best,maps.GetBestMapForUnit)
+            and rawequal(position,maps.GetPlayerMapPosition) and rawequal(size,maps.GetMapWorldSize)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(vector,CreateVector2D) and settings and settings.enabled~=false and settings.showQuestRoute~=false
+            and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+            and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+            and off(InCombatLockdown) and typed(map,w)) then return false end
+        local chart,faction=call(best,"player"),call(UnitFactionGroup,"player")
+        local _,b=call(GetBuildInfo)
+        local nav,source=call(AT.GetWalkingNavigationID)
+        return finite(chart) and chart==map and ordinary(faction) and faction==side and ordinary(b) and b==build
+            and finite(nav) and nav==-1 and ordinary(source) and source=="waypoint"
+    end
+    local function sizeState()
+        local ok,w,h=pcall(size,map)
+        if not ok or not ordinary(w) or not ordinary(h) then return end
+        if w==nil and h==nil or finite(w) and finite(h) and w==0 and h==0 then return "blank" end
+        if finite(w) and finite(h) and w>0 and h>0 then return "native",w,h end
+    end
+    if sizeState()~="blank" then return end
+    local function xy(p)
+        if ordinary(p) and p then return call(p.GetXY,p) end
+    end
+    local function stock()
+        local a,b=xy(call(position,map,"player"))
+        return finite(a) and finite(b) and a==u and b==v
+    end
+    local ok,x,y,z,w=pcall(body,"player")
+    if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and (x~=0 or y~=0)
+        and currentPhase(w) and stock()) then return end
+    local read,goal,owner,epoch,source=pcall(ownerReader,map)
+    if not (read and ordinary(owner) and type(owner)=="table" and finite(epoch) and ordinary(goal) and type(goal)=="table"
+        and ordinary(source) and (source=="native" or source=="openmap") and finite(goal.map) and (goal.map<1453 or goal.map>1458)
+        and typed(goal.map,w) and frac(goal.x,goal.y) and (goal.x~=0 or goal.y~=0)) then return end
+    local gm,gu,gv=goal.map,goal.x,goal.y
+    local function samePin()
+        local ok,p,token,revision,mode=pcall(ownerReader,map)
+        return ok and ordinary(p) and type(p)=="table" and p.map==gm and p.x==gu and p.y==gv
+            and ordinary(token) and rawequal(token,owner) and finite(revision) and revision==epoch and ordinary(mode) and mode==source
+    end
+    local a=zoneChart(map,{})
+    if not a or a[8]~=w or math.abs(a[3])>.05 or math.abs(a[6])>.05
+        or a[4]>=-1 or a[5]>=-1 then return end
+    local width,height=-a[4],-a[5]
+    local cx,cy=a[1]+(a[3]+a[5])*.25,a[2]+(a[4]+a[6])*.25
+    local function centerState()
+        local p=call(vector,cx,cy)
+        if not ordinary(p) or not p then return end
+        local ok,i,v=pcall(inverse,w,p,map)
+        if not ok or not ordinary(i) or not ordinary(v) then return end
+        if v==nil and (i==nil or i==map) then return "blank" end
+        if not finite(i) or i~=map then return end
+        local u,v=xy(v)
+        if frac(u,v) and math.abs(u-.5)*width<=.10 and math.abs(v-.5)*height<=.10 then return "native" end
+    end
+    if centerState()~="blank" then return end
+    local function observed(id,px,py)
+        local world,p=call(forward,id,call(vector,px,py))
+        local x,y=xy(p)
+        if finite(world) and world==w and finite(x) and finite(y) and (x~=0 or y~=0) then return x,y end
+    end
+    local function verifiedInverse(id,x,y)
+        local map,p=call(inverse,w,call(vector,x,y),id)
+        if not finite(map) or map~=id then return end
+        local u,v=xy(p)
+        if not frac(u,v) or u==0 and v==0 then return end
+        local a,b=observed(id,u,v)
+        if a and (a-x)^2+(b-y)^2<=.10^2 then return u,v end
+    end
+    local X,Y=observed(map,u,v)
+    local a0,b0=verifiedInverse(map,x,y)
+    local U,V=observed(gm,gu,gv)
+    if not X or (X-x)^2+(Y-y)^2>.10^2 or not a0
+        or math.abs(a0-u)*width>.10 or math.abs(b0-v)*height>.10
+        or not U or (U-x)^2+(V-y)^2<=12^2 then return end
+    local lu,lv=verifiedInverse(gm,U,V)
+    if not lu or math.abs(lu-gu)>1e-7 or math.abs(lv-gv)>1e-7 then return end
+    local q,r=lu,lv
+    if gm~=map then q,r=verifiedInverse(map,U,V) end
+    -- Do not validate a scale solely at its invariant midpoint. Repetitive
+    -- north/south routes may have the same east/west coordinate, but a
+    -- real observation away from each midpoint still checks both axes.
+    if not q or not frac(q,r) or math.max(math.abs(q-.5),math.abs(u-.5))*width<=8
+        or math.max(math.abs(r-.5),math.abs(v-.5))*height<=8 then return end
+    local function predicts(u,v,x,y)
+        local s,t=u-.25,v-.25
+        local X,Y=a[1]+s*a[3]+t*a[5],a[2]+s*a[4]+t*a[6]
+        return (X-x)^2+(Y-y)^2<=.10^2
+    end
+    if not predicts(u,v,x,y) or not predicts(q,r,U,V)
+        or call(ground,{map=map,x=u,y=v},w,x,y,z)~=true
+        or call(endpoint,goal,w)~=true then return end
+    local function current()
+        if not currentPhase(w) or not typed(gm,w) or not stock() then return false end
+        local mode,ww,hh=sizeState()
+        if mode=="native" then
+            if math.abs(ww-width)>.10 or math.abs(hh-height)>.10 then return false end
+        elseif mode~="blank" or not centerState() then return false end
+        -- The map object can stay intact while its readers settle. Keep
+        -- the two physical positions and both measured axes current.
+        local A,B=observed(map,u,v)
+        local C,D=observed(gm,gu,gv)
+        local E,F=observed(map,.75,.25)
+        local G,H=observed(map,.25,.75)
+        if not A or (A-x)^2+(B-y)^2>.10^2 or not C or (C-U)^2+(D-V)^2>.10^2
+            or not E or not predicts(.75,.25,E,F) or not G or not predicts(.25,.75,G,H)
+            or not samePin() then return false end
+        local ok,a,b,c,world=pcall(body,"player")
+        return ok and finite(a) and finite(b) and finite(c) and finite(world)
+            and world==w and c==z and (a-x)^2+(b-y)^2<=.10^2
+            and rawequal(maps,C_Map) and rawequal(position,maps.GetPlayerMapPosition)
+            and currentPhase(w) and stock() and samePin()
+    end
+    if current() then return width,height,current,gm,gu,gv end
+end
+
 local function hide()
     if frame then frame:Hide() end
 end
@@ -846,6 +995,11 @@ local function data(quest)
     end
     if manualExit and (recovered or px~=manualExit.x or py~=manualExit.y) then return nil,"position_conflict" end
     local w,h=routeMapSize(playerMap)
+    local metrics,metricMap,metricX,metricY
+    if not finite(w) and scopeWaypoint and playerMap==rawChart and not (manualExit or recovered or coldGround
+        or coldCapital or surveyedNarrow or bodyX or bodyY) then
+        w,h,metrics,metricMap,metricX,metricY=manualMapMetrics(playerMap,px,py)
+    end
     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
     local rotating = rotateEnabled()
     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
@@ -871,6 +1025,10 @@ local function data(quest)
         staging,original=nil,nil
     end
     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
+    if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
+        or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+        or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
+        or path.signedAlternative or not metrics()) then return nil,"position_conflict" end
     local bodyGoal=coldGoal or readyBody
     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
@@ -898,7 +1056,8 @@ local function data(quest)
         end
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
+        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
+        recoveredOrigin=recovered, metricWitness=metrics,
         readyBody=readyBody,zeroAuto=zeroAuto==true,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
         rawPlayerChart=rawChart}
@@ -1677,7 +1836,7 @@ end
 
 local function visualRetread(d,segment,fraction,best,high,atHigh)
     local path=d.path
-    if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.caveStaging or path.roadAware~=false
+    if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.metricWitness or d.caveStaging or path.roadAware~=false
         or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
         or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.questSurveyPhase
         or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach
@@ -1889,7 +2048,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
             return 0,"zeppelin_staging"
         end
     end
-    if d.recoveredOrigin then arrival=nil
+    if d.recoveredOrigin or d.metricWitness then arrival=nil
     elseif d.path.freewindApproach or d.path.gromgolApproach then
         arrival=nil
         if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
@@ -1905,6 +2064,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
     candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
+    mapRoute.metricWitness=d.metricWitness
     mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
     -- A real reversal can put the high-water trim beyond the safe join cap.
@@ -2638,6 +2798,11 @@ local function draw()
         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
+    if d.metricWitness and not d.metricWitness() then
+        mapRoute,painted,travelDetail=nil,nil,nil
+        routeStatus="position_conflict"
+        hide();return
+    end
     if not count then
         -- World-map progress continues; retain the last minimap geometry
         -- only briefly when rotation data, not the whole path, drops out.
@@ -2734,6 +2899,13 @@ refresh=function()
                 segment=proof.segment,fraction=proof.fraction,caveStaging=mapRoute.caveStaging}
         end
         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, visual)
+        if mapOK and mapError==false and visual and visual.metricWitness then
+            -- A late ownership change detected by the world canvas must
+            -- not leave its earlier supplemental-scale minimap visible.
+            mapRoute,painted,travelDetail=nil,nil,nil
+            routeStatus="position_conflict"
+            hide()
+        end
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
             drawFailure="world map: " .. mapError:sub(1,125)
         end
@@ -2799,7 +2971,7 @@ local function fastMinimap()
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
     local cached=p.minimapData
     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
-        or p.faction~=routeFaction() then return false end
+        or p.faction~=routeFaction() or cached.metricWitness and not cached.metricWitness() then return false end
     local nav,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
     if not finite(nav) or nav~=statusQuest or not ordinary(source) or source~=selectionSource
         or call(AT.GetWalkingTravelSuspension) or call(IsIndoors)==true then return false end

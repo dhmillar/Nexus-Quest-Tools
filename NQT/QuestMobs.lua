@@ -1165,7 +1165,15 @@ local function rankTalkObjectivePending(o,label)
     return not (have and need and have>=need)
 end
 
+local signedRankContact
 function AT.GetRankQuestObjectiveNPC(qid,objective,label,objectives)
+    if signedRankContact then
+        local claimed,name,npc,display=signedRankContact(qid,objective,label,objectives)
+        if claimed then
+            if name then return name,npc,display,"exact" end
+            return
+        end
+    end
     if public(objective,"table") and public(objective.type,"string") and objective.type=="talkTo"
         and not rankTalkObjectivePending(objective,label) then return end
     return AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
@@ -3202,6 +3210,147 @@ local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
 local fieldItemSubject={"itemID","itemId"}
 local fieldNonSubjects={"gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
 local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldItemSubject,fieldNonSubjects}
+-- Exact pending dialogue roles from English Forever 1.60.1.71346 native
+-- quest templates and corroborated actor identities (Efficient Games, CC BY
+-- 4.0). Only the Rank wrapper uses this data. The existing secure exact-ID
+-- selector still requires a real nearby creature and a hardware click.
+do
+local verifiedRankContacts={
+    [79242]={"No Honor Among Thieves",405,"ffffffffffffffff","",0,{
+        {445980,215655,"found illari duskfeather",3,1,"Illari Duskfeather",1,0},
+    }},
+    [79970]={"Aeonas the Vindicated",0,"55155555b1354c4d","Alliance",2,{
+        {446941,218160,"meet aeonas at the cathedral of light in stormwind",3,0,"Aeonas",1,0},
+    }},
+    [86326]={"Desert Power",3428,"ffffffffffffffff","",0,{
+        {456492,234539,"speak to selestrasza",3,0,"Selestrasza",1,0},
+    }},
+    [91208]={"Coming to Terms",0,"0000000000000010","Horde",2,{
+        {462326,246143,"offer aid to the frightened paladin",0,1,"Frightened Paladin",1,0},
+    }},
+    [92595]={"The Windshapers",16593,"aa2aaaaa4e0ab3b2","Horde",0,{
+        {465192,251902,"listen to illaya",0,0,"Illaya Amberwind",1,0},
+    }},
+    [92596]={"The High Order",16593,"55155555b1354c4d","Alliance",0,{
+        {465191,251903,"listen to rathiril sunlance",0,0,"Rathiril Sunlance",1,0},
+    }},
+    [93739]={"Exploring the Horde",1637,"0000000200000000","Horde",0,{
+        {467266,3230,"obtain instructions from nazgrel",0,0,"Nazgrel",1,0},
+        {479027,10181,"speak with lady sylvanas windrunner",0,3,"Lady Sylvanas Windrunner",1,467266},
+    }},
+    [93963]={"Exploring the Alliance",1519,"0000000100000000","Alliance",0,{
+        {479017,275491,"receive instructions from randal emerson",0,0,"Randal Emerson",1,0},
+    }},
+    [95034]={"The Debt",0,"0000000000000010","Horde",2,{
+        {469647,259620,"speak with lumina windsinger",0,3,"Lumina Windsinger",1,0},
+    }},
+    [96799]={"A Heavy Responsibility",4,"55155555b1354c4d","Alliance",0,{
+        {474290,266593,"speak with sergeant danneth",3,0,"Sergeant Danneth",1,0},
+    }},
+
+}
+local function rankContactCounter(o,q,r,done)
+    if not public(o,"table") or not public(o.type,"string") or not public(o.text,"string") or #o.text>190
+        or not public(o.finished,"boolean") or o.finished~=done or o.text:find("|H",1,true) then return end
+    local t=r[4]
+    if t==0 and o.type~="monster" or t==3 and o.type~="talkTo" and o.type~="talk" then return end
+    local n,h=o.numRequired,o.numFulfilled
+    if not public(n,"number") or n~=r[7] or not public(h,"number") or h~=(done and n or 0)
+        or cleanObjective(o.text)~=r[3] then return end
+    local sh,sn=o.text:match("(%d+)%s*/%s*(%d+)")
+    if sh and (tonumber(sh)~=h or tonumber(sn)~=n) then return end
+    if not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldNPCSubject,r[2])
+        or not nativeActionIdentity(o,fieldGenericSubject,r[2]) or not nativeActionIdentity(o,{"questID","questId"},q) then return end
+    for _,fields in ipairs(fieldTypedSubjects) do
+        if fields~=fieldNPCSubject then
+            for _,k in ipairs(fields) do if not public(o[k],"nil") then return end end
+        end
+    end
+    for _,k in ipairs({"objectiveType","typeID","typeId"}) do
+        local v=o[k]
+        if not (public(v,"nil") or public(v,"number") and v==t) then return end
+    end
+    for _,k in ipairs({"storageIndex","objectiveStorageIndex"}) do
+        local v=o[k]
+        if not (public(v,"nil") or public(v,"number") and v==r[5]) then return end
+    end
+    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local v=o[k]
+        if not (public(v,"nil") or public(v,"boolean") and v==(k=="isAvailable")) then return end
+    end
+    return true
+end
+signedRankContact=function(q,o,label,list)
+    local p=pos(q) and verifiedRankContacts[q]
+    if not p then return end
+    local locale=value(GetLocale)
+    local build,version=cohortClientBuild()
+    if locale~="enUS" and locale~="enGB" or build~=71346
+        or not public(version,"string") or version~="1.60.1" then return end
+    local line=public(label,"string") and #label<=190 and cleanObjective(label)
+    local r
+    for _,row in ipairs(p[6]) do
+        if row[3]==line then r=row;break end
+    end
+    if not r then return end
+    -- A recognized exact current contact never falls back to a different
+    -- same-named actor if this particular record is stale or contradictory.
+    if not rankContactCounter(o,q,r,false) or not public(list,"table") or #list<1 or #list>12 then return true end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,q)~=true or value(Q.GetTitleForQuestID,q)~=p[1] then return true end
+    for _,key in ipairs({"ReadyForTurnIn","IsQuestFlaggedCompleted","IsFailed","IsQuestDisabledForSession"}) do
+        if value(Q[key],q)~=false then return true end
+    end
+    local complete=value(Q.IsComplete,q)
+    if not (public(complete,"boolean") and not complete or public(complete,"number") and complete==0) then return true end
+    local index=value(Q.GetLogIndexForQuestID,q)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=q
+        or not public(info.title,"string") or info.title~=p[1] then return true end
+    for _,key in ipairs({"isHidden","isHeader","isBounty","isTask","isAutoComplete","isComplete"}) do
+        local v=info[key]
+        if not (public(v,"nil") or public(v,"boolean") and not v
+            or key=="isComplete" and public(v,"number") and v==0) then return true end
+    end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    if def and (def[3]~=p[2] or def[5]~=p[3] or def[9]~=p[1]) then return true end
+    local side=value(UnitFactionGroup,"player")
+    if not public(side,"string") or side~="Alliance" and side~="Horde" or p[4]~="" and side~=p[4] then return true end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return true end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Alliance" and 1 or 2)~=true then return true end
+    end
+    if p[5]>0 then
+        if type(UnitClass)~="function" then return true end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[5] then return true end
+    end
+    local before
+    if r[8]~=0 then
+        for _,row in ipairs(p[6]) do if row[1]==r[8] then before=row;break end end
+        if not before then return true end
+    end
+    local occurrences,prior,member=0,0,false
+    for index,live in pairs(list) do
+        if not pos(index) or index>#list or not public(live,"table") or not public(live.text,"string") then return true end
+        if live==o then member=true end
+        local caption=cleanObjective(live.text)
+        if caption==r[3] then
+            occurrences=occurrences+1
+        elseif before and caption==before[3] then
+            if not rankContactCounter(live,q,before,true) then return true end
+            prior=prior+1
+        end
+    end
+    if not member or occurrences~=1 or before and prior~=1 then return true end
+    local model=mob(r[2])
+    local display=model and normalize(model[1])==normalize(r[6]) and model[5] or nil
+    return true,r[6],r[2],display
+end
+end
+
 -- Exact English Forever MinReputation counters (not rewards, War toggles, or
 -- addon gates); extracted from pinned native 71139/71309/71346, CC BY 4.0.
 local rankReputationRequirements={
