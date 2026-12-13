@@ -1,3 +1,2 @@
-- Group iLvL: Show Stats adds crit, hit bonus, spell power, and attack power per player, with Melee, Ranged, and Spell views. Teammates can opt in using Share with this group. No estimated values for unshared stats. Resize from the lower-right corner, and use the circular refresh arrow beside the X. Removed both helper prompts.
-- Routing: After a verified taxi landing in another chart, draw the existing signed outdoor walking route to an unchanged manual pin. This does not add taxi routes, estimates, or unverified ground.
-- Level Guide: Count 14 verified cross-zone report quests as travel work instead of local work. Keep their XP visible for comparison and prefer verified nearby options when appropriate.
+- Friendly nameplates: When Friendly Names or Friendly Bars is enabled outdoors, request WoW's native friendly player nameplates so NQT has frames to style. Respect later manual changes and restore the old value when NQT still owns it. Does not change NPC, enemy, range, or Always Show settings.
+- Use /nqtfriendly after selecting a player to see whether WoW provided a frame or is showing a default overhead name.
