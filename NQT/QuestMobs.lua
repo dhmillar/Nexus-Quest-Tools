@@ -6177,6 +6177,142 @@ local nativeWorldNPCFields={"npcID","npcId","creatureID","creatureId","monsterID
 local nativeWorldRecordFields={"objectiveID","objectiveId"}
 local nativeWorldOtherFields={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId",
     "areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId","criteriaTreeID","criteriaTreeId","spellID","spellId"}
+-- Passive Unit-tooltip guidance for the current native TalkTo record and an
+-- independently witnessed outdoor chart. No spawn position, action or target.
+-- Efficient Games (CC BY 4.0); current native objectives and prior/current
+-- creature sightings are joined by exact ID, not by localized name.
+AT.VerifiedWorldQuestContacts={
+  [91209]={"Continue Your Training","0000000000000010","Horde",
+    {1420,462329,246152,0,"report to shari stilwell in brill","Report to Shari Stilwell","Shari Stilwell"},
+  },
+  [91294]={"Touring the Grounds","0000000000000010","Horde",
+    {1420,462436,246389,0,"speak with hilda the breaker","Speak with Hilda the Breaker","Hilda the Breaker"},
+    {1420,462437,246393,1,"speak with jorin croge","Speak with Jorin Croge","Jorin Croge"},
+    {1420,462438,246394,2,"speak with ander solliden","Speak with Ander Solliden","Ander Solliden"},
+    {1420,462439,246378,3,"speak with danitha morr","Speak with Danitha Morr","Danitha Morr"},
+  },
+  [91697]={"Meet the Elders","ffffffffffffffff","",
+    {2482,463240,256650,1,"elder pinespeaker met","Speak with Elder Pinespeaker","Elder Pinespeaker"},
+    {2482,470295,256627,0,"elder mistpaw met","Speak with Elder Mistpaw","Elder Mistpaw"},
+  },
+  [92514]={"Welcome to Shen'dar Village","aa2aaaaa4e0ab3b2","Horde",
+    {2521,464991,251902,4,"speak with illaya amberwind","Speak with Illaya Amberwind","Illaya Amberwind"},
+    {2521,468024,254089,0,"speak with the innkeeper","Speak with Coriella Calmbreeze","Coriella Calmbreeze"},
+  },
+  [92679]={"Blood Tithe","ffffffffffffffff","",
+    {2521,465404,252800,2,"find aamelia windfield","Find Aamelia Windfield","Aamelia Windfield"},
+  },
+  [92947]={"Making Our Move","ffffffffffffffff","",
+    {2521,465935,253576,3,"report to hyusaa quickbreeze","Report to Hyusaa Quickbreeze","Hyusaa Quickbreeze"},
+  },
+  [93065]={"Prepare for Battle","ffffffffffffffff","",
+    {2521,466031,253844,2,"find valennia on the road","Find Valennia Stormfist","Valennia Stormfist"},
+  },
+  [93739]={"Exploring the Horde","0000000200000000","Horde",
+    {1454,479025,10540,1,"speak with vol'jin","Speak with Vol'jin","Vol'jin"},
+    {1456,479026,3057,2,"speak with cairne bloodhoof","Speak with Cairne Bloodhoof","Cairne Bloodhoof"},
+  },
+  [93836]={"The Fate of Zephras","aa2aaaaa4e0ab3b2","Horde",
+    {2521,467567,252476,3,"speak with talaanis shadowsong","Speak with Talaanis Shadowsong","Talaanis Shadowsong"},
+  },
+  [93926]={"The Western Watch","ffffffffffffffff","",
+    {2521,467938,252155,0,"check in on the western watchtower in the shen'dar highlands","Check in with Peacekeeper Vaaniel","Peacekeeper Vaaniel"},
+  },
+  [93963]={"Exploring the Alliance","0000000100000000","Alliance",
+    {1455,479019,2784,2,"speak with king magni bronzebeard","Speak with King Magni Bronzebeard","King Magni Bronzebeard"},
+    {1457,479020,7999,3,"speak with tyrande whisperwind","Speak with Tyrande Whisperwind","Tyrande Whisperwind"},
+  },
+  [96989]={"Your First Riding Raptor","0000000000000080","Horde",
+    {1411,474663,267291,4,"emerald riding raptor","Inspect Emerald Riding Raptor","Emerald Riding Raptor"},
+    {1411,474664,267297,5,"turquoise riding raptor","Inspect Turquoise Riding Raptor","Turquoise Riding Raptor"},
+    {1411,474665,267298,6,"violet riding raptor","Inspect Violet Riding Raptor","Violet Riding Raptor"},
+  },
+  [96996]={"Your First Riding Galestrider","0000000300000000","",
+    {2521,474683,267304,4,"empyrean galestrider","Inspect Empyrean Galestrider","Empyrean Galestrider"},
+    {2521,474684,267305,5,"stormy galestrider","Inspect Stormy Galestrider","Stormy Galestrider"},
+    {2521,474685,267306,6,"umber galestrider","Inspect Umber Galestrider","Umber Galestrider"},
+  },
+  [96997]={"A Steed in Death as They Were in Life","0000000000000010","Horde",
+    {1420,474689,267357,4,"red skeletal horse","Inspect Red Skeletal Horse","Red Skeletal Horse"},
+    {1420,474690,267364,5,"brown skeletal horse","Inspect Brown Skeletal Horse","Brown Skeletal Horse"},
+    {1420,474691,267358,6,"blue skeletal horse","Inspect Blue Skeletal Horse","Blue Skeletal Horse"},
+    {1420,474740,267354,0,"black skeletal horse","Inspect Black Skeletal Horse","Black Skeletal Horse"},
+  },
+  [99216]={"An Epic Ride","0000000300000000","",
+    {2521,479647,265762,0,"swift empyrean galestrider","Inspect Swift Empyrean Galestrider","Swift Empyrean Galestrider"},
+    {2521,479648,265761,1,"swift stormy galestrider","Inspect Swift Stormy Galestrider","Swift Stormy Galestrider"},
+    {2521,479649,265760,2,"swift umber galestrider","Inspect Swift Umber Galestrider","Swift Umber Galestrider"},
+  },
+}
+local worldContactMaps={}
+for _,q in pairs(AT.VerifiedWorldQuestContacts) do
+    for i=4,#q do worldContactMaps[q[i][1]]=true end
+end
+function AT.IsWorldQuestContactMap(map)
+    return pos(map) and worldContactMaps[map]==true
+end
+local worldContactQuestFields={"questID","questId"}
+local worldContactTypeFields={"objectiveType","typeId","typeID"}
+local function worldContactCounter(o,qid,r)
+    if not public(o,"table") or not public(o.text,"string") or #o.text>190
+        or not public(o.type,"string") or not public(o.finished,"boolean")
+        or not nativeActionIdentity(o,worldContactQuestFields,qid)
+        or not nativeActionIdentity(o,worldContactTypeFields,3)
+        or not nativeActionIdentity(o,nativeWorldRecordFields,r[2])
+        or not nativeActionIdentity(o,nativeWorldNPCFields,r[3]) then return end
+    local kind=o.type
+    if kind~="talk" and kind~="talkTo" and not (kind=="monster" and public(o.objectiveType,"number") and o.objectiveType==3) then return end
+    local slot=o.storageIndex
+    if not public(slot,"nil") and (not public(slot,"number") or slot~=r[4]) then return end
+    local got,need=o.numFulfilled,o.numRequired
+    if not public(got,"number") or not public(need,"number") or need~=1 or got~=(o.finished and 1 or 0) then return end
+    for _,key in ipairs(nativeWorldOtherFields) do
+        if not public(o[key],"nil") then return end
+    end
+    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+        local x=o[key]
+        if not public(x,"nil") and (not public(x,"boolean") or x==(key~="isAvailable")) then return end
+    end
+    local caption=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    if caption:find("[|%c]") then return end
+    local n,d=caption:match("(%d+)%s*/%s*(%d+)")
+    if n and (tonumber(n)~=got or tonumber(d)~=need) then return end
+    caption=cleanObjective(caption)
+    return caption and caption:gsub("[%.!]+$","")==r[5]
+end
+function AT.GetVerifiedWorldQuestContacts(qid,map,title,list)
+    local q=AT.VerifiedWorldQuestContacts[qid]
+    if not q or title~=q[1] or not public(list,"table") or #list>32 or not english() then return end
+    local b,v=cohortClientBuild()
+    if b~=71346 or not public(v,"string") or v~="1.60.1" then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or q[3]~="" and side~=q[3] then return end
+    if q[2]~="ffffffffffffffff" then
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,q[2],race,side=="Horde" and 2 or 1)~=true then return end
+    end
+    local rows
+    for i=4,#q do
+        local r=q[i]
+        if map==r[1] then
+            local found
+            for j=1,#list do
+                local o=list[j]
+                if worldContactCounter(o,qid,r) then
+                    if found then found=nil;break end
+                    found=o
+                end
+            end
+            if found and not found.finished then
+                rows=rows or {}
+                rows[#rows+1]=r
+            end
+        end
+    end
+    return rows
+end
+
 function AT.GetVerifiedNativeWorldKillRows(qid,o,label,map,title)
     local p=pos(qid) and AT.VerifiedNativeWorldKills and AT.VerifiedNativeWorldKills[qid]
     if not p or not pos(map) or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
