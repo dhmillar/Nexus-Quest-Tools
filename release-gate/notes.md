@@ -1,4 +1,6 @@
-### Quest Search: clearer collapsible quest chains
-- Keeps the selected quest's path on one vertical line. Side branches start collapsed at the point where they split; click their disclosure rows to open or close them.
-- Open branches cascade to the side with connected steps. A quest shared by multiple branches appears once and stays visible while any open branch leads to it.
-- All recorded quests remain reachable, numbers stay stable, and required quests, alternatives and optional steps stay distinct. Search and Map tabs, quest-giver markers and pin safeguards are unchanged.
+### Quest Search: start with verified requirements
+- The default view shows the selected quest and verified prerequisites. Breadcrumbs, parallel pickup quests, and later chain steps stay out of the way until you open the full chain.
+- Required steps and any-one requirements are labeled separately. Missing evidence never becomes a quest requirement.
+- The full recorded chain stays available, including numbered steps and individually expandable branches. Quest-giver preview, Map and Search tabs, and pin behavior are unchanged.
+- Directional arrows show which steps connect and where multiple prerequisites meet. Verified links into the selected quest stand out from recorded story order and side links.
+- At a shared prerequisite, the lines fan into separate arrowheads instead of crossing before they reach the quest. Any-one alternatives remain distinct from all-of requirements.
