@@ -1,425 +1,264 @@
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -1089,6 +1089,33 @@
-         alpha=src and number(call(src.GetAlpha,src)) or 1,
-         blend=src and text(call(src.GetBlendMode,src),20)},src
- end
-+
-+local function matchingTrim(a,b)
-+    if not (a and b) then return false end
-+    if a.atlas or b.atlas then return a.atlas~=nil and a.atlas==b.atlas end
-+    return a.file~=nil and a.file==b.file
-+end
-+local function observedRightRail(outer,ch,expected)
-+    if not outer then return end
-+    local art,src=artSource(outer,5)
-+    if not (src and matchingTrim(art,expected)) then return end
-+    local rect=artBox(src,ch)
-+    if rect then return rect.r end
-+    -- Some native texture handles expose their anchors but not usable
-+    -- screen bounds. Blizzard attaches the right edge at TOPRIGHT to
-+    -- the actual TopRightCorner's BOTTOMRIGHT. Read that exact anchor.
-+    local corner=call(outer.GetNineSlicePiece,outer,"TopRightCorner") or outer.TopRightCorner or outer.TopRight
-+    if not corner or type(src.GetPoint)~="function" then return end
-+    local ok,point,relative,relativePoint,x=pcall(src.GetPoint,src,1)
-+    if not (ok and plain(point) and plain(relative) and plain(relativePoint) and plain(x)
-+        and point=="TOPRIGHT" and relative==corner and relativePoint=="BOTTOMRIGHT") then return end
-+    local a=artBox(corner,ch)
-+    local scale=number(call(ch.GetEffectiveScale,ch))
-+    local parent=call(src.GetParent,src)
-+    local es=number(call(src.GetEffectiveScale,src)) or parent and number(call(parent.GetEffectiveScale,parent))
-+    if a and scale and scale>0 and es and es>0 and (x==nil or number(x)) then return a.r+(x or 0)*es/scale end
-+end
-+
- local function nativeArt(dst,art)
-     if not art then dst:Hide();return end
-     -- Do not seed with transparent vertex paint; only the stock texture
-@@ -1161,9 +1188,24 @@
-             origin="stock"
-         end
-     end
-+
-     local exact=slices~=nil
-     local b,l,r,le,re
-     if exact then b,l,r,le,re=unpack(slices) end
-+    if exact and origin~="live" and root then
-+        -- A missing unrelated piece can require the native template
-+        -- probe, but it must not replace a corroborated right rail with
-+        -- the probe's nominal x. Translate all joins as a single edge.
-+        local chartScale=number(call(ch.GetEffectiveScale,ch))
-+        local right=observedRightRail(outer,ch,style[5])
-+        local dx=right and (right-root.l-re.r)
-+        if dx and chartScale and chartScale>0 and abs(dx)*chartScale>.25
-+            and abs(dx)<=min(7,8/chartScale) and b.r+dx>b.l and r.l+dx>l.r then
-+            re.l,re.r=re.l+dx,re.r+dx
-+            r.l,r.r=r.l+dx,r.r+dx
-+            b.r=b.r+dx
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4350,6 +4350,21 @@
+                             else
+                                 outdoorHard=paid==false and "unpaid_outdoor_prior" or "unknown_outdoor_prior"
+                                 pendingChain,strictReady,canOffer,liveOffer=outdoorHard,false,false,false
++                                -- An unchanged verified stock marker may
++                                -- have been visible while its prior's
++                                -- completion was still cold. Store only a
++                                -- bounded wake hint, never an offer or XP.
++                                local point=fieldPoints[q] and fieldPoints[q][p.id]
++                                local pending=p.levelingGatedStockStarts
++                                if p==currentArea and rawCurrent==currentMap and p.map==rule[7] and not rule[12]
++                                    and level==reported and not blockedStarts[q] and not hiddenQuestIDs[q]
++                                    and liveStart and liveStart[p.id] and offerEvidence[q] and offerEvidence[q][p.id]=="map_offer"
++                                    and (not observedStart or not validName(observedStart.name) or observedStart.name==rule[9])
++                                    and (not pending or #pending<12)
++                                    and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side) then
++                                    if not pending then pending={};p.levelingGatedStockStarts=pending end
++                                    pending[#pending+1]={quest=q,rule=rule}
++                                end
+                             end
+                         end
+                     end
+@@ -4895,6 +4910,7 @@
+         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
+         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
+         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
++        levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
+         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
+             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
+         -- The native API may return nothing. A readable empty list and
+@@ -16743,6 +16759,7 @@
+                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
+                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
+                     or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
++                    or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
+                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
+                     and not w:RefreshJourneyEvidence() then return end
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -3639,6 +3639,7 @@
+     desk.compare=click("Compare plans",function()
+         if not picker.planBoard then return end
+         if w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
++            or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
+             or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
+             or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+             or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
+@@ -10027,6 +10028,38 @@
+                         end
+                     end
+                 end
++            end
 +        end
++        return false
 +    end
-     local key={origin,tostring(outer),w}
-     for i=1,exact and 5 or 0 do
-         local a,art=slices[i],style[i]
++    -- A paid gate can become readable without changing the already
++    -- captured marker. Recheck only the signed local hints on an explicit
++    -- visit. Payment wakes an ordinary census; it cannot admit a pickup.
++    function w:HasFreshLevelingPaidPrerequisiteInput()
++        local s,Q=autoProspectSnapshot(self)
++        if not (s and self:IsShown() and prospectCensus==s and s.rawPlayerMap==s.currentMap
++            and type(s.levelingGatedStockStarts)=="table" and #s.levelingGatedStockStarts<=12) then return false end
++        local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
++        if not side then return false end
++        local cache={}
++        for _,entry in ipairs(s.levelingGatedStockStarts) do
++            local q=entry.quest
++            if read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
++                and read(Q.IsQuestDisabledForSession,q)~=true then
++                local changed=false
++                local function paid(prior)
++                    local proof=cache[prior]
++                    if not proof then
++                        local yes=exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
++                            and read(Q.IsQuestReplayable,prior)~=true and read(Q.IsQuestFlaggedCompleted,prior)==true
++                        proof={paid=not not yes,changed=yes and
++                            (not (s.completed and s.completed[prior]==true) or s.listedQuestIDs and s.listedQuestIDs[prior])}
++                        cache[prior]=proof
++                    end
++                    changed=changed or proof.changed
++                    if proof.paid then return true end
++                end
++                if read(AT.GetLevelGuideOutdoorPriorState,entry.rule,paid,{},side)==true and changed then return true end
+             end
+         end
+         return false
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1815
-+## Version: 1.5.1816
+-## Version: 1.5.1816
++## Version: 1.5.1817
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/NQTDBWalking.lua
 +++ b/NQT/NQTDBWalking.lua
-@@ -12915,14 +12915,28 @@
-     end,nil,onWork,contours,nil,nil,3500,true)
- end
- 
-+local openSurveyedPaths=setmetatable({},{__mode="k"})
-+-- Only a solve-time direct OpenMap witness may open the controller.
-+-- Held/overview placements and stock narrow-floor traces are not equivalent.
-+function AT.GetPublishedOpenMapSurveyedChart(path,verify)
-+    local mark=openSurveyedPaths[path]
-+    if mark and path.surveyedNarrowOrigin
-+        and (not verify or mark.current() and call(AT.DoesPublishedWaypointMatch,path,mark.owner,nil)==true) then
-+        return path.surveyedNarrowOrigin.map
-+    end
-+end
-+
- function api.WalkPinnedPath(owner,from,to,callback,onWork)
-     if from and from.surveyedNarrowOrigin then
-         local W,X,Y=project(from)
-         local _,_,z=call(UnitPosition,"player")
--        if call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
-+        local valid,witness,openOwner=call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)
-+        if valid~=true then return nil,"projection" end
-         local exact=surveyedLeg(from,to,false,true,nil,nil,true)
--        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
-+        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true
-+            or witness and not witness() then return nil,"projection" end
-         exact.surveyedNarrowOrigin,exact.surveyedNarrowTarget=from,to
-+        if witness then openSurveyedPaths[exact]={current=witness,owner=openOwner} end
-         callback(exact);return function()end
-     end
-     local rule=from and to and from.map==to.map and coastArcRules[from.map]
-@@ -13395,7 +13409,7 @@
- end
- 
- -- A physically corroborated single-layer narrow stand can rejoin only
---- its already surveyed, directional stock-pin route. This is never a
-+-- its already surveyed, directional pin route. This is never a
- -- general allowance for another platform, close-by destination, or floor.
- function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
-     local maps,character,settings=C_Map,AT.char,AT.db
-@@ -13409,6 +13423,8 @@
-     local body=UnitPosition
-     local kind=Enum and Enum.UIMapType
-     local root=world==0 and 1415 or 1414
-+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
-+    local openSource
-     local function off(fn,...)
+@@ -13429,7 +13429,7 @@
          local v=call(fn,...)
          return (not issecretvalue or not issecretvalue(v)) and v==false
-@@ -13421,12 +13437,16 @@
-             and rawequal(city,maps.IsCityMap) and rawequal(pose,maps.GetPlayerMapPosition)
-             and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
-             and rawequal(body,UnitPosition) and side==playerSide() and geometryEvidenceBuild()=="71139"
--            and call(best,"player")==origin.map and call(has)==true
-+            and call(best,"player")==origin.map
-+            and (readPlaced~=nil or (openSource and off(has) or not openSource and call(has)==true))
-             and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
-             and off(UnitOnTaxi,"player") and off(IsFalling) and off(UnitInVehicle,"player")
-             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
      end
--    if not status() then return end
-+    local placed=call(has)
-+    if not clean(placed) or type(placed)~="boolean" then return end
-+    openSource=placed==false
-+    if not status(placed) then return end
-     local function typed(id,t,parent)
-         local r=call(info,id)
-         return type(r)=="table" and (not issecretvalue or not issecretvalue(r))
-@@ -13437,6 +13457,14 @@
-     local function currentPin()
-         local nav,source=call(AT.GetWalkingNavigationID)
-         if not finite(nav) or nav~=-1 or issecretvalue and issecretvalue(source) or source~="waypoint" then return end
-+        if openSource then
-+            local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
-+            if not clean(selected) or type(selected)~="table"
-+                or not clean(owner) or type(owner)~="table" or not clean(chart) or chart~=nil
-+                or not (finite(selected.map) and selected.map==origin.map
-+                    and finite(selected.x) and finite(selected.y)) then return end
-+            return selected,owner
-+        end
-         local raw=call(AT.GetNativeUserWaypoint)
-         if type(raw)~="table" or issecretvalue and issecretvalue(raw)
-             or not (finite(raw.map) and finite(raw.x) and finite(raw.y))
-@@ -13468,7 +13496,7 @@
-     local i,j=floor(x/TILE*67)-D.tx*67,floor(y/TILE*67)-D.ty*67
-     local mask,h,layer,narrow=bits(D,i,j)
-     if not mask or layer or not narrow or abs(z-h)>5 then return end
--    local goal=currentPin()
-+    local goal,openOwner=currentPin()
-     local zone=kind and kind.Zone or 3
-     if not goal or target and (target.map~=goal.map or target.x~=goal.x or target.y~=goal.y)
-         or not typed(root,kind and kind.Continent or 2,947)
-@@ -13478,6 +13506,68 @@
-     local guards=factionHazards(world)
-     if not q or not guards or not approachSafe(D,guards,goal,q,p)
-         or not surveyedLeg(origin,goal,true,true,nil,nil,true) then return end
-+    if openOwner then
-+        -- Independently identify the current provider and raw pin; no
-+        -- inferred OpenMap or competing native/Guide/Town owner.
-+        local direct=AT.GetDirectOpenMapWalkProjectionOwner
-+        local witness,sameReaders=call(direct,goal)
-+        if type(witness)~="function" or type(sameReaders)~="function" then return end
-+        local ledger,tiles,components=AT.NQTDB,D.tiles,AT.NQTDB.DryComponents
-+        local index,vector,buildReader=maps.GetMapInfoAtPosition,CreateVector2D,GetBuildInfo
-+        local _,build=call(buildReader)
-+        if not clean(build) or (build~="71139" and build~="71309" and build~="71346") then return end
-+        local function currentOrigin()
-+            local point=call(vector,x,y)
-+            local function xy(v)
-+                if clean(v) and v then return call(v.GetXY,v) end
-+            end
-+            if not clean(point) or not point then return end
-+            local function exact(map,v)
-+                local area,p=call(forward,map,v)
-+                local X,Y=xy(p)
-+                return finite(area) and area==world and finite(X) and finite(Y)
-+                    and (X-x)^2+(Y-y)^2<=.03^2
-+            end
-+            local function inverseAt(map)
-+                local ok,id,v=pcall(inverse,world,point,map)
-+                if not ok or not clean(id) or not clean(v) or (id~=map and (id~=nil or v~=nil)) then return end
-+                if v==nil then return "blank" end
-+                local u,vcoord=xy(v)
-+                if not finite(u) or not finite(vcoord) or u<0 or u>1 or vcoord<0 or vcoord>1 then return end
-+                if u==0 and vcoord==0 then return "blank" end
-+                if exact(map,v) then return "verified",u,vcoord end
-+            end
-+            local scoped=inverseAt(origin.map)
-+            if scoped=="verified" then return true end
-+            if scoped~="blank" then return end
-+            local verified,u,v=inverseAt(root)
-+            if verified~="verified" then return end
-+            local hit=call(index,root,u,v)
-+            if not clean(hit) or type(hit)~="table" then return end
-+            local id,kind,parent=rawget(hit,"mapID"),rawget(hit,"mapType"),rawget(hit,"parentMapID")
-+            return finite(id) and id==origin.map and finite(kind) and kind==zone and finite(parent) and parent==root
-+        end
-+        local function current()
-+            local function ledgerStill()
-+                local _,b=call(buildReader)
-+                return clean(b) and b==build and rawequal(GetBuildInfo,buildReader)
-+                    and rawequal(AT.NQTDB,ledger) and ledger.RouteWorlds and rawequal(ledger.RouteWorlds[world],D)
-+                    and rawequal(D.tiles,tiles) and rawequal(ledger.DryComponents,components)
-+                    and rawequal(guards,factionHazards(world)) and D.topologyProof==dryFeederTopology[world]
-+                    and rawequal(AT.GetDirectOpenMapWalkProjectionOwner,direct)
-+                    and rawequal(index,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
-+            end
-+            if not ledgerStill() or not status() or not sameReaders() or not exactBody()
-+                or not stockBlank() or not currentOrigin()
-+                or not typed(root,kind and kind.Continent or 2,947)
-+                or not typed(origin.map,zone,root) or not off(city,origin.map) then return false end
-+            local pin,owner=currentPin()
-+            return pin and rawequal(owner,openOwner) and pin.map==goal.map and pin.x==goal.x and pin.y==goal.y
-+                and stockBlank() and exactBody() and status() and witness() and ledgerStill()
-+        end
-+        if current() then return true,current,openOwner end
-+        return
-+    end
-     local current=currentPin()
-     return current and current.map==goal.map and current.x==goal.x and current.y==goal.y and status() and exactBody()
- end
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -3187,6 +3187,37 @@
-     return "Recorded combat area: "..name..(safe(row[9],140) and ("\n"..row[9]) or "")
- end
- 
-+function lifecycle.rankLootSampleArea(qid,item,o,npc,sample,mode,objectives)
-+    if not lifecycle.wants() or not AT.db or AT.db.rankQuestDropRates==false
-+        or AT.db.questHUDCollapsed then return end
-+    if objectives then
-+        -- Direct portrait already read its live log once; use that same
-+        -- list to exclude a duplicate shown counter. Overflow has already
-+        -- done the equivalent unique-objective validation.
-+        if not is(objectives,"table") or #objectives>32 then return end
-+        local count=0
-+        local caption=dropName(field(o,"text"))
-+        local record=lifecycle.overflowRecord(o)
-+        for _,other in ipairs(objectives) do
-+            if field(other,"type")=="item" and (other==o or record and lifecycle.overflowRecord(other)==record
-+                or caption and dropName(field(other,"text"))==caption) then
-+                count=count+1
-+                if count>1 then return end
-+            end
-+        end
-+        if count~=1 then return end
-+    end
-+    local chart=call(AT.GetRankQuestMatchedLootArea,qid,item,o,npc,sample,mode)
-+    local info=id(chart) and call(M and M.GetMapInfo,chart)
-+    local zoneType=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    local name=field(info,"name")
-+    if field(info,"mapType")~=zoneType or not is(name,"string") or #name==0 or #name>80
-+        or not name:find("%S") or name:find("[|%c]") then return end
-+    local actual=info.mapID
-+    if not ordinary(actual) or actual~=nil and actual~=chart then return end
-+    return "Recorded loot area: "..name
-+end
-+
- local function showObjectiveMobTip(owner,liveCombat)
-     local name=owner.mobName
-     if not name then
-@@ -3199,14 +3230,14 @@
-         return
-     end
-     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
--    local sample,mode,itemContext,alternateObjective,alternateContext
-+    local sample,mode,itemContext,alternateObjective,alternateContext,sampleObjective,sampleList
-     if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
-         local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
-         if evidence then
--            local live,description=lifecycle.publishedLootHoverObjective(owner,evidence)
-+            local live,description,activeList=lifecycle.publishedLootHoverObjective(owner,evidence)
-             if not live then hideObjectiveMobTip(owner);return end
-             sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
--            if sample then itemContext=description
-+            if sample then itemContext,sampleObjective,sampleList=description,live,activeList
-             else alternateObjective,alternateContext=live,description end
+-    local function status()
++    local function status(readPlaced)
+         return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,settings)
+             and settings.enabled~=false and settings.showQuestRoute~=false
+             and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+@@ -13461,8 +13461,7 @@
+             local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
+             if not clean(selected) or type(selected)~="table"
+                 or not clean(owner) or type(owner)~="table" or not clean(chart) or chart~=nil
+-                or not (finite(selected.map) and selected.map==origin.map
+-                    and finite(selected.x) and finite(selected.y)) then return end
++                or not (finite(selected.map) and finite(selected.x) and finite(selected.y)) then return end
+             return selected,owner
          end
-     end
-@@ -3278,6 +3309,10 @@
-     local recent=hasRecent and not recorded and sparseBuild~=71346 and liveEvidence
-         and lifecycle.currentPortraitOpenedTip(qid,item,liveEvidence,npc)
-     local loot=recent or (sample and openedLootText(sample,mode,false) or recorded or source or sparse)
-+    if sampleObjective and not recent then
-+        local area=lifecycle.rankLootSampleArea(qid,item,sampleObjective,npc,sample,mode,sampleList)
-+        if area then loot=loot.."\n"..area end
-+    end
-     local alternate,alternateMode
-     if loot==nil and alternateObjective then
-         alternate,alternateMode=lifecycle.otherModeOpenedSample(qid,item,alternateObjective,npc)
-@@ -3420,7 +3455,7 @@
-     -- ID already checked above. Strip display formatting only.
-     cap=cap:gsub("|Hitem:%d+[^|]*|h%[([^]]+)%]|h","%1")
-     if cap=="" or #cap>180 or cap:find("[|%c]") then return live end
--    return live,("Quest item: %s · %d/%d"):format(cap,have,need)
-+    return live,("Quest item: %s · %d/%d"):format(cap,have,need),list
- end
- 
- function AT.IsRankQuestVendorActionCurrent(qid,owner)
-@@ -4598,7 +4633,9 @@
-     if not id(npc) or shared then return end
-     local sample,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true)
-     if rejected then return end
--    if sample and sample[5]>=build then return openedLootText(sample,mode,false) end
-+    if sample and sample[5]>=build then
-+        return openedLootText(sample,mode,false),nil,lifecycle.rankLootSampleArea(qid,item,objective,npc,sample,mode)
-+    end
-     local recorded=not sample and lifecycle.exactChoiceOpenedTip(qid,item,objective,npc)
-     if recorded then return recorded end
-     local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
-@@ -4642,14 +4679,19 @@
-                     end
-                     if objective then
-                         local ids=owner.overflowNPCs
--                        local note,comparison=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
--                        if comparison then
-+                        local note,comparison,area=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
-+                        if comparison or area then
-                             local anchor=call(tip.GetOwner,tip)
-                             if anchor and type(tip.Hide)=="function" then
-                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
--                            else note=nil end
-+                            else
-+                                if comparison then note=nil end
-+                                area=nil
-+                            end
-                         end
--                        if note then tip:AddLine(note,.88,.82,.66,true)
-+                        if note then
-+                            tip:AddLine(note,.88,.82,.66,true)
-+                            if area then tip:AddLine(area,.88,.82,.66,true) end
-                         elseif AT.db.rankQuestDropRates==false then
-                             tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
-                         else tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true) end
+         local raw=call(AT.GetNativeUserWaypoint)
+@@ -13516,17 +13515,25 @@
+         local index,vector,buildReader=maps.GetMapInfoAtPosition,CreateVector2D,GetBuildInfo
+         local _,build=call(buildReader)
+         if not clean(build) or (build~="71139" and build~="71309" and build~="71346") then return end
+-        local function currentOrigin()
+-            local point=call(vector,x,y)
++        local crossing=goal.map~=origin.map
++        local gx,gy
++        if crossing then
++            local area
++            area,gx,gy=project(goal)
++            if not (finite(area) and area==world and finite(gx) and finite(gy)
++                and q==floor(gx/TILE*67)-D.tx*67 and p==floor(gy/TILE*67)-D.ty*67) then return end
++        end
++        local function chartWitness(chart,X,Y,endpoint)
++            local point=call(vector,X,Y)
+             local function xy(v)
+                 if clean(v) and v then return call(v.GetXY,v) end
+             end
+             if not clean(point) or not point then return end
+             local function exact(map,v)
+                 local area,p=call(forward,map,v)
+-                local X,Y=xy(p)
+-                return finite(area) and area==world and finite(X) and finite(Y)
+-                    and (X-x)^2+(Y-y)^2<=.03^2
++                local a,b=xy(p)
++                return finite(area) and area==world and finite(a) and finite(b)
++                    and (a-X)^2+(b-Y)^2<=.03^2
+             end
+             local function inverseAt(map)
+                 local ok,id,v=pcall(inverse,world,point,map)
+@@ -13537,15 +13544,26 @@
+                 if u==0 and vcoord==0 then return "blank" end
+                 if exact(map,v) then return "verified",u,vcoord end
+             end
+-            local scoped=inverseAt(origin.map)
+-            if scoped=="verified" then return true end
+-            if scoped~="blank" then return end
++            local scoped,a,b=inverseAt(chart)
++            if endpoint then
++                if scoped~="verified" or abs(a-endpoint.x)>1e-7 or abs(b-endpoint.y)>1e-7 then return end
++            elseif scoped=="verified" then return true
++            elseif scoped~="blank" then return end
+             local verified,u,v=inverseAt(root)
+             if verified~="verified" then return end
+             local hit=call(index,root,u,v)
+             if not clean(hit) or type(hit)~="table" then return end
+             local id,kind,parent=rawget(hit,"mapID"),rawget(hit,"mapType"),rawget(hit,"parentMapID")
+-            return finite(id) and id==origin.map and finite(kind) and kind==zone and finite(parent) and parent==root
++            return finite(id) and id==chart and finite(kind) and kind==zone and finite(parent) and parent==root
++        end
++        local function currentGoal()
++            if not crossing then return true end
++            -- Another chart must positively resolve the exact raw destination
++            -- independently of the OpenMap owner and the original signed
++            -- crossing. Neither a missing inverse nor a snapped cell is proof.
++            local mask,_,layer,narrow=bits(D,q,p)
++            return mask and not layer and not narrow and typed(goal.map,zone,root) and off(city,goal.map)
++                and chartWitness(goal.map,gx,gy,goal) and approachSafe(D,guards,goal,q,p)
+         end
+         local function current()
+             local function ledgerStill()
+@@ -13558,7 +13576,7 @@
+                     and rawequal(index,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
+             end
+             if not ledgerStill() or not status() or not sameReaders() or not exactBody()
+-                or not stockBlank() or not currentOrigin()
++                or not stockBlank() or not chartWitness(origin.map,x,y) or not currentGoal()
+                 or not typed(root,kind and kind.Continent or 2,947)
+                 or not typed(origin.map,zone,root) or not off(city,origin.map) then return false end
+             local pin,owner=currentPin()
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -6517,7 +6517,7 @@
- -- This is not the broader item-source resolver. It is a read-only proof for
- -- an already visible actor. Generic Classic and item-only rates never feed it.
- local nativeLootItemFields={"itemID","itemId","objectID","objectId"}
--function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
-+function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode,exactItem)
-     local p=pos(qid) and AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
-     if not p or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
-         or not public(o,"table") or not public(o.type,"string") or o.type~="item"
-@@ -6559,7 +6559,7 @@
-             match=r
-         end
-     end
--    if not match or need~=match[3]
-+    if not match or need~=match[3] or exactItem~=nil and match[2]~=exactItem
-         or not nativeActionIdentity(o,nativeWorldRecordFields,match[1])
-         or not nativeActionIdentity(o,nativeLootItemFields,match[2]) then return end
-     -- A native link can never contradict the item whose caption is shown.
-@@ -6574,6 +6574,28 @@
-     local waves=receipt and receipt[1]==match[2] and receipt[3][build]
-     local counts=waves and waves[mode]
-     return sources,side,build,have,need,display,counts and receipt[2],counts
-+end
-+
-+-- The Rank sample and documented outdoor source must refer to the same
-+-- actor, build, mode and counts. Never reuse a map from another receipt.
-+function AT.GetRankQuestMatchedLootArea(qid,item,o,npc,sample,mode)
-+    if not pos(qid) or not pos(item) or not pos(npc) or not public(sample,"table")
-+        or not pos(sample[1]) or sample[1]~=npc or not pos(sample[5]) or sample[5]~=71346
-+        or not public(o,"table") or not nativeActionIdentity(o,{"questID","questId"},qid)
-+        or not nativeActionIdentity(o,{"objectiveType","typeID","typeId"},1) then return end
-+    local profile=AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
-+    if not profile then return end
-+    local Q=C_QuestLog
-+    local title=value(Q and Q.GetTitleForQuestID,qid)
-+    if value(Q and Q.ReadyForTurnIn,qid)~=false or value(Q and Q.IsQuestFlaggedCompleted,qid)~=false
-+        or value(Q and Q.IsFailed,qid)~=false or value(Q and Q.IsQuestDisabledForSession,qid)~=false then return end
-+    local sources,side,observed,_,_,_,_,counts=AT.GetVerifiedNativeWorldLootRows(qid,o,o.text,profile[2],title,mode,item)
-+    local sideMask=sources and sources[npc]
-+    local same=counts and counts[npc]
-+    if observed==sample[5] and (sideMask==side or sideMask==3) and same
-+        and pos(sample[2]) and pos(sample[3]) and same[1]==sample[2] and same[2]==sample[3] then
-+        return profile[2]
+@@ -3407,6 +3407,45 @@
+     [96821]={"Legging It",14,"aa2aaaaa4e0ab3b2",2,0,{{474459,266850,"Ridgeshade Creeper",6,"Look for Ridgeshade nests along the road in southern Durotar."},{474460,266849,"Ridgeshade Lurker",6,"Look for Ridgeshade nests along the road in southern Durotar."}}},
+     [98512]={"Al'Aketh Assassins",16593,"ffffffffffffffff",0,0,{{477937,254626,"Al'Aketh Assassin",10,"Check the house uphill to the north of the patrol near the Shen’dar Highlands border."}}},
+     [99128]={"Slimy Menace",12,"55155555b1354c4d",1,0,{{479405,285,"Murloc",7,"Search the far shore of Crystal Lake from where Jason Mathers sent you."},{479404,735,"Murloc Streamrunner",4,"Search the far shore of Crystal Lake from where Jason Mathers sent you."}}},
++    -- Current Forever b71346 native quest journal and exact creature records.
++    -- Efficient Games (CC BY 4.0): quests 6870e125d9e7f0b19f3a300e18d5bc9f1edea639,
++    -- creatures 55f4e1a4783898322e18dfaab4ef1c847e7b40d4. These are ways to
++    -- identify a written landmark, not spawn/rate/route/coordinate evidence.
++    [15]={"Investigate Echo Ridge",9,"ffffffffffffffff",1,0,{{380062,257,"Kobold Worker",10,"Look for the workers near Echo Ridge Mine, north of Northshire Abbey.",0}},1429},
++    [21]={"Skirmish at Echo Ridge",9,"ffffffffffffffff",1,0,{{380028,80,"Kobold Laborer",12,"Look for the laborers inside Echo Ridge Mine.",0}},1429},
++    [25]={"Stonetalon Standstill",331,"ffffffffffffffff",2,0,{{381548,3917,"Befouled Water Elemental",12,"Look for the Befouled Water Elementals at Mystral Lake, east of Talondeep Path. The gazebo is a separate objective.",0}},1440},
++    [216]={"Between a Rock and a Thistlefur",331,"ffffffffffffffff",2,0,{{380072,3925,"Thistlefur Avenger",12,"Look for both Thistlefur groups in Thistlefur Village, east of Zoram Strand.",0},{380073,3924,"Thistlefur Shaman",12,"Look for both Thistlefur groups in Thistlefur Village, east of Zoram Strand.",1}},1440},
++    [237]={"In Defense of the King's Lands",38,"ffffffffffffffff",1,0,{{381225,1163,"Stonesplinter Skullthumper",10,"Search the southern hills of Loch Modan for the Skullthumpers and Seers.",0},{381226,1166,"Stonesplinter Seer",10,"Search the southern hills of Loch Modan for the Skullthumpers and Seers.",1}},1432},
++    [246]={"Assessing the Threat",44,"ffffffffffffffff",1,0,{{380202,423,"Redridge Mongrel",10,"Look for the gnoll camps along the southern road in Redridge.",0},{380203,424,"Redridge Poacher",6,"Look for the gnoll camps along the southern road in Redridge.",1}},1433},
++    [275]={"Blisters on the Land",11,"ffffffffffffffff",1,0,{{381205,1040,"Fen Creeper",12,"Look for the Fen Creepers along the Wetlands waterways.",0}},1437},
++    [287]={"Frostmane Hold",1,"ffffffffffffffff",1,0,{{379985,1123,"Frostmane Headhunter",5,"Look for the Frostmane Headhunters inside the hold, southwest of Brewnall Village by Iceflow Lake.",0}},1426},
++    [294]={"Ormer's Revenge",11,"ffffffffffffffff",1,0,{{379954,1020,"Mottled Raptor",10,"Look just west of the bluff at Whelgar Excavation Site for both raptor groups.",0},{379955,1021,"Mottled Screecher",10,"Look just west of the bluff at Whelgar Excavation Site for both raptor groups.",1}},1437},
++    [358]={"Graverobbers",85,"ffffffffffffffff",2,0,{{380273,1941,"Rot Hide Graverobber",8,"Look for Rot Hides at the Mass Graves and Garren's Haunt.",0},{380274,1675,"Rot Hide Mongrel",5,"Look for Rot Hides at the Mass Graves and Garren's Haunt.",1}},1420},
++    [370]={"At War With The Scarlet Crusade",85,"ffffffffffffffff",2,0,{{381100,1662,"Captain Perrine",1,"Find Perrine's group at the ruined tower southwest of Brill.",0},{381101,1537,"Scarlet Zealot",3,"Find Perrine's group at the ruined tower southwest of Brill.",1},{381102,1536,"Scarlet Missionary",3,"Find Perrine's group at the ruined tower southwest of Brill.",2}},1420},
++    [371]={"At War With The Scarlet Crusade",85,"ffffffffffffffff",2,0,{{380300,1664,"Captain Vachon",1,"Find Vachon and the friars at the southeastern ruined tower near Balnir Farmstead.",0},{380301,1538,"Scarlet Friar",5,"Find Vachon and the friars at the southeastern ruined tower near Balnir Farmstead.",1}},1420},
++    [504]={"Crushridge Warmongers",36,"ffffffffffffffff",1,0,{{380499,2287,"Crushridge Warmonger",15,"Hunt the Warmongers inside the Ruins of Alterac.",0}},1416},
++    [516]={"Beren's Peril",130,"ffffffffffffffff",2,0,{{381238,1974,"Ravenclaw Drudger",6,"Look for both Ravenclaw groups inside Beren's Peril, a cave in the hills near the Dalaran wizards.",0},{381239,1973,"Ravenclaw Guardian",6,"Look for both Ravenclaw groups inside Beren's Peril, a cave in the hills near the Dalaran wizards.",1}},1421},
++    [527]={"Battle of Hillsbrad",267,"ffffffffffffffff",2,0,{{381335,2266,"Hillsbrad Farmer",6,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",0},{381336,2360,"Hillsbrad Farmhand",6,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",1},{381337,232,"Farmer Ray",1,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",2},{381338,2403,"Farmer Getz",1,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",3}},1424},
++    [528]={"Battle of Hillsbrad",267,"ffffffffffffffff",2,0,{{380543,2267,"Hillsbrad Peasant",15,"Look for the fleeing peasants around the southern orchards of Hillsbrad Fields.",0}},1424},
++    [536]={"Down the Coast",267,"ffffffffffffffff",1,0,{{381161,2377,"Torn Fin Tidehunter",10,"Look for the Torn Fin murlocs along the Western Strand.",0},{381162,2376,"Torn Fin Oracle",10,"Look for the Torn Fin murlocs along the Western Strand.",1}},1424},
++    [539]={"Battle of Hillsbrad",267,"ffffffffffffffff",2,0,{{380310,2305,"Foreman Bonds",1,"Find the foreman and miners at Azureload Mine, south of Hillsbrad.",0},{380311,2269,"Hillsbrad Miner",10,"Find the foreman and miners at Azureload Mine, south of Hillsbrad.",1}},1424},
++    [549]={"WANTED: Syndicate Personnel",267,"ffffffffffffffff",2,0,{{380164,2260,"Syndicate Rogue",10,"Look for Syndicate members in the ruins of Durnholde Keep, southeast of Tarren Mill.",0},{380165,2261,"Syndicate Watchman",10,"Look for Syndicate members in the ruins of Durnholde Keep, southeast of Tarren Mill.",1}},1424},
++    [6503]={"Ashenvale Outrunners",331,"ffffffffffffffff",2,0,{{383934,12856,"Ashenvale Outrunner",9,"Look for the outrunners in the forest south of Splintertree Post and east of Silverwing Outpost.",0}},1440},
++    [6629]={"Kill Grundig Darkcloud",406,"ffffffffffffffff",2,0,{{382127,11858,"Grundig Darkcloud",1,"Look for Grundig and his brutes in Grimtotem Post, up the path west from Makaba Flathoof.",0},{382128,11912,"Grimtotem Brute",6,"Look for Grundig and his brutes in Grimtotem Post, up the path west from Makaba Flathoof.",1}},1442},
++    [91723]={"Delicate Instruments",12,"ffffffffffffffff",0,0,{{463305,476,"Kobold Geomancer",8,"Look for the Kobold Geomancers in Jasperlode Mine. The Tower of Azora is the hand-in.",2}},1429},
++    [94483]={"Show Them How It's Done",16591,"aa2aaaaa4e0ab3b2",2,0,{{476938,270667,"Farholde Priest",8,"Look for Farholde Priests and Scouts at the training camps south of the river.",0},{468778,257926,"Farholde Scout",12,"Look for Farholde Priests and Scouts at the training camps south of the river.",1}},2548},
++    [94532]={"Gnoll Infestation",16591,"aa2aaaaa4e0ab3b2",2,0,{{468849,255770,"Redridge Mystic",8,"Look for the gnolls in the hills southwest of Rog'mar.",0},{468850,255772,"Redridge Trapper",8,"Look for the gnolls in the hills southwest of Rog'mar.",1},{468851,255769,"Redridge Brute",6,"Look for the gnolls in the hills southwest of Rog'mar.",2}},2548},
++    [94614]={"Freshwater Fiends",16591,"55155555b1354c4d",1,0,{{468989,258574,"Mudfin Warrior",8,"Look for the Mudfin murlocs along the river west of Wheeler's Grange.",0},{468990,258573,"Mudfin Oracle",8,"Look for the Mudfin murlocs along the river west of Wheeler's Grange.",1}},2548},
++    [94745]={"Carving a Path",16591,"aa2aaaaa4e0ab3b2",2,0,{{469108,256795,"Twilight Fanatic",8,"Look for all three Twilight groups inside the Twilight's Shroud fortress.",1},{469107,256797,"Twilight Corrupter",8,"Look for all three Twilight groups inside the Twilight's Shroud fortress.",0},{470758,256799,"Twilight Champion",8,"Look for all three Twilight groups inside the Twilight's Shroud fortress.",2}},2548},
++    [94877]={"Saving Sunnyglade",16591,"55155555b1354c4d",1,0,{{469290,256952,"Twilight Raider",8,"Look for the Twilight groups in Sunnyglade, northwest of Farholde Keep.",2},{469291,254560,"Twilight Shadowmancer",8,"Look for the Twilight groups in Sunnyglade, northwest of Farholde Keep.",3},{469292,256798,"Twilight Neophyte",8,"Look for the Twilight groups in Sunnyglade, northwest of Farholde Keep.",4}},2548},
++    [95118]={"Saltwater Savages",16591,"ffffffffffffffff",0,0,{{469848,256801,"Murloc Warrior",8,"Look for the murlocs along the Eastwind Shore.",2},{469849,255898,"Murloc Oracle",8,"Look for the murlocs along the Eastwind Shore.",3}},2548},
++    [95119]={"Unfriendly Competition",16591,"ffffffffffffffff",0,0,{{469850,257901,"Eastsea Buccaneer",10,"Look for the pirates along the Eastwind Shore beaches north of Powderfuse Port.",0},{469851,257910,"Eastsea Musketeer",10,"Look for the pirates along the Eastwind Shore beaches north of Powderfuse Port.",1}},2548},
++    [95643]={"Indiscriminate Purge",16591,"55155555b1354c4d",1,0,{{471123,261711,"Empowered Brute",5,"Look for the ritualists and empowered brutes in the caves underneath Sunnyglade.",1},{471124,262169,"Twilight Ritualist",5,"Look for the ritualists and empowered brutes in the caves underneath Sunnyglade.",2}},2548},
++    [95793]={"Stemming the Demon Tide",616,"ffffffffffffffff",0,0,{{471579,249229,"Felguard Sentinel",12,"Look for the Felguard Sentinels in the ruins of Dae'gun.",2}},2482},
++    [97284]={"Vahlarriel's Vengeance",405,"ffffffffffffffff",0,0,{{475729,4663,"Burning Blade Augur",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",0},{475730,4664,"Burning Blade Reaver",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",1},{475731,4665,"Burning Blade Adept",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",2},{475732,4666,"Burning Blade Felsworn",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",3}},1443},
++    [97453]={"Weed Whacked",33,"aa2aaaaa4e0ab3b2",2,0,{{475953,269175,"Carnivorous Weed",6,"Look for the Carnivorous Weeds just outside the camp, south of Grom'gol.",0}},1434},
++    [98070]={"Stop the Screeching",400,"aa2aaaaa4e0ab3b2",2,0,{{476885,4100,"Screeching Harpy",5,"Look for the three harpy groups in Screeching Canyon.",0},{476833,4101,"Screeching Roguefeather",5,"Look for the three harpy groups in Screeching Canyon.",2},{476886,4104,"Screeching Windcaller",5,"Look for the three harpy groups in Screeching Canyon.",1}},1441},
++    [98297]={"Stopping the Cycle",11,"55155555b1354c4d",1,0,{{477301,271373,"Subdued Dragonspawn",1,"At the Dragonmaw Gates, deal with any warlocks still holding the dragonspawn before fighting it.",3}},1437},
+ }
+ local function uniqueHuntLandmark(o,quest)
+     if not public(o,"table") or not public(o.type,"string") or (o.type~="monster" and o.type~="kill")
+@@ -3482,6 +3521,23 @@
+         if type(UnitClass)~="function" then return end
+         local ok,_,_,class=pcall(UnitClass,"player")
+         if not ok or not pos(class) or class~=p[5] then return end
 +    end
++    if p[7] then
++        -- Exact outdoor base chart only. A selected world map, parent-chart
++        -- alias, phase/instance floor, or unreadable chart isn't proof.
++        local map=value(C_Map and C_Map.GetBestMapForUnit,"player")
++        if map~=p[7] or value(IsInInstance)~=false then return end
++        local scene=value(C_Map and C_Map.GetMapInfo,map)
++        if not public(scene,"table") or not pos(scene.mapID) or scene.mapID~=map
++            or not pos(scene.mapType) or scene.mapType~=3
++            or not nativeActionIdentity(o,{"storageIndex"},exact[6]) then return end
++        local index=value(Q.GetLogIndexForQuestID,qid)
++        local current=pos(index) and value(Q.GetInfo,index)
++        if not public(current,"table") or not pos(current.questID) or current.questID~=qid
++            or not public(current.title,"string") or current.title~=p[1]
++            or not (public(current.isHidden,"nil") or public(current.isHidden,"boolean") and not current.isHidden)
++            or not (public(current.isComplete,"nil") or public(current.isComplete,"boolean") and not current.isComplete
++                or public(current.isComplete,"number") and current.isComplete==0) then return end
+     end
+     return exact[5]
  end
- 
- -- Unsupported clients do not gain world marks or rewrite the existing Rank
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -1202,10 +1202,12 @@
-     -- normal controller must not turn another measured floor into a pin.
-     local padCoast=pad and walk and (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc)
-         and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)
-+    local narrowChart=walk and snapshot.path.surveyedNarrowOrigin
-+        and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path)
-     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
-         or snapshot.path.freewindApproach and not padLift
-         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
--        or snapshot.path.surveyedNarrowOrigin
-+        or snapshot.path.surveyedNarrowOrigin and not narrowChart
-         or (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc) and not padCoast
-         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
-         or call(AT.GetWalkingTravelSuspension)~=nil) then
-@@ -1572,6 +1574,11 @@
-             return
-         end
-     end
-+    if narrowChart and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,true)~=narrowChart then
-+        call(AT.ReplanQuestWalking,snapshot.path)
-+        suspendWorldProjection("OpenMap surveyed origin or pin changed")
-+        return
-+    end
-     if padCoast and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)~=padCoast then
-         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
-         return
