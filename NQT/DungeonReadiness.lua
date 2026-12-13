@@ -1188,12 +1188,13 @@ end
 local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
 -- An already accepted dungeon quest needs no second slot. Only use
 -- complete, indexed native progress and the current by-ID reward.
-local function heldDungeonPayout(q,def,snapshot)
+local function heldDungeonPayout(q,def,snapshot,strictIndex)
     local Q,id=C_QuestLog,q.id
     local index=safe(Q and Q.GetLogIndexForQuestID,id)
     local log=positive(index) and index<=512 and safe(Q.GetInfo,index)
     if not (field(log,"questID")==id and field(log,"title")==q.name
         and field(log,"isHeader")==false and field(log,"isHidden")==false
+        and (not strictIndex or field(log,"isTask")==false and field(log,"level")==field(def,2))
         and q.held==true and q.status=="In log" and q.eligible==true
         and field(field(snapshot,"listedQuestIDs"),id)==true
         and safe(Q.IsOnQuest,id)==true and safe(Q.ReadyForTurnIn,id)==false and safe(Q.IsComplete,id)==false
@@ -1231,6 +1232,29 @@ local function heldDungeonPayout(q,def,snapshot)
     return pending
 end
 
+local function dungeonHasDependency(from,to,known,db,place)
+    local left,seen={from},{}
+    for i=1,32 do
+        if #left==0 then return false end
+        local q=table.remove(left)
+        if q==to then return true end
+        if not seen[q] then
+            seen[q]=true
+            local direct=safe(AT.GetLevelGuideDungeonPrerequisite,q,field(known,q),place)
+            local a=field(field(db,"RecordedStartPrerequisites"),q) or {}
+            local b=field(field(db,"GuideChainPredecessors"),q) or {}
+            local c=field(direct,9) or {}
+            for _,t in ipairs({a,b,c}) do
+                for _,prior in ipairs(t) do
+                    if not positive(prior) or #left>=32 then return true end
+                    left[#left+1]=prior
+                end
+            end
+        end
+    end
+    return #left>0
+end
+
 local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map,withHeld)
     local arrival,entry=plan.arrival,plan.entry
     local slots=field(context,"slots")
@@ -1248,28 +1272,6 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
     local Q=C_QuestLog
     local db=AT.NQTDB or {}
     local members,ids,variants,items={},{},{},{}
-    local function hasDependency(from,to)
-        local left,seen={from},{}
-        for i=1,32 do
-            if #left==0 then return false end
-            local q=table.remove(left)
-            if q==to then return true end
-            if not seen[q] then
-                seen[q]=true
-                local direct=safe(AT.GetLevelGuideDungeonPrerequisite,q,field(known,q),place)
-                local a=field(field(db,"RecordedStartPrerequisites"),q) or {}
-                local b=field(field(db,"GuideChainPredecessors"),q) or {}
-                local c=field(direct,9) or {}
-                for _,t in ipairs({a,b,c}) do
-                    for _,prior in ipairs(t) do
-                        if not positive(prior) or #left>=32 then return true end
-                        left[#left+1]=prior
-                    end
-                end
-            end
-        end
-        return #left>0
-    end
     local heldCount,pickupCount=0,0
     for _,r in ipairs(plan.rows) do
         -- The base census marks later offers `batch` before this comparison.
@@ -1303,7 +1305,8 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
                 and safe(Q and Q.IsOnQuest,id)==false and (not withHeld
                     or safe(_G.GetQuestLogRewardXP,id)==q.exactXP)) then return end
             for _,m in ipairs(members) do
-                if hasDependency(id,m.questID) or hasDependency(m.questID,id) then return end
+                if dungeonHasDependency(id,m.questID,known,db,place)
+                    or dungeonHasDependency(m.questID,id,known,db,place) then return end
             end
             -- Quest items for two payouts cannot be treated as separate
             -- just because the two pickups appear at different contacts.
@@ -1330,6 +1333,107 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
         placeID=place.id,instanceID=arrival.instanceID,entryMap=entry.mapID,members=members}
 end
 
+-- Review an already-held ordinary dungeon course when there is nothing
+-- new to pick up in it. This is not a verified run or ranked XP forecast.
+-- The existing census owns membership/eligibility; refresh the same exact
+-- stock held phase on use, without reading or writing routes.
+local function heldReviewCandidate(plan)
+    local entry,arrival=plan.entry,plan.arrival
+    return plan.inLogCount>=1 and plan.inLogCount<=3 and plan.readyPickupCount==0
+        and plan.readyToTurnIn==0 and not (plan.exteriorPickupCount or plan.openPickup or plan.openMenuPickup
+            or plan.belowBand or plan.aboveBand or plan.accessStatus~="not_verified"
+            or splitOrGatedRuns[arrival.instanceID] or entry.territoryWarning)
+        and positive(entry.mapID) and positive(arrival.instanceID)
+end
+local function heldReviewScope(snapshot,c,map)
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    return version=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and c.aboveBandDungeonPrep~=false and c.rawMapID==map and snapshot.currentPlaceID=="zone:"..map
+        and c.inInstance==false and c.onTaxi==false and c.raid==false
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
+        and safe(UnitIsDeadOrGhost,"player")==false and safe(AT.GetLevelGuidePlayerZoneChart,map)==map
+end
+local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map)
+    local Q=C_QuestLog
+    local known,db=AT.ForeverLevelGuideQuests,AT.NQTDB or {}
+    local members,seen,items,amount={},{},{},0
+    for _,r in ipairs(plan.rows) do
+        if r.state=="held" or r.state=="reward_deferred" then
+            local q,id=r.quest,r.questID
+            local def=field(known,id)
+            local minimum,kind,questName=field(def,1),field(def,4),field(def,9)
+            local objs=field(def,10)
+            local memberships=safe(AT.ForeverDungeonsForQuest,id)
+            local nativeLevel=safe(Q and Q.GetQuestDifficultyLevel,id)
+            if not (r.state=="held" and kind==81 and title(questName) and questName==q.name
+                and positive(minimum) and minimum==q.min and c.level>=minimum and positive(nativeLevel)
+                and nativeLevel==q.level and nativeLevel==field(def,2) and q.verifiedLevel and q.confirmed and q.fits
+                and positive(q.exactXP) and field(snapshot.completed,id)==false and not seen[questName]
+                and usable(memberships,"table") and #memberships==1 and field(memberships,1)==place.name
+                and usable(objs,"table") and #objs>=1 and #objs<=8
+                and not (q.lowXP or q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.journeyCarriedStartItem
+                    or q.levelingPayoutDelay or q.levelingReputationDelay or q.levelingStandingGoal or q.dungeonNeedsPrior
+                    or q.waitingForWool or q.waitingForSilk or field(snapshot.hiddenQuestIDs,id)
+                    or field(snapshot.retiredPending,id) or field(owner.levelGuideTurnIns,id)
+                    or field(AT.ForeverLevelingCompletionWindows,id))
+                and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
+                and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true
+                and safe(Q.IsQuestDisabledForSession,id)==false and safe(Q.IsQuestTrivial,id)==false
+                and safe(Q.IsRepeatableQuest,id)==false and safe(Q.GetRequiredMoney,id)==0
+                and heldDungeonPayout(q,def,snapshot,true)) then return end
+            for _,m in ipairs(members) do
+                if dungeonHasDependency(id,m.id,known,db,place) or dungeonHasDependency(m.id,id,known,db,place) then return end
+            end
+            for _,objective in ipairs(objs) do
+                if field(objective,1)==2 then
+                    local item=field(objective,2)
+                    if not positive(item) or items[item] and items[item]~=id then return end
+                    items[item]=id
+                end
+            end
+            seen[questName]=true
+            members[#members+1]={id=id,name=questName,xp=q.exactXP}
+            amount=amount+q.exactXP
+        end
+    end
+    if #members~=plan.inLogCount then return end
+    table.sort(members,function(a,b) return a.id<b.id end)
+    local first=members[1]
+    local steps={}
+    for i,m in ipairs(members) do
+        steps[i]={kind="objectives",questID=m.id,title=m.name,
+            detail="Already in your log. Review unfinished objectives in the Dungeon Guide.",
+            actionable=i==1,routeEvidence="none"}
+    end
+    local entryName=plan.entry.name
+    if not title(entryName) then return end
+    steps[#steps+1]={kind="inspect",title="Check party and entry",
+        detail="Recorded entrance area: "..entryName..". Entry, travel and one run are not verified.",
+        actionable=false,routeEvidence="unknown"}
+    return {kind="dungeon",stage="held_review",id=place.id..":held:"..first.id,title=place.name,mapID=map,
+        disposition="actionable",steps=steps,heldMembers=members,
+        evidence={available=0,reportedXP=amount,estimatedXP=0,unknownRewards=0},
+        token={owner=owner,guid=guid,level=c.level,faction=c.faction,mapID=map,rawMapID=map,placeID=place.id,
+            questID=first.id,party=plan.groupStatus,entryMap=plan.entry.mapID,method="held_dungeon_review"}}
+end
+
+function AT.SameLevelingHeldDungeonReview(a,b)
+    if not (type(a)=="table" and type(b)=="table" and a.stage=="held_review" and b.stage=="held_review"
+        and a.id==b.id and a.title==b.title and a.disposition==b.disposition and a.disposition=="actionable"
+        and type(a.token)=="table" and type(b.token)=="table"
+        and type(a.heldMembers)=="table" and type(b.heldMembers)=="table"
+        and #a.heldMembers==#b.heldMembers) then return false end
+    for _,k in ipairs({"owner","guid","faction","level","rawMapID","mapID","placeID","questID","party","entryMap","method"}) do
+        if a.token[k]~=b.token[k] then return false end
+    end
+    for i,x in ipairs(a.heldMembers) do
+        local y=b.heldMembers[i]
+        if x.id~=y.id or x.name~=y.name or x.xp~=y.xp then return false end
+    end
+    return true
+end
+
 function AT.CollectLevelingDungeonActivities(snapshot,context)
     local list={}
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
@@ -1339,7 +1443,9 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         or not positive(map) or snapshot.currentMap~=map
         or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
-    local courses,earlyMenus={},{}
+    local courses,earlyMenus,heldReviews={},{},{}
+    local canHeldReview=heldReviewScope(snapshot,context,map)
+    local heldBudget=6
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
@@ -1353,6 +1459,12 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand,earlyMenus)
                 above=verifiedRow~=nil and plan.aboveBand
                 below=verifiedRow~=nil and plan.belowBand
+            end
+            if canHeldReview and #heldReviews<2 and plan and not (step and step.kind=="pick_up")
+                and heldReviewCandidate(plan) and plan.inLogCount<=heldBudget then
+                heldBudget=heldBudget-plan.inLogCount
+                local review=buildHeldDungeonReview(plan,place,snapshot,context,owner,guid,map)
+                if review then heldReviews[#heldReviews+1]=review end
             end
             if step and step.kind=="pick_up" then
                 local p,quest,stillUnheld,openActor,menuLevel
@@ -1526,5 +1638,6 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         end
     end
     table.sort(list,function(a,b) return a.id<b.id end)
+    if #heldReviews>0 then list.heldReviews=heldReviews end
     return list
 end

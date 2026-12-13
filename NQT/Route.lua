@@ -685,6 +685,28 @@ local function manualTaxiPose(t,initial)
     return true
 end
 
+-- When the raw zone settles after the last in-flight poll, use the
+-- already-owned receipt only to try the ordinary solver from a new,
+-- independently verified ground pose. The receipt's world and pin do
+-- not change, and the captured chart never supplies new coordinates.
+local function currentManualTaxiGround(t)
+    local map=call(t.best,"player")
+    if not finite(map) or map<=0 or map%1~=0 then return end
+    if map==t.map then
+        if manualTaxiPose(t,true) then return t end
+        return
+    end
+    local now=call(GetTime)
+    if not finite(now) or now<t.at or now-t.at>.8 then return end
+    local ground={}
+    for k,v in pairs(t) do ground[k]=v end
+    ground.map=map
+    -- manualTaxiPose proves typed outdoor chart, same world and side,
+    -- current raw owner and epoch, matching native forward/inverse
+    -- position and actual admitted dry floor on the NEW chart.
+    if manualTaxiPose(ground,true) then return ground end
+end
+
 local function setTaxiRouteReceipts(a,b)
     taxiAuto,taxiManual=a,b
     local active=a~=nil or b~=nil
@@ -3093,8 +3115,8 @@ function AT.InitQuestRoute()
                     -- The first positively off-taxi control signal consumes
                     -- this receipt even if the dry state is still unreadable.
                     setTaxiRouteReceipts(taxiAuto,nil)
-                    wakingManual=not normal and manualTaxiPose(manual,true)
-                    if wakingManual then manualTaxiWake=manual end
+                    wakingManual=not normal and currentManualTaxiGround(manual)
+                    if wakingManual then manualTaxiWake=wakingManual end
                 end
                 if normal or wake or advanced or moved or first or outside or wakingManual
                     or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end

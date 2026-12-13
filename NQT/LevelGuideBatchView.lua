@@ -8502,6 +8502,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         self.activityContextForBoard=c
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
+        self.activityDecision.heldDungeons=cached.dungeon.heldReviews
         local payout=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources)
         self.activityDecision.payout=payout
         local field=areaPicker.fieldGuide
@@ -9141,6 +9142,30 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if p.kind=="bag" or p.kind=="payout" then return end -- informational; the player acts in-game
                 local t=p.token
                 if p.kind=="dungeon" then
+                    if p.stage=="held_review" then
+                        -- Temporary read-only Browse. The plan does not
+                        -- accept or track a quest or choose a travel path.
+                        local fresh=read(w.RefreshJourneyEvidence,w)==true and frame:RefreshLevelingActivity()
+                        for _,after in ipairs(fresh and fresh.heldDungeons or {}) do
+                            if read(AT.SameLevelingHeldDungeonReview,p,after)==true
+                                and type(w.ShowJourneyAreaInBrowser)=="function" then
+                                for _,place in ipairs(w.result.places or {}) do
+                                    if place.kind=="dungeon" and place.id==after.token.placeID then
+                                        for _,q in ipairs(place.quests or {}) do
+                                            if q.id==after.token.questID and q.confirmed and q.held and q.status=="In log" then
+                                                planBoard:Close()
+                                                w.ShowJourneyAreaInBrowser(place,q,true)
+                                                return
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        planBoard.notice="Dungeon quest progress changed. Review the refreshed plans."
+                        frame:Update()
+                        return
+                    end
                     -- Use chooses the exact local preparation step, not an
                     -- instance/wing, not a route, and not a quest accept.
                     local admitted=frame:RevalidateDungeonBoardPickup(p)
@@ -9435,6 +9460,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or comparison~=walkCandidate and read(AT.LevelingApproachRequest,self.activityContextForBoard,comparison)~=nil)
                 d.walkBusy,d.walkMonitor=working,self.walkEvidence~=nil
             else d,comparison=displayOutdoor(zones),nil end
+        end
+        if not dungeonPlan or dungeonPlan.disposition~="actionable" then
+            local held=activity and activity.heldDungeons
+            if held and held[1] then
+                -- Held work is a distinct secondary card, never a new
+                -- available quest, ranking input, or a recommended run.
+                dungeonPlan,dungeonOptions,differentContacts=nil,nil,nil
+                if comparison then d.alternatives[#d.alternatives+1]=held[1]
+                else table.insert(d.alternatives,1,held[1]) end
+                if not d.winner and held[2] then table.insert(d.alternatives,2,held[2]) end
+                if d.winner and d.winner.kind=="outdoor" then
+                    for _,option in ipairs(d.alternatives) do
+                        if option.kind=="outdoor" and option.disposition=="actionable" and option.id~=d.winner.id then
+                            d.compareAlternatives=true;break
+                        end
+                    end
+                end
+            end
         end
         if dungeonPlan then
             if activity.winner and activity.winner.kind=="dungeon" and activity.winner.id==dungeonPlan.id then
@@ -10015,11 +10058,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local live=planner and knownLocation and not capped and frame.activityDecision
             local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)
+            local held=live and live.heldDungeons and live.heldDungeons[1]
             local payout=live and live.payout
             local gate=live and not autoNext and scoutRecovery~="full"
                 and desk and not (desk.chosen or desk.chapterRun or desk.preview or desk.roadbook or desk.followHere)
                 and emptyPane.GetGate(w.result,areas,live)
             local freeReview=live and not (chapterReview or autoNext or payout or bag or gate or frame.dungeonManualOwner)
+            local heldReview=freeReview and held and not (dungeonPlan and dungeonPlan.disposition=="actionable")
             local canReviewDungeon=freeReview and not dungeonPlan
             local pickup=freeReview and (not dungeonPlan or dungeonPlan.disposition~="actionable")
                 and frame.activityContextForBoard and frame.activityContextForBoard.aboveBandDungeonPrep~=false
@@ -10049,7 +10094,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout)
-            elseif gate or scoutRecovery and not autoNext then
+            elseif gate or scoutRecovery and not (autoNext or heldReview) then
                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
@@ -10064,6 +10109,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or "No travel is needed to open it. Complete the quest before collecting XP.")
                 else emptyPane.next:SetText(bag.blockers[#bag.blockers] or "Quest availability needs to be checked.") end
                 emptyPane.compare.caption:SetText("Inspect bag quest")
+                emptyPane.compare:Show()
+            elseif heldReview and emptyPane.compare then
+                emptyPane.title:SetText("Dungeon quests already in progress")
+                emptyPane.summary:SetText("Review unfinished quests in "..held.title..". No new quest slots needed.")
+                emptyPane.next:SetText("Party, entry, travel and a single run are not verified.")
+                emptyPane.compare.caption:SetText("Review held quests")
                 emptyPane.compare:Show()
             elseif dungeonPlan and emptyPane.compare then
                 -- This is not an outdoor quest start. A dungeon quest

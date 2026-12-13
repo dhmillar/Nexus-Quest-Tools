@@ -60,6 +60,7 @@ local function samePreview(a,b)
         end
         if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
     end
+    if a.stage=="held_review" and not AT.SameLevelingHeldDungeonReview(a,b) then return false end
     if (a.dungeonRemaining or b.dungeonRemaining)
         and not AT.SameLevelingDungeonRemaining(a.dungeonRemaining,b.dungeonRemaining) then return false end
     if (a.dungeonRewardCourse or b.dungeonRewardCourse)
@@ -393,7 +394,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if self.preview then
             local before=self.preview
             local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans
-                or before.kind=="dungeon" and prepOptions or choices
+                or before.kind=="dungeon" and before.stage=="prep" and prepOptions or choices
             for _,p in ipairs(scope) do
                 if samePreview(before,p) then preview=p;break end
             end
@@ -410,6 +411,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
         local empty=#choices==0
         local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
+                or preview.stage=="held_review" and "Review dungeon quests in your log"
                 or preview.kind=="payout" and (preview.token and preview.token.method=="native_reward_dialog"
                     and "Review the open hand-in" or "Review the nearby hand-in") or "Review before you go")
             or self.bagOnly and "Quest starters in your bags" or receipt and "Hand-in recorded" or "Choose your next plan"
@@ -467,6 +469,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.accent,c,9,4,33,2)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
+                local held=dungeon and p.stage=="held_review"
                 local dungeonXP=dungeon and p.dungeonRewardCourse
                 local remaining=dungeon and not dungeonXP and p.dungeonRemaining
                 local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
@@ -482,6 +485,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 local tag=short and (h.unchecked and "NEXT LEVEL / TRAVEL NOT VERIFIED" or "NEXT LEVEL / ONE QUEST")
                     or steady and "SUSTAINED / ZONE PLAN"
                     or earlier and (h.yards and "SHORTER CHECKED WALK" or "EARLIER VERIFIED PICKUP")
+                    or held and "DUNGEON / ALREADY IN LOG"
                     or p and (samePlan(p,decision.winner) and "RECOMMENDED / " or "")
                     ..(dungeon and p.stage=="prep" and ((aboveBand or belowBand) and "DUNGEON QUEST ONLY" or "DUNGEON PREP") or kinds[p.kind])
                 fieldText(c.tag,c,12,10,fieldW,15,tag or "PLAN STATUS")
@@ -530,7 +534,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     risk=p.provenance and p.provenance.reward=="gated" and "Reputation required for payout"
                         or "Payout only after completing the quest"
                 end
-                if dungeonXP then
+                if held then
+                    avail=("%d in log / no new pickup"):format(#p.heldMembers)
+                    xp=("%s reported XP after hand-in%s"):format(numbers(p.evidence.reportedXP),#p.heldMembers==1 and "" or "s")
+                    risk="No new quest slot needed"
+                elseif dungeonXP then
                     avail=("%d verified quest pickups"):format(#dungeonXP.own.members)
                     xp=("First quest: %s XP after hand-in"):format(numbers(int(p.evidence.reportedXP)))
                     risk=("%s XP after all hand-ins / %s needed"):format(numbers(dungeonXP.amount),numbers(dungeonXP.gap))
@@ -561,7 +569,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
                         or party..". Entry and travel not verified."
                 end
-                if dungeonXP then
+                if held then
+                    note="No pickup needed. Party, entry, travel and one run unverified."
+                elseif dungeonXP then
                     note=("%s: %s XP. Entry, travel and one run unverified.")
                         :format(dungeonXP.comparedTitle,numbers(dungeonXP.comparedXP))
                 elseif remaining then
@@ -635,7 +645,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
                 local openedOffer=p and dungeon and p.token and (p.token.inPerson or p.token.earlyMenu)
-                c.use.caption:SetText(chapterVisible and "Follow chapter" or openedOffer and "Review in guide"
+                c.use.caption:SetText(chapterVisible and "Follow chapter" or held and "Review in guide" or openedOffer and "Review in guide"
                     or dungeon and "Use prep plan" or short and "Use next level"
                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
                 c.use:SetShown(not not p and not bag and not payout and p.disposition=="actionable" and mode~="unknownLocation"
