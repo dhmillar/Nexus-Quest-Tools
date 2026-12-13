@@ -312,7 +312,7 @@ end
 -- positively current native quest. Use only an exact native body round
 -- trip on signed ordinary ground; this does not grant arrival authority.
 local coldTrackingConflicts={"IsSuperTrackingCorpse","IsSuperTrackingUserWaypoint","IsSuperTrackingMapPin","IsSuperTrackingContent"}
-local function coldNearbyQuestOrigin(maps,map,quest,stale)
+local function coldNearbyQuestOrigin(maps,map,quest,stale,zero)
     local db,character,log,stock=AT.db,AT.char,C_QuestLog,C_SuperTrack
     if not db or db.autoFocus~=true or db.enabled==false or db.showQuestRoute==false or not character
         or not ordinary(log) or type(log)~="table" or not ordinary(stock) or type(stock)~="table"
@@ -320,6 +320,15 @@ local function coldNearbyQuestOrigin(maps,map,quest,stale)
     local forward,inverse,best,info,city,position,body=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,
         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,UnitPosition
     local channel,global=log.GetNextWaypointForMap,log.GetNextWaypoint
+    local pinHas,pinGet=maps.HasUserWaypoint,maps.GetUserWaypoint
+    local function noStockPin()
+        if not zero then return true end
+        if not rawequal(pinHas,maps.HasUserWaypoint) or not rawequal(pinGet,maps.GetUserWaypoint)
+            or type(pinHas)~="function" or type(pinGet)~="function" then return false end
+        local read,has=pcall(pinHas)
+        local ok,pin=pcall(pinGet)
+        return read and ok and ordinary(has) and has==false and ordinary(pin) and pin==nil
+    end
     local _,build=call(GetBuildInfo)
     if not ordinary(build) or build~="71139" and build~="71309" and build~="71346" then return end
     local function stillOwner()
@@ -341,7 +350,7 @@ local function coldNearbyQuestOrigin(maps,map,quest,stale)
             and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
     end
-    if not stillOwner() or not onGround() then return end
+    if not stillOwner() or not onGround() or not noStockPin() then return end
     local function noOtherTracker()
         local types=Enum and Enum.SuperTrackingType
         if types and types.Quest~=nil then
@@ -359,7 +368,7 @@ local function coldNearbyQuestOrigin(maps,map,quest,stale)
         local x,y=call(channel,quest,map)
         if not frac(x,y) or x==0 and y==0 then return end
         local m,u,v=call(global,quest)
-        if not ordinary(m) or not ordinary(u) or not ordinary(v) or stale and not finite(m) then return end
+        if not ordinary(m) or not ordinary(u) or not ordinary(v) or (stale or zero) and not finite(m) then return end
         if (m~=nil or u~=nil or v~=nil) and (not finite(m) or m~=map or not frac(u,v) or x~=u or y~=v) then return end
         return x,y
     end
@@ -379,6 +388,14 @@ local function coldNearbyQuestOrigin(maps,map,quest,stale)
             and parent==(world==0 and 1415 or 1414)
     end
     if not knownChart() then return end
+    if zero then
+        -- Rule out the real geographic map corner. The invalid stock
+        -- sample itself never supplies the origin, floor, or arrival.
+        local w,p=call(forward,map,call(CreateVector2D,0,0))
+        local x,y
+        if ordinary(p) and p then x,y=call(p.GetXY,p) end
+        if not finite(w) or w~=world or not finite(x) or not finite(y) or (wx-x)^2+(wy-y)^2<=4^2 then return end
+    end
     local mapped,v=call(inverse,world,call(CreateVector2D,wx,wy),map)
     if not finite(mapped) or mapped~=map or not ordinary(v) or not v then return end
     local x,y=call(v.GetXY,v)
@@ -402,23 +419,30 @@ local function coldNearbyQuestOrigin(maps,map,quest,stale)
     local _,currentBuild=call(GetBuildInfo)
     local ox,oy=goal()
     local clear,p=pcall(position,map,"player")
-    local validPose=clear and ordinary(p) and p==nil and not stale
-    if stale and clear and ordinary(p) and p then
+    local validPose=clear and ordinary(p) and p==nil and not stale and not zero
+    if (stale or zero) and clear and ordinary(p) and p then
         local u,v=call(p.GetXY,p)
-        validPose=frac(u,v) and u==stale.x and v==stale.y
+        validPose=frac(u,v) and (zero and u==0 and v==0 or not zero and u==stale.x and v==stale.y)
     end
     local read,P,Q,Z,W=pcall(body,"player")
     if not ordinary(side) or side~=faction or not ordinary(currentBuild) or currentBuild~=build
         or gx~=ox or gy~=oy or not validPose or not read
         or not finite(P) or not finite(Q) or not finite(Z) or not finite(W) or W~=world
         or (P-wx)^2+(Q-wy)^2>.10^2 or math.abs(Z-z)>.50
-        or not stillOwner() or not onGround() or not noOtherTracker() then return end
+        or not stillOwner() or not onGround() or not noOtherTracker() or not noStockPin() then return end
     if stale and not same then
         -- Exact signed floor is static while body, chart, side and build
         -- agree. Recheck role & projections, not the terrain on every paint.
         stale.ground={fn=ground,build=build,side=faction,wx=wx,wy=wy,z=z,x=x,y=y,world=world}
     end
     return x,y,{map=map,x=gx,y=gy}
+end
+
+-- Read-only corroboration for OpenMap's independent auto-objective
+-- painter. It cannot authorize a pin, ready finisher or manual quest.
+function AT.ReadExactAutoFocusZeroPose(quest,map)
+    local maps=C_Map
+    if maps then return coldNearbyQuestOrigin(maps,map,quest,nil,true) end
 end
 
 local function handoffPoseScope(t,maps,map,quest,source)
@@ -438,6 +462,10 @@ local function nearbyQuestPosition(maps,map,quest,source)
     end
     if v then
         local x,y=call(v.GetXY,v)
+        if source=="nearby" and not scopeTurnIn and finite(x) and finite(y) and x==0 and y==0 then
+            local u,w,goal=coldNearbyQuestOrigin(maps,map,quest,nil,true)
+            if goal and (not t or goal.x==t.targetX and goal.y==t.targetY) then return u,w,goal,true,nil,nil,true end
+        end
         if not t then return x,y end
         if not frac(x,y) then return nil,nil,nil,nil,"position_conflict" end
         local read,wx,wy,z,w=pcall(UnitPosition,"player")
@@ -783,6 +811,7 @@ local function data(quest)
     end
     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
     local exactExit,ex,ey
+    local zeroAuto
     local exit=exteriorWake
     local manualExit=manualTaxiWake
     manualTaxiWake=nil
@@ -802,7 +831,7 @@ local function data(quest)
         px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
-        px,py,coldGoal,gap,originReason,readyBody=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
+        px,py,coldGoal,gap,originReason,readyBody,zeroAuto=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
         if originReason then return nil,originReason end
         if coldGoal or readyBody then recovered,coldGround=true,true end
     end
@@ -870,7 +899,7 @@ local function data(quest)
     end
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
-        readyBody=readyBody,
+        readyBody=readyBody,zeroAuto=zeroAuto==true,
         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
         rawPlayerChart=rawChart}
 end
@@ -1875,6 +1904,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
     local liveSegment,liveFraction=candidate,fraction
     candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
+    if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
     mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
     -- A real reversal can put the high-water trim beyond the safe join cap.

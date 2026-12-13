@@ -1278,6 +1278,50 @@ function AT.RefreshLevelingMaterialOrder(a,s,Q)
     end
     if moved then sortLevelingProspectRows(a);return true end
 end
+local function forecastGroupAdvice(q,snapshot)
+    local fresh=snapshot.levelingForegroundGroupAdvice
+    local hint=fresh and fresh[q.id]
+    if hint~=nil then return hint or nil end -- an explicit one clears a coarse Group tag
+    return q.levelingGroupAdvice
+end
+function AT.RefreshLevelingForegroundGroupAdvice(snapshot,ranked)
+    local Q=C_QuestLog
+    if not (Q and type(ranked)=="table" and id(snapshot.currentMap)
+        and snapshot.currentPlaceID=="zone:"..snapshot.currentMap
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+    local seen,changed,total={},false,0
+    for _,area in ipairs(ranked) do
+        local selected=0
+        for index,row in ipairs(area.rows) do
+            if index>24 or not row.actionable or selected>=4 or total>=18 then break end
+            local src=area.sources[row.id]
+            local q=src and src.quest
+            local catalog=q and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+            if q and id(q.id) and not seen[q.id] and q.confirmed and q.fits and q.status=="Pick up"
+                and not q.held and not q.locked and not q.lowXP and not q.journeyUnavailable
+                and row.action=="pick_up" and not (row.xpConfidence=="verified" and row.xp==0)
+                and id(src.offerMap) and q.journeyOffers and q.journeyOffers[src.offerPlaceID]
+                and (row.groupAdvice~=nil or catalog and catalog[4]==1) then
+                -- The signed group tag only chooses what to recheck; a
+                -- fresh exact native size owns any change. Keep prior
+                -- advice on a partial client read or an accepted/paid ID.
+                seen[q.id],selected,total=true,selected+1,total+1
+                if read(Q.IsOnQuest,q.id)==false and read(Q.IsQuestFlaggedCompleted,q.id)==false
+                    and read(Q.IsQuestDisabledForSession,q.id)==false and read(Q.IsQuestTrivial,q.id)~=true then
+                    local hint,exact=read(AT.ReadLevelGuideGroupAdvice,q.id)
+                    if exact==true and forecastGroupAdvice(q,snapshot)~=hint then
+                        local hints=snapshot.levelingForegroundGroupAdvice
+                        if not hints then hints={};snapshot.levelingForegroundGroupAdvice=hints end
+                        hints[q.id]=hint or false
+                        changed=true
+                    end
+                end
+            end
+        end
+        if total>=18 then break end
+    end
+    return changed
+end
 function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
@@ -1401,7 +1445,7 @@ function AT.BuildLevelingProspects(snapshot)
                                     actor=safeTitle(q.journeyLiveOfferActor)
                                 end
                             end
-                            local advice=proof and q.levelingGroupAdvice or nil
+                            local advice=proof and forecastGroupAdvice(q,snapshot) or nil
                             local matchedNearby
                             if nearby and id(advice) and advice>party and advice<=5 and id(q.min)
                                 and p.map==currentMap and offer.map==currentMap and outgoing[q]~=p then
@@ -8841,7 +8885,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and self:GetLevelingColdScope()) then return end
         local old=s.levelingNearbyParty
         local fresh=read(AT.ReadLevelGuideNearbyParty,s)
-        if (old and old.key)==(fresh and fresh.key) then return end
+        local changed=self:RefreshForecastGroupAdvice(s)
+        if (old and old.key)==(fresh and fresh.key) and not changed then return end
         -- Party information changes an Auto comparison, not the native
         -- pickup identities, current quests, paid history or reward values.
         s.levelingNearbyParty=fresh
@@ -10901,6 +10946,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    function frame:RefreshForecastGroupAdvice(snapshot)
+        if prospectCensus==snapshot then return AT.RefreshLevelingForegroundGroupAdvice(snapshot,prospectRank) end
+    end
     function frame:ReadKnownRemotePlan()
         local s=w.result
         local stamp=s and s.levelingOfferIdentity

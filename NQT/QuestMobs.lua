@@ -5132,6 +5132,168 @@ function AT.GetRankQuestBinaryCriteriaPresentation(q,list)
 end
 end
 
+-- A short, read-only next-step summary for exact held intra-quest sequences.
+-- Authored Forever b71346 quest records via Efficient Games (CC BY 4.0).
+-- These instructions are not a client lock, route, timer or secure action.
+do
+local questSequences={
+    [93739]={"Exploring the Horde",1637,"0000000200000000","Horde",0,{"Get directions first: ","Remaining leader visits: "},{
+        {467266,3230,1,"obtain instructions from nazgrel",0,0,1,"ask Nazgrel in Grommash Hold"},
+        {479025,10540,1,"speak with vol'jin",3,1,2,"Vol'jin in Orgrimmar"},
+        {479026,3057,1,"speak with cairne bloodhoof",3,2,2,"Cairne Bloodhoof in Thunder Bluff"},
+        {479027,10181,1,"speak with lady sylvanas windrunner",0,3,2,"Lady Sylvanas Windrunner in the Undercity"},
+    }},
+    [93963]={"Exploring the Alliance",1519,"0000000100000000","Alliance",0,{"Get directions first: ","Remaining leader visits: "},{
+        {479017,275491,1,"receive instructions from randal emerson",0,0,1,"ask Randal Emerson in Stormwind Keep"},
+        {479018,7937,1,"speak with high tinker mekkatorque",3,1,2,"High Tinker Mekkatorque in Ironforge"},
+        {479019,2784,1,"speak with king magni bronzebeard",3,2,2,"King Magni Bronzebeard in Ironforge"},
+        {479020,7999,1,"speak with tyrande whisperwind",3,3,2,"Tyrande Whisperwind in Darnassus"},
+    }},
+    [92640]={"Desperate Times",16593,"ffffffffffffffff","",0,{"Get the assault plan first: ","Still to recruit: "},{
+        {465840,252383,1,"speak with valennia stormfist",0,0,1,"speak with Valennia Stormfist in Valanaar"},
+        {465809,251968,1,"recruit the windshapers",0,1,2,"ask Ayessa Dawnsinger for Windshaper support"},
+        {465810,252475,1,"recruit the high order",0,3,2,"ask Elaadrin Evengale for High Order support"},
+    }},
+    [79946]={"A Brother In Need",0,"55155555b1354c4d","Alliance",2,{"Get the lead first: ","Next visit: "},{
+        {446962,218238,1,"learn more about aeonas from katherine",0,1,1,"ask Katherine about Aeonas"},
+        {446870,217996,1,"find aeonas in the scarlet monastery",3,0,2,"find Aeonas in Scarlet Monastery"},
+    }},
+    [92679]={"Blood Tithe",16593,"ffffffffffffffff","",0,{"Start with the account: ","The remaining contact: "},{
+        {465403,252448,1,"listen to alvarion windfield's story",0,0,1,"listen to Alvarion Windfield in Valanaar"},
+        {465404,252800,1,"find aamelia windfield",3,2,2,"find Aamelia at Windfield Orchard, west of Valanaar"},
+    }},
+    [92849]={"The Missing Scholar",16593,"55155555b1354c4d","Alliance",0,{"Find the scholar first: ","Bring the scholar to safety: "},{
+        {465686,253002,1,"find fillion flamebreeze",3,1,1,"look for Fillion Flamebreeze in the cave north of the clue"},
+        {465687,253281,1,"carry fillion flamebreeze to safety while avoiding enemies",0,2,2,"carry Fillion out while avoiding enemies"},
+    }},
+    [92947]={"Making Our Move",16593,"ffffffffffffffff","",0,{"Finish the Shrine objectives first: ","Now report: "},{
+        {465892,252762,7,"al'aketh guardian slain",0,0,1,"Al'Aketh Guardians"},
+        {465893,252763,7,"al'aketh spiritcaller slain",0,1,1,"Al'Aketh Spiritcallers"},
+        {465894,252765,7,"al'aketh blademaster slain",0,2,1,"Al'Aketh Blademasters"},
+        {465935,253576,1,"report to hyusaa quickbreeze",3,3,2,"speak with Hyusaa Quickbreeze by the Shrine of Akir steps"},
+    }},
+    [97257]={"Call of Fire",0,"0000000200000000","Horde",7,{"Begin at the offering brazier: ","Get the lit torch: ","Deliver the Eternal Flame: "},{
+        {475684,268764,1,"complete the ritual with olariaan",0,0,1,"wait for Olariaan and follow the ritual"},
+        {475633,277329,1,"torch of eternal flame",1,4,2,"hold the torch to the flame from the ritual"},
+        {475632,268679,1,"light the brazier of eternal flame",0,3,3,"carry the lit torch to the Valanaar brazier before it expires"},
+    }},
+    [79939]={"The Broken Hammer",0,"55155555b1354c4d","Alliance",2,{"Recover before reporting: ","Now hand in: "},{
+        {446831,215441,1,"broken hammer",1,1,1,"the Broken Hammer at Mannoroc Coven"},
+        {447347,216956,1,"mannoroc coven clues",1,2,1,"the Mannoroc Coven clues"},
+        {446830,5492,1,"return to katherine the pure",3,0,2,"take the hammer and clues to Katherine the Pure in Stormwind"},
+    }},
+
+}
+local rankSequenceSubjects={[0]=fieldNPCSubject,[1]=fieldItemSubject,[3]=fieldNPCSubject}
+local function sequenceObjective(q,o,p)
+    if not public(o,"table") or not public(o.type,"string") or not public(o.text,"string") or #o.text>190
+        or not public(o.finished,"boolean") then return end
+    local t,need,have=p[5],o.numRequired,o.numFulfilled
+    if t==0 and o.type~="monster" and o.type~="kill"
+        or t==1 and o.type~="item"
+        or t==3 and o.type~="talkTo" and o.type~="talk" then return end
+    if not pos(need) or need~=p[3] or not public(have,"number") or have<0 or have>need
+        or have%1~=0 or o.finished~=(have==need) then return end
+    local witness=rankSequenceSubjects[t]
+    if not nativeActionIdentity(o,fieldRecordFields,p[1])
+        or not nativeActionIdentity(o,fieldGenericSubject,p[2])
+        or not nativeActionIdentity(o,witness,p[2])
+        or not nativeActionIdentity(o,{"questID","questId"},q) then return end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=witness then
+            for _,key in ipairs(family) do if not public(o[key],"nil") then return end end
+        end
+    end
+    for _,key in ipairs({"objectiveType","typeID","typeId"}) do
+        local v=o[key]
+        if not (public(v,"nil") or public(v,"number") and v==t) then return end
+    end
+    for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+        local v=o[key]
+        if not (public(v,"nil") or public(v,"number") and v==p[6]) then return end
+    end
+    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local v=o[key]
+        if not (public(v,"nil") or public(v,"boolean") and v==(key=="isAvailable")) then return end
+    end
+    local raw=o.text
+    for link in raw:gmatch("|Hitem:(%d+)") do if t~=1 or tonumber(link)~=p[2] then return end end
+    raw=raw:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
+    local spoken=cleanObjective(raw)
+    if spoken~=p[4] and (q~=92947 or t~=0 or spoken~=p[4]:gsub(" slain$","")) then return end
+    local a,b=raw:match("(%d+)%s*/%s*(%d+)")
+    if a and (tonumber(a)~=have or tonumber(b)~=need) then return end
+    return true
+end
+function AT.GetRankQuestAuthoredSequence(q,list)
+    local p=pos(q) and questSequences[q]
+    if not p or not public(list,"table") or #list~=#p[7] then return end
+    local locale=value(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,q)~=true or value(Q.GetTitleForQuestID,q)~=p[1] then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
+        if value(Q[key],q)~=false then return end
+    end
+    local complete=value(Q.IsComplete,q)
+    if not (public(complete,"boolean") and not complete or public(complete,"number") and complete==0) then return end
+    local log=value(Q.GetLogIndexForQuestID,q)
+    local info=pos(log) and value(Q.GetInfo,log)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=q
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete","isComplete"}) do
+        local v=info[key]
+        if not (public(v,"nil") or public(v,"boolean") and not v
+            or key=="isComplete" and public(v,"number") and v==0) then return end
+    end
+    local side=value(UnitFactionGroup,"player")
+    if not public(side,"string") or side~="Alliance" and side~="Horde"
+        or p[4]~="" and side~=p[4] then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    if p[5]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,cls=pcall(UnitClass,"player")
+        if not ok or not pos(cls) or cls~=p[5] then return end
+    end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    if def and (def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3]) then return end
+    local used,needed,stage,members={},{},nil,0
+    for i,o in pairs(list) do
+        if not pos(i) or i>#p[7] or not public(o,"table") then return end
+        members=members+1
+    end
+    if members~=#p[7] then return end
+    for _,r in ipairs(p[7]) do
+        local hit
+        for _,o in ipairs(list) do
+            if sequenceObjective(q,o,r) then
+                if hit or used[o] then return end
+                hit=o
+            end
+        end
+        if not hit then return end
+        used[hit]=true
+        -- An already credited brazier can consume the timed item. Never
+        -- infer a failed delivery or ask the player to light a second torch.
+        if q==97257 and r[7]==3 and hit.finished then return end
+        if not hit.finished and (not stage or r[7]<=stage) then
+            if not stage or r[7]<stage then stage,needed=r[7],{} end
+            local text=r[8]
+            if q==92947 and stage==1 then text=(r[3]-hit.numFulfilled).." "..text end
+            needed[#needed+1]=text
+        end
+    end
+    if stage then return "Quest sequence: "..p[6][stage]..table.concat(needed,"; ").."." end
+end
+end
+
 -- Rank-only passive directions. Each authored instruction is paired to an
 -- exact item counter and a named b71346 object that lists that same item.
 -- Efficient Games Forever quest and object exports (CC BY 4.0). The object

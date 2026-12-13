@@ -2880,6 +2880,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     local build,atlas,worlds,terrain,tiles=issued.build,issued.atlas,issued.worlds,issued.terrain,issued.tiles
     local epoch=nativePinPlacementRevision
     local startX,startY,startZ,startWorld
+    local zeroReader=AT.ReadExactAutoFocusZeroPose
     local sourceMode=nativeReady and "turn-in" or nativeWatched and "watched" or nativeSelected and "selected"
         or explicit and "hud" or turnIn and "nearby-turn-in" or "nearby"
     local function same()
@@ -3099,6 +3100,15 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         if not typed(root,kinds and kinds.Continent or 2,947) or not typed(active,kinds and kinds.Zone or 3,root) then return false end
         local v=safe(pose,active,"player")
         local a,b=xy(v)
+        local zero=sourceMode=="nearby" and evidence=="paired" and finite(a) and finite(b) and a==0 and b==0
+        if zero then
+            -- The direct origin is absent, not an authoritative corner.
+            -- Verify the same exact held destination on this paint only.
+            local u,w,objective=safe(zeroReader,quest,active)
+            if not finite(u) or not finite(w) or not exactDryRetryGoal(objective,goal)
+                or not rawequal(zeroReader,AT.ReadExactAutoFocusZeroPose) then return false end
+            a,b,v=u,w,safe(vec,u,w)
+        end
         local p={map=active,x=a,y=b}
         if not goodPlace(p) or a==0 and b==0 then return false end
         local area,position=safe(forward,active,v)
@@ -3130,7 +3140,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             if not (finite(Z) and W==world and (X-x)^2+(Y-y)^2<=.03^2 and math.abs(Z-z)<=.20
                 and rawequal(mapHit,maps.GetMapInfoAtPosition) and same()) then return false end
         end
-        if explicit then
+        if explicit or zero then
             local a,k=safe(AT.GetWalkingNavigationID)
             local Z,W,X,Y=currentFloorSample()
             if a~=quest or not clean(k) or k~=sourceMode or not finite(Z) or W~=world

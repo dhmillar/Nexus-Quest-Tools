@@ -2570,7 +2570,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
-    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage)
+    local zeroAuto=snapshot and snapshot.zeroAutoOrigin
+    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage
+        or zeroAuto and pad.autoSource=="nearby")
     if earlyLegend then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a
@@ -2628,6 +2630,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
     text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
     if not earlyLegend then legend:SetText(text or "") end
+    if zeroAuto and not pad and walk and status=="routed" then
+        local a,b,p=call(AT.ReadExactAutoFocusZeroPose,quest,zeroAuto.map)
+        local goal=snapshot.selected
+        if not finite(a) or not finite(b) or a~=zeroAuto.x or b~=zeroAuto.y
+            or not clean(p) or type(p)~="table" or not goal or goal.map~=p.map or goal.x~=p.x or goal.y~=p.y then
+            suspendWorldProjection("automatic objective or recovered position changed")
+            return
+        end
+    end
     if recoveryUsed and recoveryUsed()~=true then
         suspendWorldProjection("world-map placement or ground changed during preview recovery")
         return

@@ -5593,6 +5593,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     local profession=not row.partyOnly and call(AT.GetRankQuestProfessionStep,row.id,list,ready)
     if is(profession,"string") then add(profession,0,.56,.86,.83) end
+    if not row.partyOnly and not ready then
+        local sequence=call(AT.GetRankQuestAuthoredSequence,row.id,list)
+        if is(sequence,"string") then add(sequence,0,.56,.86,.83) end
+    end
     local scripted=not ready and not row.partyOnly and call(AT.GetRankQuestScriptedFieldHint,row.id,list)
     if is(scripted,"string") then add(scripted,0,.56,.86,.83) end
     local lesson=not ready and not row.partyOnly and not scripted and call(AT.GetRankQuestHunterLesson,row.id,list)

@@ -2636,8 +2636,8 @@ end
 function AT.ReadLevelGuideGroupAdvice(q)
     local suggested=safe(Q and Q.GetSuggestedGroupSize,q)
     if positive(suggested) and suggested%1==0 and suggested<=40 then
-        if suggested>1 then return suggested end
-        return nil -- explicit one is stronger than a generic Group tag
+        if suggested>1 then return suggested,true end
+        return nil,true -- explicit one is stronger than a generic Group tag
     end
     local tag=field(Enum and Enum.QuestTag,"Group")
     if number(tag) and field(safe(Q and Q.GetQuestTagInfo,q),"tagID")==tag then
