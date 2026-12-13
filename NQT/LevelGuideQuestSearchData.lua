@@ -425,24 +425,58 @@ local function progress(q,s)
     s.status[q]=state
     return state
 end
-function AT.GetLevelGuideQuestSearchChain(q,snapshot)
+local function legacyEdgeOrder(a,b)
+    if a.from~=b.from then return a.from<b.from end
+    if a.to~=b.to then return a.to<b.to end
+    return a.kind<b.kind
+end
+local function edgeOrder(a,b)
+    if a.from==b.from and a.to==b.to and a.kind==b.kind then
+        return tostring(a.group or "")<tostring(b.group or "")
+    end
+    return legacyEdgeOrder(a,b)
+end
+
+local function searchChain(q,snapshot,focused)
     if not id(q) then return end
     local c=build()
     if not c.byID[q] then return end
     local ids,have,allEdges,got={q},{[q]=true},{},{}
-    local partial=false
-    for _,v in ipairs(ids) do
-        if c.unresolved[v] then partial=true end
-        for _,e in ipairs(c.byNode[v] or {}) do
-            if not got[e] then got[e]=true;allEdges[#allEdges+1]=e end
-            local n=e.from==v and e.to or e.from
-            if not have[n] then have[n]=true;ids[#ids+1]=n end
+    local function include(n,e)
+        if not got[e] then got[e]=true;allEdges[#allEdges+1]=e end
+        if not have[n] then have[n]=true;ids[#ids+1]=n end
+    end
+    if focused then
+        -- Start both traversals at the selection, never from the results of
+        -- the other traversal. A co-parent of a later step is a condition,
+        -- not a new branch to walk, and a sibling of an ancestor is not part
+        -- of this thread. Keep only edges actually traversed in that direction.
+        local function walk(towardParents)
+            local queue,visited={q},{[q]=true}
+            for _,v in ipairs(queue) do
+                for _,e in ipairs(c.byNode[v] or {}) do
+                    local n
+                    if towardParents and e.to==v then n=e.from
+                    elseif not towardParents and e.from==v then n=e.to end
+                    if n then
+                        include(n,e)
+                        if not visited[n] then visited[n]=true;queue[#queue+1]=n end
+                    end
+                end
+            end
+        end
+        walk(true);walk(false)
+    else
+        for _,v in ipairs(ids) do
+            for _,e in ipairs(c.byNode[v] or {}) do
+                include(e.from==v and e.to or e.from,e)
+            end
         end
     end
+    local partial=false
+    for _,v in ipairs(ids) do if c.unresolved[v] then partial=true;break end end
     table.sort(ids)
-    table.sort(allEdges,function(a,b) if a.from~=b.from then return a.from<b.from end
-        if a.to~=b.to then return a.to<b.to end
-        return a.kind<b.kind end)
+    table.sort(allEdges,focused and edgeOrder or legacyEdgeOrder)
     local incoming,outgoing,depth,roots={},{},{},{}
     for _,v in ipairs(ids) do incoming[v]=0;outgoing[v]={} end
     for _,e in ipairs(allEdges) do
@@ -474,12 +508,41 @@ function AT.GetLevelGuideQuestSearchChain(q,snapshot)
         row.status,row.depth,row.selected=row.source=="internal" and "unknown" or progress(v,s),depth[v],v==q
         nodes[#nodes+1]=row
         if row.status=="in_progress" or row.status=="ready" then current=v;nCurrent=nCurrent+1 end
-        for key in pairs(c.related[v] or {}) do if not have[key] then relatedSet[key]=true end end
+        if not focused then
+            for key in pairs(c.related[v] or {}) do if not have[key] then relatedSet[key]=true end end
+        end
     end
     for _,e in ipairs(allEdges) do edges[#edges+1]={from=e.from,to=e.to,kind=e.kind,group=e.group,witnessBuild=e.witnessBuild} end
     local related={}
     for v in pairs(relatedSet) do related[#related+1]=rowCopy(c.byID[v]) end
     table.sort(related,function(a,b)return a.id<b.id end)
-    return {nodes=nodes,edges=edges,currentQuestID=nCurrent==1 and current or nil,related=related,
+    local result={nodes=nodes,edges=edges,currentQuestID=nCurrent==1 and current or nil,related=related,
         chainCoverage=(partial or cyclic) and "partial" or #edges==0 and "unknown" or "connected",hasCycle=cyclic}
+    if focused then
+        local external={}
+        for _,v in ipairs(ids) do
+            for _,e in ipairs(c.byNode[v] or {}) do
+                if e.to==v and not got[e] and (e.kind=="hard_all" or e.kind=="hard_any") then
+                    local source=c.byID[e.from]
+                    local stage=progress(e.from,s)
+                    local req={from=e.from,to=e.to,kind=e.kind,group=e.group,witnessBuild=e.witnessBuild,
+                        title=source.title,zoneLabel=source.zoneLabel,status=stage}
+                    if stage~="unknown" then req.satisfied=stage=="completed" end
+                    external[#external+1]=req
+                end
+            end
+        end
+        table.sort(external,edgeOrder)
+        result.externalRequirements=external
+        result.selectedQuestID=q
+    end
+    return result
+end
+
+function AT.GetLevelGuideQuestSearchChain(q,snapshot)
+    return searchChain(q,snapshot,false)
+end
+
+function AT.GetLevelGuideQuestSearchPath(q,snapshot)
+    return searchChain(q,snapshot,true)
 end

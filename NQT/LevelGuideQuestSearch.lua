@@ -83,6 +83,14 @@ local function readTree(data,selected)
             end
         end
     end
+    for _,e in ipairs(tab(data.externalRequirements) or {}) do
+        local child=tab(e) and idOf(e.to) and nodes[e.to]
+        if child and idOf(e.from) and (e.kind=="hard_all" or e.kind=="hard_any") then
+            child.external=child.external or {}
+            child.external[#child.external+1]={from=e.from,title=s(e.title,("Quest #%d"):format(e.from)),
+                kind=e.kind,group=s(e.group,nil) or idOf(e.group),status=s(e.status,"unknown")}
+        end
+    end
     local order,roots={},{}
     for id,node in pairs(nodes) do
         order[#order+1]=id
@@ -152,22 +160,41 @@ local function readTree(data,selected)
 end
 
 local function edgeCopy(row)
-    if #row.incoming==0 then return "Earliest linked step here" end
+    if #row.incoming==0 and not row.external then return "Earliest linked step on this path" end
     local groups,ordered={},{}
-    local function add(k,label,n)
+    local function add(k,label,n,outside)
         local g=groups[k]
         if not g then g={label=label,ids={}};groups[k]=g;ordered[#ordered+1]=g end
-        g.ids[#g.ids+1]="#"..n
+        g.ids[#g.ids+1]="#"..n..(outside and " (off path)" or "")
     end
     for _,e in ipairs(row.incoming) do
         local label=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Any of"
             or e.kind=="breadcrumb" and "Optional lead from" or "Recorded after"
-        if e.witnessBuild then label="Build "..e.witnessBuild.." after" end
+        if e.witnessBuild and e.kind=="sequence" then label="Build "..e.witnessBuild.." after" end
         add(e.kind..":"..(e.group or e.witnessBuild or ""),label,e.from)
+    end
+    local separately=0
+    for _,e in ipairs(row.external or {}) do
+        if e.kind=="hard_any" then add("hard_any:"..tostring(e.group or ""), "Any of",e.from,true)
+        else separately=separately+1 end
     end
     local out={}
     for _,g in ipairs(ordered) do out[#out+1]=g.label.." "..table.concat(g.ids,g.label=="Any of" and " OR " or ", ") end
+    if separately>0 then out[#out+1]=separately==1 and "1 separate requirement off this path"
+        or (separately.." separate requirements off this path") end
     return table.concat(out,"  /  ")
+end
+
+local function externalCopy(row)
+    if not row.external then return "" end
+    local lines={}
+    for i,e in ipairs(row.external) do
+        if i>10 then lines[#lines+1]=("…and %d more."):format(#row.external-i+1);break end
+        local status=tone[e.status] and (" · "..tone[e.status][1]) or ""
+        lines[#lines+1]=("%s: %s (#%d)%s"):format(e.kind=="hard_any" and "Alternative prerequisite"
+            or "Required separately",e.title,e.from,status)
+    end
+    return "\n\nPrerequisites outside this displayed path:\n"..table.concat(lines,"\n")
 end
 
 function AT.CreateLevelGuideQuestSearch(host,theme)
@@ -209,19 +236,25 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         return type(f.IsVisible)=="function" and f:IsVisible() or type(f.IsVisible)~="function" and pane:IsShown()
     end
     local left,right=sheet(pane,{.101,.088,.063,1}),sheet(pane,{.054,.052,.044,1})
-    local bar=sheet(pane,{.074,.070,.058,1})
-    if left.SetFrameLevel and pane.GetFrameLevel then left:SetFrameLevel(pane:GetFrameLevel()+25) end
+    local bar=sheet(left,{.074,.070,.058,1})
+    local tabs=sheet(pane,{.074,.070,.058,1})
     left:EnableMouse(true)
     pane.results,pane.chain,pane.searchBar=left,right,bar
-    pane.resultsOpen,pane.mapCamera=true,{zoom=1,x=.5,y=.5}
+    pane.leftTabs,pane.leftMode,pane.mapCamera=tabs,"search",{zoom=1,x=.5,y=.5}
     local title=font(pane,"Quest Search",gold,"GameFontNormalLarge")
-    local subtitle=font(pane,"Find an exact quest. See its verified chain and your character's progress.",muted)
+    local subtitle=font(pane,"Search the quest catalog and follow the recorded path through any selected quest.",muted)
+    local searchTab=command(tabs,"Search",function() pane:ShowLeftTab("search") end)
+    local mapTab=command(tabs,"Map",function() pane:ShowLeftTab("map") end)
+    searchTab.rule=fill(searchTab,"ARTWORK",gold);mapTab.rule=fill(mapTab,"ARTWORK",gold)
+    pane.searchTab,pane.mapTab,pane.browseResults=searchTab,mapTab,searchTab
+    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest catalog","Search by name or exact quest ID. Filter results by zone.") end)
+    searchTab:SetScript("OnLeave",hideTip)
+    mapTab:SetScript("OnEnter",function(self) tip(self,"Quest giver map","Preview the selected quest’s verified giver. Pin only if you choose.") end)
+    mapTab:SetScript("OnLeave",hideTip)
     local search=field(bar,120);pane.search=search
     local searchHint=font(bar,"Search by name or #quest ID",muted)
     local zoneButton=command(bar,"All zones",function() pane:ToggleZones() end);pane.zoneButton=zoneButton
-    local browse=command(bar,"Results",function() pane:ShowResultList(not pane.resultsOpen) end)
-    pane.browseResults=browse
-    zoneButton:SetScript("OnEnter",function(self) tip(self,pane.zoneLabel or "All zones","Filter results only. A verified chain still shows all linked zones.") end)
+    zoneButton:SetScript("OnEnter",function(self) tip(self,pane.zoneLabel or "All zones","Filter search results only. The selected path still includes linked steps from other zones.") end)
     zoneButton:SetScript("OnLeave",hideTip)
     local resultsTitle=font(left,"QUEST CATALOG",gold)
     local resultTally=font(left,"",muted)
@@ -232,7 +265,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local resultsNav=font(left,"",muted);resultsNav:SetJustifyH("CENTER")
     local rows,branches,zoneRows={},{},{}
     pane.resultRows,pane.branchRows,pane.zoneRows=rows,branches,zoneRows
-    local chainKicker=font(right,"QUEST CHAIN",gold)
+    local chainKicker=font(right,"SELECTED QUEST PATH",gold)
     local chainTitle=font(right,"Select a quest",ink,"GameFontNormalLarge")
     local chainMeta=font(right,"",muted)
     local chainLegend=font(right,"",muted)
@@ -652,16 +685,35 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane.resultCap,pane.treeCap,pane.zoneCap=1,1,1
 
     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
-    function pane:ShowResultList(shown)
-        self.resultsOpen=not not shown
-        left:SetShown(self.resultsOpen)
-        browse.caption:SetText(self.resultsOpen and "Hide results" or "Results")
-        if not self.resultsOpen then
-            for _,f in ipairs(rows) do hideTip(f) end
+    function pane:ShowLeftTab(mode)
+        if mode~="search" and mode~="map" then return end
+        local changed=self.leftMode~=mode
+        self.leftMode=mode
+        local searching=mode=="search"
+        left:SetShown(searching)
+        self.resultsOpen=searching
+        giverView:SetShown(not searching)
+        for _,f in ipairs({searchTab,mapTab}) do
+            local active=searching and f==searchTab or not searching and f==mapTab
+            f.bg:SetColorTexture(active and .19 or .085,active and .151 or .078,active and .097 or .064,1)
+            f.caption:SetTextColor(unpack(active and gold or muted))
+            f.rule:SetShown(active)
         end
         self:CloseZones()
+        if searching then
+            self.giverConfirm=nil
+            self:StopMapDrag()
+            hideTip(pin)
+            for _,f in ipairs(markerPool) do hideTip(f) end
+            if changed then self:RefreshResults() end
+        else
+            search:ClearFocus()
+            for _,f in ipairs(rows) do hideTip(f) end
+            self:PaintGiver()
+        end
     end
     function pane:ToggleZones()
+        if self.leftMode~="search" then return end
         if zoneMenu:IsShown() then self:CloseZones();return end
         search:ClearFocus()
         zoneSearch:SetText("")
@@ -672,7 +724,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     local function newResult()
         local f=command(left,"",function(self)
-            if not (absolute(self) and pane:IsShown() and not zoneMenu:IsShown() and self.quest) then return end
+            if not (pane.leftMode=="search" and absolute(self) and pane:IsShown() and not zoneMenu:IsShown() and self.quest) then return end
             hideTip(self)
             pane:Select(self.quest)
         end)
@@ -704,7 +756,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local q=self.row
             if q and q.id then
                 local status=q.state and tone[q.state][1] or "Related; chain link not verified"
-                tip(self,q.title,("#%d  /  %s\n%s\n%s"):format(q.id,q.zoneLabel..witness(q),status,q.state and edgeCopy(q) or "Different eligibility or conflicting order. Not a verified continuation."))
+                tip(self,q.title,("#%d  /  %s\n%s\n%s"):format(q.id,q.zoneLabel..witness(q),status,
+                    q.state and edgeCopy(q)..externalCopy(q) or "Different eligibility or conflicting order. Not a verified continuation."))
             end
         end)
         f:SetScript("OnLeave",hideTip)
@@ -714,7 +767,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local f=command(zoneMenu,"",function(self)
             if not (absolute(self) and zoneMenu:IsShown() and self.item) then return end
             pane.zone,pane.resultOffset=self.item.key,0
-            pane:ShowResultList(true);pane:RefreshResults()
+            pane:CloseZones();pane:RefreshResults()
         end)
         f.caption:SetJustifyH("LEFT")
         f:SetScript("OnEnter",function(self)
@@ -754,7 +807,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.zoneOffset=n;self:PaintZones()
     end
     function pane:StepResults(dir)
-        if not pane:IsShown() or zoneMenu:IsShown() then return end
+        if pane.leftMode~="search" or not pane:IsShown() or zoneMenu:IsShown() then return end
         local n=self.resultOffset+dir*self.resultCap
         if n<0 then n=0 elseif n>=self.resultTotal then return end
         self.resultOffset=n;self:RefreshResults()
@@ -765,7 +818,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintTree()
     end
     function pane:RefreshResults()
-        if not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
+        if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
         local data,err
         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
@@ -808,19 +861,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else self.zoneLabel=nil end
         zoneButton.caption:SetText(self.zoneLabel or "All zones")
         resultTally:SetText(data and ("%d quests"):format(self.resultTotal) or "Waiting")
-        if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests by name or ID. Links show recorded order, not availability."):format(data.catalogCount))
-        else subtitle:SetText("Find an exact quest. See its verified chain and your character\'s progress.") end
+        if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests. Follow the recorded path through a selected quest."):format(data.catalogCount))
+        else subtitle:SetText("Search the quest catalog and follow the recorded path through any selected quest.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
         resultEmpty:SetShown(#picks==0)
-        -- Open an exact title immediately. Named variants stay selectable.
-        -- A page change, resize or status update must not reset the selection.
-        local preview=self.previewPending and data and idOf(data.exactMatchID)
-        self.previewPending=nil
-        if preview and picks[1] and picks[1].id==preview then
-            self.selected,self.selectedRow,self.treeOffset=preview,picks[1],0
-            if self.resultTotal==1 then self:ShowResultList(false) end
-            self:RefreshTree(true)
-        end
         local priorZone
         for i=1,self.resultCap do
             local r=rows[i]
@@ -829,7 +873,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             r.quest=hit;r:SetShown(hit~=nil)
             if hit then
                 local width,h=self.leftW-18,40
-                place(r,left,9,31+(i-1)*43,width,h)
+                place(r,left,9,63+(i-1)*43,width,h)
                 local selected=self.selected==hit.id
                 r.bg:SetColorTexture(selected and .21 or .095,selected and .167 or .087,selected and .106 or .068,1)
                 r.rule:SetShown(selected)
@@ -851,9 +895,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.giverConfirm=nil
         self.selected,self.selectedRow=quest.id,quest
         if not branch then self.treeOffset=0 end
-        self:ShowResultList(false)
-        self:RefreshTree(true,branch)
-        self:RefreshResults()
+        self:RefreshTree(true)
+        -- Catalog selection previews the map. Choosing a different path
+        -- row changes the selected quest without closing a user's Search.
+        if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
     end
     function pane:JumpTo(id)
         local found=id and self.tree and self.tree.index[id]
@@ -863,11 +908,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:RefreshTree(focusMatch,keepScroll)
         if not self.rightW or not pane:IsShown() then return end
+        local provider=AT.GetLevelGuideQuestSearchPath or AT.GetLevelGuideQuestSearchChain
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-            and self.chainProvider==AT.GetLevelGuideQuestSearchChain and not focusMatch then return end
+            and self.chainProvider==provider and not focusMatch then return end
         local snapshot=self.selected and invoke(AT.GetLevelGuideQuestSearchSnapshot)
-        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchChain,self.selected,snapshot))
-        self.treeQuest,self.treeRevision,self.chainProvider=self.selected,self.progressRevision,AT.GetLevelGuideQuestSearchChain
+        local data=self.selected and tab(invoke(provider,self.selected,snapshot))
+        self.treeQuest,self.treeRevision,self.chainProvider=self.selected,self.progressRevision,provider
         self.tree=readTree(data,self.selected)
         self:LoadGiver()
         if self.selected and #self.tree.rows==0 and self.selectedRow then
@@ -896,8 +942,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" then held=held+1 end end
             visibleStatus=held==0 and "No current step verified" or (held.." in log; no single current step verified")
         end
-        local coverage=not detail and "Search for a quest in the bar above."
-            or (tree.edgeCount or 0)>0 and ("%d linked quests  /  %d recorded links"):format(count,tree.edgeCount)
+        local coverage=not detail and "Choose a quest in the Search tab."
+            or (tree.edgeCount or 0)>0 and ("%d quests on this path  /  %d recorded links"):format(count,tree.edgeCount)
             or detail.source=="internal" and "Internal catalog entry. Not a playable quest recommendation."
             or "No verified chain links for this quest."
         if tree.cycle then coverage=coverage.."  /  Order conflict" elseif tree.tail then coverage=coverage.."  /  Partial evidence" end
@@ -914,12 +960,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clipped(chainStartLabel,lead,width-22)
         clipped(chainLegend,visibleStatus or "A name match is not proof of a prerequisite.",width-22)
         chainLegend:SetTextColor(unpack(current and tone[current.state][2] or muted))
-        chainEmpty:SetText("Pick a result to see the verified chain across zones, from earlier steps to later branches.")
+        chainEmpty:SetText("Pick a result to see the recorded steps leading to and continuing from that quest.")
         chainEmpty:SetShown(not detail)
         jumpStart:SetShown(detail~=nil);jumpMatch:SetShown(detail~=nil);jumpCurrent:SetShown(current~=nil)
         local visibleCount=self.treeCount or 0
         self.treeOffset=max(0,min(self.treeOffset,max(0,visibleCount-self.treeCap)))
-        self:PaintGiver()
+        if self.leftMode=="map" then self:PaintGiver() end
         local scrollLimit=max(0,visibleCount-self.treeCap)
         self.settingTreeScroll=true
         treeScroll:SetMinMaxValues(0,max(1,scrollLimit))
@@ -1000,7 +1046,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.selected,self.selectedRow,self.tree,self.cachedResults=nil,nil,nil,nil
             self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
             self.giverQuest,self.giverChoice,self.giverMap,self.giverArt,self.giverOutcome,self.giverConfirm=nil,nil,nil,nil,nil,nil
-            self:ShowResultList(true)
+            self.giverArtID,self.giverCharts,self.giverChart,self.giverData=nil,nil,nil,nil
+            self.mapCamera={zoom=1,x=.5,y=.5}
+            -- Identity changes discard cached marker bindings even when the
+            -- map tab won't repaint until the new character asks for it.
+            drawChart()
+            pin:Hide();cancelPin:Hide()
+            self:ShowLeftTab("search")
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
         self:RefreshResults();self:RefreshTree(false)
@@ -1011,24 +1063,30 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if pw<500 or ph<205 then return end
         local mapW=floor(pw*(pw>=1000 and .545 or .49))
         local rightW=pw-mapW-gap
-        local listW=min(427,max(274,mapW-14))
-        local sheetTop=82
+        local listW=mapW
+        local sheetTop=77
         local innerH=ph-sheetTop
-        local listH=min(425,innerH-9)
+        local listH=innerH
         self.leftW,self.rightW=listW,rightW
         place(pane,host,pad,header,pw,ph)
         textAt(title,pane,0,0,pw,22)
         textAt(subtitle,pane,0,23,pw,17)
-        place(bar,pane,0,47,pw,28)
-        place(bar.rule,bar,0,0,pw,1)
-        local zoneW=min(225,max(148,floor(pw*.24)))
-        local searchW=min(444,pw-zoneW-115)
-        place(search,bar,11,3,searchW,22)
-        textAt(searchHint,bar,17,5,searchW-14,18)
-        place(zoneButton,bar,searchW+22,3,zoneW,22)
-        textAt(zoneButton.caption,zoneButton,8,2,zoneW-17,18)
-        place(browse,bar,searchW+zoneW+31,3,78,22)
-        place(left,pane,6,sheetTop,listW,listH)
+        place(tabs,pane,0,47,mapW,29)
+        place(tabs.rule,tabs,0,28,mapW,1)
+        for index,f in ipairs({searchTab,mapTab}) do
+            local tabW=floor((mapW-11)/2)
+            place(f,tabs,4+(index-1)*(tabW+3),3,tabW,24)
+            place(f.rule,f,0,22,tabW,2)
+        end
+        place(left,pane,0,sheetTop,listW,listH)
+        place(bar,left,9,29,listW-18,29)
+        place(bar.rule,bar,0,28,listW-18,1)
+        local zoneW=min(224,max(103,floor(listW*.34)))
+        local searchW=listW-zoneW-38
+        place(search,bar,5,3,searchW,22)
+        textAt(searchHint,bar,11,5,searchW-14,18)
+        place(zoneButton,bar,searchW+12,3,zoneW,22)
+        textAt(zoneButton.caption,zoneButton,6,2,zoneW-12,18)
         place(right,pane,mapW+gap,sheetTop,rightW,innerH)
         place(giverView,pane,0,sheetTop,mapW,innerH)
         self.giverW,self.giverH=mapW,innerH
@@ -1050,7 +1108,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         place(left.rule,left,0,0,listW,1);place(right.rule,right,0,0,rightW,1)
         textAt(resultsTitle,left,10,7,listW-130,17)
         textAt(resultTally,left,listW-99,7,89,17);resultTally:SetJustifyH("RIGHT")
-        textAt(resultEmpty,left,10,36,listW-19,55)
+        textAt(resultEmpty,left,10,69,listW-19,55)
         local footer=innerH-30
         local listFooter=listH-30
         place(previous,left,9,listFooter,43,22);place(nextPage,left,listW-52,listFooter,43,22)
@@ -1067,11 +1125,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
         textAt(chainStatus,right,58,footer+3,rightW-116,16)
         place(treeScroll,right,rightW-18,140,10,max(18,footer-143))
-        self.resultCap=max(1,min(32,floor((listH-64)/43)))
+        self.resultCap=max(1,min(32,floor((listH-96)/43)))
         self.treeCap=max(1,min(30,floor((innerH-170)/47)))
-        local zW,zH=min(350,max(235,listW)),min(innerH-8,340)
+        local zW,zH=min(350,listW-18),min(innerH-69,340)
         self.zoneW=zW
-        place(zoneMenu,pane,min(pw-zW-5,searchW+22),sheetTop,zW,zH)
+        place(zoneMenu,pane,listW-zW-9,sheetTop+60,zW,zH)
         place(zoneMenu.rule,zoneMenu,0,0,zW,1)
         textAt(zoneTitle,zoneMenu,8,8,zW-67,17)
         place(zoneClose,zoneMenu,zW-49,4,42,21)
@@ -1084,22 +1142,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     search:SetScript("OnTextChanged",function(self)
         searchHint:SetShown(self:GetText()=="" and not (self.HasFocus and self:HasFocus()))
-        if pane.rebinding then return end
-        pane:ShowResultList(true)
+        if pane.rebinding or pane.leftMode~="search" then return end
         pane.resultOffset=0
-        local input=trim(self:GetText() or "")
-        pane.previewPending=input~="" and not input:match("^#?%d+$")
         pane:RefreshResults()
     end)
     search:SetScript("OnEnterPressed",function(self)
         self:ClearFocus()
         local first=pane.resultRows[1]
-        if pane:IsShown() and first and first:IsVisible() and first.quest then pane:Select(first.quest) end
+        if pane.leftMode=="search" and pane:IsShown() and first and absolute(first) and first.quest then pane:Select(first.quest) end
     end)
     search:SetScript("OnEditFocusGained",function() searchHint:Hide() end)
     search:SetScript("OnEscapePressed",function(self)
         self:ClearFocus()
-        if pane.selected then pane:ShowResultList(false) end
     end)
     search:SetScript("OnEditFocusLost",function() searchHint:SetShown(search:GetText()=="") end)
     zoneSearch:SetScript("OnTextChanged",function()
@@ -1115,10 +1169,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane:CloseZones()
         pane.giverConfirm=nil
         pane:StopMapDrag()
-        hideTip(pin)
+        hideTip(pin);hideTip(searchTab);hideTip(mapTab)
         for _,f in ipairs(markerPool) do hideTip(f) end
         for _,pool in ipairs({rows,branches,zoneRows}) do for _,row in ipairs(pool) do hideTip(row) end end
     end)
+    pane:ShowLeftTab("search")
     pane:Hide()
     return pane
 end
