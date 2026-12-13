@@ -1,7 +1,5 @@
-## Nexus Quest Tools 1.5.1864 · WoW Forever
+## Nexus Quest Tools 1.5.1865 · WoW Forever
 
-- **Walking after a taxi:** Resumes a verified walking route to a quest you explicitly selected in Blizzard’s tracker after control returns, even if you land in a neighboring zone. The player’s location and current quest must both be confirmed. No change to taxi routes or flight times.
-- **Level Guide:** Auto and Top 10 can recommend two verified nearby quests whose combined XP takes you to the next level. The larger long-term XP forecast remains visible for comparison.
-- **Quest objective markers:** Added 28 missing orange marks and 10 missing item-specific hover details on existing marks. Covers 38 verified outdoor item sources across 26 quests and eight zones. No new drop percentages.
-
-Offline checks cover the three supported Forever builds. The separate mixed-friendly-name follow-up is not included.
+- **Friendly Nameplates:** Picks up accessible friendly player frames that were skipped in a sparse frame list, had a stale wrapper, a higher-numbered unit token, or finished loading late. Preserves the update budget from 1.5.1860.
+- **Read-only diagnostic:** Target a player whose name is still blue and type `/nqtfriendly`. It reports whether WoW exposes a nameplate that NQT can style and whether that frame is styled or still pending. The add-on does not create a fake nameplate or hide stock names for players whose frames aren’t exposed.
+- Verified in 210, 360 and 500 simulated frame crowds, including a separate set of up to 120 units that became ready after six seconds. Live WoW rendering and FPS were not measured.

@@ -1,480 +1,400 @@
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 5500502..ed31fe4 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -880,14 +880,16 @@ do
-             and far.preferredCount-far.preferredZero<=16) then return end
-         local Q=C_QuestLog
-         if not Q then return end
--        local peak,total,count=0,0,0
-+        local peak,second,total,count=0,0,0,0
-         for _,r in ipairs(far.rows) do
-             if r.actionable and not r.partyDeferred and not knownNoXP(r) then
-                 local source=far.sources[r.id]
-                 if not (source and source.offerMap==far.map and far.map~=snapshot.currentMap
-                     and r.action=="pick_up" and r.xpConfidence=="verified" and id(r.xp)
-                     and not (r.completionWindow or r.delivery or r.crossChartWork or r.groupAdvice)) then return end
--                peak,total,count=math.max(peak,r.xp),total+r.xp,count+1
-+                if r.xp>peak then peak,second=r.xp,peak
-+                elseif r.xp>second then second=r.xp end
-+                total,count=total+r.xp,count+1
-             end
-         end
-         if total~=far.preferredVerified or count~=far.preferredCount-far.preferredZero then return end
-@@ -896,22 +898,43 @@ do
-             if candidate.tier~=2 then break end
-             local near=candidate.area
-             if near.here and near.map==snapshot.currentMap then
--                -- Do not promise a particular first quest when the regular
--                -- Atlas could validly choose another work item here.
--                if not (near.prospects and near.confirmed==1 and near.preferredCount==1
-+                -- This is a first-level choice, not a replacement for
-+                -- the larger complete-zone forecast. Limit the pair to
-+                -- ordinary logs with space, avoiding the separate capacity
-+                -- comparison and its own character-sized first batch.
-+                local n=near.confirmed
-+                local pair=n==2 and count>=3 and slots>=5
-+                local bound=pair and peak+second or peak
-+                if not (near.prospects and (n==1 or pair) and near.preferredCount==n
-                     and near.preferredEstimated==0 and near.preferredUnknown==0
--                    and id(near.preferredVerified) and near.preferredVerified>peak and near.preferredVerified<total) then return end
--                local row
--                for _,r in ipairs(near.rows) do if r.actionable then row=r;break end end
--                if not (row and row.action=="pick_up" and safeTitle(row.name) and id(row.id)
--                    and row.xp==near.preferredVerified and row.xpConfidence=="verified"
--                    and not (row.groupAdvice or row.materialsReady or row.completionWindow or row.delivery or row.crossChartWork)
--                    and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false
--                    and read(Q.IsQuestDisabledForSession,row.id)==false and read(Q.IsQuestTrivial,row.id)==false
--                    and read(Q.IsRepeatableQuest,row.id)==false and read(Q.GetRequiredMoney,row.id)==0) then return end
-+                    and near.preferredZero==0 and id(near.preferredVerified)
-+                    and near.preferredVerified>bound and near.preferredVerified<total) then return end
-+                local rows={}
-+                for _,r in ipairs(near.rows) do
-+                    if r.actionable then
-+                        if not (r.action=="pick_up" and safeTitle(r.name) and id(r.id)
-+                            and id(r.xp) and r.xpConfidence=="verified"
-+                            and not (r.groupAdvice or r.materialsReady or r.completionWindow or r.delivery or r.crossChartWork)
-+                            and read(Q.IsOnQuest,r.id)==false and read(Q.IsQuestFlaggedCompleted,r.id)==false
-+                            and read(Q.IsQuestDisabledForSession,r.id)==false and read(Q.IsQuestTrivial,r.id)==false
-+                            and read(Q.IsRepeatableQuest,r.id)==false and read(Q.GetRequiredMoney,r.id)==0) then return end
-+                        rows[#rows+1]=r
-+                    end
-+                end
-+                if #rows~=n then return end
-                 local proof=read(AT.GetLevelingLocalPayoutEvidence,near,snapshot,slots)
--                if not (proof and proof.count==1 and proof.reported==row.xp and not proof.carriedPreparation) then return end
--                local witness={otherId=far.id,quest=row.id,questName=row.name,localXP=row.xp,remotePeak=peak,remoteXP=total}
-+                if not (proof and proof.count==n and proof.reported==near.preferredVerified and not proof.carriedPreparation) then return end
-+                local row,peer,actor=rows[1],rows[2]
-+                if pair then
-+                    if not exactKnownStandardSlots(Q,snapshot,slots) then return end
-+                    actor=read(AT.GetLevelingLocalLevelPair,near,row,peer,snapshot)
-+                    if not actor then return end
-+                    -- If one local quest can bridge the gap on its own,
-+                    -- don't claim that both payouts are needed.
-+                    bound=math.max(bound,row.xp,peer.xp)
-+                end
-+                local witness={otherId=far.id,quest=row.id,questName=row.name,localXP=proof.reported,
-+                    remotePeak=bound,remoteXP=total,count=n,peer=peer and peer.id,peerName=peer and peer.name,actor=actor}
-                 snapshot.levelingNextLevelRank=witness
-                 witness.applied=inside(witness,rewardGap(snapshot))
-                 if witness.applied then
-@@ -923,7 +946,7 @@ do
-                             and read(Q.IsQuestDisabledForSession,r.id)==false
-                             and read(Q.IsQuestTrivial,r.id)==false
-                     end
--                    if not stillExact(row) then snapshot.levelingNextLevelRank=nil;return end
-+                    if not stillExact(row) or peer and not stillExact(peer) then snapshot.levelingNextLevelRank=nil;return end
-                     for _,r in ipairs(far.rows) do
-                         if r.actionable and not r.partyDeferred and not knownNoXP(r) and not stillExact(r) then
-                             snapshot.levelingNextLevelRank=nil;return
-@@ -1806,6 +1829,10 @@ function AT.FormatLevelingDecisionLine(receipt)
-     end
-     local advance=receipt.localNextLevel
-     if advance then
-+        if advance.count==2 then
-+            return ("%s: two local quests can cover the next level (%s XP after both hand-ins). %s has more total XP.")
-+                :format(a.name,rewardNumber(advance.localXP),b.name)
-+        end
-         return ("%s: one quest can cover the next level (%s XP after hand-in). %s has more total XP.")
-             :format(a.name,rewardNumber(advance.localXP),b.name)
-     end
-@@ -1850,11 +1877,15 @@ local function showDecisionReceipt(button)
-     local slot=decision.slotPass
-     if slot then
-         tip:AddLine(("%s has more total XP. With %d free %s, you can start %s at %s here for %s reported XP after hand-in. Its remote first batch is up to %s XP. Finish quests to free slots; travel time is not compared.")
--            :format(decision.compared.name,slot.slots,slot.slots==1 and "slot" or "slots",slot.slots==1 and "one quest" or "two quests",
-+            :format(decision.compared.name,slot.slots,slot.slots==1 and "slot" or "slots",slot.slots==1 and "one quest" or ("%d quests"):format(slot.slots),
-                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
-     end
-     local advance=decision.localNextLevel
--    if advance then
-+    if advance and advance.count==2 then
-+        tip:AddLine(("%s and %s: %s reported XP after both hand-ins to %s. Both pickups and all recorded work are here; %s has %s across more quests. No time comparison.")
-+            :format(advance.questName,advance.peerName,rewardNumber(advance.localXP),advance.actor,
-+                decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
-+    elseif advance then
-         tip:AddLine(("%s reports %s XP after hand-in, enough for your current gap. Its pickup, objectives and recipient are in this zone. %s has %s reported XP across multiple quests; no time comparison.")
-             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP)),
-             .85,.84,.75,true)
-@@ -2181,6 +2212,31 @@ local function pickupCompatible(a,b)
+diff --git a/NQT/FriendlyDisplay.lua b/NQT/FriendlyDisplay.lua
+index 4de40d7..e3011af 100644
+--- a/NQT/FriendlyDisplay.lua
++++ b/NQT/FriendlyDisplay.lua
+@@ -9,6 +9,10 @@ local pump,maintain,pumpOn,timerPending
+ local jobs,priority,healthWork,active={},{},{},{}
+ local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
+ local census,censusSerial,refreshStyle
++local waiting,waitingWork={},{}
++local observedTokenLimit=60
++local stockHooked
++local sampledUnbound=setmetatable({},{__mode="k"})
+ local function append(q,node)
+     node.prev,node.next=q.last,nil
+     if q.last then q.last.next=node else q.first=node end
+@@ -43,8 +47,12 @@ local function forgetRetry(u)
+     local row=retries[u]
+     if row then detach(row.queue,row);retries[u]=nil end
  end
- AT.LookupIndependentLevelingSlotPair=pickupCompatible
- 
-+-- Match both native starts independently and require one exact NPC for
-+-- pickup and both hand-ins. The caller has separately proved that all
-+-- work is on this chart and each reward is a current native amount.
-+function AT.GetLevelingLocalLevelPair(area,first,peer,s)
-+    if not pickupCompatible(first,peer) then return end
-+    local a=pickupContact(area,first,area.map) or stockPreviewContact(area,first,s)
-+    local b=pickupContact(area,peer,area.map) or stockPreviewContact(area,peer,s)
-+    if not (a and b and a.map==b.map and a.npc==b.npc and a.actor==b.actor and a.faction==b.faction
-+        and math.abs(a.x-b.x)+math.abs(a.y-b.y)<=.003) then return end
-+    local used={}
-+    for _,item in ipairs({first,peer}) do
-+        local ending=read(AT.GetLevelingSameChartPayout,item.id,area.map,s)
-+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[item.id]
-+        if not (ending and ending.entity==a.npc and ending.actor==a.actor
-+            and def and type(def[10])=="table") then return end
-+        for _,o in ipairs(def[10]) do
-+            if o[1]==2 then
-+                if not id(o[2]) or used[o[2]] and used[o[2]]~=item.id then return end
-+                used[o[2]]=item.id
++local function forgetWaiting(u)
++    local row=waiting[u]
++    if row then detach(waitingWork,row);waiting[u]=nil end
++end
+ local function scheduleMaintenance()
+-    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first)
++    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first)
+         or not (C_Timer and type(C_Timer.After)=="function") then return end
+     timerPending=true
+     C_Timer.After(.15,function()
+@@ -541,12 +549,57 @@ local function updateHealth(u)
+     local bars=AT.db.friendlyBars==true and paintHealth(f.bar,u)==true
+     if bars~=f.healthVisible then enqueue(u,true) end
+ end
+-local function plateToken(p)
+-    if not available(p) then return end
++local function learnTokenBound(u)
++    local i=tonumber(u:match("^nameplate(%d+)$"))
++    -- This caps work, not the number of plates the client may provide.
++    if i and i>observedTokenLimit then observedTokenLimit=math.min(1024,i) end
++end
++local function exactToken(p,u,peek)
++    if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then
++        if not peek then learnTokenBound(u) end
++        return u
++    end
++end
++local function plateToken(p,peek)
++    if not modifiable(p) then return end
++    -- Blizzard's base frame:GetUnit() is public. Still round-trip every
++    -- candidate (including wrappers): a stale field is never authority,
++    -- and a stale first field must not hide a valid later one.
++    local u=exactToken(p,safe(p.GetUnit,p),peek) or exactToken(p,p.unitToken,peek)
++        or exactToken(p,p.namePlateUnitToken,peek)
++    if u then return u end
+     local native=p.UnitFrame
+-    local u=p.namePlateUnitToken or p.unitToken or
+-        (plain(native) and type(native)=="table" and (native.unit or native.namePlateUnitToken))
+-    if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then return u end
++    if plain(native) and type(native)=="table" then
++        u=exactToken(p,native.unit,peek) or exactToken(p,native.namePlateUnitToken,peek)
++        if u then return u end
++    end
++    local owned=pools[p]
++    if owned then return exactToken(p,owned.owner,peek) end
++end
++local function maybeLateFriendly(u,p)
++    if not friendOn() or not outdoor() or not modifiable(p) then return end
++    if friendly(u) then return true end
++    -- A native binding with no identity yet may still become ready.
++    -- A verified NPC, enemy, our player, or opposite-faction player
++    -- is not work owed by the friendly renderer.
++    local known=safe(UnitExists,u)
++    local player=safe(UnitIsPlayer,u)
++    if known==true and player==false or safe(UnitIsUnit,u,"player")==true
++        or safe(UnitCanAttack,"player",u)==true or player==true and otherFaction(u) then return end
++    return known~=true or player==nil or safe(UnitIsFriend,"player",u)==nil
++end
++local function rememberWaiting(u)
++    local p=safe(nameplate.GetNamePlateForUnit,u)
++    if not maybeLateFriendly(u,p) then forgetWaiting(u);return end
++    local now=safe(GetTime)
++    if not finite(now) then return end
++    local row=waiting[u]
++    if row and row.plate==p then return end
++    if row then forgetWaiting(u) end
++    row={u=u,plate=p,due=now+1.4,delay=1.4}
++    waiting[u]=row
++    append(waitingWork,row)
++    scheduleMaintenance()
+ end
+ local function retryMode(u,style)
+     local enemy=enemyOn() and enemyArea()
+@@ -570,9 +623,9 @@ local function retryUnit(u,style)
+         queue=retryFirst,kind=mode}
+     retries[u]=row;append(retryFirst,row);scheduleMaintenance()
+ end
+-local function beginCensus()
+-    censusSerial=(censusSerial or 0)+1
+-    census={index=1,seen={},unknown=0,id=censusSerial}
++local function beginCensus(findOnly)
++    if not findOnly then censusSerial=(censusSerial or 0)+1 end
++    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly}
+ end
+ function AT.RefreshFriendlyDisplay()
+     if not eventFrame then return end
+@@ -594,18 +647,20 @@ function AT.RefreshFriendlyDisplay()
+     setEvent("GROUP_ROSTER_UPDATE",friendlyHere)
+     setEvent("NAME_PLATE_UNIT_ADDED",show)
+     setEvent("NAME_PLATE_UNIT_REMOVED",show)
++    setEvent("NAME_PLATE_CREATED",show)
+     setEvent("UNIT_NAME_UPDATE",show)
+     setEvent("UNIT_FACTION",show)
+     setEvent("UNIT_HEALTH",friendlyHere and d.friendlyBars==true)
+     setEvent("UNIT_MAXHEALTH",friendlyHere and d.friendlyBars==true)
+     local enemyHere=enemyOn() and enemyArea()
+     setEvent("PLAYER_FLAGS_CHANGED",enemyHere)
+-    setEvent("PLAYER_TARGET_CHANGED",enemyHere)
+-    setEvent("UPDATE_MOUSEOVER_UNIT",enemyHere)
++    setEvent("PLAYER_TARGET_CHANGED",show)
++    setEvent("UPDATE_MOUSEOVER_UNIT",show)
+     if not show then
+         census=nil
+         priority,healthWork,jobs={},{},{}
+         retryFirst,retryLast,retries={},{friend={},enemy={}},{}
++        waiting,waitingWork={},{}
+         for u in pairs(current) do clear(u) end
+         for region in pairs(mask) do unmask(region) end
+         work()
+@@ -614,6 +669,7 @@ function AT.RefreshFriendlyDisplay()
+     -- Settings/world/roster changes share one census. Clear an area or
+     -- mode that's intentionally disabled immediately; style the next
+     -- visible state on the same bounded queue as native add events.
++    if not friendlyHere then waiting,waitingWork={},{} end
+     if not friendlyHere or not enemyHere then
+         for u,style in pairs(current) do
+             if style=="friend" and not friendlyHere or style=="enemy" and not enemyHere then clear(u) end
+@@ -626,33 +682,66 @@ function AT.RefreshFriendlyDisplay()
+     refreshStyle=style
+     work()
+ end
++local function censusOwner(c,p,u)
++    local f=visual[u]
++    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f) end
++end
+ local function scanCensus(c)
+     if not c.plates then
+         local plates=safe(nameplate.GetNamePlates)
+         c.plates=type(plates)=="table" and plates or {}
+     end
+-    local p=c.plates[c.index]
+-    if p then
+-        c.index=c.index+1
+-        local u=plateToken(p)
+-        if u then
+-            local f=visual[u]
+-            if not f or f.plate~=p or f.generation~=c.id then enqueue(u,true,not f) end
+-        elseif available(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
+-    elseif c.unknown>0 and (c.fallback or 1)<=60 then
+-        -- Preserve the verified native fallback for older stock frame
+-        -- implementations. Higher tokens come from native events/fields.
++    if not c.enumerated then
++        -- This API returns a table (Blizzard itself uses pairs), not an
++        -- array contract. Take bounded steps without copying it per event.
++        local ok,k,p=pcall(next,c.plates,c.cursor)
++        if not ok then census=nil;return end
++        c.cursor=k
++        if k~=nil then
++            c.total=c.total+1
++            local u=plateToken(p)
++            if u then censusOwner(c,p,u)
++            elseif modifiable(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
++            return
++        end
++        c.enumerated=true
++        c.limit=math.min(1024,math.max(c.total,observedTokenLimit))
++    end
++    if c.unknown>0 and (c.fallback or 1)<=c.limit then
++        -- An exact round-trip to one of the enumerated physical frames is
++        -- still required. Observed tokens and snapshot size bound probing.
+         local i=c.fallback or 1
+         c.fallback=i+1
+         local u="nameplate"..i
+-        p=safe(nameplate.GetNamePlateForUnit,u)
++        local p=safe(nameplate.GetNamePlateForUnit,u)
+         if p and c.seen[p] then
+-            local f=visual[u]
+-            if not f or f.plate~=p or f.generation~=c.id then enqueue(u,true,not f) end
++            censusOwner(c,p,u)
+             c.seen[p]=nil;c.unknown=c.unknown-1
+         end
+     else census=nil end
+ end
++local function checkWaiting(now)
++    local stop=waitingWork.last
++    for _=1,12 do
++        local row=waitingWork.first
++        if not row then break end
++        detach(waitingWork,row);append(waitingWork,row)
++        local u=row.u
++        if row.due<=now then
++            local p=safe(nameplate.GetNamePlateForUnit,u)
++            if p~=row.plate or current[u] or not maybeLateFriendly(u,p) then forgetWaiting(u)
++            else
++                -- Continue only for its actual accessible native frame.
++                -- A stationary town unit can receive class/visibility
++                -- later than the first two retry waves, without an event.
++                row.delay=math.min(3,row.delay*1.5)
++                row.due=now+row.delay
++                if available(p) then enqueue(u,true) end
 +            end
 +        end
++        if row==stop then break end
 +    end
-+    return a.actor
 +end
-+
- local function contactCompanions(plan,active,slots,previewOnly)
-     local contact=previewOnly and active.previewContact or active.contact
-     if not (slots and slots>1 and contact) then return end
-@@ -5216,7 +5272,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-                 comparison=fmt(r.slotPass.localXP).." XP with current log space"
-                 upside=r.compared.name.." / more total XP"
-             elseif r and r.localNextLevel then
--                comparison=fmt(r.localNextLevel.localXP).." XP after one hand-in"
-+                comparison=fmt(r.localNextLevel.localXP)..(r.localNextLevel.count==2 and " XP after two hand-ins" or " XP after one hand-in")
-                 upside=r.compared.name.." / more total XP"
-             elseif r and r.localPayout then
-                 comparison=fmt(r.localPayout.reported).." XP reported here"
+ maintain=function()
+     local now=safe(GetTime)
+     if finite(now) then
+@@ -678,6 +767,7 @@ maintain=function()
+             end
+         end
+     end
++    if finite(now) then checkWaiting(now) end
+     -- Secure SetAlpha hooks already keep known regions masked. A small
+     -- rotating sample covers genuinely late stock/Plater attachments;
+     -- no frame-by-frame or half-second global maintenance sweep.
+@@ -720,50 +810,148 @@ pump=function()
+             discard(row.u)
+             if q==priority then
+                 local style=update(row.u)
++                if style then forgetWaiting(row.u) end
+                 if style=="friend" then forgetRetry(row.u)
+-                elseif row.initial then retryUnit(row.u,style) end
++                elseif row.initial then
++                    retryUnit(row.u,style)
++                    if not style then rememberWaiting(row.u) end
++                end
+             else updateHealth(row.u) end
+         else break end
+         if spent() then break end
+     end
+     work()
+ end
++local function wakePlate(u,p)
++    if not token(u) or not p or not modifiable(p) then return end
++    if not (friendOn() and outdoor() or enemyOn() and enemyArea()) then return end
++    local f=visual[u]
++    local guid=f and safe(UnitGUID,u)
++    if f and f.plate==p and f.guid==guid then return end
++    if f then clear(u) end
++    local old=pools[p] and pools[p].owner
++    if old and old~=u then
++        forgetRetry(old);forgetWaiting(old);discard(old);clear(old)
++    end
++    enqueue(u,true,true)
++end
++local function discoverUnbound(p)
++    -- At most one bounded discovery for the same unresolved frame in a
++    -- short window. Neither hover nor frame creation restyles a crowd.
++    if not modifiable(p) or census then return end
++    local now=safe(GetTime)
++    if not finite(now) or sampledUnbound[p] and now-sampledUnbound[p]<3 then return end
++    sampledUnbound[p]=now
++    beginCensus(true);work()
++end
++local function attachStockWitness()
++    local f=NamePlateDriverFrame
++    if stockHooked or not plain(f) or type(f)~="table"
++        or type(f.OnNamePlateAdded)~="function" or type(hooksecurefunc)~="function" then return end
++    -- The stock driver calls this after acquiring/reassigning its frame.
++    -- Do not hook forbidden events, change driver behavior or mutate an
++    -- anchor. This merely wakes our existing coalesced exact-unit path.
++    stockHooked=pcall(hooksecurefunc,f,"OnNamePlateAdded",function(_,u)
++        if not token(u) then return end
++        learnTokenBound(u)
++        wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
++    end)
++end
+ function AT.InitFriendlyDisplay()
+     if eventFrame or not nameplate or not CreateFrame then return end
+     eventFrame=CreateFrame("Frame")
++    attachStockWitness()
+     eventFrame:SetScript("OnEvent",function(_,e,u)
+         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
+-            if e=="PLAYER_ENTERING_WORLD" then census=nil end
++            if e=="PLAYER_ENTERING_WORLD" then
++                census=nil;observedTokenLimit=60
++                attachStockWitness()
++            end
+             AT.RefreshFriendlyDisplay();return
+         end
++        if e=="NAME_PLATE_CREATED" then
++            local p=u
++            if modifiable(p) then
++                local known=plateToken(p)
++                if known then wakePlate(known,p)
++                else discoverUnbound(p) end
++            end
++            return
++        end
+         if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
+             local proxy=e=="PLAYER_TARGET_CHANGED" and "target" or "mouseover"
+-            if enemyOn() and enemyArea() and enemyPlayer(proxy) then
+-                local p=safe(nameplate.GetNamePlateForUnit,proxy)
+-                local unit=plateToken(p)
+-                if unit then enqueue(unit,true)
+-                elseif available(p) and not census then beginCensus();work() end
+-            end
++            local enemy=enemyOn() and enemyArea() and enemyPlayer(proxy)
++            local friend=friendOn() and outdoor() and eligiblePlayer(proxy)
++                and safe(UnitIsFriend,"player",proxy)==true and safe(UnitCanAttack,"player",proxy)~=true
++            if not enemy and not friend then return end
++            local p=safe(nameplate.GetNamePlateForUnit,proxy)
++            local unit=plateToken(p)
++            if enemy and unit then enqueue(unit,true,true)
++            elseif friend and unit then wakePlate(unit,p)
++            elseif modifiable(p) then discoverUnbound(p) end
+             return
+         end
+         if not token(u) then return end
++        learnTokenBound(u)
+         if e=="NAME_PLATE_UNIT_REMOVED" then
+-            forgetRetry(u);discard(u);clear(u);work();return
++            forgetRetry(u);forgetWaiting(u);discard(u);clear(u);work();return
+         end
+         if e=="NAME_PLATE_UNIT_ADDED" then
+-            forgetRetry(u);discard(u);clear(u)
++            forgetRetry(u);forgetWaiting(u);discard(u);clear(u)
+             local p=safe(nameplate.GetNamePlateForUnit,u)
+-            local prior=available(p) and pools[p]
++            local prior=modifiable(p) and pools[p]
+             if prior and prior.owner and prior.owner~=u then
+                 local old=prior.owner
+-                forgetRetry(old);discard(old);clear(old)
++                forgetRetry(old);forgetWaiting(old);discard(old);clear(old)
+             end
+             enqueue(u,true,true)
+         elseif e=="UNIT_HEALTH" or e=="UNIT_MAXHEALTH" then
+             if current[u]=="friend" then enqueue(u,false) end
+-        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then enqueue(u,true) end
++        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then
++            enqueue(u,true,not current[u])
++        end
+     end)
+     if type(SlashCmdList)=="table" then
++        SLASH_NQTFRIENDLY1="/nqtfriendly"
++        SlashCmdList.NQTFRIENDLY=function()
++            -- An explicit read-only snapshot, never a normal render cost.
++            local plates=safe(nameplate.GetNamePlates)
++            local listed,drawn,eligible,unbound=0,0,0,0
++            if type(plates)=="table" then
++                for _,p in pairs(plates) do
++                    if modifiable(p) then
++                        listed=listed+1
++                        local u=plateToken(p,true)
++                        if not u then unbound=unbound+1
++                        elseif friendly(u) then
++                            eligible=eligible+1
++                            local f=visual[u]
++                            if f and f.plate==p and current[u]=="friend" and safe(f.IsVisible,f)==true then drawn=drawn+1 end
++                        end
++                    end
++                end
++            end
++            local hint
++            if not friendOn() then hint="Friendly styling disabled"
++            elseif not outdoor() then hint="This area uses Blizzard's native rules"
++            else hint="Only accessible native nameplates can use the NQT style" end
++            print(("NQT Friendly: %s. Client frames %d; identified friendly players %d; NQT styled %d; unresolved frame bindings %d."):format(
++                hint,listed,eligible,drawn,unbound))
++            local proxy=safe(UnitExists,"target")==true and "target" or "mouseover"
++            local p=safe(nameplate.GetNamePlateForUnit,proxy)
++            local u=plateToken(p,true)
++            local f=u and visual[u]
++            local state=not eligiblePlayer(proxy) and "no other player selected"
++                or not modifiable(p) and "no accessible nameplate from WoW"
++                or not available(p) and "native nameplate not visible"
++                or not u and "native nameplate exists, unit binding unresolved"
++                or not friendly(u) and "not a verified friendly player"
++                or f and f.plate==p and current[u]=="friend" and safe(f.IsVisible,f)==true and "styled"
++                or waiting[u] and "native nameplate pending display data"
++                or "native friendly nameplate not styled"
++            print(("NQT Friendly %s: %s. WoW friendly nameplates %s, player plates %s, player distance %s."):format(
++                proxy,state,setting(key) or "?",setting(friendlyPlayerKey) or "?",setting(rangeKey) or "?"))
++        end
+         SLASH_NQTENEMY1="/nqtenemy"
+         SlashCmdList.NQTENEMY=function()
+             local plate=safe(nameplate.GetNamePlateForUnit,"target")
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index f7ca8bc..37c5f85 100644
+index 37c5f85..25a7425 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1863
-+## Version: 1.5.1864
+-## Version: 1.5.1864
++## Version: 1.5.1865
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index 7267564..8ab5107 100644
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -5844,6 +5844,37 @@ local listedOutdoorAdditional={
-     [97005]={1413,1,{{"Chol'aruk the Ravener",17,"55155555b1354c4d",474706,1,276070,"Alliance",0,false,"chol'aruk's head",{{267307,"Chol'aruk",145023}},0}}},
-     [97490]={1452,1,{{"Halt the Hail",616,"ffffffffffffffff",476017,1,278091,"",0,false,"hailspite frostmoss",{{269213,"Hailspite",10317}},2}}},
-     [98042]={1439,1,{{"It's All Fun and Games Until...",148,"ffffffffffffffff",476778,1,279279,"",0,false,"peerless eye",{{2338,"Twilight Disciple",2873}},0}}},
-+    -- Fresh native b71346 quest-item flags + exact objective and positive Dec 13
-+    -- quest-conditioned outdoor source link (Efficient Games, CC BY 4.0;
-+    -- JIVESCORP/eg-link-output-wowf @ 43c4fad7a951768df74451aa78a1afc411db26d8).
-+    -- These rows add hover/nameplate evidence only, not Rank portraits, pins,
-+    -- coordinates, drop chances, or a claim that any creature is always present.
-+    [189]={1434,1,{{"Bloodscalp Ears",33,"ffffffffffffffff",380124,15,1519,"",0,false,"bloodscalp ear",{{587,"Bloodscalp Warrior",4570}},0}}},
-+    [289]={1437,3,{{"The Cursed Crew",11,"ffffffffffffffff",379937,1,3619,"Alliance",0,false,"snellig's snuffbox",{{1159,"First Mate Snellig",3512}},2}}},
-+    [290]={1437,1,{{"Lifting the Curse",11,"ffffffffffffffff",380011,1,2629,"Alliance",0,false,"intrepid strongbox key",{{1160,"Captain Halyndor",3494}},0}}},
-+    [324]={1437,1,{{"The Lost Ingots",10,"ffffffffffffffff",380252,5,2702,"Alliance",0,false,"lightforge ingot",{{1418,"Bluegill Raider",391}},0}}},
-+    [471]={1437,1,{{"Apprentice's Duties",11,"ffffffffffffffff",380205,6,3348,"Alliance",0,false,"giant crocolisk skin",{{2089,"Giant Wetlands Crocolisk",925}},0}}},
-+    [547]={1424,1,{{"Humbert's Sword",267,"ffffffffffffffff",380526,1,3693,"Horde",0,false,"humbert's sword",{{2345,"Dun Garok Rifleman",3761}},0}}},
-+    [559]={1424,1,{{"Farren's Proof",267,"ffffffffffffffff",381400,10,3716,"Alliance",0,false,"murloc head",{{2376,"Torn Fin Oracle",4920},{2377,"Torn Fin Tidehunter",1079}},0}}},
-+    [565]={1416,4,{{"Bartolo's Yeti Fur Cloak",267,"ffffffffffffffff",380661,10,3720,"Alliance",0,false,"yeti fur",{{2250,"Mountain Yeti",1050},{2251,"Giant Yeti",6767}},3}}},
-+    [581]={1434,1,{{"Hunt for Yenniku",33,"ffffffffffffffff",380575,9,3901,"Horde",0,false,"bloodscalp tusk",{{702,"Bloodscalp Scavenger",4571}},0}}},
-+    [596]={1434,1,{{"Bloody Bone Necklaces",33,"ffffffffffffffff",381597,25,3915,"Horde",0,false,"bloody bone necklace",{{694,"Bloodscalp Axe Thrower",4572},{702,"Bloodscalp Scavenger",4571}},0}}},
-+    [639]={1417,1,{{"Sigil of Strom",45,"aa2aaaaa4e0ab3b2",380403,1,4440,"Horde",0,false,"sigil of strom",{{2590,"Syndicate Conjuror",4014}},0}}},
-+    [642]={1417,1,{{"The Princess Trapped",45,"ffffffffffffffff",380567,12,4435,"",0,false,"mote of myzrael",{{2572,"Drywhisker Kobold",2153},{2573,"Drywhisker Surveyor",371},{2574,"Drywhisker Digger",511}},0}}},
-+    [671]={1417,1,{{"Foul Magics",45,"aa2aaaaa4e0ab3b2",380623,10,4495,"Horde",0,false,"bloodstone amulet",{{2586,"Syndicate Highwayman",3984},{2587,"Syndicate Pathstalker",3982},{2589,"Syndicate Mercenary",3987}},0}}},
-+    [672]={1417,1,{{"Raising Spirits",45,"aa2aaaaa4e0ab3b2",381087,10,4512,"Horde",0,false,"highland raptor eye",{{2559,"Highland Strider",11316},{2560,"Highland Thrasher",138619}},0}}},
-+    [673]={1417,1,{{"Foul Magics",45,"aa2aaaaa4e0ab3b2",380469,1,4510,"Horde",0,false,"befouled bloodstone orb",{{2783,"Marez Cowl",4031}},0}}},
-+    [701]={1417,1,{{"Guile of the Raptor",45,"aa2aaaaa4e0ab3b2",380541,12,4513,"Horde",0,false,"raptor heart",{{2561,"Highland Fleshstalker",961}},0}}},
-+    [1136]={1416,1,{{"Frostmaw",1638,"ffffffffffffffff",380977,1,5811,"Horde",0,false,"frostmaw's mane",{{4504,"Frostmaw",10579}},0}}},
-+    [1150]={1441,1,{{"Test of Endurance",400,"ffffffffffffffff",381430,1,5843,"Horde",0,false,"grenka's claw",{{4490,"Grenka Bloodscreech",974}},0}}},
-+    [1164]={1417,3,{{"To Steal From Thieves",1497,"ffffffffffffffff",380952,1,5831,"Horde",0,false,"fardel's head",{{4479,"Fardel Dabyrie",4021}},2},{"To Steal From Thieves",1497,"ffffffffffffffff",380950,1,5830,"Horde",0,false,"kenata's head",{{4480,"Kenata Dabyrie",4025}},0},{"To Steal From Thieves",1497,"ffffffffffffffff",380951,1,5832,"Horde",0,false,"marcel's head",{{4481,"Marcel Dabyrie",4024}},1}}},
-+    [5344]={1420,1,{{"The Last Barov",28,"ffffffffffffffff",381662,1,13470,"Alliance",0,false,"head of alexi barov",{{11022,"Alexi Barov",10456}},0}}},
-+    [5537]={1422,1,{{"Skeletal Fragments",28,"ffffffffffffffff",382734,15,14619,"Alliance",0,false,"skeletal fragments",{{1783,"Skeletal Flayer",733},{1784,"Skeletal Sorcerer",11403}},0}}},
-+    [79677]={1424,2,{{"A Quick Grocery Run",45,"ffffffffffffffff",446648,1,213526,"",0,false,"hybrid haunch",{{2347,"Wild Gryphon",1149}},0}}},
-+    [97539]={1417,1,{{"Silky Sutures",45,"aa2aaaaa4e0ab3b2",476080,12,278225,"Horde",0,false,"surgical spidersilk",{{2563,"Plains Creeper",1103},{2565,"Giant Plains Creeper",1104}},1}}},
-+    [97985]={1441,1,{{"Thundering Hearts",1497,"aa2aaaaa4e0ab3b2",476681,1,279186,"Horde",0,false,"stormheart's still-beating heart",{{270094,"Stormheart",6085}},0}}},
-+    [98245]={1437,1,{{"Razormaw Needling",11,"55155555b1354c4d",477104,10,280103,"Alliance",0,false,"razormaw incisor",{{1019,"Elder Razormaw",788}},0}}},
-+    [98283]={1437,2,{{"Carnage",11,"ffffffffffffffff",477866,1,280331,"Alliance",0,false,"malignant rotclaw flesh",{{271334,"Maddened Rotclaw",140708}},1}}},
- }
- local function listedWorldMixed(qid)
-     return listedOutdoorMixed[qid] or listedOutdoorAdditional[qid]
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
-index 7a28172..e07f4df 100644
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2881,6 +2881,17 @@ readPairedOutdoorObjective=function(id,map,rows)
-     if seen then return exactAutomaticObjective(id,{id=map,points=rows},{map=map,x=x,y=y}) end
- end
- 
-+-- A selected native objective can resume its own exterior route after
-+-- a taxi. Selection remains with the stock actor; do not add a watch,
-+-- change tracking or infer a different objective from a chart transition.
-+function AT.ReadSelectedTaxiObjective(id,map)
-+    local witness=AT.CaptureOpenMapNativeSelectedScope(id)
-+    if not witness or call(M.GetBestMapForUnit,"player")~=map
-+        or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
-+    local point=readPairedOutdoorObjective(id,map)
-+    if point and witness() then return point end
-+end
-+
- -- The stock general waypoint can briefly remain on the old chart
- -- after the scoped query starts reporting the newly local objective.
- -- A published native automatic route, not a remembered offer, proves A.
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 95bd89a..98723f4 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -659,16 +659,38 @@ local function sameColdQuestPath(path,selected,goal)
-         and frac(selected.x,selected.y) and selected.x==goal.x and selected.y==goal.y
- end
- 
---- Remember a positively shielded Auto Focus leg on the same actual
---- outdoor zone. The receipt carries no position, target or route.
-+-- A taxi receipt does not own a placement. Both providers must
-+-- positively remain free of a competing pin for a native quest wake.
-+local function selectedTaxiNoPin(t)
-+    local m=t.maps
-+    if not (rawequal(m.GetUserWaypoint,t.nativeRead) and rawequal(m.HasUserWaypoint,t.nativeHas)
-+        and type(t.nativeRead)=="function" and call(t.nativeHas)==false
-+        and rawequal(OpenMap,t.openAddon) and rawequal(OpenMapAPI,t.openAPI)) then return false end
-+    local ok,raw=pcall(t.nativeRead)
-+    if not ok or not ordinary(raw) or raw~=nil then return false end
-+    if not t.openAddon then return t.openAPI==nil end
-+    if not (rawequal(t.openAddon.GetModule,t.openResolve)
-+        and rawequal(call(t.openResolve,t.openAddon,"worldmap",true),t.openModule)
-+        and rawequal(t.openModule.WaypointPoint,t.openRead) and type(t.openRead)=="function") then return false end
-+    local good,m,x,y,owns=pcall(t.openRead)
-+    return good and ordinary(m) and m==nil and ordinary(x) and x==nil and ordinary(y) and y==nil
-+        and ordinary(owns) and (owns==nil or owns==false)
-+        and rawequal(OpenMap,t.openAddon) and rawequal(OpenMapAPI,t.openAPI)
-+        and rawequal(t.openModule.WaypointPoint,t.openRead)
-+end
-+
-+-- Remember a positively shielded quest leg on its actual outdoor chart.
-+-- A selected leg is eligible only after an observed taxi phase.
- local function exteriorScope(t,indoor,onTaxi)
-     if t.taxi and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
-     local maps,quest,stock,log=t.maps,t.quest,t.stock,t.log
-     local q,source=call(AT.GetWalkingNavigationID)
-     local _,build=call(GetBuildInfo)
-     local mode=call(IsIndoors)
-+    local selected=t.taxi and t.source=="selected"
-     if not (rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack) and rawequal(log,C_QuestLog)
--        and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false and AT.db.autoFocus==true
-+        and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false
-+        and AT.db.autoFocus==(not selected)
-         and AT.db.showQuestRoute~=false and ordinary(build) and build==t.build and ordinary(mode) and mode==indoor
-         and finite(q) and q==quest and ordinary(source) and source==t.source
-         and call(UnitFactionGroup,"player")==t.side and call(maps.IsCityMap,t.map)==false
-@@ -703,6 +725,12 @@ local function exteriorScope(t,indoor,onTaxi)
-         local getter=rawget(stock,name)
-         if not ordinary(getter) or type(getter)=="function" and not off(getter) then return false end
-     end
-+    if selected then
-+        if not (rawequal(t.selectedReader,AT.ReadSelectedTaxiObjective)
-+            and rawequal(t.selectedScope,AT.CaptureOpenMapNativeSelectedScope) and selectedTaxiNoPin(t)) then return false end
-+        local scope=call(t.selectedScope,quest)
-+        return type(scope)=="function" and call(scope)==true and selectedTaxiNoPin(t)
-+    end
-     return true
- end
- 
-@@ -717,7 +745,7 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
-         prior.at=now
-         return prior
-     end
--    if not (AT.char and (source=="nearby" or source=="nearby-turn-in")
-+    if not (AT.char and (source=="nearby" or source=="nearby-turn-in" or onTaxi and source=="selected")
-         and ordinary(maps) and type(maps)=="table" and ordinary(stock) and type(stock)=="table"
-         and ordinary(log) and type(log)=="table") then return end
-     local side=call(UnitFactionGroup,"player")
-@@ -733,6 +761,23 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
-         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,body=UnitPosition,
-         poi=log.GetQuestsOnMap,scoped=log.GetNextWaypointForMap,general=log.GetNextWaypoint,
-         ready=log.ReadyForTurnIn,track=stock.GetSuperTrackedQuestID}
-+    if source=="selected" then
-+        t.selectedScope,t.selectedReader=AT.CaptureOpenMapNativeSelectedScope,AT.ReadSelectedTaxiObjective
-+        t.nativeRead,t.nativeHas=maps.GetUserWaypoint,maps.HasUserWaypoint
-+        t.openAddon,t.openAPI=OpenMap,OpenMapAPI
-+        if not ordinary(t.openAddon) or not ordinary(t.openAPI) then return end
-+        if t.openAddon~=nil or t.openAPI~=nil then
-+            local addon,api=t.openAddon,t.openAPI
-+            if not (type(addon)=="table" and type(api)=="table" and ordinary(api.major) and api.major==1
-+                and finite(api.version) and api.version>=7 and ordinary(addon.GetModule)
-+                and type(addon.GetModule)=="function") then return end
-+            t.openResolve=addon.GetModule
-+            t.openModule=call(t.openResolve,addon,"worldmap",true)
-+            if not ordinary(t.openModule) or type(t.openModule)~="table" then return end
-+            t.openRead=t.openModule.WaypointPoint
-+            if not ordinary(t.openRead) or type(t.openRead)~="function" then return end
-+        end
-+    end
-     if exteriorScope(t,not onTaxi,onTaxi) then return t end
- end
- 
-@@ -914,7 +959,23 @@ local function exteriorProof(t)
-     local qx,qy=call(function()return projected:GetXY()end)
-     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
-         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
--    local goal=call(AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
-+    local selected=t.taxi and t.source=="selected"
-+    local goal=call(selected and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
-+    if selected then
-+        if not (ordinary(goal) and type(goal)=="table" and goal.map==t.map
-+            and frac(goal.x,goal.y) and (goal.x~=0 or goal.y~=0)) then return end
-+        local area,vec=call(t.forward,t.map,call(CreateVector2D,goal.x,goal.y))
-+        local gx,gy=call(function()return vec:GetXY()end)
-+        if not (finite(area) and area==world and finite(gx) and finite(gy)
-+            and (gx-bx)^2+(gy-by)^2>20^2) then return end
-+        local id,pos=call(t.inverse,world,vec,t.map)
-+        local a,b=call(function()return pos:GetXY()end)
-+        if not (finite(id) and id==t.map and frac(a,b)
-+            and math.abs(a-goal.x)<=1e-7 and math.abs(b-goal.y)<=1e-7) then return end
-+        local ok,X,Y,Z,W=pcall(t.body,"player")
-+        if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==world
-+            and (X-bx)^2+(Y-by)^2<=.03^2 and math.abs(Z-z)<=.20) then return end
-+    end
-     local last=t.goal
-     if not (goal and (not last or goal.x==last.x and goal.y==last.y) and
-         call(AT.IsBundledColdOutdoorPin,goal,world)==true and exteriorScope(t,false)) then return end
-@@ -922,10 +983,22 @@ local function exteriorProof(t)
-     return goal,x,y
- end
- 
-+local function currentSelectedTaxiGround(t)
-+    local map=call(t.chart,"player")
-+    if not finite(map) or map<=0 or map%1~=0 then return end
-+    local current={}
-+    for k,v in pairs(t) do current[k]=v end
-+    -- No previous player position is carried. exteriorProof keeps the
-+    -- original parent world and proves the actual now-dry outdoor chart.
-+    current.map=map
-+    if exteriorProof(current) then return current end
-+end
-+
- local function data(quest)
-     local suspended=call(AT.GetWalkingTravelSuspension)
-     if suspended then
--        if suspended=="not_walking" and (scopeWaypoint or selectionSource=="nearby" or selectionSource=="nearby-turn-in") then
-+        if suspended=="not_walking" and (scopeWaypoint or selectionSource=="nearby" or selectionSource=="nearby-turn-in"
-+            or selectionSource=="selected") then
-             local taxi=call(UnitOnTaxi,"player")
-             if ordinary(taxi) and taxi==true then
-                 local tmap=call(C_Map and C_Map.GetBestMapForUnit,"player")
-@@ -1011,6 +1084,13 @@ local function data(quest)
-     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
-         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
-         autoExactExitGoal=exactExit}
-+    if exactExit and exit.source=="selected" then
-+        origin.selectedTaxiPaint={goal=exactExit,current=function()
-+            if not rawequal(exteriorWake,exit) then return false end
-+            local point=exteriorProof(exit)
-+            return point~=nil and point.map==exactExit.map and point.x==exactExit.x and point.y==exactExit.y
-+        end}
-+    end
-     if manualExit then
-         origin.manualTaxiPaint={goal=manualExit.goal,crossChart=manualExit.goal.map~=manualExit.map,
-             current=function()return manualTaxiPose(manualExit,false) end}
-@@ -3346,12 +3426,24 @@ function AT.InitQuestRoute()
-                 end
-                 if advanced then noteHandedOffPose(previous) end
-                 if advanced or moved then painted=nil end
--                local outside=interior and (interior.taxi and taxiAuto==interior and routeStatus=="not_walking"
--                    or not interior.taxi and indoorAuto==interior and routeStatus=="interior")
--                    and exteriorScope(interior,false)
--                if outside then
--                    indoorAuto,exteriorWake=nil,interior
--                    setTaxiRouteReceipts(nil)
-+                local outside
-+                if interior and interior.source=="selected" then
-+                    if interior.taxi and taxiAuto==interior and routeStatus=="not_walking" then
-+                        -- A generic control event consumes the confirmed
-+                        -- taxi receipt. Do not wait or retry on invalid
-+                        -- footing, and let an ordinary map event take priority.
-+                        setTaxiRouteReceipts(nil)
-+                        local ground=not normal and currentSelectedTaxiGround(interior)
-+                        if ground then exteriorWake,outside=ground,true end
-+                    end
-+                else
-+                    outside=interior and (interior.taxi and taxiAuto==interior and routeStatus=="not_walking"
-+                        or not interior.taxi and indoorAuto==interior and routeStatus=="interior")
-+                        and exteriorScope(interior,false)
-+                    if outside then
-+                        indoorAuto,exteriorWake=nil,interior
-+                        setTaxiRouteReceipts(nil)
-+                    end
-                 end
-                 local wakingManual
-                 if manual and taxiManual==manual and routeStatus=="not_walking" then
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index bc0ccc9..622720a 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4016,6 +4016,25 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
-                     return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)
-                         and isTurnIn(job.quest)==job.turnIn and not travelSuspension()
-                 end)
-+            elseif cooperative and job.source=="selected" and not job.road
-+                and job.from.selectedTaxiPaint and AT.QueueCurrentAutoQuestPaint then
-+                local taxi=job.from.selectedTaxiPaint
-+                job.from.selectedTaxiPaint=nil
-+                local last=path.waypoints[#path.waypoints]
-+                local map=C_Map
-+                local world,point
-+                if map and goodPlace(last) and last.map==taxi.goal.map then
-+                    world,point=safe(map.GetWorldPosFromMapPos,last.map,safe(CreateVector2D,last.x,last.y))
-+                end
-+                local x,y=safe(function()return point:GetXY()end)
-+                if not job.turnIn and not path.roadAware and not path.verifiedDryFeeder and not path.questSurveyPhase
-+                    and not path.caveStaging and not path.signedAlternative and path.yards>35
-+                    and exactDryRetryGoal(job.best,taxi.goal) and finite(world) and world==job.originWorld
-+                    and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
-+                    AT.QueueCurrentAutoQuestPaint(path,function()
-+                        return state==job and job.path==path and safe(taxi.current)==true
-+                    end)
-+                end
-             elseif job.quest==WAYPOINT_ID and not job.road and job.from.manualTaxiPaint and AT.QueueCurrentAutoQuestPaint then
-                 local taxi=job.from.manualTaxiPaint
-                 job.from.manualTaxiPaint=nil
-@@ -4227,11 +4246,11 @@ chooseWalkingPath = function(job)
-         estimateNext(job,1)
-         return true
-     end
--    request(job,job.api.WalkBestPath,job.targets,function(path,why)
-+    request(job,job.api.WalkBestPath,job.targets,function(path,why,_,cooperative)
-         if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
-         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
-         if not job.best then failActiveDestination(job,why);return end
--        acceptPath(job,path,why)
-+        acceptPath(job,path,why,nil,job.from.selectedTaxiPaint and cooperative)
-     end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) or tryAutomaticAlternate(job,why) end)
- end
- 
-@@ -5202,9 +5221,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-     local cache = currentTargets(quest, from.map)
-     if from.autoReadyBody and (cache.stale or not cache.turnIn or #cache.points~=1
-         or not exactDryRetryGoal(cache.points[1],from.autoReadyBody)) then return nil,nil,"position" end
-+    local selectedExit=from.selectedTaxiPaint
-     if from.autoExactExitGoal and (cache.stale or #cache.points~=1 or
-         not exactDryRetryGoal(cache.points[1],from.autoExactExitGoal)
--        or not cache.turnIn and not exactDryRetryGoal(cache.autoAuthority,from.autoExactExitGoal)) then
-+        or selectedExit and (cache.turnIn or safe(selectedExit.current)~=true)
-+        or not selectedExit and not cache.turnIn and not exactDryRetryGoal(cache.autoAuthority,from.autoExactExitGoal)) then
-         return nil,nil,"position"
-     end
-     if from.autoColdGoal and (cache.stale or cache.turnIn or not exactDryRetryGoal(cache.autoAuthority,from.autoColdGoal)) then
