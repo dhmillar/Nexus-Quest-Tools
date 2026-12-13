@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.1837 · WoW Forever
+## Nexus Quest Tools 1.5.1838 · WoW Forever
 
-- **Dungeon Guide:** When a verified dungeon hand-in is already open, Leveling shows it as the next step even if WoW does not provide a map destination. Review opens the exact quest without turning it in or changing tracking.
-- **Rank Quest:** Added 31 verified creature choices across 16 outdoor item quests, including Shadowsworn Dreadweaver in Blasted Lands. Target selection requires a click; drop rates did not change.
-- **OpenMap:** Restored Tanaris–Powderfuse ferry directions for three tracked quest stages that previously showed advice only on the stock map. No guessed ferry locations or travel times.
+- **Level Guide:** Auto now puts a verified eligible quest already open at the NPC in front of you first. Close the quest dialog to return to the usual recommendation. Top 10 rankings and manually chosen itineraries stay unchanged.
+- **Rank Quest:** Completed conversations no longer show stale clickable portraits when WoW updates the objective count before it marks the objective finished. Unfinished sibling objectives stay available.
+- **OpenMap:** Restored the line for verified local pickup routes you select from Level Guide, without altering the existing path or distance.
