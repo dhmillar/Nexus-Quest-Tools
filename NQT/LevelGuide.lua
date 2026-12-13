@@ -2735,6 +2735,42 @@ AT.LevelGuideProjectedChapterChecks={
     -- Renalard offer (CC BY 4.0). A local contact to check, not a live
     -- offer, a required edge, or evidence of availability.
     [92335]={96964,2482,259695,"Renalard",0,54,59,"Ashes of the Legion Ascent","A Clever Creature",.6000,.4922,nil,71346},
+    -- b71346 exact NextQuestID plus independent recorded NPC offers. These are
+    -- unconfirmed local contacts after known payment, not new quest gates.
+    [92317]={96939,2482,267113,"Marrosis",0,54,58,"Stolen Life","The Balance of Life and Death",0.2705,0.5011,nil,71346,true},
+    [92461]={92460,2521,251361,"Rorian the Dayseeker",0,1,1,"Harmony in Balance","Coming of Age",0.4208,0.2353,nil,71346,true},
+    [92472]={92470,2521,251366,"Aetheen of the Gales",0,3,5,"The Next Step","Foul Matriarch",0.4273,0.2371,nil,71346,true},
+    [93065]={92640,2521,252383,"Valennia Stormfist",0,7,12,"Prepare for Battle","Desperate Times",0.6621,0.7661,nil,71346,true},
+    [94568]={92644,2521,252476,"Talaanis Shadowsong",0,6,11,"The Cult's True Plans","Unfortunate News",0.662,0.7656,nil,71346,true},
+    [92682]={92679,2521,252800,"Aamelia Windfield",0,5,9,"Make Yourself Useful","Blood Tithe",0.4662,0.8197,nil,71346,true},
+    [92703]={92693,2521,252800,"Aamelia Windfield",0,5,9,"Deliver the News","Standing Our Ground",0.4662,0.8197,nil,71346,true},
+    [92834]={92840,2521,252475,"Elaadrin Evengale",1,6,11,"Avenged Tenfold","Catching Wind",0.6657,0.7994,nil,71346,true},
+    [92643]={92881,2521,252476,"Talaanis Shadowsong",0,6,11,"The Turncoat","The High Elder's Request",0.6621,0.7653,nil,71346,true},
+    [92529]={93036,2521,251904,"Sania Silverstream",0,5,8,"Falaath Village","Infiltrating the Cult",0.4487,0.4544,nil,71346,true},
+    [92947]={93065,2521,253844,"Valennia Stormfist",0,7,12,"Making Our Move","Prepare for Battle",0.6119,0.7097,nil,71346,true},
+    [95349]={93090,2521,251968,"Ayessa Dawnsinger",2,7,13,"The Earthen Ring","What Comes Next",0.5912,0.7975,nil,71346,true},
+    [93738]={93737,2521,256083,"Riaani Nightwind",2,4,9,"The Broken Construct","The Broken Construct",0.5914,0.7306,nil,71346,true},
+    [92640]={94568,2521,252476,"Talaanis Shadowsong",0,6,11,"Desperate Times","The Cult's True Plans",0.662,0.7656,nil,71346,true},
+    [94617]={94615,2548,258317,"Benjy Wheeler",1,36,38,"Coyote Huntin'","Foal Play",0.5487,0.7312,nil,71346,true},
+    [94963]={94961,2548,259158,"Fuzzle",0,36,40,"Biting the Hand","Biting the Hand",0.4729,0.5136,nil,71346,true},
+    [96109]={96108,2548,258031,"Neza Bloodsnout",2,36,40,"A Hunter's Quiver","Poison Tips",0.6052,0.4798,nil,71346,true},
+    [5082]={6603,1452,9298,"Donova Snowden",0,52,56,"Threat of the Winterfall","Trouble in Winterspring!",0.3117,0.4546,nil,71346,true},
+    [980]={974,1449,10302,"Krakle",0,51,55,"The New Springs","Finding the Source",0.3088,0.506,nil,71346,true},
+    [4147]={4145,1449,9118,"Larion",2,47,52,"Marvon's Workshop","Larion and Muigin",0.4556,0.0863,nil,71346,true},
+    [4291]={4290,1449,9619,"Torwa Pathfinder",0,48,53,"The Scent of Lar'korwi","The Fare of Lar'korwi",0.7156,0.7609,nil,71346,true},
+    [4741]={4521,1448,10306,"Trull Failbane",2,52,58,"Wild Guardians","Wild Guardians",0.3472,0.5274,nil,71346,true},
+    [2863]={2862,1444,7875,"Hadoken Swiftstrider",2,39,43,"Alpha Strike","War on the Woodpaw",0.7489,0.4259,nil,71346,true},
+    [2980]={2975,1444,7777,"Rok Orhan",2,38,44,"The Ogres of Feralas","The Ogres of Feralas",0.741,0.4496,nil,71346,true},
+    [2979]={2978,1444,7777,"Rok Orhan",2,38,46,"Dark Ceremony","The Gordunni Scroll",0.741,0.4496,nil,71346,true},
+    [2641]={2606,1446,7583,"Sprinkle",0,44,49,"Sprinkle's Secret Ingredient","In Good Taste",0.511,0.2691,nil,71346,true},
+    [852]={851,1413,3389,"Regthar Deathgate",2,11,19,"Hezrul Bloodmark","Verog the Dervish",0.4539,0.2845,nil,71346,true},
+    [875]={867,1413,3449,"Darsok Swiftdagger",2,12,16,"Harpy Lieutenants","Harpy Raiders",0.5165,0.3094,nil,71346,true},
+    [876]={875,1413,3449,"Darsok Swiftdagger",2,12,20,"Serena Bloodfeather","Harpy Lieutenants",0.5165,0.3093,nil,71346,true},
+    [880]={877,1413,3448,"Tonga Runetotem",2,10,16,"Altered Beings","The Stagnant Oasis",0.5222,0.3195,nil,71346,true},
+    [846]={843,1413,3341,"Gann Stonespire",2,17,26,"Revenge of Gann","Gann's Reclamation",0.4604,0.7919,nil,71346,true},
+    [95621]={95495,1413,261366,"Walton",2,14,18,"Trouble in the Valley","The Hermit Tanner",0.4199,0.1148,nil,71346,true},
+    [91920]={430,1421,1951,"Quinn Yorick",2,10,11,"Wild Eyes","Return to Quinn",0.5342,0.1271,nil,71346,true},
+    [323]={268,1431,311,"Sven Yorgen",1,20,28,"Proving Your Worth","Return to Sven",0.0775,0.3425,nil,71346,true},
     -- Explicitly authenticated local story checkpoints even when the
     -- historical QuestInfo AreaTable category points elsewhere [12].
     -- No data from these chart exceptions authorizes a route or offer.
@@ -4325,7 +4361,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                             if paidCount==(authored and 1 or #all) and validName(data[prior][9]) then
                                 score.levelingProjected={prior=prior,priorTitle=data[prior][9],priorCount=paidCount,
                                     actor=recordedGiver.name,map=anchor.map,rawMap=rawCurrent,
-                                    owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
+                                    owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,
+                                    contactOnly=authored and check[14] or nil}
                                 -- Only this proven passive recorded row may
                                 -- leave its legacy category; a real held or
                                 -- available quest never takes this branch.

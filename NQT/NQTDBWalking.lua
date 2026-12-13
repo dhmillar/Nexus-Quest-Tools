@@ -1262,8 +1262,7 @@ local function directProjectionOwner(D,from,to,coastOpen,allowOpen)
         -- once this actual ordinary projection fallback is necessary.
         if allowOpen and not coastOpen and not decidedOpen and has==false then
             decidedOpen=true
-            -- Cross-Zone chart-edge rendering is separately qualified.
-            if from.map~=to.map or from.coldCapitalSource or from.surveyedNarrowOrigin or from.manualTaxiPaint then return false end
+            if from.coldCapitalSource or from.surveyedNarrowOrigin or from.manualTaxiPaint then return false end
             openReader=AT.GetDirectOpenMapWalkProjectionOwner
             local receipt,stable=call(openReader,to)
             if type(receipt)~="function" or type(stable)~="function" then return false end
@@ -1363,7 +1362,10 @@ local function directProjectionOwner(D,from,to,coastOpen,allowOpen)
         return typed(root,types and types.Continent or 2,947)
             and parentAnchor(from) and parentAnchor(to) and still()
     end
-    return verify,verifyParent,root
+    -- The cross-chart OpenMap path and its optional display clipping both
+    -- depend on these positive native continent anchors at the true ends.
+    if open and not verifyParent() then return end
+    return verify,verifyParent,root,open and {from.map,to.map,D.world} or nil
 end
 
 local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
@@ -1387,7 +1389,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local projectionWorld=D.world
         local coldCaches=coldWaypoint and {} or nil
         local directCache,decision,originalProjectionOwner
-        local parentProof,parentChart,parentDecision,usedParent
+        local parentProof,parentChart,parentDecision,usedParent,crossOpen
         local directAllowed=directPin and not coldWaypoint
         local cityPin=directAllowed and from.coldCapitalSource==true
             and from.map==to.map and from.map>=1453 and from.map<=1458
@@ -1473,7 +1475,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         local authority=type(directPin)=="table" and directPin or nil
                         -- A reverse search uses swapped computational
                         -- endpoints, not swapped native pin ownership.
-                        decision,parentProof,parentChart=directProjectionOwner(D,
+                        decision,parentProof,parentChart,crossOpen=directProjectionOwner(D,
                             authority and authority.origin or from,authority and authority.goal or to,nil,true)
                         decision=decision or false
                     end
@@ -1504,7 +1506,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
         local function projectBatch()
             if stopped then return end
             if originalProjectionOwner and not originalProjectionOwner()
-                or usedParent and not parentProof() then
+                or (usedParent or crossOpen) and not parentProof() then
                 callback(nil,"projection",winner);return
             end
             decision=originalProjectionOwner
@@ -1537,7 +1539,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         points,cumulativeYards,yards=prefix,distances,yards+offset
                     end
                     if originalProjectionOwner and not originalProjectionOwner()
-                        or usedParent and not parentProof() then
+                        or (usedParent or crossOpen) and not parentProof() then
                         callback(nil,"projection",winner);return
                     end
                     if originalProjectionOwner and type(directPin)=="table" then
@@ -1545,10 +1547,10 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         -- so the same original evidence must still hold
                         -- after projection, not just when A* finished.
                         directPin.stillCurrent=function()
-                            return originalProjectionOwner() and (not usedParent or parentProof())
+                            return originalProjectionOwner() and (not (usedParent or crossOpen) or parentProof())
                         end
                     end
-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,openMapCrossZoneProjection=originalProjectionOwner and crossOpen or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
                     return
                 end
                 local k=keys[i]
@@ -1584,7 +1586,7 @@ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifi
                         local recordedHint=lastHint
                         local function projectionReady()
                             if originalProjectionOwner and not originalProjectionOwner()
-                                or usedParent and not parentProof() then return false end
+                                or (usedParent or crossOpen) and not parentProof() then return false end
                             decision=originalProjectionOwner
                             parentDecision=usedParent and true or nil
                             return projectVertex(x,y,recordedHint)~=nil

@@ -298,6 +298,13 @@ local function project(src,x,y,dst,allowSibling,chart)
             chart.coldAxes=chart.coldAxes or {}
             local exact=call(AT.ProjectExactColdWalkChart,world,vec,dst,chart.coldAxes,dstKind==2)
             if exact then return exact.x,exact.y end
+            -- These out-of-chart coordinates are screen parameters only.
+            -- The corresponding signed edge still needs a native check
+            -- at its visible clip points, not an extrapolated route vertex.
+            if chart.crossOpen and dstVec==nil and dstKind==3 and AT.ProjectRouteZoneBoundary then
+                local p,q=call(AT.ProjectRouteZoneBoundary,world,vec,dst,chart.coldAxes)
+                if finite(p) and finite(q) and not fraction(p,q) then return p,q,true end
+            end
         end
         if not finite(a) or not finite(b) or a==0 and b==0 then return end
         -- No cold-route fallback may hide a finite contrary location.
@@ -355,6 +362,44 @@ local function clip(ax,ay,bx,by)
     end
     if lo<hi then return ax+dx*lo,ay+dy*lo,ax+dx*hi,ay+dy*hi end
 end
+-- Local screen clipping for a cold cross-Zone OpenMap path only. Clip
+-- parameters must coincide with the already-solved physical segment, and
+-- both visible endpoints must be independently verified by native forward.
+local function checkedOpenMapEdge(scope,A,B,a,b,u,v,startX,startY)
+    if not scope or scope.work>=24 then return false end
+    local ax,ay,bx,by=clip(startX,startY,u,v)
+    if not finite(ax) or not finite(ay) or not finite(bx) or not finite(by) then return false end
+    scope.work=scope.work+1
+    -- Pay for current owner, camera and floor only if this new edge could
+    -- draw on-screen. The prior exact points do not need another witness.
+    if scope.ready==nil then scope.ready=scope.prepare()==true end
+    if not scope.ready then return false end
+    local function point(map,x,y)
+        if not finite(map) or not fraction(x,y) then return end
+        local w,p=call(scope.forward,map,call(scope.vector,x,y))
+        local X,Y
+        if clean(p) and p then X,Y=call(p.GetXY,p) end
+        if finite(w) and w==scope.world and finite(X) and finite(Y) then return X,Y end
+    end
+    local X,Y=point(A.map,A.x,A.y)
+    local U,V=point(B.map,B.x,B.y)
+    if not X or not U then return false end
+    local dx,dy=u-a,v-b
+    local function measured(x,y)
+        local f
+        if math.abs(dx)>=math.abs(dy) and dx~=0 then f=(x-a)/dx
+        elseif dy~=0 then f=(y-b)/dy end
+        if not finite(f) or f<-.0000001 or f>1.0000001
+            or x<-.0000001 or x>1.0000001 or y<-.0000001 or y>1.0000001 then return false end
+        local px,py=point(scope.map,math.max(0,math.min(1,x)),math.max(0,math.min(1,y)))
+        local tx,ty=X+(U-X)*f,Y+(V-Y)*f
+        return px~=nil and (px-tx)^2+(py-ty)^2<=.10^2
+    end
+    local good=measured(ax,ay) and measured(bx,by)
+    if good then scope.used=true end
+    return good
+end
+
 local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint)
     local x,y,u,v=clip(ax,ay,bx,by)
     if not x or (controller and x==u and y==v)
@@ -1288,18 +1333,118 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
+    local edgeScope
     if walk then
         local path=snapshot.path
-        if path~=projectedPath or id~=projectedMap then
-            projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true}
+        local mark=path.openMapCrossZoneProjection
+        if waypoint and not (pad or stitch or mapWise or ownCanvas)
+            and port and mark and (id==mark[1] or id==mark[2]) then
+            local maps=C_Map
+            local fwd,inv,info,vec=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfo,CreateVector2D
+            edgeScope={work=0,forward=fwd,inverse=inv,info=info,vector=vec,map=id,world=mark[3],maps=maps}
+            edgeScope.prepare=function()
+                local side=call(UnitFactionGroup,"player")
+                local c=call(maps.GetBestMapForUnit,"player")
+                local root=mark[3]==0 and 1415 or 1414
+                local read=AT.GetManualTaxiWalkingPin
+                local p,token,epoch,source=call(read,mark[2])
+                if not ((side=="Alliance" or side=="Horde") and clean(source) and source=="openmap" and p
+                    and snapshot.selected and p.map==snapshot.selected.map and p.x==snapshot.selected.x and p.y==snapshot.selected.y
+                    and finite(epoch) and call(AT.DoesPublishedWaypointMatch,path,token,nil)==true) then return false end
+                local owner,settings,body,sourcePose=AT.char,AT.db,UnitPosition,maps.GetPlayerMapPosition
+                local nativeBest,worldMapMeta,canvasRead=maps.GetBestMapForUnit,map.GetMapID,map.GetCanvas
+                local api,addon=OpenMapAPI,OpenMap
+                if not clean(api) or type(api)~="table" or not clean(addon) or type(addon)~="table" then return false end
+                local resolve=addon.GetModule
+                local provider=call(resolve,addon,"worldmap",true)
+                if not clean(provider) or type(provider)~="table" then return false end
+                local reader=provider.WaypointPoint
+                local ground,city=AT.IsRecoveredWaypointOriginGround,maps.IsCityMap
+                local _,build=call(GetBuildInfo)
+                if not clean(build) or build~="71139" and build~="71309" and build~="71346" then return false end
+                local function typed(map,kind,parent)
+                    local row=call(info,map)
+                    if not clean(row) or type(row)~="table" then return false end
+                    local a,b,d=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+                    return finite(a) and a==map and finite(b) and b==kind and finite(d) and d==parent
+                end
+                local function grounded()
+                    local zone=kinds and kinds.Zone or 3
+                    if not finite(c) or c~=mark[1] and c~=mark[2] or not controllerWalkPhase()
+                        or call(InCombatLockdown)~=false or call(city,mark[1])~=false
+                        or call(city,mark[2])~=false or not typed(mark[1],zone,root)
+                        or not typed(mark[2],zone,root) or not typed(root,kinds and kinds.Continent or 2,947) then return false end
+                    local pos=call(sourcePose,c,"player")
+                    local u,v
+                    if clean(pos) and pos then u,v=call(pos.GetXY,pos) end
+                    if not fraction(u,v) or u==0 and v==0 then return false end
+                    local w,point=call(fwd,c,call(vec,u,v))
+                    local X,Y
+                    if clean(point) and point then X,Y=call(point.GetXY,point) end
+                    local x,y,z,area=call(body,"player")
+                    return finite(w) and w==mark[3] and finite(area) and area==w and finite(X) and finite(Y)
+                        and finite(x) and finite(y) and finite(z) and (x-X)^2+(y-Y)^2<=.10^2
+                        and call(ground,{map=c,x=u,y=v},w,x,y,z)==true
+                end
+                local function stable()
+                    return rawequal(C_Map,maps) and rawequal(maps.GetWorldPosFromMapPos,fwd)
+                        and rawequal(maps.GetMapPosFromWorldPos,inv) and rawequal(maps.GetMapInfo,info)
+                        and rawequal(AT.char,owner) and rawequal(AT.db,settings) and settings.enabled~=false
+                        and settings.showQuestRoute~=false and rawequal(maps.GetPlayerMapPosition,sourcePose)
+                        and rawequal(CreateVector2D,vec) and rawequal(UnitPosition,body) and rawequal(maps.GetBestMapForUnit,nativeBest)
+                        and rawequal(AT.GetManualTaxiWalkingPin,read) and rawequal(map.GetMapID,worldMapMeta)
+                        and rawequal(map.GetCanvas,canvasRead) and rawequal(WorldMapFrame,map)
+                        and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(maps.IsCityMap,city)
+                        and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
+                        and rawequal(provider.WaypointPoint,reader)
+                end
+                local function viewport()
+                    if not (measurable(map) and measurable(port) and measurable(canvas)
+                        and call(map.IsVisible,map)==true and call(worldMapMeta,map)==id
+                        and rawequal(call(canvasRead,map),canvas) and rawequal(map.ScrollContainer,port)
+                        and call(canvas.GetWidth,canvas)==w and call(canvas.GetHeight,canvas)==h
+                        and call(AT.IsOpenMapDungeonSurfaceActive)==false and call(AT.IsOpenMapPadSurfaceActive)==false) then return false end
+                    local l,b,pw,ph=call(port.GetRect,port)
+                    local cl,cb,_,ch=call(canvas.GetRect,canvas)
+                    local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
+                    return finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0
+                        and finite(cl) and finite(cb) and finite(ch) and finite(ps) and ps>0 and finite(cs) and cs>0
+                        and math.max(0,(l*ps-cl*cs)/(w*cs))==viewBounds[1]
+                        and math.min(1,((l+pw)*ps-cl*cs)/(w*cs))==viewBounds[2]
+                        and math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs))==viewBounds[3]
+                        and math.min(1,((cb+ch)*cs-b*ps)/(h*cs))==viewBounds[4]
+                end
+                if not (stable() and grounded() and viewport() and stable()) then return false end
+                edgeScope.finish=function()
+                    if not stable() then return false end
+                    local a,b,e,k=call(read,mark[2])
+                    local _,freshBuild=call(GetBuildInfo)
+                    local who=call(UnitFactionGroup,"player")
+                    return a and a.map==p.map and a.x==p.x and a.y==p.y and clean(k) and k=="openmap"
+                        and rawequal(b,token) and finite(e) and e==epoch and call(AT.DoesPublishedWaypointMatch,path,b,nil)==true
+                        and call(nativeBest,"player")==c and clean(who) and who==side and clean(freshBuild) and freshBuild==build
+                        and grounded() and viewport() and rawequal(call(resolve,addon,"worldmap",true),provider) and stable()
+                end
+                return true
+            end
+        end
+        local prior=points and points.edgeBasis
+        local changed=edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
+            or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
+            or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
+            or prior and not edgeScope
+        if path~=projectedPath or id~=projectedMap or changed then
+            projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
+                crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
+                    forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
         local first,last=snapshot.segment,#path.waypoints
         local now=GetTime and GetTime() or 0
         local function attempt(i)
             local pt=path.waypoints[i]
             if not clean(pt) or type(pt)~="table" then return end
-            local u,v=project(pt.map,pt.x,pt.y,id,true,points)
-            if u then points[i]={u,v}; return points[i] end
+            local u,v,outside=project(pt.map,pt.x,pt.y,id,true,points)
+            if u then points[i]={u,v,outside}; return points[i] end
             points[i]=false
             local q=points.retry
             if not q then q={head=1,tail=0}; points.retry=q end
@@ -1324,16 +1469,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local function at(i)
             local p=points[i]
             if p==nil then p=attempt(i) end
-            if p then return p[1],p[2] end
+            if p then return p[1],p[2],p[3] end
         end
-        local a,b=at(first)
+        local a,b,edge=at(first)
         local headX,headY,tailX,tailY
         local function flush()
             if headX and line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then used=used+1 end
             headX,headY,tailX,tailY=nil,nil,nil,nil
         end
         for i=first,last-1 do
-            local u,v=at(i+1)
+            local u,v,outside=at(i+1)
             if a and u then
                 local startX,startY=a,b
                 if i==first then
@@ -1343,7 +1488,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 -- Consecutive vertices on the same straight segment are one
                 -- stroke. This changes only rendering, not route geometry or
                 -- distance. Never join a reversal, corner or unmapped vertex.
-                if u~=startX or v~=startY then
+                if (edge or outside) and not checkedOpenMapEdge(edgeScope,path.waypoints[i],path.waypoints[i+1],
+                    a,b,u,v,startX,startY) then
+                    flush()
+                elseif u~=startX or v~=startY then
                     local extends=false
                     if headX and tailX==startX and tailY==startY then
                         local dx,dy=tailX-headX,tailY-headY
@@ -1357,7 +1505,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             else
                 flush()
             end
-            a,b=u,v
+            a,b,edge=u,v,outside
         end
         flush()
         if used>0 then
@@ -1382,6 +1530,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         if x then
             text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
         end
+    end
+    if edgeScope and edgeScope.used and not edgeScope.finish() then
+        suspendWorldProjection("OpenMap boundary witness changed")
+        return
     end
     if pad then
         -- Both the shown provider and exact target can change inside a

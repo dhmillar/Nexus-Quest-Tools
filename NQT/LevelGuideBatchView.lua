@@ -1163,7 +1163,7 @@ function AT.BuildLevelingProspects(snapshot)
                                 and read(IsInInstance)==false then
                                 -- Do not retain the character table or make this
                                 -- a live action. No reported XP until an actual offer.
-                                local estimate=id(forecastEstimate) and forecastEstimate or nil
+                                local estimate=not projected.contactOnly and id(forecastEstimate) and forecastEstimate or nil
                                 row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
                                     actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate}
                                 a.projectedCount=a.projectedCount+1
