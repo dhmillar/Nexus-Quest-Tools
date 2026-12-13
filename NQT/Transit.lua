@@ -331,8 +331,10 @@ local function capture()
             local world,X,Y,z=taxiGroundPose()
             local w,a,b=fromMap(origin.map,origin)
             if num(world) and w==world and (X-a)^2+(Y-b)^2<=.10^2 then
+                local _,epoch=safe(AT.GetSignedOverviewPinEpoch)
                 manualBoardOpening={generation=openGeneration,id=result.id,character=AT.char,
-                    map=raw.map,x=raw.x,y=raw.y,world=world,bodyZ=z,bodyX=X,bodyY=Y}
+                    map=raw.map,x=raw.x,y=raw.y,world=world,bodyZ=z,bodyX=X,bodyY=Y,
+                    terminalEpoch=num(epoch) and epoch or nil}
             end
         end
     end
@@ -642,6 +644,78 @@ local function confirmedSameBoardChoice(origin,goal,incumbent,choice,snapshot)
     if open and openGeneration==proof.generation and rawequal(liveBoard,proof.board)
         and transitEnabled() then return current end
 end
+ 
+-- A positive contradiction is narrower than a missing flight chain. Only
+-- change the existing choice when the ordered stock route actually names
+-- another current terminal, and the next ranked option can be read twice.
+local function manualTerminalFallback(origin,goal,first,second,snapshot)
+    local slot=snapshot.slots[first.land.id]
+    local count=safe(NumTaxiNodes)
+    if snapshot.alternate or not positiveID(slot) or not positiveID(count) or count>1024 or slot>count then return end
+    local hops=safe(GetNumRoutes,slot)
+    if not positiveID(hops) or hops>math.min(count-1,64) then return end
+    local last=safe(TaxiGetNodeSlot,slot,hops,false)
+    if not positiveID(last) or last>count or last==slot then return end
+    local board,lead,other=first.board.id,first.land.id,second.land.id
+    local _,wrong,firstTrace=liveFlightChain(board,lead,snapshot,true)
+    if not wrong then return end
+    local proof=manualFlightWitness(origin,goal,snapshot)
+    if not proof then return end
+    local selectPin,pinEpoch=AT.GetSelectedUserWaypoint,AT.GetSignedOverviewPinEpoch
+    local settings=AT.db
+    local _,generation=safe(pinEpoch)
+    if not num(generation) or not manualBoardOpening or generation~=manualBoardOpening.terminalEpoch then return end
+    local function stillSelected()
+        local selected,owner,raw=safe(selectPin)
+        local _,same=safe(pinEpoch)
+        return ordinary(owner) and owner==nil and num(raw) and raw==proof.map
+            and checkedPoint(selected) and selected.map==goal.map and selected.x==goal.x and selected.y==goal.y
+            and num(same) and same==generation and rawequal(settings,AT.db)
+            and rawequal(selectPin,AT.GetSelectedUserWaypoint) and rawequal(pinEpoch,AT.GetSignedOverviewPinEpoch)
+    end
+    if not stillSelected() then return end
+    local left,right=safe(liveLandingButton,first.land,snapshot),safe(liveLandingButton,second.land,snapshot)
+    if not ordinary(left) or not left or not ordinary(right) or not right or rawequal(left,right) then return end
+    local chain=liveFlightChain(board,other,snapshot)
+    if not chain then return end
+    local latest=currentTaxiSnapshot()
+    if not latest or latest.alternate or latest.board~=board or latest.map~=snapshot.map
+        or latest.generation~=snapshot.generation then return end
+    local directory,dup=discovered(snapshot.map,true,1024)
+    if not dup then return end
+    local function sameNode(p)
+        local d=directory[p.id]
+        return not dup[p.id] and d and d.name==p.name and d.x==p.x and d.y==p.y
+            and latest.slots[p.id]==snapshot.slots[p.id]
+            and freshLandingMatches(snapshot.map,snapshot.nodes[p.id],p)
+            and freshLandingMatches(latest.map,latest.nodes[p.id],p)
+    end
+    if not sameNode(first.board) or not sameNode(first.land) or not sameNode(second.land) then return end
+    local function sameChain(a,b)
+        if not a or not b or #a~=#b then return false end
+        for i=1,#a do if a[i]~=b[i] then return false end end
+        return true
+    end
+    local function currentChoice()
+        -- The caller still needs to anchor/wrap the advice. Check once
+        -- more at publication, not on a timer or after the board closes.
+        if not transitEnabled() or not open or openGeneration~=proof.generation
+            or not rawequal(proof.board,liveBoard) then return end
+        local _,terminal,contradiction=liveFlightChain(board,lead,latest,true)
+        return terminal==wrong and sameChain(firstTrace,contradiction)
+            and sameChain(chain,liveFlightChain(board,other,latest))
+            and rawequal(left,safe(liveLandingButton,first.land,latest))
+            and rawequal(right,safe(liveLandingButton,second.land,latest))
+            and sameManualFlightWitness(proof,manualFlightWitness(origin,goal,latest))
+            and stillSelected()
+            -- Reading the second stock route can replace a reused first
+            -- slot's native terminal during a taxi-map refresh.
+            and taxiFlag(GetNumRoutes,hops,slot)
+            and taxiFlag(TaxiGetNodeSlot,last,slot,hops,false)
+            and stillSelected() and open and openGeneration==proof.generation and rawequal(proof.board,liveBoard)
+    end
+    return second,chain,currentChoice
+end
 
 local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not transitEnabled() then return end
@@ -654,6 +728,9 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
     if not direct or direct<1200 then return end
     local best,bestLive,bestActionable,lookup,approaches,directoryDuplicates=nil,nil,nil,{},{},{}
     local bestSelectable,overlayLanding,overlayYards
+    local firstCurrent,nextCurrent
+    local compareTerminal=snapshot and not snapshot.alternate and manualBoardOpening
+        and manualBoardOpening.generation==snapshot.generation and num(manualBoardOpening.terminalEpoch)
     local allowPreference=not currentOnly and snapshot~=nil
     for id,entry in pairs(cache) do
         local map,landing=field(entry,"map"),field(entry,"land")
@@ -727,7 +804,10 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                                     or yards==bestActionable.groundYards and landID<bestActionable.land.id)
                                 and freshLandingMatches(map,snapshot.nodes[id],board)
                                 and freshLandingMatches(map,snapshot.nodes[landID],land)
-                            if oldWinner or actionWinner then
+                            local nextRank=compareTerminal and snapshot.board==id and snapshot.map==map
+                                and liveKind=="REACHABLE" and (not nextCurrent or yards<nextCurrent.groundYards
+                                    or yards==nextCurrent.groundYards and landID<nextCurrent.land.id)
+                            if oldWinner or actionWinner or nextRank then
                                 local option={board=board,land=land,groundYards=yards,improvement=improvement,
                                     metric="straight-line ground access",alternate=alternate==true or nil,
                                     detail="Open the flight map at "..board.name.." and confirm "..land.name.." is available."}
@@ -736,6 +816,12 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
                                     else best,bestSelectable=option,liveKind=="REACHABLE" end
                                 end
                                 if actionWinner then bestActionable=option end
+                                if nextRank then
+                                    if not firstCurrent or yards<firstCurrent.groundYards
+                                        or yards==firstCurrent.groundYards and landID<firstCurrent.land.id then
+                                        nextCurrent,firstCurrent=firstCurrent,option
+                                    else nextCurrent=option end
+                                end
                             end
                         end
                     end
@@ -755,6 +841,10 @@ local function flightAdvice(origin,goal,currentOnly,snapshot)
         and bestActionable.land.id==overlayLanding then
         local chain=confirmedSameBoardChoice(origin,goal,best,bestActionable,snapshot)
         if chain then best=bestActionable;best.liveChain=chain end
+    end
+    if firstCurrent and nextCurrent and best.board.id==firstCurrent.board.id and best.land.id==firstCurrent.land.id then
+        local alternate,chain,stillCurrent=manualTerminalFallback(origin,goal,firstCurrent,nextCurrent,snapshot)
+        if alternate then best=alternate;best.liveChain=chain;best.liveTerminal=stillCurrent end
     end
     -- A recovered screen must expose the actual ordered stock route.
     -- Never backfill missing hops from local or previously learned topology.
@@ -808,6 +898,7 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
         advice.instruction="Flight option: check whether "..advice.land.name.." is available. Its button is not confirmed."
         advice.stage="confirm_flight"
     end
+    if advice.liveTerminal and (advice.stage~="choose_flight" or not advice.liveTerminal()) then return end
     return advice
 end
 
@@ -2314,7 +2405,7 @@ function AT.UpdatePinnedFerryCard(status,quest)
 end
 
 
-liveFlightChain=function(boardID,landID,snapshot)
+liveFlightChain=function(boardID,landID,snapshot,terminalProof)
     if not open or not snapshot or snapshot.generation~=openGeneration
         or boardID~=snapshot.board or safe(InCombatLockdown)==true then return end
     if not liveTaxiReachable(snapshot,landID) then return end
@@ -2338,11 +2429,18 @@ liveFlightChain=function(boardID,landID,snapshot)
         local src=safe(TaxiGetNodeSlot,landSlot,hop,true)
         local dst=safe(TaxiGetNodeSlot,landSlot,hop,false)
         if not positiveID(src) or not positiveID(dst) or src~=previous or dst>count
-            or not ids[dst] or seen[dst] or (dst==landSlot)~=(hop==hops) then return end
+            or not ids[dst] or seen[dst] or dst==landSlot and hop~=hops
+            or not terminalProof and hop==hops and dst~=landSlot then return end
         local _,kind,conflict=liveTaxiSlot(snapshot,ids[dst])
         if conflict or (kind~="DISTANT" and kind~="REACHABLE") then return end
         seen[dst]=true
         chain[#chain+1]=ids[dst]
+        -- A fully readable chain ending at another corroborated live
+        -- landing is positive inconsistency. Unknown or locked is not.
+        if hop==hops and dst~=landSlot then
+            if kind=="REACHABLE" and liveTaxiReachable(snapshot,ids[dst]) then return nil,ids[dst],chain end
+            return
+        end
         previous=dst
     end
     return chain
@@ -2353,7 +2451,8 @@ end
 function AT.GetLiveFlightRouteChain(boardID,landID)
     if not transitEnabled()
         or not positiveID(boardID) or not positiveID(landID) then return end
-    return liveFlightChain(boardID,landID,currentTaxiSnapshot())
+    local chain=liveFlightChain(boardID,landID,currentTaxiSnapshot())
+    if chain then return chain end
 end
 
 
@@ -2405,6 +2504,7 @@ local function updateTaxiCue()
     if unavailable then return syncManualTaxiCue() end
     local title="NQT suggested landing: "..flight.land.name
     local chain=flight.liveChain or liveFlightChain(flight.board.id,flight.land.id,snapshot)
+    if flight.liveTerminal and not flight.liveTerminal() then return syncManualTaxiCue() end
     syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)
     if chain and #chain>2 then title=title.." ("..(#chain-1).." legs; stay on)" end
     taxiText:SetText(title)

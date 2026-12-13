@@ -5006,6 +5006,132 @@ function AT.GetRankQuestDungeonChecklist(q,list)
 end
 end
 
+-- Exact held Forever activity criteria. A native binary slot does not expose
+-- progress toward the underlying duel/match/kill requirement. Source:
+-- Efficient Games native quest records, b71346 (CC BY 4.0; see README).
+do
+local binaryQuestCriteria={
+    [96912]={"Field of Honor: Week 1",976,"","The whole duel goal is reported here as one criterion, not as individual wins.",{
+        {474519,229464,"win 10 duels",0,"Win 10 duels"},
+    }},
+    [96913]={"Field of Honor: Week 2",3277,"","This is a match-completion goal, not the win counter.",{
+        {475002,229051,"complete 3 warsong gulch battlegrounds",0,"Complete 3 Warsong Gulch matches"},
+    }},
+    [96914]={"Field of Honor: Week 3",3277,"","This goal tracks enemy-player kills in Warsong Gulch, not completed matches.",{
+        {475012,229466,"kill 25 players in warsong gulch",0,"Defeat 25 enemy players in Warsong Gulch"},
+    }},
+    [96915]={"Field of Honor: Week 4",3358,"","This is a match-completion goal, not the win counter.",{
+        {475013,229468,"complete 3 arathi basin battlegrounds",0,"Complete 3 Arathi Basin matches"},
+    }},
+    [96916]={"Field of Honor: Week 5",3358,"","This goal tracks enemy-player kills in Arathi Basin, not completed matches.",{
+        {475014,229470,"kill 25 players in arathi basin",0,"Defeat 25 enemy players in Arathi Basin"},
+    }},
+    [96917]={"Field of Honor: Week 6",16606,"","This is a match-completion goal, not the control-point victory requirement.",{
+        {475015,229472,"complete 3 darkspear islands battlegrounds",0,"Complete 3 Darkspear Islands matches"},
+    }},
+    [98917]={"Darkspear Island Domination",16606,"Alliance","This differs from a plain match completion. Report to Brelinda McFarry at Northwatch Hold once WoW marks it Ready.",{
+        {478949,233726,"win darkspear islands while controlling all four bases",1,"Win Darkspear Islands while holding all four bases together"},
+    }},
+    [98919]={"Conquering the Island",16606,"Horde","This differs from a plain match completion. Report to Nizook Boof at The Merchant Coast once WoW marks it Ready.",{
+        {478961,233754,"win darkspear islands while controlling at least three bases",0,"Win Darkspear Islands while holding at least three bases together"},
+    }},
+    [93314]={"The Gods of the Summit",16597,"","These are separate exploration criteria in Hyjal Summit.",{
+        {480410,236507,"verdant labyrinth explored",3,"Explore Verdant Labyrinth"},
+        {480411,236505,"undergrove explored",4,"Explore Undergrove"},
+        {480412,236503,"southern peaks explored",5,"Explore Southern Peaks"},
+    }},
+
+}
+local function criterionMatches(o,q,data)
+    local typ=o.type
+    if not public(typ,"string") or typ~="criteriaTree" and typ~="criteria"
+        and not (typ=="event" and public(o.objectiveType,"number") and o.objectiveType==14) then return end
+    local complete,have,need=o.finished,o.numFulfilled,o.numRequired
+    if not public(complete,"boolean") or not public(have,"number") or not public(need,"number")
+        or need~=1 or have~=(complete and 1 or 0) then return end
+    local s=o.text
+    if not public(s,"string") or #s>180 or s:find("|H",1,true) or cleanObjective(s)~=data[3] then return end
+    local a,b=s:match("(%d+)%s*/%s*(%d+)")
+    if a and (tonumber(a)~=have or tonumber(b)~=need) then return end
+    if not nativeActionIdentity(o,fieldRecordFields,data[1])
+        or not nativeActionIdentity(o,fieldGenericSubject,data[2])
+        or not nativeActionIdentity(o,fieldCriteriaSubject,data[2])
+        or not nativeActionIdentity(o,{"questID","questId"},q) then return end
+    for _,fields in ipairs(fieldTypedSubjects) do
+        if fields~=fieldCriteriaSubject then
+            for _,key in ipairs(fields) do if not public(o[key],"nil") then return end end
+        end
+    end
+    for _,key in ipairs({"typeID","typeId","objectiveType"}) do
+        local x=o[key]
+        if not (public(x,"nil") or public(x,"number") and x==14) then return end
+    end
+    for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+        local x=o[key]
+        if not (public(x,"nil") or public(x,"number") and x==data[4]) then return end
+    end
+    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local x=o[key]
+        if not (public(x,"nil") or public(x,"boolean") and x==(key=="isAvailable")) then return end
+    end
+    return true
+end
+function AT.GetRankQuestBinaryCriteriaPresentation(q,list)
+    local p=pos(q) and binaryQuestCriteria[q]
+    if not p or not public(list,"table") or #list~=#p[5] then return end
+    local l=value(GetLocale)
+    if l~="enUS" and l~="enGB" then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
+    local side=value(UnitFactionGroup,"player")
+    if not public(side,"string") or side~="Alliance" and side~="Horde"
+        or p[3]~="" and side~=p[3] then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    -- Some authored weekly stages are not in the packaged Level Guide
+    -- catalog. Their signed records are only usable for a genuinely held
+    -- live native quest; do not infer calendar availability or eligibility.
+    if def and (def[3]~=p[2] or def[5]~="ffffffffffffffff" or def[9]~=p[1]
+        or not public(def[10],"table") or #def[10]~=#p[5]) then return end
+    if def then
+        for _,o in ipairs(def[10]) do if o[1]~=3 or o[2]~=0 or o[3]~=1 then return end end
+    end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,q)~=true or value(Q.GetTitleForQuestID,q)~=p[1] then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
+        if value(Q[key],q)~=false then return end
+    end
+    local complete=value(Q.IsComplete,q)
+    if not (public(complete,"boolean") and not complete or public(complete,"number") and complete==0) then return end
+    local i=value(Q.GetLogIndexForQuestID,q)
+    local info=pos(i) and value(Q.GetInfo,i)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=q
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,key in ipairs({"isHidden","isHeader","isTask","isBounty","isAutoComplete","isComplete"}) do
+        local x=info[key]
+        if not (public(x,"nil") or public(x,"boolean") and not x
+            or key=="isComplete" and public(x,"number") and x==0) then return end
+    end
+    local captions,n={},0
+    for index,o in pairs(list) do
+        if not pos(index) or index>#p[5] or not public(o,"table") then return end
+        n=n+1
+    end
+    if n~=#p[5] then return end
+    for _,row in ipairs(p[5]) do
+        local hit
+        for _,o in ipairs(list) do
+            if criterionMatches(o,q,row) then
+                if hit or captions[o] then return end
+                hit=o
+            end
+        end
+        if not hit then return end
+        captions[hit]=(hit.finished and "Criterion credited: " or "Criterion pending: ")..row[5]
+    end
+    return captions,p[4]
+end
+end
+
 -- Rank-only passive directions. Each authored instruction is paired to an
 -- exact item counter and a named b71346 object that lists that same item.
 -- Efficient Games Forever quest and object exports (CC BY 4.0). The object

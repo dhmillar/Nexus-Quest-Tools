@@ -5604,6 +5604,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     local mountPreview=not row.partyOnly and call(AT.GetRankQuestMountInspection,row.id,list,ready)
     if is(mountPreview,"string") then add(mountPreview,0,.56,.86,.83) end
+    local binaryCriteria,criteriaNote,paintedCriterion
+    if not ready and not row.partyOnly then
+        binaryCriteria,criteriaNote=call(AT.GetRankQuestBinaryCriteriaPresentation,row.id,list)
+    end
     local partyEnabled=AT.db.questPartyProgress~=false
     local showParty=partyEnabled and inlineParty
     local missing,missingGUIDs,offered={}, {}, {}
@@ -5794,6 +5798,12 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         label=label.."  |cff9bd6d4"..detail.."|r"
                     end
                     addObjectiveWithMobs(bullet..label,names,false,item,sourceIDs,o,objectiveIndex,authored)
+                elseif binaryCriteria and binaryCriteria[o] then
+                    -- Change only this existing non-interactive caption.
+                    -- Native labels still drive all click/target classifiers above.
+                    if done then add(bullet..binaryCriteria[o],0,.64,.78,.68)
+                    else add(binaryCriteria[o],0) end
+                    paintedCriterion=true
                 elseif done then add(bullet..label,0,.64,.78,.68)
                 else
                     local object=not rubbing and call(AT.GetQuestLootObjectName,row.id,item,o)
@@ -5943,6 +5953,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             end
         end
     end
+    if paintedCriterion and is(criteriaNote,"string") then add(criteriaNote,0,.56,.86,.83) end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
         local checklist=call(AT.GetRankQuestDungeonChecklist,row.id,list)

@@ -4115,6 +4115,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput(true) then
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
+        elseif frame:RefreshNearbyPartyForVisit() then
+            -- A foreground comparison can precede the next stock range
+            -- event. Repaint the existing census and the Auto header.
+            w.OnJourneyViewChanged()
         elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
             frame:Update()
         end
@@ -8827,6 +8831,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return self:GetLevelingUnlockScope()
         end
     end
+    function frame:RefreshNearbyPartyForVisit()
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        if not (w.partyAuto and stamp and stamp.owner==AT.char and stamp.guid==characterKey()
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
+            and stamp.level==read(AT.GetLiveLevelGuideLevel) and id(stamp.rawMapID)
+            and stamp.rawMapID==s.rawPlayerMap and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and self:GetLevelingColdScope()) then return end
+        local old=s.levelingNearbyParty
+        local fresh=read(AT.ReadLevelGuideNearbyParty,s)
+        if (old and old.key)==(fresh and fresh.key) then return end
+        -- Party information changes an Auto comparison, not the native
+        -- pickup identities, current quests, paid history or reward values.
+        s.levelingNearbyParty=fresh
+        self:InvalidateLevelingPartyProspects()
+        if self.activityCache then self.activityCache.outdoors=nil end
+        return true
+    end
     function frame:ShowLeveling()
         self.levelingUnlockScope={}
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
@@ -8834,6 +8856,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
         self.areaMode="leveling";self.areaPicker:Show();self:Show()
+        self:RefreshNearbyPartyForVisit()
         if self.RefreshCarriedForecastForVisit then self:RefreshCarriedForecastForVisit() end
         self:Update()
     end
