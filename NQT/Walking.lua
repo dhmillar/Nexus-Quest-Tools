@@ -1506,7 +1506,19 @@ local function publishedPinChangedFloor(saved,quest,map)
     if not finite(now) or saved.map==map and saved.floorAt and now>=saved.floorAt
         and now-saved.floorAt<.25 then return false end
     saved.floorAt=now
+    local open,goal=saved.openOwner,saved.target
+    local liveScope=open and goal and saved.road==false and not saved.nativeOwner
+        and saved.nativeRawChart==nil and saved.map==map and goal.map~=map
+        and open.map==goal.map and open.x==goal.x and open.y==goal.y
+    local body,ownerMaps=liveScope and UnitPosition,liveScope and C_Map
     local z,world,px,py=currentFloorSample()
+    -- The small-pocket anchor below intentionally keeps an older XY to
+    -- detect vertical motion. Do not mistake it for this paint's body.
+    saved.openPaintAt=nil
+    if liveScope and z~=nil and rawequal(body,UnitPosition) and rawequal(ownerMaps,C_Map) then
+        saved.openPaintAt,saved.openPaintBody,saved.openPaintMaps=now,body,ownerMaps
+        saved.openPaintX,saved.openPaintY,saved.openPaintZ,saved.openPaintWorld=px,py,z,world
+    end
     if z==nil then return false end
     if saved.startedWithoutFloor then return true end
     if saved.floorZ~=nil then
@@ -2321,6 +2333,15 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
                 r.openMap,r.openReader=openMapOwner,openMapReader
                 r.openAPI,r.openAddon,r.openResolver=openMapAPISeen,openMapAddonSeen,openMapResolverSeen
                 r.openCharacter,r.openSettings=AT.char,AT.db
+                if finite(lastPublished.openPaintAt) and finite(r.at) and r.at>=lastPublished.openPaintAt
+                    and r.at-lastPublished.openPaintAt<.25 and from.map==lastPublished.map
+                    and rawequal(lastPublished.openPaintBody,UnitPosition)
+                    and rawequal(lastPublished.openPaintMaps,C_Map) then
+                    r.openPaintAt=lastPublished.openPaintAt
+                    r.openPaintX,r.openPaintY=lastPublished.openPaintX,lastPublished.openPaintY
+                    r.openPaintZ,r.openPaintWorld=lastPublished.openPaintZ,lastPublished.openPaintWorld
+                    r.openPaintBody,r.openPaintMaps=lastPublished.openPaintBody,lastPublished.openPaintMaps
+                end
             end
         end
     else
@@ -3437,7 +3458,16 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local X,Y=toWorld(from)
     local h,w,p,q=currentFloorSample()
     local u,v=xy(safe(pose,id,"player"))
-    if not (x and X and h and w==world and (p-X)^2+(q-Y)^2<=.10^2 and (r.floorX-x)^2+(r.floorY-y)^2<=.15^2
+    local floorX,floorY,floorZ=r.floorX,r.floorY,r.floorZ
+    if open and x and (floorX-x)^2+(floorY-y)^2>.15^2 and r.openPaintWorld==world
+        and finite(r.openPaintAt) and now-r.openPaintAt<=2.25
+        and finite(r.openPaintX) and finite(r.openPaintY) and finite(r.openPaintZ)
+        and rawequal(r.openPaintBody,body) and rawequal(r.openPaintMaps,maps) then
+        -- Use only an on-chart body sample from the existing paint cadence,
+        -- with its own original age. Never replace a current native read.
+        floorX,floorY,floorZ=r.openPaintX,r.openPaintY,r.openPaintZ
+    end
+    if not (x and X and h and w==world and (p-X)^2+(q-Y)^2<=.10^2 and (floorX-x)^2+(floorY-y)^2<=.15^2
         and finite(u) and u==from.x and finite(v) and v==from.y
         and inverse(r.from.map,x,y) and inverse(id,X,Y)) then return false end
     local a,b=inverse(root,X,Y)
@@ -3466,7 +3496,7 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     -- A native Zone boundary can settle inside one packed ground
     -- cell. Only the exact direct OpenMap owner above may retain
     -- this already-solved segment without a lattice crossing.
-    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,r.floorZ,X,Y,h,open and true or false)~=true then return false end
+    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then return false end
     local function providers()
         return rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
             and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)

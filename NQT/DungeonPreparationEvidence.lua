@@ -94,8 +94,52 @@ local function progress(result,qid,p,owner,guid)
     if seen==nil then seen=actualCounters(qid,p) or false;c.quests[qid]=seen end
     return seen or nil
 end
+-- Give a carried-stock note only for a signed single tool, not a
+-- supplied kit/container or multi-tool task. No bank, charges or bag scan.
+local multiToolOrKit={[4743]=true,[7647]=true,[8995]=true,[97185]=true}
+local function toolIsCurrent(q,item)
+    if multiToolOrKit[q] or not id(item) or f(f(AT.ForeverQuestItemOrigins,item),q)~=2 then return false end
+    local v,b=safe(GetBuildInfo)
+    local build=(type(b)=="string" or type(b)=="number") and tonumber(b) or nil
+    return v=="1.60.1" and (build==71139 or build==71309 or build==71346)
+end
+local function carriedState(item)
+    local n=safe(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+    if not number(n) then return "unknown" end
+    return n>0 and "carried" or "absent"
+end
+local function pendingTool(q,live)
+    if not live or live.complete or live.allKills then return false end
+    -- #5127's used pike is no longer the next tool once its own credit is
+    -- present even though the separate breastplate can remain outstanding.
+    if q==5127 and live.states[382240].done then return false end
+    return true
+end
+local function toolScene()
+    -- Outdoors and accessible bag state only. A masked zone/transit result
+    -- does not prove a new prep state. Navigation/entry remains independent.
+    return safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+end
+function AT.HasVisibleDungeonPrepToolChange(result,proof,questID)
+    if not tbl(result) or not tbl(proof) or proof.questID~=questID or proof.owner~=AT.char
+        or proof.guid~=safe(UnitGUID,"player") or not toolIsCurrent(questID,proof.item) then return false end
+    local Q=C_QuestLog
+    local changed
+    if not toolScene() or safe(Q and Q.IsOnQuest,questID)~=true
+        or safe(Q and Q.IsFailed,questID)==true or safe(Q and Q.IsQuestDisabledForSession,questID)==true
+        or presentReady(questID) then changed=proof.state~="unknown"
+    else changed=carriedState(proof.item)~=proof.state end
+    if changed then
+        -- Bag events can lead the quest-log update. Revalidate only this
+        -- selected quest's objective before repainting the receipt.
+        local c=cache[result]
+        if c and c.owner==proof.owner and c.guid==proof.guid then c.quests[questID]=nil end
+    end
+    return changed
+end
+
 -- Only exact current Browse row; nothing enters the ranking, map-click,
--- dungeon entry or gear requirement logic. No bag scan or timer.
+-- dungeon entry or gear requirement logic. No scans or timers.
 function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
     local Q=C_QuestLog
     local qid=f(quest,"id")
@@ -135,6 +179,16 @@ function AT.GetDungeonPreparationEvidence(result,place,quest,status,arrival)
             s.phase="objectives";s.activeLabel=p[5]
         end
         return s
+    end
+    if pendingTool(qid,progress) and toolScene() and toolIsCurrent(qid,p[3]) then
+        local item=p[3]
+        local state=carriedState(item)
+        s.toolProof={questID=qid,item=item,state=state,owner=owner,guid=guid}
+        if state=="carried" then
+            s.note="Quest tool in your bags. "..p[4]
+        elseif state=="absent" then
+            s.note="Quest tool not in your bags. "..p[4]
+        end
     end
     local function nativeID() if GetInstanceInfo then return select(8,GetInstanceInfo()) end end
     local expected=f(arrival,"instanceID")

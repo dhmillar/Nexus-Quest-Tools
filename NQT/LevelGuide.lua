@@ -17161,6 +17161,11 @@ local function buildWindow()
             local result=w.result
             if w:IsShown() and result then
                 if w:HasVisibleDungeonCollectionChange() then queueRefresh() end
+                local prep=w.dungeonPlan and w.dungeonPlan.preparation
+                if w.mode=="dungeons" and prep and prep.toolProof and not (w.batchView and w.batchView:IsShown())
+                    and safe(AT.HasVisibleDungeonPrepToolChange,result,prep.toolProof,w.selectedQuest)==true then
+                    queueRefresh(false,true) -- selected exact tool only; no quest census
+                end
                 if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackrock spire"
                     and w.dungeonPlan and w.dungeonPlan.upperWing and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckBlackrockSpireSealChange,result)==true then

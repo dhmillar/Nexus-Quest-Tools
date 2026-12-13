@@ -92,6 +92,25 @@ local function button(parent,name,text,w,h)
     l:SetPoint("CENTER");l:SetTextColor(.98,.85,.60);l:SetText(text)
     return b
 end
+local function floatingShortcut()
+    local b=CreateFrame("Button","NQTPlayerILVLShortcut",UIParent,"BackdropTemplate")
+    b:SetSize(49,31);fill(b,.14,.109,.077)
+    local crest=b:CreateTexture(nil,"ARTWORK")
+    crest:SetPoint("CENTER",b,"CENTER",0,0);crest:SetSize(29,29)
+    crest:SetTexture("Interface\\AddOns\\NQT\\MinimapAT.tga")
+    -- Keep the NQT crest square and make the mixed-case label legible over
+    -- its bright flames. These regions add no input or change the hitbox.
+    local badge=b:CreateTexture(nil,"OVERLAY",nil,1)
+    badge:SetPoint("BOTTOM",b,"BOTTOM",0,1);badge:SetSize(29,13)
+    badge:SetColorTexture(.025,.020,.016,.95)
+    local text=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall",2)
+    text:SetPoint("CENTER",badge,"CENTER",0,0)
+    local face=safe(text.GetFont,text)
+    if type(face)=="string" and text.SetFont then text:SetFont(face,11,"OUTLINE") end
+    text:SetTextColor(1,.98,.89)
+    text:SetText("iLvL")
+    return b
+end
 local function movable(f,key,x,y,handle)
     f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
     local pos=AT.char and AT.char[key]
@@ -358,7 +377,7 @@ function AT.RefreshPlayerILVL()
         hook();rebuild(true)
     end
     if d.playerILVLFloating and not shortcut then
-        shortcut=button(UIParent,"NQTPlayerILVLShortcut","ILVL",49,31)
+        shortcut=floatingShortcut()
         shortcut:SetFrameStrata("MEDIUM")
         movable(shortcut,"playerILVLShortcutPoint",215,-100)
         shortcut:SetScript("OnClick",function(self) if not self.nqtDragged then AT.TogglePlayerILVL() end end)
