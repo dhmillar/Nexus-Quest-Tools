@@ -7048,11 +7048,22 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         o:ClearAllPoints();o:SetPoint("TOPLEFT",anchor,"TOPLEFT",x,-y);o:SetSize(width,height)
     end
     pane.action=theme.button(pane,"",155,28,0,0,function()
+        local pressed=pane.actionPress;pane.actionPress=nil
         if not (w:IsShown() and frame:IsShown() and parent:IsShown() and pane:IsShown()
             and pane.action:IsShown() and pane.census==w.result and pane.mode==frame.areaMode
             and pane.owner==AT.char and pane.character==characterKey()) then return end
+        if pane.destination=="known_remote" then
+            if pressed==false or pressed and not (frame.SameKnownRemotePlan
+                and frame:SameKnownRemotePlan(pressed,pane.remotePlan,true)) then return end
+            if frame.OpenKnownRemotePlan then frame:OpenKnownRemotePlan(pane.remotePlan) end
+            return
+        end
+        if pressed then return end
         local b=pane.destination=="rank" and w.rankTab or pane.destination=="dungeons" and w.tabs and w.tabs.dungeons
         if b and b:IsShown() then read(b:GetScript("OnClick"),b,"LeftButton") end
+    end)
+    pane.action:SetScript("OnMouseDown",function(_,mouse)
+        if mouse=="LeftButton" then pane.actionPress=pane.remotePlan or false end
     end)
     pane.action.bg:SetColorTexture(.24,.17,.086,1)
     pane.action.caption:SetTextColor(unpack(bronze))
@@ -7514,6 +7525,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.dungeonWork:Hide()
     pane:HookScript("OnHide",function()
+        pane.remotePlan=nil
         pane.dungeonReview,pane.dungeonFees=nil,nil;pane.dungeonWork:Hide()
         if pane.dungeonPress then pane.dungeonPress=false end
         pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
@@ -7542,7 +7554,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot=nil,nil,nil,nil,nil
+        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan=nil,nil,nil,nil,nil,nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
@@ -7656,6 +7668,22 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.summary:SetText("WoW hasn't reported a readable quest list for your current zone. This doesn't mean you're out of quests.")
         self.next:SetText(hasZones and "Compare known zones while WoW loads local offers. Catalog quests aren't live pickups."
             or "The guide checks local offers again when the game reports them.")
+    end
+    function pane:PaintKnownRemotePlan(plan)
+        self.remotePlan=plan
+        local width=self:GetWidth()
+        place(self,parent,14,14,width,229);place(stripe,self,0,0,3,229)
+        self.tag:SetText("LOCAL OFFERS LOADING")
+        self.title:SetText("A verified plan elsewhere")
+        self.summary:SetText(("%s\n%d confirmed %s / %s reported XP after hand-ins."):format(
+            plan.name,plan.count,plan.count==1 and "pickup" or "pickups",rewardNumber(plan.xp)))
+        self.next:SetText("Local offers aren't readable yet. Preview this option without choosing a destination or changing your pin.")
+        place(self.summary,self,15,68,width-31,59)
+        place(self.next,self,15,130,width-31,49)
+        self.destination="known_remote"
+        self.action.caption:SetText("Preview verified plan")
+        place(self.action,self,15,187,162,28)
+        self.action:Show()
     end
     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
         local here=safeTitle(w.result.currentPlaceName)
@@ -10679,6 +10707,70 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    function frame:ReadKnownRemotePlan()
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        local current=s and s.currentMap
+        if not (self.areaMode=="leveling" and self.localOffersPending and s and s.localStarterUnreadable
+            and prospectCensus==s and self:GetLevelingColdScope() and id(current)
+            and s.rawPlayerMap==current and s.currentPlaceID=="zone:"..current
+            and stamp and stamp.owner==AT.char and stamp.guid==characterKey() and stamp.rawMapID==current
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
+            and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==current
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+            and id(questlogSlots(C_QuestLog,s))) then return end
+        -- Only previous ranked live starts, not a scout, flagged group or
+        -- chart requiring a different visible contact. Keep unknown XP out
+        -- of the reported subtotal; this is not a full-zone XP forecast.
+        for i,a in ipairs(prospectRank or {}) do
+            if i>10 then break end
+            if a.kind=="zone" and not a.here and a.map~=current and safeTitle(a.name)
+                and id(a.map) and a.preferredVerified>0 then
+                local count,xp,signature=0,0,{}
+                for j,r in ipairs(a.rows or {}) do
+                    if j>16 then break end
+                    if r.actionable and r.action=="pick_up" and not (r.partyDeferred or r.delivery or r.fee
+                        or r.crossChartWork or r.completionWindow) and r.xpConfidence=="verified" and id(r.xp) then
+                        local src=a.sources[r.id]
+                        local q=src and src.quest
+                        if q and src.offerMap==a.map and src.offerPlaceID==a.id and not q.held
+                            and q.confirmed and q.status=="Pick up" and q.exactXP==r.xp
+                            and q.journeyOffers and q.journeyOffers[a.id]=="map_offer" then
+                            count,xp=count+1,xp+r.xp
+                            signature[count]=r.id..":"..r.xp
+                        end
+                    end
+                end
+                if count>0 then
+                    table.sort(signature)
+                    return {snapshot=s,zone=a,name=a.name,id=a.id,map=a.map,current=current,
+                        owner=stamp.owner,guid=stamp.guid,level=s.level,faction=stamp.faction,
+                        count=count,xp=xp,signature=table.concat(signature,";")}
+                end
+            end
+        end
+    end
+    function frame:SameKnownRemotePlan(a,b,sameSnapshot)
+        return a and b and (not sameSnapshot or a.snapshot==b.snapshot)
+            and a.id==b.id and a.map==b.map and a.name==b.name and a.current==b.current
+            and a.owner==b.owner and a.guid==b.guid and a.level==b.level and a.faction==b.faction
+            and a.signature==b.signature
+    end
+    function frame:OpenKnownRemotePlan(before)
+        if not (before and before.snapshot==w.result and emptyPane and emptyPane.remotePlan==before
+            and self:GetLevelingColdScope() and read(w.RefreshJourneyEvidence,w)==true) then return end
+        self:Update()
+        local fresh=emptyPane.remotePlan
+        if not (emptyPane:IsShown() and fresh and fresh.snapshot==w.result
+            and self:SameKnownRemotePlan(before,fresh)) then return end
+        -- Same ordinary read-only Top 10 preview as choosing the zone row.
+        -- It doesn't adopt the zone as a planned trip or plot anything.
+        self.areaMode="topZones";self.levelingUnlockScope={}
+        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,fresh.zone,1,nil
+        self:Update()
+        if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
+    end
     function frame:RefreshNextLevelForecast(slotOnly)
         local s=w.result
         if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
@@ -11537,6 +11629,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintReputationWork(reputationWork)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
+                if scoutRecovery=="local_unreadable" and not (gate or outdoorWork or frame.dungeonManualOwner) then
+                    local plan=frame:ReadKnownRemotePlan()
+                    if plan then emptyPane:PaintKnownRemotePlan(plan) end
+                end
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
                 if bag==autoNext then

@@ -5564,6 +5564,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         -- get a second visible cost row. The hover still offers the shortfall.
         if not stockMoney then add(b.feeText,0,1,b.feeShort and .52 or .78,.40) end
     end
+    local profession=not row.partyOnly and call(AT.GetRankQuestProfessionStep,row.id,list,ready)
+    if is(profession,"string") then add(profession,0,.56,.86,.83) end
     local scripted=not ready and not row.partyOnly and call(AT.GetRankQuestScriptedFieldHint,row.id,list)
     if is(scripted,"string") then add(scripted,0,.56,.86,.83) end
     local lesson=not ready and not row.partyOnly and not scripted and call(AT.GetRankQuestHunterLesson,row.id,list)

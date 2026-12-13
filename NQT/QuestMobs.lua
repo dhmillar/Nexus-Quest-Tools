@@ -4681,6 +4681,146 @@ local function exactNativeLootItem(qid,item,o,list,p,caption,handOff)
     if seen and count==1 then return true end
 end
 
+-- Native Forever build 71346 profession quest roles (Efficient Games,
+-- CC BY 4.0; pinned quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639).
+-- Exact authored steps, not a proposed skill level, route or training purchase.
+do
+local readyPaths={
+    [3629]={"Goblin Engineering",0,"ffffffffffffffff","",1,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",0,{{382567,10789,1,"manual of engineering disciplines",0}}},
+    [3630]={"Gnome Engineering",0,"ffffffffffffffff","Alliance",1,"Gnomish Engineering","Tinkmaster Overspark","Ironforge",0,{{382824,10789,1,"manual of engineering disciplines",0}}},
+    [3634]={"Gnome Engineering",0,"55155555b1354c4d","Alliance",1,"Gnomish Engineering","Tinkmaster Overspark","Ironforge",0,{{382590,10789,1,"manual of engineering disciplines",0}}},
+    [3635]={"Gnome Engineering",0,"ffffffffffffffff","",1,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",0,{{382670,10789,1,"manual of engineering disciplines",0}}},
+    [3637]={"Gnome Engineering",0,"aa2aaaaa4e0ab3b2","Horde",1,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",0,{{382481,10789,1,"manual of engineering disciplines",0}}},
+    [3638]={"The Pledge of Secrecy",0,"ffffffffffffffff","",2,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",10792,{{382665,11270,1,"nixx's signed pledge",0}}},
+    [3639]={"Show Your Work",0,"ffffffffffffffff","",3,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",0,{{382434,4394,20,"big iron bomb",0},{382435,10507,20,"solid dynamite",1},{382436,4384,5,"explosive sheep",2}}},
+    [3640]={"The Pledge of Secrecy",0,"ffffffffffffffff","Alliance",2,"Gnomish Engineering","Tinkmaster Overspark","Ironforge",10793,{{382679,11283,1,"overspark's signed pledge",0}}},
+    [3642]={"The Pledge of Secrecy",0,"ffffffffffffffff","",2,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",10794,{{382555,11282,1,"oglethorpe's signed pledge",0}}},
+    [3643]={"Show Your Work",0,"ffffffffffffffff","",3,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",0,{{382680,10559,6,"mithril tube",0},{382681,4407,1,"accurate scope",1},{382682,4392,2,"advanced target dummy",2}}},
+    [4181]={"Goblin Engineering",0,"ffffffffffffffff","",1,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",0,{{383240,10789,1,"manual of engineering disciplines",0}}},
+    [5141]={"Dragonscale Leatherworking",0,"ffffffffffffffff","Alliance",4,"Dragonscale Leatherworking","Peter Galen","Azshara",0,{{382222,8203,2,"tough scorpid breastplate",0},{382223,8204,2,"tough scorpid gloves",1},{382224,8165,10,"worn dragonscale",2}}},
+    [5143]={"Tribal Leatherworking",0,"ffffffffffffffff","Alliance",4,"Tribal Leatherworking","Caryssia Moonhunter","Feralas",0,{{381666,8211,1,"wild leather vest",0},{381667,8214,1,"wild leather helmet",1}}},
+    [5144]={"Elemental Leatherworking",0,"ffffffffffffffff","Alliance",4,"Elemental Leatherworking","Sarah Tanner","Searing Gorge",0,{{382112,7077,2,"heart of fire",0},{382113,7079,2,"globe of water",1},{382114,7075,2,"core of earth",2},{382115,7081,2,"breath of wind",3}}},
+    [5145]={"Dragonscale Leatherworking",0,"ffffffffffffffff","Horde",4,"Dragonscale Leatherworking","Thorkaf Dragoneye","Badlands",0,{{381605,8203,2,"tough scorpid breastplate",0},{381606,8204,2,"tough scorpid gloves",1},{381607,8165,10,"worn dragonscale",2}}},
+    [5146]={"Elemental Leatherworking",0,"ffffffffffffffff","Horde",4,"Elemental Leatherworking","Brumn Winterhoof","Arathi Highlands",0,{{381786,7077,2,"heart of fire",0},{381787,7079,2,"globe of water",1},{381788,7075,2,"core of earth",2},{381789,7081,2,"breath of wind",3}}},
+    [5148]={"Tribal Leatherworking",0,"ffffffffffffffff","Horde",4,"Tribal Leatherworking","Se'Jib","Stranglethorn Vale",0,{{381703,8211,1,"wild leather vest",0},{381704,8214,1,"wild leather helmet",1}}},
+    [5283]={"The Art of the Armorsmith",0,"ffffffffffffffff","Alliance",5,"Armorsmith","Grumnus","",0,{{381947,7937,4,"ornate mithril helm",0},{381948,7936,2,"ornate mithril boots",1},{381949,7935,1,"ornate mithril breastplate",2}}},
+    [5284]={"The Way of the Weaponsmith",0,"ffffffffffffffff","Alliance",5,"Weaponsmith","Ironus","",0,{{382059,3853,4,"moonsteel broadsword",0},{382060,3855,4,"massive iron axe",1},{382061,7941,2,"heavy mithril axe",2},{382062,7945,2,"big black mace",3}}},
+    [5302]={"The Way of the Weaponsmith",0,"ffffffffffffffff","Horde",5,"Weaponsmith","Borgosh","",0,{{383047,3853,4,"moonsteel broadsword",0},{383048,3855,4,"massive iron axe",1},{383049,7941,2,"heavy mithril axe",2},{383050,7945,2,"big black mace",3}}},
+    [82665]={"The Way of the Weaponsmith",0,"ffffffffffffffff","Horde",5,"Weaponsmith","Borgosh","",0,{{450203,217281,4,"moonsteel broadsword",4},{450204,3855,4,"massive iron axe",5},{450205,7941,2,"heavy mithril axe",6},{450206,7945,2,"big black mace",7}}},
+    [85712]={"The Art of the Armorsmith",0,"ffffffffffffffff","Horde",5,"Armorsmith","Okothos","",0,{{455420,7937,4,"ornate mithril helm",3},{455421,7936,2,"ornate mithril boots",4},{455422,7935,1,"ornate mithril breastplate",5}}},
+}
+local exclusivity={
+    ["Dragonscale Leatherworking"]="Elemental and Tribal",
+    ["Elemental Leatherworking"]="Dragonscale and Tribal",
+    ["Tribal Leatherworking"]="Dragonscale and Elemental",
+}
+function AT.GetRankQuestProfessionStep(qid,list,ready)
+    local p=pos(qid) and readyPaths[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.GetTitleForQuestID,qid)~=p[1]
+        or value(Q and Q.ReadyForTurnIn,qid)~=(ready==true) then return end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+        if value(Q[key],qid)~=false then return end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    if not public(faction,"string") or faction~="Alliance" and faction~="Horde"
+        or p[4]~="" and p[4]~=faction then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or race>64 and race~=95 and race~=96
+            or value(AT.QuestCatalogRaceAllows,p[3],race,faction=="Horde" and 2 or 1)~=true then return end
+    end
+    local ix=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(ix) and value(Q.GetInfo,ix)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete"}) do
+        local v=info[key]
+        if not (public(v,"nil") or public(v,"boolean") and not v) then return end
+    end
+    local function agrees(v)
+        return public(v,"nil") or public(v,"boolean") and (ready==true or not v)
+            or public(v,"number") and (v==0 or ready==true and v==1)
+    end
+    local complete=value(Q.IsComplete,qid)
+    if not agrees(info.isComplete) or public(complete,"nil") or not agrees(complete) then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local needs=def and def[10]
+    local rows=p[10]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3]
+        or not public(needs,"table") or #needs~=#rows then return end
+    if ready then list=value(Q.GetQuestObjectives,qid) end
+    if not public(list,"table") or #list~=#rows then return end
+    local done,seen=true,{}
+    for _,r in ipairs(rows) do
+        local nativeCount=0
+        for _,g in ipairs(needs) do
+            if g[1]==2 and g[2]==r[2] and g[3]==r[3] then nativeCount=nativeCount+1 end
+        end
+        if nativeCount~=1 then return end
+        local hit
+        for _,o in ipairs(list) do
+            if not public(o,"table") then return end
+            if matches(o,qid,{nil,nil,nil,r[1],r[3]},r[2],r[4]) then
+                if hit or seen[o] or o.numFulfilled>r[3] or o.finished and o.numFulfilled~=r[3] then return end
+                for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+                    local slot=o[key]
+                    if not public(slot,"nil") and (not public(slot,"number") or slot~=r[5]) then return end
+                end
+                for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+                    local flag=o[key]
+                    if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return end
+                end
+                hit=o
+            end
+        end
+        if not hit then return end
+        seen[hit]=true
+        done=done and hit.numFulfilled==r[3]
+        if ready and not hit.finished then return end
+    end
+    if ready and not done then return end
+    local phase,branch=p[5],p[6]
+    local contact=p[7]..(p[8]~="" and " in "..p[8] or "")
+    local label="Profession path: "..branch..". "
+    if phase==1 then
+        if ready then return label.."This hands in the introductory manual, not the final specialization samples." end
+        if done then return label.."The manual is counted. Wait for the game to mark the hand-in ready for "..contact.."." end
+        return label.."This introductory manual goes to "..contact..". It is not the membership card."
+    elseif phase==2 then
+        if ready then return label.."The signed pledge is ready for hand-in. It is not the work-sample step." end
+        if done then return label.."The signed pledge is counted. Wait for the game to mark the hand-in ready for "..contact.."." end
+        local count=value(C_Item and C_Item.GetItemCount,p[9],false,false,false,false)
+        if pos(count) then return label.."Right-click the matching unsigned Pledge of Secrecy in your bags to sign it, then speak with "..contact.."." end
+        return label.."This step requires signing the original Pledge of Secrecy, then speaking with "..contact.."."
+    elseif phase==3 then
+        if ready then return label.."Turn in the work samples for the membership card, not another pledge." end
+        if done then return label.."The work samples are counted. Wait for the game to mark the hand-in ready for "..contact.."." end
+        return label.."Bring the listed work samples to "..contact.." for the membership-card step."
+    elseif phase==4 then
+        local warning="The quest says choosing this school excludes "..exclusivity[branch].." Leatherworking."
+        if ready then return label..warning end
+        local next=done and "The requested items are counted; wait for the game to mark the hand-in ready. "
+            or "Bring the listed items to "..contact..". "
+        return label..(done and contact..": " or "")..next..warning
+    elseif phase==5 then
+        local variant
+        if rows[1][2]==217281 or rows[1][2]==3853 then
+            local expected=rows[1][2]
+            variant=(" This quest lists Moonsteel Broadsword item #%d, not the same-named #%d."):format(
+                expected,expected==217281 and 3853 or 217281)
+        end
+        if ready then return label.."The listed samples are ready for the specialization hand-in."..(variant or "") end
+        if done then return label.."The samples for "..contact.." are counted. Wait for the game to mark the hand-in ready."..(variant or "") end
+        return label.."Bring the listed smithing samples to "..contact.."."..(variant or "")
+    end
+end
+end
+
 -- Rank-only passive directions. Each authored instruction is paired to an
 -- exact item counter and a named b71346 object that lists that same item.
 -- Efficient Games Forever quest and object exports (CC BY 4.0). The object

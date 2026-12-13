@@ -1566,9 +1566,15 @@ local function publishedPinChangedFloor(saved,quest,map)
     local liveScope=open and goal and saved.road==false and not saved.nativeOwner
         and saved.nativeRawChart==nil and saved.map==map and goal.map~=map
         and (open.map==goal.map and open.x==goal.x and open.y==goal.y or overviewOpenSeamReceipt(saved))
+    local stock=saved.stockOverview
     local nativeScope=not open and goal and saved.road==false and saved.nativeOwner
-        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.nativeRawChart==goal.map
-        and saved.map==map and goal.map~=map
+        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.map==map and goal.map~=map
+        and (saved.nativeRawChart==goal.map or stock
+            and stock.root==saved.nativeRawChart and stock.epoch==nativePinPlacementRevision
+            and (stock.root==1414 or stock.root==1415) and rawequal(stock.owner,saved.nativeOwner)
+            and rawequal(stock.maps,C_Map) and rawequal(stock.body,UnitPosition)
+            and rawequal(stock.character,AT.char) and rawequal(stock.settings,AT.db)
+            and rawequal(stock.stock,C_Map.GetUserWaypointPositionForMap))
     local body,ownerMaps=(liveScope or nativeScope) and UnitPosition,(liveScope or nativeScope) and C_Map
     local pose,get,has
     if nativeScope and ownerMaps then pose,get,has=ownerMaps.GetPlayerMapPosition,ownerMaps.GetUserWaypoint,ownerMaps.HasUserWaypoint end
@@ -1581,9 +1587,11 @@ local function publishedPinChangedFloor(saved,quest,map)
     if nativeScope and z~=nil and rawequal(C_Map,ownerMaps) and rawequal(UnitPosition,body)
         and rawequal(saved.nativeOwner,nativeRoutingOwner) and epoch==nativePinPlacementRevision then
         -- Keep the current body sample separate from the small-pocket
-        -- floor anchor below. Only the same direct native pin may use it.
+        -- floor anchor below. An overview sample also carries the
+        -- original independently verified stock child receipt.
         saved.nativeSeamPaint={at=now,x=px,y=py,z=z,world=world,map=map,maps=ownerMaps,body=body,
-            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings}
+            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings,
+            overview=stock}
     end
     if liveScope and z~=nil and rawequal(body,UnitPosition) and rawequal(ownerMaps,C_Map) then
         saved.openPaintAt,saved.openPaintBody,saved.openPaintMaps=now,body,ownerMaps
@@ -4501,14 +4509,16 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local floorX,floorY,floorZ=r.floorX,r.floorY,r.floorZ
     local latest=r.nativeSeamPaint
     local function sameNativeSample()
-        return latest and not open and not stockOverview and r.from.map==latest.map
+        return latest and not open and r.from.map==latest.map
             and finite(now-latest.at) and now>=latest.at and now-latest.at<=2.25
             and finite(latest.x) and finite(latest.y) and finite(latest.z) and latest.world==world
             and rawequal(latest.maps,maps) and rawequal(latest.body,body) and rawequal(latest.pose,pose)
             and rawequal(latest.get,get) and rawequal(latest.has,has)
             and rawequal(latest.owner,saved.nativeOwner) and rawequal(latest.owner,nativeRoutingOwner)
             and rawequal(latest.char,character) and rawequal(latest.db,settings)
-            and latest.epoch==nativePinPlacementRevision and saved.nativeRawChart==id
+            and latest.epoch==nativePinPlacementRevision
+            and (not stockOverview and not latest.overview and saved.nativeRawChart==id
+                or stockOverview and rawequal(stockOverview,latest.overview) and stockOverviewProviders())
     end
     local usedNativeSample=x and (floorX-x)^2+(floorY-y)^2>.15^2 and sameNativeSample()
     if usedNativeSample then floorX,floorY,floorZ=latest.x,latest.y,latest.z end
@@ -4567,9 +4577,12 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
             and safe(stockOverview.feeder,saved.path,true)~=true then return false end
         if not exactDryRetryGoal(safe(AT.GetNativeUserWaypoint),stockOverview.raw)
             or safe(has)~=true or not current() then return false end
+        if usedNativeSample and (not sameNativeSample() or not exactStockOverview() or not current()) then
+            return false
+        end
         local Z,J,X,Y=currentFloorSample()
         return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
-            and providers() and stockOverviewProviders()
+            and providers() and stockOverviewProviders() and (not usedNativeSample or sameNativeSample())
             and (not stockOverview.feeder or rawequal(stockOverview.feederReader,AT.GetVerifiedStockDryFeederSeamProof)
                 and rawequal(stockOverview.feeder,safe(stockOverview.feederReader,saved.path))
                 and safe(stockOverview.feeder,saved.path,false)==true)
