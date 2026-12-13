@@ -1,303 +1,178 @@
-diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
-index 40e1aed..8a5db82 100644
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -2042,6 +2042,33 @@ function AT.SameLevelingHeldDungeonReview(a,b)
-     return true
- end
- 
-+-- Take the selected pickup's stop, not the dungeon's availability count.
-+-- Only exact independently assessed points at this same actor/position
-+-- share the stop count. This does not sum their rewards or assure slots
-+-- for the whole group. The selected action and every sibling stay separate.
-+local function dungeonPrepStopCounts(plan,place,owner,guid,map)
-+    local counts={}
-+    local function key(p)
-+        if comparePrepContact(p,owner,guid,map) then
-+            return ("%d:%s:%.17g:%.17g"):format(p.entity,p.actor,p.x,p.y)
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+index 23505da..9aa6ffd 100644
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -11496,6 +11496,63 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         end
+         return false
+     end
++    -- Dungeon prep uses a separate provider and isn't in prospectRank.
++    -- Inspect a few previously verified local starts only on deliberate
++    -- Leveling/Compare entry. A recovered reward wakes the normal census;
++    -- never upgrade estimates or change a cached offer in this probe.
++    local function lateDungeonPickupReward(s,Q,open,reward)
++        local cache,stamp=frame.activityCache,s.levelingOfferIdentity
++        if not (cache and cache.snapshot==s and cache.owner==stamp.owner and cache.guid==stamp.guid
++            and cache.faction==stamp.faction and cache.level==stamp.level and cache.rawMapID==cache.mapID
++            and cache.mapID==s.currentMap and cache.dungeons==true and type(cache.dungeon)=="table"
++            and s.rawPlayerMap==s.currentMap and id(questlogSlots(Q,s))
++            and not (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
++                or desk.focus or desk.pickupHandoff
++                or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
++            and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false) then return false end
++        for _,panel in ipairs({"QuestFrameDetailPanel","QuestFrameRewardPanel","QuestFrameGreetingPanel","GossipFrame"}) do
++            local f=_G[panel]
++            if f and read(f.IsVisible,f)==true then return false end
 +        end
-+    end
-+    for _,row in ipairs(plan.rows) do
-+        if row.state=="pickup" and row.stillUnheld and field(row.quest,"eligible")==true
-+            and not AT.IsLevelingUpperBlackrockPrep(row.questID,place.id)
-+            and safe(AT.IsLevelingRazorfenExteriorQuest,row.questID,place.id)~=true then
-+            local k=key(row.proof)
-+            if k then
-+                local memberships=safe(AT.ForeverDungeonsForQuest,row.questID)
-+                if usable(memberships,"table") and #memberships==1 and memberships[1]==place.name then
-+                    counts[k]=(counts[k] or 0)+1
++        local seen,n={},0
++        local function changed(p)
++            local t,step,e=p.token,p.steps and p.steps[1],p.evidence
++            local q=t and t.questID
++            if not (n<12 and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" and id(q)
++                and q~=open and not seen[q] and t.method=="map_offer" and not t.inPerson
++                and not (t.prepBelowBand or t.prepAboveBand) and id(t.entity)
++                and t.owner==stamp.owner and t.guid==stamp.guid and t.faction==stamp.faction and t.level==stamp.level
++                and t.mapID==s.currentMap and safeTitle(t.actor) and pickupCoord(t.x) and pickupCoord(t.y)
++                and step and step.kind=="pickup" and step.actionable==true and step.routeEvidence=="scene"
++                and step.questID==q and step.mapID==t.mapID and step.actor==t.actor and step.x==t.x and step.y==t.y
++                and e and e.rewardScope=="after_dungeon_quest" and id(e.available)
++                and not (id(e.deferredRewards) or id(e.reportedZeroRewards))) then return false end
++            seen[q],n=true,n+1
++            local places=read(AT.ForeverDungeonsForQuest,q)
++            if not (type(places)=="table" and #places==1 and places[1]==p.title
++                and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
++                and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)==false
++                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true) then return false end
++            local value=read(reward,q)
++            if not id(value) then value=read(Q.GetQuestRewardXP,q) end
++            return id(value) and value<=2147483647 and value~=e.reportedXP
++        end
++        for i=1,math.min(8,#cache.dungeon) do
++            local p=cache.dungeon[i]
++            if changed(p) then return true end
++        end
++        for i=1,math.min(8,#cache.dungeon) do
++            local p=cache.dungeon[i]
++            for _,key in ipairs({"sameContact","otherContacts"}) do
++                local rows=p[key]
++                for j=1,type(rows)=="table" and math.min(4,#rows) or 0 do
++                    if changed(rows[j]) then return true end
++                    if n>=12 then return false end
 +                end
 +            end
 +        end
++        return false
 +    end
-+    return function(proof) return counts[key(proof)] or 1 end
-+end
-+
- function AT.CollectLevelingDungeonActivities(snapshot,context)
-     local list={}
-     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
-@@ -2098,9 +2125,13 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
-                 local mixed=usable(memberships,"table") and #memberships>1
-                 local exact=not mixed and field(quest,"exactXP")
-                 local estimate=not mixed and field(quest,"estimatedXP")
-+                local scoped=not (above or below or inPerson)
-+                local countAtStop=checked and scoped and not mixed and dungeonPrepStopCounts(plan,place,owner,guid,map)
-+                local primaryCount=checked and (countAtStop and countAtStop(p) or 1) or 0
-+                local wide=scoped and plan.readyPickupCount or nil
-                 list[#list+1]={kind="dungeon",stage="prep",id=place.id..":"..step.questID,title=place.name,mapID=step.mapID,
-                     disposition=checked and "actionable" or "preview",
--                    evidence={available=(above or below or inPerson) and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
-+                    evidence={available=primaryCount,dungeonOffers=wide,rewardScope="after_dungeon_quest",
-                         reportedZeroRewards=inPerson and exact==0 and quest.levelingNoPayout==true and 1 or nil,
-                         reportedXP=number(exact) and exact or 0,estimatedXP=not number(exact) and number(estimate) and estimate or 0,
-                         unknownRewards=not (number(exact) or number(estimate)) and 1 or 0,
-@@ -2189,7 +2220,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
-                         primary.otherContacts=primary.otherContacts or {}
-                         primary.otherContacts[j]={kind="dungeon",stage="prep",id=place.id..":"..r.qid,
-                             title=place.name,mapID=map,disposition="actionable",readiness=primary.readiness,
--                            evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
-+                            evidence={available=countAtStop and countAtStop(q) or 1,dungeonOffers=wide,rewardScope="after_dungeon_quest",
-                                 reportedXP=number(r.xp) and r.xp or 0,estimatedXP=not number(r.xp) and number(r.est) and r.est or 0,
-                                 unknownRewards=not (number(r.xp) or number(r.est)) and 1 or 0,scouts=plan.scouts},
-                             steps={{kind="pickup",actionable=true,title="Pick up "..r.name.." from "..q.actor..".",
-@@ -2219,7 +2250,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
-                                 local options=primary.sameContact
-                                 options[#options+1]={kind="dungeon",stage="prep",id=place.id..":"..row.questID,
-                                     title=place.name,mapID=step.mapID,disposition="actionable",readiness=primary.readiness,
--                                    evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
-+                                    evidence={available=countAtStop and countAtStop(q) or 1,dungeonOffers=wide,rewardScope="after_dungeon_quest",
-                                         reportedXP=number(xp) and xp or 0,estimatedXP=not number(xp) and number(est) and est or 0,
-                                         unknownRewards=not (number(xp) or number(est)) and 1 or 0,scouts=plan.scouts},
-                                     steps={{kind="pickup",actionable=true,title="Pick up "..row.name.." from "..q.actor..".",
-diff --git a/NQT/LevelGuidePlanBoard.lua b/NQT/LevelGuidePlanBoard.lua
-index e976c39..c63542c 100644
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -98,6 +98,14 @@ end
- local function labels(e,dungeon)
-     local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
-     local z=int(e.reportedZeroRewards)
-+    if dungeon and e.dungeonOffers and e.dungeonOffers>=a then
-+        local scope=("%d at this stop"):format(a)
-+        if e.dungeonOffers>a then scope=scope..(" / %d dungeon-wide"):format(e.dungeonOffers) end
-+        local picked=r>0 or z>0
-+        local xp=picked and ("This quest: %s XP reported"):format(numbers(r))
-+            or s>0 and ("This quest: ~%s XP"):format(numbers(s)) or "This quest: XP unknown"
-+        return scope,xp,"Payout after quest completion"
-+    end
-     return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
-         or (a==1 and "1 available quest" or a.." available quests"),
-         ("Reported %s  /  Est. %s XP"):format((r>0 or z>0) and numbers(r) or "—",s>0 and numbers(s) or "—"),
-@@ -572,8 +580,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-                         local first=own or group[1]
-                         if preview then
-                             local function sibling(i)
--                                avail=(contacts and "Same chart / pickup %d of %d" or
--                                    "Same contact / pickup %d of %d"):format(i,size)
-+                                avail=p.evidence.dungeonOffers and avail or
-+                                    (contacts and "Same chart / pickup %d of %d" or
-+                                        "Same contact / pickup %d of %d"):format(i,size)
-                                 local following=i%size+1
-                                 c.prepSibling=own and following==1 and own or group[following-(own and 1 or 0)]
-                             end
-@@ -583,7 +592,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
-                                     if samePlan(p,localPick) then sibling(j+(own and 1 or 0));break end
-                                 end
-                             end
--                        elseif samePlan(p,first) then
-+                        elseif samePlan(p,first) and not p.evidence.dungeonOffers then
-                             avail=(contacts and "Compare %d pickups on this map" or
-                                 "Compare %d pickups at this contact"):format(size)
-                         end
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
-index 1b96c36..83b7b86 100644
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -34,6 +34,7 @@ local function publishedPayout(step)
- end
- local function reward(c,e)
-     local r={available=n(e.available) and e.available or 0,
-+        dungeonOffers=n(e.dungeonOffers) and e.dungeonOffers or nil,
-         reportedXP=n(e.reportedXP) and e.reportedXP or 0,estimatedXP=n(e.estimatedXP) and e.estimatedXP or 0,
-         unknownRewards=n(e.unknownRewards) and e.unknownRewards or 0,scouts=n(e.scouts) and e.scouts or 0,
-         reportedZeroRewards=id(e.reportedZeroRewards) and id(e.available) and min(e.reportedZeroRewards,e.available) or 0,
+     -- An explicit Leveling/Compare click can arrive before any QUEST_*
+     -- event even though an existing offer's by-ID total has loaded. Probe
+     -- the displayed Auto comparison only; the normal census still owns all
+@@ -11535,7 +11592,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 end
+             end
+         end
+-        return false
++        return lateDungeonPickupReward(s,Q,open,reward)
+     end
+     -- A native phase flag can change before the same stock map marker
+     -- changes. Only deliberate Auto visits can recheck these exact IDs.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 2cf6343..424ceb6 100644
+index 424ceb6..e602b6d 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1887
-+## Version: 1.5.1888
+-## Version: 1.5.1888
++## Version: 1.5.1889
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Route.lua b/NQT/Route.lua
-index a7dda36..5a2da17 100644
+index 5a2da17..9e40e74 100644
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -13,7 +13,7 @@ local distanceSource, selectionSource, drawFailure
- local lastWalkAt,lastWalkMap
- local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
- local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
--local taxiManual,manualTaxiWake,indoorManual
-+local taxiManual,manualTaxiWake,indoorManual,delayedTaxiChart
- local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
- local worldRetread
- 
-@@ -807,7 +807,7 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
- end
- 
- 
--local function manualTaxiPhase(t,onTaxi,inside)
-+local function manualTaxiPhase(t,onTaxi,inside,awaitChart)
-     local m=t.maps
-     if t.indoor and not rawequal(t.indoorReader,IsIndoors) then return false end
-     local function indoorMatches()
-@@ -830,11 +830,15 @@ local function manualTaxiPhase(t,onTaxi,inside)
-     local _,build=call(GetBuildInfo)
-     local side,taxi=call(UnitFactionGroup,"player"),call(t.taxi,"player")
-     if not (ordinary(side) and side==t.side and ordinary(build) and build==t.build
--        and ordinary(taxi) and taxi==onTaxi and call(t.best,"player")==t.map
--        and off(t.city,t.map) and indoorMatches()
-+        and ordinary(taxi) and taxi==onTaxi and indoorMatches()
-         and off(IsInInstance) and off(IsSwimming)
-         and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
-         and (onTaxi or off(IsFlying) and off(IsFalling))) then return false end
-+    if awaitChart then
-+        local ok,chart=pcall(t.best,"player")
-+        return ok and ordinary(chart) and chart==nil
-+    end
-+    if call(t.best,"player")~=t.map or not off(t.city,t.map) then return false end
-     local row=call(t.info,t.map)
-     if not ordinary(row) or type(row)~="table" then return false end
-     local id,kind,parent=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
-@@ -1007,6 +1011,18 @@ local function currentManualTaxiGround(t)
-     if manualTaxiPose(ground,true) then return ground end
- end
- 
-+-- A serviced control event may precede the first readable exterior
-+-- chart. Preserve its original, short-lived authority, never its pose.
-+-- A secret, zero, contradictory or errored chart is not a loading nil.
-+local function awaitingManualTaxiChart(t)
-+    local now=call(GetTime)
-+    local nav,source=call(AT.GetWalkingNavigationID)
-+    return finite(now) and now>=t.at and now-t.at<=.8 and t.taxiPinProvider
-+        and finite(nav) and nav==-1 and ordinary(source) and source=="waypoint"
-+        and manualTaxiPhase(t,false,false,true) and manualPinProviderCurrent(t)
-+        and sameTaxiPin(t,call(t.pin,t.map)) and manualTaxiPhase(t,false,false,true)
-+end
-+
- local function setTaxiRouteReceipts(a,b)
-     taxiAuto,taxiManual=a,b
-     local active=a~=nil or b~=nil
-@@ -2952,8 +2968,12 @@ end
- 
- local function draw()
-     travelDetail,mapRoute=nil,nil
-+    if delayedTaxiChart then
-+        local now=call(GetTime)
-+        if not finite(now) or now<delayedTaxiChart.at or now-delayedTaxiChart.at>.8 then delayedTaxiChart=nil end
-+    end
-     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
--        worldRetread=nil
-+        worldRetread,delayedTaxiChart=nil,nil
-         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
-         lastWalkAt,lastWalkMap=nil,nil
-@@ -2973,7 +2993,7 @@ local function draw()
-     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
-     local guide=origin=="guide"
-     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
--        newFocusPose,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
-+        newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
-         -- One quest ID can transition from its Guide pickup to a different
-         -- held objective. Never reuse the previous role's route or yards.
-         metadata=nil
-@@ -3026,6 +3046,7 @@ local function draw()
-         end
-         routeStatus=reason or "position"
-         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
-+            delayedTaxiChart=nil
-             if waypoint and quest==-1 then setTaxiRouteReceipts(nil,notePausedManualPin(pausedChart,taxiManual))
-             else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
-         else setTaxiRouteReceipts(nil) end
-@@ -3267,7 +3288,7 @@ local function wantRoute()
- end
- 
- stopRoute=function()
--    autoPaintPending,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
-+    autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
-     setTaxiRouteReceipts(nil)
-     setIndoorPinReceipt(nil)
-     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
-@@ -3680,8 +3701,12 @@ function AT.InitQuestRoute()
-             normalEvent=true
+@@ -1235,6 +1235,7 @@ local function data(quest)
+     end
+     if manualExit then
+         origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,changedTaxiChart=manualExit.changedTaxiChart,
++            coalescedIndoor=manualExit.coalescedIndoor,
+             crossChart=manualExit.goal.map~=manualExit.map,current=function()return manualTaxiPose(manualExit,false) end}
+     end
+     local path, selected, why
+@@ -3702,6 +3703,7 @@ function AT.InitQuestRoute()
              if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
                  and ordinary(questID) and questID==nil then
--                if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual end
--            else otherNormalEvent=true end
-+                if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
-+                elseif delayedTaxiChart then manualChartWake=delayedTaxiChart end
-+            else
-+                otherNormalEvent=true
-+                delayedTaxiChart=nil
-+            end
-             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
-                 nativeChanged=true
-             end
-@@ -3693,6 +3718,7 @@ function AT.InitQuestRoute()
-             if painted then painted.turn,painted.turnBasis=nil,nil end
-         end
-         if event=="USER_WAYPOINT_UPDATED" then
-+            delayedTaxiChart=nil
-             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
-             if indoorManual then setIndoorPinReceipt(nil) end
-             call(AT.RevokeStationaryNativePinHold)
-@@ -3711,6 +3737,8 @@ function AT.InitQuestRoute()
+                 if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
++                elseif indoorManual and routeStatus=="interior" then manualChartWake=indoorManual
+                 elseif delayedTaxiChart then manualChartWake=delayedTaxiChart end
+             else
+                 otherNormalEvent=true
+@@ -3737,6 +3739,7 @@ function AT.InitQuestRoute()
              local pendingWaypoint,interior=questWaypoint,interiorWake
              local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
              local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
-+            local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
-+                and not otherNormalEvent and delayedTaxiChart
++            local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
+             local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
+                 and not otherNormalEvent and delayedTaxiChart
              interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
-             manualChartWake,otherNormalEvent=nil,nil
-             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
-@@ -3755,8 +3783,8 @@ function AT.InitQuestRoute()
-                 end
-                 local wakingManual
-                 if manual and taxiManual==manual and routeStatus=="not_walking" then
--                    -- The first positively off-taxi control signal consumes
--                    -- this receipt even if the dry state is still unreadable.
-+                    -- Consume the observed taxi. Only a clean missing
-+                    -- chart can defer the same authority to a later event.
-                     setTaxiRouteReceipts(taxiAuto,nil)
-                     -- Zone notifications often share this control signal.
-                     -- They may wake the usual route poll, but only this
-@@ -3766,7 +3794,23 @@ function AT.InitQuestRoute()
-                         wakingManual=currentManualTaxiGround(manual)
-                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
-                     end
--                    if wakingManual then manualTaxiWake=wakingManual end
-+                    if wakingManual then manualTaxiWake=wakingManual
-+                    elseif not normal and awaitingManualTaxiChart(manual) then delayedTaxiChart=manual end
-+                elseif laterChart and (routeStatus=="not_walking" or routeStatus=="position") then
-+                    -- The first settled chart has to prove a new ordinary
-+                    -- dry pose, unchanged pin and original world on its own.
-+                    -- Do not consume a second still-clean loading sample
-+                    -- or schedule a retry while awaiting native settlement.
-+                    local ok,chart=pcall(laterChart.best,"player")
-+                    if not (ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
-+                        delayedTaxiChart=nil
-+                        local land=ok and finite(chart) and chart>0 and chart%1==0 and chart~=laterChart.map
-+                            and currentManualTaxiGround(laterChart)
-+                        if land and land.map==chart and land.changedTaxiChart then
-+                            wakingManual,manualTaxiWake=land,land
-+                        end
-+                    end
-+                elseif laterChart then delayedTaxiChart=nil
-                 elseif leftInterior and indoorManual==leftInterior and routeStatus=="interior" then
+@@ -3815,8 +3818,14 @@ function AT.InitQuestRoute()
                      -- Consume this one observation. The event alone does
                      -- not identify a cave mouth or supply any coordinate.
+                     setIndoorPinReceipt(nil)
+-                    wakingManual=not normal and manualTaxiPose(leftInterior,true) and leftInterior
+-                    if wakingManual then manualTaxiWake=wakingManual end
++                    -- Ordinary untagged map notices do not invalidate a
++                    -- same-chart indoor exit. The event still supplies no
++                    -- position: prove the exact pin and current dry body.
++                    wakingManual=(not normal or indoorChart) and manualTaxiPose(leftInterior,true) and leftInterior
++                    if wakingManual then
++                        wakingManual.coalescedIndoor=normal and indoorChart or nil
++                        manualTaxiWake=wakingManual
++                    end
+                 end
+                 local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
+                     and selectedEndpointAdvance(endpoint)
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+index 13b4662..142854b 100644
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4261,7 +4261,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
+                     local x,y=safe(function()return point:GetXY()end)
+                     endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
+                         and safe(cell,taxi.goal,world,x,y)==true
+-                    if endpoint and taxi.changedTaxiChart then
++                    if endpoint and (taxi.changedTaxiChart or taxi.coalescedIndoor) then
+                         local atlas,points,distances=AT.NQTDB,path.waypoints,path.cumulativeYards
+                         local l,m,n=last.map,last.x,last.y
+                         local count,yards,nav=#points,path.yards,path.navVersion
+@@ -4271,6 +4271,8 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
+                                 and rawequal(AT.IsBundledRawStockWaypointCell,cell)
+                                 and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,distances)
+                                 and #points==count and path.yards==yards and path.navVersion==nav
++                                and (not taxi.coalescedIndoor or finite(yards) and clean(distances) and type(distances)=="table"
++                                    and #distances==count and distances[count]==yards)
+                                 and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
+                                 and exactDryRetryGoal(job.best,taxi.goal)) then return false end
+                             local w,v=safe(forward,l,safe(vector,m,n))
+@@ -4280,6 +4282,20 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
+                         end
+                     end
+                 end
++                if endpoint and taxi.coalescedIndoor and not recheckTaxiCell then
++                    -- A coalesced indoor exit also binds an exact endpoint:
++                    -- a later callback cannot substitute a path/cost/target.
++                    local points,costs=path.waypoints,path.cumulativeYards
++                    local count,yards,version=#points,path.yards,path.navVersion
++                    local l,m,n=last.map,last.x,last.y
++                    recheckTaxiCell=function()
++                        return rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
++                            and path.yards==yards and path.navVersion==version and #points==count
++                            and rawequal(points[count],last) and last.map==l and last.x==m and last.y==n
++                            and finite(yards) and clean(costs) and type(costs)=="table"
++                            and #costs==count and costs[count]==yards and exactDryRetryGoal(job.best,taxi.goal)
++                    end
++                end
+                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
+                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
+                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin

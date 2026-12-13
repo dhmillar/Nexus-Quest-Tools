@@ -1,2 +1,2 @@
-- Navigation resumes on the first verified destination map update after a taxi landing when the map arrives late. Existing paths and map pins are unchanged.
-- Level Guide Compare separates pickups at the selected NPC stop from the dungeon-wide count. Quest XP remains labeled per named quest; other eligible pickups stay available in Dungeon Browse.
+- Navigation restores the walking line on the first verified outdoor map update when leaving an indoor area, even when the notifications arrive together.
+- Opening Compare Plans refreshes available XP for eligible nearby dungeon prep so newly loaded rewards can update the ordering. Outdoor priorities, manual choices and map pins stay unchanged.
