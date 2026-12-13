@@ -1,231 +1,208 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1453,6 +1453,65 @@
-     [91735]={5,1454,8659,"Jes'rimon"},
-     [91737]={5,1456,4046,"Magatha Grimtotem"},
- }
-+-- Only exact modern local starter contacts with independently replayed cases.
-+local c93Modern={ [742]=true,[6382]=true,[936]=true,[5093]=true,[91734]=true,[91735]=true,[91737]=true }
-+local currentIntroMenu
-+local function introMenuOwner()
-+    local guid,npc=safe(UnitGUID,"player"),safe(UnitGUID,"npc")
-+    local actor,chart=safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
-+    local faction,level=safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
-+    local version,build=safe(GetBuildInfo)
-+    local entity=type(npc)=="string" and #npc<=128
-+        and tonumber(npc:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
-+    if type(AT.char)~="table" or type(guid)~="string" or not guid:match("^Player%-%d+%-%x+$")
-+        or not positive(entity) or not validName(actor) or not positive(chart)
-+        or (faction~="Horde" and faction~="Alliance") or not positive(level)
-+        or safe(UnitExists,"npc")~=true or safe(UnitIsPlayer,"npc")~=false
-+        or safe(IsInInstance)~=false or safe(UnitOnTaxi,"player")~=false or version~="1.60.1"
-+        or (type(build)~="string" and type(build)~="number") then return end
-+    build=tonumber(build)
-+    if build~=71139 and build~=71309 and build~=71346 then return end
-+    return {owner=AT.char,guid=guid,npc=npc,entity=entity,actor=actor,chart=chart,faction=faction,level=level,build=build}
-+end
-+function AT.SetLevelGuideIntroMenu(open)
-+    currentIntroMenu=open and introMenuOwner() or nil
-+end
-+function AT.CountLevelGuideIntroOffers(gossip,api)
-+    if currentIntroMenu and safe(gossip and gossip.IsVisible,gossip)==true then
-+        return safe(api and api.GetNumAvailableQuests)
-+    end
-+end
-+function AT.ReadLevelGuideIntroMenu(gossip,api,offers,earlierCount)
-+    local known=currentIntroMenu
-+    if not known or safe(gossip and gossip.IsShown,gossip)~=true
-+        or safe(gossip and gossip.IsVisible,gossip)~=true then return end
-+    local now=introMenuOwner()
-+    if not now then currentIntroMenu=nil;return end
-+    for k,v in pairs(known) do if now[k]~=v then currentIntroMenu=nil;return end end
-+    local count=safe(api and api.GetNumAvailableQuests)
-+    if not number(count) or count~=floor(count) or count>128 or earlierCount~=count
-+        or type(offers)~="table" then return end
-+    local ids,n={},0
-+    for index,row in pairs(offers) do
-+        local id,ignored,trivial=field(row,"questID"),field(row,"isIgnored"),field(row,"isTrivial")
-+        n=n+1
-+        if n>count or not positive(index) or index~=floor(index) or index>count
-+            or not positive(id) or id~=floor(id) or ids[id] or type(ignored)~="boolean"
-+            or type(trivial)~="boolean" then return end
-+        ids[id]=true
-+    end
-+    if n~=count then return end
-+    if count==0 then
-+        -- An empty native quest list alone is indistinguishable from a
-+        -- conversation still opening. Require two actual menu options.
-+        local opts=safe(api and api.GetOptions)
-+        local first,second=field(field(opts,1),"orderIndex"),field(field(opts,2),"orderIndex")
-+        if not positive(first) or not positive(second) or first==second then return end
-+    end
-+    if known~=currentIntroMenu or safe(gossip.IsShown,gossip)~=true or safe(gossip.IsVisible,gossip)~=true
-+        or safe(UnitGUID,"npc")~=known.npc then return end
-+    return {actor=known.actor,entity=known.entity,chart=known.chart,ids=ids}
-+end
- local function introShape(d,f,area)
-     return d and d[1]==f[3] and d[2]==f[4] and d[3]==area and d[4]==0
-         and d[8]==0 and d[9]==f[1] and type(d[10])=="table" and #d[10]==0
-@@ -1487,6 +1546,33 @@
-                 or historyLoaded and completed[other]==true or old and old[other]==true)
-             and safe(Q and Q.IsRepeatableQuest,other)==false
-             and safe(Q and Q.IsQuestReplayable,other)~=true then return true end
-+    end
-+end
-+function AT.LevelGuideIntroOmittedWhileSiblingActive(q,r,f,menu,place,point,kind,side,held,listed,owner,completed)
-+    if not c93Modern[q] or not menu or menu.ids[q] or menu.chart~=place.map or menu.chart~=r[2]
-+        or menu.entity~=r[3] or menu.actor~=r[4] or kind~="map_offer"
-+        or not point or point.catalogActor~=r[4] or point.catalogEntity~=r[3]
-+        or point.map~=menu.chart or point.stockAnonymous~=true
-+        or safe(Q and Q.IsOnQuest,q)~=false or safe(Q and Q.IsQuestFlaggedCompleted,q)~=false
-+        or safe(Q and Q.IsQuestReplayable,q)~=false or safe(Q and Q.IsQuestDisabledForSession,q)~=false then return end
-+    local matched
-+    for _,g in ipairs((AT.LevelGuideQuestGivers or {})[q] or {}) do
-+        if g[1]==menu.chart and g[4]==side and validPoint(g[2],g[3]) then
-+            if g[5]~=r[3] or g[6]~=r[4] or g[7]==1 then return end
-+            matched=true
-+        end
-+    end
-+    if not matched then return end
-+    local all=AT.ForeverLevelGuideQuests
-+    local paid=owner.levelGuideTurnIns
-+    for _,member in ipairs(f[5]) do
-+        local other=member[1]
-+        if other~=q and listed[other] and held[other]
-+            and introShape(all[other],f,member[2]) and completed[other]~=true
-+            and not (paid and paid[other]==true)
-+            and safe(Q and Q.IsOnQuest,other)==true and safe(Q and Q.IsQuestFlaggedCompleted,other)==false
-+            and safe(Q and Q.IsRepeatableQuest,other)==false and safe(Q and Q.IsQuestReplayable,other)==false
-+            and safe(Q and Q.IsFailed,other)==false and safe(Q and Q.IsQuestDisabledForSession,other)==false then return true end
-     end
+--- a/NQT/EnemyThreatPercent.lua
++++ b/NQT/EnemyThreatPercent.lua
+@@ -61,13 +61,38 @@
+         or method(frame, "IsAnchoringRestricted") == false)
  end
- function AT.ExactLevelGuideIntroOffer(r,f,g,here,raw)
-@@ -2968,7 +3054,9 @@
-             and opening.chart==rawCurrent and opening.actor==npcName
-         if area and validName(npcName) then
-             local exactContact=not race and positive(entity) and safe(gossip.IsVisible,gossip)==true
-+            local count=projectedOwner and AT.CountLevelGuideIntroOffers(gossip,C_GossipInfo)
-             local offers=safe(C_GossipInfo and C_GossipInfo.GetAvailableQuests)
-+            if projectedOwner then fieldPoints.currentIntroMenu=AT.ReadLevelGuideIntroMenu(gossip,C_GossipInfo,offers,count) end
-             for _,entry in ipairs(type(offers)=="table" and offers or {}) do
-                 local id=field(entry,"questID")
-                 local readable=positive(id) and plain(entry.isIgnored) and plain(entry.isTrivial)
-@@ -3095,9 +3183,14 @@
-     local accepted=characterAcceptances()
-     local hiddenQuestIDs={}
-     local listedQuestIDs,listedQuestCount,nativeHeld={},0,{}
-+    if fieldPoints.currentIntroMenu then fieldPoints.activeIntroRows={} end
-     if positive(maxEntries) then
-         for i=1,min(512,maxEntries) do
-             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
-+            if fieldPoints.activeIntroRows and positive(q) and q==floor(q)
-+                and field(v,"isHeader")==false and field(v,"isHidden")==false then
-+                fieldPoints.activeIntroRows[q]=true
-+            end
-             -- Hidden quests can contribute to the native occupied count. Do
-             -- not reserve the same ID again merely because it is not shown.
-             if positive(q) and q==floor(q) and plain(v.isHeader)
-@@ -3819,6 +3912,13 @@
-                         and not AT.ExactLevelGuideIntroOffer(intro,family,gossipOffer,currentArea,rawCurrent) then
-                         -- Do not mark the sibling complete or hide a true
-                         -- in-person offer. Withdraw only its forecast.
-+                        canConsider=false
-+                    elseif intro and nonrepeatable(q) and not gossipOffer and p==currentArea
-+                        and AT.LevelGuideIntroOmittedWhileSiblingActive(q,intro,family,fieldPoints.currentIntroMenu,p,
-+                            fieldPoints[q] and fieldPoints[q][p.id],offerEvidence[q] and offerEvidence[q][p.id],
-+                            side,held,fieldPoints.activeIntroRows,pickupOwner,completed) then
-+                        -- A fully opened exact NPC list contradicts this local
-+                        -- map marker. Withdraw only this census's forecast.
-                         canConsider=false
-                     end
-                 end
-@@ -16522,6 +16622,7 @@
-         refreshLayout()
+ 
+-local function leftAnchors(plate)
++local function activePlaterFrame(plate)
++    local frame = field(plate, "unitFramePlater")
++    if not frame or field(plate, "unitFrame") ~= frame then return end
++    local loaded = field(C_AddOns, "IsAddOnLoaded") or IsAddOnLoaded
++    if read(loaded, "Plater") == true then return frame end
++end
++
++local function plateLayout(plate, unit)
++    local custom = activePlaterFrame(plate)
++    if custom then
++        -- Plater v664 exposes the active native unit token and direct
++        -- ownership in both directions. Never borrow a pooled old actor,
++        -- an editor preview, or a detached Blizzard region as its bar.
++        local hp = field(custom, "healthBar")
++        if field(custom, "PlateFrame") ~= plate
++            or field(custom, "namePlateUnitToken") ~= unit
++            or field(custom, "PlaterOnScreen") ~= true or not readable(custom)
++            or field(hp, "unitFrame") ~= custom or field(hp, "PlateFrame") ~= plate
++            or not readable(hp) then return nil, "plater_pending" end
++        local ownAnchor = field(plate, "PlaterAnchorFrame")
++        if method(ownAnchor, "GetParent") ~= hp or not anchorable(ownAnchor) then ownAnchor = nil end
++        return custom, "plater", anchorable(hp) and hp or nil, ownAnchor,
++            anchorable(custom) and custom or nil
++    end
++
++    if not visible(plate) then return nil, "plate_hidden" end
+     -- Forever's stock unit frame is pooled and the displayed bar isn't the
+     -- outer click rectangle. Prefer the current stock bar, never an old one.
+     local unitFrame = field(plate, "UnitFrame")
+     local bars = field(unitFrame, "HealthBarsContainer")
+     local hp = field(bars, "healthBar") or field(unitFrame, "healthBar") or field(unitFrame, "HealthBar")
+-    return anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
++    return plate, "stock", anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
+         anchorable(plate) and plate or nil
+ end
+ 
+@@ -132,8 +157,8 @@
+     return nil, "no_aggro_state"
+ end
+ 
+-local function makeWidget(plate, isPreview)
+-    local holder = read(CreateFrame, "Frame", nil, plate)
++local function makeWidget(parent, isPreview, requireHolder)
++    local holder = read(CreateFrame, "Frame", nil, parent)
+     local layout = holder and field(holder, "SetSize") and field(holder, "SetPoint")
+     if holder and ((field(holder, "IsForbidden") and method(holder, "IsForbidden") ~= false)
+         or (field(holder, "CanBeAccessedInContext") and method(holder, "CanBeAccessedInContext") ~= true)) then return end
+@@ -142,10 +167,12 @@
+             or not labelWrite(holder, "SetFrameStrata", "HIGH") then return end
+         method(holder, "EnableMouse", false)
+         method(holder, "Hide")
++    elseif requireHolder then
++        return
+     else
+         holder = nil
      end
-     w:SetScript("OnHide",function()
-+        AT.SetLevelGuideIntroMenu(false)
-         w.RefreshSuntaraRecovery()
-         w.levelingProbe=nil
-         w.dalaranBrowseAccess=nil
-@@ -16800,10 +16901,18 @@
-             return
+-    local label = method(holder or plate, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
++    local label = method(holder or parent, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
+     if not label then return end
+     local font = read(function() return STANDARD_TEXT_FONT end)
+     if type(font) == "string" then method(label, "SetFont", font, 12, "OUTLINE") end
+@@ -153,7 +180,7 @@
+     method(label, "Hide")
+     if holder and not labelWrite(label, "SetPoint", "RIGHT", holder, "RIGHT", 0, 0) then return end
+     local widget = {label = label, holder = holder, preview = isPreview == true}
+-    if not isPreview then widgets[plate] = widget end
++    if not isPreview then widgets[parent] = widget end
+     return widget
+ end
+ 
+@@ -189,16 +216,16 @@
+     local plate = plateFor(unit)
+     if not plate then hide(unit); return "plate_missing" end
+     if not accessible(plate) then hide(unit); return "plate_inaccessible" end
+-    if not visible(plate) then hide(unit); return "plate_hidden" end
+     local actual = boundUnit(plate)
+     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
+-    local hp, bars, outer = leftAnchors(plate)
+-    if not hp and not bars and not outer then hide(unit); return "no_writable_anchor" end
++    local parent, source, hp, bars, outer = plateLayout(plate, unit)
++    if not parent then hide(unit); return source end
++    if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
+     local mode, value, rawTanking = percent(unit)
+-    if not mode then hide(unit); return value end
+-    local widget = widgets[plate] or makeWidget(plate)
+-    if not widget then hide(unit); return "widget_unavailable" end
+-    if not layout(widget, plate, hp, bars, outer) then hide(unit); return "anchor_refused" end
++    if not mode then hide(unit); return value, source end
++    local widget = widgets[parent] or makeWidget(parent, false, source == "plater")
++    if not widget then hide(unit); return "widget_unavailable", source end
++    if not layout(widget, parent, hp, bars, outer) then hide(unit); return "anchor_refused", source end
+     if drawn[unit] and drawn[unit] ~= widget then hide(unit) end
+     if widget.owner ~= unit then
+         if widget.owner then drawn[widget.owner] = nil end
+@@ -243,7 +270,7 @@
+     if method(label, "IsShown") ~= true and not labelWrite(label, "Show") then
+         hide(unit); return "show_refused"
+     end
+-    return mode == "native_gate" and "native_gated" or "submitted"
++    return mode == "native_gate" and "native_gated" or "submitted", source
+ end
+ 
+ local function updateTracked()
+@@ -262,7 +289,9 @@
+ end
+ 
+ local function resetDocks(widget)
+-    if widget then widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil end
++    if widget then
++        widget.anchor, widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil, nil
++    end
+ end
+ 
+ local function clearPreview()
+@@ -308,6 +337,7 @@
+             local plate = plateFor(unit)
+             if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
+             resetDocks(widgets[plate])
++            resetDocks(widgets[activePlaterFrame(plate)])
+             tracked[unit] = true
+             update(unit)
          end
-         if event=="GOSSIP_SHOW" then
-+            AT.SetLevelGuideIntroMenu(w:IsShown())
-             local guid,actor,chart=safe(UnitGUID,"player"),safe(UnitName,"npc"),safe(M and M.GetBestMapForUnit,"player")
-             newGossipOffer=type(guid)=="string" and validName(actor) and positive(chart)
-                 and {owner=AT.char,guid=guid,actor=actor,chart=chart} or nil
--        elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then newGossipOffer=nil end
-+        elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" then
-+            newGossipOffer=nil
-+            AT.SetLevelGuideIntroMenu(false)
-+        elseif event=="ZONE_CHANGED" or event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED_INDOORS"
-+            or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
-+            or (event=="UNIT_LEVEL" or event=="UNIT_FACTION") and qid=="player" then
-+            AT.SetLevelGuideIntroMenu(false)
-+        end
-         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
-         local batchView=w.batchView
-         if batchView and not w:IsShown() then
-@@ -16868,7 +16977,7 @@
-     layout()
-     for _,e in ipairs({"DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","UNIT_LEVEL","PLAYER_XP_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED","UNIT_AURA","PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN",
-         "UNIT_IN_RANGE_UPDATE","UNIT_CONNECTION","UNIT_PHASE","UNIT_FLAGS",
--        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
-+        "QUEST_COMPLETE","QUEST_ITEM_UPDATE","QUEST_QUERY_COMPLETE","GOSSIP_SHOW","GOSSIP_CLOSED","GOSSIP_OPTIONS_REFRESHED","QUEST_GREETING","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_DATA_LOAD_RESULT","QUEST_POI_UPDATE","QUESTLINE_UPDATE","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","GROUP_ROSTER_UPDATE","UNIT_FACTION","UPDATE_FACTION","FACTION_STANDING_CHANGED","USER_WAYPOINT_UPDATED","SUPER_TRACKING_CHANGED","GET_ITEM_INFO_RECEIVED","QUEST_WATCH_UPDATE","PLAYER_MONEY","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED"}) do
-         pcall(w.RegisterEvent,w,e)
+@@ -359,6 +389,7 @@
+     plate_inaccessible = "WoW did not allow addon access to this nameplate.",
+     plate_hidden = "This nameplate is hidden.",
+     plate_recycled = "This nameplate was reassigned to a different unit.",
++    plater_pending = "Plater did not expose an active health bar bound to this enemy.",
+     no_writable_anchor = "No accessible attachment point on this nameplate.",
+     anchor_refused = "WoW rejected the nameplate attachment.",
+     widget_unavailable = "Could not create the display on this nameplate.",
+@@ -385,15 +416,17 @@
+ local previewWidgets = setmetatable({}, {__mode = "k"})
+ local function previewPlate(unit, plate)
+     if previewPending then return false, "busy" end
+-    if not field(C_Timer, "After") or not readable(plate) or not eligible(unit) then return false end
++    if not field(C_Timer, "After") or not accessible(plate) or not eligible(unit) then return false end
++    local actual = boundUnit(plate)
++    if token(actual) and actual ~= unit then return false end
+     clearPreview()
+-    local hp, bars, outer = leftAnchors(plate)
+-    if not hp and not bars and not outer then return false end
+-    local widget = previewWidgets[plate] or makeWidget(plate, true)
++    local parent, source, hp, bars, outer = plateLayout(plate, unit)
++    if not parent or not hp and not bars and not outer then return false end
++    local widget = previewWidgets[parent] or makeWidget(parent, true, source == "plater")
+     if not widget then return false end
+-    previewWidgets[plate] = widget
++    previewWidgets[parent] = widget
+     resetDocks(widget)
+-    if not layout(widget, plate, hp, bars, outer)
++    if not layout(widget, parent, hp, bars, outer)
+         or not labelWrite(widget.label, "SetText", "THREAT TEST") then return false end
+     if widget.holder and not labelWrite(widget.holder, "Show") then return false end
+     if not labelWrite(widget.label, "Show") then method(widget.holder, "Hide"); return false end
+@@ -426,9 +459,22 @@
+     for unit in pairs(tracked) do
+         if read(UnitIsUnit, "target", unit) == true then selected = unit; break end
      end
-     return w
+-    local alreadyTracked = selected ~= nil
+     if not selected then
+-        local shown = read(C_NamePlate and C_NamePlate.GetNamePlates, false)
++        -- A plain client-supplied target plate can identify the exact source
++        -- while UnitIsUnit is unavailable. Never query threat using target.
++        local plate = read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, "target")
++        if accessible(plate) then
++            local unit = boundUnit(plate)
++            local custom = activePlaterFrame(plate)
++            if not token(unit) and field(custom, "PlateFrame") == plate then
++                unit = field(custom, "namePlateUnitToken")
++            end
++            if token(unit) and plateFor(unit) == plate then selected = unit end
++        end
++    end
++    local alreadyTracked = selected ~= nil and tracked[selected] == true
++    if not selected then
++        local shown = read(C_NamePlate and C_NamePlate.GetNamePlates)
+         if type(shown) == "table" then
+             local checked = 0
+             for _, plate in pairs(shown) do
+@@ -445,8 +491,9 @@
+         return
+     end
+     tracked[selected] = true
+-    local reason = update(selected)
++    local reason, source = update(selected)
+     AT.Say("Enemy Threat %: " .. (diagnosticText[reason] or "Display not available.")
++        .. (source == "plater" and " Display: Plater." or "")
+         .. (alreadyTracked and "" or " This plate was not tracked until the check."))
+     if argument == "preview" then
+         local success, state = previewPlate(selected, plateFor(selected))
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1751
-+## Version: 1.5.1752
+-## Version: 1.5.1752
++## Version: 1.5.1753
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -3234,6 +3234,28 @@
- -- Recorded Forever build 71346 quest descriptions and exact creature IDs.
- -- These are verbal landmarks, never spawn positions, routes or target changes.
- local exactHuntLandmarks={
-+    -- Exact native combat preparation / locations for active b71346 objectives.
-+    -- Efficient Games CC BY 4.0; quests 6870e125d9e7f0b19f3a300e18d5bc9f1edea639.
-+    -- Ashen Acolyte recorded chart also verified in captured objective progress
-+    -- 1c29d29407b1ff6449efefce2ed9b7ec18bacf53; not a pin, spawn or tooltip action.
-+    [4971]={"A Matter of Time",28,"ffffffffffffffff",0,0,{{382090,10717,"Temporal Parasite",15,"Use the Temporal Displacer at an Andorhal silo to reveal the Temporal Parasites."}}},
-+    [8966]={"The Left Piece of Lord Valthalak's Amulet",1583,"ffffffffffffffff",0,0,{{384919,16080,"Mor Grayhoof",1,"Use the Brazier of Beckoning to summon Mor Grayhoof if he has not appeared yet."}}},
-+    [8967]={"The Left Piece of Lord Valthalak's Amulet",2557,"ffffffffffffffff",0,0,{{384698,16097,"Isalien",1,"Use the Brazier of Beckoning to summon Isalien if she has not appeared yet."}}},
-+    [8968]={"The Left Piece of Lord Valthalak's Amulet",2017,"ffffffffffffffff",0,0,{{384404,16101,"Jarien",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."},{384405,16102,"Sothos",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."}}},
-+    [8969]={"The Left Piece of Lord Valthalak's Amulet",2057,"ffffffffffffffff",0,0,{{385059,16118,"Kormok",1,"Use the Brazier of Beckoning to summon Kormok if he has not appeared yet."}}},
-+    [8989]={"The Right Piece of Lord Valthalak's Amulet",1583,"ffffffffffffffff",0,0,{{384565,16080,"Mor Grayhoof",1,"Use the Brazier of Beckoning to summon Mor Grayhoof if he has not appeared yet."}}},
-+    [8990]={"The Right Piece of Lord Valthalak's Amulet",2557,"ffffffffffffffff",0,0,{{384736,16097,"Isalien",1,"Use the Brazier of Beckoning to summon Isalien if she has not appeared yet."}}},
-+    [8991]={"The Right Piece of Lord Valthalak's Amulet",2017,"ffffffffffffffff",0,0,{{384602,16101,"Jarien",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."},{384603,16102,"Sothos",1,"The Brazier of Beckoning starts Jarien and Sothos's shared encounter. If one is already defeated, finish the remaining boss."}}},
-+    [8992]={"The Right Piece of Lord Valthalak's Amulet",2057,"ffffffffffffffff",0,0,{{384630,16118,"Kormok",1,"Use the Brazier of Beckoning to summon Kormok if he has not appeared yet."}}},
-+    [8995]={"Mea Culpa, Lord Valthalak",1583,"ffffffffffffffff",0,0,{{384797,16042,"Lord Valthalak",1,"Use the Brazier of Beckoning to summon Lord Valthalak if he is not already present. Save the amulet for after his defeat."}}},
-+    [86792]={"Thinning Their Forces",16,"ffffffffffffffff",0,0,{{457426,236874,"Legashi Hellraiser",6,"Search inside Legashi Stronghold in Azshara."},{457428,236867,"Legashi Soulstealer",4,"Search inside Legashi Stronghold in Azshara."},{457427,236876,"Legashi Blackguard",2,"Search inside Legashi Stronghold in Azshara."}}},
-+    [86814]={"Blackmaw Counter-Offensive",16,"ffffffffffffffff",1,0,{{457456,235892,"Prince Halanox",1,"Plant the Timbermaw War Banner at Legashi Stronghold to draw out Prince Halanox before fighting him."}}},
-+    [92833]={"Ve'han's Fall",616,"ffffffffffffffff",0,0,{{470343,260674,"Ve'han Talongrasp",1,"Use the Staff of the Mountain to strip Ve'han Talongrasp's stolen power before fighting him."}}},
-+    [95140]={"Old Fire-Eye",0,"0000000000000010",2,0,{{469966,259897,"Old Fire-Eye",1,"Use the Moonsilver Blade against Old Fire-Eye in Silverpine Forest."}}},
-+    [95318]={"Taste of Ash",616,"ffffffffffffffff",0,0,{{470268,260422,"Ashen Acolyte",12,"Ashen Acolyte combat was recorded in Mount Hyjal."}}},
-+    [95379]={"A Revenge So Sweet",616,"ffffffffffffffff",0,0,{{470467,260440,"Brashann Grimdark",1,"Use the pristine crystal to drain Brashann Grimdark's power before defeating him. Check his remains for the soulstone."}}},
-+    [96255]={"Amalgamated Marrow",616,"ffffffffffffffff",0,0,{{472650,264306,"Awakened Fel Ash Slime",1,"Fight the Awakened Fel Ash Slime near the bone pile in Mount Hyjal."}}},
-+    [97176]={"Exorcising Terrordale",0,"aa2aaaaa4e0ab3b2",2,2,{{475289,14564,"Terrordale Spirit",25,"Use the Exorcism Censer to reveal the Terrordale Spirits before fighting them."}}},
-     [56]={"The Night Watch",10,"ffffffffffffffff",1,0,{{380132,48,"Skeletal Warrior",8,"Start in the Tranquil Gardens just south of Darkshire."},{380133,203,"Skeletal Mage",6,"Start in the Tranquil Gardens just south of Darkshire."}}},
-     [57]={"The Night Watch",10,"ffffffffffffffff",1,0,{{380109,531,"Skeletal Fiend",15,"Search Raven Hill graveyard first for Skeletal Fiends and Skeletal Horrors."},{380110,202,"Skeletal Horror",15,"Search Raven Hill graveyard first for Skeletal Fiends and Skeletal Horrors."}}},
-     [128]={"Blackrock Bounty",44,"ffffffffffffffff",1,0,{{380005,435,"Blackrock Champion",15,"Check the camp north of Lakeshire, just west of the road into the Burning Steppes."}}},
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -513,6 +513,8 @@
- 
- Active Rank Quest can show the exact minimum live standing for additional verified centaur, Zandalar, Defilers, Timbermaw and Argent Dawn quest objectives. For example, the Magram and Gelkis versions of **Valley of Bones** show their own faction, and the Revered Argent Dawn version of the Naxxramas attunement is kept separate from its other quest IDs. Standing is read from the client, not adjusted by the addon; an unreadable standing or a changed scale is not a guessed point count. This does not claim a raid or quest is available. Native requirement references: [Efficient Games Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf) (CC BY 4.0).
- 
-+Rank Quest shows verified preparation beside specific unfinished combat objectives, including the Temporal Displacer at Andorhal's silos, the Staff of the Mountain before fighting Ve'han, and the Brazier of Beckoning for the exact Valthalak-chain boss. Named location notes distinguish Legashi Stronghold and Mount Hyjal when the native data supports them. The directions do not summon a boss, change buttons or macros, or claim a spawn or route. Source: [Efficient Games' pinned Forever 71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).
-+
- ### Rank Quest additional loot sources
- 
- Current **Recorded material sources** also lists positively observed sources for supported ordinary ingredients and cloth objectives. Cloth donation variants can share the same observed source records; they are not fresh samples. The exact client build, capture dates, creature, observed zone and solo or party count are shown, with no estimates of drop chances or changes to manual target options. Source: [Efficient Games Forever 71346, Dec 9–12, 2026](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0).

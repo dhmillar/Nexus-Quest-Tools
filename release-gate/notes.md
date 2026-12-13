@@ -1,5 +1,4 @@
-### Level Guide
-- Atlas and Compare stop recommending stale pickup pins for seven verified alternate starts while the character holds the sibling quest and the correct NPC’s open menu confirms the pickup is not offered. A real current offer still wins, and an unavailable menu does not erase the possibility.
-
-### Rank Quest
-- Added verified combat preparation and location instructions to 22 objectives across 18 quests. Examples include using the Temporal Displacer at the Andorhal silo, planting the Timbermaw banner before Halanox, and preparing the Censer for the Exorcism. Existing tracking, targeting and quest-item buttons remain unchanged.
+### Enemy Threat % with Plater
+- When Plater v664 is drawing a supported enemy nameplate in WoW Forever, NQT attaches its threat number to Plater’s visible health bar, not the unused Blizzard bar.
+- This changes only the NQT threat badge. Plater’s own threat colors, profile, health and cast bars stay untouched. NQT uses the game’s threat percentage and still hides the number when you hold aggro.
+- **Nameplates → Enemy Threat %** is unchanged. The optional `/nqt threatcheck preview` now uses the same visible bar and reports whether NQT selected Plater or the default display.
