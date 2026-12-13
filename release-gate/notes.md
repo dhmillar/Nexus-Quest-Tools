@@ -1,4 +1,4 @@
-### Quest Search: Search and Map tabs, with a focused quest path
-- The left pane opens to the full quest catalog. Search and Map are separate tabs; switching keeps the query and filters without covering the map.
-- Selecting a quest shows the path through it: earlier steps and its own continuations. Unrelated branches stay out of the list, and additional prerequisites are still labeled.
-- **To Outfox a Demon** shows its 10-step path from **The Dying God** through **A Clever Creature**, without unrelated Hyjal branches.
+### Flight timer and OpenMap
+- Restyled the flight timer to match NQT: separate departure and destination lines, a larger clock, and a progress bar for known durations. Right-click to hide it for the current flight without stopping recording.
+- Unmeasured flights show elapsed time and **Recording this flight**, not a guessed countdown. Everlook to Summit of Eternity still requires a completed matching flight to learn its outbound time.
+- Keeps an already verified path on screen through delayed zone changes for 61 tested OpenMap route pairs. No new terrain paths and no changes to the selected pin.
