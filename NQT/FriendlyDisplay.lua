@@ -73,7 +73,7 @@ local function setEvent(event, enabled)
 end
 local enemyNameKey="UnitNameEnemyPlayerName"
 local friendlyPlayerKey="nameplateShowFriendlyPlayers"
-local neutralPlateActive
+local neutralPlateActive,neutralPlateLast
 local key,rangeKey="nameplateShowFriends","nameplatePlayerMaxDistance"
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function call(fn,...)
@@ -286,25 +286,40 @@ local function syncEnemyNames()
         if currentValue~=nil then d.enemyNativeNameLease=nil end
     end
 end
--- WoW can supply non-hostile players through the native player plate setting.
--- Never enable the shared enemy-unit setting or change NPC visibility.
-local function syncNeutralPlayerPlates(active)
-    if writing or safe(InCombatLockdown)==true then return end
+-- The native Names checkbox and this player-only Nameplates checkbox
+-- are separate. Request physical player plates for the explicit NQT
+-- feature, without touching Friendly NPCs, Always Show, or world names.
+-- Keep the old saved lease key so upgrades can release past ownership.
+local function syncOutdoorPlayerPlates(active,selected)
+    if writing then return end
     local d=AT.db
     if not d then return end
     local old=setting(friendlyPlayerKey)
-    local target
-    if active and not neutralPlateActive and old=="0" then target="1"
-    elseif not active and d.enemyNeutralPlateLease==true and old=="1" then target="0" end
-    neutralPlateActive=active
-    if not target then
-        if not active and old~="1" then d.enemyNeutralPlateLease=nil end
-        return
+    local owned=d.enemyNeutralPlateLease==true
+    if old=="0" then
+        -- The user or another addon changed the native checkbox. Yield
+        -- even if it started on and we never owned the initial value.
+        if active and (owned or neutralPlateLast=="1") then d.friendlyPlayerAllocationYield=true end
+        if owned then d.enemyNeutralPlateLease=nil;owned=false end
     end
+    if not selected then d.friendlyPlayerAllocationYield=nil end
+    if not active then neutralPlateActive,neutralPlateLast=false,nil end
+    if old~="0" and old~="1" then return end
+    if active then neutralPlateLast=old end
+    if safe(InCombatLockdown)==true then return end
+    local target
+    if active then
+        if not neutralPlateActive and not d.friendlyPlayerAllocationYield and old=="0" then target="1" end
+        neutralPlateActive=true
+    elseif owned and old=="1" then target="0" end
+    if not target then return end
     writing=true
     safe(C_CVar and C_CVar.SetCVar or SetCVar,friendlyPlayerKey,target)
-    writing=false
-    if setting(friendlyPlayerKey)==target then d.enemyNeutralPlateLease=(target=="1") or nil end
+    writing=nil
+    if setting(friendlyPlayerKey)==target then
+        d.enemyNeutralPlateLease=(target=="1") or nil
+        if active then neutralPlateLast=target end
+    end
 end
 local applying
 local function writeAlpha(region,alpha)
@@ -629,21 +644,23 @@ local function beginCensus(findOnly)
 end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
-    local friendlyHere=outdoor() and friendOn()
+    local outside=outdoor()
+    local friendlyHere=outside and friendOn()
     local show=friendlyHere or (enemyOn() and enemyArea())
+    local any=friendOn() or enemyOn()
     syncVisibility(friendlyHere)
     -- End the outdoor lease before entering dungeon-native settings.
-    if not outdoor() then syncNeutralPlayerPlates(false) end
+    if not outside then syncOutdoorPlayerPlates(false,any) end
     syncDungeonNative()
-    if outdoor() then syncNeutralPlayerPlates(enemyOn() or (friendlyHere and AT.db.enemyNeutralPlateLease==true)) end
+    if outside then syncOutdoorPlayerPlates(any,any) end
     syncEnemyNames()
-    syncRange(show and outdoor())
-    local any=friendOn() or enemyOn()
+    syncRange(show and outside)
     local d=AT.db
     local pending=d and (d.friendlyRangeLease or d.friendlyDisplayLease or d.friendlyDungeonLease
         or d.enemyNeutralPlateLease or d.enemyNativeNameLease)
     setEvent("PLAYER_ENTERING_WORLD",any)
     setEvent("PLAYER_REGEN_ENABLED",any or pending)
+    setEvent("CVAR_UPDATE",outside and any)
     setEvent("GROUP_ROSTER_UPDATE",friendlyHere)
     setEvent("NAME_PLATE_UNIT_ADDED",show)
     setEvent("NAME_PLATE_UNIT_REMOVED",show)
@@ -862,6 +879,13 @@ function AT.InitFriendlyDisplay()
     eventFrame=CreateFrame("Frame")
     attachStockWitness()
     eventFrame:SetScript("OnEvent",function(_,e,u)
+        if e=="CVAR_UPDATE" then
+            if not writing and outdoor() and plain(u) and type(u)=="string"
+                and u:lower()=="nameplateshowfriendlyplayers" and (friendOn() or enemyOn()) then
+                syncOutdoorPlayerPlates(true,true)
+            end
+            return
+        end
         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
             if e=="PLAYER_ENTERING_WORLD" then
                 census=nil;observedTokenLimit=60
@@ -949,8 +973,9 @@ function AT.InitFriendlyDisplay()
                 or f and f.plate==p and current[u]=="friend" and safe(f.IsVisible,f)==true and "styled"
                 or waiting[u] and "native nameplate pending display data"
                 or "native friendly nameplate not styled"
-            print(("NQT Friendly %s: %s. WoW friendly nameplates %s, player plates %s, player distance %s."):format(
-                proxy,state,setting(key) or "?",setting(friendlyPlayerKey) or "?",setting(rangeKey) or "?"))
+            print(("NQT Friendly %s: %s. WoW player plates %s, overhead player names %s, player distance %s."):format(
+                proxy,state,setting(friendlyPlayerKey) or "?",setting("UnitNameFriendlyPlayerName") or "?",
+                setting(rangeKey) or "?"))
         end
         SLASH_NQTENEMY1="/nqtenemy"
         SlashCmdList.NQTENEMY=function()
