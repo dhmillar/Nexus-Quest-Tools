@@ -1,204 +1,396 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 852b430..4534214 100644
+index 4534214..2570a60 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -11286,6 +11286,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-             and not (desk.focusStamp or desk.reading)
-             and read(IsInInstance)==true and read(AT.GetLevelGuideCurrentDungeonVisit,w.result) then
-             visitWork,visitFees=read(AT.GetLevelGuideCurrentDungeonOpenHandIn,w.result)
-+            -- The player has already opened an exact Accept dialog on
-+            -- this floor. Keep that action ahead of a separate active
-+            -- objective, without losing the objective after the dialog.
-+            -- A directly open hand-in still takes priority; a saved
-+            -- opt-out or an owned outdoor view is never replaced.
-+            if not visitWork and frame.activityContextForBoard
-+                and frame.activityContextForBoard.aboveBandDungeonPrep~=false then
-+                visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
+@@ -7048,12 +7048,23 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+         o:ClearAllPoints();o:SetPoint("TOPLEFT",anchor,"TOPLEFT",x,-y);o:SetSize(width,height)
+     end
+     pane.action=theme.button(pane,"",155,28,0,0,function()
++        local pressed=pane.actionPress;pane.actionPress=nil
+         if not (w:IsShown() and frame:IsShown() and parent:IsShown() and pane:IsShown()
+             and pane.action:IsShown() and pane.census==w.result and pane.mode==frame.areaMode
+             and pane.owner==AT.char and pane.character==characterKey()) then return end
++        if pane.destination=="known_remote" then
++            if pressed==false or pressed and not (frame.SameKnownRemotePlan
++                and frame:SameKnownRemotePlan(pressed,pane.remotePlan,true)) then return end
++            if frame.OpenKnownRemotePlan then frame:OpenKnownRemotePlan(pane.remotePlan) end
++            return
++        end
++        if pressed then return end
+         local b=pane.destination=="rank" and w.rankTab or pane.destination=="dungeons" and w.tabs and w.tabs.dungeons
+         if b and b:IsShown() then read(b:GetScript("OnClick"),b,"LeftButton") end
+     end)
++    pane.action:SetScript("OnMouseDown",function(_,mouse)
++        if mouse=="LeftButton" then pane.actionPress=pane.remotePlan or false end
++    end)
+     pane.action.bg:SetColorTexture(.24,.17,.086,1)
+     pane.action.caption:SetTextColor(unpack(bronze))
+     local function sameChapterReview(a,b)
+@@ -7514,6 +7525,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+     end)
+     pane.dungeonWork:Hide()
+     pane:HookScript("OnHide",function()
++        pane.remotePlan=nil
+         pane.dungeonReview,pane.dungeonFees=nil,nil;pane.dungeonWork:Hide()
+         if pane.dungeonPress then pane.dungeonPress=false end
+         pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
+@@ -7542,7 +7554,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+     end)
+     pane.unlock:Hide()
+     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
+-        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot=nil,nil,nil,nil,nil
++        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan=nil,nil,nil,nil,nil,nil
+         self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
+         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
+         place(self,parent,14,14,width,194)
+@@ -7657,6 +7669,22 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
+         self.next:SetText(hasZones and "Compare known zones while WoW loads local offers. Catalog quests aren't live pickups."
+             or "The guide checks local offers again when the game reports them.")
+     end
++    function pane:PaintKnownRemotePlan(plan)
++        self.remotePlan=plan
++        local width=self:GetWidth()
++        place(self,parent,14,14,width,229);place(stripe,self,0,0,3,229)
++        self.tag:SetText("LOCAL OFFERS LOADING")
++        self.title:SetText("A verified plan elsewhere")
++        self.summary:SetText(("%s\n%d confirmed %s / %s reported XP after hand-ins."):format(
++            plan.name,plan.count,plan.count==1 and "pickup" or "pickups",rewardNumber(plan.xp)))
++        self.next:SetText("Local offers aren't readable yet. Preview this option without choosing a destination or changing your pin.")
++        place(self.summary,self,15,68,width-31,59)
++        place(self.next,self,15,130,width-31,49)
++        self.destination="known_remote"
++        self.action.caption:SetText("Preview verified plan")
++        place(self.action,self,15,187,162,28)
++        self.action:Show()
++    end
+     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
+         local here=safeTitle(w.result.currentPlaceName)
+         self.work=work
+@@ -10679,6 +10707,70 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             and not step.mapID and step.routeEvidence=="none" then return p end
+     end
+     local prospectCensus,prospectAreas,prospectRank
++    function frame:ReadKnownRemotePlan()
++        local s=w.result
++        local stamp=s and s.levelingOfferIdentity
++        local current=s and s.currentMap
++        if not (self.areaMode=="leveling" and self.localOffersPending and s and s.localStarterUnreadable
++            and prospectCensus==s and self:GetLevelingColdScope() and id(current)
++            and s.rawPlayerMap==current and s.currentPlaceID=="zone:"..current
++            and stamp and stamp.owner==AT.char and stamp.guid==characterKey() and stamp.rawMapID==current
++            and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level
++            and stamp.level==read(AT.GetLiveLevelGuideLevel)
++            and read(C_Map and C_Map.GetBestMapForUnit,"player")==current
++            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
++            and id(questlogSlots(C_QuestLog,s))) then return end
++        -- Only previous ranked live starts, not a scout, flagged group or
++        -- chart requiring a different visible contact. Keep unknown XP out
++        -- of the reported subtotal; this is not a full-zone XP forecast.
++        for i,a in ipairs(prospectRank or {}) do
++            if i>10 then break end
++            if a.kind=="zone" and not a.here and a.map~=current and safeTitle(a.name)
++                and id(a.map) and a.preferredVerified>0 then
++                local count,xp,signature=0,0,{}
++                for j,r in ipairs(a.rows or {}) do
++                    if j>16 then break end
++                    if r.actionable and r.action=="pick_up" and not (r.partyDeferred or r.delivery or r.fee
++                        or r.crossChartWork or r.completionWindow) and r.xpConfidence=="verified" and id(r.xp) then
++                        local src=a.sources[r.id]
++                        local q=src and src.quest
++                        if q and src.offerMap==a.map and src.offerPlaceID==a.id and not q.held
++                            and q.confirmed and q.status=="Pick up" and q.exactXP==r.xp
++                            and q.journeyOffers and q.journeyOffers[a.id]=="map_offer" then
++                            count,xp=count+1,xp+r.xp
++                            signature[count]=r.id..":"..r.xp
++                        end
++                    end
++                end
++                if count>0 then
++                    table.sort(signature)
++                    return {snapshot=s,zone=a,name=a.name,id=a.id,map=a.map,current=current,
++                        owner=stamp.owner,guid=stamp.guid,level=s.level,faction=stamp.faction,
++                        count=count,xp=xp,signature=table.concat(signature,";")}
++                end
 +            end
-             if selected and not visitWork then
-                 local ready,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
-                 visitWork=ready or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
-@@ -11295,10 +11304,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 end
-                 if not visitWork then
-                     local nextWork,exitFees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
--                    -- A real Accept panel on this floor is useful even
--                    -- when there is no other after-run hand-in. Do not
--                    -- require an unrelated held quest to notice the offer.
--                    visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork
-+                    visitWork=nextWork
-                     if exitFees then
-                         visitFees=visitFees or {}
-                         for cost,affordable in pairs(exitFees) do visitFees[cost]=affordable end
++        end
++    end
++    function frame:SameKnownRemotePlan(a,b,sameSnapshot)
++        return a and b and (not sameSnapshot or a.snapshot==b.snapshot)
++            and a.id==b.id and a.map==b.map and a.name==b.name and a.current==b.current
++            and a.owner==b.owner and a.guid==b.guid and a.level==b.level and a.faction==b.faction
++            and a.signature==b.signature
++    end
++    function frame:OpenKnownRemotePlan(before)
++        if not (before and before.snapshot==w.result and emptyPane and emptyPane.remotePlan==before
++            and self:GetLevelingColdScope() and read(w.RefreshJourneyEvidence,w)==true) then return end
++        self:Update()
++        local fresh=emptyPane.remotePlan
++        if not (emptyPane:IsShown() and fresh and fresh.snapshot==w.result
++            and self:SameKnownRemotePlan(before,fresh)) then return end
++        -- Same ordinary read-only Top 10 preview as choosing the zone row.
++        -- It doesn't adopt the zone as a planned trip or plot anything.
++        self.areaMode="topZones";self.levelingUnlockScope={}
++        nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,fresh.zone,1,nil
++        self:Update()
++        if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
++    end
+     function frame:RefreshNextLevelForecast(slotOnly)
+         local s=w.result
+         if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
+@@ -11537,6 +11629,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 emptyPane:PaintReputationWork(reputationWork)
+             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
+                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
++                if scoutRecovery=="local_unreadable" and not (gate or outdoorWork or frame.dungeonManualOwner) then
++                    local plan=frame:ReadKnownRemotePlan()
++                    if plan then emptyPane:PaintKnownRemotePlan(plan) end
++                end
+             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
+                 local ready=bag.disposition=="actionable"
+                 if bag==autoNext then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 30a7ddd..3a11d68 100644
+index 3a11d68..efa17bd 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1850
-+## Version: 1.5.1851
+-## Version: 1.5.1851
++## Version: 1.5.1852
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
-index 0517bec..3d0706c 100644
+index 3d0706c..2f86659 100644
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -5512,6 +5512,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
-         if is(objectAction,"string") then add(objectAction,0,.56,.86,.83) end
-         if not row.partyOnly and (not is(npc,"string") or npc=="") then
-             local recipient,recordedArea,landmark=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
-+            if is(recipient,"nil") and not coords and is(npc,"nil") and is(npcOnly,"nil")
-+                and is(entity,"nil") and is(objectAction,"nil") and not row.failed and readReadyLogIndex(row) then
-+                recipient,recordedArea,landmark=call(AT.GetRankQuestLandmarkReference,row.id,map,area)
-+            end
-             if is(recipient,"string") and recipient~="" then
-                 local where=not area and is(recordedArea,"string") and (" · "..recordedArea) or ""
-                 if not coords and is(landmark,"string") then where=" · "..landmark..where end
+@@ -5564,6 +5564,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
+         -- get a second visible cost row. The hover still offers the shortfall.
+         if not stockMoney then add(b.feeText,0,1,b.feeShort and .52 or .78,.40) end
+     end
++    local profession=not row.partyOnly and call(AT.GetRankQuestProfessionStep,row.id,list,ready)
++    if is(profession,"string") then add(profession,0,.56,.86,.83) end
+     local scripted=not ready and not row.partyOnly and call(AT.GetRankQuestScriptedFieldHint,row.id,list)
+     if is(scripted,"string") then add(scripted,0,.56,.86,.83) end
+     local lesson=not ready and not row.partyOnly and not scripted and call(AT.GetRankQuestHunterLesson,row.id,list)
 diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index 076676b..1695b08 100644
+index 1695b08..b485ddf 100644
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -2996,10 +2996,8 @@ local rankReadyLandmarks={
-     [98575]={1411,3156,"Nartok","Tainted Tablet","Durotar","Inside the Den in the Valley of Trials",2,"0000000000000080",9},
-     [99123]={1411,3304,"Master Vornal","Lost in the Shadows","Durotar","Sen'jin Village",2,"aa2aaaaa4e0ab3b2",0},
- }
--function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
--    local r=pos(qid) and rankReadyLandmarks[qid]
--    if not r or not english() or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
--        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
-+local function eligibleRankReadyLandmark(qid,r)
-+    if not english() then return end
-     local build,version=cohortClientBuild()
-     if version~="1.60.1" or build~=71346 or value(IsInInstance)~=false then return end
-     local Q=C_QuestLog
-@@ -3030,7 +3028,25 @@ function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
-         local ok,_,_,class=pcall(UnitClass,"player")
-         if not ok or not pos(class) or class~=r[9] then return end
-     end
--    return r[6]
-+    return true
-+end
-+
-+function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
-+    local r=pos(qid) and rankReadyLandmarks[qid]
-+    if not r or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
-+        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
-+    if eligibleRankReadyLandmark(qid,r) then return r[6] end
-+end
-+
-+-- A read-only display fallback, never a resolved point or live NPC lookup.
-+-- The signed quest completion-pane witness identifies the recipient even
-+-- if its POI is absent. It cannot supersede any existing chart or object.
-+function AT.GetRankQuestLandmarkReference(qid,chart,area)
-+    local row=pos(qid) and rankReadyLandmarks[qid]
-+    if not row or not public(chart,"nil")
-+        or not (public(area,"nil") or public(area,"string") and area==row[5])
-+        or not eligibleRankReadyLandmark(qid,row) then return end
-+    return row[3],row[5],row[6]
+@@ -4681,6 +4681,146 @@ local function exactNativeLootItem(qid,item,o,list,p,caption,handOff)
+     if seen and count==1 then return true end
  end
  
- -- Exact physical hand-ins, not NPCs to target. Directions adapt native open
++-- Native Forever build 71346 profession quest roles (Efficient Games,
++-- CC BY 4.0; pinned quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639).
++-- Exact authored steps, not a proposed skill level, route or training purchase.
++do
++local readyPaths={
++    [3629]={"Goblin Engineering",0,"ffffffffffffffff","",1,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",0,{{382567,10789,1,"manual of engineering disciplines",0}}},
++    [3630]={"Gnome Engineering",0,"ffffffffffffffff","Alliance",1,"Gnomish Engineering","Tinkmaster Overspark","Ironforge",0,{{382824,10789,1,"manual of engineering disciplines",0}}},
++    [3634]={"Gnome Engineering",0,"55155555b1354c4d","Alliance",1,"Gnomish Engineering","Tinkmaster Overspark","Ironforge",0,{{382590,10789,1,"manual of engineering disciplines",0}}},
++    [3635]={"Gnome Engineering",0,"ffffffffffffffff","",1,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",0,{{382670,10789,1,"manual of engineering disciplines",0}}},
++    [3637]={"Gnome Engineering",0,"aa2aaaaa4e0ab3b2","Horde",1,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",0,{{382481,10789,1,"manual of engineering disciplines",0}}},
++    [3638]={"The Pledge of Secrecy",0,"ffffffffffffffff","",2,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",10792,{{382665,11270,1,"nixx's signed pledge",0}}},
++    [3639]={"Show Your Work",0,"ffffffffffffffff","",3,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",0,{{382434,4394,20,"big iron bomb",0},{382435,10507,20,"solid dynamite",1},{382436,4384,5,"explosive sheep",2}}},
++    [3640]={"The Pledge of Secrecy",0,"ffffffffffffffff","Alliance",2,"Gnomish Engineering","Tinkmaster Overspark","Ironforge",10793,{{382679,11283,1,"overspark's signed pledge",0}}},
++    [3642]={"The Pledge of Secrecy",0,"ffffffffffffffff","",2,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",10794,{{382555,11282,1,"oglethorpe's signed pledge",0}}},
++    [3643]={"Show Your Work",0,"ffffffffffffffff","",3,"Gnomish Engineering","Oglethorpe Obnoticus","Booty Bay",0,{{382680,10559,6,"mithril tube",0},{382681,4407,1,"accurate scope",1},{382682,4392,2,"advanced target dummy",2}}},
++    [4181]={"Goblin Engineering",0,"ffffffffffffffff","",1,"Goblin Engineering","Nixx Sprocketspring","Gadgetzan",0,{{383240,10789,1,"manual of engineering disciplines",0}}},
++    [5141]={"Dragonscale Leatherworking",0,"ffffffffffffffff","Alliance",4,"Dragonscale Leatherworking","Peter Galen","Azshara",0,{{382222,8203,2,"tough scorpid breastplate",0},{382223,8204,2,"tough scorpid gloves",1},{382224,8165,10,"worn dragonscale",2}}},
++    [5143]={"Tribal Leatherworking",0,"ffffffffffffffff","Alliance",4,"Tribal Leatherworking","Caryssia Moonhunter","Feralas",0,{{381666,8211,1,"wild leather vest",0},{381667,8214,1,"wild leather helmet",1}}},
++    [5144]={"Elemental Leatherworking",0,"ffffffffffffffff","Alliance",4,"Elemental Leatherworking","Sarah Tanner","Searing Gorge",0,{{382112,7077,2,"heart of fire",0},{382113,7079,2,"globe of water",1},{382114,7075,2,"core of earth",2},{382115,7081,2,"breath of wind",3}}},
++    [5145]={"Dragonscale Leatherworking",0,"ffffffffffffffff","Horde",4,"Dragonscale Leatherworking","Thorkaf Dragoneye","Badlands",0,{{381605,8203,2,"tough scorpid breastplate",0},{381606,8204,2,"tough scorpid gloves",1},{381607,8165,10,"worn dragonscale",2}}},
++    [5146]={"Elemental Leatherworking",0,"ffffffffffffffff","Horde",4,"Elemental Leatherworking","Brumn Winterhoof","Arathi Highlands",0,{{381786,7077,2,"heart of fire",0},{381787,7079,2,"globe of water",1},{381788,7075,2,"core of earth",2},{381789,7081,2,"breath of wind",3}}},
++    [5148]={"Tribal Leatherworking",0,"ffffffffffffffff","Horde",4,"Tribal Leatherworking","Se'Jib","Stranglethorn Vale",0,{{381703,8211,1,"wild leather vest",0},{381704,8214,1,"wild leather helmet",1}}},
++    [5283]={"The Art of the Armorsmith",0,"ffffffffffffffff","Alliance",5,"Armorsmith","Grumnus","",0,{{381947,7937,4,"ornate mithril helm",0},{381948,7936,2,"ornate mithril boots",1},{381949,7935,1,"ornate mithril breastplate",2}}},
++    [5284]={"The Way of the Weaponsmith",0,"ffffffffffffffff","Alliance",5,"Weaponsmith","Ironus","",0,{{382059,3853,4,"moonsteel broadsword",0},{382060,3855,4,"massive iron axe",1},{382061,7941,2,"heavy mithril axe",2},{382062,7945,2,"big black mace",3}}},
++    [5302]={"The Way of the Weaponsmith",0,"ffffffffffffffff","Horde",5,"Weaponsmith","Borgosh","",0,{{383047,3853,4,"moonsteel broadsword",0},{383048,3855,4,"massive iron axe",1},{383049,7941,2,"heavy mithril axe",2},{383050,7945,2,"big black mace",3}}},
++    [82665]={"The Way of the Weaponsmith",0,"ffffffffffffffff","Horde",5,"Weaponsmith","Borgosh","",0,{{450203,217281,4,"moonsteel broadsword",4},{450204,3855,4,"massive iron axe",5},{450205,7941,2,"heavy mithril axe",6},{450206,7945,2,"big black mace",7}}},
++    [85712]={"The Art of the Armorsmith",0,"ffffffffffffffff","Horde",5,"Armorsmith","Okothos","",0,{{455420,7937,4,"ornate mithril helm",3},{455421,7936,2,"ornate mithril boots",4},{455422,7935,1,"ornate mithril breastplate",5}}},
++}
++local exclusivity={
++    ["Dragonscale Leatherworking"]="Elemental and Tribal",
++    ["Elemental Leatherworking"]="Dragonscale and Tribal",
++    ["Tribal Leatherworking"]="Dragonscale and Elemental",
++}
++function AT.GetRankQuestProfessionStep(qid,list,ready)
++    local p=pos(qid) and readyPaths[qid]
++    if not p or not english() then return end
++    local build,version=cohortClientBuild()
++    if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
++    local Q=C_QuestLog
++    if value(Q and Q.IsOnQuest,qid)~=true or value(Q and Q.GetTitleForQuestID,qid)~=p[1]
++        or value(Q and Q.ReadyForTurnIn,qid)~=(ready==true) then return end
++    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
++        if value(Q[key],qid)~=false then return end
++    end
++    local faction=value(UnitFactionGroup,"player")
++    if not public(faction,"string") or faction~="Alliance" and faction~="Horde"
++        or p[4]~="" and p[4]~=faction then return end
++    if p[3]~="ffffffffffffffff" then
++        if type(UnitRace)~="function" then return end
++        local ok,_,_,race=pcall(UnitRace,"player")
++        if not ok or not pos(race) or race>64 and race~=95 and race~=96
++            or value(AT.QuestCatalogRaceAllows,p[3],race,faction=="Horde" and 2 or 1)~=true then return end
++    end
++    local ix=value(Q.GetLogIndexForQuestID,qid)
++    local info=pos(ix) and value(Q.GetInfo,ix)
++    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
++        or not public(info.title,"string") or info.title~=p[1] then return end
++    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete"}) do
++        local v=info[key]
++        if not (public(v,"nil") or public(v,"boolean") and not v) then return end
++    end
++    local function agrees(v)
++        return public(v,"nil") or public(v,"boolean") and (ready==true or not v)
++            or public(v,"number") and (v==0 or ready==true and v==1)
++    end
++    local complete=value(Q.IsComplete,qid)
++    if not agrees(info.isComplete) or public(complete,"nil") or not agrees(complete) then return end
++    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    local needs=def and def[10]
++    local rows=p[10]
++    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3]
++        or not public(needs,"table") or #needs~=#rows then return end
++    if ready then list=value(Q.GetQuestObjectives,qid) end
++    if not public(list,"table") or #list~=#rows then return end
++    local done,seen=true,{}
++    for _,r in ipairs(rows) do
++        local nativeCount=0
++        for _,g in ipairs(needs) do
++            if g[1]==2 and g[2]==r[2] and g[3]==r[3] then nativeCount=nativeCount+1 end
++        end
++        if nativeCount~=1 then return end
++        local hit
++        for _,o in ipairs(list) do
++            if not public(o,"table") then return end
++            if matches(o,qid,{nil,nil,nil,r[1],r[3]},r[2],r[4]) then
++                if hit or seen[o] or o.numFulfilled>r[3] or o.finished and o.numFulfilled~=r[3] then return end
++                for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
++                    local slot=o[key]
++                    if not public(slot,"nil") and (not public(slot,"number") or slot~=r[5]) then return end
++                end
++                for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
++                    local flag=o[key]
++                    if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return end
++                end
++                hit=o
++            end
++        end
++        if not hit then return end
++        seen[hit]=true
++        done=done and hit.numFulfilled==r[3]
++        if ready and not hit.finished then return end
++    end
++    if ready and not done then return end
++    local phase,branch=p[5],p[6]
++    local contact=p[7]..(p[8]~="" and " in "..p[8] or "")
++    local label="Profession path: "..branch..". "
++    if phase==1 then
++        if ready then return label.."This hands in the introductory manual, not the final specialization samples." end
++        if done then return label.."The manual is counted. Wait for the game to mark the hand-in ready for "..contact.."." end
++        return label.."This introductory manual goes to "..contact..". It is not the membership card."
++    elseif phase==2 then
++        if ready then return label.."The signed pledge is ready for hand-in. It is not the work-sample step." end
++        if done then return label.."The signed pledge is counted. Wait for the game to mark the hand-in ready for "..contact.."." end
++        local count=value(C_Item and C_Item.GetItemCount,p[9],false,false,false,false)
++        if pos(count) then return label.."Right-click the matching unsigned Pledge of Secrecy in your bags to sign it, then speak with "..contact.."." end
++        return label.."This step requires signing the original Pledge of Secrecy, then speaking with "..contact.."."
++    elseif phase==3 then
++        if ready then return label.."Turn in the work samples for the membership card, not another pledge." end
++        if done then return label.."The work samples are counted. Wait for the game to mark the hand-in ready for "..contact.."." end
++        return label.."Bring the listed work samples to "..contact.." for the membership-card step."
++    elseif phase==4 then
++        local warning="The quest says choosing this school excludes "..exclusivity[branch].." Leatherworking."
++        if ready then return label..warning end
++        local next=done and "The requested items are counted; wait for the game to mark the hand-in ready. "
++            or "Bring the listed items to "..contact..". "
++        return label..(done and contact..": " or "")..next..warning
++    elseif phase==5 then
++        local variant
++        if rows[1][2]==217281 or rows[1][2]==3853 then
++            local expected=rows[1][2]
++            variant=(" This quest lists Moonsteel Broadsword item #%d, not the same-named #%d."):format(
++                expected,expected==217281 and 3853 or 217281)
++        end
++        if ready then return label.."The listed samples are ready for the specialization hand-in."..(variant or "") end
++        if done then return label.."The samples for "..contact.." are counted. Wait for the game to mark the hand-in ready."..(variant or "") end
++        return label.."Bring the listed smithing samples to "..contact.."."..(variant or "")
++    end
++end
++end
++
+ -- Rank-only passive directions. Each authored instruction is paired to an
+ -- exact item counter and a named b71346 object that lists that same item.
+ -- Efficient Games Forever quest and object exports (CC BY 4.0). The object
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 8df709e..f2af70f 100644
+index f2af70f..1c5ca10 100644
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -126,6 +126,7 @@ end
- -- A transient interruption of both native waypoint reads must not hand
- -- navigation to a quest or service. This cache keeps priority only.
- local nativeRoutingOwner
-+local nativePinPlacementRevision=0
- local function nativeForRouting()
-     local pin,chart,getterFault=rawNativeWaypoint()
-     local maps=C_Map
-@@ -1565,11 +1566,25 @@ local function publishedPinChangedFloor(saved,quest,map)
+@@ -1566,9 +1566,15 @@ local function publishedPinChangedFloor(saved,quest,map)
      local liveScope=open and goal and saved.road==false and not saved.nativeOwner
          and saved.nativeRawChart==nil and saved.map==map and goal.map~=map
          and (open.map==goal.map and open.x==goal.x and open.y==goal.y or overviewOpenSeamReceipt(saved))
--    local body,ownerMaps=liveScope and UnitPosition,liveScope and C_Map
-+    local nativeScope=not open and goal and saved.road==false and saved.nativeOwner
-+        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.nativeRawChart==goal.map
-+        and saved.map==map and goal.map~=map
-+    local body,ownerMaps=(liveScope or nativeScope) and UnitPosition,(liveScope or nativeScope) and C_Map
-+    local pose,get,has
-+    if nativeScope and ownerMaps then pose,get,has=ownerMaps.GetPlayerMapPosition,ownerMaps.GetUserWaypoint,ownerMaps.HasUserWaypoint end
-+    local epoch,character,settings=nativeScope and nativePinPlacementRevision,AT.char,AT.db
-     local z,world,px,py=currentFloorSample()
-     -- The small-pocket anchor below intentionally keeps an older XY to
-     -- detect vertical motion. Do not mistake it for this paint's body.
-     saved.openPaintAt=nil
-+    saved.nativeSeamPaint=nil
-+    if nativeScope and z~=nil and rawequal(C_Map,ownerMaps) and rawequal(UnitPosition,body)
-+        and rawequal(saved.nativeOwner,nativeRoutingOwner) and epoch==nativePinPlacementRevision then
-+        -- Keep the current body sample separate from the small-pocket
-+        -- floor anchor below. Only the same direct native pin may use it.
-+        saved.nativeSeamPaint={at=now,x=px,y=py,z=z,world=world,map=map,maps=ownerMaps,body=body,
-+            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings}
-+    end
++    local stock=saved.stockOverview
+     local nativeScope=not open and goal and saved.road==false and saved.nativeOwner
+-        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.nativeRawChart==goal.map
+-        and saved.map==map and goal.map~=map
++        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.map==map and goal.map~=map
++        and (saved.nativeRawChart==goal.map or stock
++            and stock.root==saved.nativeRawChart and stock.epoch==nativePinPlacementRevision
++            and (stock.root==1414 or stock.root==1415) and rawequal(stock.owner,saved.nativeOwner)
++            and rawequal(stock.maps,C_Map) and rawequal(stock.body,UnitPosition)
++            and rawequal(stock.character,AT.char) and rawequal(stock.settings,AT.db)
++            and rawequal(stock.stock,C_Map.GetUserWaypointPositionForMap))
+     local body,ownerMaps=(liveScope or nativeScope) and UnitPosition,(liveScope or nativeScope) and C_Map
+     local pose,get,has
+     if nativeScope and ownerMaps then pose,get,has=ownerMaps.GetPlayerMapPosition,ownerMaps.GetUserWaypoint,ownerMaps.HasUserWaypoint end
+@@ -1581,9 +1587,11 @@ local function publishedPinChangedFloor(saved,quest,map)
+     if nativeScope and z~=nil and rawequal(C_Map,ownerMaps) and rawequal(UnitPosition,body)
+         and rawequal(saved.nativeOwner,nativeRoutingOwner) and epoch==nativePinPlacementRevision then
+         -- Keep the current body sample separate from the small-pocket
+-        -- floor anchor below. Only the same direct native pin may use it.
++        -- floor anchor below. An overview sample also carries the
++        -- original independently verified stock child receipt.
+         saved.nativeSeamPaint={at=now,x=px,y=py,z=z,world=world,map=map,maps=ownerMaps,body=body,
+-            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings}
++            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings,
++            overview=stock}
+     end
      if liveScope and z~=nil and rawequal(body,UnitPosition) and rawequal(ownerMaps,C_Map) then
          saved.openPaintAt,saved.openPaintBody,saved.openPaintMaps=now,body,ownerMaps
-         saved.openPaintX,saved.openPaintY,saved.openPaintZ,saved.openPaintWorld=px,py,z,world
-@@ -2371,7 +2386,6 @@ function AT.BeginQuestWalkingScope(quest,automatic)
-     switchedNativeGap=stamp
- end
- 
--local nativePinPlacementRevision=0
- 
- -- A continent-scoped native pin can keep an already-authenticated
- -- reciprocal walking crossing only if its exact raw placement and live
-@@ -2415,6 +2429,12 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
-             local r=lastRouteProgress
-             r.floorX,r.floorY,r.floorZ,r.floorWorld=lastPublished.floorX,lastPublished.floorY,lastPublished.floorZ,lastPublished.floorWorld
-             r.stockOverview=lastPublished.stockOverview
-+            local body=lastPublished.nativeSeamPaint
-+            if body and finite(r.at) and r.at>=body.at and r.at-body.at<.25 and body.map==from.map
-+                and rawequal(body.maps,C_Map) and rawequal(body.body,UnitPosition)
-+                and rawequal(body.owner,lastPublished.nativeOwner) and body.epoch==nativePinPlacementRevision then
-+                r.nativeSeamPaint=body
-+            end
-             if directOpen then
-                 r.openOwner,r.openEpoch=open,nativePinPlacementRevision
-                 r.openMap,r.openReader=openMapOwner,openMapReader
-@@ -4479,6 +4499,19 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
-     local h,w,p,q=currentFloorSample()
-     local u,v=xy(safe(pose,id,"player"))
+@@ -4501,14 +4509,16 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
      local floorX,floorY,floorZ=r.floorX,r.floorY,r.floorZ
-+    local latest=r.nativeSeamPaint
-+    local function sameNativeSample()
-+        return latest and not open and not stockOverview and r.from.map==latest.map
-+            and finite(now-latest.at) and now>=latest.at and now-latest.at<=2.25
-+            and finite(latest.x) and finite(latest.y) and finite(latest.z) and latest.world==world
-+            and rawequal(latest.maps,maps) and rawequal(latest.body,body) and rawequal(latest.pose,pose)
-+            and rawequal(latest.get,get) and rawequal(latest.has,has)
-+            and rawequal(latest.owner,saved.nativeOwner) and rawequal(latest.owner,nativeRoutingOwner)
-+            and rawequal(latest.char,character) and rawequal(latest.db,settings)
-+            and latest.epoch==nativePinPlacementRevision and saved.nativeRawChart==id
-+    end
-+    local usedNativeSample=x and (floorX-x)^2+(floorY-y)^2>.15^2 and sameNativeSample()
-+    if usedNativeSample then floorX,floorY,floorZ=latest.x,latest.y,latest.z end
-     if open and x and (floorX-x)^2+(floorY-y)^2>.15^2 and r.openPaintWorld==world
-         and finite(r.openPaintAt) and now-r.openPaintAt<=2.25
-         and finite(r.openPaintX) and finite(r.openPaintY) and finite(r.openPaintZ)
-@@ -4541,7 +4574,18 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+     local latest=r.nativeSeamPaint
+     local function sameNativeSample()
+-        return latest and not open and not stockOverview and r.from.map==latest.map
++        return latest and not open and r.from.map==latest.map
+             and finite(now-latest.at) and now>=latest.at and now-latest.at<=2.25
+             and finite(latest.x) and finite(latest.y) and finite(latest.z) and latest.world==world
+             and rawequal(latest.maps,maps) and rawequal(latest.body,body) and rawequal(latest.pose,pose)
+             and rawequal(latest.get,get) and rawequal(latest.has,has)
+             and rawequal(latest.owner,saved.nativeOwner) and rawequal(latest.owner,nativeRoutingOwner)
+             and rawequal(latest.char,character) and rawequal(latest.db,settings)
+-            and latest.epoch==nativePinPlacementRevision and saved.nativeRawChart==id
++            and latest.epoch==nativePinPlacementRevision
++            and (not stockOverview and not latest.overview and saved.nativeRawChart==id
++                or stockOverview and rawequal(stockOverview,latest.overview) and stockOverviewProviders())
+     end
+     local usedNativeSample=x and (floorX-x)^2+(floorY-y)^2>.15^2 and sameNativeSample()
+     if usedNativeSample then floorX,floorY,floorZ=latest.x,latest.y,latest.z end
+@@ -4567,9 +4577,12 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+             and safe(stockOverview.feeder,saved.path,true)~=true then return false end
+         if not exactDryRetryGoal(safe(AT.GetNativeUserWaypoint),stockOverview.raw)
+             or safe(has)~=true or not current() then return false end
++        if usedNativeSample and (not sameNativeSample() or not exactStockOverview() or not current()) then
++            return false
++        end
+         local Z,J,X,Y=currentFloorSample()
+         return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
+-            and providers() and stockOverviewProviders()
++            and providers() and stockOverviewProviders() and (not usedNativeSample or sameNativeSample())
+             and (not stockOverview.feeder or rawequal(stockOverview.feederReader,AT.GetVerifiedStockDryFeederSeamProof)
                  and rawequal(stockOverview.feeder,safe(stockOverview.feederReader,saved.path))
                  and safe(stockOverview.feeder,saved.path,false)==true)
-     end
--    if not open then return true end
-+    if not open then
-+        if not usedNativeSample then return true end
-+        -- No extra solve or inherited map authority. Recheck the actual
-+        -- direct placement and fresh body after the ordinary seam proof.
-+        if not providers() or not sameNativeSample() or not samePin()
-+            or safe(AT.IsActiveTownServiceWaypoint,saved.target)~=false
-+            or AT.IsLevelGuideNativeWaypoint and safe(AT.IsLevelGuideNativeWaypoint,saved.target)~=false
-+            or not current() then return false end
-+        local Z,J,X,Y=currentFloorSample()
-+        return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
-+            and providers() and sameNativeSample()
-+    end
-     if aliasMatches and (not aliasMatches() or not providers()) then return false end
-     -- The addon reader is a separate provider. A late change while it is
-     -- answering must not authorize painting the old ground segment.
