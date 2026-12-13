@@ -1,1 +1,3 @@
-- Group iLvL: Show Stats now uses normal inspection to show equipped gear's verified hit and crit ratings, spell power and attack power without the other player having NQT or sharing stats. Gear only rows show item bonuses, not buffed character totals; unsupported percentages are not estimated. Your own and optional shared live stats stay separate.
+- Group iLvL: A gear between Refresh and X opens an 85–160% Text Size slider. The text and rows reflow inside the existing window; the saved size is per character.
+- Routing: OpenMap retains the correct upper or lower Freewind Post lift instructions at the end of a verified walking approach. This is guidance only, not a lift boarding route or timer.
+- Dungeon Guide: For confirmed available prerequisite quests, show the pickup NPC and zone instead of only saying to complete the prerequisite first.
