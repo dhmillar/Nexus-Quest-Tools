@@ -1,10 +1,58 @@
 local _,AT=...
 local nameplate=C_NamePlate
 local current,visual,mask={},{},setmetatable({},{__mode="k"})
+local maskedByUnit={}
 local hooks=setmetatable({},{__mode="k"})
 local pools=setmetatable({},{__mode="k"})
-local eventFrame,elapsed,writing,leasing,rangeActive,enemyNameActive
-local pollPlates, polling
+local eventFrame,writing,leasing,rangeActive,enemyNameActive
+local pump,maintain,pumpOn,timerPending
+local jobs,priority,healthWork,active={},{},{},{}
+local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
+local census,censusSerial,refreshStyle
+local function append(q,node)
+    node.prev,node.next=q.last,nil
+    if q.last then q.last.next=node else q.first=node end
+    q.last=node
+end
+local function detach(q,node)
+    if node.prev then node.prev.next=node.next else q.first=node.next end
+    if node.next then node.next.prev=node.prev else q.last=node.prev end
+    node.prev,node.next=nil,nil
+end
+local function work()
+    local want=census~=nil or priority.first~=nil or healthWork.first~=nil
+    if want==pumpOn then return end
+    pumpOn=want
+    eventFrame:SetScript("OnUpdate",want and pump or nil)
+end
+local function discard(u)
+    local row=jobs[u]
+    if row then detach(row.queue,row);jobs[u]=nil end
+end
+local function enqueue(u,full,initial)
+    local row=jobs[u]
+    if row and initial then row.initial=true end
+    if row then
+        if row.queue==priority or not full then return end
+        detach(row.queue,row)
+    else row={u=u,initial=initial};jobs[u]=row end
+    local q=full and priority or healthWork
+    row.queue=q;append(q,row);work()
+end
+local function forgetRetry(u)
+    local row=retries[u]
+    if row then detach(row.queue,row);retries[u]=nil end
+end
+local function scheduleMaintenance()
+    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first)
+        or not (C_Timer and type(C_Timer.After)=="function") then return end
+    timerPending=true
+    C_Timer.After(.15,function()
+        timerPending=false
+        maintain()
+        scheduleMaintenance()
+    end)
+end
 local events={}
 local function setEvent(event, enabled)
     if enabled and not events[event] then
@@ -15,19 +63,9 @@ local function setEvent(event, enabled)
         events[event]=nil
     end
 end
-local function syncPlatePoll()
-    if not eventFrame or not pollPlates then return end
-    local want=next(current)~=nil
-    if want~=polling then
-        polling=want
-        elapsed=0
-        eventFrame:SetScript("OnUpdate",want and pollPlates or nil)
-    end
-end
 local enemyNameKey="UnitNameEnemyPlayerName"
 local friendlyPlayerKey="nameplateShowFriendlyPlayers"
 local neutralPlateActive
-local retries,retrySerial={},0
 local key,rangeKey="nameplateShowFriends","nameplatePlayerMaxDistance"
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function call(fn,...)
@@ -270,6 +308,8 @@ local function unmask(region)
     local s=mask[region]
     if not s then return end
     mask[region]=nil
+    local owner=maskedByUnit[s.u]
+    if owner then owner[region]=nil end
     if modifiable(s.plate) and (not region.IsForbidden or safe(region.IsForbidden,region)==false)
         and safe(region.GetAlpha,region)==0 then writeAlpha(region,s.alpha) end
 end
@@ -277,7 +317,7 @@ local function hideArt(region,plate,u)
     if not plain(region) or type(region)~="table" or region==plate or not region.SetAlpha
         or region.IsForbidden and safe(region.IsForbidden,region)~=false then return end
     local old=mask[region]
-    if old and old.u~=u then unmask(region);old=nil end
+    if old and (old.u~=u or old.plate~=plate) then unmask(region);old=nil end
     local a=safe(region.GetAlpha,region)
     if not finite(a) then return end
     if old and a==0 then return end
@@ -285,15 +325,25 @@ local function hideArt(region,plate,u)
         -- An already invisible region may still be shown by a later stock update.
         if not hooksecurefunc then return end
     end
-    mask[region]={u=u,alpha=a,plate=plate}
+    if old then old.alpha=a
+    else
+        local own=maskedByUnit[u]
+        if not own then own=setmetatable({},{__mode="k"});maskedByUnit[u]=own end
+        own[region]=true
+        mask[region]={u=u,alpha=a,plate=plate}
+    end
     if a~=0 then writeAlpha(region,0) end
     if hooksecurefunc and not hooks[region] then
         hooks[region]=true
         pcall(hooksecurefunc,region,"SetAlpha",function(self,alpha)
             local s=mask[self]
             if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
-            if mode(s.u,s.plate)~=current[s.u] or not current[s.u] or not available(s.plate)
-                or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate then return end
+            local f=visual[s.u]
+            -- A stock alpha setter can run many times per frame. Use
+            -- the exact overlay ownership already classified at events.
+            if not f or f.owner~=s.u or f.plate~=s.plate or not available(s.plate)
+                or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate
+                or f.guid and safe(UnitGUID,s.u)~=f.guid then return end
             s.alpha=alpha;writeAlpha(self,0)
         end)
     end
@@ -301,9 +351,18 @@ end
 local function clear(u)
     current[u]=nil
     local f=visual[u]
-    if f then if f.owner==u then f:Hide();f.horde:Hide();f.owner=nil end;visual[u]=nil end
-    for region,s in pairs(mask) do if s.u==u then unmask(region) end end
-    syncPlatePoll()
+    if f then
+        if f.owner==u then
+            f:Hide();f.horde:Hide();f.owner,f.guid=nil,nil
+            if f.active then detach(active,f.active);f.active=nil end
+        end
+        visual[u]=nil
+    end
+    local owned=maskedByUnit[u]
+    if owned then
+        maskedByUnit[u]=nil
+        for region in pairs(owned) do unmask(region) end
+    end
 end
 local function fontSize(v,enemy)
     if not finite(v) or (enemy and v==0) then return 16 end
@@ -366,24 +425,24 @@ local function attach(plate)
     eagle:SetTexture("Interface\\TargetingFrame\\UI-PVP-Horde")
     eagle:SetPoint("RIGHT",name,"LEFT",-3,0)
     eagle:Hide()
-    f.name,f.bar,f.horde=name,bar,eagle
+    f.name,f.bar,f.horde,f.plate=name,bar,eagle,plate
     f:Hide();pools[plate]=f
     return f
+end
+local artFields={"UnitFrame","unitFramePlater","unitFrame","ActorNameSpecial","ActorTitleSpecial",
+    "unitName","healthBar","HealthBar","nameText","castBar"}
+local function maskOwned(plate,u,ok,...)
+    if not ok then return end
+    for i=1,math.min(32,select("#",...)) do hideArt((select(i,...)),plate,u) end
 end
 local function maskPlate(plate,u)
     -- Mask only this friendly player's unit art, never the native anchor,
     -- hitbox, NPC, pet, enemy, or another addon's global settings.
-    for _,k in ipairs({"UnitFrame","unitFramePlater","unitFrame","ActorNameSpecial","ActorTitleSpecial","unitName","healthBar","HealthBar","nameText","castBar"}) do
-        hideArt(plate[k],plate,u)
-    end
-    local function maskOwned(ok,...)
-        if not ok then return end
-        for i=1,math.min(32,select("#",...)) do hideArt((select(i,...)),plate,u) end
-    end
+    for _,k in ipairs(artFields) do hideArt(plate[k],plate,u) end
     -- Attached third-party artwork can be safely attributed to this exact
     -- unit. Detached frames are left under their addon's control.
-    if plate.GetChildren then maskOwned(pcall(plate.GetChildren,plate)) end
-    if plate.GetRegions then maskOwned(pcall(plate.GetRegions,plate)) end
+    if plate.GetChildren then maskOwned(plate,u,pcall(plate.GetChildren,plate)) end
+    if plate.GetRegions then maskOwned(plate,u,pcall(plate.GetRegions,plate)) end
 end
 local function maskEnemyName(plate,u)
     local stock,custom=plate.UnitFrame,plate.unitFramePlater
@@ -428,7 +487,8 @@ local function update(u)
     if not available(plate) then clear(u);return end
     local style,source=mode(u,plate)
     if not style then clear(u);return end
-    if current[u] and current[u]~=style then clear(u) end
+    local guid=safe(UnitGUID,u)
+    if current[u] and (current[u]~=style or visual[u].guid and visual[u].guid~=guid) then clear(u) end
     local previous=pools[plate]
     if previous and previous.owner and previous.owner~=u then clear(previous.owner) end
     local klass=select(2,call(UnitClass,source))
@@ -448,7 +508,8 @@ local function update(u)
     local bars=wantedBars and paintHealth(f.bar,u)
     if not names and not bars and not hideName then clear(u);return end
     if visual[u] and visual[u]~=f then clear(u) end
-    visual[u],current[u],f.owner=f,style,u
+    visual[u],current[u],f.owner,f.guid,f.generation=f,style,u,guid,censusSerial
+    if not f.active then f.active={u=u};append(active,f.active);scheduleMaintenance() end
     if names then
         f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF",fontSize(d.friendlyNameSize,style=="enemy"),"OUTLINE")
         f.name:SetText(n);f.name:SetTextColor(c.r,c.g,c.b)
@@ -460,9 +521,58 @@ local function update(u)
         f.bar:SetStatusBarColor(c.r,c.g,c.b)
     end
     syncEnemyBadge(f,style,source,u)
+    f.healthVisible=bars==true
     f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
     if style=="enemy" then maskEnemyName(plate,u) else maskPlate(plate,u) end
-    syncPlatePoll()
+    return style
+end
+local function updateHealth(u)
+    local f=visual[u]
+    if current[u]~="friend" or not f then return end
+    local p=safe(nameplate.GetNamePlateForUnit,u)
+    if not available(p) or p~=f.plate or f.guid and safe(UnitGUID,u)~=f.guid then
+        clear(u)
+        if available(p) then enqueue(u,true) end
+        return
+    end
+    -- A health-only notification shouldn't set a font, move an anchor,
+    -- or enumerate a Plater hierarchy. A validity transition still
+    -- needs the normal layout decision (name/bar visibility).
+    local bars=AT.db.friendlyBars==true and paintHealth(f.bar,u)==true
+    if bars~=f.healthVisible then enqueue(u,true) end
+end
+local function plateToken(p)
+    if not available(p) then return end
+    local native=p.UnitFrame
+    local u=p.namePlateUnitToken or p.unitToken or
+        (plain(native) and type(native)=="table" and (native.unit or native.namePlateUnitToken))
+    if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then return u end
+end
+local function retryMode(u,style)
+    local enemy=enemyOn() and enemyArea()
+    local friend=friendOn() and outdoor()
+    if style=="friend" or not enemy and not friend then return end
+    if not style and safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false then return end
+    return (not style and friend) and "friend" or enemy and "enemy"
+end
+local function retryUnit(u,style)
+    if retries[u] then return end
+    local mode=retryMode(u,style)
+    if not mode then return end
+    local p=safe(nameplate.GetNamePlateForUnit,u)
+    if p and not modifiable(p) then return end
+    local now=safe(GetTime)
+    if not finite(now) then return end
+    -- A plate can be valid before unit class/name/visibility is ready.
+    -- Retry finitely even with enemy styling off; native name/faction
+    -- events remain another path to becoming ready.
+    local row={u=u,first=now+.2,last=now+(mode=="friend" and 1.1 or .65),
+        queue=retryFirst,kind=mode}
+    retries[u]=row;append(retryFirst,row);scheduleMaintenance()
+end
+local function beginCensus()
+    censusSerial=(censusSerial or 0)+1
+    census={index=1,seen={},unknown=0,id=censusSerial}
 end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
@@ -493,81 +603,166 @@ function AT.RefreshFriendlyDisplay()
     setEvent("PLAYER_TARGET_CHANGED",enemyHere)
     setEvent("UPDATE_MOUSEOVER_UNIT",enemyHere)
     if not show then
+        census=nil
+        priority,healthWork,jobs={},{},{}
+        retryFirst,retryLast,retries={},{friend={},enemy={}},{}
         for u in pairs(current) do clear(u) end
-        for u in pairs(retries) do retries[u]=nil end
         for region in pairs(mask) do unmask(region) end
+        work()
         return
     end
-    for u in pairs(current) do update(u) end
-    -- A bounded refresh handles existing stock plates with missing Lua unit fields.
-    local plates=safe(nameplate.GetNamePlates)
-    if type(plates)~="table" or not next(plates) then return end
-    local seen={}
-    for _,p in ipairs(plates) do
-        if available(p) then
-            local u=p.namePlateUnitToken or p.unitToken or (p.UnitFrame and (p.UnitFrame.unit or p.UnitFrame.namePlateUnitToken))
-            if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then update(u)
-            else seen[p]=true end
+    -- Settings/world/roster changes share one census. Clear an area or
+    -- mode that's intentionally disabled immediately; style the next
+    -- visible state on the same bounded queue as native add events.
+    if not friendlyHere or not enemyHere then
+        for u,style in pairs(current) do
+            if style=="friend" and not friendlyHere or style=="enemy" and not enemyHere then clear(u) end
         end
     end
-    if next(seen) then
-        for i=1,60 do
-            local u="nameplate"..i
-            local p=safe(nameplate.GetNamePlateForUnit,u)
-            if p and seen[p] then update(u);seen[p]=nil;if not next(seen) then break end end
+    local style=table.concat({friendlyHere and "f" or "-",enemyHere and "e" or "-",
+        d.friendlyNames==true and "n" or "-", d.friendlyBars==true and "b" or "-",
+        tostring(d.friendlyNameSize),tostring(d.friendlyBarWidth),tostring(d.friendlyBarHeight)},"/")
+    if not census or style~=refreshStyle then beginCensus() end
+    refreshStyle=style
+    work()
+end
+local function scanCensus(c)
+    if not c.plates then
+        local plates=safe(nameplate.GetNamePlates)
+        c.plates=type(plates)=="table" and plates or {}
+    end
+    local p=c.plates[c.index]
+    if p then
+        c.index=c.index+1
+        local u=plateToken(p)
+        if u then
+            local f=visual[u]
+            if not f or f.plate~=p or f.generation~=c.id then enqueue(u,true,not f) end
+        elseif available(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
+    elseif c.unknown>0 and (c.fallback or 1)<=60 then
+        -- Preserve the verified native fallback for older stock frame
+        -- implementations. Higher tokens come from native events/fields.
+        local i=c.fallback or 1
+        c.fallback=i+1
+        local u="nameplate"..i
+        p=safe(nameplate.GetNamePlateForUnit,u)
+        if p and c.seen[p] then
+            local f=visual[u]
+            if not f or f.plate~=p or f.generation~=c.id then enqueue(u,true,not f) end
+            c.seen[p]=nil;c.unknown=c.unknown-1
         end
+    else census=nil end
+end
+maintain=function()
+    local now=safe(GetTime)
+    if finite(now) then
+        -- Two FIFO deadline waves; no timer closure per crowded token.
+        local function enabled(row)
+            return row.kind=="friend" and friendOn() and outdoor() or row.kind=="enemy" and enemyOn() and enemyArea()
+        end
+        -- FIFO first wave (.2 s); later waves have separate deadlines
+        -- so a delayed friendly can't hold a due hostile refresh behind it.
+        for _=1,24 do
+            local row=retryFirst.first
+            if not row or row.first>now then break end
+            detach(retryFirst,row)
+            row.queue=retryLast[row.kind];append(row.queue,row)
+            if enabled(row) then enqueue(row.u,true) end
+        end
+        for _,q in pairs(retryLast) do
+            for _=1,12 do
+                local row=q.first
+                if not row or row.last>now then break end
+                forgetRetry(row.u)
+                if enabled(row) then enqueue(row.u,true) end
+            end
+        end
+    end
+    -- Secure SetAlpha hooks already keep known regions masked. A small
+    -- rotating sample covers genuinely late stock/Plater attachments;
+    -- no frame-by-frame or half-second global maintenance sweep.
+    local stop=active.last
+    for _=1,12 do
+        local node=active.first
+        if not node then break end
+        detach(active,node);append(active,node)
+        local u=node.u
+        local f=visual[u]
+        local p=safe(nameplate.GetNamePlateForUnit,u)
+        if not f or not available(p) or p~=f.plate then
+            clear(u)
+            if p and modifiable(p) then enqueue(u,true,true) end
+        else
+            local style,source=mode(u,p)
+            if style~=current[u] or f.guid and safe(UnitGUID,u)~=f.guid then
+                clear(u)
+                if style then enqueue(u,true) end
+            elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
+            else maskPlate(p,u) end
+        end
+        if node==stop then break end
     end
 end
-local function retryNewEnemy(u)
-    if not enemyOn() or not enemyArea() or not C_Timer or not C_Timer.After then return end
-    retrySerial=retrySerial+1
-    local seq=retrySerial
-    retries[u]=seq
-    local function retry(last)
-        if retries[u]~=seq then return end
-        if last then retries[u]=nil end
-        if enemyOn() and enemyArea() then update(u) end
+pump=function()
+    local start=safe(debugprofilestop)
+    local function spent()
+        local now=start and safe(debugprofilestop)
+        return finite(start) and finite(now) and now-start>=1.75
     end
-    C_Timer.After(.2,function()retry(false)end)
-    C_Timer.After(.65,function()retry(true)end)
+    local scanned=0
+    for i=1,16 do
+        local q=(i%5==0 and healthWork.first and healthWork)
+            or (priority.first and priority) or healthWork
+        local row=q.first
+        if census and scanned<10 and (i%4==1 or not row) then
+            scanCensus(census);scanned=scanned+1
+        elseif row then
+            discard(row.u)
+            if q==priority then
+                local style=update(row.u)
+                if style=="friend" then forgetRetry(row.u)
+                elseif row.initial then retryUnit(row.u,style) end
+            else updateHealth(row.u) end
+        else break end
+        if spent() then break end
+    end
+    work()
 end
 function AT.InitFriendlyDisplay()
     if eventFrame or not nameplate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
     eventFrame:SetScript("OnEvent",function(_,e,u)
-        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then AT.RefreshFriendlyDisplay();return end
+        if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
+            if e=="PLAYER_ENTERING_WORLD" then census=nil end
+            AT.RefreshFriendlyDisplay();return
+        end
         if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
             local proxy=e=="PLAYER_TARGET_CHANGED" and "target" or "mouseover"
             if enemyOn() and enemyArea() and enemyPlayer(proxy) then
                 local p=safe(nameplate.GetNamePlateForUnit,proxy)
-                if available(p) then
-                    local unitFrame=p.UnitFrame
-                    local unit=p.namePlateUnitToken or p.unitToken or (plain(unitFrame) and type(unitFrame)=="table" and (unitFrame.unit or unitFrame.namePlateUnitToken))
-                    if token(unit) and safe(nameplate.GetNamePlateForUnit,unit)==p then update(unit)
-                    else AT.RefreshFriendlyDisplay() end
-                else AT.RefreshFriendlyDisplay() end
+                local unit=plateToken(p)
+                if unit then enqueue(unit,true)
+                elseif available(p) and not census then beginCensus();work() end
             end
             return
         end
         if not token(u) then return end
-        if e=="NAME_PLATE_UNIT_REMOVED" then retries[u]=nil;clear(u);return end
-        if e=="NAME_PLATE_UNIT_ADDED" then retries[u]=nil;clear(u);update(u);retryNewEnemy(u)
-        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then update(u) end
-    end)
-    pollPlates=function(_,delta)
-        if not next(current) then return end
-        elapsed=(elapsed or 0)+delta
-        if elapsed<.5 then return end
-        elapsed=0
-        for u in pairs(current) do
-            local f=visual[u]
-            local p=safe(nameplate.GetNamePlateForUnit,u)
-            local style,source=mode(u,p)
-            if not available(p) or pools[p]~=f or style~=current[u] then clear(u)
-            elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
-            else maskPlate(p,u) end
+        if e=="NAME_PLATE_UNIT_REMOVED" then
+            forgetRetry(u);discard(u);clear(u);work();return
         end
-    end
+        if e=="NAME_PLATE_UNIT_ADDED" then
+            forgetRetry(u);discard(u);clear(u)
+            local p=safe(nameplate.GetNamePlateForUnit,u)
+            local prior=available(p) and pools[p]
+            if prior and prior.owner and prior.owner~=u then
+                local old=prior.owner
+                forgetRetry(old);discard(old);clear(old)
+            end
+            enqueue(u,true,true)
+        elseif e=="UNIT_HEALTH" or e=="UNIT_MAXHEALTH" then
+            if current[u]=="friend" then enqueue(u,false) end
+        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then enqueue(u,true) end
+    end)
     if type(SlashCmdList)=="table" then
         SLASH_NQTENEMY1="/nqtenemy"
         SlashCmdList.NQTENEMY=function()
