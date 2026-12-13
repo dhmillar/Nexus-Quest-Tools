@@ -1,10 +1,5 @@
-### Level Guide
-- The current quest advances to the next unfinished objective when progress updates, even if the quest log count hasn't changed. The guide names the hand-in after WoW confirms it is ready.
+## Nexus Quest Tools 1.5.1831 · WoW Forever
 
-### OpenMap
-- Clicking an active quest in OpenMap now displays its existing verified walking route. Tested for 59 paths across 16 quests and seven zones; route geometry and the minimap are unchanged.
-
-### Rank Quest
-- Adds objective locations and actions to 23 Nightmare Incursion missions across four zones, including eight rescues. Existing target choices and pins are unchanged.
-
-Incursion guidance credit: adapted from [Efficient Games' native Forever quest export](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). NQT matches each exact objective and summarizes the landmark or action.
+- **Routing:** Restored 60 previously verified walks that could go blank when an active quest had many markers. The stock map and minimap keep the original paths when both game readings agree on the active objective. Conflicting markers are still held rather than drawing a guessed route.
+- **Dungeon Guide:** An available pickup no longer hides what unlocks a different quest in the same dungeon. The available pickup remains first, and a ready prerequisite names the verified hand-in NPC and area when known.
+- **Rank Quest:** Fixed six quest-item directions, including when to check a bookcase, cache, or nest instead of a nearby target, and when a carried container still has a reagent you need.
