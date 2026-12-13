@@ -10623,9 +10623,11 @@ local function exactDryPinFeeder(rows,from,to)
     -- target. Independent current hit, two scoped inverses and the default
     -- inverse must agree; do not grant a new chart/floor or arrival proof.
     local continent=world==0 and 1415 or 1414
-    local overview,overviewStarted,overviewStillOwns,overviewUsedScoped
+    local overview,overviewStarted,overviewStillOwns,overviewUsedScoped,overviewOwns
     local function overviewProof(raw)
-        if from.map==to.map or witness.follow or witness.reentry or witness.requiresReentry then return end
+        local continuance=witness.follow
+        if from.map==to.map or witness.reentry or witness.requiresReentry
+            or continuance and (type(continuance)~="table" or witness.restart or witness.reverseScope) then return end
         -- Only a pre-existing, independently surveyed reverse row may
         -- use the same Stock overview authority as the forward row.
         local reverseScope=witness.reverseScope
@@ -10644,6 +10646,37 @@ local function exactDryPinFeeder(rows,from,to)
         local service=AT.IsActiveTownServiceWaypoint
         local scopedPin,cell=apiMap.GetUserWaypointPositionForMap,AT.IsBundledRawStockWaypointCell
         local usedScoped=false
+        local openAPI,addon,resolve,module,readOpen,noncompeting
+        if continuance then
+            -- A recorded two-link walk is still the same physical pin;
+            -- claim only a direct Blizzard continent placement and an
+            -- independently noncompeting OpenMap observation if enabled.
+            openAPI,addon=OpenMapAPI,OpenMap
+            noncompeting=AT.IsNoncompetingOpenMapNativePin
+            if not clean(openAPI) or not clean(addon) or not clean(noncompeting) then return end
+            if openAPI~=nil or addon~=nil then
+                if not (clean(openAPI) and type(openAPI)=="table" and clean(openAPI.major) and openAPI.major==1
+                    and finite(openAPI.version) and openAPI.version>=7 and clean(addon) and type(addon)=="table"
+                    and clean(addon.GetModule) and type(addon.GetModule)=="function") then return end
+                resolve=addon.GetModule
+                module=call(resolve,addon,"worldmap",true)
+                if not (clean(module) and type(module)=="table" and clean(module.WaypointPoint)
+                    and type(module.WaypointPoint)=="function" and type(noncompeting)=="function") then return end
+                readOpen=module.WaypointPoint
+            end
+        end
+        local function noOtherPin()
+            if not continuance then return true end
+            if not (rawequal(OpenMap,addon) and rawequal(OpenMapAPI,openAPI)
+                and rawequal(AT.IsNoncompetingOpenMapNativePin,noncompeting)) then return false end
+            if not readOpen then return true end
+            if not (rawequal(addon.GetModule,resolve) and rawequal(call(resolve,addon,"worldmap",true),module)
+                and rawequal(module.WaypointPoint,readOpen)) then return false end
+            local ok,p,u,v,o=pcall(readOpen)
+            return call(noncompeting,ok,p,u,v,o,source)==true
+                and rawequal(OpenMap,addon) and rawequal(OpenMapAPI,openAPI)
+                and rawequal(addon.GetModule,resolve) and rawequal(module.WaypointPoint,readOpen)
+        end
         local types=Enum and Enum.UIMapType
         local zone,root=types and types.Zone or 3,types and types.Continent or 2
         local function typed(row,id,kind,parent)
@@ -10667,7 +10700,7 @@ local function exactDryPinFeeder(rows,from,to)
                 and rawequal(AT.NQTDB,signed) and rawequal(signed.DryComponents,components)
                 and rawequal(AT.IsActiveTownServiceWaypoint,service) and D.topologyProof==dryFeederTopology[world]
                 and rawequal(witness.reverseScope,reverseScope)
-                and not witness.follow and not witness.reentry and not witness.requiresReentry
+                and rawequal(witness.follow,continuance) and not witness.reentry and not witness.requiresReentry
                 and same(from,origin) and same(to,goal)
         end
         local function matches(point,id,v)
@@ -10681,6 +10714,8 @@ local function exactDryPinFeeder(rows,from,to)
             return clean(yes) and yes==true
         end
         local function owns()
+            if continuance and (not noOtherPin() or not outside(service,goal)
+                or AT.IsLevelGuideNativeWaypoint and not outside(AT.IsLevelGuideNativeWaypoint,source)) then return false end
             local activeService=call(service,source)
             local id,kind=call(AT.GetWalkingNavigationID)
             return clean(activeService) and activeService~=true and finite(id) and id==-1
@@ -10725,7 +10760,7 @@ local function exactDryPinFeeder(rows,from,to)
             local V=call(vector,a,b)
             if not clean(V) or not V then return false end
             local default=defaultProjection(V)
-            if not default then return false end
+            if not default or continuance and default~="exact" then return false end
             if default=="missing" then usedScoped=true end
             if not matches(goal,call(inverse,world,V,goal.map))
                 or not matches(source,call(inverse,world,V,continent)) then return false end
@@ -10739,10 +10774,10 @@ local function exactDryPinFeeder(rows,from,to)
                 and rawequal(cell,AT.IsBundledRawStockWaypointCell))
         end
         local function stillOwns()
-            if not usedScoped then return owns() end
+            if not usedScoped and not continuance then return owns() end
             return verify(source)
         end
-        return verify,stillOwns,function() return usedScoped end
+        return verify,stillOwns,function() return usedScoped end,continuance and owns or nil
     end
     local restartEpoch,restoreOwner,restoreRevision
     if witness.restart==true then
@@ -10781,7 +10816,7 @@ local function exactDryPinFeeder(rows,from,to)
                 and same(native,rawPoint) and native.map==continent then
                 if not overview then
                     overviewStarted=call(debugprofilestop)
-                    overview,overviewStillOwns,overviewUsedScoped=overviewProof(native)
+                    overview,overviewStillOwns,overviewUsedScoped,overviewOwns=overviewProof(native)
                 end
                 if not overview or not overview(native) then return end
             else return end
@@ -10980,16 +11015,24 @@ local function exactDryPinFeeder(rows,from,to)
         or domain.rows[witness.row]~=bridge or bridge[5]~=rows
         or not matchesDryContinuationAnchor(bridge,meta,reentry.scope,settledRev,from.map,to.map,side)
         or not matchesDryContinuationHash(rows,settledRev,meta[8])) then return end
-    if follow and (witness.follow~=follow or follow.bridge~=more or follow.join~=join
-        or AT.NQTDB.MapPinDryLinks~=all or all[world]~=domain or domain.build~="71139"
-        or domain.rows[witness.row]~=bridge or domain.rows[follow.row]~=second
-        or bridge[5]~=rows or second[5]~=secondRows or follow.firstRev~=firstRev or follow.secondRev~=secondRev
-        or not matchesDryContinuationAnchor(bridge,meta,follow.firstScope,firstRev,from.map,to.map,side)
-        or not matchesDryContinuationAnchor(second,more,follow.secondScope,secondRev,to.map,to.map,side)
-        or not checkedDryContinuationCell(D,meta[3],meta[4],meta[6],follow.heights[2])
-        or not checkedDryContinuationCell(D,more[1],more[2],more[5],follow.heights[3])
-        or not matchesDryContinuationHash(rows,firstRev,meta[8])
-        or not matchesDryContinuationHash(secondRows,secondRev,more[8])) then return end
+    local continuationCurrent
+    if follow then
+        continuationCurrent=function()
+            return witness.follow==follow and witness.bridge==meta and follow.bridge==more and follow.join==join
+                and AT.NQTDB.VerifiedDryPinFeeds and AT.NQTDB.VerifiedDryPinFeeds[from.map]==bank
+                and bank[index]==witness and witness.side==side and witness.goal==to.map
+                and AT.NQTDB.MapPinDryLinks==all and all[world]==domain and domain.build=="71139"
+                and domain.rows[witness.row]==bridge and domain.rows[follow.row]==second
+                and bridge[5]==rows and second[5]==secondRows and follow.firstRev==firstRev and follow.secondRev==secondRev
+                and matchesDryContinuationAnchor(bridge,meta,follow.firstScope,firstRev,from.map,to.map,side)
+                and matchesDryContinuationAnchor(second,more,follow.secondScope,secondRev,to.map,to.map,side)
+                and checkedDryContinuationCell(D,meta[3],meta[4],meta[6],follow.heights[2])
+                and checkedDryContinuationCell(D,more[1],more[2],more[5],follow.heights[3])
+                and matchesDryContinuationHash(rows,firstRev,meta[8])
+                and matchesDryContinuationHash(secondRows,secondRev,more[8])
+        end
+        if not continuationCurrent() then return end
+    end
     if overview then
         -- The foreground projection callbacks can invalidate even an
         -- identical re-pin. Recheck the original surveyed row, proof and
@@ -10997,8 +11040,14 @@ local function exactDryPinFeeder(rows,from,to)
         if not unblocked() or not liveGround(h) or not outside(InCombatLockdown)
             or not AT.NQTDB or AT.NQTDB.MapPinDryLinks~=all or not all or all[world]~=domain
             or domain.rows[witness.row]~=bridge or bridge[5]~=rows
-            or not matchesDryContinuationHash(rows,reverse~=nil,meta[8])
+            or not matchesDryContinuationHash(rows,walkReverse~=nil and walkReverse~=false,meta[8])
             or not inBudget() or not overviewStillOwns() then return end
+        -- The second verified bridge is not an interchangeable suffix.
+        -- Revalidate both original directed records after the last native
+        -- placement callbacks, under the existing total work budget.
+        if follow and (not unblocked() or not liveGround(h) or not outside(InCombatLockdown)
+            or not outside(IsFalling) or not outside(UnitInVehicle,"player") or not outside(UnitIsDeadOrGhost,"player")
+            or not overviewOwns or not overviewOwns() or not continuationCurrent() or not inBudget()) then return end
         if overviewUsedScoped() and (not unblocked() or not liveGround(h)
             or not outside(InCombatLockdown) or not inBudget()) then return end
         -- Native owner readers also run here. The old forward scope is

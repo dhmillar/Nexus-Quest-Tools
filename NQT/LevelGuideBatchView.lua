@@ -778,7 +778,7 @@ do
         snapshot.levelingSlotRank=nil
         local first=candidates[1]
         local far=first and first.area
-        if not ((slots==1 or slots==2) and first and first.tier==2 and far.prospects
+        if not (id(slots) and slots<=4 and first and first.tier==2 and far.prospects
             and not far.here and not far.offerComparison and current(snapshot)
             and far.preferredUnknown==0 and far.preferredEstimated==0
             and far.preferredCount-far.preferredZero>slots
@@ -802,7 +802,8 @@ do
         table.sort(awards,function(a,b)return a>b end)
         -- Even the most optimistic sum for the available number of slots,
         -- without assuming the remote quests are mutually compatible.
-        local bound=awards[1]+(slots==2 and awards[2] or 0)
+        local bound=0
+        for i=1,slots do bound=bound+awards[i] end
         for i=2,#candidates do
             local candidate=candidates[i]
             if candidate.tier~=2 then break end
@@ -836,7 +837,26 @@ do
                         chosen[#chosen+1]=r
                     end
                 end
-                if #chosen~=slots or slots==2 and read(AT.LookupIndependentLevelingSlotPair,chosen[1],chosen[2])~=true then return end
+                if #chosen~=slots then return end
+                local items={}
+                for i,r in ipairs(chosen) do
+                    for j=1,i-1 do
+                        if read(AT.LookupIndependentLevelingSlotPair,r,chosen[j])~=true then return end
+                    end
+                    if slots>=3 then
+                        -- This is a capacity comparison, not a combined
+                        -- turn-in. Larger batches cannot assume that two
+                        -- quests may consume the same carried materials.
+                        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[r.id]
+                        if not (def and type(def[10])=="table") then return end
+                        for _,o in ipairs(def[10]) do
+                            if o[1]==2 then
+                                if not id(o[2]) or items[o[2]] and items[o[2]]~=r.id then return end
+                                items[o[2]]=r.id
+                            end
+                        end
+                    end
+                end
                 for _,r in ipairs(far.rows) do
                     if r.actionable and not r.partyDeferred and not knownNoXP(r) and not stillExact(r) then return end
                 end

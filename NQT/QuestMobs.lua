@@ -6644,11 +6644,43 @@ local exactScriptedInvestigations={
     [97894]={"Business in Auberdine",148,"55155555b1354c4d",1,0,"Check on Gorbold Steelhand at his merchant stall in Auberdine, Darkshore. Look for Gorbold, not his brother Borgus.",{[71139]=true,[71309]=true,[71346]=true}},
     [99046]={"The Lost Runner",141,"55155555b1354c4d",1,0,"Follow the road west toward Oracle Glade and look for Sentinel Eralya Leafshadow along the way.",{[71139]=true,[71309]=true,[71346]=true}},
 }
+-- Direct English Forever b71346 quest-template instructions (Efficient
+-- Games, CC BY 4.0, quest blob 6870e125d9e7f0b19f3a300e18d5bc9f1edea639).
+-- An authored scripted goal is not proof an escort/ritual has started,
+-- a quest is ready, a door is open, or any route or creature is available.
+local authoredB71346={[71346]=true}
+local exactNoCounterActions={
+    [731]={"The Absent Minded Prospector",148,"ffffffffffffffff",1,0,"Stay with Prospector Remtravel while he searches for the fossil, then report to Archaeologist Hollee in Auberdine.",authoredB71346},
+    [863]={"The Escape",17,"ffffffffffffffff",2,0,"Protect Wizzlecrank and the shredder on their way to Sputtervalve in Ratchet.",authoredB71346},
+    [1560]={"Tooga's Quest",440,"ffffffffffffffff",0,0,"Lead Tooga to Torta, just south of Steamwheedle Port. Stay with him until the escort is credited.",authoredB71346},
+    [4122]={"Grark Lorkrub",1584,"ffffffffffffffff",2,0,"Find Grark Lorkrub in the Burning Steppes and use the Thorium Shackles. Escort him through Blackrock Mountain to Lexlort’s people in the Searing Gorge.",authoredB71346},
+    [4491]={"A Little Help From My Friends",490,"ffffffffffffffff",0,0,"Lead Ringo to Spraggle Frock at Marshal’s Refuge. If he faints, use Spraggle’s Canteen to revive him.",authoredB71346},
+    [4901]={"Guardians of the Altar",618,"ffffffffffffffff",1,0,"Stay with Ranshalla at the Altar of Elune and light the torches as she recites the incantations. Report to Erelas Ambersky in Rut’theran Village afterward.",authoredB71346},
+    [5713]={"One Shot. One Kill.",148,"ffffffffffffffff",1,0,"Defend Sentinel Aynasha while she makes and applies the antidote. Afterward, tell Onaeya at Maestra’s Post what happened.",authoredB71346},
+    [6403]={"The Great Masquerade",1519,"ffffffffffffffff",1,0,"Follow and protect Reginald Windsor through Stormwind. If you need to contact Windsor again, speak to Squire Rowe.",authoredB71346},
+    [7046]={"The Scepter of Celebras",2100,"ffffffffffffffff",0,0,"Follow Celebras the Redeemed and help while he reunites the rod and diamond. Speak with him once the ritual is finished.",authoredB71346},
+    [93572]={"To Serve The Draenei",4,"ffffffffffffffff",0,0,"Protect the draenei refugees while they pass through Kum’isha’s rift. All of the refugees must survive.",authoredB71346},
+    [96204]={"The Windshaper's Wrath",0,"0000000000000010",2,2,"Stay with Lumina Windsinger and help her escape Fenris Keep.",authoredB71346},
+    [2969]={"Freedom for All Creatures",357,"ffffffffffffffff",1,0,"Use the Bamboo Cage Key at the Grimtotem pen. Protect Kindal Moonweaver and keep at least six Sprite Darters alive.",authoredB71346},
+    [3982]={"What Is Going On?",1584,"ffffffffffffffff",2,0,"Stay with Gor’shak in Blackrock Depths and defend him when the guards arrive.",authoredB71346},
+    [1098]={"Deathstalkers in Shadowfang",209,"ffffffffffffffff",2,0,"Find Deathstalker Adamant and Deathstalker Vincent inside Shadowfang Keep. Help them if they need it.",authoredB71346},
+    [2200]={"Back to Uldaman",1517,"55155555b1354c4d",1,0,"Look for the slain paladin in Uldaman and search for clues about Talvash’s necklace.",authoredB71346},
+    [2284]={"Necklace Recovery, Take 2",1517,"ffffffffffffffff",2,0,"Search deep in Uldaman for the paladin’s remains and clues to the ruby, sapphire and topaz.",authoredB71346},
+    [3447]={"Secret of the Circle",1417,"ffffffffffffffff",0,0,"Investigate the altar lights and the circle of statues in the Sunken Temple. The lights are the clue to the circle.",authoredB71346},
+    [5722]={"Searching for the Lost Satchel",2437,"ffffffffffffffff",2,0,"Find Maur Grimtotem’s remains in Ragefire Chasm and inspect them for his belongings.",authoredB71346},
+    [7481]={"Elven Legends",2557,"ffffffffffffffff",2,0,"Search Dire Maul for Telmius Dreamseeker. Report back to Sage Korolusk at Camp Mojache.",authoredB71346},
+    [7482]={"Elven Legends",2557,"ffffffffffffffff",1,0,"Search Dire Maul for Telmius Dreamseeker. Report back to Scholar Runethorn at Feathermoon.",authoredB71346},
+    [7631]={"Dreadsteed of Xoroth",0,"ffffffffffffffff",0,9,"Read Mor’zul’s instructions first. Complete the summoning ritual, defeat the Xorothian Dreadsteed, then bind its spirit.",authoredB71346},
+    [7761]={"Blackhand's Command",1583,"ffffffffffffffff",0,0,"Find the Mark of Drakkisath guarded by General Drakkisath. The mark is required before you can use the Orb of Command.",authoredB71346},
+    [7877]={"The Treasure of the Shen'dralar",2557,"ffffffffffffffff",0,0,"Return to the Athenaeum and look for the treasure chest beneath the library stairs.",authoredB71346},
+    [2992]={"The Divination",47,"ffffffffffffffff",0,0,"Give Thadius Grimshade room while he performs the divination. Wait for the ritual before moving on.",authoredB71346},
+}
+
 local blockedEscortStates={"IsFailed","IsQuestDisabledForSession","IsComplete"}
 local function clearEscortStatus(v)
     return public(v,"nil") or public(v,"boolean") and not v or public(v,"number") and v==0
 end
-local function scriptedFieldHint(qid,list,p)
+local function scriptedFieldHint(qid,list,p,strict)
     if not p or not english() or not public(list,"table") or next(list)~=nil then return end
     local build,version=cohortClientBuild()
     if not public(version,"string") or version~="1.60.1" or not build or not p[7][build] then return end
@@ -6663,13 +6695,21 @@ local function scriptedFieldHint(qid,list,p)
         local reader=Q[key]
         if type(reader)=="function" then
             local ok,state=pcall(reader,qid)
-            if not ok or not clearEscortStatus(state) then return end
-        elseif reader~=nil then return end
+            if not ok or not clearEscortStatus(state)
+                or strict and public(state,"nil") then return end
+        elseif strict or reader~=nil then return end
     end
     local index=value(Q.GetLogIndexForQuestID,qid)
     local info=pos(index) and value(Q.GetInfo,index)
     if not public(info,"table") or not pos(info.questID) or info.questID~=qid
         or not public(info.title,"string") or info.title~=p[1] or not clearEscortStatus(info.isComplete) then return end
+    if strict then
+        local paid=value(Q.IsQuestFlaggedCompleted,qid)
+        if not (public(paid,"boolean") and not paid or public(paid,"number") and paid==0) then return end
+        for _,key in ipairs({"isHidden","isHeader","isAutoComplete","isBounty","isTask"}) do
+            if not clearEscortStatus(info[key]) then return end
+        end
+    end
     local faction=value(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     if not side or (p[4]~=0 and p[4]~=side) then return end
@@ -6689,8 +6729,10 @@ function AT.GetRankQuestEscortHint(qid,list)
     return scriptedFieldHint(qid,list,pos(qid) and exactScriptedEscorts[qid])
 end
 function AT.GetRankQuestScriptedFieldHint(qid,list)
-    local p=pos(qid) and (exactScriptedEscorts[qid] or exactScriptedInvestigations[qid])
-    return scriptedFieldHint(qid,list,p)
+    if not pos(qid) then return end
+    local new=exactNoCounterActions[qid]
+    if new then return scriptedFieldHint(qid,list,new,true) end
+    return scriptedFieldHint(qid,list,exactScriptedEscorts[qid] or exactScriptedInvestigations[qid])
 end
 end
 
