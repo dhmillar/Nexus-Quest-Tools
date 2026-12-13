@@ -1,86 +1,142 @@
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -16,6 +16,7 @@
+     companionEnabled = false,
+     playerILVLEnabled = false,
+     playerILVLFloating = false,
++    flightTimerEnabled = true,
+     writCompletion = false,
+     playerXPPercent = false,
+     playerXPPercentSize = 12,
+@@ -222,6 +223,7 @@
+         safeInit("Smart Buff", AT.InitSmartBuff)
+         safeInit("Companion", AT.RefreshCompanion)
+         safeInit("Player ILVL", AT.RefreshPlayerILVL)
++        safeInit("Flight timer", AT.RefreshFlightTimer)
+         safeInit("Settings", AT.InitOptions)
+     end
+ end)
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -45,7 +45,11 @@
+ local widgets = {}
+ local current, pending, trip, dormant
+ local lastHook, earlyHook, hookedMap
+-local function enabled() return not NQT.db or NQT.db.enabled ~= false end
++local listening = false
++local function enabled()
++    local settings = NQT.db
++    return settings and settings.enabled ~= false and settings.flightTimerEnabled ~= false
++end
+ local progress = 0
+ local function textTime(n)
+     n = math.max(0, math.ceil(n))
+@@ -206,7 +210,7 @@
+     if not status:IsShown() then status:Show() end
+     local elapsed=math.max(0,t-trip.since)
+     local value,seconds=0,elapsed
+-    local unit=trip.partial and "SINCE RELOAD" or "ELAPSED"
++    local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
+     local note
+     if trip.early then
+         note="Landing early"
+@@ -505,8 +509,16 @@
+     end
+ end
+ 
++local function resumePartial(resumed)
++    if onTaxi() ~= true or trip or pending then return end
++    -- Reloading or enabling mid-flight cannot recover a proven departure.
++    local t = clock()
++    if t then trip = { since=t, cancelled=true, partial=true, resumed=resumed }; armTicks() end
++end
++
+ frame:SetScript("OnEvent", function(_, event)
+-    if event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
++    if not listening or not enabled() then return end
++    if event == "ADDON_LOADED" then
+         getHooks()
+     elseif event == "TAXIMAP_OPENED" then
+         getHooks()
+@@ -535,18 +547,27 @@
+             tick(frame, 0.15)
+         end
+     elseif event == "PLAYER_ENTERING_WORLD" then
+-        if enabled() and onTaxi() == true and not trip and not pending then
+-            -- Mid-flight reload: no proven departure, so don't learn or fabricate.
+-            local t = clock()
+-            if t then trip = { since=t, cancelled=true, partial=true }; armTicks() end
+-        end
++        resumePartial()
+     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
+         current = nil
+         endTrip()
+     end
+ end)
+-for _, event in ipairs({"PLAYER_LOGIN","ADDON_LOADED","TAXIMAP_OPENED",
+-    "TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
+-    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}) do
+-    pcall(frame.RegisterEvent, frame, event)
+-end
++local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
++    "TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
++    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
++
++function NQT.RefreshFlightTimer(resumed)
++    local want = not not enabled()
++    if want == listening then return end
++    listening = want
++    if not listening then
++        current = nil
++        endTrip()
++        for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
++        return
++    end
++    for _, event in ipairs(events) do pcall(frame.RegisterEvent, frame, event) end
++    getHooks()
++    resumePartial(resumed)
++end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1798
-+## Version: 1.5.1799
+-## Version: 1.5.1799
++## Version: 1.5.1800
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PlayerILVL.lua
-+++ b/NQT/PlayerILVL.lua
-@@ -2,7 +2,7 @@
- local frame,window,shortcut,scroll,body,summary,hooked
- local active,ownRequest=false,false
- local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
--local pending,timer,hover,nextInspect,rangeUntil
-+local pending,timer,hover,nextInspect,rangeUntil,busyTimer
- local generation=0
- local interval,timeout,ttl=2.25,4,120
- local worker
-@@ -42,17 +42,29 @@
-     return r and id(r.unit)==r.guid and safe(UnitIsConnected,r.unit)~=false
-         and safe(CanInspect,r.unit,false)==true
- end
--local function inspectBusy() return shown(InspectFrame) or shown(InspectPaperDollFrame) end
-+local function inspectVisible(f)
-+    if not f then return false end
-+    local visible=safe(f.IsVisible,f)
-+    if visible~=nil then return visible==true end
-+    return safe(f.IsShown,f)==true
-+end
-+local function inspectBusy()
-+    -- Blizzard leaves the selected paper-doll tab shown when its parent
-+    -- closes. Native Inspect owns the channel only while a view is visible.
-+    return inspectVisible(InspectFrame) or inspectVisible(InspectPaperDollFrame)
-+        or (inspectVisible(PlayerSpellsFrame) and safe(PlayerSpellsFrame.IsInspecting,PlayerSpellsFrame)==true)
-+end
- local function schedule(delay)
-     if not active or timer or not C_Timer or not C_Timer.NewTimer then return end
-     local g=generation
-     timer=C_Timer.NewTimer(delay or .05,function()
-         if g~=generation then return end
--        timer=nil;worker()
-+        timer,busyTimer=nil,nil;worker()
-     end)
- end
- local function clearTimer()
-     if timer then timer:Cancel();timer=nil end
-+    busyTimer=nil
- end
- local function add(unit)
-     local guid=id(unit)
-@@ -207,6 +219,18 @@
- local function interest()
-     return shown(window) or (hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid])
- end
-+local hookedInspectFrames=setmetatable({},{__mode="k"})
-+local function inspectClosed()
-+    if not active or not interest() or inspectBusy() then return end
-+    -- Only replace the busy retry, never an owned reply or cadence timer.
-+    if busyTimer and timer==busyTimer then clearTimer() end
-+    schedule()
-+end
-+local function hookInspectClose(f)
-+    if f and not hookedInspectFrames[f] and type(f.HookScript)=="function" then
-+        hookedInspectFrames[f]=pcall(f.HookScript,f,"OnHide",inspectClosed) or nil
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -89,6 +89,7 @@
+ local function updateState()
+     -- Honor the global enable/pause immediately, even if a later unrelated
+     -- settings refresh reports a client error.
++    if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
+     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
+     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
+     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
+@@ -392,6 +393,11 @@
+             end
+             local was=AT.db[key]
+             AT.db[key] = self:GetChecked() and true or false
++            if key == "flightTimerEnabled" then
++                AT.RefreshFlightTimer(true)
++                refreshPanel()
++                return
++            end
+             if key == "enemyThreatPercent" then
+                 if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
+                 refreshPanel()
+@@ -703,6 +709,10 @@
+     setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
+         "Open Leveling, Top 10 Zones or Dungeons. Rank Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
+     shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
++    if AT.RefreshFlightTimer then
++        option(general,"flightTimerEnabled","Enable Flight Timer",-219,
++            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",310,220)
 +    end
-+end
- worker=function()
-     if not active or not interest() then return end
-     local t=now()
-@@ -216,8 +240,11 @@
-     end
-     if not canRead() or combat() then paint();return end
-     if inspectBusy() then
-+        hookInspectClose(InspectFrame)
-+        hookInspectClose(InspectPaperDollFrame)
-+        hookInspectClose(PlayerSpellsFrame)
-         paint()
--        if shown(window) and t<(rangeUntil or 0) then schedule(4) end
-+        if shown(window) and t<(rangeUntil or 0) then schedule(4);busyTimer=timer end
-         return
-     end
-     local function eligible(r)
+     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
+         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
+     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
