@@ -2881,6 +2881,17 @@ readPairedOutdoorObjective=function(id,map,rows)
     if seen then return exactAutomaticObjective(id,{id=map,points=rows},{map=map,x=x,y=y}) end
 end
 
+-- A selected native objective can resume its own exterior route after
+-- a taxi. Selection remains with the stock actor; do not add a watch,
+-- change tracking or infer a different objective from a chart transition.
+function AT.ReadSelectedTaxiObjective(id,map)
+    local witness=AT.CaptureOpenMapNativeSelectedScope(id)
+    if not witness or call(M.GetBestMapForUnit,"player")~=map
+        or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
+    local point=readPairedOutdoorObjective(id,map)
+    if point and witness() then return point end
+end
+
 -- The stock general waypoint can briefly remain on the old chart
 -- after the scoped query starts reporting the newly local objective.
 -- A published native automatic route, not a remembered offer, proves A.

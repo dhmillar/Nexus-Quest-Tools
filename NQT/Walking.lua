@@ -4016,6 +4016,25 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)
                         and isTurnIn(job.quest)==job.turnIn and not travelSuspension()
                 end)
+            elseif cooperative and job.source=="selected" and not job.road
+                and job.from.selectedTaxiPaint and AT.QueueCurrentAutoQuestPaint then
+                local taxi=job.from.selectedTaxiPaint
+                job.from.selectedTaxiPaint=nil
+                local last=path.waypoints[#path.waypoints]
+                local map=C_Map
+                local world,point
+                if map and goodPlace(last) and last.map==taxi.goal.map then
+                    world,point=safe(map.GetWorldPosFromMapPos,last.map,safe(CreateVector2D,last.x,last.y))
+                end
+                local x,y=safe(function()return point:GetXY()end)
+                if not job.turnIn and not path.roadAware and not path.verifiedDryFeeder and not path.questSurveyPhase
+                    and not path.caveStaging and not path.signedAlternative and path.yards>35
+                    and exactDryRetryGoal(job.best,taxi.goal) and finite(world) and world==job.originWorld
+                    and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
+                    AT.QueueCurrentAutoQuestPaint(path,function()
+                        return state==job and job.path==path and safe(taxi.current)==true
+                    end)
+                end
             elseif job.quest==WAYPOINT_ID and not job.road and job.from.manualTaxiPaint and AT.QueueCurrentAutoQuestPaint then
                 local taxi=job.from.manualTaxiPaint
                 job.from.manualTaxiPaint=nil
@@ -4227,11 +4246,11 @@ chooseWalkingPath = function(job)
         estimateNext(job,1)
         return true
     end
-    request(job,job.api.WalkBestPath,job.targets,function(path,why)
+    request(job,job.api.WalkBestPath,job.targets,function(path,why,_,cooperative)
         if budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) then return end
         if type(path)=="table" and finite(path.targetIndex) then job.best=job.targets[path.targetIndex] end
         if not job.best then failActiveDestination(job,why);return end
-        acceptPath(job,path,why)
+        acceptPath(job,path,why,nil,job.from.selectedTaxiPaint and cooperative)
     end,function(why) return budget(why) or tryVerifiedBackup(job,why) or tryTanarisCoastObjective(job,why) or tryNearbyApproach(job,why) or tryAutomaticAlternate(job,why) end)
 end
 
@@ -5202,9 +5221,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
     local cache = currentTargets(quest, from.map)
     if from.autoReadyBody and (cache.stale or not cache.turnIn or #cache.points~=1
         or not exactDryRetryGoal(cache.points[1],from.autoReadyBody)) then return nil,nil,"position" end
+    local selectedExit=from.selectedTaxiPaint
     if from.autoExactExitGoal and (cache.stale or #cache.points~=1 or
         not exactDryRetryGoal(cache.points[1],from.autoExactExitGoal)
-        or not cache.turnIn and not exactDryRetryGoal(cache.autoAuthority,from.autoExactExitGoal)) then
+        or selectedExit and (cache.turnIn or safe(selectedExit.current)~=true)
+        or not selectedExit and not cache.turnIn and not exactDryRetryGoal(cache.autoAuthority,from.autoExactExitGoal)) then
         return nil,nil,"position"
     end
     if from.autoColdGoal and (cache.stale or cache.turnIn or not exactDryRetryGoal(cache.autoAuthority,from.autoColdGoal)) then

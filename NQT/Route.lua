@@ -659,16 +659,38 @@ local function sameColdQuestPath(path,selected,goal)
         and frac(selected.x,selected.y) and selected.x==goal.x and selected.y==goal.y
 end
 
--- Remember a positively shielded Auto Focus leg on the same actual
--- outdoor zone. The receipt carries no position, target or route.
+-- A taxi receipt does not own a placement. Both providers must
+-- positively remain free of a competing pin for a native quest wake.
+local function selectedTaxiNoPin(t)
+    local m=t.maps
+    if not (rawequal(m.GetUserWaypoint,t.nativeRead) and rawequal(m.HasUserWaypoint,t.nativeHas)
+        and type(t.nativeRead)=="function" and call(t.nativeHas)==false
+        and rawequal(OpenMap,t.openAddon) and rawequal(OpenMapAPI,t.openAPI)) then return false end
+    local ok,raw=pcall(t.nativeRead)
+    if not ok or not ordinary(raw) or raw~=nil then return false end
+    if not t.openAddon then return t.openAPI==nil end
+    if not (rawequal(t.openAddon.GetModule,t.openResolve)
+        and rawequal(call(t.openResolve,t.openAddon,"worldmap",true),t.openModule)
+        and rawequal(t.openModule.WaypointPoint,t.openRead) and type(t.openRead)=="function") then return false end
+    local good,m,x,y,owns=pcall(t.openRead)
+    return good and ordinary(m) and m==nil and ordinary(x) and x==nil and ordinary(y) and y==nil
+        and ordinary(owns) and (owns==nil or owns==false)
+        and rawequal(OpenMap,t.openAddon) and rawequal(OpenMapAPI,t.openAPI)
+        and rawequal(t.openModule.WaypointPoint,t.openRead)
+end
+
+-- Remember a positively shielded quest leg on its actual outdoor chart.
+-- A selected leg is eligible only after an observed taxi phase.
 local function exteriorScope(t,indoor,onTaxi)
     if t.taxi and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
     local maps,quest,stock,log=t.maps,t.quest,t.stock,t.log
     local q,source=call(AT.GetWalkingNavigationID)
     local _,build=call(GetBuildInfo)
     local mode=call(IsIndoors)
+    local selected=t.taxi and t.source=="selected"
     if not (rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack) and rawequal(log,C_QuestLog)
-        and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false and AT.db.autoFocus==true
+        and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false
+        and AT.db.autoFocus==(not selected)
         and AT.db.showQuestRoute~=false and ordinary(build) and build==t.build and ordinary(mode) and mode==indoor
         and finite(q) and q==quest and ordinary(source) and source==t.source
         and call(UnitFactionGroup,"player")==t.side and call(maps.IsCityMap,t.map)==false
@@ -703,6 +725,12 @@ local function exteriorScope(t,indoor,onTaxi)
         local getter=rawget(stock,name)
         if not ordinary(getter) or type(getter)=="function" and not off(getter) then return false end
     end
+    if selected then
+        if not (rawequal(t.selectedReader,AT.ReadSelectedTaxiObjective)
+            and rawequal(t.selectedScope,AT.CaptureOpenMapNativeSelectedScope) and selectedTaxiNoPin(t)) then return false end
+        local scope=call(t.selectedScope,quest)
+        return type(scope)=="function" and call(scope)==true and selectedTaxiNoPin(t)
+    end
     return true
 end
 
@@ -717,7 +745,7 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
         prior.at=now
         return prior
     end
-    if not (AT.char and (source=="nearby" or source=="nearby-turn-in")
+    if not (AT.char and (source=="nearby" or source=="nearby-turn-in" or onTaxi and source=="selected")
         and ordinary(maps) and type(maps)=="table" and ordinary(stock) and type(stock)=="table"
         and ordinary(log) and type(log)=="table") then return end
     local side=call(UnitFactionGroup,"player")
@@ -733,6 +761,23 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,body=UnitPosition,
         poi=log.GetQuestsOnMap,scoped=log.GetNextWaypointForMap,general=log.GetNextWaypoint,
         ready=log.ReadyForTurnIn,track=stock.GetSuperTrackedQuestID}
+    if source=="selected" then
+        t.selectedScope,t.selectedReader=AT.CaptureOpenMapNativeSelectedScope,AT.ReadSelectedTaxiObjective
+        t.nativeRead,t.nativeHas=maps.GetUserWaypoint,maps.HasUserWaypoint
+        t.openAddon,t.openAPI=OpenMap,OpenMapAPI
+        if not ordinary(t.openAddon) or not ordinary(t.openAPI) then return end
+        if t.openAddon~=nil or t.openAPI~=nil then
+            local addon,api=t.openAddon,t.openAPI
+            if not (type(addon)=="table" and type(api)=="table" and ordinary(api.major) and api.major==1
+                and finite(api.version) and api.version>=7 and ordinary(addon.GetModule)
+                and type(addon.GetModule)=="function") then return end
+            t.openResolve=addon.GetModule
+            t.openModule=call(t.openResolve,addon,"worldmap",true)
+            if not ordinary(t.openModule) or type(t.openModule)~="table" then return end
+            t.openRead=t.openModule.WaypointPoint
+            if not ordinary(t.openRead) or type(t.openRead)~="function" then return end
+        end
+    end
     if exteriorScope(t,not onTaxi,onTaxi) then return t end
 end
 
@@ -914,7 +959,23 @@ local function exteriorProof(t)
     local qx,qy=call(function()return projected:GetXY()end)
     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
-    local goal=call(AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
+    local selected=t.taxi and t.source=="selected"
+    local goal=call(selected and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
+    if selected then
+        if not (ordinary(goal) and type(goal)=="table" and goal.map==t.map
+            and frac(goal.x,goal.y) and (goal.x~=0 or goal.y~=0)) then return end
+        local area,vec=call(t.forward,t.map,call(CreateVector2D,goal.x,goal.y))
+        local gx,gy=call(function()return vec:GetXY()end)
+        if not (finite(area) and area==world and finite(gx) and finite(gy)
+            and (gx-bx)^2+(gy-by)^2>20^2) then return end
+        local id,pos=call(t.inverse,world,vec,t.map)
+        local a,b=call(function()return pos:GetXY()end)
+        if not (finite(id) and id==t.map and frac(a,b)
+            and math.abs(a-goal.x)<=1e-7 and math.abs(b-goal.y)<=1e-7) then return end
+        local ok,X,Y,Z,W=pcall(t.body,"player")
+        if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==world
+            and (X-bx)^2+(Y-by)^2<=.03^2 and math.abs(Z-z)<=.20) then return end
+    end
     local last=t.goal
     if not (goal and (not last or goal.x==last.x and goal.y==last.y) and
         call(AT.IsBundledColdOutdoorPin,goal,world)==true and exteriorScope(t,false)) then return end
@@ -922,10 +983,22 @@ local function exteriorProof(t)
     return goal,x,y
 end
 
+local function currentSelectedTaxiGround(t)
+    local map=call(t.chart,"player")
+    if not finite(map) or map<=0 or map%1~=0 then return end
+    local current={}
+    for k,v in pairs(t) do current[k]=v end
+    -- No previous player position is carried. exteriorProof keeps the
+    -- original parent world and proves the actual now-dry outdoor chart.
+    current.map=map
+    if exteriorProof(current) then return current end
+end
+
 local function data(quest)
     local suspended=call(AT.GetWalkingTravelSuspension)
     if suspended then
-        if suspended=="not_walking" and (scopeWaypoint or selectionSource=="nearby" or selectionSource=="nearby-turn-in") then
+        if suspended=="not_walking" and (scopeWaypoint or selectionSource=="nearby" or selectionSource=="nearby-turn-in"
+            or selectionSource=="selected") then
             local taxi=call(UnitOnTaxi,"player")
             if ordinary(taxi) and taxi==true then
                 local tmap=call(C_Map and C_Map.GetBestMapForUnit,"player")
@@ -1011,6 +1084,13 @@ local function data(quest)
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
         autoExactExitGoal=exactExit}
+    if exactExit and exit.source=="selected" then
+        origin.selectedTaxiPaint={goal=exactExit,current=function()
+            if not rawequal(exteriorWake,exit) then return false end
+            local point=exteriorProof(exit)
+            return point~=nil and point.map==exactExit.map and point.x==exactExit.x and point.y==exactExit.y
+        end}
+    end
     if manualExit then
         origin.manualTaxiPaint={goal=manualExit.goal,crossChart=manualExit.goal.map~=manualExit.map,
             current=function()return manualTaxiPose(manualExit,false) end}
@@ -3346,12 +3426,24 @@ function AT.InitQuestRoute()
                 end
                 if advanced then noteHandedOffPose(previous) end
                 if advanced or moved then painted=nil end
-                local outside=interior and (interior.taxi and taxiAuto==interior and routeStatus=="not_walking"
-                    or not interior.taxi and indoorAuto==interior and routeStatus=="interior")
-                    and exteriorScope(interior,false)
-                if outside then
-                    indoorAuto,exteriorWake=nil,interior
-                    setTaxiRouteReceipts(nil)
+                local outside
+                if interior and interior.source=="selected" then
+                    if interior.taxi and taxiAuto==interior and routeStatus=="not_walking" then
+                        -- A generic control event consumes the confirmed
+                        -- taxi receipt. Do not wait or retry on invalid
+                        -- footing, and let an ordinary map event take priority.
+                        setTaxiRouteReceipts(nil)
+                        local ground=not normal and currentSelectedTaxiGround(interior)
+                        if ground then exteriorWake,outside=ground,true end
+                    end
+                else
+                    outside=interior and (interior.taxi and taxiAuto==interior and routeStatus=="not_walking"
+                        or not interior.taxi and indoorAuto==interior and routeStatus=="interior")
+                        and exteriorScope(interior,false)
+                    if outside then
+                        indoorAuto,exteriorWake=nil,interior
+                        setTaxiRouteReceipts(nil)
+                    end
                 end
                 local wakingManual
                 if manual and taxiManual==manual and routeStatus=="not_walking" then

@@ -5844,6 +5844,37 @@ local listedOutdoorAdditional={
     [97005]={1413,1,{{"Chol'aruk the Ravener",17,"55155555b1354c4d",474706,1,276070,"Alliance",0,false,"chol'aruk's head",{{267307,"Chol'aruk",145023}},0}}},
     [97490]={1452,1,{{"Halt the Hail",616,"ffffffffffffffff",476017,1,278091,"",0,false,"hailspite frostmoss",{{269213,"Hailspite",10317}},2}}},
     [98042]={1439,1,{{"It's All Fun and Games Until...",148,"ffffffffffffffff",476778,1,279279,"",0,false,"peerless eye",{{2338,"Twilight Disciple",2873}},0}}},
+    -- Fresh native b71346 quest-item flags + exact objective and positive Dec 13
+    -- quest-conditioned outdoor source link (Efficient Games, CC BY 4.0;
+    -- JIVESCORP/eg-link-output-wowf @ 43c4fad7a951768df74451aa78a1afc411db26d8).
+    -- These rows add hover/nameplate evidence only, not Rank portraits, pins,
+    -- coordinates, drop chances, or a claim that any creature is always present.
+    [189]={1434,1,{{"Bloodscalp Ears",33,"ffffffffffffffff",380124,15,1519,"",0,false,"bloodscalp ear",{{587,"Bloodscalp Warrior",4570}},0}}},
+    [289]={1437,3,{{"The Cursed Crew",11,"ffffffffffffffff",379937,1,3619,"Alliance",0,false,"snellig's snuffbox",{{1159,"First Mate Snellig",3512}},2}}},
+    [290]={1437,1,{{"Lifting the Curse",11,"ffffffffffffffff",380011,1,2629,"Alliance",0,false,"intrepid strongbox key",{{1160,"Captain Halyndor",3494}},0}}},
+    [324]={1437,1,{{"The Lost Ingots",10,"ffffffffffffffff",380252,5,2702,"Alliance",0,false,"lightforge ingot",{{1418,"Bluegill Raider",391}},0}}},
+    [471]={1437,1,{{"Apprentice's Duties",11,"ffffffffffffffff",380205,6,3348,"Alliance",0,false,"giant crocolisk skin",{{2089,"Giant Wetlands Crocolisk",925}},0}}},
+    [547]={1424,1,{{"Humbert's Sword",267,"ffffffffffffffff",380526,1,3693,"Horde",0,false,"humbert's sword",{{2345,"Dun Garok Rifleman",3761}},0}}},
+    [559]={1424,1,{{"Farren's Proof",267,"ffffffffffffffff",381400,10,3716,"Alliance",0,false,"murloc head",{{2376,"Torn Fin Oracle",4920},{2377,"Torn Fin Tidehunter",1079}},0}}},
+    [565]={1416,4,{{"Bartolo's Yeti Fur Cloak",267,"ffffffffffffffff",380661,10,3720,"Alliance",0,false,"yeti fur",{{2250,"Mountain Yeti",1050},{2251,"Giant Yeti",6767}},3}}},
+    [581]={1434,1,{{"Hunt for Yenniku",33,"ffffffffffffffff",380575,9,3901,"Horde",0,false,"bloodscalp tusk",{{702,"Bloodscalp Scavenger",4571}},0}}},
+    [596]={1434,1,{{"Bloody Bone Necklaces",33,"ffffffffffffffff",381597,25,3915,"Horde",0,false,"bloody bone necklace",{{694,"Bloodscalp Axe Thrower",4572},{702,"Bloodscalp Scavenger",4571}},0}}},
+    [639]={1417,1,{{"Sigil of Strom",45,"aa2aaaaa4e0ab3b2",380403,1,4440,"Horde",0,false,"sigil of strom",{{2590,"Syndicate Conjuror",4014}},0}}},
+    [642]={1417,1,{{"The Princess Trapped",45,"ffffffffffffffff",380567,12,4435,"",0,false,"mote of myzrael",{{2572,"Drywhisker Kobold",2153},{2573,"Drywhisker Surveyor",371},{2574,"Drywhisker Digger",511}},0}}},
+    [671]={1417,1,{{"Foul Magics",45,"aa2aaaaa4e0ab3b2",380623,10,4495,"Horde",0,false,"bloodstone amulet",{{2586,"Syndicate Highwayman",3984},{2587,"Syndicate Pathstalker",3982},{2589,"Syndicate Mercenary",3987}},0}}},
+    [672]={1417,1,{{"Raising Spirits",45,"aa2aaaaa4e0ab3b2",381087,10,4512,"Horde",0,false,"highland raptor eye",{{2559,"Highland Strider",11316},{2560,"Highland Thrasher",138619}},0}}},
+    [673]={1417,1,{{"Foul Magics",45,"aa2aaaaa4e0ab3b2",380469,1,4510,"Horde",0,false,"befouled bloodstone orb",{{2783,"Marez Cowl",4031}},0}}},
+    [701]={1417,1,{{"Guile of the Raptor",45,"aa2aaaaa4e0ab3b2",380541,12,4513,"Horde",0,false,"raptor heart",{{2561,"Highland Fleshstalker",961}},0}}},
+    [1136]={1416,1,{{"Frostmaw",1638,"ffffffffffffffff",380977,1,5811,"Horde",0,false,"frostmaw's mane",{{4504,"Frostmaw",10579}},0}}},
+    [1150]={1441,1,{{"Test of Endurance",400,"ffffffffffffffff",381430,1,5843,"Horde",0,false,"grenka's claw",{{4490,"Grenka Bloodscreech",974}},0}}},
+    [1164]={1417,3,{{"To Steal From Thieves",1497,"ffffffffffffffff",380952,1,5831,"Horde",0,false,"fardel's head",{{4479,"Fardel Dabyrie",4021}},2},{"To Steal From Thieves",1497,"ffffffffffffffff",380950,1,5830,"Horde",0,false,"kenata's head",{{4480,"Kenata Dabyrie",4025}},0},{"To Steal From Thieves",1497,"ffffffffffffffff",380951,1,5832,"Horde",0,false,"marcel's head",{{4481,"Marcel Dabyrie",4024}},1}}},
+    [5344]={1420,1,{{"The Last Barov",28,"ffffffffffffffff",381662,1,13470,"Alliance",0,false,"head of alexi barov",{{11022,"Alexi Barov",10456}},0}}},
+    [5537]={1422,1,{{"Skeletal Fragments",28,"ffffffffffffffff",382734,15,14619,"Alliance",0,false,"skeletal fragments",{{1783,"Skeletal Flayer",733},{1784,"Skeletal Sorcerer",11403}},0}}},
+    [79677]={1424,2,{{"A Quick Grocery Run",45,"ffffffffffffffff",446648,1,213526,"",0,false,"hybrid haunch",{{2347,"Wild Gryphon",1149}},0}}},
+    [97539]={1417,1,{{"Silky Sutures",45,"aa2aaaaa4e0ab3b2",476080,12,278225,"Horde",0,false,"surgical spidersilk",{{2563,"Plains Creeper",1103},{2565,"Giant Plains Creeper",1104}},1}}},
+    [97985]={1441,1,{{"Thundering Hearts",1497,"aa2aaaaa4e0ab3b2",476681,1,279186,"Horde",0,false,"stormheart's still-beating heart",{{270094,"Stormheart",6085}},0}}},
+    [98245]={1437,1,{{"Razormaw Needling",11,"55155555b1354c4d",477104,10,280103,"Alliance",0,false,"razormaw incisor",{{1019,"Elder Razormaw",788}},0}}},
+    [98283]={1437,2,{{"Carnage",11,"ffffffffffffffff",477866,1,280331,"Alliance",0,false,"malignant rotclaw flesh",{{271334,"Maddened Rotclaw",140708}},1}}},
 }
 local function listedWorldMixed(qid)
     return listedOutdoorMixed[qid] or listedOutdoorAdditional[qid]
