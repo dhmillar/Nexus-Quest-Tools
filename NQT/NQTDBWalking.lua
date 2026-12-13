@@ -1216,7 +1216,7 @@ end
 -- coordinate projections. The two native endpoint anchors still have
 -- to be readable; pre-existing overview and special-floor routes are
 -- separate. This cannot authorize a terrain edge or arrival.
-local function directProjectionOwner(D,from,to)
+local function directProjectionOwner(D,from,to,coastOpen)
     local maps,character,db=C_Map,AT.char,AT.db
     if not maps or type(character)~="table" or not db or db.enabled==false or db.showQuestRoute==false
         or type(AT.ProjectExactColdWalkChart)~="function" or not (D.world==0 or D.world==1)
@@ -1252,9 +1252,12 @@ local function directProjectionOwner(D,from,to)
         local q,kind=call(AT.GetWalkingNavigationID)
         local has=call(hasPin)
         if not (finite(map) and map==from.map and finite(q) and q==-1 and clean(kind) and kind=="waypoint"
-            and clean(has) and has==true and off(IsIndoors) and off(IsInInstance)
+            and clean(has) and has==(not coastOpen) and off(IsIndoors) and off(IsInInstance)
             and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
             and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
+        -- The only non-stock caller is the two already-signed same-Zone
+        -- coastal corridors. Never offer this proof to general projection.
+        if coastOpen then return from.map==to.map and coastOpen() end
         local p=call(AT.GetNativeUserWaypoint)
         return clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
             and p.map==to.map and p.x==to.x and p.y==to.y
@@ -12540,19 +12543,20 @@ local function coastArcState(mark)
         and outside(IsFalling) and outside(UnitIsDeadOrGhost,"player") and outside(InCombatLockdown)) then return end
     local m=call(maps.GetBestMapForUnit,"player")
     local id,kind=call(AT.GetWalkingNavigationID)
-    local selected=call(AT.GetNativeUserWaypoint)
-    local present=call(mark.has)
     local function clean(v) return not issecretvalue or not issecretvalue(v) end
     local raw=mark.raw
     local info=call(mark.info,mark.rule.chart)
     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
     if not (finite(m) and m==mark.rule.chart and finite(id) and id==-1 and clean(kind) and kind=="waypoint"
-        and clean(present) and present==true and clean(selected) and type(selected)=="table"
-        and finite(selected.map) and finite(selected.x) and finite(selected.y)
-        and selected.map==raw.map and selected.x==raw.x and selected.y==raw.y
         and clean(info) and type(info)=="table" and finite(info.mapID) and info.mapID==mark.rule.chart
         and finite(info.mapType) and info.mapType==zone
         and finite(info.parentMapID) and info.parentMapID==1414) then return end
+    if mark.openGoal then return mark.openGoal() end
+    local selected=call(AT.GetNativeUserWaypoint)
+    local present=call(mark.has)
+    if not (clean(present) and present==true and clean(selected) and type(selected)=="table"
+        and finite(selected.map) and finite(selected.x) and finite(selected.y)
+        and selected.map==raw.map and selected.x==raw.x and selected.y==raw.y) then return end
     return not mark.overviewGoal or coastOverviewMatches(mark)
 end
 local function coastArcPose(mark,point)
@@ -12567,6 +12571,7 @@ local function coastArcPose(mark,point)
     local p=point or {map=mark.rule.chart,x=a,y=b}
     local world,x,y=project(p)
     if not (world==w and (x-X)^2+(y-Y)^2<=.10^2) then return end
+    if mark.openGoal and not mark.openGoal() then return end
     return p,X,Y,z
 end
 function AT.IsCertifiedCoastArcCurrent(path,point)
@@ -12636,18 +12641,54 @@ local function certifiedCoastCrossing(rule,from,to,callback,onWork)
     if first~=rule.first or last~=rule.last then return end
     if not (src==first and dst==last or src==last and dst==first) then return end
     local authority=directProjectionOwner(D,from,to)
-    local stock,overview=to,false
-    if not authority then
-        stock=call(AT.GetNativeUserWaypoint)
-        if not stock or issecretvalue and issecretvalue(stock) or type(stock)~="table"
-            or not (finite(stock.map) and stock.map==1414 and finite(stock.x) and finite(stock.y)) then return end
-        overview=true
-    end
+    local stock,overview,openGoal=to,false,nil
     local maps=C_Map
+    if not authority then
+        local raw=call(AT.GetNativeUserWaypoint)
+        local function clean(v) return not issecretvalue or not issecretvalue(v) end
+        if not clean(raw) then return end
+        if raw~=nil then
+            if type(raw)~="table" or not (finite(raw.map) and raw.map==1414 and finite(raw.x) and finite(raw.y)) then return end
+            stock,overview=raw,true
+        else
+            -- Only a direct existing OpenMap waypoint on this same
+            -- signed Zone. The private reader positively excludes a
+            -- competing or unreadable native waypoint before and after.
+            local read=AT.GetManualTaxiWalkingPin
+            local p,owner,epoch,source=call(read,to.map)
+            local function same(point)
+                return clean(point) and type(point)=="table" and finite(point.map)
+                    and finite(point.x) and finite(point.y)
+                    and point.map==to.map and point.x==to.x and point.y==to.y
+            end
+            if not (same(p) and clean(owner) and type(owner)=="table" and finite(epoch)
+                and clean(source) and source=="openmap") then return end
+            local db,tiles,components=AT.NQTDB,D.tiles,AT.NQTDB.DryComponents
+            local character,config=AT.char,AT.db
+            local function currentAtlas()
+                return rawequal(AT.char,character) and rawequal(AT.db,config) and config.enabled~=false
+                    and config.showQuestRoute~=false and playerSide()==rule.side and geometryEvidenceBuild()=="71139"
+                    and rawequal(AT.NQTDB,db) and db.RouteWorlds and rawequal(db.RouteWorlds[1],D)
+                    and rawequal(D.tiles,tiles) and rawequal(db.DryComponents,components)
+                    and D.topologyProof==dryFeederTopology[1] and rawequal(side,factionHazards(1))
+            end
+            openGoal=function()
+                if not currentAtlas() or not rawequal(C_Map,maps) or not rawequal(AT.GetManualTaxiWalkingPin,read) then
+                    return false
+                end
+                local live,token,seen,kind=call(read,to.map)
+                return same(live) and clean(kind) and kind=="openmap" and clean(token) and rawequal(token,owner)
+                    and finite(seen) and seen==epoch and rawequal(C_Map,maps)
+                    and rawequal(AT.GetManualTaxiWalkingPin,read) and currentAtlas()
+            end
+            authority=directProjectionOwner(D,from,to,openGoal)
+            if not authority then return end
+        end
+    end
     local mark={maps=maps,db=AT.db,character=AT.char,atlas=D,rule=rule,raw={map=stock.map,x=stock.x,y=stock.y},
         read=maps.GetUserWaypoint,position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
         inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,body=UnitPosition,
-        has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit}
+        has=maps.HasUserWaypoint,best=maps.GetBestMapForUnit,openGoal=openGoal}
     if overview then
         mark.overviewGoal={map=to.map,x=to.x,y=to.y}
         mark.hit,mark.city=maps.GetMapInfoAtPosition,maps.IsCityMap

@@ -6654,6 +6654,49 @@ local function fits(o,r)
     if a and (tonumber(a)~=have or tonumber(b)~=need) then return end
     return true
 end
+-- Next recipe step only after a complete, exact bags-only snapshot for one
+-- still-pending native result. Never grant readiness, start a route, or
+-- change the existing quick-use action. Efficient Games b71346 (CC BY 4.0).
+local ingredientNext={
+    [1016]={"Alliance",{{5456,1},{12220,5}},"You have 5 Intact Elemental Bracers. Use the Divining Scroll to prepare the Divined Scroll."},
+    [1858]={"Horde",{{7209,1},{7208,1}},"Tazan's Key and Satchel are in your bags. Open the Satchel with the key for the logbook."},
+    [3785]={"Alliance",{{11020,1},{11022,1},{11018,2}},"The seeds and soil are in your bags. Try the Evergreen Pouch; it may grow something other than Morrowgrain."},
+    [3786]={"Horde",{{11020,1},{11022,1},{11018,2}},"The seeds and soil are in your bags. Try the Evergreen Pouch; it may grow something other than Morrowgrain."},
+    [5526]={"",{{18539,1},{18501,1}},"You have a Felvine Shard and the Reliquary of Purity. Seal the shard in the reliquary."},
+    [5801]={"Alliance",{{14644,1},{12359,2}},"You have the mold and 2 Thorium Bars. Use the Skeleton Key Mold by the lava lake atop Fire Plume Ridge."},
+    [5802]={"Horde",{{14644,1},{12359,2}},"You have the mold and 2 Thorium Bars. Use the Skeleton Key Mold by the lava lake atop Fire Plume Ridge."},
+    [6022]={"Horde",{{15454,1},{15447,7}},"You have 7 Living Rot. Use the Mortar and Pestle before the rot expires."},
+    [7509]={"",{{18488,1}},"The Heated Ancient Blade is in your bags. Use it on Onyxia's corpse after she falls, before it cools.",18488},
+}
+local function carriedRecipeCount(item)
+    local amount=value(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+    if public(amount,"number") and amount>=0 and amount<2^53 and amount%1==0 then return amount end
+end
+local function nextIngredientStep(rule,qid,p,info,side,liveTool)
+    if not rule or rule[1]~="" and rule[1]~=side or value(C_QuestLog.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(C_QuestLog.ReadyForTurnIn,qid)
+    if ready~=false and ready~=0 then return end
+    for _,key in ipairs({"isHidden","isHeader"}) do
+        local bit=info[key]
+        if not public(bit,"nil") and (not public(bit,"boolean") or bit) then return end
+    end
+    local alternative=rule[4]
+    if alternative then
+        -- A transformed quest item may occupy the existing native slot. If
+        -- there is no slot, don't choose between two possible carried phases.
+        if liveTool and liveTool~=alternative or not liveTool and carriedRecipeCount(p[6])~=0 then return end
+    end
+    for _,required in ipairs(rule[2]) do
+        local amount=carriedRecipeCount(required[1])
+        if amount==nil or amount<required[2] then return end
+    end
+    -- The game can publish the bag update before the objective update. Do
+    -- not ask the player to make an already-carried result a second time.
+    local result=p[7][1]
+    local amount=carriedRecipeCount(result[2])
+    if amount==nil or amount>=result[4] then return end
+    return rule[3]
+end
 function AT.GetRankQuestSuppliedToolMethods(qid,list)
     local p=pos(qid) and methods[qid]
     if not p or not english() or not public(list,"table") or #list~=#p[7] then return end
@@ -6684,16 +6727,17 @@ function AT.GetRankQuestSuppliedToolMethods(qid,list)
             if not ok or not clear(flag) then return end
         end
     end
-    -- Some quests provide no native quick-use slot. The signed starter item
-    -- and exact active counter still identify the recipe; this does not
-    -- assert possession. If the slot reports a different item, withdraw.
+    -- A changed native slot is accepted only for its one recorded,
+    -- independently verified transformation, never as a new button.
+    local ingredientRule=ingredientNext[qid]
+    local liveTool
     if type(GetQuestLogSpecialItemInfo)=="function" then
         local ok,link=pcall(GetQuestLogSpecialItemInfo,ix)
         if not ok then return end
         if not public(link,"nil") then
             if not public(link,"string") then return end
-            local live=tonumber(link:match("^item:(%d+)$") or link:match("|Hitem:(%d+)[:|]"))
-            if live~=p[6] then return end
+            liveTool=tonumber(link:match("^item:(%d+)$") or link:match("|Hitem:(%d+)[:|]"))
+            if not liveTool or liveTool~=p[6] and (not ingredientRule or liveTool~=ingredientRule[4]) then return end
         end
     end
     local hits,seen,lines={},{},{}
@@ -6714,6 +6758,11 @@ function AT.GetRankQuestSuppliedToolMethods(qid,list)
         end
     end
     for i=1,#p[7] do if not hits[i] then return end end
-    if #lines>0 then return lines end
+    if #lines>0 then
+        local nextStep=nextIngredientStep(ingredientRule,qid,p,info,side,liveTool)
+        if nextStep then return {nextStep} end
+        -- Unproved or newly replaced slots keep the prior fail-closed result.
+        if not liveTool or liveTool==p[6] then return lines end
+    end
 end
 end
