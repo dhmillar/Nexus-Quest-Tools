@@ -1356,6 +1356,14 @@ local function renderControllerCrossing(map,status,quest)
             if feralas then
                 local fresh=feralasChoice()
                 return fresh~=nil and fresh.instruction==first.instruction and fresh.stage==first.stage and current(false)
+            elseif first.menethilThrough==true then
+                local again=ferryChoices(origin,target,stock,recovered)
+                local v=clean(again) and type(again)=="table" and rawget(again,1)
+                return clean(v) and type(v)=="table" and v.menethilThrough==true
+                    and clean(v.mode) and v.mode=="ferry_option" and v.complete==false and not v.eta and not v.waypoints
+                    and sameTravelPoint(v.board,first.board) and sameTravelPoint(v.via,first.via)
+                    and sameTravelPoint(v.land,first.land) and sameTravelPoint(v.goal,goal)
+                    and v.instruction==first.instruction and current(false)
             elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false end
         end
         return samePin() and sameScene()

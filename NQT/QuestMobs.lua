@@ -6216,6 +6216,29 @@ end
 -- a ready-to-interact NPC, a target, a route or a completed prerequisite.
 do
     local notes={
+        -- Exact Forever b71346 held, hands-on counters missing their manual next action.
+        -- Native quest text (Efficient Games, CC BY 4.0); no capture status, waypoint or target.
+        [974]={974,"Finding the Source",490,"ffffffffffffffff","",0,{{380862,10541,0,1,"find the hottest area of fire plume ridge",0,"In Un'Goro Crater, use Krakle's Thermometer at hot spots on Fire Plume Ridge until you find the hottest one."}},true},
+        [7102]={7102,"Towers and Bunkers",2597,"ffffffffffffffff","A",0,{{383788,13778,0,1,"banner destroyed",0,"In Alterac Valley, enter a Horde-controlled tower or bunker and pull out the banner inside. You do not need to wait for the structure to be destroyed."}},true},
+        [8306]={8306,"Into The Maw of Madness",1377,"ffffffffffffffff","",0,{{382291,15215,0,1,"the fate of mistress natalia mar'alith",0,"Before searching Hive'Regal in southern Silithus for Mistress Natalia, speak to the dwarves at Bronzebeard's camp for advice."}},true},
+        [91770]={91770,"Bark Bite",616,"ffffffffffffffff","",0,{{463415,248366,0,1,"fraxinus soothed",0,"Apply the supplied poultice to Fraxinus where his bark is split and leaking sap."}},true},
+        [92528]={92528,"Among the Faithful",16593,"ffffffffffffffff","",0,{{464975,252078,0,1,"learn about the cultists' plans",0,"Look around Falaath Village in the Shen'dar Highlands for clues about the cult's plans."}},true},
+        [92595]={92595,"The Windshapers",16593,"aa2aaaaa4e0ab3b2","H",0,{{465192,251902,0,1,"listen to illaya",0,"Speak with Illaya Amberwind and listen to her account of the Windshapers."}},true},
+        [92708]={92708,"A Grand Adventure",16593,"aa2aaaaa4e0ab3b2","H",0,{{478339,273972,0,1,"listen to ayessa",0,"Speak with Ayessa Dawnsinger and listen to her plans for the missing wind spirits."}},true},
+        [92709]={92709,"A Grand Adventure",16593,"55155555b1354c4d","A",0,{{478338,273972,0,1,"listen to elaadrin",0,"Speak with Elaadrin Evengale in Valanaar and listen to his account of the mission."}},true},
+        [92872]={92872,"Dutiful Steps",45,"55155555b1354c4d","A",0,{{476295,269668,0,1,"pouch of tomb dust thrown into the sea behind stromgarde",0,"Go to the cliffs behind Stromgarde Keep and cast the Pouch of Tomb Dust into the Great Sea. Then return to the crypt."}},true},
+        [95108]={95108,"Mystic Mix",616,"ffffffffffffffff","",0,{{470230,260373,0,1,"first cauldron destroyed",2,"Smash the first Deadwood Cauldron inside Deadwood Den. The Death Mystic kills have their own counter."},{470229,260374,0,1,"second cauldron destroyed",0,"Smash the second Deadwood Cauldron inside Deadwood Den. The Death Mystic kills have their own counter."}},true},
+        [95262]={95262,"The Secret Prison",16620,"55155555b1354c4d","A",0,{{470213,264861,0,1,"learn what became of varian wrynn",1,"Read the Perfumed Note in Alcaz Prison to learn what happened to Varian. The Blazeroar objective is tracked separately."}},true},
+        [95309]={95309,"No Orc Left Behind",16620,"aa2aaaaa4e0ab3b2","H",0,{{472860,257016,0,1,"find commander folkar",0,"Defeat Katerina the Cleaner in Alcaz Prison, then look for Commander Folkar. The native counter concerns finding Folkar."}},true},
+        [95321]={95321,"Tazzik's Dues",16591,"ffffffffffffffff","",0,{{470255,260857,0,1,"tazzik confronted",0,"Return to Steamwheedle Port in Tanaris and confront Tazzik there, rather than looking for him at the arena."}},true},
+        [95454]={95454,"The Honor of the Kor'kron",16620,"aa2aaaaa4e0ab3b2","H",0,{{472990,264861,0,1,"read the note on the ground",1,"Read the Perfumed Note on the ground in Alcaz Prison. The Blazeroar objective is tracked separately."}},true},
+        [95534]={95534,"Strahnbrad Mystery",36,"ffffffffffffffff","",0,{{470850,217305,0,1,"discover the fiery mystery of strahnbrad",0,"Look into the old bellows at Strahnbrad, then report what you learn in town in Hillsbrad."}},true},
+        [96435]={96435,"A Fitting End",616,"ffffffffffffffff","",0,{{474262,266513,0,1,"warlock bones thrown on slime altar",0,"Follow the road west from Felflick to the bone pile near the slime pools and throw the Warlock Bones there."}},true},
+        [96979]={96979,"Sacred Refreshment",616,"ffffffffffffffff","",0,{{474629,267213,0,1,"galvinquam's drinking gourd refilled",2,"Fill Galvinquam Leafsyre's drinking gourd at the waterfall ahead in Mount Hyjal."}},true},
+        [97222]={97222,"Gatehouse Goods",1519,"ffffffffffffffff","A",0,{{475500,268571,0,1,"gatehouse shipment delivered",2,"Carry the Gatehouse Shipment up the stairs inside Trias' Cheese and leave it outside the Gatehouse stockroom door."}},true},
+        [97292]={97292,"Unending Torment",16611,"aa2aaaaa4e0ab3b2","H",0,{{475750,272513,0,1,"hissing serum administered",1,"Use the Hissing Serum on the apparatus dripping above Othmar's body, not on Othmar himself."}},true},
+        [98059]={98059,"Hillsbrad's Hoard",267,"55155555b1354c4d","A",0,{{476843,270424,0,1,"sealed company request delivered to hillsbrad council",4,"Set the Sealed Company Request on the bookkeeping table inside Hillsbrad's town hall."}},true},
+        [98386]={98386,"Alther's Mill",44,"ffffffffffffffff","A",0,{{477504,271912,0,6,"tarantula egg destroyed",0,"At Alther's Mill in Redridge, destroy the Tarantula Eggs separately. Greater Tarantula kills count toward the other objective."}},true},
         [434]={434,"The Attack!",1519,"ffffffffffffffff","A",0,{{380179,1754,0,1,"lord gregor lescovar slain",0,"If the encounter hasn’t started, wait in the garden for Lescovar and Marzon to finish talking before attacking."},{380180,1755,0,1,"marzon the silent blade slain",1,"If the encounter hasn’t started, wait in the garden for Lescovar and Marzon to finish talking before attacking."}}},
         [1955]={1955,"The Exorcism",0,"ffffffffffffffff","",8,{{381968,6549,0,1,"demon of the orb slain",0,"Let Tabetha release the demon from the orb, then defeat it before it retreats."}}},
         [4734]={4734,"Egg Freezing",1583,"ffffffffffffffff","",0,{{383216,12286,1,1,"eggscilloscope prototype",0,"Use the Eggscilloscope Prototype on a dragon egg in the Blackrock Spire Rookery."}}},
@@ -6235,6 +6258,7 @@ do
         if not public(o,"table") or not public(o.type,"string") or not public(o.finished,"boolean") or o.finished
             or not public(o.text,"string") or #o.text>170 then return end
         local k,t=o.type,r[3]
+        if p[8] and k~="monster" then return end
         if t==0 and k~="monster" and k~="kill" or t==1 and k~="item"
             or t==3 and k~="talk" and k~="talkTo" then return end
         local clean=cleanObjective(o.text)
@@ -6270,6 +6294,7 @@ do
         if build~=71346 or version~="1.60.1" then return end
         local Q=C_QuestLog
         if value(Q and Q.IsOnQuest,qid)~=true then return end
+        if p[8] and (value(Q.ReadyForTurnIn,qid)~=false or value(Q.IsQuestFlaggedCompleted,qid)~=false) then return end
         local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
         if not def or def[9]~=p[2] or def[3]~=p[3] or def[5]~=p[4] or value(Q.GetTitleForQuestID,qid)~=p[2] then return end
         local index=value(Q.GetLogIndexForQuestID,qid)
@@ -6305,7 +6330,13 @@ do
                     if not public(candidate,"table") or not public(candidate.type,"string")
                         or not (public(candidate.text,"string") or public(candidate.text,"nil")) then return end
                     if candidate==o then found=found+1
-                    elseif public(candidate.text,"string") then
+                    else
+                        if p[8] then
+                            for _,key in ipairs(fieldRecordFields) do
+                                local alias=candidate[key]
+                                if not public(alias,"nil") and (not pos(alias) or alias==r[1]) then return end
+                            end
+                        end
                         local caption=cleanObjective(candidate.text)
                         if caption and caption:gsub("[%.!]+$","")==r[5] then return end
                     end

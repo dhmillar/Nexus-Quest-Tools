@@ -10685,16 +10685,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function w:HasFreshLevelingRewardInput()
         local s,Q=autoProspectSnapshot(self)
         local reward=_G.GetQuestLogRewardXP
-        if not s or prospectCensus~=s or type(reward)~="function" then return false end
+        if not s or prospectCensus~=s or (type(reward)~="function"
+            and type(Q.GetQuestRewardXP)~="function") then return false end
         local panel,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
         local open=panel and accept and read(panel.IsVisible,panel)==true
             and read(accept.IsVisible,accept)==true and read(GetQuestID) or nil
         local seen,n={},0
-        for i=1,math.min(4,#(prospectRank or {})) do
+        -- Reserve a small probe for every displayed alternative, even
+        -- when the old XP totals put it below the first four. No map read
+        -- or background scan: at most 36 previously confirmed quest IDs
+        -- per explicit comparison/Leveling visit.
+        for i=1,math.min(10,#(prospectRank or {})) do
             local area=prospectRank[i]
             local perArea=0
             for j,row in ipairs(area.rows) do
-                if j>16 or n>=24 or perArea>=6 then break end
+                if j>16 or n>=36 or perArea>=(i<=4 and 6 or 2) then break end
                 local q=row.id
                 local src=id(q) and area.sources[q]
                 local prior=src and src.quest
@@ -10707,6 +10712,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     and read(Q.IsQuestDisabledForSession,q)~=true then
                     seen[q],n,perArea=true,n+1,perArea+1
                     local total=read(reward,q) -- first result is the player's total, not base XP
+                    if not id(total) then total=read(Q.GetQuestRewardXP,q) end
                     if id(total) and total~=prior.exactXP then return true end
                 end
             end

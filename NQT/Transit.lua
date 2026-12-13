@@ -1478,6 +1478,84 @@ end
 -- Typed handoff for a final pin, not a walk to a dock or an arrival/ETA
 -- claim. Retain original goal and expose both unverified ground legs.
 -- Only existing witnessed ship/zeppelin stops are candidates here.
+-- Path 11167's exact Auberdine terminus is not the other Auberdine
+-- pier. A Wetlands pin journey can stay on the same ferry at Southshore.
+-- Require the current dry player and exact raw user pin; no dock walks.
+local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
+    local maps,character,db=C_Map,AT.char,AT.db
+    if side~="Alliance" or origin.map~=1437 or goal.map~=1439
+        or (tx-auberdineLoop.wx)^2+(ty-auberdineLoop.wy)^2>.10^2
+        or not maps or not character or not db then return end
+    local best,pose,forward,inverse,body=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,UnitPosition
+    local get,has,info,city,vec=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetMapInfo,maps.IsCityMap,CreateVector2D
+    local pin,selectNav,ground=AT.GetManualTaxiWalkingPin,AT.GetWalkingNavigationID,AT.IsRecoveredWaypointOriginGround
+    local native=AT.GetNativeUserWaypoint
+    local build=buildEpoch()
+    local api,addon=OpenMapAPI,OpenMap
+    local resolve=ordinary(addon) and type(addon)=="table" and addon.GetModule
+    local module=safe(resolve,addon,"worldmap",true)
+    local openRead=ordinary(module) and type(module)=="table" and module.WaypointPoint
+    local a,owner,epoch,kind=safe(pin,goal.map)
+    local function same(p)
+        return checkedPoint(p) and p.map==goal.map and p.x==goal.x and p.y==goal.y
+    end
+    if not (same(a) and owner and num(epoch) and (kind=="native" or kind=="openmap")) then return end
+    local function provenance()
+        return rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(db,AT.db)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap)
+            and rawequal(body,UnitPosition) and rawequal(vec,CreateVector2D)
+            and rawequal(pin,AT.GetManualTaxiWalkingPin) and rawequal(selectNav,AT.GetWalkingNavigationID)
+            and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(native,AT.GetNativeUserWaypoint)
+            and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+            and (addon==nil and api==nil or type(addon)=="table" and ordinary(addon)
+                and rawequal(addon.GetModule,resolve) and ordinary(module) and type(module)=="table"
+                and rawequal(module.WaypointPoint,openRead))
+    end
+    local function ownerNow()
+        local q,mode=safe(selectNav)
+        local p,w,e,k=safe(pin,goal.map)
+        if not (num(q) and q==-1 and ordinary(mode) and mode=="waypoint" and same(p)
+            and rawequal(w,owner) and num(e) and e==epoch and ordinary(k) and k==kind) then return false end
+        if module then
+            if not rawequal(safe(resolve,addon,"worldmap",true),module) or type(openRead)~="function"
+                or not ordinary(openRead) then return false end
+            local ok,chart,u,v,owns=pcall(openRead)
+            if not (ok and ordinary(chart) and ordinary(u) and ordinary(v) and ordinary(owns)) then return false end
+            if kind=="openmap" then
+                local readable,stock=pcall(get)
+                return readable and ordinary(stock) and stock==nil and safe(has)==false
+                    and num(chart) and chart==goal.map and num(u) and u==goal.x and num(v) and v==goal.y and owns==true
+            end
+            if chart~=nil or u~=nil or v~=nil or owns~=nil and owns~=false then return false end
+        elseif kind~="native" then return false end
+        return safe(has)==true and same(safe(native))
+    end
+    local function current()
+        if not (provenance() and transitEnabled() and verifiedTransportBuild() and buildEpoch()==build
+            and safe(UnitFactionGroup,"player")=="Alliance" and safe(best,"player")==origin.map
+            and safe(IsIndoors)==false and safe(IsInInstance)==false and safe(IsSwimming)==false
+            and safe(IsFalling)==false and safe(IsFlying)==false and safe(InCombatLockdown)==false
+            and safe(UnitOnTaxi,"player")==false and safe(UnitInVehicle,"player")==false
+            and safe(UnitIsDeadOrGhost,"player")==false and safe(city,origin.map)==false
+            and safe(city,goal.map)==false and classicTravelChart(origin.map,0,false)
+            and classicTravelChart(goal.map,1,false) and ownerNow()) then return false end
+        local a,b=coordinates(safe(pose,origin.map,"player"))
+        local X,Y,Z,w=safe(body,"player")
+        if a~=origin.x or b~=origin.y or not (num(X) and num(Y) and num(Z) and num(w)
+            and w==0 and (X-x)^2+(Y-y)^2<=.10^2 and safe(ground,origin,0,X,Y,Z)==true) then return false end
+        local area,gx,gy=fromMap(goal.map,goal)
+        if area~=1 or (gx-tx)^2+(gy-ty)^2>1e-10 then return false end
+        local id,v=safe(inverse,area,safe(vec,gx,gy),goal.map)
+        local u,k=coordinates(v)
+        return num(id) and id==goal.map and u and math.abs(u-goal.x)<=1e-7 and math.abs(k-goal.y)<=1e-7
+            and provenance() and ownerNow()
+    end
+    if current() then return current end
+end
 function AT.GetOverseasPinCrossings(origin,goal)
     if not transitEnabled() or not verifiedTransportBuild() or not checkedPoint(origin) or not checkedPoint(goal)
         or safe(IsIndoors)~=false or safe(IsInInstance)~=false or safe(IsSwimming)~=false
@@ -1660,6 +1738,21 @@ function AT.GetOverseasPinCrossings(origin,goal)
             for _,trip in ipairs(remoteCircuit) do crossing(trip[1],trip[2],"ferry",trip[3]) end
         end
     end
+    local through,current
+    if not targetStock and not ownsOrigin and startWorld==0 and endWorld==1 and side=="Alliance"
+        and origin.map==menethilLoop.map and goal.map==auberdineLoop.map then
+        current=menethilThroughPin(origin,goal,x,y,tx,ty,side)
+        if current then
+            local n=#choices
+            add(menethilLoop,auberdineLoop,"ferry",southshoreLoop)
+            if #choices>n then
+                through=table.remove(choices)
+                through.menethilThrough=true
+                through.instruction=("Board at Menethil Harbor (%.1f, %.1f). Stay aboard at Southshore. Get off at Auberdine. Walking approaches not verified."):format(
+                    through.board.x*100,through.board.y*100)
+            end
+        end
+    end
     table.sort(choices,function(a,b)
         local aLocal=(a.departureLocal and 1 or 0)+(a.arrivalLocal and 1 or 0)
         local bLocal=(b.departureLocal and 1 or 0)+(b.arrivalLocal and 1 or 0)
@@ -1672,6 +1765,7 @@ function AT.GetOverseasPinCrossings(origin,goal)
     -- all previous alternatives in their existing order; do not pretend
     -- the name-only option has an elapsed time or a measured walking cost.
     if named then table.insert(choices,1,named) end
+    if through and current() then table.insert(choices,1,through) end
     -- The synchronous witness is not a cross-frame lease. Revalidate at
     -- the last possible point, after the known harbor transforms.
     if #choices>0 and (not ownsOrigin or recoveredStockPose(origin)
