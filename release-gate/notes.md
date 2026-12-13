@@ -1,2 +1,2 @@
-- OpenMap keeps 32 verified routes for directly placed pins visible during a temporary blank map response when WoW's current chart still verifies the same pin. Path and destination stay unchanged.
-- Dungeon Browse no longer points to the starting NPC by default when a quest is ready to turn in but the hand-in map is unknown. The original pickup remains available through the Pickup map button.
+- The Level Guide and Top 10 now refresh when you turn in and accept a quest without changing your quest log's total count. Once the game confirms the change, the guide stops recommending the pickup you already took.
+- OpenMap redraws the last leg of 32 verified pin routes when the game supplies the missing endpoint, without waiting for the generic retry or changing the rest of the path.
