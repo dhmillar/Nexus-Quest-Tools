@@ -681,7 +681,7 @@ local function buildPanel()
     option(nameplates, "enemyPlayerNames", "Enemy Player Names", -276,
         "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
     option(nameplates, "enemyThreatPercent", "Enemy Threat %", -276,
-        "Show your threat on the left of enemy creature nameplates. 100% is the point where you can pull aggro. Hidden while you hold aggro or when WoW does not report threat.",300,220)
+        "Show your threat percentage left of enemy creature health bars, including while you hold aggro. The label stays blank if WoW does not supply a percentage.",300,220)
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
     option(general,"playerILVLEnabled","Player ILVL",-3,

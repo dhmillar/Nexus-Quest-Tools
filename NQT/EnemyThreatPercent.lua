@@ -127,34 +127,19 @@ local function percent(unit)
     if not valid then return nil, reason end
     local fn = UnitDetailedThreatSituation
     if not plain(fn) or type(fn) ~= "function" then return nil, "threat_api_missing" end
-    local ok, tanking, status, scaled = pcall(fn, "player", unit)
+    local ok, _, _, scaled = pcall(fn, "player", unit)
     if not ok then return nil, "threat_api_refused" end
-    local hiddenTanking, hiddenStatus, hiddenScaled = not plain(tanking), not plain(status), not plain(scaled)
-    if not hiddenTanking and tanking == true then return nil, "holding_aggro" end
-    if not hiddenStatus and type(status) == "number" and (status == 2 or status == 3) then
-        return nil, "holding_aggro"
+    -- The native scaled value is authoritative before, during, and after
+    -- holding aggro. The accompanying state fields never gate the number.
+    if not plain(scaled) then
+        -- Send the opaque scaled number only to the native text sink.
+        return "native", scaled
     end
-    if not hiddenStatus and status ~= nil and status ~= 0 and status ~= 1 then
-        return nil, "invalid_state"
+    if scaled == nil then return nil, "no_native_entry" end
+    if type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge then
+        return nil, "invalid_percentage"
     end
-    if not hiddenScaled then
-        if scaled == nil then return nil, "no_native_entry" end
-        if type(scaled) ~= "number" or scaled ~= scaled or scaled < 0 or scaled == math.huge then
-            return nil, "invalid_percentage"
-        end
-    end
-    local nonTanking = (not hiddenTanking and tanking == false)
-        or (not hiddenStatus and (status == 0 or status == 1))
-    if nonTanking then
-        if hiddenScaled then return "native_text", scaled end
-        return "plain", math.floor(math.min(100, scaled) + 0.5)
-    end
-    if hiddenTanking then
-        -- These opaque values may be passed only to documented native
-        -- display sinks. No Lua formatting, comparisons, or storage.
-        return "native_gate", scaled, tanking
-    end
-    return nil, "no_aggro_state"
+    return "plain", math.floor(scaled + 0.5)
 end
 
 local function makeWidget(parent, isPreview, requireHolder)
@@ -221,7 +206,7 @@ local function update(unit)
     local parent, source, hp, bars, outer = plateLayout(plate, unit)
     if not parent then hide(unit); return source end
     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
-    local mode, value, rawTanking = percent(unit)
+    local mode, value = percent(unit)
     if not mode then hide(unit); return value, source end
     local widget = widgets[parent] or makeWidget(parent, false, source == "plater")
     if not widget then hide(unit); return "widget_unavailable", source end
@@ -233,29 +218,16 @@ local function update(unit)
     end
     local label = widget.label
     drawn[unit] = widget
-    if mode ~= "native_gate" and widget.gated then
-        if not labelWrite(label, "SetAlpha", 1) then hide(unit); return "alpha_refused" end
-        widget.gated = nil
-    end
-    if mode == "native_text" or mode == "native_gate" then
-        if mode == "native_gate" and type(field(label, "SetAlphaFromBoolean")) ~= "function" then
-            hide(unit); return "alpha_unavailable"
-        end
+    if mode == "native" then
         if not widget.native then method(label, "SetTextColor", 1, 0.96, 0.88) end
         widget.value, widget.native = nil, true
         if not labelWrite(label, "SetFormattedText", "%.0f%%", value) then
-            hide(unit); return "format_refused"
-        end
-        if mode == "native_gate" then
-            widget.gated = true
-            if not labelWrite(label, "SetAlphaFromBoolean", rawTanking, 0, 1) then
-                hide(unit); return "alpha_refused"
-            end
+            hide(unit); return "format_refused", source
         end
     else
         widget.native = nil
         if value ~= widget.value then
-            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return "text_refused" end
+            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return "text_refused", source end
             widget.value = value
             if value >= 90 then
                 method(label, "SetTextColor", 1, 0.73, 0.34)
@@ -265,12 +237,12 @@ local function update(unit)
         end
     end
     if widget.holder and method(widget.holder, "IsShown") ~= true then
-        if not labelWrite(widget.holder, "Show") then hide(unit); return "show_refused" end
+        if not labelWrite(widget.holder, "Show") then hide(unit); return "show_refused", source end
     end
     if method(label, "IsShown") ~= true and not labelWrite(label, "Show") then
-        hide(unit); return "show_refused"
+        hide(unit); return "show_refused", source
     end
-    return mode == "native_gate" and "native_gated" or "submitted", source
+    return mode == "native" and "submitted_native" or "submitted", source
 end
 
 local function updateTracked()
@@ -399,18 +371,13 @@ local diagnosticText = {
     not_alive = "The client did not confirm a living enemy.",
     threat_api_missing = "WoW's detailed threat API is unavailable.",
     threat_api_refused = "WoW rejected the detailed threat request.",
-    no_native_entry = "WoW reported no percentage for you on this enemy. Damage it while another player or pet holds aggro.",
-    holding_aggro = "You are holding aggro. The percentage is hidden by design.",
-    invalid_state = "WoW did not report a valid threat state.",
+    no_native_entry = "WoW did not supply your threat percentage for this enemy; the label stays blank.",
     invalid_percentage = "WoW did not report a valid percentage.",
-    no_aggro_state = "WoW did not report whether you are holding aggro.",
-    alpha_unavailable = "WoW's native aggro display gate is unavailable.",
-    alpha_refused = "WoW rejected the native aggro display gate.",
     format_refused = "WoW rejected the native percentage text.",
     text_refused = "The nameplate declined the text update.",
     show_refused = "The nameplate declined the display update.",
-    native_gated = "Number submitted to WoW. Its native gate may still hide it while you hold aggro.",
     submitted = "Number submitted on the selected enemy nameplate.",
+    submitted_native = "WoW supplied a display-only percentage. NQT sent it directly to the nameplate.",
 }
 
 local previewWidgets = setmetatable({}, {__mode = "k"})
