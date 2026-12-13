@@ -73,6 +73,22 @@ local aliases={
 }
 for alias,name in pairs(aliases) do names[alias]=name end
 
+-- Public browse membership uses the same effective relation as the
+-- rest of the addon (including the native dual membership for #8949).
+local browseIDs={}
+for id,list in pairs(quests) do
+    for _,name in ipairs(list) do
+        local k=key(name)
+        browseIDs[k]=browseIDs[k] or {}
+        browseIDs[k][#browseIDs[k]+1]=id
+    end
+end
+for _,list in pairs(browseIDs) do table.sort(list) end
+function AT.GetForeverDungeonBrowseIDs(name)
+    local k=key(name)
+    return k and browseIDs[key(names[k] or name)]
+end
+
 function AT.ForeverDungeonName(instanceID,name)
     local entry=ordinary(instanceID) and catalog[instanceID]
     return entry and entry[1] or names[key(name)]

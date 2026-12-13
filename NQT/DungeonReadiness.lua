@@ -353,6 +353,150 @@ function AT.GetUniqueDungeonQuestRows(place,includeLocked)
     return rows,locks
 end
 
+-- Dungeon Browse's inventory is deliberately independent from the current
+-- recommendation list. A catalog record grants neither eligibility nor a map action.
+do
+    local stages={
+        ready={1,"Ready to turn in"},inProgress={2,"In progress"},available={3,"Available"},
+        waiting={4,"Check quest-log space"},locked={5,"Prerequisite needed"},
+        unknown={6,"Availability unknown"},completed={7,"Completed"},
+        restricted={8,"Different faction"},ineligible={9,"Unavailable"},
+    }
+    local keys={"available","inProgress","ready","completed","waiting","locked","unknown","restricted","ineligible"}
+    local function kindOf(d)
+        local kill,collect
+        for _,goal in ipairs(field(d,10) or {}) do
+            kill=kill or field(goal,1)==1
+            collect=collect or field(goal,1)==2
+        end
+        return kill and (collect and "mixed" or "kill") or collect and "collect" or "other"
+    end
+    local function catalogState(q,f,wait)
+        if field(q,"held")==true then
+            if q.journeyFailed then return "inProgress","Quest failed" end
+            if q.journeyUnavailable then return "inProgress","In log · unavailable" end
+            if q.status=="Turn in" and not wait and not q.journeyLiveIncomplete then return "ready" end
+            if wait then return "inProgress","In progress · reward gated" end
+            return "inProgress"
+        end
+        if field(f,"done")==true then return "completed" end
+        local restrict=field(f,"reason")
+        if restrict=="Different faction" or restrict=="Different race" or restrict=="Different class" then
+            return "restricted",restrict
+        end
+        if restrict then return "ineligible",restrict end
+        local prior=field(q,"dungeonHardPrior") or field(f,"prior")
+        if prior=="unpaid_dungeon_prior" or prior=="held_required_prior" then return "locked" end
+        if prior=="unknown_dungeon_prior" then return "unknown","Prerequisite unverified" end
+        if field(q,"locked")==true or field(q,"dungeonNeedsPrior") then
+            return "unknown","Prerequisite unverified"
+        end
+        if field(q,"journeyFailed") or field(q,"journeyUnavailable") then return "ineligible" end
+        if field(q,"confirmed")==true and field(q,"status")=="Pick up"
+            and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
+                or positive(field(q,"journeyCarriedStartItem"))) then
+            local w=field(q,"waitingForSpace")
+            if w then
+                return "waiting",w=="batch" and "Later pickup" or w=="unknown" and "Check quest-log space" or "Quest log full"
+            end
+            return "available",q.lowXP and "Available · low XP" or nil
+        end
+        if prior then return "unknown","Prerequisite unverified" end
+        if f and f.done==nil then return "unknown","History unknown" end
+        if field(q,"status")=="Recorded start" then return "unknown","Recorded lead" end
+        return "unknown"
+    end
+    function AT.RecordDungeonBrowseFact(facts,place,id,name,level,min,isDone,reason,prior)
+        local members=facts[place]
+        if not members then members={};facts[place]=members end
+        members[id]={name=name,level=level,min=min,done=isDone,reason=reason,prior=prior}
+    end
+    local function prepareCatalog(place,facts,definitionsData)
+        if field(place,"kind")~="dungeon" then return end
+        local live=AT.GetUniqueDungeonQuestRows(place,true)
+        local byID={}
+        local payable={}
+        for _,q in ipairs(live) do
+            byID[q.id]=q
+            if q.held and q.confirmed and q.status=="Turn in" and not q.journeyUnavailable and not q.journeyFailed then
+                payable[q.id]=true
+            end
+        end
+        local waits=safe(AT.GetLevelGuidePaymentWaits,place,function(id)return payable[id] end) or {}
+        local rows,withoutHeld,lookup,seen={},{},{},{}
+        local total={total=0,visible=0}
+        local unknown={total=0,visible=0}
+        for _,k in ipairs(keys) do total[k],unknown[k]=0,0 end
+        local function add(id,base,f)
+            if not positive(id) or seen[id] then return end
+            seen[id]=true
+            local state,text=catalogState(base,f,waits[id])
+            local q={}
+            if base then for k,v in pairs(base) do q[k]=v end end
+            if not base then
+                local d=field(definitionsData,id)
+                q.id=id
+                q.name=title(field(f,"name")) and f.name or title(field(d,9)) and d[9] or "Quest #"..id
+                q.level=field(f,"level") or field(d,2) or 0
+                q.min=field(f,"min") or field(d,1) or 0
+                q.kind=kindOf(d)
+                q.verifiedLevel=positive(q.level)
+                q.efficiency,q.potential,q.work=0,0,1
+                q.confirmed,q.held,q.fits,q.availableHere=false,false,false,false
+                q.status=text or stages[state][2]
+            end
+            local action=state=="ready" or state=="inProgress" or state=="available" or state=="waiting"
+            q.dungeonCatalogState,q.dungeonCatalogText=state,text or stages[state][2]
+            q.dungeonReference=not action or nil
+            if q.dungeonReference then
+                -- Existing passive giver/chain text can be inspected, but no
+                -- reference may enter a live pickup, XP, or waypoint path.
+                q.confirmed,q.availableHere,q.fits=false,false,false
+                q.exactXP,q.estimatedXP,q.potential,q.efficiency=nil,nil,0,0
+            end
+            rows[#rows+1]=q;lookup[id]=q
+            total[state],total.total=total[state]+1,total.total+1
+            if not q.held then
+                withoutHeld[#withoutHeld+1]=q
+                unknown[state],unknown.total=unknown[state]+1,unknown.total+1
+            end
+        end
+        for id,f in pairs(facts or {}) do add(id,byID[id],f) end
+        for _,q in ipairs(live) do add(q.id,q) end
+        local function less(a,b)
+            local x,y=stages[a.dungeonCatalogState][1],stages[b.dungeonCatalogState][1]
+            if x~=y then return x<y end
+            if a.name~=b.name then return a.name<b.name end
+            return a.id<b.id
+        end
+        table.sort(rows,less);table.sort(withoutHeld,less)
+        total.visible=total.total
+        unknown.visible=unknown.total
+        unknown.total=total.total -- full known total never depends on the checkbox
+        place.dungeonBrowseCatalog={rows=rows,shownWithoutHeld=withoutHeld,byID=lookup,total=total,withoutHeld=unknown}
+        place.catalogCount=total.total
+        return place.dungeonBrowseCatalog
+    end
+    local function getCatalog(place)
+        local c=field(place,"dungeonBrowseCatalog")
+        local facts=field(place,"dungeonCatalogFacts")
+        return c or facts and prepareCatalog(place,facts,AT.ForeverLevelGuideQuests)
+    end
+    function AT.GetDungeonBrowseCatalogRow(place,id)
+        local c=getCatalog(place)
+        return c and c.byID[id]
+    end
+    function AT.GetDungeonBrowseCatalog(place,hideHeld)
+        local c=getCatalog(place)
+        if not c then return nil end
+        -- The caller may add its explicitly inspected hidden row without
+        -- changing the underlying cached index or click-time proof.
+        local out={}
+        for i,q in ipairs(hideHeld and c.shownWithoutHeld or c.rows) do out[i]=q end
+        return out,hideHeld and c.withoutHeld or c.total
+    end
+end
+
 local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
 local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,recheckPhase)
     local Q=C_QuestLog
