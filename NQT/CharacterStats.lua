@@ -73,9 +73,19 @@ local function hasVisibleOwner()
     return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
         and call(pane.GetUnit,pane)=="player"
 end
+local function canShowChrome()
+    local ch,paper=UI.character,_G.PaperDollFrame
+    if not (isEnabled() and ch and UI.stock and ch==_G.CharacterFrame and visible(ch)
+        and visible(paper) and call(ch.IsRightPaneCollapsed,ch)~=true
+        and call(InCombatLockdown)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
+    local sub=field(ch,"activeSubframe")
+    if type(sub)=="string" and sub~="PaperDollFrame" then return false end
+    local side=field(paper,"currentSideBar")
+    -- The main model can remain shown on the Pet or other right pane.
+    return not side or side==UI.stock
+end
 local function canOverlay()
-    return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
-        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
+    return canShowChrome() and hasVisibleOwner()
 end
 -- Give the extension the whole native Character width, but never move or
 -- resize Blizzard's protected panel. Convert scaled bottoms to screen space.
@@ -469,7 +479,7 @@ local function button(parent,caption,callback,highlight)
     b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
     return b
 end
-local function release()
+local function release(keepChrome)
     for _,p in pairs(UI.panels or {}) do
         for _,f in ipairs(p.cards) do
             hideTip(f);hideTip(f.check)
@@ -480,8 +490,10 @@ local function release()
         p.view,p.layout,p.categoryAnchor=nil,nil,nil
         p:Hide()
     end
-    if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
-    if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
+    if not keepChrome then
+        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
+        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
+    end
     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
     UI.flowPlan,UI.autoPlacement=nil,nil
 end
@@ -582,7 +594,7 @@ local function gearSpot(character)
 end
 
 local strataRank={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
-local function stockSpot(ch)
+local function stockSpot(ch,cached)
     local frame=projectionBounds(ch,ch)
     if not frame then return end
     local modes,system,side=ch.ModeTabs,ch.TabSystem,_G.PaperDollSidebarTabs
@@ -652,33 +664,55 @@ local function stockSpot(ch)
         if not not a.exact~=not not b.exact then return not not a.exact end
         return a.a.l<b.a.l
     end)
+
+    local function openSpace(xr,y,size)
+        local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
+        if not (a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156) then return end
+        for _,used in ipairs(others) do if intersects(a,used) then return end end
+        return true
+    end
+    local w,h=frame.r-frame.l,frame.t-frame.b
+    -- A mode flip can rebind or temporarily hide the native compact tab
+    -- objects. Hold the measured place on the main Character frame, not
+    -- an anchor attached to a tab whose lifetime we do not own.
+    if cached and (UI.stockMode or not hasCompactIdentity) and cached.w==w and cached.h==h
+        and openSpace(frame.l+cached.x,frame.t+cached.y,cached.size) then
+        return cached.x,cached.y,cached.size,w,h,cached.reference
+    end
+    local anchor=top[1]
     for _,space in ipairs({3,5,8,24,29,46,53,70}) do
-        local anchor=top[1]
         for size=20,14,-2 do
             local y=anchor and anchor.cy or gy or frame.t-44
             local xr=(anchor and anchor.a.l or right and right.l+18 or frame.r-111)-space
-            local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
-            local free=a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156
-            if free then
-                for _,used in ipairs(others) do if intersects(a,used) then free=false;break end end
-            end
-            if free then
-                if anchor then return anchor.frame,"RIGHT","LEFT",-space,0,size end
-                return ch,"RIGHT","TOPLEFT",xr-frame.l,y-frame.t,size
-            end
+            if openSpace(xr,y,size) then return xr-frame.l,y-frame.t,size,w,h,anchor and anchor.frame end
         end
     end
+end
+local function paintStockButton(b,hover)
+    fill(b.bg,hover and {.11,.27,.44,1} or UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
 end
 local function showStockButton()
     local b,ch=UI.stockButton,UI.character
     if not b or not ch then return end
-    local target,p,rp,x,y,size=stockSpot(ch)
-    if not target then b:Hide();hideTip(b);return end
-    b:ClearAllPoints();b:SetPoint(p,target,rp,x,y);b:SetSize(size,size)
-    -- A native high-strata inner pane can otherwise occlude a correctly
-    -- positioned Character sibling even with a high relative frame level.
-    local z,level="HIGH",b:GetFrameLevel()
-    for _,f in ipairs({ch,target,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
+    if not canShowChrome() then b:Hide();hideTip(b);return end
+    local cached=b.anchor
+    local x,y,size,w,h,reference=stockSpot(ch,cached)
+    if not x then
+        -- A one-frame unreadable owner rect cannot evict a rooted, still
+        -- valid button. A measured collision, however, remains a refusal.
+        if not cached or projectionBounds(ch,ch) then b:Hide();hideTip(b) end
+        return
+    end
+    if not cached or cached.x~=x or cached.y~=y or cached.size~=size then
+        b:ClearAllPoints();b:SetPoint("RIGHT",ch,"TOPLEFT",x,y);b:SetSize(size,size)
+    end
+    b.anchor={x=x,y=y,size=size,w=w,h=h,reference=reference}
+    -- The native stock strip can be above the addon's stats layer. Keep
+    -- at least the last established native stratum during a view switch.
+    local z=call(b.GetFrameStrata,b)
+    if not strataRank[z] or strataRank[z]<strataRank.HIGH or strataRank[z]>strataRank.DIALOG then z="HIGH" end
+    local level=b:GetFrameLevel()
+    for _,f in ipairs({ch,reference or ch,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
         local s=call(f.GetFrameStrata,f)
         if strataRank[s] and strataRank[s]>strataRank[z] and strataRank[s]<=strataRank.DIALOG then z=s end
         level=max(level,(number(call(f.GetFrameLevel,f)) or 0)+9)
@@ -691,7 +725,7 @@ local function showStockButton()
         local a=run[i];local slant=(12-a[2])*.12
         place(t,b,(4+a[1]+slant)*u,(4+a[2])*u,a[3]*u,a[4]*u)
     end
-    fill(b.bg,UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
+    paintStockButton(b,b:IsMouseOver())
     b:Show()
 end
 local function showGear()
@@ -1337,16 +1371,22 @@ local function create(pane,area)
         b.mark={}
         for i=1,7 do b.mark[i]=rect(b,"ARTWORK",{.41,.80,1,1}) end
         b:SetScript("OnClick",function(self)
-            if not canOverlay() or not visible(self) then return end
+            if not canShowChrome() or not visible(self) then return end
+            local o,g=owner()
+            if o~=UI.owner or not o or g~=UI.guid then refresh();return end
             hideTip(self);UI.stockMode=not UI.stockMode;UI.edit=false
             resetScroll();refresh()
+            if GameTooltip and self:IsMouseOver() and visible(self) then
+                tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
+                    "Click to switch the Character stats view.")
+            end
         end)
         b:SetScript("OnEnter",function(self)
-            fill(self.bg,{.11,.27,.44,1})
+            paintStockButton(self,true)
             tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
                 "Click to switch the Character stats view.")
         end)
-        b:SetScript("OnLeave",function(self) hideTip(self);showStockButton() end)
+        b:SetScript("OnLeave",function(self) hideTip(self);paintStockButton(self,false) end)
         b:Hide()
         UI.stockButton=b
         p.normal=b -- compatibility handle, no footer Blizzard control
@@ -1686,13 +1726,15 @@ end
 refresh=function(nativeUpdated)
     if UI.refreshing then return end
     local o,g=owner()
-    if not (canOverlay() and o) then release();return end
+    if not (canShowChrome() and o) then release();return end
     if UI.owner~=o or UI.guid~=g then
         UI.owner,UI.guid=o,g
         UI.stockMode,UI.edit=false,false;resetScroll();release()
     end
-    if UI.stockMode then
-        release()
+    if UI.stockMode or not canOverlay() then
+        -- Clear only NQT's rows. Sidebar data and tab geometry can settle
+        -- later than the main body; retain the exit/return control meanwhile.
+        release(true)
         showGear();showStockButton()
         return
     end
@@ -1710,7 +1752,7 @@ refresh=function(nativeUpdated)
         UI.panel:Show()
         repaint()
     else
-        release()
+        release(true);showGear();showStockButton()
     end
     UI.refreshing=nil
 end
@@ -1727,14 +1769,23 @@ local function attach()
     end)
     if not ok then return end
     UI.stock,UI.character=pane,character
-    pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
-    pane:HookScript("OnHide",function() if isEnabled() then release() end end)
+    local function switched() if isEnabled() then refresh() end end
+    pane:HookScript("OnShow",switched)
+    pane:HookScript("OnHide",switched)
+    local paper=_G.PaperDollFrame
+    if paper and type(paper.HookScript)=="function" then
+        paper:HookScript("OnShow",switched)
+        paper:HookScript("OnHide",switched)
+    end
+    if type(_G.PaperDollFrame_SetSidebar)=="function" then pcall(hooksecurefunc,"PaperDollFrame_SetSidebar",switched) end
+    if type(_G.ToggleCharacter)=="function" then pcall(hooksecurefunc,"ToggleCharacter",switched) end
+    if type(character.SetRightPaneCollapsed)=="function" then
+        pcall(hooksecurefunc,character,"SetRightPaneCollapsed",switched)
+    end
     local function shifted()
-        if canOverlay() and UI.panel then
-            if UI.stockMode then showGear();showStockButton()
-            elseif UI.groups then UI.panel:Show();repaint()
-            else refresh() end
-        end
+        if not (isEnabled() and UI.panel) then return end
+        if canOverlay() and not UI.stockMode and UI.groups then UI.panel:Show();repaint()
+        else refresh() end
     end
     pane:HookScript("OnSizeChanged",shifted)
     character:HookScript("OnSizeChanged",shifted)

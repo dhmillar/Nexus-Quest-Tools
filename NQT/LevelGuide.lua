@@ -4839,16 +4839,18 @@ function AT.BuildLevelGuide(playerLevel,size)
             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
             -- Reuse this held census for a deliberate Leveling visit:
-            -- logged work can become payable before QUEST_LOG_UPDATE.
+            -- logged work can change before QUEST_LOG_UPDATE. Include known
+            -- session blocks so recovery is detectable without the event.
             -- This is a wake hint, not a location, XP or route proof.
             if currentArea and currentArea.kind=="zone" and p.kind=="zone"
                 and (p==currentArea or q.journeyNativeMap==currentMap or q.journeyTurnInMap==currentMap)
-                and q.held and q.confirmed and listedQuestIDs[q.id] and q.fits and not q.lowXP
-                and not (q.journeyActiveRepeat or q.journeyFailed or q.journeyUnavailable or q.waitingForWool
-                    or q.waitingForSilk or q.levelingPayoutDelay or q.levelingReputationDelay
-                    or q.levelingCentaurPayout or q.journeyDialogActor)
+                and q.held and q.confirmed and listedQuestIDs[q.id] and not hiddenQuestIDs[q.id]
+                and (q.fits or q.journeyUnavailable) and not q.lowXP
+                and not (q.journeyActiveRepeat or q.waitingForWool or q.waitingForSilk or q.levelingPayoutDelay
+                    or q.levelingReputationDelay or q.levelingCentaurPayout or q.journeyDialogActor)
                 and (q.status=="In log" or q.status=="Turn in") then
-                levelingLocalHeldPhases[q.id]=q.status
+                local phase=q.journeyFailed and "failed" or q.journeyUnavailable and "disabled" or q.status
+                levelingLocalHeldPhases[q.id]={phase=phase,name=q.name}
             end
             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
                 and not (q.status=="Turn in" and q.levelingPayoutDelay)

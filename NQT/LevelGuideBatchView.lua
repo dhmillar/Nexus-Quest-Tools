@@ -6725,6 +6725,31 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if n==#rows then return n end
     end
     local localWorkOrder={awaiting_hand_in=1,objectives=2,turn_in=3}
+    -- This is explanatory only. Don't resurrect a stale cached block after
+    -- a character/chart change, or let it compete with an actionable plan.
+    local function stalledLocalWork(q,a,s,Q,map,raw,guid,previous)
+        local saved=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[q.id]
+        local phase=saved and saved.phase
+        local stamp=s.levelingOfferIdentity
+        if not ((phase=="failed" or phase=="disabled") and saved.name==q.name and safeTitle(q.name)
+            and (not previous or q.id<previous.id) and stamp and stamp.owner==AT.char and stamp.guid==guid
+            and stamp.level==s.level and stamp.rawMapID==raw and s.rawPlayerMap==raw
+            and stamp.faction==read(UnitFactionGroup,"player")
+            and a.map==map and a.id==s.currentPlaceID and q.journeyNativeMap==map
+            and not (s.completed and s.completed[q.id] or AT.char and AT.char.levelGuideTurnIns
+                and AT.char.levelGuideTurnIns[q.id])
+            and read(Q and Q.IsOnQuest,q.id)==true and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,q.id,true))==map) then return end
+        local failed,disabled=read(Q.IsFailed,q.id),read(Q.IsQuestDisabledForSession,q.id)
+        local index=read(Q.GetLogIndexForQuestID,q.id)
+        local row=id(index) and read(Q.GetInfo,index)
+        if type(row)=="table" and ordinary(row) and id(row.questID) and row.questID==q.id
+            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
+            and ordinary(row.isTask) and row.isTask~=true and safeTitle(row.title)==q.name
+            and (phase=="failed" and failed==true or phase=="disabled" and failed==false and disabled==true) then
+            return {id=q.id,phase=phase,name=q.name}
+        end
+    end
     function pane:ReadCurrentWork()
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
@@ -6733,12 +6758,15 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
-        local best
+        local best,stalled
         for _,a in ipairs(s.places or {}) do
             if a.kind=="zone" then
                 for _,q in ipairs(a.quests or {}) do
                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
+                    if here and q.held and q.confirmed and q.journeyUnavailable then
+                        stalled=stalledLocalWork(q,a,s,Q,map,raw,guid,stalled) or stalled
+                    end
                     if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat or q.levelingPayoutDelay
                         or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
                         or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
@@ -6784,7 +6812,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 end
             end
         end
-        return best
+        return best,stalled
     end
     local function sameWork(a,b)
         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
@@ -6918,6 +6946,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:Hide()
         place(self.dungeonWork,self,15,154,160,28)
         self.dungeonWork:Show()
+    end
+    function pane:PaintStalledWork(work)
+        self.tag:SetText("ALREADY IN YOUR LOG / ON HOLD")
+        self.title:SetText(work.phase=="failed" and "A local quest failed" or "A local quest is unavailable")
+        self.summary:SetText(work.name)
+        self.next:SetText(work.phase=="failed" and "Check the quest log for how to retry. No XP or route is counted."
+            or "WoW reports this quest unavailable for this session. No XP or route is counted.")
     end
     function pane:RenderGate()
         local g=self.unlockGate
@@ -9955,28 +9990,41 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
         return s,Q
     end
-    -- A held local quest can become (or stop being) payable before the
-    -- usual quest event. Never turn a cached log row into a new payout:
-    -- demand an exact native phase/departure, then use one normal census.
+    -- A held local quest can become (or stop being) payable, fail or
+    -- recover before the usual quest event. Demand an exact native phase
+    -- or departure, then let one ordinary census own the new result.
     function w:HasFreshLevelingHeldInput()
         local s,Q=autoProspectSnapshot(self)
         if not (s and self:IsShown() and type(s.levelingLocalHeldPhases)=="table"
             and type(s.listedQuestIDs)=="table" and logCount(s.listedQuestCount)
             and s.listedQuestCount<=50) then return false end
-        for quest,phase in pairs(s.levelingLocalHeldPhases) do
+        for quest,saved in pairs(s.levelingLocalHeldPhases) do
+            local phase=saved.phase
             if s.listedQuestIDs[quest] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest]) then
                 if exactHeldDeparture(Q,quest) then return true end
-                local held,row=exactVisibleNativeHold(Q,quest)
+                local held,row=exactVisibleNativeHold(Q,quest,true)
                 if held then
-                    local ready=read(Q.ReadyForTurnIn,quest)
-                    if phase=="In log" and (ready==true or ready==1)
-                        and read(Q.IsFailed,quest)~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
-                        return true
+                    local failed,disabled=read(Q.IsFailed,quest),read(Q.IsQuestDisabledForSession,quest)
+                    if safeTitle(row.title)==saved.name and ordinary(row.isTask) and row.isTask~=true
+                        and read(Q.IsQuestFlaggedCompleted,quest)==false then
+                        local nativeBlock=failed==true and "failed" or failed==false and disabled==true and "disabled"
+                        if nativeBlock and phase~=nativeBlock then return true end
+                        if (phase=="failed" or phase=="disabled") and failed==false and disabled==false then return true end
+                        -- An explicit disable suffices to withdraw an old
+                        -- ordinary step, even if its failure bit is absent.
+                        if disabled==true and phase~="failed" and phase~="disabled" then return true end
                     end
-                    if phase=="Turn in" and (ready==false or ready==0)
-                        and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
-                        and read(AT.IsQuestReadyForTurnIn,quest)~=true then
-                        return true
+                    if (phase=="In log" or phase=="Turn in") and disabled~=true then
+                        local ready=read(Q.ReadyForTurnIn,quest)
+                        if phase=="In log" and (ready==true or ready==1)
+                            and failed~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
+                            return true
+                        end
+                        if phase=="Turn in" and (ready==false or ready==0)
+                            and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
+                            and read(AT.IsQuestReadyForTurnIn,quest)~=true then
+                            return true
+                        end
                     end
                 end
             end
@@ -10401,9 +10449,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
             emptyPane.dungeonFees=fees
             local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
-            local outdoorWork=planner and knownLevel and knownLocation and not capped
-                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork)
-                and emptyPane:ReadCurrentWork()
+            local outdoorWork,stalledWork
+            if planner and knownLevel and knownLocation and not capped
+                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork) then
+                outdoorWork,stalledWork=emptyPane:ReadCurrentWork()
+            end
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif partyWork then
@@ -10425,6 +10475,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout)
+            elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
+                or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
+                emptyPane:PaintStalledWork(stalledWork)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
