@@ -694,9 +694,17 @@ local function makeWindow()
     local title=label(header,"GameFontNormalLarge");title:SetPoint("TOPLEFT",10,-8);title:SetText("Player ILVL")
     summary=label(window)
     summary:SetPoint("TOPLEFT",16,-39);summary:SetTextColor(.77,.69,.55)
-    local close=button(window,"NQTPlayerILVLClose","×",29,26);close:SetPoint("TOPRIGHT",-9,-8)
+    local function input(b)
+        -- All header controls must win over the mouse-enabled title strip.
+        if b.SetFrameLevel and header.GetFrameLevel then b:SetFrameLevel(header:GetFrameLevel()+2) end
+        b:EnableMouse(true)
+        if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+        if b.Enable then b:Enable() end
+        return b
+    end
+    local close=input(button(window,"NQTPlayerILVLClose","×",29,26));close:SetPoint("TOPRIGHT",-9,-8)
     close:SetScript("OnClick",function() window:Hide() end)
-    local refresh=button(window,"NQTPlayerILVLRefresh","",26,26)
+    local refresh=input(button(window,"NQTPlayerILVLRefresh","",26,26))
     refresh:SetPoint("RIGHT",close,"LEFT",-4,0)
     local arrow=refresh:CreateTexture(nil,"ARTWORK")
     arrow:SetSize(18,18);arrow:SetPoint("CENTER")
@@ -719,16 +727,26 @@ local function makeWindow()
     window.levelColumn=label(window,"GameFontNormal");window.levelColumn:SetText("Item level")
     scroll=CreateFrame("ScrollFrame","NQTPlayerILVLScroll",window,"UIPanelScrollFrameTemplate")
     body=CreateFrame("Frame",nil,scroll);body:SetHeight(1);scroll:SetScrollChild(body)
-    local function check(name,caption,x,y)
-        local b=CreateFrame("CheckButton",name,window,"UICheckButtonTemplate")
-        b:SetSize(21,21);b:SetPoint("TOPLEFT",x,y)
-        local l=label(b);l:SetPoint("LEFT",b,"RIGHT",3,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
-        if b.SetHitRectInsets then b:SetHitRectInsets(0,-69,0,0) end
+    local function check(name,caption,width)
+        -- The caption is inside the CheckButton, not an extended hit area
+        -- across the draggable title. Keep the native checkbox art square.
+        local b=input(CreateFrame("CheckButton",name,window,"UICheckButtonTemplate"))
+        b:SetSize(width,22)
+        if b.SetHitRectInsets then b:SetHitRectInsets(0,0,0,0) end
+        for _,getter in ipairs({"GetNormalTexture","GetPushedTexture","GetHighlightTexture",
+            "GetCheckedTexture","GetDisabledCheckedTexture","GetDisabledTexture"}) do
+            local t=safe(b[getter],b)
+            if t then
+                t:ClearAllPoints();t:SetPoint("LEFT",b,"LEFT",0,0);t:SetSize(21,21)
+            end
+        end
+        local l=label(b);l:SetPoint("LEFT",b,"LEFT",24,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
         return b
     end
-    stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",138,-10)
-    stats.shareCheck=check("NQTPlayerILVLShareStats","Share with this group",16,-66)
-    if stats.shareCheck.SetHitRectInsets then stats.shareCheck:SetHitRectInsets(0,-119,0,0) end
+    stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",102)
+    stats.viewCheck:SetPoint("TOPRIGHT",-13,-39)
+    stats.shareCheck=check("NQTPlayerILVLShareStats","Share with this group",150)
+    stats.shareCheck:SetPoint("TOPLEFT",16,-66)
     stats.viewCheck:SetScript("OnClick",function(self)
         if not shown(window) or not active then return end
         stats.show=self:GetChecked()==true
@@ -745,7 +763,7 @@ local function makeWindow()
         elseif not statsVisible() then frame:UnregisterEvent("CHAT_MSG_ADDON") end
         layoutStats()
     end)
-    stats.modeButton=button(window,"NQTPlayerILVLStatMode","Melee",88,21)
+    stats.modeButton=input(button(window,"NQTPlayerILVLStatMode","Melee",88,21))
     stats.modeButton:SetPoint("TOPRIGHT",-13,-66)
     stats.modeButton:SetScript("OnClick",function()
         if not statsVisible() then return end
