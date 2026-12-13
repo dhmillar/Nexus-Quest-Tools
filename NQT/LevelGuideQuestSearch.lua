@@ -1427,7 +1427,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not payload(completed,"number") or completed<0 or completed>self.resultTotal then completed=0 end
         resultTally:SetText(data and (("%d/%d %s"):format(completed,self.resultTotal,
             data.completionComplete==true and "Completed" or "confirmed complete")) or "Waiting")
-        local xp=data and self:ReadXPTotals(data.matchedIDs,data.matchedEdges,self.resultProgress)
+        local xp=data and self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress)
         resultXP:SetText(data and xpHeadline("Reward XP",xp) or "")
         self.resultXPFootnote=xpFootnote(xp)
         if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests, check verified requirements, and preview the giver."):format(data.catalogCount))

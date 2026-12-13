@@ -1366,6 +1366,34 @@ local function prospectEvidence(area)
     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
         area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
 end
+-- Top 10 reference lens only. The prospect census has already excluded
+-- held, hidden, completed, wrong-faction, ineligible and locked starts.
+-- Do not count unconfirmed bag finds or turn-in contacts, and never borrow
+-- a cached XP result as a current native offer.
+function AT.GetLevelingTop10CatalogQuest(area,row)
+    if row.action=="investigate" and not row.actionable then
+        local source=area.sources[row.id]
+        local q=source and source.quest
+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+        -- A start coordinate alone does not identify ordinary outdoor
+        -- content (e.g. Darkmoon or the Fishing Extravaganza).
+        if q and q.status=="Recorded start" and d and id(d[3]) then return q end
+    end
+end
+function AT.GetLevelingCatalogComparison(area,level)
+    local c={starts=0,followups=0,near=0,estimated=0,unknown=0}
+    for _,row in ipairs(area.rows) do
+        local q=AT.GetLevelingTop10CatalogQuest(area,row)
+        if q then
+            c.starts=c.starts+1
+            if row.chain then c.followups=c.followups+1 end
+            if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
+            local xp=q.levelingEstimatedXP
+            if id(xp) then c.estimated=c.estimated+xp else c.unknown=c.unknown+1 end
+        end
+    end
+    return c
+end
 -- This receipt compares observations, not a second score. If the
 -- current zone has no recommended start, show "none confirmed", never
 -- "no quests exist" or "the character has completed the zone".
@@ -1499,7 +1527,7 @@ local function prospectProgress(area,level)
         or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end
-local function prospectPreview(area,level)
+local function prospectPreview(area,level,top)
     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(area)
     local parts={("%d available"):format(count+(area.reputationStarts or 0)+(area.feeStarts or 0))}
     if (area.reputationStarts or 0)>0 then parts[#parts+1]=("%d require reputation to earn XP"):format(area.reputationStarts) end
@@ -1507,7 +1535,12 @@ local function prospectPreview(area,level)
     if reported>0 or zero>0 then parts[#parts+1]=rewardNumber(reported).." reported XP" end
     if estimated>0 then parts[#parts+1]=rewardNumber(estimated).." estimated XP" end
     if unknown>0 then parts[#parts+1]=unknown.." rewards unknown" end
-    if scouts>0 then parts[#parts+1]=scouts.." scouts" end
+    if top then
+        local catalog=AT.GetLevelingCatalogComparison(area,level)
+        if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
+        if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
+        if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
+    elseif scouts>0 then parts[#parts+1]=scouts.." scouts" end
     parts[#parts+1]=prospectProgress(area,level)
     return table.concat(parts,"  /  ")
 end
@@ -6534,7 +6567,57 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     if parent.fieldGuide and parent.fieldGuide.StyleAction then parent.fieldGuide.StyleAction(pane.resume,false) end
     pane.resume:Hide()
-    local function currentWork()
+    -- A live quest's own map may be known while the game has no
+    -- actionable POI. Allow a short, text-only next action for that exact
+    -- held objective, not a destination, new offer, or XP forecast.
+    local function maplessObjective(q,a,s,map)
+        local Q=C_QuestLog
+        local quest=q.id
+        if not (q.eligible==true and q.status=="In log" and a.map==map
+            and a.id==s.currentPlaceID and q.journeyNativeMap==map
+            and not (q.journeyLocalObjectiveMap or q.journeyReadyElsewhere
+                or q.journeyWingMap or q.journeyBrowseMap or q.journeySplitDungeonProgress
+                or dungeonKind(quest,a) or s.retiredPending and s.retiredPending[quest])
+            and read(IsIndoors)==false
+            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,quest,false))==map
+            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false
+            and read(Q and Q.IsFailed,quest)~=true and read(Q and Q.IsQuestDisabledForSession,quest)~=true) then return end
+        local faction=read(UnitFactionGroup,"player")
+        if faction~="Alliance" and faction~="Horde" then return end
+        local index=read(Q and Q.GetLogIndexForQuestID,quest)
+        local row=id(index) and read(Q and Q.GetInfo,index)
+        if not (type(row)=="table" and id(row.questID) and row.questID==quest
+            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
+            and ordinary(row.isComplete) and (row.isComplete==false or row.isComplete==nil)
+            and safeTitle(row.title)==q.name) then return end
+        local ready=read(Q and Q.ReadyForTurnIn,quest)
+        if ready==true or ready==1 then return end
+        local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
+        local team=advice==true and "Group recommended. "
+            or id(advice) and advice>(s.size or 1) and ("Group of %d suggested. "):format(advice) or nil
+        local list=read(Q and Q.GetQuestObjectives,quest)
+        if type(list)~="table" or #list==0 or #list>24 then return end
+        local first,detail,detailObjective
+        for i,o in ipairs(list) do
+            if i>24 or not ordinary(o) or type(o)~="table" or not ordinary(o.finished)
+                or type(o.finished)~="boolean" then return end
+            if o.finished==false then
+                local text=safeTitle(o.text)
+                if text and #text<=160 and text:find("%S") and not text:find("%$") then
+                    first=first or text
+                    -- Reuse exact objective phase guidance; do not turn
+                    -- the quest's general blurb into an instruction for
+                    -- a step the character already finished.
+                    local hint=safeTitle(read(AT.GetRankQuestNativeFieldHint,quest,o))
+                    if hint and #hint<=174 and not hint:find("%$") and not detail then
+                        detail,detailObjective=hint,text
+                    end
+                end
+            end
+        end
+        if first then return {map=map,textOnly=true,objective=detailObjective or first,hint=detail,faction=faction,team=team} end
+    end
+    function pane:ReadCurrentWork()
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
         local guid=characterKey()
@@ -6555,13 +6638,18 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                         and s.listedQuestIDs and s.listedQuestIDs[q.id] and read(Q and Q.IsOnQuest,q.id)==true
                         and safeTitle(q.name) then
                         local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
+                        -- An exact conflicting chart wins over a native
+                        -- quest's associated area, even without local POIs.
+                        if not data and phase=="objectives" then data=maplessObjective(q,a,s,map) end
                         local actor=data and safeTitle(data.actor)
                         if data and data.map==map and (phase~="turn_in" or actor) then
                             local xp=id(q.exactXP) and q.exactXP or 0
                             if not best or (phase~=best.phase and phase=="turn_in")
-                                or phase==best.phase and (xp>best.xp or xp==best.xp and q.id<best.id) then
-                                local objective
-                                if phase=="objectives" then
+                                or phase==best.phase and (best.textOnly and not data.textOnly
+                                    or (not best.textOnly)==(not data.textOnly) and
+                                        (xp>best.xp or xp==best.xp and q.id<best.id)) then
+                                local objective=data.objective
+                                if phase=="objectives" and not objective then
                                     local list=read(Q and Q.GetQuestObjectives,q.id)
                                     for _,o in ipairs(type(list)=="table" and list or {}) do
                                         if type(o)=="table" and ordinary(o) and ordinary(o.finished) and o.finished==false then
@@ -6572,7 +6660,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                                 end
                                 best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
                                     name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
-                                    xp=xp,quest=q,place=a}
+                                    hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,xp=xp,quest=q,place=a}
                             end
                         end
                     end
@@ -6584,7 +6672,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     local function sameWork(a,b)
         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
             and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
-            and a.x==b.x and a.y==b.y
+            and a.x==b.x and a.y==b.y and a.textOnly==b.textOnly and a.faction==b.faction
+            and (not a.textOnly or a.objective==b.objective and a.hint==b.hint and a.team==b.team)
     end
     pane.localWork=theme.button(pane,"Review local quest",143,28,0,0,function(b)
         local intent=pane.workPress
@@ -6728,9 +6817,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.unlock.caption:SetText(self.readingGate and "Show next chapter" or "Read prerequisite")
         self.unlock:Show()
     end
-    function pane:PaintScoutRecovery(why,hasZones,areas,gate)
+    function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
         local here=safeTitle(w.result.currentPlaceName)
-        self.work=currentWork()
+        self.work=work
         local check
         local rep,fee
         for _,a in ipairs(areas or {}) do
@@ -6751,15 +6840,32 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText(here and ("HERE / "..here) or "LEVELING WORKSPACE")
         if self.work then
             local q=self.work
-            self.title:SetText(q.phase=="turn_in" and "Turn in a quest here" or "Continue a quest here")
+            self.title:SetText(q.phase=="turn_in" and "Turn in a quest here"
+                or q.textOnly and "Continue your current quest" or "Continue a quest here")
             self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
-                or q.name..". "..(q.objective or "Review your current objectives."))
+                or q.name.."\n"..(q.hint or q.objective or "Review your current objectives."))
             self.afterSlot=why=="full" and q.phase=="turn_in"
                 and afterFreeSlot(w.result,frame.activityContextForBoard,frame.activityCache,q,areas) or nil
             self.next:SetText(self.afterSlot and ("After hand-in, recheck %s with the same NPC when a slot opens."):format(self.afterSlot.name)
                 or why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
                 or "No new leveling pickup is verified. This quest is already in your log.")
-            place(self.localWork,self,hasZones and 181 or 15,154,143,28)
+            self.localWork.caption:SetText(q.textOnly and "Review quest steps" or "Review local quest")
+            local actionY=154
+            if q.textOnly then
+                self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
+                self.next:SetText((q.hint and ("Current objective: "..q.objective.."\n") or "")
+                    ..(q.team or "")..(why=="full" and "Quest log full. " or "").."No verified route for this step.")
+                local width=self:GetWidth()
+                local compact=width<490
+                local body,note=compact and 82 or 61,compact and 58 or 45
+                actionY=79+body+note
+                local height=actionY+41
+                place(self,parent,14,14,width,height);place(stripe,self,0,0,3,height)
+                place(self.summary,self,15,68,width-31,body)
+                place(self.next,self,15,71+body,width-31,note)
+                place(self.action,self,171,actionY,compact and 135 or 155,28)
+            end
+            place(self.localWork,self,q.textOnly and 15 or hasZones and 181 or 15,actionY,143,28)
             self.localWork:Show()
         elseif why=="local_unreadable" then
             self.title:SetText("Local quest offers unavailable")
@@ -8550,7 +8656,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaProgress:SetShown(focusedArea~=nil and not focusedArea.heldOnly and not areaPicker.leadMode)
         if focusedArea and not focusedArea.heldOnly then
             areaProgress:SetWidth(math.max(200,canvas:GetWidth()-58))
-            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level)
+            areaProgress:SetText(focusedArea.prospects and prospectPreview(focusedArea,w.result and w.result.level,frame.areaMode=="topZones")
                 or areaProjection(focusedArea,w.result and w.result.level))
         end
     end
@@ -8560,8 +8666,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     comparison:SetAllPoints(areaPicker)
     comparison:Hide()
     areaPicker.zoneComparison=comparison
-    local headings={{"Area",{.91,.83,.70,1}},{"Available",{.48,.88,.78,1}},{"Reported XP",{1,.78,.40,1}},
-        {"Estimated XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}}}
+    local headings={{"Area",{.91,.83,.70,1}},{"Live offers",{.48,.88,.78,1}},{"Game XP",{1,.78,.40,1}},
+        {"Live est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
+        {"Catalog",{.86,.75,.54,1}},{"Catalog est. XP",{.86,.75,.54,1}}}
     local function comparisonInk(parent,caption,tint,font)
         local o=theme.label(parent,font or "GameFontHighlightSmall",caption,tint)
         o:SetWordWrap(false)
@@ -8576,11 +8683,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-28)
         local body=width-82
         local gx,tw={3},{}
-        local a6=math.max(65,math.floor(body*.132))
-        local xp=math.max(80,math.floor(body*.159))
-        local unknown=math.max(80,math.floor(body*.146))
-        tw[1],tw[2],tw[3],tw[4],tw[5]=body-a6-2*xp-unknown,a6,xp,xp,unknown
-        for i=2,5 do gx[i]=gx[i-1]+tw[i-1] end
+        tw[1]=body
+        for i,spec in ipairs({{62,.100},{59,.097},{76,.116},{75,.112},{61,.092},{92,.133}}) do
+            tw[i+1]=math.max(spec[1],math.floor(body*spec[2]))
+            tw[1]=tw[1]-tw[i+1]
+        end
+        for i=2,#headings do gx[i]=gx[i-1]+tw[i-1] end
         for i,h in ipairs(comparison.headings) do column(h,comparison,14+gx[i],58,tw[i]-5,16) end
         return gx,tw
     end
@@ -8605,6 +8713,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row.comparison[j]=comparisonInk(row,"",headings[j][2],"GameFontHighlight")
             row.comparison[j]:Hide()
         end
+        row.catalogFollowups=comparisonInk(row,"",headings[6][2])
+        row.catalogUnknown=comparisonInk(row,"",headings[7][2])
+        row.catalogFollowups:Hide();row.catalogUnknown:Hide()
         row.preview=theme.button(row,"Preview",76,20,0,0,function()
             if row.area then areaChoice,areaPage,areaNotice=row.area,1,nil;frame:Update() end
         end)
@@ -9865,6 +9976,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         comparison:Hide()
         for _,row in ipairs(list) do
             row.compareRule:Hide()
+            row.catalogFollowups:Hide();row.catalogUnknown:Hide()
             for j=2,#headings do row.comparison[j]:Hide() end
         end
         local level=w.result and w.result.level
@@ -9952,7 +10064,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
         areaTitle:Show();areaHint:Show()
         local output={}
-        local comparisonRanks,groupComparisons
+        local comparisonRanks,groupComparisons,catalogRanks,catalogByArea
         local recordedPreview=selected and recordedOnly and #selected.rows==0 and #selected.blocked==0
         local leadButton=areaPicker.leadToggle
         local canBrowseLeads=leadButton and selected and not capped and not selected.heldOnly
@@ -9968,27 +10080,50 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if selected then
             if not showLeads then
-                for _,q in ipairs(selected.rows) do output[#output+1]=q end
+                for _,q in ipairs(selected.rows) do
+                    if not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q) then output[#output+1]=q end
+                end
                 for _,q in ipairs(selected.blocked) do output[#output+1]=q end
             end
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
             end
         elseif top and not selected and not recordedOnly and knownLevel and not capped then
-            -- Top 10 numerals apply only to confirmed leveling prospects.
-            -- Unconfirmed references stay inspectable below those results;
-            -- order them for review, not by hypothetical rewards.
-            comparisonRanks={}
+            comparisonRanks,catalogRanks={},{}
+            -- Native offers keep their own priority. Separate catalog
+            -- reference order cannot change Auto, Compare Plans or Follow.
             for _,a in ipairs(topZones) do
                 if a.confirmed>(a.pickupZero or 0) and not AT.LevelingPartyDeferredArea(a) then
                     output[#output+1]=a;comparisonRanks[a.id]=#output
                 end
             end
-            local other={}
+            if comparison.catalogAreas~=areas then
+                comparison.catalogAreas,comparison.catalogByArea=areas,{}
+                for _,a in ipairs(areas) do comparison.catalogByArea[a.id]=AT.GetLevelingCatalogComparison(a,level) end
+            end
+            catalogByArea=comparison.catalogByArea
+            local catalog,other={},{}
             for _,a in ipairs(areas) do
-                if not comparisonRanks[a.id] and (a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a)) then
-                    other[#other+1]=a
+                if not comparisonRanks[a.id] then
+                    if catalogByArea[a.id].starts>0 then catalog[#catalog+1]=a
+                    elseif a.confirmed<=(a.pickupZero or 0) or AT.LevelingPartyDeferredArea(a) then other[#other+1]=a end
                 end
+            end
+            table.sort(catalog,function(a,b)
+                local x,y=catalogByArea[a.id],catalogByArea[b.id]
+                -- Compare level-fit and depth before XP. A missing reward
+                -- is never a zero, and partial estimates are not full totals.
+                if x.near~=y.near then return x.near>y.near end
+                if x.starts~=y.starts then return x.starts>y.starts end
+                if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
+                if x.unknown~=y.unknown then return x.unknown<y.unknown end
+                if a.here~=b.here then return a.here end
+                if a.name~=b.name then return a.name<b.name end
+                return a.id<b.id
+            end)
+            for i,a in ipairs(catalog) do
+                if #output>=10 then break end
+                output[#output+1]=a;catalogRanks[a.id]=i
             end
             local function gap(a)
                 if id(a.lo) and id(a.hi) then return math.max(0,a.lo-level,level-a.hi) end
@@ -10015,7 +10150,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
             or showLeads and ("Recorded starts: "..selected.name)
             or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
-            or (comparisonRanks and not next(comparisonRanks) and #output>0 and "Zone previews / No ranked leveling plans"
+            or (comparisonRanks and not next(comparisonRanks) and not next(catalogRanks) and #output>0 and "Zone previews / No ranked leveling plans"
                 or top and "Top 10 leveling zones" or "Best areas to level"))
         local first=planner and selected and selected.rows[1]
         local localStart=first and (not first.crossChartWork and selected.here or first.crossChartWork
@@ -10029,19 +10164,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local contextHint=prospectView and (not knownLevel and "Waiting for your character level. Recommendations will resume when the game reports it."
             or capped and "Level cap reached. Open Dungeons for dungeon quests."
             or not knownLocation and (planner and "Your current location is unavailable. Preview known areas in Top 10 Zones."
-                or "Your current location is unavailable. Area charts are previews only.")
+                or "Current location unavailable. Catalog choices still use your level and quest history.")
             or top and not selected and frame.localOffersPending
-                and "Local offers are unreadable. Other confirmed zones are shown; no previous local XP is counted."
+                and "Local offers unreadable. Catalog numbers are references, not current offers."
             or not selected and #output==0 and (not w.result.historyLoaded
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-            or comparisonRanks and #output>0 and (not next(comparisonRanks)
-                and (groupComparisons and "Confirmed group offers are shown without a rank for this party choice."
-                    or "Unranked references only. No confirmed leveling pickup; check a quest giver before traveling.")
-                or (questlogSlots(C_QuestLog,w.result)==0
-                    and "Quest log full. Compare confirmed pickups for later; unranked leads remain unconfirmed."
-                    or "Completed and active quests excluded. Unranked scout leads are unconfirmed."))
+            or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
+                    and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
+                or next(catalogRanks) and "# = live offers  /  ~ = catalog ranked by level-fit and remaining starts. Confirm at the quest giver."
+                or not next(comparisonRanks) and groupComparisons
+                    and "Confirmed group offers are shown without a rank for this party choice."
+                or "Live offers only. Active and completed quests are excluded.")
             or top and not selected and (w.result.historyLoaded and
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")
@@ -10074,6 +10209,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
             emptyPane.dungeonFees=fees
             local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result)
+            local outdoorWork=planner and knownLevel and knownLocation and not capped
+                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork)
+                and emptyPane:ReadCurrentWork()
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
             elseif partyWork then
@@ -10095,8 +10233,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout)
-            elseif gate or scoutRecovery and not (autoNext or heldReview) then
-                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate)
+            elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
+                emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
                 local ready=bag.disposition=="actionable"
                 if bag==autoNext then
@@ -10136,7 +10274,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local comparing=top and not selected and not recordedOnly and #output>0
         comparison:SetShown(comparing)
         local xx,ww
-        if comparing then xx,ww=compareColumns() end
+        if comparing then xx,ww=compareColumns()
+        elseif not top then comparison.catalogAreas,comparison.catalogByArea=nil,nil end
         local frameHeight=canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP-AREA_ROW_TOP-AREA_ROW_HEIGHT
         local slots=math.max(1,math.min(PAGE,1+math.floor(available/AREA_ROW_STRIDE)))
@@ -10159,19 +10298,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if item then
                 local ordinal=comparing and (comparisonRanks and comparisonRanks[item.id]
                     or not comparisonRanks and ((areaPage-1)*areaPageSize+i))
-                row.name:SetText((ordinal and ("#%d   "):format(ordinal) or "")..(safeTitle(item.name) or "Unknown quest"))
+                local refRank=comparing and catalogRanks and catalogRanks[item.id]
+                row.name:SetText((ordinal and ("#%d   "):format(ordinal)
+                    or refRank and ("~%d   "):format(refRank) or "")..(safeTitle(item.name) or "Unknown quest"))
                 row.name:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
                 row.detail:SetWidth(comparing and ww[1]-8 or math.max(200,canvas:GetWidth()-230))
                 row.preview:ClearAllPoints()
                 row.preview:SetPoint("RIGHT",row,"RIGHT",comparing and 0 or -88,0)
                 if comparing then
                     local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
+                    local catalog=catalogByArea and catalogByArea[item.id]
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
                     local unpayable,fees=item.reputationStarts or 0,item.feeStarts or 0
                     if not ordinal then
                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
                             or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
-                            or count==0 and "Scout only" or "Zero XP")
+                            or refRank and "Catalog check" or count==0 and "Scout only" or "Zero XP")
                             ..(caption~="" and "  /  "..caption or "")
                     elseif unpayable>0 or fees>0 then
                         caption=(caption..(unpayable>0 and (" | %d need rep."):format(unpayable) or "")
@@ -10179,20 +10321,32 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                     if count==0 and unpayable==0 and fees==0 and (item.projectedCount or 0)>0 then
                         caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
-                    elseif scouts>0 then
-                        caption=caption..(caption~="" and "  /  " or "")..("%d %s"):format(scouts,scouts==1 and "scout" or "scouts")
                     end
                     row.detail:SetText(caption)
-                    -- Dashes denote absent evidence, not a zero-XP quest. The
-                    -- unknown count applies only to the same confirmed offers.
+                    -- The tiers are not additive. Unknown catalog rewards
+                    -- are not zero and a partial estimate is only a subtotal.
+                    local hasCatalog=catalog and catalog.starts>0
                     local values={[2]=tostring(count+unpayable+fees),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
-                        [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown)}
+                        [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown),
+                        [6]=hasCatalog and tostring(catalog.starts) or "—",
+                        [7]=hasCatalog and (catalog.estimated>0 and ("~"..rewardNumber(catalog.estimated)) or "Unknown") or "—"}
                     for j=2,#headings do
                         local c=row.comparison[j]
-                        column(c,row,xx[j],10,ww[j]-5,18)
+                        column(c,row,xx[j],j>=6 and hasCatalog and 3 or 10,ww[j]-5,18)
                         c:SetText(values[j]);c:Show()
                     end
-                    column(row.compareRule,row,0,AREA_ROW_HEIGHT-1,xx[5]+ww[5]-3,1)
+                    if hasCatalog then
+                        if catalog.followups>0 then
+                            column(row.catalogFollowups,row,xx[6],21,ww[6]-5,13)
+                            row.catalogFollowups:SetText(catalog.followups.." follow-up");row.catalogFollowups:Show()
+                        end
+                        if catalog.unknown>0 then
+                            column(row.catalogUnknown,row,xx[7],21,ww[7]-5,13)
+                            row.catalogUnknown:SetText(catalog.unknown.." unknown");row.catalogUnknown:Show()
+                        end
+                    end
+                    local last=#headings
+                    column(row.compareRule,row,0,AREA_ROW_HEIGHT-1,xx[last]+ww[last]-3,1)
                     row.compareRule:Show();row.preview:Show();row.browse:Hide()
                 elseif selected then
                     local summaries={turn_in="Turn in",objective="Do objectives",pick_up="Pick up"}

@@ -456,6 +456,10 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     end
     local complete,checked=0,0
     local evidenceAvailable=countProgress and snapshot.historyAvailable==true
+    local rewardRows=wantXP and (countProgress and {} or matched) or nil
+    local db=rewardRows and AT.NQTDB
+    local measured=db and db.GuideMeasuredQuestXP
+    local observed=db and db.GuideSameLevelObservedXP
     if countProgress then
         -- Check only the displayed rows (or a small, focused filter) when
         -- the client cannot deliver bulk history. Never flag thousands of
@@ -463,16 +467,26 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         for _,r in ipairs(found) do
             r.completed=searchListProgress(r.id,snapshot,not evidenceAvailable)=="completed"
         end
-        for _,id in ipairs(matched) do
+        for index,id in ipairs(matched) do
             local state=searchListProgress(id,snapshot,not evidenceAvailable and total<=64)
             if state=="completed" then complete=complete+1 end
             if state~="unknown" then checked=checked+1 end
+            if rewardRows then
+                local row=c.byID[id]
+                -- Bare IDs suffice for native payouts. Keep exact title and
+                -- provenance only where a recorded reference might apply or
+                -- an explicit internal row must be excluded by the reducer.
+                if row and (row.source=="internal" or state=="not_completed" and row.source~="archive"
+                    and (measured and measured[id] or observed and observed[id])) then
+                    rewardRows[index]={id=id,title=row.title,source=row.source,status=state}
+                else rewardRows[index]=id end
+            end
         end
     end
     return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
         completedCount=countProgress and complete or nil,
         completionComplete=total==0 or countProgress and (evidenceAvailable or checked==total) or false,
-        matchedIDs=wantXP and matched or nil,matchedEdges=relevantEdges,
+        matchedIDs=wantXP and matched or nil,matchedXPRows=rewardRows,matchedEdges=relevantEdges,
         exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
 end
 

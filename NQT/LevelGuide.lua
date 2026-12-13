@@ -2731,6 +2731,10 @@ AT.LevelGuideProjectedChapterChecks={
     [93547]={93407,2482,40833,"Tiala Whitemane"},
     [92328]={92011,2482,249235,"Kaylaena Springwhisper"},
     [96931]={96930,2482,257753,"Curious Crow"},
+    -- Pinned b71346 native QuestV2 next step and independently observed
+    -- Renalard offer (CC BY 4.0). A local contact to check, not a live
+    -- offer, a required edge, or evidence of availability.
+    [92335]={96964,2482,259695,"Renalard",0,54,59,"Ashes of the Legion Ascent","A Clever Creature",.6000,.4922,nil,71346},
     -- Explicitly authenticated local story checkpoints even when the
     -- historical QuestInfo AreaTable category points elsewhere [12].
     -- No data from these chart exceptions authorizes a route or offer.
@@ -2902,7 +2906,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         local v,b=safe(GetBuildInfo)
         b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
         if (locale=="enUS" or locale=="enGB") and plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346) then
-            projectedOwner=true
+            projectedOwner=b
         end
     end
     local centaurReactions,campingSkills,leather={},{},nil
@@ -4284,6 +4288,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                     if not h then score.giver=recordedGiver or carriedLead or chooseGiver(q,p,side,nativeStarts[q] or observedStarts[q]) end
                     local check=projectedOwner and recordedGiver and AT.LevelGuideProjectedChapterChecks[q]
+                    if check and check[13] and check[13]~=projectedOwner then check=nil end
                     local anchor=p
                     if check and check[12] and d[3]==check[12] and currentArea and currentArea.map==check[2]
                         and (check[5]==0 or check[5]==side) then anchor=currentArea end
@@ -14676,14 +14681,61 @@ local function currentQuestView(p,mode,hideHeld)
     end
     return out
 end
+do
+-- Efficient Games, CC BY 4.0; native Forever 1.60.1.71346 exact before/after
+-- template identities, shared item, separate quest/XP records and recorded order:
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json
+-- These records do not assert a new completion prerequisite or a live offer.
+local separateFollowups={
+    [161]={199,"A Dark Threat Looms",2563,18,18,5,5},
+    [724]={723,"Prospect of Faith",4635,40,40,4,5},
+    [831]={830,"The Admiral's Orders",4883,7,7,5,5},
+    [1183]={1182,"Goblin Sponsorship",5852,37,37,5,2},
+    [1196]={1195,"The Sacred Flame",5868,25,29,6,2},
+    [1245]={1244,"The Missing Diplomat",5947,30,30,5,1},
+    [1319]={1253,"The Black Shield",5919,35,35,2,1},
+    [4883]={4882,"Guarding Secrets",12558,59,59,3,5},
+}
+local function exactStep(d,name,item,level,tier)
+    if not (field(d,9)==name and field(d,2)==level and field(d,6)==tier) then return false end
+    local goals=field(d,10)
+    local goal=field(goals,1)
+    return type(goals)=="table" and #goals==1 and field(goal,1)==2 and field(goal,2)==item and field(goal,3)==1
+end
+function AT.IsLevelGuideSeparateLockedFollowup(parent,child,area,mode)
+    if mode~="zones" or field(area,"kind")~="zone" then return false end
+    local childID=field(child,"id")
+    local proof=separateFollowups[childID]
+    if not proof or field(parent,"id")~=proof[1] or parent.held~=true or parent.confirmed~=true
+        or parent.journeyUnavailable or parent.journeyFailed or parent.waitingForSpace or parent.lowXP
+        or child.status~="Locked follow-up" or child.locked~=true or child.confirmed~=false
+        or child.eligible~=true or child.lowXP or child.journeyUnavailable
+        or parent.name~=proof[2] or child.name~=proof[2] then return false end
+    local version,build=safe(GetBuildInfo)
+    if version~="1.60.1" or build~=71346 and build~="71346" then return false end
+    local locale=safe(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return false end
+    local data=AT.ForeverLevelGuideQuests
+    local chain=field(field(AT.NQTDB,"GuideChainPredecessors"),childID)
+    return type(chain)=="table" and #chain==1 and field(chain,1)==proof[1]
+        and exactStep(field(data,proof[1]),proof[2],proof[3],proof[4],proof[6])
+        and exactStep(field(data,childID),proof[2],proof[3],proof[5],proof[7])
+        and safe(Q and Q.IsOnQuest,proof[1])==true and safe(Q and Q.IsFailed,proof[1])~=true
+        and safe(Q and Q.IsOnQuest,childID)==false and safe(Q and Q.IsQuestFlaggedCompleted,childID)==false
+end
+end
+
 -- Summaries honor the displayed filters and do not count a held or unlocked
 -- chain step twice; only separately counted locked steps go in the later total.
 function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
     local r={starts=0,unclassified=0,chain=0,confirmed=0,waitingForSpace=0,leads=0,locked=0,deferredDungeonXP=0,availableXP=0,verifiedXP=0,laterXP=0,unknown=0,laterUnknown=0,estimated=false,laterEstimated=false}
     local ids,variants={},{}
+    local function noteVariant(q)
+        if q.variantKey and not variants[q.variantKey] then variants[q.variantKey]=q end
+    end
     local function reward(q,later)
         if q.id then ids[q.id]=true end
-        if q.variantKey then variants[q.variantKey]=true end
+        noteVariant(q)
         -- A known excluded XP reward is not missing reward data.
         if q.lowXP then return end
         local xp=q.exactXP or q.estimatedXP
@@ -14706,7 +14758,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
         if q.waitingForSpace then
             r.waitingForSpace=r.waitingForSpace+1
             if q.id then ids[q.id]=true end
-            if q.variantKey then variants[q.variantKey]=true end
+            noteVariant(q)
         elseif q.confirmed and not q.journeyUnavailable and not q.journeyFailed and not q.levelingReputationDelay then
             r.confirmed=r.confirmed+1
             if q.chain then r.chain=r.chain+1
@@ -14717,7 +14769,7 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
                 local gate=safe(AT.GetLevelGuideDungeonRewardGate,q,p)
                 if gate then
                     if q.id then ids[q.id]=true end
-                    if q.variantKey then variants[q.variantKey]=true end
+                    noteVariant(q)
                     if gate~="done_here" then r.deferredDungeonXP=r.deferredDungeonXP+1 end
                 else reward(q,false) end
             end
@@ -14726,7 +14778,9 @@ function AT.SummarizeLevelGuideArea(p,rows,mode,kind)
         end
     end
     for _,q in ipairs(p.lockedChains or {}) do
-        if not ids[q.id] and not (q.variantKey and variants[q.variantKey]) and (not kind or kind==q.kind)
+        local parent=q.variantKey and variants[q.variantKey]
+        if not ids[q.id] and (not parent or AT.IsLevelGuideSeparateLockedFollowup(parent,q,p,mode))
+            and (not kind or kind==q.kind)
             and (mode=="forYou" and q.fits or mode~="forYou" and q.availableHere) then
             r.locked=r.locked+1;reward(q,true)
         end
@@ -14807,7 +14861,8 @@ local function renderAreaReward(w,level)
     end
     if sum and sum.confirmed>0 and sum.locked>0 then
         local later=level>=60 and "0 XP" or xpText(sum.laterXP,sum.laterUnknown,sum.laterEstimated)
-        rewards=rewards..(rewards~="" and "  |  " or "")..("%d follow-ups: %s later"):format(sum.locked,later)
+        rewards=rewards..(rewards~="" and "  |  " or "")..("%d %s: %s later"):format(sum.locked,
+            sum.locked==1 and "follow-up" or "follow-ups",later)
     end
     w.heroXP:SetText(rewards)
     fitLine(w.heroXP,w.hero:GetWidth()-25)

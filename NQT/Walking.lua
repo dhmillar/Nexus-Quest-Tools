@@ -3368,6 +3368,7 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         or saved.path.gromgolApproach or saved.path.durotarFloorArc or saved.path.teldrassilFloorArc
         or saved.path.signedAlternative or saved.path.nearbyApproach then return false end
     local open,openRead=saved.openOwner,AT.GetManualTaxiWalkingPin
+    local aliasEnd
     if open then
         -- A direct raw OpenMap location, not a normalized overview or
         -- unloaded placeholder, must own the same complete route.
@@ -3377,8 +3378,12 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
             or saved.path.verifiedTurnInApproach or not finite(r.openEpoch) or r.openEpoch~=nativePinPlacementRevision
             or not rawequal(r.openOwner,open) or not exactDryRetryGoal(open,raw)
             or not exactDryRetryGoal(raw,saved.target) or raw.map~=from.map
-            or not sameExactSurvey(saved.target,saved.path.waypoints[#saved.path.waypoints])
             or not clean(openRead) or type(openRead)~="function" then return false end
+        local terminal=saved.path.waypoints[#saved.path.waypoints]
+        if not sameExactSurvey(raw,terminal) then
+            if not goodPlace(terminal) or terminal.map==raw.map then return false end
+            aliasEnd=terminal
+        end
     elseif not saved.nativeOwner or saved.nativeRawChart~=from.map then return false end
     local world=r.floorWorld
     if world~=0 and world~=1 then return false end
@@ -3454,6 +3459,30 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     if not current() or not samePin()
         or not typed(safe(maps.GetMapInfo,root),root,kind and kind.Continent or 2,947)
         or not zoneChart(r.from.map) or not zoneChart(id) then return false end
+    local aliasMatches
+    if aliasEnd then
+        -- Different charts may encode the same signed terminal. This must
+        -- still be the original exact pin, on the same single dry cell.
+        local goal=saved.target
+        local cell=AT.IsBundledRawStockWaypointCell
+        aliasMatches=function()
+            if not zoneChart(goal.map) or not zoneChart(aliasEnd.map)
+                or not rawequal(cell,AT.IsBundledRawStockWaypointCell) then return false end
+            local gx,gy=toWorld(goal)
+            local ex,ey=toWorld(aliasEnd)
+            if not gx or not ex or (gx-ex)^2+(gy-ey)^2>1e-10 then return false end
+            local gx1,gy1=inverse(goal.map,gx,gy)
+            local ex1,ey1=inverse(aliasEnd.map,gx,gy)
+            if not gx1 or not ex1 or math.abs(gx1-goal.x)>1e-10 or math.abs(gy1-goal.y)>1e-10
+                or math.abs(ex1-aliasEnd.x)>1e-10 or math.abs(ey1-aliasEnd.y)>1e-10 then return false end
+            local u,v=inverse(root,gx,gy)
+            local native=u and safe(hit,root,u,v)
+            return (typed(native,goal.map,zone,root) or typed(native,aliasEnd.map,zone,root))
+                and safe(cell,goal,world,ex,ey)==true and safe(cell,aliasEnd,world,gx,gy)==true
+                and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+        end
+        if not aliasMatches() then return false end
+    end
     local x,y=toWorld(r.from)
     local X,Y=toWorld(from)
     local h,w,p,q=currentFloorSample()
@@ -3507,6 +3536,7 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     if not (finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20
         and current() and providers() and samePin()) then return false end
     if not open then return true end
+    if aliasMatches and (not aliasMatches() or not providers()) then return false end
     -- The addon reader is a separate provider. A late change while it is
     -- answering must not authorize painting the old ground segment.
     local readable,native=pcall(get)
