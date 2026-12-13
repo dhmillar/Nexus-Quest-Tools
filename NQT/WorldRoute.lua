@@ -1597,8 +1597,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             pad.measured=call(AT.CaptureOpenMapMeasuredReadyPaint,snapshot.path,quest,snapshot.selected,pad.module)
             pad.auto=pad.measured
         else
+            pad.explicitReady=kind=="hud" and call(AT.IsQuestTurnInNavigation,quest)==true
             pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
-                kind=="nearby-turn-in",kind=="hud")
+                kind=="nearby-turn-in" or pad.explicitReady,kind=="hud")
         end
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
@@ -1904,7 +1905,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed or pad and pad.autoSource=="guide" then
+        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
@@ -1973,8 +1974,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif pad and pad.autoSource=="guide" then
-                suspendWorldProjection("OpenMap Journey pickup projection incomplete")
+            elseif pad and (pad.autoSource=="guide" or pad.explicitReady) then
+                suspendWorldProjection(pad.explicitReady and "OpenMap hand-in projection incomplete" or "OpenMap Journey pickup projection incomplete")
                 return
             else
                 flush()
@@ -1985,6 +1986,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         if used>0 then
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+            if pad and pad.explicitReady then text="WALK TO QUEST TURN-IN" end
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end
@@ -2030,8 +2032,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
-    local guidePaint=pad and pad.autoSource=="guide"
-    if guidePaint then legend:SetText(text or "") end
+    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady)
+    if earlyLegend then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a
         -- getter during resize/close/repin. Never leave stale pixels behind.
@@ -2085,7 +2087,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
     text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
-    if not guidePaint then legend:SetText(text or "") end
+    if not earlyLegend then legend:SetText(text or "") end
     if flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end

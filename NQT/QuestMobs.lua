@@ -4881,8 +4881,132 @@ function AT.GetRankQuestWitnessedTileHint(qid,item)
 end
 end
 
+-- Staff of the Mountain changes role across three exact Forever b71346
+-- native quest templates (Efficient Games, CC BY 4.0). No position,
+-- target action, spell range or group-credit inference from aggregate #7386.
+do
+local staffPhases={
+    [90647]={"The Staff of the Mountain",{{480565,267079,1,1,"staff of the mountain"}}},
+    [92169]={"Paying Back the Pact",{{480575,7386,10,21,"slay blackthorne pact members"},
+        {480576,236501,1,14,"test the staff of the mountain"},{480577,267079,1,1,"staff of the mountain"}}},
+    [92833]={"Ve'han's Fall",{{470343,260674,1,0,"ve'han talongrasp"}}},
+}
+local function exactStaffCounter(qid,o,r)
+    if not public(o,"table") or not public(o.type,"string") or o.type=="" or not public(o.finished,"boolean")
+        or not public(o.text,"string") or #o.text>180 or not public(o.numRequired,"number") or o.numRequired~=r[3]
+        or not public(o.numFulfilled,"number") or o.numFulfilled%1~=0 or o.numFulfilled<0 or o.numFulfilled>r[3]
+        or o.finished and o.numFulfilled~=r[3] then return end
+    local kind=o.type
+    if r[4]==1 and kind~="item" or r[4]==14 and kind~="criteriaTree"
+        or r[4]==0 and kind~="monster" and kind~="kill"
+        or r[4]==21 and (kind=="item" or kind=="criteriaTree" or kind=="talkTo") then return end
+    -- The aggregate caption/count plus the complete exact sibling set
+    -- identifies that goal even if the client omits numeric aliases.
+    -- Its optional raw subject is opaque and never an NPC or spell ID.
+    local subjects=r[4]==1 and fieldItemSubject or r[4]==14 and fieldCriteriaSubject or r[4]==0 and fieldNPCSubject
+    if not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldGenericSubject,r[2])
+        or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+    for _,k in ipairs({"objectiveType","typeID","typeId"}) do
+        local kindCode=o[k]
+        if not (public(kindCode,"nil") or public(kindCode,"number") and kindCode==r[4]) then return end
+    end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family==subjects then
+            if not nativeActionIdentity(o,family,r[2]) then return end
+        else
+            for _,k in ipairs(family) do if not public(o[k],"nil") then return end end
+        end
+    end
+    local raw=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    for id in raw:gmatch("|Hitem:(%d+)") do if r[4]~=1 or tonumber(id)~=r[2] then return end end
+    local words=cleanObjective(raw:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1"))
+    local caption=words and words:gsub("[%.!]+$","")
+    if caption~=r[5] and not (r[4]==0 and caption and killSubject(caption)==r[5]) then return end
+    local h1,n1=raw:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    local h2,n2=raw:match("[%s:(](%d+)%s*/%s*(%d+)%)?%s*$")
+    if h1 and (tonumber(h1)~=o.numFulfilled or tonumber(n1)~=r[3])
+        or h2 and (tonumber(h2)~=o.numFulfilled or tonumber(n2)~=r[3]) then return end
+    return o.numFulfilled
+end
+function AT.GetRankQuestMountainStaffPhase(qid,list)
+    local p=pos(qid) and staffPhases[qid]
+    if not p or not english() then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" then return end
+    local q=C_QuestLog
+    if not q or value(q.IsOnQuest,qid)~=true or value(q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ix=value(q.GetLogIndexForQuestID,qid)
+    local info=pos(ix) and value(q.GetInfo,ix)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,k in ipairs({"isHeader","isHidden","isFailed","isDisabled"}) do
+        local state=info[k]
+        if not (public(state,"nil") or public(state,"boolean") and not state) then return end
+    end
+    for _,name in ipairs({"IsFailed","IsQuestDisabledForSession","ReadyForTurnIn","IsComplete"}) do
+        local reader=q[name]
+        if not public(reader,"nil") then
+            if not public(reader,"function") then return end
+            local ok,state=pcall(reader,qid)
+            local deliveryFlag=qid==90647 and (name=="ReadyForTurnIn" or name=="IsComplete")
+            if not ok or not (public(state,"nil") or public(state,"boolean") and (not state or deliveryFlag)
+                or public(state,"number") and (state==0 or deliveryFlag and state==1)) then return end
+        end
+    end
+    local done=info.isComplete
+    if not (public(done,"nil") or public(done,"boolean") and (not done or qid==90647)
+        or public(done,"number") and (done==0 or qid==90647 and done==1)) then return end
+    if type(GetQuestLogSpecialItemInfo)=="function" then
+        local ok,link=pcall(GetQuestLogSpecialItemInfo,ix)
+        if not ok or not (public(link,"nil") or public(link,"string")
+            and tonumber(link:match("^item:(%d+)$") or link:match("|Hitem:(%d+)[:|]"))==267079) then return end
+    end
+    list=list or value(q.GetQuestObjectives,qid)
+    if not public(list,"table") or #list~=#p[2] then return end
+    local seen={}
+    for index,o in pairs(list) do
+        if not pos(index) or index>#p[2] then return end
+        local matched
+        for i,r in ipairs(p[2]) do
+            local count=exactStaffCounter(qid,o,r)
+            if count~=nil then
+                if seen[i]~=nil or matched then return end
+                matched=i
+                seen[i]=count
+            end
+        end
+        if not matched then return end
+    end
+    for i in ipairs(p[2]) do if seen[i]==nil then return end end
+    if qid==90647 then
+        return "Bring the Staff of the Mountain to Tiala Whitemane at the Summit of Eternity. This is a delivery.",true
+    elseif qid==92169 then
+        if seen[1]==10 and seen[2]==1 then return nil,true end
+        if seen[2]==0 then
+            -- Keep the existing initial-test instruction, not a duplicate.
+            return nil,false,"Use the Staff of the Mountain on a Blackthorne Pact druid to strip its ward."
+        end
+        return "Keep using the Staff of the Mountain to strip each remaining Blackthorne Pact druid's ward on Hyjal Summit before defeating them.",
+            false,"Strip each remaining Blackthorne Pact druid's ward, then defeat it."
+    elseif seen[1]==1 then return nil,true end
+    -- Keep the existing exact boss card line; guide the manual Staff
+    -- tooltip without duplicating it or creating a targeting button.
+    return nil,false,"Dispel Ve'han Talongrasp's protection before fighting him at Nordrassil Lodge."
+end
+end
+
 function AT.GetRankQuestToolTileHint(qid,item)
     if not AT.db or AT.db.enabled==false or AT.db.questHUDEnabled~=true or AT.db.questHUDCollapsed or not pos(item) then return end
+    if item==267079 then
+        local _,_,hint=AT.GetRankQuestMountainStaffPhase(qid)
+        local n=hint and value(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+        if pos(n) and type(C_Item and C_Item.GetItemSpell or GetItemSpell)=="function" then
+            local ok,_,spell=pcall(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+            if ok and pos(spell) and spell==1279523 then return hint end
+        end
+    end
     local rule,actual,pending=exactToolTilePhase(qid)
     if not rule then return AT.GetRankQuestWitnessedTileHint(qid,item) end
     if actual~=item or not pending then return end

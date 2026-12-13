@@ -1452,7 +1452,7 @@ readPaidSuccessorPoint=function(t,id,points,paintOnly)
             actor=ref[5]
         end
     end
-    if actor then return x,y,packet end
+    if actor then return x,y,packet,actor end
 end
 
 function AT.GetFirstNativeReadyBodyOrigin(t)
@@ -2074,6 +2074,62 @@ function AT.CaptureOpenMapStaticReadyPaint(id,point)
         packet=source
         return true
     end
+end
+
+-- A clicked OpenMap hand-in is not an automatic focus. Bind the actual
+-- choice and one current, named static recipient packet before allowing
+-- its already-solved path onto the controller. Nothing here tracks a quest.
+function AT.CaptureExplicitOpenMapReadyScope(id,point)
+    local choice=runtime.openMapObjectiveChoice
+    if not (choice and choice.quest==id and isType(point,"table") and validID(point.map)
+        and xyValid(point.x,point.y) and not (point.x==0 and point.y==0)
+        and not seasonalDarkmoon(id) and not roamingTurnIn(id) and not holdMovingReadyRoute(id)) then return end
+    local map,x,y=point.map,point.x,point.y
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if not (build=="71139" or build=="71309" or build=="71346") or side~="Alliance" and side~="Horde" then return end
+    local t={map=map,side=side}
+    local poi,scoped,global=Q.GetQuestsOnMap,Q.GetNextWaypointForMap,Q.GetNextWaypoint
+    local ready,held,failed,disabled=Q.ReadyForTurnIn,Q.IsOnQuest,Q.IsFailed,Q.IsQuestDisabledForSession
+    local track,super=S.GetSuperTrackedQuestID,S.IsSuperTrackingQuest
+    local priority=S.GetHighestPrioritySuperTrackingType
+    local function current()
+        local nav,source=AT.GetQuestNavigationID()
+        local _,stamp=call(GetBuildInfo)
+        return nav==id and source=="hud" and manualHUDQuest==id and manualFromMap=="openmap" and manualWasReady==true
+            and rawequal(runtime.openMapObjectiveChoice,choice) and rawequal(choice.char,AT.char) and rawequal(choice.db,AT.db)
+            and rawequal(Q,C_QuestLog) and rawequal(M,C_Map) and rawequal(S,C_SuperTrack)
+            and rawequal(Q.GetQuestsOnMap,poi) and rawequal(Q.GetNextWaypointForMap,scoped) and rawequal(Q.GetNextWaypoint,global)
+            and rawequal(Q.IsOnQuest,held) and rawequal(Q.ReadyForTurnIn,ready) and rawequal(Q.IsFailed,failed)
+            and rawequal(Q.IsQuestDisabledForSession,disabled) and rawequal(S.GetSuperTrackedQuestID,track)
+            and rawequal(S.IsSuperTrackingQuest,super) and rawequal(S.GetHighestPrioritySuperTrackingType,priority)
+            and point.map==map and point.x==x and point.y==y
+            and call(UnitFactionGroup,"player")==side and stamp==build and call(M.GetBestMapForUnit,"player")==map
+            and not holdMovingReadyRoute(id) and call(held,id)==true and call(ready,id)==true
+    end
+    local packet,receiver
+    local function scene()
+        if not current() then return false end
+        local watched,tracking=call(track),call(super)
+        if not (watched==0 and tracking==false or watched==id and tracking==true) then return false end
+        local types=Enum and Enum.SuperTrackingType
+        if not ordinary(priority) then return false end
+        if type(priority)=="function" then
+            local ok,highest=pcall(priority)
+            if not ok or not ordinary(highest) or highest~=nil and (not types or highest~=types.Quest) then return false end
+        end
+        for _,name in ipairs(movingStockOther) do
+            local read=rawget(S,name)
+            if not ordinary(read) or type(read)=="function" and call(read)~=false then return false end
+        end
+        local u,v,mode,actor=readPaidSuccessorPoint(t,id,nil,true)
+        if u~=x or v~=y or not validID(actor) or packet and (packet~=mode or receiver~=actor) or not current() then return false end
+        local nextWatch,nextTracking=call(track),call(super)
+        if nextWatch~=watched or nextTracking~=tracking then return false end
+        packet,receiver=mode,actor
+        return true
+    end
+    if scene() then return {current=current,scene=scene} end
 end
 
 -- Displaying a destination should never select the quest, watch it, or change GPS.

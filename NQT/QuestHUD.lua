@@ -1461,6 +1461,8 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     end
     local retiredTool=call(AT.GetRankQuestRetiredToolTile,qid)
     local chainSuppression=call(AT.GetRankQuestChainTileSuppression,qid)
+    local _,staffRetired=call(AT.GetRankQuestMountainStaffPhase,qid)
+    if staffRetired then chainSuppression={[267079]=true} end
     local seaLion=qid==30 or qid==272
     local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
     local assemblyLast=qid==6504 and 16656 or seaLion and 15883
@@ -5520,6 +5522,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             if is(landmark,"string") then add("Hand-in landmark: "..landmark,0,.56,.86,.83) end
         end
     end
+    local staffPhase=not row.partyOnly and call(AT.GetRankQuestMountainStaffPhase,row.id,list)
+    if is(staffPhase,"string") then add(staffPhase,0,.56,.86,.83) end
     lifecycle.handInGear(row,list,add)
     local writ,marker=lifecycle.writDelivery(row,list)
     if is(marker,"string") then add(marker,0,.56,.86,.83) end

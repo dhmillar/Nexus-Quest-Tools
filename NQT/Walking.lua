@@ -2561,7 +2561,8 @@ end
 function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit)
     local saved,c=lastPublished,candidateCache
     local warm=c and c.warmNative
-    local issued=saved and (explicit and saved.explicitController or not explicit
+    local explicitReady=explicit and turnIn
+    local issued=saved and (explicit and (explicitReady and saved.explicitReadyController or not turnIn and saved.explicitController) or not explicit
         and (turnIn and saved.readyController or not turnIn and saved.autoController))
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
     if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
@@ -2571,9 +2572,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
         and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
             or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
             or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
-    if explicit then
+    if explicit and not turnIn then
         warm=issued.owner
-        if turnIn or not (warm and safe(issued.current)==true and not saved.turnIn and not c.turnIn
+        if not (warm and safe(issued.current)==true and not saved.turnIn and not c.turnIn
             and #c.points==1 and exactDryRetryGoal(c.points[1],goal)) then return end
     elseif turnIn then
         warm=issued.owner
@@ -2581,15 +2582,20 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and exactDryRetryGoal(saved.primary,goal) and exactDryRetryGoal(c.points[1],goal)) then return end
     elseif not (warm and not saved.turnIn and not c.turnIn and exactDryRetryGoal(saved.autoAuthority,goal)
         and exactDryRetryGoal(c.autoAuthority,goal)) then return end
-    local scene=turnIn and safe(AT.CaptureOpenMapStaticReadyPaint,quest,goal)
+    local scene=turnIn and (explicitReady and issued.scene or not explicit and safe(AT.CaptureOpenMapStaticReadyPaint,quest,goal))
     if not warm or turnIn and type(scene)~="function" then return end
     local points=path.waypoints
     if not clean(points) or type(points)~="table" or #points<2 or #points>(turnIn and 128 or 512) then return end
     local trace=turnIn and {} or nil
+    local distances,yards=explicitReady and path.cumulativeYards,path.yards
+    if explicitReady and not (clean(distances) and type(distances)=="table" and #distances==#points
+        and finite(yards) and yards>0 and distances[#points]==yards and not path.verifiedDryFeeder and not path.caveStaging) then return end
     for i=1,#points do
         local p=points[i]
         if not goodPlace(p) or p.map~=goal.map then return end
-        if trace then trace[i]={p,p.map,p.x,p.y} end
+        local d=distances and distances[i]
+        if explicitReady and not finite(d) then return end
+        if trace then trace[i]={p,p.map,p.x,p.y,d} end
     end
     local side=warm.side
     local api,addon=OpenMapAPI,OpenMap
@@ -2755,11 +2761,13 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     end
     local function pointCurrent()
         if turnIn then
-            if safe(scene)~=true or #trace~=#points then return false end
+            if safe(scene)~=true or #trace~=#points or explicitReady and (not rawequal(path.cumulativeYards,distances)
+                or path.yards~=yards or #distances~=#trace or path.roadAware~=false) then return false end
             for i=1,#trace do
                 local p,issued=points[i],trace[i]
                 if not rawequal(p,issued[1]) or not goodPlace(p)
-                    or p.map~=issued[2] or p.x~=issued[3] or p.y~=issued[4] then return false end
+                    or p.map~=issued[2] or p.x~=issued[3] or p.y~=issued[4]
+                    or explicitReady and (not finite(distances[i]) or distances[i]~=issued[5]) then return false end
             end
             return true
         end
@@ -5023,8 +5031,12 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     build=build,epoch=nativePinPlacementRevision}
             end
         end
-        if not road and source=="hud" and not turnIn and #cache.points==1 then
-            state.explicitOpenMapObjective=safe(AT.CaptureExplicitOpenMapObjectiveScope,quest)
+        if not road and source=="hud" and #cache.points==1 then
+            if turnIn and cache.points[1].map==from.map then
+                state.explicitOpenMapReady=safe(AT.CaptureExplicitOpenMapReadyScope,quest,cache.points[1])
+            elseif not turnIn then
+                state.explicitOpenMapObjective=safe(AT.CaptureExplicitOpenMapObjectiveScope,quest)
+            end
         end
         if quest==WAYPOINT_ID and not road and cache.nativeProjection and cache.rawPin
             and (cache.nativeOwner or cache.openOwner) and C_Map
@@ -5209,6 +5221,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             and not cache.stale and #cache.points==1 and #state.primaryTargets==1
             and exactDryRetryGoal(state.primaryTargets[1],state.best)
             and exactDryRetryGoal(cache.points[1],state.best) and safe(state.explicitOpenMapObjective)==true
+        local explicitReady=readyProof and state.explicitOpenMapReady
         if not state.road and (objectiveProof or readyProof or explicitProof) then
             -- Only remember the original build, character and atlas of
             -- the ordinary path. This is not a native marker or new authority.
@@ -5228,6 +5241,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                             lastPublished.explicitController=issued
                         else
                             lastPublished.readyController=issued
+                            if explicitReady and type(explicitReady.current)=="function" and type(explicitReady.scene)=="function"
+                                and safe(explicitReady.current)==true then
+                                issued.current,issued.scene=explicitReady.current,explicitReady.scene
+                                lastPublished.explicitReadyController=issued
+                            end
                         end
                     end
                 end

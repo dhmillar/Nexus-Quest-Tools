@@ -1382,7 +1382,7 @@ function AT.CollectLevelingPayoutSources(s,c)
                     local entity,actor=signedRecipient(q.id,c.mapID,point.x,point.y,side)
                     if entity then
                         if #out==64 then return {} end
-                        local v={questID=q.id,quest=q,x=point.x,y=point.y,actor=actor,entity=entity,outdoor=place.kind=="zone"}
+                        local v={questID=q.id,quest=q,place=place,x=point.x,y=point.y,actor=actor,entity=entity,outdoor=place.kind=="zone"}
                         out[#out+1],byQuest[q.id]=v,v
                     else byQuest[q.id]=false end
                 elseif prior and (prior.quest~=q or prior.outdoor~=(place.kind=="zone")) then
@@ -1768,6 +1768,42 @@ local function openLevelingPayout(s,c,gap)
             placeID=s.currentPlaceID,questID=qid,actor=actor,entity=r[1],actorGUID=who,method="native_reward_dialog"}}
 end
 
+-- A close, already earned, ordinary award is separate from the next-level
+-- payout decision. It can interrupt leaving the zone; it does not replace
+-- a current plan or supply a terrain/route claim.
+local function nearbyOutdoorFinish(s,c,sources,eligible)
+    if get(IsIndoors)~=false or get(UnitIsDeadOrGhost,"player")~=false or get(IsInRaid)~=false then return end
+    local function closed(f) return not f or get(payoutField(f,"IsVisible"),f)==false end
+    if not (closed(_G.QuestFrame) and closed(_G.GossipFrame)) then return end
+    local chosen
+    local Q=C_QuestLog
+    for _,e in ipairs(eligible) do
+        if e.distance<=75 then
+            local v=e.proof
+            local q=v.questID
+            local candidate=sources.byQuest[q]
+            local place=candidate and candidate.place
+            local index=get(Q and Q.GetLogIndexForQuestID,q)
+            local row=id(index) and index<=512 and get(Q.GetInfo,index)
+            if v.outdoor and place and place.id==s.currentPlaceID and place.map==c.mapID
+                and payoutField(row,"questID")==q and payoutField(row,"title")==v.title
+                and payoutField(row,"isHeader")==false and payoutField(row,"isHidden")==false
+                and payoutField(row,"isTask")~=true
+                and (payoutField(row,"isComplete")==1 or payoutField(row,"isComplete")==true)
+                and get(Q.IsFailed,q)==false and circuitRequirements(v) then
+                if chosen and math.abs(e.distance-chosen.yards)<=5 and
+                    (v.entity~=chosen.recipientEntity or v.x~=chosen.x or v.y~=chosen.y) then return end
+                if not chosen or e.distance<chosen.yards or e.distance==chosen.yards and q<chosen.id then
+                    chosen={id=q,phase="turn_in",name=v.title,actor=v.actor,recipientEntity=v.entity,
+                        map=c.mapID,raw=c.rawMapID,level=c.level,owner=c.owner,guid=c.guid,faction=c.faction,
+                        x=v.x,y=v.y,yards=e.distance,xp=e.xp,textOnly=true,nearbyFinish=true,
+                        quest=candidate.quest,place=place}
+                end
+            end
+        end
+    end
+    return chosen
+end
 function AT.ChooseLevelingPayout(s,c,sources)
     if type(c)=="table" then c.payoutFees=nil end
     if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax) then return end
@@ -1857,7 +1893,7 @@ function AT.ChooseLevelingPayout(s,c,sources)
         bundle=readyCircuit(eligible,gap)
         best=bundle and bundle.members[1]
     end
-    if not best then return end
+    if not best then return nil,nearbyOutdoorFinish(s,c,sources,eligible) end
     local t=best.proof
     local exact=bundle and bundle.members or {best}
     local steps,ids={},{}

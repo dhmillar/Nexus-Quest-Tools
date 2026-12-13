@@ -7228,6 +7228,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and a.x==b.x and a.y==b.y and a.textOnly==b.textOnly and a.faction==b.faction
             and (not a.textOnly or a.objective==b.objective and a.hint==b.hint
                 and a.team==b.team and a.neighborhood==b.neighborhood)
+            and a.nearbyFinish==b.nearbyFinish
+            and (not a.nearbyFinish or a.xp==b.xp and a.recipientEntity==b.recipientEntity)
     end
     do
         local function pulseScope()
@@ -7612,6 +7614,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.destination="rank"
         self.action.caption:SetText("Preview Top 10 Zones")
         self.action:SetShown(hasZones)
+    end
+    function pane:PaintNearbyFinish(work,areas)
+        self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
+        self.tag:SetText("NEXT ACTION / READY NEARBY")
+        self.title:SetText("Hand in nearby before leaving")
+        self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is verified.")
+            :format(rewardNumber(work.xp),math.floor(work.yards+.5)))
     end
     function pane:UpdatePayoutGap(payout)
         local prompt=payout.token and payout.token.method=="native_reward_dialog"
@@ -9316,8 +9325,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.activityContextForBoard=c
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
         self.activityDecision.heldDungeons=cached.dungeon.heldReviews
-        local payout=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources)
-        self.activityDecision.payout=payout
+        local payout,nearbyFinish=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources)
+        self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
         local field=areaPicker.fieldGuide
         if field and field.compare then field.compare.caption:SetText(payout and "Level up here" or "Compare plans") end
         return self.activityDecision
@@ -11066,7 +11075,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
             and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
         local automaticPayout=selected and not chapterReview and not visitWork and frame:AutomaticLevelingPayout()
-        if autoNext or automaticPayout then selected,rank,focusedArea=nil,nil,nil end
+        local nearbyFinish=planner and selected and selected.map~=w.result.currentMap and not selected.here
+            and not (autoNext or visitWork or automaticPayout or chapterReview or frame.dungeonManualOwner)
+            and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
+            and frame.activityDecision and frame.activityDecision.nearbyFinish
+        if autoNext or automaticPayout or nearbyFinish then selected,rank,focusedArea=nil,nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -11165,7 +11178,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 output[#output+1]=a
                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
             end
-        elseif not automaticPayout and not visitWork and not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
+        elseif not automaticPayout and not nearbyFinish and not visitWork and not chapterReview and not autoNext
+            and not scoutRecovery and (not planner or knownLocation) then
             output=recordedOnly or topZones or areas
         end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
@@ -11271,6 +11285,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
                 emptyPane:PaintLevelingPayout(payout,automaticPayout and #topZones>0)
+            elseif nearbyFinish then
+                emptyPane:PaintNearbyFinish(nearbyFinish,areas)
             elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintStalledWork(stalledWork)
