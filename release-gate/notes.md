@@ -1,8 +1,13 @@
 ## Character
-- In Stats Edit, dropping Modifiers below Weapons now keeps it in the chosen column. The saved layout keeps that placement when reopened.
-- Drop Down Stats uses a small arrow in the bottom-right of the main stats area below the last row. It points down while open and up while folded. Removed the separate collapse bar and continued the Character window trim around the lower section. The lower panel shrinks to the visible rows and scrolls only if they exceed the screen space.
-- Weapon Skill now has its own section below Weapons rather than small labels under the icons. It shows the current game-reported skill of the equipped weapons and updates when equipment or skill changes.
-- Worn gear labels render complete wrapped text at the chosen size, including applied enhancements and missing warnings near the weapon row.
+- Enchant labels preserve full native effects at every text size. Labels choose nearby spacing and wrap without replacing effect descriptions with short names.
+- Hovering a label pulses only its matching equipped item until the pointer leaves. Native item controls remain unchanged.
+
+## Level Guide
+- Compare Plans refreshes stale pickup recommendations when a quest was just accepted or completed before a normal game update. It reuses Leveling's existing checks instead of polling or changing pins.
 
 ## Rank Quest
-- Added verified pickup directions for 30 item objectives across 24 quests, such as Vile Reef clams and Marvon's Stone Circle. These improve where to go or what to interact with, without changing route pins or guessing drop rates.
+- Seven current Camping 101 quests now show base Camping skill and the right next contact. Mount Hyjal's Skill Issue shows progress toward 300 in any one of Blacksmithing, Leatherworking, or Tailoring.
+
+## Character frame
+- The expanded panel aligns to the live Character window's native side rails and copies its rounded bottom corners and border thickness.
+- The small blue B immediately left of the Character tab switches to Blizzard stats and back to NQT stats. Removed the old bottom-right button.
