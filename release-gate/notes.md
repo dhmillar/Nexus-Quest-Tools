@@ -1,3 +1,3 @@
-- Routing: After leaving an interior on the same map, resume the verified outdoor walking route to the existing manual pin. This does not draw a route through the interior or replace the pin.
-- Dungeon Guide: Show every confirmed pickup that can be chosen when a quest-log slot is open. The planned batch still respects available slots. Quest details and the selected chain step show the same dungeon quest status.
-- Rank Quest: Suppress object-use and interaction guidance when the current quest or objective no longer supports that instruction. Valid guidance and native quest progress stay intact.
+- Routing: Keep the verified walking line to an unchanged continent-map pin through a delayed zone-border handoff when both traveled edges still match. No new terrain paths or guesses.
+- Dungeon Guide: Open held quests on their verified current objective or turn-in map. Pickup is still a separate view; missing pickup data no longer erases the current objective marker.
+- Rank Quest: Keep a teammate's reported pending quest visible even when the objective counters are full. Clear it when completion is confirmed.

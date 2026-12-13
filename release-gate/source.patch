@@ -1,475 +1,280 @@
-diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
-index 0e13565..f6b50e5 100644
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -396,8 +396,11 @@ do
-             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
-                 or positive(field(q,"journeyCarriedStartItem"))) then
-             local w=field(q,"waitingForSpace")
--            if w then
--                return "waiting",w=="batch" and "Later pickup" or w=="unknown" and "Check quest-log space" or "Quest log full"
-+            -- A batch orders suggestions to fit the log; it never makes
-+            -- another live, eligible offer impossible to choose instead.
-+            -- Keep the actual journey batching/Track flags on the copy.
-+            if w and w~="batch" then
-+                return "waiting",w=="unknown" and "Check quest-log space" or "Quest log full"
-             end
-             return "available",q.lowXP and "Available · low XP" or nil
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+index 156d859..5e24e8b 100644
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -16177,8 +16177,6 @@ render=function()
+     local dungeonPrep=w.mode=="dungeons" and selectedQuest and not selectedHeld
+     local pickupProof=dungeonPrep and not selectedQuest.dungeonReference and not starterSlotUnverified
+         and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
+-    if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
+-        selectedQuest,chosen,result,pickupProof) end
+     if dungeonPrep then
+         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
+             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
+@@ -16211,6 +16209,10 @@ render=function()
+         heldPreview,dest,pinKey=nil,nil,nil
+         location=dungeonPlan.next.label
+     end
++    -- Resolve the view only after the current objective / recipient or
++    -- its explicit no-map guard has been decided independently.
++    if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
++        selectedQuest,chosen,result,pickupProof,heldPreview) end
+     if selectedQuest then
+         local start=dungeonPrep and location or startDescription(selectedStart)
+         w.heroAction:SetText(selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
+@@ -16332,7 +16334,7 @@ render=function()
+         w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
+     end
+     local dossierLabel
+-    if w.dungeonDossier and w.dungeonDossierMap~="quest" then
++    if w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
+         local d=w.dungeonDossier
+         local g=d.places[w.dungeonDossierChoice]
+         local passive=d.focus~=d.id or selectedQuest.dungeonReference or not (g and pickupProof and g.map==pickupProof.map
+@@ -16347,7 +16349,9 @@ render=function()
+             pinKey=dest and ("%d:%d:%d:%.5f:%.5f"):format(d.id,d.focus,g.map,g.x,g.y) or nil
+             dossierLabel=(not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
+         else
+-            map=d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
++            -- An explicit pickup lookup for a held quest must not swap in
++            -- its objective or suggest the entrance is the pickup.
++            map=not selectedHeld and d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
+             dest,pinKey=nil,nil
+             dossierLabel=map and "DUNGEON OVERVIEW" or "NO VERIFIED PICKUP"
          end
-diff --git a/NQT/LevelGuideDungeonQuestDetail.lua b/NQT/LevelGuideDungeonQuestDetail.lua
-index 44a2510..00db477 100644
---- a/NQT/LevelGuideDungeonQuestDetail.lua
-+++ b/NQT/LevelGuideDungeonQuestDetail.lua
-@@ -132,10 +132,21 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
-         cache.places,cache.reason=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil)
+@@ -16355,7 +16359,7 @@ render=function()
+         w.mapButton:Hide();w.nextDungeonMap:Hide()
      end
-     local status=stateText[node.status]
--    if node.id==quest and (node.status=="unknown" or node.status=="not_completed") then
--        status=text(get(q,"dungeonCatalogText")) or (q.journeyFailed and "Failed") or (q.status=="Turn in" and q.held and "Ready to turn in") or (q.status=="In log" and q.held and "Accepted · In progress")
--            or (get(live,"kind")=="point" and "Pickup shown by the game") or status
-+    if node.id==quest then
-+        -- Quest Search knows character completion, not dungeon-specific
-+        -- reward gates, scope restrictions and party preparation status.
-+        -- The selected row and detail must report the same dungeon phase;
-+        -- other chain nodes continue to show their own generic progress.
-+        local scoped=text(get(q,"dungeonCatalogText"))
-+        if scoped then status=scoped=="In progress" and get(q,"held")==true and "Accepted · In progress" or scoped
-+        elseif node.status=="unknown" or node.status=="not_completed" then
-+            status=(q.journeyFailed and "Failed") or (q.status=="Turn in" and q.held and "Ready to turn in")
-+                or (q.status=="In log" and q.held and "Accepted · In progress")
-+                or (get(live,"kind")=="point" and "Pickup shown by the game") or status
-+        end
+     local starts,considered={},{}
+-    if positive(map) and not dossierLabel then
++    if positive(map) and not dossierLabel and not (w.dungeonDossier and selectedHeld) then
+         for _,p in ipairs(result.places) do
+             for _,q in ipairs(currentQuestView(p,w.mode,w.hideHeld)) do
+                 local g=q.giver
+@@ -16379,7 +16383,8 @@ render=function()
      end
-+    -- Keep the root's chain caption aligned even when inspecting a peer.
-+    root.dungeonScopeStatus=text(get(q,"dungeonCatalogText"))
-     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,
-         status=status,xp=AT.GetDungeonDossierXP(node,cache)}
- end
-@@ -154,5 +165,5 @@ function AT.GetDungeonDossierChainText(chain,node)
-     for k in pairs(alternative) do keys[#keys+1]=k end
-     table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
-     for _,k in ipairs(keys) do context[#context+1]="One of these: "..table.concat(alternative[k]," / ") end
--    return stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
-+    return node.dungeonScopeStatus or stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
- end
+     local displayMap=positive(map) and field(mapInfo(map),"name")
+     local mapLabel=dossierLabel or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
+-        or "DUNGEON OVERVIEW") or "QUEST MAP"
++        or "DUNGEON OVERVIEW") or w.dungeonDossier and selectedHeld and heldPreview
++        and (selectedQuest.status=="Turn in" and "TURN-IN MAP" or "QUEST OBJECTIVES") or "QUEST MAP"
+     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
+     fitLine(w.mapHeading,w.art:GetWidth()-12)
+     local mapBand=band
+@@ -17886,7 +17891,7 @@ local function buildWindow()
+     w.dungeonDossierToggle=button(preview,"Quest map",90,19,5,-28,function(self)
+         if not dungeonDossierVisible() or not self:IsShown() then return end
+         w.dungeonDossierFocus=nil;w.dungeonDossierChoice=1
+-        if w.dungeonDossierMap=="quest" then w.dungeonDossierMap=nil else w.dungeonDossierMap="quest" end
++        w.dungeonDossierMap=w.dungeonDossierShowing=="quest" and "pickup" or "quest"
+         render()
+     end)
+     w.dungeonDossierChoiceButton=button(preview,"Next pickup",66,19,99,-28,function(self)
+@@ -17908,7 +17913,7 @@ local function buildWindow()
+         else return end
+         render()
+     end
+-    function w:UpdateDungeonDossier(wanted,q,place,result,live)
++    function w:UpdateDungeonDossier(wanted,q,place,result,live,heldMap)
+         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
+         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
+         local who=scope and safe(UnitGUID,"player")
+@@ -17926,11 +17931,17 @@ local function buildWindow()
+         active(self.dungeonDossierTab,self.dungeonDossierChain)
+         local showMap=d and not q.dungeonReference and (q.held or #d.places>0)
+         if not showMap then self.dungeonDossierMap=nil end
+-        self.dungeonDossierToggle:SetShown(not not showMap)
+-        self.dungeonDossierToggle.caption:SetText(self.dungeonDossierMap=="quest" and "Pickup map" or q and q.held and "Objectives" or "Overview")
+         local choices=d and #d.places or 0
++        -- A chosen chain node still inspects its own giver. The root
++        -- defaults to the live held phase; an explicit choice persists
++        -- across a progress redraw of the same quest, not across roots.
++        self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
++            or q.held and (positive(heldMap) or choices==0) and "quest" or "pickup") or nil
++        self.dungeonDossierToggle:SetShown(not not showMap)
++        self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
++            or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
+         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
+-        self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierMap~="quest")
++        self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")
+         self.dungeonDossierChoiceButton.caption:SetText(("%d/%d >"):format(self.dungeonDossierChoice,choices))
+     end
+     w.reviewDungeonPrerequisite=button(details,"Review prerequisite",174,20,0,0,function(self)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 3512673..5e5a498 100644
+index 5e5a498..a12e53c 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1866
-+## Version: 1.5.1867
+-## Version: 1.5.1867
++## Version: 1.5.1868
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index 8ab5107..cd84d7b 100644
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -437,6 +437,46 @@ local observedObjectActions={
-         ["burn the highvale report"]={382533,144073,"Burn the Highvale Report at Quel'Danil Lodge in the Hinterlands"},
-     },
- }
-+-- Static object proof identifies the counter, not whether the quest is still
-+-- actionable while the visible log/UI catches up after a phase change.
-+local objectQuestStatuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
-+local function currentRankObjectState(qid,o)
-+    local Q=C_QuestLog
-+    if value(Q and Q.IsOnQuest,qid)~=true then return false end
-+    local index=value(Q.GetLogIndexForQuestID,qid)
-+    local info=pos(index) and value(Q.GetInfo,index)
-+    local title=value(Q.GetTitleForQuestID,qid)
-+    if not public(info,"table") or not public(info.questID,"number") or info.questID~=qid
-+        or not public(title,"string") or title=="" or not public(info.title,"string")
-+        or info.title~=title or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden)
-+        or not (public(info.isComplete,"nil") or public(info.isComplete,"boolean") and not info.isComplete
-+            or public(info.isComplete,"number") and info.isComplete==0) then return false end
-+    for _,key in ipairs(objectQuestStatuses) do
-+        local reader=Q[key]
-+        if reader~=nil then
-+            if type(reader)~="function" then return false end
-+            local ok,state=pcall(reader,qid)
-+            if not ok or not (public(state,"nil") or public(state,"boolean") and not state
-+                or public(state,"number") and state==0) then return false end
-+        end
-+    end
-+    -- A lifetime flag can be true on a newly held repeatable.
-+    if value(Q.IsRepeatableQuest,qid)==false and value(Q.IsQuestFlaggedCompleted,qid)==true then return false end
-+    for _,key in ipairs({"questID","questId"}) do
-+        if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=qid) then return false end
-+    end
-+    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
-+        local flag=o[key]
-+        if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return false end
-+    end
-+    if o.type=="gameObject" or o.type=="object" then
-+        for _,key in ipairs({"objectiveType","typeId","typeID"}) do
-+            if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=2) then return false end
-+        end
-+    end
-+    return true
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+index cdf757c..b972a8f 100644
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -10565,9 +10565,13 @@ local function checkedDryContinuationCell(D,i,j,group,height)
+ end
+ 
+ local stockDryFeederSeamProofs=setmetatable({},{__mode="k"})
++local openDryFeederSeamProofs=setmetatable({},{__mode="k"})
+ function AT.GetVerifiedStockDryFeederSeamProof(path)
+     return stockDryFeederSeamProofs[path]
+ end
++function AT.GetVerifiedOpenMapDryFeederSeamProof(path)
++    return openDryFeederSeamProofs[path]
 +end
-+
- local function worldObjectAcquisitionHint(qid,item,objective)
-     local actions=pos(qid) and observedObjectActions[qid]
-     if not actions or not english() or not public(item,"nil") or not public(objective,"table")
-@@ -464,7 +504,7 @@ local function worldObjectAcquisitionHint(qid,item,objective)
-     for _,k in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
-         if not public(objective[k],"nil") then return end
-     end
--    return action[3]
-+    if currentRankObjectState(qid,objective) then return action[3] end
- end
- function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective,campingView)
-     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
-@@ -1874,7 +1914,7 @@ local function exactRankObjectWork(lookup,qid,o)
-             end
-         end
-     end
--    return match,p
-+    if match and currentRankObjectState(qid,o) then return match,p end
- end
  
- function AT.GetRankQuestExactObjectWork(qid,o)
-@@ -1992,7 +2032,7 @@ function AT.GetRankQuestHeldObjectName(qid,o,list)
-     local ok,_,_,race=pcall(UnitRace,"player")
-     if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-         or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
--    return found[5],have,need
-+    if currentRankObjectState(qid,o) then return found[5],have,need end
- end
- 
- function AT.GetRankQuestObjectItemState(qid,o)
-@@ -8953,7 +8993,7 @@ function AT.GetNativeQuestObjectAction(qid,item,o)
-             end
-         end
+ local function exactDryPinFeeder(rows,from,to)
+     if not to or not C_Map or geometryEvidenceBuild()~="71139" then return end
+@@ -11060,12 +11064,34 @@ local function exactDryPinFeeder(rows,from,to)
      end
--    return result
-+    if result and currentRankObjectState(qid,o) then return result end
- end
- 
- local function cohortObjectiveMatches(need,item,objective)
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index c808908..f4f3709 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -13,8 +13,8 @@ local distanceSource, selectionSource, drawFailure
- local lastWalkAt,lastWalkMap
- local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
- local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
--local taxiManual,manualTaxiWake
--local watchingTaxiReturn=false
-+local taxiManual,manualTaxiWake,indoorManual
-+local watchingTaxiReturn,watchingIndoorPin=false,false
- local worldRetread
- 
- local function ordinary(value)
-@@ -794,8 +794,13 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
- end
- 
- 
--local function manualTaxiPhase(t,onTaxi)
-+local function manualTaxiPhase(t,onTaxi,inside)
-     local m=t.maps
-+    if t.indoor and not rawequal(t.indoorReader,IsIndoors) then return false end
-+    local function indoorMatches()
-+        local value=call(IsIndoors)
-+        return ordinary(value) and value==(inside==true)
-+    end
-     local function off(fn,...)
-         local value=call(fn,...)
-         return ordinary(value) and value==false
-@@ -813,7 +818,8 @@ local function manualTaxiPhase(t,onTaxi)
-     local side,taxi=call(UnitFactionGroup,"player"),call(t.taxi,"player")
-     if not (ordinary(side) and side==t.side and ordinary(build) and build==t.build
-         and ordinary(taxi) and taxi==onTaxi and call(t.best,"player")==t.map
--        and off(t.city,t.map) and off(IsIndoors) and off(IsInInstance) and off(IsSwimming)
-+        and off(t.city,t.map) and indoorMatches()
-+        and off(IsInInstance) and off(IsSwimming)
-         and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
-         and (onTaxi or off(IsFlying) and off(IsFalling))) then return false end
-     local row=call(t.info,t.map)
-@@ -829,13 +835,48 @@ local function sameTaxiPin(t,pin,owner,epoch)
-         and rawequal(t.owner,owner) and finite(epoch) and t.epoch==epoch
- end
- 
--local function notePausedManualPin(map,prior)
-+local function indoorPinProviderCurrent(t)
-+    local api,addon=t.openAPI,t.openAddon
-+    if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)) then return false end
-+    if addon==nil then return api==nil and t.pinKind=="native" end
-+    if not (rawequal(addon.GetModule,t.openResolve) and finite(api.version) and api.version>=7
-+        and ordinary(api.major) and api.major==1 and rawequal(call(t.openResolve,addon,"worldmap",true),t.openModule)
-+        and rawequal(t.openModule.WaypointPoint,t.openRead)) then return false end
-+    local ok,m,x,y,owned=pcall(t.openRead)
-+    local matches
-+    if t.pinKind=="native" then
-+        matches=call(AT.IsNoncompetingOpenMapNativePin,ok,m,x,y,owned,t.goal)==true
-+    else
-+        matches=ok and ordinary(owned) and owned==true and finite(m) and m==t.goal.map
-+            and frac(x,y) and x==t.goal.x and y==t.goal.y
-+    end
-+    return matches and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
-+        and rawequal(t.openModule.WaypointPoint,t.openRead)
-+end
-+
-+local function captureIndoorPinProvider(t,kind)
-+    if kind~="native" and kind~="openmap" then return false end
-+    local api,addon=OpenMapAPI,OpenMap
-+    t.openAPI,t.openAddon,t.pinKind=api,addon,kind
-+    if not ordinary(api) or not ordinary(addon) then return false end
-+    if api==nil and addon==nil then return indoorPinProviderCurrent(t) end
-+    if type(api)~="table" or type(addon)~="table" or not ordinary(addon.GetModule)
-+        or type(addon.GetModule)~="function" then return false end
-+    local module=call(addon.GetModule,addon,"worldmap",true)
-+    if not ordinary(module) or type(module)~="table" or not ordinary(module.WaypointPoint)
-+        or type(module.WaypointPoint)~="function" then return false end
-+    t.openResolve,t.openModule,t.openRead=addon.GetModule,module,module.WaypointPoint
-+    return indoorPinProviderCurrent(t)
-+end
-+
-+local function notePausedManualPin(map,prior,inside)
-     local m,now=C_Map,call(GetTime)
--    if prior and prior.map==map and rawequal(prior.maps,m)
-+    inside=inside==true
-+    if prior and prior.indoor==inside and prior.map==map and rawequal(prior.maps,m)
-         and rawequal(prior.char,AT.char) and rawequal(prior.db,AT.db)
-         and rawequal(prior.taxi,UnitOnTaxi) and finite(now) and now>=prior.at then
--        -- draw has freshly observed the taxi phase and raw chart. The
--        -- full owner/pose/faction/readers are validated on control return.
-+        -- draw has freshly observed the blocking phase and raw chart.
-+        -- Full owner, phase, floor and pose are checked on the exit signal.
-         prior.at=now
-         return prior
-     end
-@@ -847,21 +888,29 @@ local function notePausedManualPin(map,prior)
-     local row=call(m.GetMapInfo,map)
-     local parent=ordinary(row) and type(row)=="table" and rawget(row,"parentMapID")
-     if not finite(parent) or parent~=1414 and parent~=1415 then return end
--    local pin,owner,epoch=call(AT.GetManualTaxiWalkingPin,map)
--    if not pin then return end
-+    local pin,owner,epoch,kind
-+    if inside then
-+        local ok
-+        ok,pin,owner,epoch,kind=pcall(AT.GetManualTaxiWalkingPin,map)
-+        if not ok then return end
-+    else pin,owner,epoch=call(AT.GetManualTaxiWalkingPin,map) end
-+    if not pin or inside and pin.map~=map then return end
-     local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
-+        indoor=inside,indoorReader=inside and IsIndoors or nil,
-         char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
-         best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
-         inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
-         ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
--    if manualTaxiPhase(t,true) and sameTaxiPin(t,call(t.pin,map)) then return t end
-+    if (not inside or captureIndoorPinProvider(t,kind))
-+        and manualTaxiPhase(t,not inside,inside) and sameTaxiPin(t,call(t.pin,map)) then return t end
- end
- 
- -- The control signal is not position, a flight ID, or arrival. Only the
- -- current ordinary dry position under this same exact pin can wake a walk.
- local function manualTaxiPose(t,initial)
-     local now=call(GetTime)
--    if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false) then return end
-+    if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false)
-+        or t.indoor and not indoorPinProviderCurrent(t) then return end
-     local nav,source=call(AT.GetWalkingNavigationID)
-     if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
-     local function xy(v)
-@@ -909,6 +958,11 @@ local function manualTaxiPose(t,initial)
-     end
-     if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
-     -- Reject a phase/position swap from the last native owner observation.
-+    if t.indoor then
-+        if not indoorPinProviderCurrent(t) then return end
-+        local outside=call(t.indoorReader)
-+        if not ordinary(outside) or outside~=false then return end
-+    end
-     local fresh,a,b,c,world=pcall(t.body,"player")
-     local stillOff,raw=call(t.taxi,"player"),call(t.best,"player")
-     if not (fresh and finite(a) and finite(b) and finite(c) and finite(world) and world==w
-@@ -951,6 +1005,18 @@ local function setTaxiRouteReceipts(a,b)
-     end
- end
- 
-+-- Only a remembered manual pin on the same raw chart sponsors an
-+-- interior-to-ground wake. Do not subscribe for unrelated zone changes.
-+local function setIndoorPinReceipt(t)
-+    indoorManual=t
-+    local active=t~=nil
-+    if observer and active~=watchingIndoorPin then
-+        watchingIndoorPin=active
-+        if active then call(observer.RegisterEvent,observer,"ZONE_CHANGED_INDOORS")
-+        else call(observer.UnregisterEvent,observer,"ZONE_CHANGED_INDOORS") end
-+    end
-+end
-+
- local function exteriorProof(t)
-     local now=call(GetTime)
-     if not finite(now) or now<t.at or now-t.at>.8 or not exteriorScope(t,false) then return end
-@@ -1139,7 +1205,7 @@ local function data(quest)
-         end}
-     end
-     if manualExit then
--        origin.manualTaxiPaint={goal=manualExit.goal,crossChart=manualExit.goal.map~=manualExit.map,
-+        origin.manualTaxiPaint={goal=manualExit.goal,strict=manualExit.indoor,crossChart=manualExit.goal.map~=manualExit.map,
-             current=function()return manualTaxiPose(manualExit,false) end}
-     end
-     local path, selected, why
-@@ -1160,7 +1226,7 @@ local function data(quest)
-     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
-     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
-         or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
--        or manualExit.goal.map~=manualExit.map
-+        or (manualExit.indoor or manualExit.goal.map~=manualExit.map)
-             and (not sameColdQuestPath(path,selected,manualExit.goal) or path.verifiedDryFeeder
-                 or path.durotarFloorArc or path.teldrassilFloorArc)
-         or not manualTaxiPose(manualExit,false)) then
-@@ -2762,6 +2828,7 @@ local function draw()
-         routeStatus,statusQuest,newFocusPose="disabled",nil,nil
-         indoorAuto,exteriorWake=nil,nil
-         setTaxiRouteReceipts(nil)
-+        setIndoorPinReceipt(nil)
-         hide(); return
-     end
-     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
-@@ -2793,6 +2860,7 @@ local function draw()
-     if not waypoint and (not finite(quest) or quest<=0) then
-         worldRetread=nil
-         setTaxiRouteReceipts(nil)
-+        setIndoorPinReceipt(nil)
-         routeStatus="no_quest"; hide(); return
-     end
-     local ok,d,reason,gapMap,pausedChart,observedTaxi=pcall(data,quest)
-@@ -2828,8 +2896,17 @@ local function draw()
-             else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
-         else setTaxiRouteReceipts(nil) end
-         if routeStatus=="interior" and finite(pausedChart) then
--            indoorAuto=notePausedAutomaticRoute(quest,origin,pausedChart,indoorAuto,false)
--        else indoorAuto=nil end
-+            if waypoint and quest==-1 then
-+                indoorAuto=nil
-+                setIndoorPinReceipt(notePausedManualPin(pausedChart,indoorManual,true))
-+            else
-+                setIndoorPinReceipt(nil)
-+                indoorAuto=notePausedAutomaticRoute(quest,origin,pausedChart,indoorAuto,false)
+     local path={waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
+         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
+-    local hazardSource=overview and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
+-    if overview and not follow and not reentry and not witness.restart and hazardSource==hazardData
++    local openOwns
++    if not overview and open and open.map==continent and from.map~=to.map
++        and not follow and not reentry and not witness.restart then
++        local read,epoch=AT.GetManualTaxiWalkingPin,AT.GetSignedOverviewPinEpoch
++        local _,revision=call(epoch)
++        local api,addon=OpenMapAPI,OpenMap
++        if clean(api) and type(api)=="table" and finite(api.version) and api.version>=7
++            and clean(addon) and type(addon)=="table" and type(read)=="function" and finite(revision) then
++            local root={map=open.map,x=open.x,y=open.y}
++            local function current()
++                local ok,p,claim,n,provider=pcall(read,continent)
++                local _,currentRevision=call(epoch)
++                return ok and clean(provider) and provider=="openmap" and same(p,root)
++                    and rawequal(claim,open) and finite(n) and n==revision and finite(currentRevision)
++                    and currentRevision==revision and rawequal(read,AT.GetManualTaxiWalkingPin)
++                    and rawequal(epoch,AT.GetSignedOverviewPinEpoch) and rawequal(api,OpenMapAPI)
++                    and rawequal(addon,OpenMap) and finite(api.version) and api.version>=7
++                    and rawequal(apiMap,C_Map) and rawequal(owner,AT.char)
 +            end
-+        else
-+            indoorAuto=nil
-+            setIndoorPinReceipt(nil)
++            if current() and unblocked() and liveGround(h) and inBudget() then openOwns=current end
 +        end
-         if routeStatus=="interior" or routeStatus=="not_walking" then exteriorWake=nil end
-         taskArrivalAt=nil
-         local blocked=routeStatus=="interior" or routeStatus=="not_walking"
-@@ -2852,6 +2929,7 @@ local function draw()
++    end
++    local hazardSource=(overview or openOwns) and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
++    if (overview or openOwns) and not follow and not reentry and not witness.restart and hazardSource==hazardData
+         and hazardSource and hazardSource[world] and AT.NQTDB.MapPinDryLinks==all and all[world]==domain
+         and domain.rows[witness.row]==bridge and bridge[5]==rows and #rows==meta[7]
+         and matchesDryContinuationHash(rows,reverse~=nil,meta[8]) and inBudget() then
+-        -- Attach only to this already-certified stock overview path. Preserve
++        -- Attach only to this already-certified one-link overview path. Preserve
+         -- the exact ordered points and signed row, not a transferable boolean;
+         -- this is not permission for a different floor, chart or itinerary.
+         local proof={count=#points,rawCount=#rows,signature=meta[8],version=path.navVersion,
+@@ -11078,8 +11104,10 @@ local function exactDryPinFeeder(rows,from,to)
+         end
+         for i,p in ipairs(rows) do proof.vertices[i*2-1],proof.vertices[i*2]=p[1],p[2] end
+         if inBudget() then
+-            stockDryFeederSeamProofs[path]=function(candidate,liveOwner)
+-                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side or not overviewStillOwns()) then return false end
++            local bankForSeam=overview and stockDryFeederSeamProofs or openDryFeederSeamProofs
++            bankForSeam[path]=function(candidate,liveOwner)
++                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side
++                    or not (overview and overviewStillOwns() or not overview and openOwns and openOwns())) then return false end
+                 -- Everything below is an identity/data check only, also used
+                 -- after the final current-state and body observations.
+                 if not (type(candidate)=="table" and rawequal(candidate.waypoints,points)
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+index eb1f6d4..6416b62 100644
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -215,11 +215,15 @@ end
+ local function coversSharedObjectives(data,shared)
+     if not completeReport(data) or #data.counts<#shared.counts then return false end
+     if shared.hasUnknown and #data.counts<=#shared.counts then return false end
++    local fullButPending=shared.needs
+     for _,o in ipairs(shared.counts) do
+         local row=data.counts[o.index]
+         if not row or row.total~=o.total then return false end
++        if o.current<o.total then fullButPending=false end
      end
-     positionLost,indoorAuto=nil,nil
-     setTaxiRouteReceipts(nil)
-+    setIndoorPinReceipt(nil)
-     if not d.readyBody then newFocusPose=nil end
-     if d.caveStagingAt then
-         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
-@@ -3053,6 +3131,7 @@ end
- stopRoute=function()
-     autoPaintPending,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
-     setTaxiRouteReceipts(nil)
-+    setIndoorPinReceipt(nil)
-     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
-     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
-     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
-@@ -3362,7 +3441,7 @@ function AT.InitQuestRoute()
-     ensureRouteArt()
-     observer=CreateFrame("Frame")
-     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
--    local interiorWake,manualWake,selectedEndpointWake
-+    local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
-     local function plottedReadyFinisher()
-         local snapshot=painted and painted.snapshot
-         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
-@@ -3372,9 +3451,12 @@ function AT.InitQuestRoute()
-     end
-     local function onEvent(_,event,questID)
-         if event=="ZONE_CHANGED_INDOORS" then
--            if interiorWake or not (ordinary(questID) and questID==nil and indoorAuto and routeStatus=="interior"
--                and not exteriorWake and call(IsIndoors)==false) then return end
--            interiorWake=indoorAuto
-+            local phase=call(IsIndoors)
-+            if interiorWake or indoorPinWake or not (ordinary(questID) and questID==nil and routeStatus=="interior"
-+                and not exteriorWake and ordinary(phase) and phase==false) then return end
-+            if indoorManual and scopeWaypoint then indoorPinWake=indoorManual
-+            elseif indoorAuto then interiorWake=indoorAuto
-+            else return end
-         elseif event=="PLAYER_CONTROL_GAINED" then
-             -- This is a generic control event, not native evidence of a
-             -- flight or a landing. A currently owned, actually observed
-@@ -3439,6 +3521,7 @@ function AT.InitQuestRoute()
-         -- destination. Invalidate synchronously, before coalescing paint.
-         if event=="USER_WAYPOINT_UPDATED" then
-             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
-+            if indoorManual then setIndoorPinReceipt(nil) end
-             call(AT.RevokeStationaryNativePinHold)
-             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
-             call(AT.OnPinnedTravelNativeWaypointChanged)
-@@ -3453,8 +3536,8 @@ function AT.InitQuestRoute()
-             eventPending=nil
-             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
-             local pendingWaypoint,interior=questWaypoint,interiorWake
--            local manual,endpoint=manualWake,selectedEndpointWake
--            interiorWake,manualWake,selectedEndpointWake=nil,nil,nil
-+            local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
-+            interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
-             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
-             if wantRoute() then
-                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
-@@ -3502,6 +3585,12 @@ function AT.InitQuestRoute()
-                     setTaxiRouteReceipts(taxiAuto,nil)
-                     wakingManual=not normal and currentManualTaxiGround(manual)
-                     if wakingManual then manualTaxiWake=wakingManual end
-+                elseif leftInterior and indoorManual==leftInterior and routeStatus=="interior" then
-+                    -- Consume this one observation. The event alone does
-+                    -- not identify a cave mouth or supply any coordinate.
-+                    setIndoorPinReceipt(nil)
-+                    wakingManual=not normal and manualTaxiPose(leftInterior,true) and leftInterior
-+                    if wakingManual then manualTaxiWake=wakingManual end
-                 end
-                 local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
-                     and selectedEndpointAdvance(endpoint)
+-    return true
++    -- The sender can know an objective is unfinished after every reported
++    -- counter fills. More full numbers are not an explicit Ready status.
++    return not fullButPending
+ end
+ 
+ local function receive(payload,channel,sender)
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 622720a..74abfbd 100644
+index 74abfbd..32df5a6 100644
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -4039,13 +4039,28 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
-                 local taxi=job.from.manualTaxiPaint
-                 job.from.manualTaxiPaint=nil
-                 local last=path.waypoints[#path.waypoints]
-+                local endpoint=last.map==taxi.goal.map and math.abs(last.x-taxi.goal.x)<=1e-10
-+                    and math.abs(last.y-taxi.goal.y)<=1e-10
-+                if taxi.strict and not endpoint and last.map==taxi.goal.map then
-+                    -- A plain signed walker publishes its final cell
-+                    -- center, not necessarily the exact clicked fraction.
-+                    -- Keep the pin exact; the same certified dry cell is
-+                    -- evidence for paint, not authority to clear a pin.
-+                    local map=C_Map
-+                    local world,point
-+                    if map then
-+                        world,point=safe(map.GetWorldPosFromMapPos,last.map,safe(CreateVector2D,last.x,last.y))
+@@ -4751,7 +4751,43 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+         if t and s and s>t and (s-t)*(costs[k+1]-costs[k])<=18.01 then found=found or k end
+     end
+     local turnStill,turnReader,turnEpoch
+-    if not found and not overview and not stockOverview and not aliasEnd
++    local turnFeedRead,turnFeed,turnStockOtherPin
++    if not found and (overview or stockOverview) and saved.path.verifiedDryFeeder==true then
++        turnFeedRead=overview and AT.GetVerifiedOpenMapDryFeederSeamProof or AT.GetVerifiedStockDryFeederSeamProof
++        turnFeed=safe(turnFeedRead,saved.path)
++        if not (clean(turnFeed) and type(turnFeed)=="function" and safe(turnFeed,saved.path,true)==true
++            and (not stockOverview or rawequal(turnFeed,stockOverview.feeder))) then turnFeed=nil end
++        if turnFeed and stockOverview then
++            local noncompeting=AT.IsNoncompetingOpenMapNativePin
++            local api,addon=OpenMapAPI,OpenMap
++            local resolve,module,read
++            if clean(api) and clean(addon) and clean(noncompeting) and type(noncompeting)=="function" then
++                if api==nil and addon==nil then
++                    turnStockOtherPin=function()return OpenMapAPI==nil and OpenMap==nil end
++                elseif type(api)=="table" and finite(api.version) and api.version>=7
++                    and clean(api.major) and api.major==1 and type(addon)=="table"
++                    and clean(addon.GetModule) and type(addon.GetModule)=="function" then
++                    resolve=addon.GetModule
++                    module=safe(resolve,addon,"worldmap",true)
++                    read=clean(module) and type(module)=="table" and module.WaypointPoint
++                    if clean(read) and type(read)=="function" then
++                        turnStockOtherPin=function()
++                            if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
++                                and clean(api.major) and api.major==1 and finite(api.version) and api.version>=7
++                                and rawequal(resolve,addon.GetModule) and rawequal(module,safe(resolve,addon,"worldmap",true))
++                                and rawequal(read,module.WaypointPoint) and rawequal(noncompeting,AT.IsNoncompetingOpenMapNativePin)) then return false end
++                            local ok,m,x,y,owns=pcall(read)
++                            return safe(noncompeting,ok,m,x,y,owns,stockOverview.raw)==true
++                                and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
++                                and rawequal(read,module.WaypointPoint)
++                        end
 +                    end
-+                    local x,y=safe(function()return point:GetXY()end)
-+                    endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
-+                        and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true
 +                end
-                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
-                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
-                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
--                    and (not taxi.crossChart or not (path.verifiedDryFeeder or path.questSurveyPhase
-+                    and (not (taxi.crossChart or taxi.strict) or not (path.verifiedDryFeeder or path.questSurveyPhase
-                         or path.signedAlternative or path.verifiedTurnInApproach or path.caveStaging))
--                    and exactDryRetryGoal(job.best,taxi.goal) and last.map==taxi.goal.map
--                    and math.abs(last.x-taxi.goal.x)<=1e-10 and math.abs(last.y-taxi.goal.y)<=1e-10 then
-+                    and exactDryRetryGoal(job.best,taxi.goal) and endpoint then
-                     AT.QueueCurrentAutoQuestPaint(path,function()
-                         return state==job and job.path==path and safe(taxi.current)==true
-                     end)
++            end
++            if not turnStockOtherPin or not turnStockOtherPin() then turnFeed=nil end
++        end
++    end
++    if not found and (not overview and not stockOverview or turnFeed) and not aliasEnd
+         and not saved.path.observedApproach and not saved.path.verifiedTurnInApproach
+         and not saved.path.questSurveyPhase then
+         local k=r.segment
+@@ -4802,8 +4838,8 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+         and current() and providers() and samePin()) then return false end
+     if turnStill then
+         -- Never turn two live samples into a durable navigation grant.
+-        -- This receipt can only preserve the old direct pin, not a
+-        -- service/Guide owner, a projected pin, or current arrival.
++        -- A continent pin additionally needs its original signed trace
++        -- and both independent provider/child-chart checks above.
+         if turnEpoch~=nativePinPlacementRevision or not rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn)
+             or safe(turnStill)~=true or not off(AT.IsActiveTownServiceWaypoint,saved.target)
+             or AT.IsLevelGuideNativeWaypoint and not off(AT.IsLevelGuideNativeWaypoint,saved.target)
+@@ -4812,11 +4848,14 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+         if not U or not typed(safe(hit,root,U,V),id,zone,root)
+             or not zoneChart(r.from.map) or not zoneChart(id)
+             or not typed(safe(info,root),root,kind and kind.Continent or 2,947)
++            or turnFeed and (safe(turnFeed,saved.path,true)~=true or turnStockOtherPin and not turnStockOtherPin())
+             or not samePin() or not current() then return false end
+         local Z,J,X2,Y2=currentFloorSample()
+         return finite(Z) and J==world and (X2-p)^2+(Y2-q)^2<=.03^2 and math.abs(Z-h)<=.20
+             and providers() and turnEpoch==nativePinPlacementRevision
+             and rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn) and safe(turnStill)==true
++            and (not turnFeed or rawequal(turnFeedRead,overview and AT.GetVerifiedOpenMapDryFeederSeamProof or AT.GetVerifiedStockDryFeederSeamProof)
++                and rawequal(turnFeed,safe(turnFeedRead,saved.path)) and safe(turnFeed,saved.path,false)==true)
+     end
+     if stockOverview then
+         -- The final hit/scoped stock projection can itself be followed
