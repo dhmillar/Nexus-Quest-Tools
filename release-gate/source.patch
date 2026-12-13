@@ -1,186 +1,177 @@
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -519,6 +519,12 @@
-             plan.readyPickupCount=plan.readyPickupCount+1
-             if opts.passive==true and opts.openDetail==true and not (plan.belowBand or plan.aboveBand) then
-                 r.openDetailActor=openPickupDetail(r,result,scope,plan)
-+                if r.openDetailActor then
-+                    -- One native Accept panel; do not choose between
-+                    -- contradictory rows claiming that same panel.
-+                    if plan.openPickup==nil then plan.openPickup=r
-+                    else plan.openPickup=false end
-+                end
-             end
-             -- A no-coordinate fallback must not eclipse a signed point
-             -- or suppress the existing comparable pickup choices.
-@@ -1106,6 +1112,27 @@
-                         actorGUID=inPerson and openDetailActor or nil,
-                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
-                 local primary=list[#list]
-+                local shown=plan.openPickup
-+                if checked and not (above or below or inPerson) and not mixed and shown and shown.questID~=step.questID
-+                    and context.rawMapID==map and comparePrepContact(p,owner,guid,map)
-+                    and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
-+                    local q=shown.proof
-+                    local xp=field(shown.quest,"exactXP")
-+                    -- Keep the mapped primary and its alternatives. The
-+                    -- other offer is in front of the player, not a point.
-+                    primary.openOffer={kind="dungeon",stage="prep",id=place.id..":"..shown.questID,
-+                        title=place.name,mapID=map,disposition="actionable",readiness=primary.readiness,
-+                        evidence={available=1,rewardScope="after_dungeon_quest",
-+                            reportedXP=number(xp) and xp or 0,
-+                            reportedZeroRewards=xp==0 and shown.quest.levelingNoPayout==true and 1 or nil,
-+                            unknownRewards=not number(xp) and 1 or 0,scouts=plan.scouts},
-+                        steps={{kind="pickup",actionable=true,title="Review the open offer for "..shown.name.." from "..q.actor..".",
-+                            questID=shown.questID,mapID=map,actor=q.actor,routeEvidence="none"}},
-+                        blockers=primary.blockers,provenance=primary.provenance,
-+                        token={owner=owner,guid=guid,placeID=place.id,questID=shown.questID,mapID=map,rawMapID=map,
-+                            actor=q.actor,entity=q.entity,level=context.level,faction=context.faction,method="detail",
-+                            inPerson=true,actorGUID=shown.openDetailActor,exactPickupXP=number(xp) and xp or nil}}
-+                end
-                 if checked and not above and not below and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
-                     and comparePrepContact(p,owner,guid,map) and not mixed
-                     and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -396,6 +396,16 @@
-                 end)
-                 local chosen,different,pay=comparePrepContacts(context,nextPlan,p.otherContacts,options)
-                 if pay then comparedPrep[chosen.id]=true end
-+                local open=t and normalize(context,p.openOffer)
-+                local u=open and open.token
-+                if open and open.kind=="dungeon" and open.stage=="prep" and open.disposition=="actionable"
-+                    and type(u)=="table" and u.inPerson==true and u.placeID==t.placeID and u.mapID==t.mapID
-+                    and u.questID~=t.questID and open.id~=chosen.id then
-+                    -- This exact dialogue is individually usable, never an
-+                    -- input to the mapped recommendation or party ranking.
-+                    table.insert(options,1,open)
-+                    different=true -- same proven chart, not necessarily the same exact stop
-+                end
-                 if #options>0 then out.prepOptions[chosen.id]=options end
-                 if different then out.prepDifferentContacts[chosen.id]=true end
-                 nextPlan=chosen
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1757
-+## Version: 1.5.1758
+-## Version: 1.5.1758
++## Version: 1.5.1759
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -4876,6 +4876,11 @@
-                     if is(note,"string") then add(note,16,.56,.86,.83) end
-                 end
-                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
-+                if not ready and not row.partyOnly and not is(delivery,"string")
-+                    and field(o,"type")=="item" and not captureNames and not vendor and not findNpc and not objectWork and not objectItem then
-+                    local handOff=call(AT.GetRankQuestDirectedHandoff,row.id,item,o,list)
-+                    if is(handOff,"string") then add(handOff,16,.56,.86,.83) end
-+                end
-                 if not done and not ready and not row.partyOnly and not omitLoot and field(o,"type")=="item" then
-                     local note=call(AT.GetRankQuestRecordedDungeonMaterial,row.id,item,o,list)
-                     if not note and not captureNames and not vendor and not findNpc and not objectWork and not objectItem then
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -3955,6 +3955,42 @@
-     [98815]={{"Highland Hides",16732,"ffffffffffffffff",478750,4,284845,"",0,false,"thicket raptor hide","Thicket Hunter"}},
-     [99130]={{"An Enticing Offer",12,"55155555b1354c4d",479454,6,286215,"Alliance",0,false,"vial of animal blood","Young Forest Bear"}},
- }
-+-- Recorded recipient of the item with which this exact quest started.
-+-- Current b71346 NPC quest-pane takes and native item/quest data. No pins or actor targeting.
-+local directedCourierProfiles={
-+    [8]={"A Rogue's Deal",154,"ffffffffffffffff",380063,1,7628,"Horde",0,false,"nondescript letter","Innkeeper Renee","Brill",""},
-+    [68]={"The Legend of Stalvan",10,"ffffffffffffffff",379959,1,889,"Alliance",0,false,"a dusty unsent letter","Clerk Daltry","Duskwood",""},
-+    [145]={"Messenger to Darkshire",44,"ffffffffffffffff",380076,1,1409,"Alliance",0,false,"solomon's plea to darkshire","Lord Ello Ebonlocke","Darkshire",""},
-+    [146]={"Messenger to Darkshire",44,"ffffffffffffffff",380118,1,1410,"Alliance",0,false,"ebonlocke's response to solomon","Magistrate Solomon","Lakeshire",""},
-+    [149]={"Ghost Hair Thread",10,"ffffffffffffffff",380099,1,1453,"Alliance",0,false,"spectral comb","Blind Mary","the farmhouse south of Darkshire","Ask Blind Mary to comb her hair."},
-+    [157]={"Deliver the Thread",10,"ffffffffffffffff",380113,1,1596,"Alliance",0,false,"ghost hair thread","Abercrombie","the shack north of Raven Hill Cemetery",""},
-+    [160]={"Note to the Mayor",10,"ffffffffffffffff",379989,1,1637,"Alliance",0,false,"letter to ello","Lord Ello Ebonlocke","Darkshire",""},
-+    [161]={"A Dark Threat Looms",38,"ffffffffffffffff",380119,1,2563,"Alliance",0,false,"strange smelling powder","Ashlan Stonesmirk","Dun Modr",""},
-+    [164]={"Deliveries to Sven",10,"ffffffffffffffff",380089,1,1922,"Alliance",0,false,"supplies for sven","Sven Yorgen","the camp on Duskwood’s northwest edge",""},
-+    [223]={"Worgen in the Woods",10,"ffffffffffffffff",381098,1,2113,"Alliance",0,false,"calor's note","Jonathan Carevin","Duskwood",""},
-+    [230]={"Sven's Camp",10,"ffffffffffffffff",380004,1,2161,"Alliance",0,false,"book from sven's farm","Sven Yorgen","Duskwood",""},
-+    [240]={"Return to Jitters",10,"ffffffffffffffff",380304,1,2250,"Alliance",0,false,"dusky crab cakes","Jitters","Duskwood",""},
-+    [251]={"Translate Abercrombie's Note",10,"ffffffffffffffff",380047,1,1637,"Alliance",0,false,"letter to ello","Sirra Von'Indi","Duskwood",""},
-+    [252]={"Translation to Ello",10,"ffffffffffffffff",380021,1,1656,"Alliance",0,false,"translated letter","Lord Ello Ebonlocke","Duskwood",""},
-+    [268]={"Return to Sven",10,"ffffffffffffffff",380384,1,2560,"Alliance",0,false,"jitters' completed journal","Sven Yorgen","Duskwood",""},
-+    [269]={"Seeking Wisdom",10,"ffffffffffffffff",380319,1,2560,"Alliance",0,false,"jitters' completed journal","Bishop Farthing","the Cathedral of Light, Stormwind",""},
-+    [286]={"Return the Statuette",11,"ffffffffffffffff",380176,1,2625,"Alliance",0,false,"menethil statuette","Karl Boran","Menethil Harbor",""},
-+    [325]={"Armed and Ready",10,"ffffffffffffffff",380177,1,7297,"Alliance",0,false,"morbent's bane","Sven Yorgen","Duskwood",""},
-+    [337]={"An Old History Book",10,"55155555b1354c4d",380299,1,2794,"Alliance",0,false,"an old history book","Milton Sheaf","Stormwind Library",""},
-+    [383]={"Vital Intelligence",154,"ffffffffffffffff",380246,1,2885,"Horde",0,false,"scarlet crusade documents","Executor Zygand","Brill",""},
-+    [392]={"The Curious Visitor",1519,"ffffffffffffffff",381082,1,8687,"Alliance",0,false,"sealed description of thredd's visitor","Baros Alexston","Stormwind City",""},
-+    [407]={"Fields of Grief",85,"ffffffffffffffff",380343,1,3035,"Horde",0,false,"laced pumpkin","Captured Scarlet Zealot","Gallow’s End Tavern cellar",""},
-+    [674]={"Raising Spirits",45,"aa2aaaaa4e0ab3b2",380484,1,4526,"Horde",0,false,"raptor talon amulet","Gor'mul","Arathi Highlands",""},
-+    [1242]={"The Missing Diplomat",1519,"ffffffffffffffff",381194,1,5946,"Alliance",0,false,"sealed note to elling","Elling Trias","Trias’ Cheese, Stormwind Trade District",""},
-+    [1245]={"The Missing Diplomat",1519,"ffffffffffffffff",381771,1,5947,"Alliance",0,false,"defias docket","Elling Trias","Stormwind City",""},
-+    [95803]={"A Token of Good Faith",0,"0000000000000010",471397,1,270436,"Horde",0,false,"rudolph gelhardt's head","Lady Sylvanas Windrunner","Undercity",""},
-+    [97234]={"Reading Room",1519,"ffffffffffffffff",475478,1,277158,"Alliance",0,false,"wrapped reading material","Donyal Tovald","Stormwind Library",""},
-+    [98189]={"Return the Statuette",11,"55155555b1354c4d",476964,1,279589,"Alliance",0,false,"menethil statuette","Captain Stoutfist","Menethil Keep",""},
-+    [98223]={"Old Habits",11,"55155555b1354c4d",477066,1,280042,"Alliance",0,false,"tattered spellbook","Captain Stoutfist","Menethil Harbor",""},
-+    [98240]={"Crimson Crate Delivery",11,"55155555b1354c4d",477099,1,280099,"Alliance",0,false,"crimson crate","Howin Kindfeather","east of Menethil Harbor, past Whelgar’s Excavation Site",""},
-+    [98545]={"Leonid's Letter",85,"aa2aaaaa4e0ab3b2",478102,1,282065,"Horde",0,false,"sealed letter","Glix Xizzix","the Undercity Trade Quarter",""},
-+}
-+
- local typeAliases={"objectiveType","typeID","typeId"}
- local questAliases={"questID","questId"}
- local statuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}
-@@ -3981,13 +4017,18 @@
-     return true
- end
- 
--local function exactNativeLootItem(qid,item,o,list,p,caption)
-+local function exactNativeLootItem(qid,item,o,list,p,caption,handOff)
-     if not p or not (public(item,"nil") or pos(item) and item==p[6]) or not english()
-         or not public(list,"table") or #list<1 or #list>24 then return end
-     -- The native item counter can omit its item ID. Keep this lookup local
-     -- to a provable caption/amount on a signed quest; never widen targeting.
-     item=p[6]
--    if not matches(o,qid,p,item,caption) or o.finished or o.numFulfilled>=p[5] then return end
-+    if not matches(o,qid,p,item,caption) then return end
-+    if handOff then
-+        -- A carried delivery can already have a full counter while the
-+        -- client has yet to mark the whole quest ready. Never override it.
-+        if o.numFulfilled>p[5] or o.finished~=(o.numFulfilled==p[5]) then return end
-+    elseif o.finished or o.numFulfilled>=p[5] then return end
-     local build,version=cohortClientBuild()
-     if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
-     local Q=C_QuestLog
-@@ -4047,6 +4088,21 @@
-         end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -628,7 +628,13 @@
+             info=maps.GetMapInfo,get=maps.GetUserWaypoint,nativeOwner=source=="native" and nativeRoutingOwner or nil,
+             openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
+             openAPI=source=="openmap" and openMapAPISeen or nil,openAddon=source=="openmap" and openMapAddonSeen or nil,
+-            openResolver=source=="openmap" and openMapResolverSeen or nil}
++            openResolver=source=="openmap" and openMapResolverSeen or nil,
++            openNativeHas=source=="openmap" and maps.HasUserWaypoint or nil,
++            openSettings=source=="openmap" and AT.db or nil,
++            openBest=source=="openmap" and maps.GetBestMapForUnit or nil,
++            openPose=source=="openmap" and maps.GetPlayerMapPosition or nil,
++            openBody=source=="openmap" and UnitPosition or nil,
++            openBuild=source=="openmap" and select(2,safe(GetBuildInfo)) or nil}
+         return {map=child.map,x=child.x,y=child.y}
      end
-     if seen and count==1 then return true end
-+end
-+
-+function AT.GetRankQuestDirectedHandoff(qid,item,o,list)
-+    local p=pos(qid) and directedCourierProfiles[qid]
-+    if not p or not public(list,"table") or #list~=1 or next(list)~=1 or next(list,1)~=nil
-+        or not exactNativeLootItem(qid,item,o,list,p,p[10],true) then return end
-+    local itemCount=value(C_Item and C_Item.GetItemCount or GetItemCount,p[6],false,false,false,false)
-+    local detail=""
-+    if public(itemCount,"number") and itemCount%1==0 then
-+        if itemCount>=p[5] then
-+            detail=" In your bags."
-+            if p[13]~="" then detail=detail.." "..p[13] end
-+        elseif itemCount==0 and not o.finished then detail=" Not in your bags." end
-+    end
-+    return ("Hand-off: %s · %s.%s"):format(p[11],p[12],detail)
+     return child
+@@ -669,7 +675,7 @@
+     local own,_,owns=openMapWaypoint()
+     if owns then
+         local resolved,gapTarget=routingPin(own,"openmap")
+-        return resolved,own and openMapWalkOwner or nil,nil,gapTarget
++        return resolved,own and openMapWalkOwner or nil,nil,gapTarget,own
+     end
+     return townWaypoint()
+ end
+@@ -2951,11 +2957,15 @@
+         -- publishes geometry for the previous pin or reuses quest POIs.
+         local p,openOwner,rawChart,gapTarget,rawPin=AT.GetSelectedUserWaypoint()
+         local projection=rawPin and lastRoutingPin
+-        -- Only a readable stock pin and its own verified zone transform
+-        -- bind a warm path. Neither a hidden waypoint nor an addon holder
+-        -- supplies the same immutable placement evidence.
+-        if not (projection and projection.source=="native" and projection.nativeOwner==nativeRoutingOwner
+-            and projection.map==rawPin.map and projection.x==rawPin.x and projection.y==rawPin.y
++        -- A warm path may only carry the same exact physical placement.
++        -- The separately verified OpenMap branch never promotes a read
++        -- gap, a non-owned pin, or a projected stock substitute.
++        local ownProjection=projection and (projection.source=="native" and projection.nativeOwner==nativeRoutingOwner
++            or projection.source=="openmap" and openOwner and rawequal(openOwner,openMapWalkOwner)
++                and rawequal(projection.openOwner,openMapOwner) and rawequal(projection.openReader,openMapReader)
++                and rawequal(projection.openAPI,openMapAPISeen) and rawequal(projection.openAddon,openMapAddonSeen)
++                and rawequal(projection.openResolver,openMapResolverSeen))
++        if not (ownProjection and projection.map==rawPin.map and projection.x==rawPin.x and projection.y==rawPin.y
+             and p and p.map==projection.child.map and p.x==projection.child.x and p.y==projection.child.y) then
+             rawPin,projection=nil,nil
+         end
+@@ -3240,19 +3250,23 @@
+     return inList(cache.points) or inList(cache.backups)
  end
  
- function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -581,6 +581,8 @@
- 
- For this added cohort, exact English quest and creature identities plus same-chart corpse and death observations come from [Efficient Games' pinned Forever 71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Area wording paraphrases the native quest text; observations do not establish loot odds.
- 
-+Rank Quest shows the exact recipient for selected single-item deliveries before the client marks the quest ready. Readable bag-only counts distinguish a carried item from one not in your bags; no inventory claim is made when that count is unavailable. Existing Ready to Turn In behavior, objectives, and tracking are unchanged. Recipient and item matches use [Efficient Games’ pinned native Forever b71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-+
- Rank Quest can show selected creature names that the Forever b71346 client lists for the exact unfinished quest item, including the owls for Wicked Wisdom and the Frostmane troll for Call of Earth. Listed sources are separate from recorded loot samples and do not confirm a spawn, chance, or new target. Existing creature portraits and controls remain unchanged. Data from [Efficient Games](https://efficient.games), [pinned Forever client exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
- 
- Rank Quest can name observed dungeon sources for selected unfinished gear and material objectives (including Shadowcraft, Wildheart, Magister's and Elements pieces). These are recorded group-roll observations in the named encounter on Forever build 71346, not drop rates, guarantees, or new targets. Other verified sources and existing actions stay available. Data from [Efficient Games](https://efficient.games), [pinned Forever export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); matched to the exact held quest objective.
+--- The route already exists; normalize only the unchanged stock pin's
+--- active zone representation. No new chart can create a path, change a
+--- floor, inherit a moved pin, or authorize clearing the raw placement.
++-- Normalize the active zone representation of an unchanged manual pin.
++-- OpenMap can reuse only a complete existing ordinary walk; the stock
++-- path also has a separate provisional in-flight search contract.
++-- No new chart can create a path, change a floor, inherit a moved pin,
++-- or authorize clearing the raw placement.
+ canCarryNativeGoalChart = function(s,from,cache,finished,pending)
+     local job=finished~=nil or pending==true
+     local old,goal=job and s.best or s.target,cache.points[1]
+     local path=finished or s.path
+     local raw,original=cache.rawPin,s.rawPin
+     local prior,current=s.nativeProjection,cache.nativeProjection
++    local open=not job and s.openOwner and not s.nativeOwner and not cache.nativeOwner
++        and prior and current and prior.source=="openmap" and current.source=="openmap"
+     if not (s.quest==WAYPOINT_ID and s.road==false and (job and s.from.map or s.map)==from.map
+         and (pending or type(path)=="table" and type(path.waypoints)=="table"
+             and path.roadAware==false and not path.measuredFloorOrigin)
+-        and prior and current and raw and original and s.nativeOwner
++        and prior and current and raw and original and (s.nativeOwner or open)
+         and old and goal and old.map~=goal.map and #cache.points==1
+         and s.nativeRawChart==cache.nativeRawChart and sameWaypointOwner(s,cache)
+         and raw.map==original.map and raw.x==original.x and raw.y==original.y
+@@ -3329,6 +3343,90 @@
+         and safe(AT.IsRecoveredWaypointOriginGround,from,w,X,Y,z)==true
+         and safe(AT.IsBundledColdOutdoorPin,goal,w)==true
+         and safe(AT.IsBundledColdOutdoorPin,old,w)==true) then return false end
++    if open then
++        local character,settings=AT.char,AT.db
++        local has,get,best,pose,body=maps.HasUserWaypoint,maps.GetUserWaypoint,maps.GetBestMapForUnit,
++            maps.GetPlayerMapPosition,UnitPosition
++        local faction=safe(UnitFactionGroup,"player")
++        local _,build=safe(GetBuildInfo)
++        local types=Enum and Enum.UIMapType
++        local cont,zone=types and types.Continent or 2,types and types.Zone or 3
++        local function typed(id,kind,parent)
++            local row=safe(maps.GetMapInfo,id)
++            if not clean(row) or type(row)~="table" then return false end
++            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++            return finite(a) and finite(b) and finite(c) and a==id and b==kind and c==parent
++        end
++        local function off(fn,...)
++            local value=safe(fn,...)
++            return clean(value) and value==false
++        end
++        local function absent()
++            if nativeRoutingOwner or not clean(has) or type(has)~="function"
++                or not clean(get) or type(get)~="function" then return false end
++            local ok,value=pcall(has)
++            if not ok or not clean(value) or value~=false then return false end
++            local readable,point=pcall(get)
++            return readable and clean(point) and point==nil and not nativeRoutingOwner
++        end
++        local function currentPhase()
++            local _,stamp=safe(GetBuildInfo)
++            local side=safe(UnitFactionGroup,"player")
++            local active=safe(best,"player")
++            return rawequal(C_Map,maps) and rawequal(character,AT.char) and rawequal(settings,AT.db)
++                and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
++                and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,pose)
++                and rawequal(UnitPosition,body) and rawequal(maps.GetMapInfo,prior.info)
++                and rawequal(maps.GetWorldPosFromMapPos,prior.forward)
++                and rawequal(maps.GetMapPosFromWorldPos,prior.inverse) and rawequal(maps.GetMapInfoAtPosition,prior.hit)
++                and settings and settings.enabled~=false and settings.showQuestRoute~=false
++                and clean(stamp) and stamp==build and clean(side) and side==faction
++                and finite(active) and active==from.map and verifiedOutdoors()
++                and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
++                and off(IsFalling) and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
++        end
++        if raw.map~=parent or prior.rawType~=cont or current.rawType~=cont
++            or not clean(build) or build~="71139" and build~="71309" and build~="71346"
++            or not clean(faction) or (faction=="Alliance" and s.faction~=1 or faction=="Horde" and s.faction~=2
++                or faction~="Alliance" and faction~="Horde")
++            or not rawequal(prior.character,character) or not rawequal(current.character,character)
++            or not rawequal(prior.openSettings,settings) or not rawequal(current.openSettings,settings)
++            or not rawequal(prior.openNativeHas,has) or not rawequal(current.openNativeHas,has)
++            or not rawequal(prior.openBest,best) or not rawequal(current.openBest,best)
++            or not rawequal(prior.openPose,pose) or not rawequal(current.openPose,pose)
++            or not rawequal(prior.openBody,body) or not rawequal(current.openBody,body)
++            or not clean(prior.openBuild) or prior.openBuild~=build
++            or not clean(current.openBuild) or current.openBuild~=build
++            or path.freewindApproach or path.gromgolApproach or path.nearbyApproach or path.observedApproach
++            or path.verifiedTurnInApproach or path.signedAlternative or path.surveyedNarrowOrigin
++            or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc or path.verifiedDryFeeder
++            or not currentPhase() or not absent() then return false end
++        if not typed(parent,cont,947) or not typed(from.map,zone,parent)
++            or not off(maps.IsCityMap,from.map) or not off(maps.IsCityMap,old.map) or not off(maps.IsCityMap,goal.map)
++            or safe(AT.GetBundledWalkingAPI,from,true)~=s.api or walkingFaction(s.api)~=s.faction
++            or safe(AT.IsActiveTownServiceWaypoint,raw)==true then return false end
++        local v=safe(pose,from.map,"player")
++        local u,b
++        if clean(v) and v then u,b=safe(v.GetXY,v) end
++        if not (finite(u) and finite(b) and math.abs(u-from.x)<=1e-7 and math.abs(b-from.y)<=1e-7) then return false end
++        local pid,round=safe(prior.inverse,w,safe(CreateVector2D,X,Y),from.map)
++        local U,V
++        if clean(round) and round then U,V=safe(round.GetXY,round) end
++        if not (finite(pid) and pid==from.map and finite(U) and finite(V)
++            and math.abs(U-u)<=1e-7 and math.abs(V-b)<=1e-7) then return false end
++        local rawOpen,provider,owns=openMapWaypoint()
++        if owns~=true or not goodPlace(rawOpen) or rawOpen.map~=raw.map
++            or rawOpen.x~=raw.x or rawOpen.y~=raw.y or not rawequal(s.openOwner,openMapWalkOwner)
++            or not rawequal(provider,openMapOwner) then return false end
++        for _,p in ipairs({prior,current}) do
++            if not rawequal(p.openOwner,provider) or not rawequal(p.openReader,openMapReader)
++                or not rawequal(p.openAPI,openMapAPISeen) or not rawequal(p.openAddon,openMapAddonSeen)
++                or not rawequal(p.openResolver,openMapResolverSeen) then return false end
++        end
++        local h,world,P,Q=currentFloorSample()
++        return finite(h) and world==w and (P-X)^2+(Q-Y)^2<=.03^2 and math.abs(z-h)<=.20
++            and currentPhase() and absent() and rawequal(s.openOwner,openMapWalkOwner)
++    end
+     if job then
+         if not (s.originWorld==w and finite(s.originZ) and finite(s.originWorldX) and finite(s.originWorldY)
+             and math.abs(z-s.originZ)<=2 and (X-s.originWorldX)^2+(Y-s.originWorldY)^2<=24^2
