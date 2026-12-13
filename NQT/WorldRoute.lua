@@ -1741,7 +1741,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.
         local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="nearby" or kind=="nearby-turn-in")
-        local explicit=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="hud" or kind=="selected")
+        local explicit=not waypoint and finite(nav) and nav==quest and clean(kind)
+            and (kind=="hud" or kind=="selected" or kind=="turn-in")
         local measured=not waypoint and finite(nav) and nav==98407 and nav==quest and clean(kind) and kind=="turn-in"
             and type(snapshot)=="table" and clean(snapshot) and type(snapshot.path)=="table"
             and clean(snapshot.path) and snapshot.path.measuredFloorOrigin
@@ -1774,10 +1775,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             pad.measured=call(AT.CaptureOpenMapMeasuredReadyPaint,snapshot.path,quest,snapshot.selected,pad.module)
             pad.auto=pad.measured
         else
-            pad.explicitReady=kind=="hud" and call(AT.IsQuestTurnInNavigation,quest)==true
+            local nativeReady=kind=="turn-in"
+            pad.explicitReady=nativeReady or kind=="hud" and call(AT.IsQuestTurnInNavigation,quest)==true
             pad.nativeSelected=kind=="selected"
             pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
-                kind=="nearby-turn-in" or pad.explicitReady,kind=="hud" or pad.nativeSelected,pad.nativeSelected)
+                kind=="nearby-turn-in" or pad.explicitReady,kind=="hud" or pad.nativeSelected or nativeReady,pad.nativeSelected,nativeReady)
         end
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end

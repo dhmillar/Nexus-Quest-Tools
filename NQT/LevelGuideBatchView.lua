@@ -7455,7 +7455,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local preparation=work.stage=="quest_preparation"
         local openHandIn=work.stage=="open_hand_in"
         if preparation then self.title:SetText("Your next dungeon step")
-        elseif openHandIn then self.title:SetText("Hand-in open now") end
+        elseif openHandIn then self.title:SetText("Hand-in open now")
+        elseif pickup then self.title:SetText("Pickup open now") end
         if exit or preparation or openHandIn then
             local width=self:GetWidth()
             place(self,parent,14,14,width,226);place(stripe,self,0,0,3,226)
@@ -11087,7 +11088,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 if not visitWork then
                     local nextWork,exitFees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
-                    if nextWork then visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork end
+                    -- A real Accept panel on this floor is useful even
+                    -- when there is no other after-run hand-in. Do not
+                    -- require an unrelated held quest to notice the offer.
+                    visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork
                     if exitFees then
                         visitFees=visitFees or {}
                         for cost,affordable in pairs(exitFees) do visitFees[cost]=affordable end

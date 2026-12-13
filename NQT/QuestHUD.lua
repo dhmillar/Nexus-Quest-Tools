@@ -5706,7 +5706,16 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                 end
                 local choices=not item and not done and call(AT.GetQuestObjectiveTargetChoices,row.id,o,label)
+                local creditPending=not done and not ready and not item and not row.partyOnly
+                    and (kill or combatNames) and not findNpc and not choices and not objectWork and not objectItem
+                    and call(AT.IsRankQuestDungeonKillQuotaPending,row.id,o,list)
                 if omitLoot then add(bullet..label,0)
+                elseif creditPending then
+                    -- This exact objective reached its kill count, not
+                    -- necessarily its native completion or the hand-in.
+                    if is(acquisition,"string") and acquisition~="" then label=label.."  |cff9bd6d4"..acquisition.."|r" end
+                    add(bullet..label,0)
+                    add("Kill count met; quest credit not yet confirmed.",16,.76,.71,.55)
                 elseif objectWork then add(bullet..label.."  |cff9bd6d4"..objectWork.."|r",0)
                 elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,false,nil,nil,vendorProof)
                 elseif captureNames then

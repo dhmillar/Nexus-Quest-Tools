@@ -5207,6 +5207,89 @@ function AT.GetRankQuestToolPhaseHandoff(qid,list)
     end
 end
 
+-- Exact dungeon kill records (not escort/rescue or generic monster-shaped
+-- interaction counters) in native Forever b71346, Efficient Games CC BY 4.0.
+local rankDungeonKillQuotas={
+    [5723]={"Testing an Enemy's Strength",2437,"ffffffffffffffff","Horde",0,{{383908,11318,8,0,"ragefire trogg",0},{383909,11319,8,0,"ragefire shaman",1}}},
+    [5728]={"Hidden Enemies",2437,"ffffffffffffffff","Horde",0,{{383650,11519,1,0,"bazzalan",0},{383651,11518,1,0,"jergosh the invoker",1}}},
+    [1487]={"Deviate Eradication",718,"ffffffffffffffff","",0,{{381389,3636,7,0,"deviate ravager",0},{381390,5755,7,0,"deviate viper",1},{381391,5761,7,0,"deviate shambler",2},{381392,5056,7,0,"deviate dreadfang",3}}},
+    [387]={"Quell the Uprising",717,"ffffffffffffffff","Alliance",0,{{380237,1706,10,0,"defias prisoner",0},{380238,1711,8,0,"defias convict",1},{380239,1715,8,0,"defias insurgent",2}}},
+    [1048]={"Into The Scarlet Monastery",796,"ffffffffffffffff","Horde",0,{{380978,3977,1,0,"high inquisitor whitemane",0},{380979,3976,1,0,"scarlet commander mograine",1},{380980,3975,1,0,"herod",2},{380981,3974,1,0,"houndmaster loksey",3}}},
+    [1053]={"In the Name of the Light",796,"ffffffffffffffff","Alliance",0,{{380892,3977,1,0,"high inquisitor whitemane",0},{380893,3976,1,0,"scarlet commander mograine",1},{380894,3975,1,0,"herod",2},{380895,3974,1,0,"houndmaster loksey",3}}},
+    [3636]={"Bring the Light",722,"ffffffffffffffff","Alliance",0,{{382445,7358,1,0,"amnennar the coldbringer",0}}},
+    [6626]={"A Host of Evil",722,"ffffffffffffffff","",0,{{382347,7873,8,0,"razorfen battleguard",0},{382349,7872,8,0,"death's head cultist",2}}},
+    [3907]={"Disharmony of Fire",1584,"ffffffffffffffff","Horde",0,{{383196,9017,1,0,"lord incendius",0}}},
+    [4003]={"The Royal Rescue",1584,"ffffffffffffffff","Horde",0,{{383104,9019,1,0,"emperor dagran thaurissan",0}}},
+    [4081]={"KILL ON SIGHT: Dark Iron Dwarves",1584,"ffffffffffffffff","Horde",0,{{381529,8891,15,0,"anvilrage guardsman",0},{381530,8890,10,0,"anvilrage warden",1},{381531,8892,5,0,"anvilrage footman",2}}},
+    [4082]={"KILL ON SIGHT: High Ranking Dark Iron Officials",1584,"ffffffffffffffff","Horde",0,{{381020,8894,10,0,"anvilrage medic",0},{381021,8893,10,0,"anvilrage soldier",1},{381022,8895,10,0,"anvilrage officer",2}}},
+    [4132]={"Operation: Death to Angerforge",1584,"ffffffffffffffff","Horde",0,{{383598,9033,1,0,"general angerforge",0}}},
+    [4263]={"Incendius!",1584,"ffffffffffffffff","Alliance",0,{{383234,9017,1,0,"lord incendius",0}}},
+    [4701]={"Put Her Down",1583,"ffffffffffffffff","Alliance",0,{{383204,10220,1,0,"halycon",0}}},
+    [4724]={"The Pack Mistress",1583,"ffffffffffffffff","Horde",0,{{383346,10220,1,0,"halycon",0}}},
+    [4903]={"Warlord's Command",1583,"ffffffffffffffff","Horde",0,{{383256,9568,1,0,"overlord wyrmthalak",0},{383257,9196,1,0,"highlord omokk",1},{383258,9237,1,0,"war master voone",2}}},
+    [5081]={"Maxwell's Mission",1583,"ffffffffffffffff","Alliance",0,{{382810,9237,1,0,"war master voone",0},{382811,9196,1,0,"highlord omokk",1},{382812,9568,1,0,"overlord wyrmthalak",2}}},
+    [5102]={"General Drakkisath's Demise",1583,"ffffffffffffffff","Alliance",0,{{382991,10363,1,0,"general drakkisath",0}}},
+    [8966]={"The Left Piece of Lord Valthalak's Amulet",1583,"ffffffffffffffff","",0,{{384919,16080,1,0,"mor grayhoof",0}}},
+    [8989]={"The Right Piece of Lord Valthalak's Amulet",1583,"ffffffffffffffff","",0,{{384565,16080,1,0,"mor grayhoof",0}}},
+    [8995]={"Mea Culpa, Lord Valthalak",1583,"ffffffffffffffff","",0,{{384797,16042,1,0,"lord valthalak",0}}},
+    [7461]={"The Madness Within",2557,"ffffffffffffffff","",0,{{381592,11486,1,0,"prince tortheldrin",1}}},
+    [8967]={"The Left Piece of Lord Valthalak's Amulet",2557,"ffffffffffffffff","",0,{{384698,16097,1,0,"isalien",0}}},
+    [8990]={"The Right Piece of Lord Valthalak's Amulet",2557,"ffffffffffffffff","",0,{{384736,16097,1,0,"isalien",0}}},
+    [5251]={"The Archivist",2017,"ffffffffffffffff","",0,{{380141,10811,1,0,"archivist galford",0}}},
+    [8968]={"The Left Piece of Lord Valthalak's Amulet",2017,"ffffffffffffffff","",0,{{384405,16102,1,0,"sothos",1}}},
+    [8991]={"The Right Piece of Lord Valthalak's Amulet",2017,"ffffffffffffffff","",0,{{384603,16102,1,0,"sothos",1}}},
+    [4771]={"Dawn's Gambit",2057,"ffffffffffffffff","",0,{{383626,10432,1,0,"vectus",0}}},
+    [5382]={"Doctor Theolen Krastinov, the Butcher",2057,"ffffffffffffffff","",0,{{383384,11261,1,0,"doctor theolen krastinov",0}}},
+    [5384]={"Kirtonos the Herald",2057,"ffffffffffffffff","",0,{{383006,10506,1,0,"kirtonos the herald",0}}},
+    [5529]={"Plagued Hatchlings",2057,"ffffffffffffffff","",0,{{381751,10678,20,0,"plagued hatchling",0}}},
+    [8969]={"The Left Piece of Lord Valthalak's Amulet",2057,"ffffffffffffffff","",0,{{385059,16118,1,0,"kormok",0}}},
+    [8992]={"The Right Piece of Lord Valthalak's Amulet",2057,"ffffffffffffffff","",0,{{384630,16118,1,0,"kormok",0}}},
+    [92422]={"The Wrath of Rath'mael",16611,"ffffffffffffffff","",0,{{464644,250657,1,0,"rath'mael",1}}},
+    [92489]={"Power Overwhelming",16544,"55155555b1354c4d","Alliance",0,{{464816,246016,1,0,"arcanic enigma",0}}},
+    [96986]={"The Grave Knight",16544,"aa2aaaaa4e0ab3b2","Horde",0,{{474657,247126,1,0,"atrexis the grave knight",0}}},
+    [95791]={"The Saltseer Captain",16550,"ffffffffffffffff","",0,{{471322,260042,1,0,"captain dreadrise",4},{471323,260353,3,0,"saltseer coroner",5}}},
+    [96771]={"Vengeance of the Highborne",16842,"55155555b1354c4d","Alliance",0,{{475395,268423,1,0,"zalfan moonshadow",0}}},
+}
+function AT.IsRankQuestDungeonKillQuotaPending(qid,o,list)
+    local p=pos(qid) and rankDungeonKillQuotas[qid]
+    if not p or not english() or not public(o,"table") or not public(o.finished,"boolean") or o.finished
+        or not pos(o.numRequired) or not public(o.numFulfilled,"number") or o.numFulfilled~=o.numRequired
+        or not public(list,"table") or #list<1 or #list>32 then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or version~="1.60.1" then return end
+    local Q=exactCurrentTileQuest(qid,p)
+    if not Q or value(Q.IsQuestFlaggedCompleted,qid)~=false then return end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,key in ipairs({"isHeader","isHidden","isFailed","isDisabled"}) do
+        local flag=info[key]
+        if not public(flag,"nil") and (not public(flag,"boolean") or flag) then return end
+    end
+    local match
+    for _,r in ipairs(p[6]) do
+        local slot=o.storageIndex
+        if (public(slot,"nil") or public(slot,"number") and slot==r[6])
+            and exactNativePhaseCounter(qid,o,r)==r[3] then
+            if match then return end
+            match=r
+        end
+    end
+    if not match then return end
+    local found
+    for _,l in ipairs(list) do
+        if not public(l,"table") then return end
+        if l==o then
+            if found then return end
+            found=true
+        elseif exactNativePhaseCounter(qid,l,match)~=nil
+            or public(l.objectiveID,"number") and l.objectiveID==match[1]
+            or public(l.objectiveId,"number") and l.objectiveId==match[1] then return end
+    end
+    return found
+end
+
 end
 
 function AT.GetRankQuestToolTileHint(qid,item)

@@ -2570,13 +2570,17 @@ end
 -- OpenMap controller. A rendered line is not a new target, tracking,
 -- route solve, pin/arrival authority, or permission to use recorded-only
 -- or protected positions.
-function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit,nativeSelected)
+function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit,nativeSelected,nativeReady)
     local saved,c=lastPublished,candidateCache
     local warm=c and c.warmNative
     local explicitReady=explicit and turnIn
-    local issued=saved and (nativeSelected and saved.nativeSelectedController or not nativeSelected and
-        (explicit and (explicitReady and saved.explicitReadyController or not turnIn and saved.explicitController) or not explicit
-        and (turnIn and saved.readyController or not turnIn and saved.autoController)))
+    local issued
+    if saved then
+        if nativeReady then issued=explicitReady and saved.nativeReadyController
+        elseif nativeSelected then issued=saved.nativeSelectedController
+        elseif explicit then issued=turnIn and saved.explicitReadyController or not turnIn and saved.explicitController
+        else issued=turnIn and saved.readyController or not turnIn and saved.autoController end
+    end
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
     if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
         and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.road
@@ -2634,7 +2638,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     local build,atlas,worlds,terrain,tiles=issued.build,issued.atlas,issued.worlds,issued.terrain,issued.tiles
     local epoch=nativePinPlacementRevision
     local startX,startY,startZ,startWorld
-    local sourceMode=nativeSelected and "selected" or explicit and "hud" or turnIn and "nearby-turn-in" or "nearby"
+    local sourceMode=nativeReady and "turn-in" or nativeSelected and "selected" or explicit and "hud" or turnIn and "nearby-turn-in" or "nearby"
     local function same()
         return rawequal(lastPublished,saved) and rawequal(candidateCache,c) and rawequal(path.waypoints,points)
             and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
@@ -5108,10 +5112,10 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         if not road and source=="selected" and not turnIn and #cache.points==1 and cache.points[1].map==from.map then
             state.explicitOpenMapObjective=safe(AT.CaptureOpenMapNativeSelectedScope,quest)
         end
-        if not road and source=="hud" and #cache.points==1 then
+        if not road and #cache.points==1 and (source=="hud" or source=="turn-in") then
             if turnIn and cache.points[1].map==from.map then
-                state.explicitOpenMapReady=safe(AT.CaptureExplicitOpenMapReadyScope,quest,cache.points[1])
-            elseif not turnIn then
+                state.explicitOpenMapReady=safe(AT.CaptureExplicitOpenMapReadyScope,quest,cache.points[1],source=="turn-in")
+            elseif not turnIn and source=="hud" then
                 state.explicitOpenMapObjective=safe(AT.CaptureExplicitOpenMapObjectiveScope,quest)
             end
         end
@@ -5366,7 +5370,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                             if explicitReady and type(explicitReady.current)=="function" and type(explicitReady.scene)=="function"
                                 and safe(explicitReady.current)==true then
                                 issued.current,issued.scene=explicitReady.current,explicitReady.scene
-                                lastPublished.explicitReadyController=issued
+                                if state.source=="turn-in" then lastPublished.nativeReadyController=issued
+                                else lastPublished.explicitReadyController=issued end
                             end
                         end
                     end
