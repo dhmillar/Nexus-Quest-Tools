@@ -161,8 +161,8 @@ local function status(r)
     if (retries[r.guid] or 0)>=2 then return "Unavailable" end
     return "Waiting..."
 end
--- Stats are sampled only from the local character. Inspect still owns only
--- item level. Group replies are optional peer snapshots, never inferred gear.
+-- Live combat stats are sampled only from the local character. Equipped
+-- bonuses from Inspect and optional group snapshots are distinct sources.
 local STAT_PREFIX="NQTILVLSTATS1"
 local modeNames={"Melee","Ranged","Spell"}
 local statEvents={"UNIT_AURA","UNIT_DAMAGE","UNIT_ATTACK_POWER","UNIT_RANGED_ATTACK_POWER",
@@ -225,25 +225,32 @@ local function groupProof()
     local cat=LE_PARTY_CATEGORY_INSTANCE
     local instance=cat~=nil and safe(IsInGroup,cat)==true
     -- Party unit tokens aren't a safe witness for two overlapping rosters.
-    if instance and LE_PARTY_CATEGORY_HOME~=nil and safe(IsInGroup,LE_PARTY_CATEGORY_HOME)==true then return end
-    if not instance and safe(IsInGroup)~=true then return end
+    if instance and LE_PARTY_CATEGORY_HOME~=nil and safe(IsInGroup,LE_PARTY_CATEGORY_HOME)==true then
+        return nil,"You are in overlapping groups. Sharing needs one verified roster."
+    end
+    if not instance then
+        local grouped=safe(IsInGroup)
+        if grouped==false then return nil,"Live sharing is available only in a party or raid." end
+        if grouped~=true then return nil,"WoW has not confirmed your group roster. Try again shortly." end
+    end
     local category=instance and cat or nil
     local raid,n
     if category~=nil then
         raid,n=safe(IsInRaid,category),safe(GetNumGroupMembers,category)
     else raid,n=safe(IsInRaid),safe(GetNumGroupMembers) end
-    if raid~=true and raid~=false then return end
-    if not finite(n) or n%1~=0 or n<2 or n>(raid and 40 or 5) then return end
+    local unverified="WoW has not confirmed the full group roster. Try again shortly."
+    if raid~=true and raid~=false then return nil,unverified end
+    if not finite(n) or n%1~=0 or n<2 or n>(raid and 40 or 5) then return nil,unverified end
     local me=statsGUID(id("player"))
-    if not me then return end
+    if not me then return nil,unverified end
     local members,ids={[me]="player"},{me}
     for i=1,raid and n or n-1 do
         local u=(raid and "raid" or "party")..i
         local g=statsGUID(id(u))
-        if not g then return end
+        if not g then return nil,unverified end
         if not members[g] then members[g]=u;ids[#ids+1]=g end
     end
-    if #ids~=n then return end
+    if #ids~=n then return nil,unverified end
     table.sort(ids)
     local channel=instance and "INSTANCE_CHAT" or raid and "RAID" or "PARTY"
     return {key=channel..":"..me..":"..table.concat(ids,","),channel=channel,members=members,me=me}
@@ -266,9 +273,24 @@ local function actualSender(proof,g,sender)
     realm=realmName(realm) or home
     return realm and from:lower()==n:lower() and realmName(fromRealm)==realm
 end
-local function wireAllowed()
-    return C_ChatInfo and type(C_ChatInfo.SendAddonMessage)=="function"
-        and not combat() and safe(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)~=true
+local function wireProblem()
+    if not C_ChatInfo or type(C_ChatInfo.SendAddonMessage)~="function" then
+        return "WoW's addon messaging API is unavailable."
+    end
+    if combat() then return "Try again after combat." end
+    local gate=C_ChatInfo.AreOutgoingAddonChatMessagesRestricted
+    if type(gate)=="function" then
+        local restricted=safe(gate)
+        if restricted==true then return "WoW is blocking outgoing addon messages here." end
+        if restricted~=false then return "WoW could not confirm that addon messaging is available." end
+    end
+end
+local function wireAllowed() return wireProblem()==nil end
+local function listenForStats()
+    if safe(frame.IsEventRegistered,frame,"CHAT_MSG_ADDON")==true then return true end
+    local ok,result=pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON")
+    if not ok or not plain(result) or result==false then return false end
+    return type(frame.IsEventRegistered)~="function" or safe(frame.IsEventRegistered,frame,"CHAT_MSG_ADDON")==true
 end
 local function sendStats(message,proof)
     local value=safe(C_ChatInfo.SendAddonMessage,STAT_PREFIX,message,proof.channel)
@@ -291,6 +313,7 @@ local function stopStatsTimer()
 end
 local function resetStatsScope()
     stats.request,stats.share,stats.scope,stats.refreshAfterCombat=nil,nil,nil,nil
+    stats.shareRegistrationFailed=nil
     stats.data,stats.replied={},{}
     stopStatsTimer()
     if not statsVisible() and frame and frame.UnregisterEvent then frame:UnregisterEvent("CHAT_MSG_ADDON") end
@@ -307,7 +330,7 @@ local function requestStats()
     local proof=groupProof()
     applyStatsScope(proof)
     local t=now()
-    if not proof or t<(stats.nextRequest or 0) or not wireAllowed() or not statsPrefix() then return end
+    if not proof or t<(stats.nextRequest or 0) or not wireAllowed() or not statsPrefix() or not listenForStats() then return end
     stats.nextRequest=t+6;stats.seq=stats.seq+1
     local token=tostring(math.floor(t*1000)).."."..tostring(stats.seq)
     if not sendStats("Q1:"..token..":"..proof.me,proof) then return end
@@ -401,23 +424,39 @@ local function equippedLink(link)
     item=item and tonumber(item)
     return item and item>0 and item<2147483648 and item or nil
 end
+-- The stat table is sparse. Accept explicit, mode-specific legacy keys
+-- when the shared key is absent; never add shared and typed aliases on
+-- the same item. AP and ranged-only AP remain separate contributions.
+local gearKeys={
+    {"ITEM_MOD_CRIT_RATING_SHORT","ITEM_MOD_CRIT_MELEE_RATING_SHORT"},
+    {"ITEM_MOD_CRIT_RATING_SHORT","ITEM_MOD_CRIT_RANGED_RATING_SHORT"},
+    {"ITEM_MOD_CRIT_RATING_SHORT","ITEM_MOD_CRIT_SPELL_RATING_SHORT"},
+    {"ITEM_MOD_HIT_RATING_SHORT","ITEM_MOD_HIT_MELEE_RATING_SHORT"},
+    {"ITEM_MOD_HIT_RATING_SHORT","ITEM_MOD_HIT_RANGED_RATING_SHORT"},
+    {"ITEM_MOD_HIT_RATING_SHORT","ITEM_MOD_HIT_SPELL_RATING_SHORT"},
+    {"ITEM_MOD_SPELL_POWER_SHORT","ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"},
+    {"ITEM_MOD_ATTACK_POWER_SHORT"},
+    {"ITEM_MOD_RANGED_ATTACK_POWER_SHORT"},
+}
 local function gearStat(a,k)
     local v=a[k]
-    return plain(v) and finite(v) and v~=0 and math.abs(v)<=100000 and v or nil
+    if not plain(v) then return nil,true end
+    if v==nil then return end
+    if bounded(v,-100000,100000) then return v end
+    return nil,true
 end
-local function addBonus(a,k,v)
-    if v then a[k]=(a[k] or 0)+v end
-end
-local function scoreItemGear(values,link)
+local function scoreItemGear(p,link,cacheProven)
     local a=safe(C_Item and C_Item.GetItemStats,link)
     if type(a)~="table" then return end
-    addBonus(values,1,gearStat(a,"ITEM_MOD_CRIT_RATING_SHORT"))
-    addBonus(values,2,gearStat(a,"ITEM_MOD_HIT_RATING_SHORT"))
-    -- Some builds use a spell-damage alias. Take one witness per item,
-    -- never sum both or treat healing or school-specific buffs as generic.
-    addBonus(values,3,gearStat(a,"ITEM_MOD_SPELL_POWER_SHORT") or gearStat(a,"ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"))
-    addBonus(values,4,gearStat(a,"ITEM_MOD_ATTACK_POWER_SHORT"))
-    addBonus(values,5,gearStat(a,"ITEM_MOD_RANGED_ATTACK_POWER_SHORT"))
+    -- An empty table from an unconfirmed cache cannot prove a statless item.
+    if not cacheProven and not next(a) then return end
+    if cacheProven then p.proven=p.proven+1 end
+    for i,keys in ipairs(gearKeys) do
+        local v,bad=gearStat(a,keys[1])
+        if v==nil and not bad and keys[2] then v,bad=gearStat(a,keys[2]) end
+        if bad then p.unknown[i]=true
+        elseif v~=nil then p.values[i]=(p.values[i] or 0)+v end
+    end
     return true
 end
 local function gearFor(r)
@@ -430,16 +469,16 @@ local function captureGear(r,request)
         and now()<request.deadline and available(r) and not combat() and not inspectBusy()) then return end
     local t=now()
     for i,due in pairs(gearLoads) do if due<=t then gearLoads[i]=nil end end
-    local p={owner=AT.char,player=id("player"),untilTime=t+gearTTL,values={},waiting={},read=0,links=0}
+    local p={owner=AT.char,player=id("player"),untilTime=t+gearTTL,values={},waiting={},unknown={},read=0,links=0,proven=0}
     if not p.player then return end
-    gearCache[r.guid]=p
     local loads={}
     for _,slot in ipairs(combatSlots) do
         local link=safe(GetInventoryItemLink,r.unit,slot)
         local item=equippedLink(link)
         if item then
             p.links=p.links+1
-            if safe(C_Item.IsItemDataCachedByID,item)~=false and scoreItemGear(p.values,link) then p.read=p.read+1
+            local cached=safe(C_Item.IsItemDataCachedByID,item)
+            if cached~=false and scoreItemGear(p,link,cached==true) then p.read=p.read+1
             elseif type(C_Item.RequestLoadItemDataByID)=="function" then
                 local entries=p.waiting[item]
                 if not entries then entries={};p.waiting[item]=entries end
@@ -448,6 +487,11 @@ local function captureGear(r,request)
             end
         end
     end
+    -- INSPECT_READY can carry iLvL without any readable inventory links.
+    -- Do not cache that as a gear snapshot; the existing bounded Inspect
+    -- retry may still receive real links on the next owned result.
+    if p.links==0 then return end
+    gearCache[r.guid]=p
     -- Fetch only the inspect-owned item IDs that the client didn't have.
     -- Replays use the captured links, not the now-global inspect target.
     for _,item in ipairs(loads) do safe(C_Item.RequestLoadItemDataByID,item) end
@@ -463,7 +507,7 @@ local function gearLoaded(item,success)
             p.waiting[item]=nil
             if success and gearFor(roster[guid])==p then
                 for _,link in ipairs(entries) do
-                    if scoreItemGear(p.values,link) then p.read=p.read+1;changed=true end
+                    if scoreItemGear(p,link,true) then p.read=p.read+1;changed=true end
                 end
             end
         end
@@ -473,14 +517,19 @@ end
 local function gearCells(p,width)
     local v=p.values
     local suffix=width<350 and "r" or " rtg"
+    local full=p.proven==#combatSlots
     local function value(key,endText)
-        return v[key] and roundText(v[key])..(endText or "") or "–"
+        local n=v[key]
+        if n==nil and full and not p.unknown[key] then n=0 end
+        if n==0 and (not full or p.unknown[key]) then n=nil end
+        return n~=nil and roundText(n)..(endText or "") or "–"
     end
-    -- Generic AP is reported as such. Don't infer conversions from
-    -- primary stats or treat generic AP as a second ranged-only bonus.
-    local range=stats.mode==2 and v[5]~=nil
+    -- Do not infer AP from primary stats or treat an AP contribution
+    -- as a second ranged-only bonus. The label tells which is shown.
+    local m=stats.mode
+    local range=m==2 and v[9]~=nil and v[9]~=0
     local apName=range and (width<360 and "Rng AP " or "Ranged AP ") or (width<360 and "AP " or "Attack Power ")
-    return {"Crit "..value(1,suffix),"Hit "..value(2,suffix),"Spell Power "..value(3),apName..value(range and 5 or 4)}
+    return {"Crit "..value(m,suffix),"Hit "..value(m+3,suffix),"Spell Power "..value(7),apName..value(range and 9 or 8)}
 end
 
 local function retireStatsView(revoke)
@@ -504,7 +553,7 @@ end
 local function activateStatsView()
     if not statsVisible() then return end
     for _,e in ipairs(statEvents) do pcall(frame.RegisterEvent,frame,e) end
-    if statsPrefix() then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON") end
+    if statsPrefix() then listenForStats() end
     if canReadGear() then
         pcall(frame.RegisterEvent,frame,"ITEM_DATA_LOAD_RESULT")
         -- Existing item-level results should not impose the old attempt's
@@ -750,18 +799,22 @@ paint=function(geometryOnly)
                 and safe(UnitIsConnected,r.unit)==true and id(r.unit)==r.guid and stats.data[r.guid]
             local live=a and next(a)
             local gear=not live and r.unit~="player" and gearFor(r)
-            local text=live and statsCells(a) or gear and next(gear.values) and gearCells(gear,row.width)
-            local source=live and "Live" or text and "Gear only" or nil
+            local text=live and statsCells(a) or gear and (next(gear.values) or gear.proven==#combatSlots) and gearCells(gear,row.width)
+            local source=live and "Live" or text and ((gear.read<gear.links or next(gear.unknown)) and "Gear partial" or "Gear only") or nil
             sizedText(row.statSource);row.statSource:SetText(source or "")
             row.statSource:SetShown(source~=nil)
             hasStats=not not text
             for k,f in ipairs(row.stats) do
                 sizedText(f)
                 f:SetText(text and text[k] or k==1 and (r.unit=="player" and "Stats unavailable"
-                    or safe(UnitIsConnected,r.unit)==false and "Offline" or gear and "No verified gear bonuses"
+                    or safe(UnitIsConnected,r.unit)==false and "Offline"
+                    or gear and (gear.read<gear.links and (next(gear.waiting) and "Loading gear stats…" or "Gear stats incomplete") or "No verified gear bonuses")
                     or canReadGear() and (inspectBusy() and "Inspect in use" or combat() and "After combat"
-                        or not available(r) and "Gear out of range" or tried(r) and pending and pending.guid==r.guid and "Inspecting gear…"
-                        or (retries[r.guid] or 0)>=2 and "Gear stats unavailable" or "Waiting for gear inspection")
+                        or not available(r) and "Gear out of range"
+                        or pending and pending.guid==r.guid and "Inspecting gear…"
+                        or (retries[r.guid] or 0)>=2 and "Gear stats unavailable"
+                        or now()>=(rangeUntil or 0) and "Gear stats unavailable · Refresh to retry"
+                        or tried(r) and "Gear retry on cooldown" or "Waiting for gear inspection")
                     or "Gear stats unavailable") or "")
                 f:SetShown(not not (text or k==1))
             end
@@ -1029,11 +1082,28 @@ local function makeWindow()
     end)
     stats.shareCheck:SetScript("OnClick",function(self)
         if not active or not shown(window) or not shown(self) then return end
-        local group=groupProof()
+        -- Scope changes redraw the checkbox. Capture the actual click before
+        -- that redraw so an arriving roster cannot swallow the first opt-in.
+        local wantsShare=self:GetChecked()==true
+        local group,problem=groupProof()
         applyStatsScope(group)
-        stats.share=self:GetChecked() and group and wireAllowed() and statsPrefix() and group.key or nil
-        if stats.share then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON")
-        elseif not statsVisible() then frame:UnregisterEvent("CHAT_MSG_ADDON") end
+        stats.share=nil;stats.shareRegistrationFailed=nil
+        if wantsShare then
+            if group then
+                problem=wireProblem()
+                if not problem then
+                    if statsPrefix() and listenForStats() then stats.share=group.key
+                    else
+                        stats.shareRegistrationFailed="WoW could not register live stats messaging. Gear inspection still works."
+                        problem=stats.shareRegistrationFailed
+                    end
+                end
+            end
+            if problem and UIErrorsFrame then
+                safe(UIErrorsFrame.AddMessage,UIErrorsFrame,"Player ILVL: "..problem,1,.72,.39,1)
+            end
+        end
+        if not stats.share and not statsVisible() then frame:UnregisterEvent("CHAT_MSG_ADDON") end
         layoutStats()
     end)
     stats.modeButton=input(button(window,"NQTPlayerILVLStatMode","Melee",88,21))
@@ -1043,9 +1113,14 @@ local function makeWindow()
         stats.mode=stats.mode%#modeNames+1;paint()
     end)
     if AT.AttachSettingsTooltip then
-        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","No sharing needed to see gear bonuses. Gear only shows a recent inspection of direct stats from readable pieces. r / rtg means rating, not percent. It does not include talents, buffs or unverified effects. Live means your own stats or an optional shared snapshot.")
-        AT.AttachSettingsTooltip(stats.shareCheck,"Share with this group","Optional: share live stats, not required for gear inspection. Sharing works with this window closed and stops when switched off, Player ILVL is disabled, or the group changes.")
-        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Switch Melee, Ranged and Spell live stats. Gear only shows explicit ratings and power on the items; it does not calculate live percentages. In Ranged mode an explicit ranged-only AP bonus is identified separately.")
+        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","No sharing needed to see gear bonuses. Gear only shows base bonuses from the equipped items WoW could read. Gear partial means some linked item stats could not be read. Dashes mean unknown; zeros refer only to the base gear stats, never live totals. r / rtg is rating, not percent. Talents, buffs, enchants and other unverified effects are not included. Live means your own stats or an optional shared snapshot.")
+        AT.AttachSettingsTooltip(stats.shareCheck,function()
+            local group,problem=groupProof()
+            if group then problem=wireProblem() or stats.shareRegistrationFailed end
+            if problem then return "Sharing unavailable · "..problem end
+            return group and stats.share==group.key and "Sharing live stats with this group" or "Share with this group"
+        end,"Optional: share your live character stats with this group. Gear inspection does not require sharing. Sharing works with this window closed and stops when switched off, Player ILVL is disabled, or the group changes.")
+        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Switch Melee, Ranged and Spell. Gear uses the shared rating or the matching mode-specific rating the item reports, never both on the same item. Gear does not calculate live percentages. Ranged AP means the separately listed ranged-only bonus.")
     end
     -- Draw the same rounded outline and tooth proportions used by the
     -- Character gear control with native textures (no font glyph needed).
