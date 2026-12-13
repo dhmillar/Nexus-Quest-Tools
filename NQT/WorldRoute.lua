@@ -1681,7 +1681,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.
         local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="nearby" or kind=="nearby-turn-in")
-        local explicit=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="hud"
+        local explicit=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="hud" or kind=="selected")
         local measured=not waypoint and finite(nav) and nav==98407 and nav==quest and clean(kind) and kind=="turn-in"
             and type(snapshot)=="table" and clean(snapshot) and type(snapshot.path)=="table"
             and clean(snapshot.path) and snapshot.path.measuredFloorOrigin
@@ -1715,8 +1715,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             pad.auto=pad.measured
         else
             pad.explicitReady=kind=="hud" and call(AT.IsQuestTurnInNavigation,quest)==true
+            pad.nativeSelected=kind=="selected"
             pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
-                kind=="nearby-turn-in" or pad.explicitReady,kind=="hud")
+                kind=="nearby-turn-in" or pad.explicitReady,kind=="hud" or pad.nativeSelected,pad.nativeSelected)
         end
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
@@ -2026,7 +2027,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town) then
+        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeSelected) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
@@ -2095,9 +2096,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town) then
+            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeSelected) then
                 suspendWorldProjection(pad.town and "OpenMap service projection incomplete"
-                    or pad.explicitReady and "OpenMap hand-in projection incomplete" or "OpenMap Journey pickup projection incomplete")
+                    or pad.explicitReady and "OpenMap hand-in projection incomplete"
+                    or pad.nativeSelected and "OpenMap tracked objective projection incomplete" or "OpenMap Journey pickup projection incomplete")
                 return
             else
                 flush()
@@ -2110,6 +2112,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
             if pad and pad.explicitReady then text="WALK TO QUEST TURN-IN" end
+            if pad and pad.nativeSelected then text="WALK TO TRACKED QUEST OBJECTIVE" end
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end
@@ -2155,7 +2158,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
-    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town)
+    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeSelected)
     if earlyLegend then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a

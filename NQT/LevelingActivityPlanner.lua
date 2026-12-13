@@ -1176,7 +1176,8 @@ local function outdoorActivity(c,a,item,sourceRank)
     if not src or not id(item.id) or not text(item.name) then return end
     local observed=item.actionable and src.offerMap and src.quest and src.quest.journeyOffers
         and src.quest.journeyOffers[src.offerPlaceID]
-    local action=observed and item.action=="pick_up" and not item.partyDeferred and src.quest.confirmed
+    local zero=observed and item.xpConfidence=="verified" and item.xp==0
+    local action=observed and item.action=="pick_up" and not item.partyDeferred and not zero and src.quest.confirmed
         and not src.quest.held and not src.quest.journeyUnavailable and src.quest.status=="Pick up"
     local chart=observed and src.offerMap or a.map
     local point=observed and src.quest.levelingOfferPoints and src.quest.levelingOfferPoints[src.offerPlaceID]
@@ -1185,6 +1186,7 @@ local function outdoorActivity(c,a,item,sourceRank)
     if item.fee then blockers[1]="Offer confirmed. "..AT.LevelingForecastFeeText(item.fee)
     elseif not observed then blockers[1]="This is a recorded location to check, not a current offer."
     elseif item.partyDeferred then blockers[1]="Check the suggested party size before committing to these objectives."
+    elseif zero then blockers[1]="This quest is offered, but it has no XP reward."
     elseif not spot then blockers[1]="The offer is confirmed. A travel path has not been verified." end
     local workZone=observed and item.crossChartWork~=nil and item.crossChartWork==a.name and chart~=a.map and item.crossChartWork or nil
     if workZone then blockers[#blockers+1]="After pickup, objectives are in "..workZone..". Travel for that leg is unverified." end
@@ -1207,7 +1209,8 @@ local function outdoorActivity(c,a,item,sourceRank)
             and a.pickupUnknown==0 and a.pickupEstimated==0
     end
     local goal=text(get(AT.GetLevelingFieldGoal,item.id))
-    local e={available=a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
+    local startCount=a.preferredCount and math.max(0,a.preferredCount-(a.preferredZero or 0)) or nil
+    local e={available=startCount or a.confirmed or 0,reportedXP=confidence=="verified" and item.xp or 0,
         estimatedXP=confidence=="estimate" and item.xp or 0,
         unknownRewards=confidence~="verified" and confidence~="estimate" and 1 or 0,scouts=a.leads or 0,
         reportedZeroRewards=confidence=="verified" and item.xp==0 and 1 or 0,

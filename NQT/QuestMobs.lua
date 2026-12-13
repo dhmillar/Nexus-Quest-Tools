@@ -4583,6 +4583,74 @@ local function exactNativeLootItem(qid,item,o,list,p,caption,handOff)
     if seen and count==1 then return true end
 end
 
+-- Rank-only passive directions. Each authored instruction is paired to an
+-- exact item counter and a named b71346 object that lists that same item.
+-- Efficient Games Forever quest and object exports (CC BY 4.0). The object
+-- ID documents the source, not a pin, required interaction, or target.
+do
+local authoredPickups={}
+for _,r in ipairs({
+    {335,"A Noble Brew",1519,"ffffffffffffffff",380170,1,2779,"Alliance",0,706187,"Tear of Tilloa","Pick the white Tear of Tilloa in the Garden of Stalvan outside Darkshire.",0},
+    {335,"A Noble Brew",1519,"ffffffffffffffff",380171,1,2784,"Alliance",0,2084,"Musquash Root","Gather the Musquash Root at the foot of the falls below Stonewrought Dam in the Wetlands.",1},
+    {529,"Battle of Hillsbrad",267,"ffffffffffffffff",380628,1,3564,"Horde",0,1736,"Shipment of Iron","Take the Shipment of Iron from the blacksmiths' stockpile in Hillsbrad. Defeating the blacksmiths alone does not collect it.",2},
+    {532,"Battle of Hillsbrad",267,"ffffffffffffffff",380564,1,3657,"Horde",0,1759,"Hillsbrad Town Registry","Take the Hillsbrad Town Registry in town. This is separate from destroying the Proclamation.",3},
+    {689,"A King's Tribute",1537,"ffffffffffffffff",380593,5,4521,"Alliance",0,2714,"Alterac Granite","Gather the Alterac Granite on Darrow Hill in Hillsbrad. Ironforge is the hand-in location.",0},
+    {771,"Rite of Vision",215,"ffffffffffffffff",380780,2,4808,"Horde",0,2910,"Well Stone","Take Well Stones from around the wells in Mulgore.",0},
+    {771,"Rite of Vision",215,"ffffffffffffffff",380781,2,4809,"Horde",0,2912,"Ambercorn","Look for fallen Ambercorn beneath the trees in Mulgore, not around the wells.",1},
+    {943,"The Absent Minded Prospector",11,"ffffffffffffffff",381314,1,5234,"Alliance",0,9630,"Flagongut's Fossil","Collect Flagongut's Fossil at Prospector Whelgar's dig site in the Wetlands. The Stone of Relu is a separate raptor objective.",1},
+    {962,"Serpentbloom",718,"ffffffffffffffff",380704,10,5339,"Horde",0,13891,"Serpentbloom","Gather Serpentbloom in the Wailing Caverns cave system. Thunder Bluff is the hand-in.",0},
+    {969,"Luck Be With You",618,"ffffffffffffffff",380928,10,12334,"",0,175324,"Frostmaul Shards","Gather Frostmaul Shards from the canyon south of Everlook, or check the frost giants for drops. Neither source has a verified rate here.",0},
+    {1160,"Test of Lore",796,"ffffffffffffffff",381518,1,5861,"Horde",0,20726,"Beginnings of the Undead Threat","Pick up Beginnings of the Undead Threat in Scarlet Monastery's library; Undercity is the hand-in.",0},
+    {1221,"Blueleaf Tubers",1717,"ffffffffffffffff",381460,1,5897,"",0,21530,"Snufflenose Owner's Manual","Pick up and read the Snufflenose Owner's Manual for the crate-and-command-stick step in Razorfen Kraul.",2},
+    {1882,"The Balnir Farmstead",0,"ffffffffffffffff",381946,1,7227,"Horde",8,102985,"Balnir Snapdragons","Pick the Balnir Snapdragons in the farm garden in eastern Tirisfal.",0},
+    {1960,"Investigate the Alchemist Shop",0,"ffffffffffffffff",382048,1,7247,"Horde",8,105174,"Chest of Containment Coffers","Take the Chest of Containment Coffers from behind Anastasia Hartwell in Undercity before investigating the alchemist shop.",1},
+    {1960,"Investigate the Alchemist Shop",0,"ffffffffffffffff",382049,1,7308,"Horde",8,105175,"Cantation of Manifestation","Take the Cantation of Manifestation from behind Anastasia Hartwell in Undercity. Use it at the alchemist shop to reveal the creatures.",2},
+    {3449,"Arcane Runes",1537,"ffffffffffffffff",382494,1,10563,"Alliance",0,149481,"Rune of Beth'Amara","Use the Drawing Kit on the Rune of Beth'Amara in the Ruins of Eldarath, Azshara.",0},
+    {3449,"Arcane Runes",1537,"ffffffffffffffff",382495,1,10564,"Alliance",0,149480,"Rune of Jin'yael","Use the Drawing Kit on the Rune of Jin'yael in the Ruins of Eldarath, Azshara.",1},
+    {3449,"Arcane Runes",1537,"ffffffffffffffff",382496,1,10565,"Alliance",0,149482,"Rune of Markri","Use the Drawing Kit on the Rune of Markri in the Ruins of Eldarath, Azshara.",2},
+    {4768,"The Darkstone Tablet",1583,"ffffffffffffffff",383437,1,12358,"Horde",0,175385,"Darkstone Tablet","Recover the Darkstone Tablet in Blackrock Spire, in the chamber the quest calls the Hall of Fortune.",0},
+    {5168,"Heroes of Darrowshire",139,"ffffffffffffffff",382658,1,12955,"",0,176207,"Redpath's Shield","Pick up Redpath's Shield by the barn at Gahrron's Withering; the libram is elsewhere.",1},
+    {5246,"Fragments of the Past",139,"ffffffffffffffff",383038,1,13313,"",0,176356,"Sacred Highborne Writings","Search the Temple of Zin-Malor in Azshara for the Sacred Highborne Writings. Northpass Tower is the hand-in.",0},
+    {8921,"The Ectoplasmic Distiller",440,"ffffffffffffffff",383379,25,22338,"",0,181098,"Volcanic Ash","Gather Volcanic Ash by the lava pools in the Burning Steppes. Gadgetzan is the hand-in.",3},
+    {93759,"The Bounty of Nature",616,"ffffffffffffffff",467338,6,267289,"",0,626685,"Scarlet Dart Tuber","Gather Scarlet Dart Tubers from the green patches near the hermit in Hyjal; the stags are for the venison only.",3},
+    {93825,"Barkbound Blessings",616,"ffffffffffffffff",467534,12,262802,"",0,617262,"Moonveil Moss","Gather Moonveil Moss from the bark of old trees in the misty part of Hyjal.",2},
+    {96782,"Covert Extraction",0,"ffffffffffffffff",474190,1,275636,"",0,656101,"Royal Aegis of Perenolde","Search the towers among the Alterac ruins for the Royal Aegis of Perenolde. It is not a drop you need from the ogres.",0},
+    {96800,"Past Due",796,"55155555b1354c4d",474252,1,273169,"Alliance",0,650929,"The Lost Magic of the Runemasters","Look for The Lost Magic of the Runemasters in Scarlet Monastery, where the quest sends you to Arcanist Doan.",0},
+    {97617,"Safety Checks",3,"55155555b1354c4d",476221,1,278404,"Alliance",0,667676,"Pristine Mattock","Pick up the Pristine Mattock at the southern Badlands dig sites. The artifacts and mining helmet are separate pickups.",2},
+    {5341,"Barov Family Fortune",2057,"ffffffffffffffff",381669,1,13448,"Horde",0,176485,"The Deed to Caer Darrow","Pick up the Deed to Caer Darrow inside Scholomance, not in Caer Darrow.",1},
+    {5341,"Barov Family Fortune",2057,"ffffffffffffffff",381670,1,13450,"Horde",0,176486,"The Deed to Southshore","Pick up the Deed to Southshore inside Scholomance, not in Southshore.",2},
+    {5341,"Barov Family Fortune",2057,"ffffffffffffffff",381671,1,13451,"Horde",0,176487,"The Deed to Tarren Mill","Pick up the Deed to Tarren Mill inside Scholomance, not in Tarren Mill.",3},
+    {5341,"Barov Family Fortune",2057,"ffffffffffffffff",381668,1,13471,"Horde",0,176484,"The Deed to Brill","Pick up the Deed to Brill inside Scholomance, not in Brill.",0},
+    {5343,"Barov Family Fortune",2057,"ffffffffffffffff",383341,1,13448,"Alliance",0,176485,"The Deed to Caer Darrow","Pick up the Deed to Caer Darrow inside Scholomance, not in Caer Darrow.",1},
+    {5343,"Barov Family Fortune",2057,"ffffffffffffffff",383342,1,13450,"Alliance",0,176486,"The Deed to Southshore","Pick up the Deed to Southshore inside Scholomance, not in Southshore.",2},
+    {5343,"Barov Family Fortune",2057,"ffffffffffffffff",383343,1,13451,"Alliance",0,176487,"The Deed to Tarren Mill","Pick up the Deed to Tarren Mill inside Scholomance, not in Tarren Mill.",3},
+    {5343,"Barov Family Fortune",2057,"ffffffffffffffff",383340,1,13471,"Alliance",0,176484,"The Deed to Brill","Pick up the Deed to Brill inside Scholomance, not in Brill.",0},
+}) do
+    local qid,title,area,mask,record,count,item,side,class,object,objectTitle,hint,slot=unpack(r)
+    local group=authoredPickups[qid] or {}
+    authoredPickups[qid]=group
+    group[#group+1]={title,area,mask,record,count,item,side,class,false,object,objectTitle,hint,slot}
+end
+function AT.GetRankQuestNamedPickupDirection(qid,item,o,list)
+    local rows=pos(qid) and authoredPickups[qid]
+    if not rows or not public(o,"table") or not (public(item,"nil") or pos(item)) then return end
+    local result
+    for _,r in ipairs(rows) do
+        if item==nil or item==r[6] then
+            local raw=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[r[6]]
+            local name=public(raw,"string") and normalize(raw)
+            local slot=o.storageIndex
+            if (public(slot,"nil") or public(slot,"number") and slot==r[13])
+                and name and name~="" and exactNativeLootItem(qid,item,o,list,r,name) then
+                if result then return end
+                result=r[12]
+            end
+        end
+    end
+    return result
+end
+end
+
 -- Current Forever quest/objective and creature template item links, with
 -- corroborated dungeon roles, from Efficient Games b71346 (CC BY 4.0).
 -- These are named source choices, not rates, spawn points, or route data.

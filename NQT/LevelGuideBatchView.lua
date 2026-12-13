@@ -1629,6 +1629,14 @@ local function prospectEvidence(area)
     return area.confirmed or 0, area.verified or 0, area.pickupEstimated or 0,
         area.pickupUnknown or 0, area.leads or 0, area.pickupZero or 0
 end
+-- This is the same party-compatible XP set that can earn a Top 10
+-- live rank. Keep separately offered group, zero-XP, and fee/reputation
+-- rows available in the explicit zone preview, not in its plan totals.
+function AT.GetLevelingPartyPlanEvidence(a)
+    local preferred,zero=a.preferredCount or 0,a.preferredZero or 0
+    return math.max(0,preferred-zero),a.preferredVerified or 0,a.preferredEstimated or 0,
+        a.preferredUnknown or 0,math.max(0,(a.confirmed or 0)-preferred),zero
+end
 -- Top 10 reference lens only. The prospect census has already excluded
 -- held, hidden, completed, wrong-faction, ineligible and locked starts.
 -- Do not count unconfirmed bag finds or turn-in contacts, and never borrow
@@ -1687,11 +1695,10 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     local bName=compared and safeTitle(compared.name) or otherLocal and safeTitle(snapshot.currentPlaceName)
     if not aName then return end
     local function section(a,name,localComparison)
-        local announced=a and a.confirmed or 0
+        local starts,reported,estimate,unknown,group,zero=AT.GetLevelingPartyPlanEvidence(a or {})
         local exclusions=localComparison and snapshot.levelingLocalExclusions
-        return {name=name,confirmed=announced,group=a and announced-a.preferredCount or 0,
-            reported=a and a.verified or 0,estimated=a and a.pickupEstimated or 0,
-            unknown=a and a.pickupUnknown or 0,zero=a and a.pickupZero or 0,scouts=a and a.leads or 0,
+        return {name=name,confirmed=starts,group=group,
+            reported=reported,estimated=estimate,unknown=unknown,zero=zero,scouts=a and a.leads or 0,
             reputation=a and a.reputationStarts or 0,fees=a and a.feeStarts or 0,
             paid=exclusions and exclusions.paid or 0,active=exclusions and exclusions.active or 0}
     end
@@ -1714,8 +1721,8 @@ local function receiptCounts(s)
     return ("%s; %s; %d reward%s unknown."):format(reported,estimated,s.unknown,s.unknown==1 and "" or "s")
 end
 local function receiptScope(s)
-    local parts={("%d confirmed"):format(s.confirmed)}
-    if s.group>0 then parts[#parts+1]=("%d with group advice"):format(s.group) end
+    local parts={("%d plan starts"):format(s.confirmed)}
+    if s.group>0 then parts[#parts+1]=("%d group offers outside plan"):format(s.group) end
     if s.reputation>0 then parts[#parts+1]=("%d offered with reputation needed for XP"):format(s.reputation) end
     if (s.fees or 0)>0 then parts[#parts+1]=("%d offered with coins needed for XP"):format(s.fees) end
     if s.scouts>0 then parts[#parts+1]=("%d unconfirmed leads"):format(s.scouts) end
@@ -1811,9 +1818,11 @@ local function showDecisionReceipt(button)
     tip:AddLine("Scout leads and already completed markers aren't future XP. This comparison doesn't measure travel time.",.85,.84,.75,true)
     tip:Show()
 end
-local function prospectProgress(area,level)
+local function prospectProgress(area,level,plan)
     if not id(level) or level>=60 then return end
-    local _,reported,estimated,unknown=prospectEvidence(area)
+    local _,reported,estimated,unknown
+    if plan then _,reported,estimated,unknown=AT.GetLevelingPartyPlanEvidence(area)
+    else _,reported,estimated,unknown=prospectEvidence(area) end
     local xp=reported+estimated
     if xp<=0 then return end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
@@ -4605,22 +4614,27 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.bundle:Hide();self.buddy:Hide();self.buddyGoal:Hide();self.questHint:Hide()
     end
     local fmt=rewardNumber
-    local function reward(a)
-        local confirmed,reported,estimated,unknown,_,zero=prospectEvidence(a)
+    local function reward(a,preview)
+        local confirmed,reported,estimated,unknown,_,zero
+        if preview then confirmed,reported,estimated,unknown,_,zero=prospectEvidence(a)
+        else confirmed,reported,estimated,unknown=AT.GetLevelingPartyPlanEvidence(a) end
         if confirmed==0 then return "No confirmed rewards" end
-        if reported>0 or zero>0 then return fmt(reported).." verified XP" end
+        if reported>0 or zero and zero>0 then return fmt(reported).." verified XP" end
         if estimated>0 then return "No game-reported XP" end
         return unknown>0 and "XP not reported" or "No game-reported XP"
     end
     function desk:Progress()
         local a=self.area
         if not a or not self:IsShown() then return end
-        local count,reported,estimated,unknown=prospectEvidence(a)
+        local preview=self.preview or self.followHere
+        local _,_,estimated,unknown
+        if preview then _,_,estimated,unknown=prospectEvidence(a)
+        else _,_,estimated,unknown=AT.GetLevelingPartyPlanEvidence(a) end
         local info={}
         if estimated>0 then info[#info+1]=fmt(estimated).." est. XP" end
         if unknown>0 then info[#info+1]=unknown.." unknown" end
         self.estimate:SetText(#info>0 and table.concat(info," / ") or "")
-        local projection=prospectProgress(a,w.result.level)
+        local projection=prospectProgress(a,w.result.level,not preview)
         local group=(a.confirmed or 0)-(a.preferredCount or 0)
         self.gain:SetText(projection
             or group>0 and (group.." group "..(group==1 and "suggestion" or "suggestions")) or "")
@@ -4711,14 +4725,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 if step.chain then chains=chains+1 else starts=starts+1 end
             end
         end
-        label(self.mix,self,split,6,rightKey-split-12,17,("%d available"):format(a.confirmed+(a.feeStarts or 0)))
+        local preview=self.preview or self.followHere
+        local planStarts=AT.GetLevelingPartyPlanEvidence(a)
+        label(self.mix,self,split,6,rightKey-split-12,17,preview
+            and ("%d available"):format(a.confirmed+(a.feeStarts or 0)) or ("%d plan starts"):format(planStarts))
         label(self.offerMix,self,split,24,rightKey-split-12,14,("%d starts / %d follow-ups"):format(starts,chains))
         local boardSpace=picker.planBoard and 105 or 0
         label(self.risk,self,split,40,rightKey-split-12-boardSpace,14,
             a.leads>0 and ("%d %s"):format(a.leads,a.leads==1 and "scout lead" or "scout leads") or "No scout leads")
         self.compare:SetShown(not not picker.planBoard)
         if picker.planBoard then box(self.compare,self,rightKey-112,35,96,19) end
-        label(self.reward,self,rightKey,6,width-rightKey-8,17,reward(a))
+        label(self.reward,self,rightKey,6,width-rightKey-8,17,reward(a,preview))
         box(self.estimate,self,rightKey,25,width-rightKey-8,14)
         box(self.gain,self,rightKey,41,width-rightKey-8,13);self:Progress()
         local n=#a.rows
@@ -9385,8 +9402,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     comparison:SetAllPoints(areaPicker)
     comparison:Hide()
     areaPicker.zoneComparison=comparison
-    local headings={{"Area",{.91,.83,.70,1}},{"Live offers",{.48,.88,.78,1}},{"Game XP",{1,.78,.40,1}},
-        {"Live est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
+    local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
+        {"Plan est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
         {"Catalog",{.86,.75,.54,1}},{"Catalog est. XP",{.86,.75,.54,1}}}
     local function comparisonInk(parent,caption,tint,font)
         local o=theme.label(parent,font or "GameFontHighlightSmall",caption,tint)
@@ -9706,13 +9723,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
         local order=expedition(a,snapshot,contacts,capacity,origin)
         local first=order.entries[1]
-        local canChoose=playerLocation and capacity and capacity>0 and a.preferredCount>0
-            and first and first.item.actionable and not first.item.partyDeferred
+        local starts,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(a)
+        local canChoose=playerLocation and capacity and capacity>0 and starts>0
+            and first and first.item.actionable and not first.item.partyDeferred and not knownNoXP(first.item)
         local blocks={}
         if not playerLocation then blocks[1]="Waiting for your character's location."
         elseif first and first.item.fee then blocks[1]="Offer confirmed. "..AT.LevelingForecastFeeText(first.item.fee)
         elseif a.confirmed==0 then blocks[1]="Scouting only. No offer is confirmed."
-        elseif a.preferredCount==0 then blocks[1]="Check recommended group size before starting."
+        elseif starts==0 and groups>0 then blocks[1]="Check suggested party size before starting the group quests."
+        elseif starts==0 then blocks[1]="No XP-bearing or unknown-reward starts for this plan."
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
         if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time verified." end
@@ -9735,7 +9754,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     title=names and ("%d quests with %s"):format(#names,actor) or e.item.name,
                     detail=detail,actor=actor or e.item.giver,questID=e.item.id,mapID=e.map,x=e.x,y=e.y,
                     routeEvidence=e.x and e.item.actionable and "scene" or "unknown",
-                    actionable=e.item.actionable and not e.item.partyDeferred or false}
+                    actionable=e.item.actionable and not e.item.partyDeferred and not knownNoXP(e.item) or false}
             end
             local excluded={[first.item.id]=true}
             local buddies,contact
@@ -9861,8 +9880,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
-            evidence={available=a.confirmed+(a.feeStarts or 0),reportedXP=a.verified,estimatedXP=a.pickupEstimated,
-                reportedZeroRewards=a.pickupZero,unknownRewards=a.pickupUnknown,scouts=a.leads},
+            evidence={available=starts,reportedXP=reported,estimatedXP=estimated,
+                unknownRewards=unknown,scouts=a.leads,groupOffers=groups,knownZeroOffers=zero},
             token={snapshot=snapshot,owner=AT.char,character=characterKey(),faction=read(UnitFactionGroup,"player"),
                 area=a,step=first and first.item}}
     end
@@ -11216,7 +11235,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or next(catalogRanks) and "# = live offers  /  ~ = catalog ranked by level-fit and remaining starts. Confirm at the quest giver."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
-                or "Live offers only. Active and completed quests are excluded.")
+                or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
             or top and not selected and (w.result.historyLoaded and
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")
@@ -11370,27 +11389,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.preview:ClearAllPoints()
                 row.preview:SetPoint("RIGHT",row,"RIGHT",comparing and 0 or -88,0)
                 if comparing then
-                    local count,reported,estimated,unknown,scouts,zero=prospectEvidence(item)
+                    local count,reported,estimated,unknown,groups,zero=AT.GetLevelingPartyPlanEvidence(item)
                     local catalog=catalogByArea and catalogByArea[item.id]
                     local caption=not (id(item.lo) and id(item.hi)) and "" or ("Lv %d-%d"):format(item.lo,item.hi)
                     local unpayable,fees=item.reputationStarts or 0,item.feeStarts or 0
                     if not ordinal then
                         caption=(AT.LevelingPartyDeferredArea(item) and "Group offer"
                             or fees>0 and "Coins needed for XP" or unpayable>0 and "Rep. needed for XP"
-                            or refRank and "Catalog check" or count==0 and "Scout only" or "Zero XP")
+                            or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
                             ..(caption~="" and "  /  "..caption or "")
-                    elseif unpayable>0 or fees>0 then
-                        caption=(caption..(unpayable>0 and (" | %d need rep."):format(unpayable) or "")
-                            ..(fees>0 and (" | %d need coins"):format(fees) or ""))
+                    elseif groups>0 or unpayable>0 or fees>0 then
+                        -- Put the exclusions first so the party count
+                        -- survives the narrowest visible column.
+                        local notes={}
+                        if groups>0 then notes[#notes+1]=("%d group"):format(groups) end
+                        if unpayable>0 then notes[#notes+1]=("%d need rep."):format(unpayable) end
+                        if fees>0 then notes[#notes+1]=("%d need coins"):format(fees) end
+                        if caption~="" then notes[#notes+1]=caption end
+                        caption=table.concat(notes," | ")
                     end
-                    if count==0 and unpayable==0 and fees==0 and (item.projectedCount or 0)>0 then
+                    if count==0 and groups==0 and unpayable==0 and fees==0 and (item.projectedCount or 0)>0 then
                         caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
                     end
                     row.detail:SetText(caption)
                     -- The tiers are not additive. Unknown catalog rewards
                     -- are not zero and a partial estimate is only a subtotal.
                     local hasCatalog=catalog and catalog.starts>0
-                    local values={[2]=tostring(count+unpayable+fees),[3]=(reported>0 or zero>0) and rewardNumber(reported) or "—",
+                    local values={[2]=tostring(count),[3]=reported>0 and rewardNumber(reported) or "—",
                         [4]=estimated>0 and rewardNumber(estimated) or "—",[5]=count==0 and "—" or tostring(unknown),
                         [6]=hasCatalog and tostring(catalog.starts) or "—",
                         [7]=hasCatalog and (catalog.estimated>0 and ("~"..rewardNumber(catalog.estimated)) or "Unknown") or "—"}

@@ -2570,12 +2570,13 @@ end
 -- OpenMap controller. A rendered line is not a new target, tracking,
 -- route solve, pin/arrival authority, or permission to use recorded-only
 -- or protected positions.
-function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit)
+function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,explicit,nativeSelected)
     local saved,c=lastPublished,candidateCache
     local warm=c and c.warmNative
     local explicitReady=explicit and turnIn
-    local issued=saved and (explicit and (explicitReady and saved.explicitReadyController or not turnIn and saved.explicitController) or not explicit
-        and (turnIn and saved.readyController or not turnIn and saved.autoController))
+    local issued=saved and (nativeSelected and saved.nativeSelectedController or not nativeSelected and
+        (explicit and (explicitReady and saved.explicitReadyController or not turnIn and saved.explicitController) or not explicit
+        and (turnIn and saved.readyController or not turnIn and saved.autoController)))
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
     if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
         and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.road
@@ -2597,16 +2598,17 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     local scene=turnIn and (explicitReady and issued.scene or not explicit and safe(AT.CaptureOpenMapStaticReadyPaint,quest,goal))
     if not warm or turnIn and type(scene)~="function" then return end
     local points=path.waypoints
-    if not clean(points) or type(points)~="table" or #points<2 or #points>(turnIn and 128 or 512) then return end
-    local trace=turnIn and {} or nil
-    local distances,yards=explicitReady and path.cumulativeYards,path.yards
-    if explicitReady and not (clean(distances) and type(distances)=="table" and #distances==#points
+    if not clean(points) or type(points)~="table" or #points<2 or #points>((turnIn or nativeSelected) and 128 or 512) then return end
+    local trace=(turnIn or nativeSelected) and {} or nil
+    local fencedCost=explicitReady or nativeSelected
+    local distances,yards=fencedCost and path.cumulativeYards,path.yards
+    if fencedCost and not (clean(distances) and type(distances)=="table" and #distances==#points
         and finite(yards) and yards>0 and distances[#points]==yards and not path.verifiedDryFeeder and not path.caveStaging) then return end
     for i=1,#points do
         local p=points[i]
         if not goodPlace(p) or p.map~=goal.map then return end
         local d=distances and distances[i]
-        if explicitReady and not finite(d) then return end
+        if fencedCost and not finite(d) then return end
         if trace then trace[i]={p,p.map,p.x,p.y,d} end
     end
     local side=warm.side
@@ -2632,7 +2634,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
     local build,atlas,worlds,terrain,tiles=issued.build,issued.atlas,issued.worlds,issued.terrain,issued.tiles
     local epoch=nativePinPlacementRevision
     local startX,startY,startZ,startWorld
-    local sourceMode=explicit and "hud" or turnIn and "nearby-turn-in" or "nearby"
+    local sourceMode=nativeSelected and "selected" or explicit and "hud" or turnIn and "nearby-turn-in" or "nearby"
     local function same()
         return rawequal(lastPublished,saved) and rawequal(candidateCache,c) and rawequal(path.waypoints,points)
             and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
@@ -2675,7 +2677,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and off(failed,quest) and off(disabled,quest)) then return false end
         local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
         if kind~=nil then
-            if explicit then
+            if explicit and not nativeSelected then
                 local ok,priority=pcall(stock.GetHighestPrioritySuperTrackingType)
                 if not ok or not clean(priority) or (priority~=nil and priority~=kind) then return false end
             elseif safe(stock.GetHighestPrioritySuperTrackingType)~=kind then return false end
@@ -2772,16 +2774,16 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn,exp
             and safe(cell,goal,w,X,Y)==true and rawequal(mapHit,maps.GetMapInfoAtPosition)
     end
     local function pointCurrent()
-        if turnIn then
-            if safe(scene)~=true or #trace~=#points or explicitReady and (not rawequal(path.cumulativeYards,distances)
+        if turnIn or nativeSelected then
+            if turnIn and safe(scene)~=true or #trace~=#points or fencedCost and (not rawequal(path.cumulativeYards,distances)
                 or path.yards~=yards or #distances~=#trace or path.roadAware~=false) then return false end
             for i=1,#trace do
                 local p,issued=points[i],trace[i]
                 if not rawequal(p,issued[1]) or not goodPlace(p)
                     or p.map~=issued[2] or p.x~=issued[3] or p.y~=issued[4]
-                    or explicitReady and (not finite(distances[i]) or distances[i]~=issued[5]) then return false end
+                    or fencedCost and (not finite(distances[i]) or distances[i]~=issued[5]) then return false end
             end
-            return true
+            if turnIn then return true end
         end
         local map=goal.map
         local lok,a,b=pcall(localRead,quest,map)
@@ -5043,6 +5045,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     build=build,epoch=nativePinPlacementRevision}
             end
         end
+        if not road and source=="selected" and not turnIn and #cache.points==1 and cache.points[1].map==from.map then
+            state.explicitOpenMapObjective=safe(AT.CaptureOpenMapNativeSelectedScope,quest)
+        end
         if not road and source=="hud" and #cache.points==1 then
             if turnIn and cache.points[1].map==from.map then
                 state.explicitOpenMapReady=safe(AT.CaptureExplicitOpenMapReadyScope,quest,cache.points[1])
@@ -5258,7 +5263,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                             log=C_QuestLog,stock=C_SuperTrack,side=state.faction==1 and "Alliance" or state.faction==2 and "Horde"}
                         if explicitProof then
                             issued.current=state.explicitOpenMapObjective
-                            lastPublished.explicitController=issued
+                            if state.source=="selected" then lastPublished.nativeSelectedController=issued
+                            else lastPublished.explicitController=issued end
                         else
                             lastPublished.readyController=issued
                             if explicitReady and type(explicitReady.current)=="function" and type(explicitReady.scene)=="function"

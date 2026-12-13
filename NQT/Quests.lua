@@ -850,6 +850,33 @@ function AT.CaptureExplicitOpenMapObjectiveScope(id)
     if current() then return current end
 end
 
+-- A native player supertrack may already drive a verified local walk when
+-- Auto Focus is off. This receipt allows its draw only, not another choice.
+function AT.CaptureOpenMapNativeSelectedScope(id)
+    local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
+    if not (validID(id) and db and char and log and maps and stock and db.autoFocus==false) then return end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    local map=call(maps.GetBestMapForUnit,"player")
+    if not (build=="71139" or build=="71309" or build=="71346")
+        or (side~="Alliance" and side~="Horde") or not validID(map) then return end
+    local tracked,tracking,best,held,ready=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,
+        maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn
+    local function current()
+        local q,source=AT.GetQuestNavigationID()
+        local _,b=call(GetBuildInfo)
+        return q==id and source=="selected" and ownedSuper~=id and b==build
+            and rawequal(db,AT.db) and rawequal(char,AT.char) and db.enabled==true and db.autoFocus==false
+            and db.showQuestRoute~=false and rawequal(log,C_QuestLog) and rawequal(log,Q)
+            and rawequal(maps,C_Map) and rawequal(maps,M) and rawequal(stock,C_SuperTrack) and rawequal(stock,S)
+            and rawequal(tracked,stock.GetSuperTrackedQuestID) and rawequal(tracking,stock.IsSuperTrackingQuest)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
+            and call(best,"player")==map and call(UnitFactionGroup,"player")==side
+            and call(tracked)==id and call(tracking)==true and call(held,id)==true and call(ready,id)==false
+    end
+    return current() and current or nil
+end
+
 local function rejectsCensusFocus(ids)
     return focus and (AT.IsQuestExcluded(focus) or (completed(focus) and focus~=manualHUDQuest and not focusTurnIn)
         or not activeQuest(focus,ids))
