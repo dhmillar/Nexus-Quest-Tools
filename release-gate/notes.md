@@ -1,8 +1,8 @@
-### Level Guide
-- Names the exact standing that is blocking verified held Desolace and Timbermaw quests instead of showing a blank recommendation. Leveling and Compare recheck those requirements and only restore or count a turn-in after WoW confirms it.
-
 ### OpenMap
-- Restores the visible Auto Focus line for 40 existing approaches to verified ready-to-turn-in NPCs. Uses the existing surveyed route, without changing manual pins, selected quests or routing.
+- Keeps existing Auto Focus routes visible when the game reports the exact objective on the map before either waypoint lookup becomes available. Verified on 59 existing route/objective combinations; no new trails, pin changes, or inferred markers.
+
+### Level Guide
+- Reorders nearby prepared quest pickups as you move, so a more distant contact no longer keeps an old local preference. Existing manual choices, reported XP, and map pins are unchanged.
 
 ### Rank Quest
-- Restores countdowns for 24 verified timed quests when the timed-quest list is incomplete but WoW independently reports an active clock for that exact quest. Uses the game's live elapsed time and duration, not a guessed timer.
+- Shows WoW's own current hand-in note on eligible ready quest cards, including 13 verified notes. Known stale notes are withheld, and the notes do not change verified recipients or routes.
