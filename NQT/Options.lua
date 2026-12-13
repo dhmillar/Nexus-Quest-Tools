@@ -87,6 +87,9 @@ end
 AT.OnHunterAmmoPreviewChanged=refreshPanel
 
 local function updateState()
+    -- Honor the global enable/pause immediately, even if a later unrelated
+    -- settings refresh reports a client error.
+    if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
     if AT.RefreshQuests then AT.RefreshQuests() end
@@ -112,7 +115,6 @@ local function updateState()
     if AT.RefreshTownServicesWindow then AT.RefreshTownServicesWindow() end
     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
-    if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
     if AT.RefreshCompanion then AT.RefreshCompanion() end
     refreshPanel()
@@ -390,6 +392,11 @@ local function buildPanel()
             end
             local was=AT.db[key]
             AT.db[key] = self:GetChecked() and true or false
+            if key == "enemyThreatPercent" then
+                if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
+                refreshPanel()
+                return
+            end
             if key == "townServicesAlwaysShow" then
                 if not was and AT.db[key] and AT.ResetTownServicesPosition then AT.ResetTownServicesPosition() end
                 if AT.UpdateTownServicesVisibility then AT.UpdateTownServicesVisibility() end
@@ -873,7 +880,6 @@ function AT.InitOptions()
     end)
     minimapButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     updateMinimap()
-    updateState()
     SLASH_AUTOTRACK1 = "/autotrack"
     SLASH_AUTOTRACK2 = "/at"
     SlashCmdList.AUTOTRACK = function(arg)
@@ -967,6 +973,9 @@ function AT.InitOptions()
     panel:HookScript("OnHide",function()
         if visibleTicker then visibleTicker:Cancel();visibleTicker=nil end
     end)
+    -- Register the commands before applying optional UI integrations.
+    -- Core still reports any settings error from the initial refresh.
+    updateState()
 end
 
 

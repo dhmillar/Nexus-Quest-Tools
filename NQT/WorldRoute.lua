@@ -3,6 +3,7 @@ local overlay, canvas, legend, lines
 local projectedPath, projectedMap, points
 local stitch,viewBounds,mapWise,mapWiseKey
 local surfaces={}
+local controller
 
 local function clean(v)
     return not issecretvalue or not issecretvalue(v)
@@ -141,7 +142,101 @@ local function trustedAddonWorldPoint(src,x,y,world,vec,wx,wy)
     return fraction(a,b) and math.abs(a-x)<=.000001 and math.abs(b-y)<=.000001
 end
 
+
+-- v0.8.18 exposes the controller map's own pan/zoom canvas (OpenMap
+-- API 1.7). It is not the usual stitched canvas or Blizzard's hidden
+-- scroll child. All coordinates below stay on this read-only surface.
+local function controllerSurface(map)
+    if not measurable(map) or call(map.IsVisible,map)~=true then return end
+    local api,addon=OpenMapAPI,OpenMap
+    if not clean(api) or type(api)~="table" or not finite(api.major) or api.major~=1
+        or not finite(api.version) or api.version<7 or call(api.Showing)~="pad"
+        or not clean(addon) or type(addon)~="table" then return end
+    local mod=call(addon.GetModule,addon,"worldmap",true)
+    if type(mod)~="table" or call(mod.DungeonViewShown)~=false then return end
+    local read,worldPoint,chartPoint=api.GetPadMap,api.WorldFromMap,api.MapFromWorld
+    if not clean(read) or not clean(worldPoint) or not clean(chartPoint)
+        or type(read)~="function" or type(worldPoint)~="function" or type(chartPoint)~="function" then return end
+    local ok,host,id,u,v,zoom=pcall(read)
+    if not ok or not finite(id) or id~=947 then return end
+    local root=call(C_Map.GetMapInfo,id)
+    if not clean(root) or type(root)~="table" then return end
+    local reported,kind=rawget(root,"mapID"),rawget(root,"mapType")
+    if not finite(reported) or reported~=id or not finite(kind)
+        or kind~=(Enum and Enum.UIMapType and Enum.UIMapType.World or 1) then return end
+    if not (measurable(host)
+        and finite(u) and u>=0 and u<=1 and finite(v) and v>=0 and v<=1
+        and finite(zoom) and zoom>0 and call(host.IsVisible,host)==true) then return end
+    local viewport=call(host.GetParent,host)
+    if not measurable(viewport) or rawequal(viewport,map) or rawequal(viewport,map.ScrollContainer)
+        or not rawequal(call(viewport.GetParent,viewport),map) or call(viewport.IsVisible,viewport)~=true
+        or not (type(viewport.GetRect)=="function" and type(host.GetRect)=="function") then return end
+    local top=call(api.ArtTopLevel)
+    if not finite(top) or top<0 then return end
+    return {map=map,host=host,port=viewport,id=id,u=u,v=v,zoom=zoom,api=api,module=mod,
+        read=read,forward=worldPoint,inverse=chartPoint,top=top,maps=C_Map,info=C_Map.GetMapInfo}
+end
+
+local function controllerPinOwner(goal,openOwner,rawChart)
+    if call(AT.IsActiveTownServiceWaypoint,goal)~=false then return false end
+    if finite(rawChart) and rawChart>0 and openOwner==nil then
+        local raw=call(AT.GetNativeUserWaypoint)
+        return type(raw)=="table" and finite(raw.map) and raw.map==rawChart and fraction(raw.x,raw.y)
+            and call(C_Map.HasUserWaypoint)==true
+            and call(AT.IsActiveTownServiceWaypoint,raw)==false
+            and (not AT.IsLevelGuideNativeWaypoint or call(AT.IsLevelGuideNativeWaypoint,raw)==false)
+    end
+    if rawChart~=nil or not clean(openOwner) or type(openOwner)~="table"
+        or call(C_Map.HasUserWaypoint)~=false or type(C_Map.GetUserWaypoint)~="function" then return false end
+    local ok,native=pcall(C_Map.GetUserWaypoint)
+    return ok and clean(native) and native==nil
+end
+
+local function controllerWalkPhase()
+    return call(IsIndoors)==false and call(IsInInstance)==false and call(IsSwimming)==false
+        and call(IsFlying)==false and call(IsFalling)==false and call(UnitOnTaxi,"player")==false
+        and call(UnitInVehicle,"player")==false and call(UnitIsDeadOrGhost,"player")==false
+end
+
+local function sameControllerBasis(a,b)
+    return a and b and rawequal(a.api,b.api) and rawequal(a.module,b.module) and rawequal(a.maps,b.maps)
+        and rawequal(a.map,b.map) and rawequal(a.host,b.host) and rawequal(a.port,b.port) and a.id==b.id
+        and rawequal(a.read,b.read) and rawequal(a.forward,b.forward) and rawequal(a.inverse,b.inverse)
+        and rawequal(a.info,b.info)
+end
+
+local function controllerBounds(p,w,h)
+    local port,host=p.port,p.host
+    local l,b,pw,ph=call(port.GetRect,port)
+    local cl,cb,cw,ch=call(host.GetRect,host)
+    local ps,cs=call(port.GetEffectiveScale,port),call(host.GetEffectiveScale,host)
+    if not (finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0
+        and finite(cl) and finite(cb) and finite(cw) and math.abs(cw-w)<=.02 and finite(ch) and math.abs(ch-h)<=.02
+        and finite(ps) and ps>0 and finite(cs) and cs>0) then return end
+    return l,b,pw,ph,cl,cb,ch,ps,cs
+end
+
+
+local function projectController(p,src,x,y)
+    if not fraction(x,y) or not finite(src) then return end
+    local kind=mapKind(src)
+    local types=Enum and Enum.UIMapType
+    if kind~=(types and types.Zone or 3) and kind~=(types and types.Continent or 2) then return end
+    local u,v=call(p.forward,src,x,y)
+    if not fraction(u,v) then return end
+    local sx,sy=call(p.inverse,src,u,v)
+    if not fraction(sx,sy) or math.abs(x-sx)>1e-6 or math.abs(y-sy)>1e-6 then return end
+    local a,b=call(p.inverse,p.id,u,v)
+    if not fraction(a,b) then return end
+    local du,dv=call(p.forward,p.id,a,b)
+    if fraction(du,dv) and math.abs(du-u)<=1e-6 and math.abs(dv-v)<=1e-6 then return a,b end
+end
+
 local function project(src,x,y,dst,allowSibling,chart)
+    if controller then
+        if chart and allowSibling then return projectController(controller,src,x,y) end
+        return
+    end
     if not finite(src) or not finite(x) or not finite(y) then return end
     if src==dst and not stitch and not mapWise then return x,y end
     if not (CreateVector2D and C_Map.GetWorldPosFromMapPos) then return end
@@ -262,7 +357,8 @@ local function clip(ax,ay,bx,by)
 end
 local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint)
     local x,y,u,v=clip(ax,ay,bx,by)
-    if not x or (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
+    if not x or (controller and x==u and y==v)
+        or not controller and (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
     local region=lines[i]
     if not region then
         local glow=overlay:CreateLine(nil,"ARTWORK")
@@ -431,7 +527,7 @@ end
 function AT.ReleaseWorldQuestRouteState()
     AT.HideWorldQuestRoute()
     projectedPath,projectedMap,points=nil,nil,nil
-    stitch,viewBounds,mapWise,mapWiseKey=nil,nil,nil,nil
+    stitch,viewBounds,mapWise,mapWiseKey,controller=nil,nil,nil,nil,nil
 end
 
 local waypointControl,waypointHost,displayedWaypoint
@@ -995,7 +1091,21 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- because that object still exists. MapWise's own host is independent.
     local nativeVisible=not mw and measurable(map) and call(map.IsVisible,map)
     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
-    if not mw and AT.IsOpenMapPadSurfaceActive() then suspendWorldProjection("OpenMap controller view");return end
+    local pad
+    if not mw and AT.IsOpenMapPadSurfaceActive() then
+        -- Draw only an existing manual walk. Controller support neither
+        -- supplies a target nor changes route/arrival state.
+        if waypoint and status=="routed" and controllerWalkPhase() then
+            pad=controllerSurface(map)
+        end
+        if not pad then suspendWorldProjection("OpenMap controller view");return end
+        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+        local side=call(UnitFactionGroup,"player")
+        if not finite(epoch) or side~="Alliance" and side~="Horde" or not AT.char then
+            suspendWorldProjection("OpenMap controller waypoint unavailable");return
+        end
+        pad.epoch,pad.side,pad.character,pad.settings=epoch,side,AT.char,AT.db
+    end
     if not mw and AT.IsOpenMapDungeonSurfaceActive() then suspendWorldProjection("OpenMap dungeon view");return end
     local full=(status=="routed" or status=="road")
     local usable=clean(snapshot) and type(snapshot)=="table" and finite(snapshot.quest) and snapshot.quest==quest
@@ -1011,15 +1121,25 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- same resolved destination before reusing its geometry.
         local selected=snapshot.selected
         local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+        local match=call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)
         if not clean(selected) or type(selected)~="table" or not finite(selected.map)
             or not fraction(selected.x,selected.y)
             or not clean(current) or type(current)~="table" or not finite(current.map)
             or not fraction(current.x,current.y)
             or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
-            or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)==false then
+            or match==false or pad and (match~=true or not controllerPinOwner(current,openOwner,rawChart)) then
             AT.HideWorldQuestRoute("waypoint changed or loading")
             return
         end
+    end
+
+    if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
+        or snapshot.path.freewindApproach or snapshot.path.gromgolApproach or snapshot.path.measuredFloorOrigin
+        or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc
+        or snapshot.path.nearbyApproach or snapshot.path.observedApproach
+        or call(AT.GetWalkingTravelSuspension)~=nil) then
+        suspendWorldProjection("OpenMap controller walk unavailable")
+        return
     end
 
     if walk and snapshot.path.surveyedNarrowOrigin
@@ -1041,7 +1161,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
     local staging=usable and snapshot.caveStaging or quest==10 and call(AT.GetScrimshankStagingTarget,10,1446)
     local flight
-    if not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
+    if not pad and not staging and not (walk and (snapshot.path.freewindApproach or snapshot.path.gromgolApproach)) then
         flight=call(flightInstruction,status,quest,kind,snapshot)
     end
     local calculating=status=="planning" or status=="replan" or status=="loading"
@@ -1051,7 +1171,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         AT.HideWorldQuestRoute("no walking geometry")
         return
     end
-    local id=map and call(map.GetMapID,map)
+    local id=pad and pad.id or map and call(map.GetMapID,map)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
     if not finite(id) then AT.HideWorldQuestRoute();return end
     local kinds=Enum and Enum.UIMapType
@@ -1068,9 +1188,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         AT.HideWorldQuestRoute()
         return
     end
-    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil)
+    local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
+    if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
     if ownUnavailable then suspendWorldProjection("OpenMap canvas unavailable");return end
-    local parent=m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
+    local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
     local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
@@ -1083,16 +1204,29 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         mapWise,mapWiseKey=r,nextKey
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    if changedSurface or stitch~=nextStitch then
+    if (controller or pad) and not sameControllerBasis(controller,pad) then
+        projectedPath,projectedMap,points=nil,nil,nil
+    end
+    controller=pad
+    if changedSurface or not rawequal(stitch,nextStitch) then
         stitch=nextStitch
         projectedPath,projectedMap,points=nil,nil,nil
     end
     viewBounds={0,1,0,1}
-    local port=ownPort or (map and map.ScrollContainer)
+    local port=pad and pad.port or ownPort or (map and map.ScrollContainer)
     local canvasLevel=call(canvas.GetFrameLevel,canvas)
     local level=(finite(canvasLevel) and canvasLevel or 0)+15
     local artScale=1
-    if m then
+    if pad then
+        local l,b,pw,ph,cl,cb,ch,ps,cs=controllerBounds(pad,w,h)
+        if not l then suspendWorldProjection("OpenMap controller viewport unavailable");return end
+        local left,right=math.max(0,(l*ps-cl*cs)/(w*cs)),math.min(1,((l+pw)*ps-cl*cs)/(w*cs))
+        local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs)),math.min(1,((cb+ch)*cs-b*ps)/(h*cs))
+        if right<=left or bottom<=top then AT.HideWorldQuestRoute();return end
+        viewBounds={left,right,top,bottom}
+        artScale=math.max(1,cs/ps)
+        pad.bounds={l,b,pw,ph,cl,cb,ch,ps,cs}
+    elseif m then
         local rect,scale=call(m.Viewport,m)
         local l,t,right,b
         if type(rect)=="table" then l,t,right,b=unpack(rect) end
@@ -1106,7 +1240,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             return
         end
     else
-        local art=stitch and call(stitch.ArtTopLevel)
+        local art=pad and pad.top or stitch and call(stitch.ArtTopLevel)
         if finite(art) then level=math.max(level,art+2) end
         if ownCanvas and finite(pinLevel) then level=math.max(level,pinLevel+1) end
         -- ScrollContainer can exist before its geometry API is readable.
@@ -1248,6 +1382,38 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
         end
     end
+    if pad then
+        -- Both the shown provider and exact target can change inside a
+        -- getter during resize/close/repin. Never leave stale pixels behind.
+        local latest=controllerSurface(map)
+        if not sameControllerBasis(pad,latest) or pad.u~=latest.u or pad.v~=latest.v
+            or pad.zoom~=latest.zoom or pad.top~=latest.top or not rawequal(map,WorldMapFrame) then
+            suspendWorldProjection("OpenMap controller route changed")
+            return
+        end
+        local a,b,c,d,e,f,g,j,k=controllerBounds(latest,w,h)
+        local box=pad.bounds
+        if not box or a~=box[1] or b~=box[2] or c~=box[3] or d~=box[4] or e~=box[5]
+            or f~=box[6] or g~=box[7] or j~=box[8] or k~=box[9] then
+            suspendWorldProjection("OpenMap controller viewport changed")
+            return
+        end
+        local q,source=call(AT.GetWalkingNavigationID)
+        local p,o,rawChart=call(AT.GetSelectedUserWaypoint)
+        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+        if not finite(q) or q~=quest or source~="waypoint" or not finite(epoch) or epoch~=pad.epoch
+            or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
+            or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
+            or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
+            or not controllerPinOwner(p,o,rawChart)
+            or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
+            or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
+            or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
+            or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad" then
+            suspendWorldProjection("OpenMap controller route changed")
+            return
+        end
+    end
     for i=used+1,#lines do
         local hidden=lines[i]
         if hidden.nqtShown then
@@ -1259,7 +1425,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
-    worldRouteDisplay=used>0 and ("walking path ("..(m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
+    worldRouteDisplay=used>0 and ("walking path ("..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
         or walk and "path outside view or projection unavailable"
         or flight and "travel advice only"
         or calculating and "planning"

@@ -4497,9 +4497,26 @@ local function resetObjectiveMobButtons(buttons,first)
     end
 end
 
+-- Merge only a concurrently rendered action with its exact verified fallback.
+-- Never hide a tool method merely because a bag item, spell or portrait exists.
+lifecycle.rankVerifiedToolMerge={
+    [91685]={246938,"Use the Mana-Siphoning Wand on the Leyline Rift in Lake Mennar","Use the Mana-Siphoning Wand on the rift above Lake Mennar."},
+    [92592]={268573,"Use the Survivor's Torch on the bone pile in the ruins","Use the Survivor's Torch on the Bone Pile in the ruins to draw out the Scourge Reanimator.",true},
+}
+function lifecycle.mergeShownRankTool(qid,item,shown,list,rule)
+    if rule[1]~=item or not is(shown,"string") or shown~=rule[2] then return shown end
+    local methods=call(AT.GetRankQuestSuppliedToolMethods,qid,list)
+    if is(methods,"table") and #methods==1 and methods[1]==rule[3] then
+        return rule[4] and methods[1] or shown,methods[1],methods
+    end
+    return shown,nil,methods or false
+end
+
 local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
     local ready=row.complete and not row.partyOnly
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
+    local toolMerge=not ready and not row.partyOnly and lifecycle.rankVerifiedToolMerge[row.id]
+    local fusedToolMethod,knownToolMethods
     local offset=math.max(0,fontOffset())
     local top=hasDetail and 42 or 24
     local used,height,iconsUsed,hitsUsed,lootLinks=0,top+2*offset,0,0,0
@@ -4836,6 +4853,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 elseif vendor then addObjectiveWithNPC(label,vendor,npc,display,item,false,nil,nil,vendorProof)
                 elseif captureNames then
                     local prep=call(AT.GetQuestLootPreparationHint,row.id,item,o)
+                    if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
+                        prep,fusedToolMethod,knownToolMethods=lifecycle.mergeShownRankTool(row.id,item,prep,list,toolMerge)
+                    end
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     addObjectiveWithMobs(bullet..label,captureNames,false,nil,captureIDs)
                 elseif combatNames then
@@ -4848,9 +4868,16 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     end
                 elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},false,nil,killNpc,o,objectiveIndex)
-                elseif acquisition then add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
+                elseif acquisition then
+                    if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
+                        acquisition,fusedToolMethod,knownToolMethods=lifecycle.mergeShownRankTool(row.id,item,acquisition,list,toolMerge)
+                    end
+                    add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
                 elseif names and #names>0 then
                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
+                    if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
+                        prep,fusedToolMethod,knownToolMethods=lifecycle.mergeShownRankTool(row.id,item,prep,list,toolMerge)
+                    end
                     if is(prep,"string") and prep~="" then label=label.."  |cff9bd6d4"..prep.."|r" end
                     -- A sourced collection can have both a clickable creature and a real world object.
                     local object=not done and not rubbing and call(AT.GetQuestLootObjectName,row.id,item,o)
@@ -4962,9 +4989,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
-        local methods=call(AT.GetRankQuestSuppliedToolMethods,row.id,list)
+        local methods=knownToolMethods
+        if methods==nil then methods=call(AT.GetRankQuestSuppliedToolMethods,row.id,list) end
         for _,method in ipairs(is(methods,"table") and methods or {}) do
-            add("Tool method: "..method,0,.56,.86,.83)
+            if method~=fusedToolMethod then add("Tool method: "..method,0,.56,.86,.83) end
         end
         local missingTool=call(AT.GetRankQuestMissingToolHint,row.id,list)
         if is(missingTool,"string") then add(missingTool,0,1,.68,.40) end
