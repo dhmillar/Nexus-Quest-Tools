@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.1835 · WoW Forever
+## Nexus Quest Tools 1.5.1836 · WoW Forever
 
-- **Dungeon Guide:** Shows the verified outdoor hand-in as “After the run” for a completed quest from your current dungeon. Unfinished objectives and local next steps still come first.
-- **Rank Quest:** Added 26 verified dungeon source choices across seven quests, including Magmus and transformed Balnazzar. The addon selects a matching nearby creature only when you click. Drop rates are unchanged.
-- **OpenMap:** Restored Auberdine–Rut’theran ferry directions in both directions, including the onward ferry instruction once you’re on verified dry ground in Darkshore. No guessed boarding, landing or travel time.
+- **Dungeon Guide:** Keeps the verified next dungeon objective in your current plan instead of steering you to a fresh outdoor pickup. Shows the right preparation step when you’re partway through an objective.
+- **Rank Quest:** Restored eight Nightmare Incursion report and recovery directions and added seven gathering directions, including when to bring Herbalism, Mining, or Skinning help.
+- **OpenMap:** Continent-map pins show the same verified boat or zeppelin directions as their matching zone-map pins. The route, pin, and travel times are unchanged.
