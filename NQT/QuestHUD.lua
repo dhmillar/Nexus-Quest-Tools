@@ -5103,6 +5103,61 @@ function lifecycle.handInGear(row,list,add)
     end
 end
 
+local function readReadyLogIndex(row)
+    local qid=row.id
+    local held,ready=call(Q.IsOnQuest,qid),call(Q.ReadyForTurnIn,qid)
+    if not is(held,"boolean") or not held or not is(ready,"boolean") or not ready then return end
+    for _,method in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+        local reader=Q[method]
+        if reader~=nil then
+            if type(reader)~="function" then return end
+            local ok,state=pcall(reader,qid)
+            if not ok or not ordinary(state) or (state~=false and state~=0) then return end
+        end
+    end
+    local index=call(Q.GetLogIndexForQuestID,qid)
+    local info=id(index) and index<=500 and call(Q.GetInfo,index)
+    local title=call(Q.GetTitleForQuestID,qid)
+    if field(info,"questID")~=qid or not is(row.title,"string") or row.title==""
+        or field(info,"title")~=row.title or not is(title,"string") or title~=row.title then return end
+    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete"}) do
+        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
+    end
+    local state=info.isComplete
+    if not ordinary(state) or (state~=nil and state~=true and state~=1) then return end
+    return index
+end
+
+-- The Blizzard Objective Tracker uses this same read for completed ordinary
+-- quests. It's quest prose, not evidence that selects a new map/NPC or route.
+function lifecycle.readyQuestLogNote(row)
+    if row.partyOnly or row.failed or not row.complete or not Q
+        or type(GetQuestLogCompletionText)~="function" then return end
+    local version,build=call(GetBuildInfo)
+    if not is(version,"string") or version~="1.60.1"
+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
+    local locale=call(GetLocale)
+    if not is(locale,"string") or (locale~="enUS" and locale~="enGB") then return end
+    local owner,settings=AT.char,AT.db
+    local index=readReadyLogIndex(row)
+    if not index then return end
+    local note=call(GetQuestLogCompletionText,index)
+    if not is(note,"string") or #note==0 or #note>480 or note:find("[|$]") then return end
+    note=note:gsub("[\r\n\t]+"," ")
+    if note:find("%c") then return end
+    note=note:gsub("%s+"," "):match("^%s*(.-)%s*$")
+    if note=="" or AT.char~=owner or AT.db~=settings or not lifecycle.wants()
+        or settings.questHUDCollapsed
+        or readReadyLogIndex(row)~=index then return end
+    -- This exact Forever note still names Terry although the independently
+    -- witnessed current recipient of Delivering Closure is Abigail Lawson.
+    if row.id==94893 and note:find("Terry Lawrence",1,true) then return end
+    -- The recorded ready note for this step repeats the already completed
+    -- resurrection verbatim. Leave its independently known receiver intact.
+    if row.id==94438 and note:find("use it to resurrect Deathguard Falgan",1,true) then return end
+    return note
+end
+
 local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
     local ready=row.complete and not row.partyOnly
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
@@ -5255,6 +5310,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     local starterRecipient
     if ready then
+        local note=lifecycle.readyQuestLogNote(row)
+        if note then add("Game hand-in note: "..note,0,.56,.86,.83) end
         local map,x,y,npc,npcOnly,entity=lifecycle.readyDisplayPoint(row.id)
         local area,coords
         if id(map) and is(x,"number") and x>=0 and x<=1 and is(y,"number") and y>=0 and y<=1 then

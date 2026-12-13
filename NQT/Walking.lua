@@ -2427,6 +2427,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
     local localRead,globalRead,held,ready,objectives=log.GetNextWaypointForMap,log.GetNextWaypoint,log.IsOnQuest,
         log.ReadyForTurnIn,log.GetQuestObjectives
     local watch,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
+    local poi,failed,disabled,observed=log.GetQuestsOnMap,log.IsFailed,log.IsQuestDisabledForSession,AT.GetObservedQuestObjectiveSpots
+    local goalMap,goalX,goalY=goal.map,goal.x,goal.y
+    local evidence,poiTrace
     local forward,inverse,pose,best,info,city=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetPlayerMapPosition,
         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap
     local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
@@ -2469,6 +2472,69 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
         return ok and clean(p) and p==nil and read and clean(id) and clean(x) and clean(y) and clean(own)
             and id==nil and x==nil and y==nil and (own==nil or own==false)
     end
+    local function currentOrdinaryPOI()
+        if not (rawequal(poi,log.GetQuestsOnMap) and rawequal(failed,log.IsFailed)
+            and rawequal(disabled,log.IsQuestDisabledForSession) and rawequal(observed,AT.GetObservedQuestObjectiveSpots)
+            and goal.map==goalMap and goal.x==goalX and goal.y==goalY and #points<=128
+            and off(failed,quest) and off(disabled,quest)) then return false end
+        local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
+        if kind~=nil and safe(stock.GetHighestPrioritySuperTrackingType)~=kind then return false end
+        for _,name in ipairs(postCreditStockConflicts) do
+            local read=rawget(stock,name)
+            if not clean(read) or type(read)=="function" and not off(read) then return false end
+        end
+        local rows=safe(poi,goalMap)
+        if not clean(rows) or type(rows)~="table" or #rows<1 or #rows>256 then return false end
+        local witnessed
+        for i=1,#rows do
+            local row=rawget(rows,i)
+            if not clean(row) or type(row)~="table" then return false end
+            local id=rawget(row,"questID")
+            if not finite(id) then return false end
+            if id==quest then
+                if witnessed then return false end
+                local m,x,y=rawget(row,"mapID"),rawget(row,"x"),rawget(row,"y")
+                local progress,starter,indicator=rawget(row,"inProgress"),rawget(row,"isQuestStart"),rawget(row,"isMapIndicatorQuest")
+                local hidden,transition,ui=rawget(row,"isHidden"),rawget(row,"isMapTransition"),rawget(row,"uiMapID")
+                if not (finite(m) and m==goalMap and finite(x) and x==goalX and finite(y) and y==goalY
+                    and clean(progress) and progress==true and clean(starter) and starter==false
+                    and clean(indicator) and indicator==false and clean(hidden) and (hidden==nil or hidden==false)
+                    and clean(transition) and (transition==nil or transition==false) and clean(ui) and (ui==nil or ui==goalMap)) then return false end
+                witnessed=true
+            end
+        end
+        if not witnessed then return false end
+        local live=safe(objectives,quest)
+        if not clean(live) or type(live)~="table" or #live<1 or #live>64 then return false end
+        for i=1,#live do
+            local row=rawget(live,i)
+            if not clean(row) or type(row)~="table" then return false end
+            local n,N,done=rawget(row,"numFulfilled"),rawget(row,"numRequired"),rawget(row,"finished")
+            local objective=rawget(row,"type")
+            if not (finite(n) and n>=0 and finite(N) and N>0 and n<=N and clean(done) and type(done)=="boolean"
+                and clean(objective) and (objective=="item" or objective=="monster")) then return false end
+        end
+        -- A catalog spot can corroborate this live POI only for the
+        -- exact still-needed slot. It can never supply a missing POI.
+        local spots=safe(observed,quest,goalMap,false,false,true,live,true)
+        if not clean(spots) or type(spots)~="table" or #spots>48 then return false end
+        local matched
+        for _,spot in ipairs(spots) do
+            if rawget(spot,1)==goalMap and rawget(spot,2)==goalX and rawget(spot,3)==goalY then matched=true;break end
+        end
+        if not matched then return false end
+        if poiTrace then
+            if #poiTrace~=#points then return false end
+            for i=1,#poiTrace do
+                local r,p=poiTrace[i],points[i]
+                if not rawequal(p,r[1]) or not goodPlace(p) or p.map~=r[2] or p.x~=r[3] or p.y~=r[4] then return false end
+            end
+        else
+            poiTrace={}
+            for i=1,#points do local p=points[i];poiTrace[i]={p,p.map,p.x,p.y} end
+        end
+        return true
+    end
     local function pointCurrent()
         if turnIn then
             if safe(scene)~=true or #trace~=#points then return false end
@@ -2480,11 +2546,22 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
             return true
         end
         local map=goal.map
-        local a,b=safe(localRead,quest,map)
-        local m,u,v=safe(globalRead,quest)
-        if not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
+        local lok,a,b=pcall(localRead,quest,map)
+        local gok,m,u,v=pcall(globalRead,quest)
+        if not (lok and gok and clean(a) and clean(b) and clean(m) and clean(u) and clean(v)) then return false end
+        if a==nil and b==nil and m==nil and u==nil and v==nil then
+            -- The stock map can load an exact typed objective before
+            -- either waypoint accessor. A throw/partial answer never
+            -- counts as this successful simultaneous absence.
+            if evidence=="paired" or not currentOrdinaryPOI()
+                or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,goalX,goalY)~=false then return false end
+            evidence="poi"
+            return true
+        end
+        if evidence=="poi" or not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
             and a==goal.x and b==goal.y and u==goal.x and v==goal.y)
             or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,a,b)~=false then return false end
+        evidence="paired"
         local rows=safe(objectives,quest)
         if not clean(rows) or type(rows)~="table" or #rows<1 or #rows>64 then return false end
         for i=1,#rows do

@@ -1007,6 +1007,52 @@ end
 
 -- A leveling forecast is a pool of future pickups, not a snapshot of
 -- today's active log or a batch bounded by its available slots.
+local function materialApproachPosition(snapshot)
+    local stamp=snapshot.levelingOfferIdentity
+    local m=snapshot.currentMap
+    if not (id(m) and snapshot.currentPlaceID=="zone:"..m and snapshot.rawPlayerMap==m
+        and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==snapshot.level
+        and stamp.level==read(UnitLevel,"player") and stamp.rawMapID==m
+        and read(C_Map and C_Map.GetBestMapForUnit,"player")==m
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and read(IsInRaid)==false) then return end
+    return currentRankingPosition(m)
+end
+local function materialApproachNear(target,origin)
+    return origin~=nil and target.map==origin.map and type(target.x)=="number" and type(target.y)=="number"
+        and ((target.x-origin.x)*origin.w)^2+((target.y-origin.y)*origin.h)^2<=350^2
+end
+local function sortLevelingProspectRows(a)
+    table.sort(a.rows,function(x,y)
+        if x.actionable~=y.actionable then return x.actionable end
+        if not x.actionable and (x.projected~=nil)~=(y.projected~=nil) then return x.projected~=nil end
+        if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
+        if x.actionable and y.actionable and (x.materialsFirst==true)~=(y.materialsFirst==true) then return x.materialsFirst==true end
+        if x.actionable and y.actionable and (x.laterDelivery==true)~=(y.laterDelivery==true) then return y.laterDelivery==true end
+        if a.currentOfferSort and x.actionable and y.actionable then
+            local xLocal=a.sources[x.id].offerMap==a.currentOfferSort
+            local yLocal=a.sources[y.id].offerMap==a.currentOfferSort
+            if xLocal~=yLocal then return xLocal end
+        end
+        if x.actionable and y.actionable and (x.completionWindow~=nil)~=(y.completionWindow~=nil) then return not x.completionWindow end
+        if x.order~=y.order then return x.order>y.order end
+        return x.id<y.id
+    end)
+end
+function AT.RefreshLevelingMaterialOrder(a,s,Q)
+    local origin=materialApproachPosition(s)
+    if not origin then return end -- loading coordinate is not movement
+    local canPick=questlogSlots(Q,s)
+    local moved
+    for _,row in ipairs(a.materialApproaches) do
+        local near=canPick and canPick>0 and materialApproachNear(row.materialsReady,origin)
+            and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false
+            and read(Q.IsQuestDisabledForSession,row.id)==false
+        if (row.materialsFirst==true)~=(near==true) then row.materialsFirst=near or nil;moved=true end
+    end
+    if moved then sortLevelingProspectRows(a);return true end
+end
 function AT.BuildLevelingProspects(snapshot)
     local level=snapshot and snapshot.level
     if not id(level) or level>=60 then return {},{} end
@@ -1022,20 +1068,7 @@ function AT.BuildLevelingProspects(snapshot)
     snapshot.levelingMaterialCounts=materialCounts
     snapshot.levelingForecastFees=nil
     local slots=questlogSlots(C_QuestLog,snapshot)
-    local origin,checkedOrigin,sizeX,sizeY
-    local function appliesNearby(target)
-        if not (slots and slots>0 and target and target.map==currentMap and target.x and target.y) then return false end
-        if not checkedOrigin then origin=currentRankingPosition(currentMap);checkedOrigin=true end
-        if not origin then return false end
-        if sizeX==nil then
-            local x,y=read(C_Map and C_Map.GetMapWorldSize,currentMap)
-            sizeX=ordinary(x) and type(x)=="number" and x>0 and x<1000000 and x or false
-            sizeY=ordinary(y) and type(y)=="number" and y>0 and y<1000000 and y or false
-        end
-        if not (sizeX and sizeY) then return false end
-        -- Nearby preference only: geometric range never implies a route or ETA.
-        return ((target.x-origin.x)*sizeX)^2+((target.y-origin.y)*sizeY)^2<=350^2
-    end
+    local origin,checkedOrigin,approachArea
     local places=snapshot.places or {}
     local unlocks,campaigns=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
@@ -1289,39 +1322,27 @@ function AT.BuildLevelingProspects(snapshot)
                     end
                     if bestOther>0 then
                         for _,row in ipairs(a.rows) do
-                            if row.materialsReady and not row.partyDeferred and not row.completionWindow
-                                and row.xpConfidence=="verified" and row.xp>0 and row.xp>=bestOther*.80
-                                and appliesNearby(row.materialsReady) then row.materialsFirst=true end
+                            local proof=row.materialsReady
+                            if proof and proof.map==currentMap and type(proof.x)=="number" and type(proof.y)=="number"
+                                and not row.partyDeferred and not row.completionWindow
+                                and row.xpConfidence=="verified" and row.xp>0 and row.xp>=bestOther*.80 then
+                                a.materialApproaches=a.materialApproaches or {}
+                                a.materialApproaches[#a.materialApproaches+1]=row
+                                approachArea=a
+                                if not checkedOrigin then origin=materialApproachPosition(snapshot);checkedOrigin=true end
+                                row.materialsFirst=materialApproachNear(proof,origin) or nil
+                            end
                         end
                     end
                 end
-                table.sort(a.rows,function(x,y)
-                    if x.actionable~=y.actionable then return x.actionable end
-                    if not x.actionable and (x.projected~=nil)~=(y.projected~=nil) then return x.projected~=nil end
-                    if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
-                    if x.actionable and y.actionable and (x.materialsFirst==true)~=(y.materialsFirst==true) then
-                        return x.materialsFirst==true
-                    end
-                    if x.actionable and y.actionable and (x.laterDelivery==true)~=(y.laterDelivery==true) then
-                        return y.laterDelivery==true
-                    end
-                    if moved and x.actionable and y.actionable then
-                        local xLocal=a.sources[x.id].offerMap==currentMap
-                        local yLocal=a.sources[y.id].offerMap==currentMap
-                        if xLocal~=yLocal then return xLocal end
-                    end
-                    if x.actionable and y.actionable and (x.completionWindow~=nil)~=(y.completionWindow~=nil) then
-                        return not x.completionWindow
-                    end
-                    if x.order~=y.order then return x.order>y.order end
-                    return x.id<y.id
-                end)
+                a.currentOfferSort=moved and currentMap or nil
+                sortLevelingProspectRows(a)
                 areas[#areas+1]=a
             end
         end
     end
     snapshot.levelingForecastFees=feeChecks.affordability
-    return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots)
+    return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots),approachArea
 end
 
 local function recordedAreaFallback(areas,level)
@@ -4324,7 +4345,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local cap=questlogSlots(C_QuestLog,w.result)
         local contacts=openPickupContacts(a,w.result)
         local origin=AT.LevelingCompareOpenOrigin(frame,w.result)
-        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
+        if not self.plan or self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
             or not samePickupContacts(self.pickupContacts,contacts) then
             self.pickupContacts,self.pickupSlots=contacts,cap
             self.plan=expedition(a,w.result,contacts,cap,origin);self.census=w.result
@@ -10344,6 +10365,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             return true
         end
     end
+    function frame:RefreshLocalMaterialApproaches()
+        local a=self.prospectApproachArea
+        local s,Q
+        if a and prospectCensus==w.result and w:IsShown() and self:IsShown()
+            and areaPicker:IsShown() and self.areaMode=="leveling"
+            and not desk.reading and not areaChoice and not nextAreaPreviewRecord
+            and not (areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
+            and not (planBoard and (planBoard.preview or planBoard.bagOnly or planBoard.payoutReview
+                or planBoard.stepAnchor or planBoard.dungeonChoice or planBoard.reviewChange)) then
+            s,Q=autoProspectSnapshot(w)
+        end
+        if not (s and s.currentMap==a.map) then return end
+        if AT.RefreshLevelingMaterialOrder(a,s,Q) then
+            if desk.area==a then desk.plan=nil end
+            if self.activityCache then self.activityCache.outdoors=nil end
+            return true
+        end
+    end
     function frame:InvalidateLevelingMaterialProspects()
         prospectCensus=nil
     end
@@ -10393,9 +10432,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if prospectView then
             if prospectCensus~=w.result or not prospectAreas then
                 prospectCensus=w.result
-                prospectAreas,prospectRank=AT.BuildLevelingProspects(w.result)
+                prospectAreas,prospectRank,frame.prospectApproachArea=AT.BuildLevelingProspects(w.result)
                 frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
-            end
+            elseif planner then frame:RefreshLocalMaterialApproaches() end
             areas,topZones=prospectAreas,prospectRank
         else
             areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
@@ -10876,6 +10915,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             fieldElapsed=fieldElapsed+delta
             if fieldElapsed>=3 then
                 fieldElapsed=0
+                if frame:RefreshLocalMaterialApproaches() then frame:Update();return end
                 local board=areaPicker.planBoard
                 if board and board:IsShown() and not board.preview and not board.bagOnly
                     and frame.activityCache and frame.activityCache.snapshot==w.result
