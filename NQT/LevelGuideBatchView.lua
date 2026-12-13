@@ -1642,7 +1642,7 @@ local function raptorFieldPair(area,quest,byID)
     local shared=0
     for point in pairs(a) do if b[point] then shared=shared+1 end end
     if shared>=2 then
-        return partner,"Pick up both quests before hunting Lashtail Raptors. Those are enemies both quests require. Check both counters as you go; finish each quest's remaining work separately.",true
+        return partner,"Pick up both quests before hunting Lashtail Raptors. Those are enemies both quests require. Check both counters as you go; finish each quest's remaining work separately.",true,"Lashtail Raptors"
     end
 end
 
@@ -1940,12 +1940,64 @@ local function fieldPartner(area,active,byID,slots)
                 and partner.x and partner.map==area.map
                 and hasSweepObjective(s.kill,1,s.mob) and hasSweepObjective(s.loot,2,s.item)
                 and observedSweepDrop(s.item,s.mob) then
-                return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText)
+                return partner,("Pick up both quests before starting field work. %s is a kill objective and can drop %s for the other quest. Finish the remaining objectives for each quest separately."):format(s.mobText,s.itemText),false,s.mobText
             end
         end
     end
     return raptorFieldPair(area,quest,byID)
 end
+
+-- Outdoor Compare uses the same signed field pairs as the Atlas. The
+-- extra checks keep an ordinary recorded or remote map lead out of a
+-- new ordered plan. Nothing here proves travel, a rate or shared credit.
+function AT.CompareLevelingFieldPair(a,first,order,s,slots)
+    if not (first and id(slots) and slots>=2 and a.map==s.currentMap and a.map==s.rawPlayerMap) then return end
+    local other,description,_,target=fieldPartner(a,first,order.byID,slots)
+    if not (other and other.item.id~=first.item.id and safeTitle(target) and safeTitle(description)) then return end
+    local version,build=read(GetBuildInfo)
+    build=tonumber(build)
+    if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    local who=characterKey()
+    local stamp=s.levelingOfferIdentity
+    local live=read(C_Map and C_Map.GetBestMapForUnit,"player")
+    local faction=read(UnitFactionGroup,"player")
+    if not (who and id(live) and live==a.map and type(stamp)=="table"
+        and stamp.owner==AT.char and stamp.guid==who and stamp.rawMapID==live
+        and (faction=="Alliance" or faction=="Horde") and stamp.faction==faction
+        and stamp.level==s.level and s.level==read(UnitLevel,"player")
+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false) then return end
+    local Q=C_QuestLog
+    local function retain(e)
+        local contact=e.previewContact
+        local q=e.item.id
+        if not (contact and contact.map==live and e.map==live and contact.faction==faction and id(contact.npc)
+            and contact.x==e.x and contact.y==e.y and e.item.giver==contact.actor
+            and e.item.actionable and not (e.item.partyDeferred or e.item.completionWindow
+                or e.item.materialsReady or e.item.delivery or e.item.crossChartWork or knownNoXP(e.item))
+            and s.completed and s.completed[q]==false
+            and read(Q and Q.IsOnQuest,q)==false and read(Q and Q.IsQuestFlaggedCompleted,q)==false
+            and read(Q and Q.IsQuestDisabledForSession,q)==false
+            and read(Q and Q.IsQuestTrivial,q)~=true and read(Q and Q.IsRepeatableQuest,q)==false) then return end
+        return {quest=q,contact=contact,xp=e.item.xp,confidence=e.item.xpConfidence}
+    end
+    local x,y=retain(first),retain(other)
+    if x and y then
+        return other,{first=x,second=y,level=s.level,owner=AT.char,character=who,
+            map=live,faction=faction,build=build,description=description,target=target}
+    end
+end
+
+function AT.SameLevelingFieldPair(a,b)
+    if a==b then return true end
+    if not (a and b and a.owner==b.owner and a.character==b.character and a.level==b.level
+        and a.map==b.map and a.faction==b.faction and a.build==b.build and a.target==b.target and a.description==b.description) then return false end
+    for _,k in ipairs({"first","second"}) do
+        local x,y=a[k],b[k]
+        if not (x and y and x.quest==y.quest and x.xp==y.xp and x.confidence==y.confidence and sameContact(x.contact,y.contact)) then return false end
+    end
+    return true
+end
+
 -- Look only at the already-open native quest dialogue, and only for
 -- candidates this character's existing census qualified in this area.
 -- A target/hover, stale POI, recorded giver or closed panel can't move a stop.
@@ -4207,7 +4259,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local inline=item.fee and AT.LevelingForecastFeeText(item.fee) or goalBottom-goalY>=42
             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
-                or shared and ("Do both quests in one trip. See Steps for the shared target"..(killOnly and "." or " and loot."))
+                or shared and ("Pick up both before field work. See Steps for the shared target"..(killOnly and "." or " and loot."))
                 or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
             or "Use Steps to read the details."
         if alternate then
@@ -8519,7 +8571,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         desk.explore:Hide()
     end
     local planBoard
-    local function fromOutdoor(a,snapshot,capacity,contacts,origin)
+    local function fromOutdoor(a,snapshot,capacity,contacts,origin,singleComparison)
         if not a or not (a.prospects and #a.rows>0) then return end
         local playerLocation=id(snapshot.currentMap) and id(snapshot.level)
         local order=expedition(a,snapshot,contacts,capacity,origin)
@@ -8537,7 +8589,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local single=canChoose and order.singleReward
         if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
         local take={}
-        local stopYield,stopOrder,compactSteps,sequentialStep
+        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair
         if first then
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
@@ -8577,7 +8629,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local full,compact,receipt=AT.BuildLevelingRewardStop(stopYield,contact,a,confirmed)
                 if full then take,compactSteps,stopOrder=full,compact,receipt end
             end
-            if not stopOrder and first.item.actionable then
+            local partner
+            if canChoose and not (single or singleComparison or stopOrder or buddies) then
+                partner,fieldPair=AT.CompareLevelingFieldPair(a,first,order,snapshot,capacity)
+            end
+            if fieldPair then
+                local other=pickup(partner)
+                -- Second pickup is verified but not a second Use/Track
+                -- action. This is one chosen expedition, not automation.
+                other.actionable=false
+                take[2]=other
+                take[3]={kind="objectives",title="Shared target: "..fieldPair.target,
+                    detail=fieldPair.description,routeEvidence="unknown",actionable=false}
+                take[4]={kind="objectives",title="Finish each quest's remaining objectives",
+                    detail="Check both counters in your quest log. Credit and drops are not guaranteed.",routeEvidence="unknown",actionable=false}
+                for i,e in ipairs({first,partner}) do
+                    local q=e.item.id
+                    local actor,place,finishMap=read(AT.GetLevelingFieldFinish,q)
+                    actor,place=safeTitle(actor),safeTitle(place)
+                    local recorded=not (actor and place) and safeTitle(read(AT.GetLevelGuideNativeHandInPreview,q,actor,finishMap))
+                    local recipient=actor and place and (actor.." in "..place) or recorded
+                    take[i+4]={kind="turnin",title=e.item.name,questID=q,
+                        detail=recipient and "Recorded hand-in: "..recipient..". Not ready now."
+                            or "Check the recipient in your quest log after objectives.",
+                        routeEvidence="unknown",actionable=false}
+                end
+            end
+            if not (stopOrder or fieldPair) and first.item.actionable then
                 local q=first.item.id
                 local goal=first.item.reputationGoal or safeTitle(read(AT.GetLevelingFieldGoal,q))
                 local actor,areaName,finishMap=read(AT.GetLevelingFieldFinish,q)
@@ -8624,7 +8702,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     mapID=single and single.contact.map or delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
                     routeEvidence="unknown",actionable=false}
             end
-            if not stopOrder and not single then
+            if not (stopOrder or single or fieldPair) then
                 for _,e in ipairs(order.entries) do
                     if #take>=4 then break end
                     if not excluded[e.item.id] and (e.item.actionable or a.confirmed==0) then take[#take+1]=pickup(e) end
@@ -8641,7 +8719,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
-            rewardFirst=order.rewardFirst,singleReward=single,
+            rewardFirst=order.rewardFirst,singleReward=single,fieldPair=fieldPair,
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
@@ -8787,11 +8865,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local cap=questlogSlots(C_QuestLog,w.result)
                 local contacts=fresh and openPickupContacts(fresh,w.result)
                 local first=fresh and expedition(fresh,w.result,contacts,cap).entries[1]
-                local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts)
+                local updated=fresh and fromOutdoor(fresh,w.result,cap,contacts,nil,p.horizon and p.horizon.kind=="quick_level")
                 local firstLeg=updated and updated.steps[1]
                 if not (fresh and first and firstLeg and updated.disposition=="actionable" and
                     firstLeg.title==p.steps[1].title and firstLeg.detail==p.steps[1].detail and
                     AT.SameLevelingRewardStop(p.stopOrder,updated.stopOrder) and
+                    AT.SameLevelingFieldPair(p.fieldPair,updated.fieldPair) and
                     first.item.actionable and not first.item.partyDeferred and
                     t.faction and read(UnitFactionGroup,"player")==t.faction and
                     t.owner==AT.char and t.character==characterKey() and first.item.id==t.step.id and
@@ -8966,7 +9045,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if id(snapshot.level) then
                 for i,a in ipairs(options or {}) do
                     if i>2 then break end
-                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin)
+                    local quick=comparison and comparison.alternativeID==a.id and id(comparison.firstPayoutXP)
+                    local p=fromOutdoor(a,snapshot,capacity,openPickupContacts(a,snapshot),origin,quick)
                     if p then
                         if i==1 and p.disposition=="actionable" then d.winner=p
                         else d.alternatives[#d.alternatives+1]=p end

@@ -3991,6 +3991,43 @@ local directedCourierProfiles={
     [98545]={"Leonid's Letter",85,"aa2aaaaa4e0ab3b2",478102,1,282065,"Horde",0,false,"sealed letter","Glix Xizzix","the Undercity Trade Quarter",""},
 }
 
+-- Native object templates declare these exact quest item keys. A listed
+-- object is not a measured pickup rate, active spawn, or map waypoint.
+-- Efficient Games b71346 quest/object templates, CC BY 4.0. See README.
+local nativeObjectListings={
+    [53]={{"Sweet Amber",40,"ffffffffffffffff",380080,1,743,"",0,false,"bundle of charred oak","The Charred Oak.",{50982}}},
+    [315]={{"The Perfect Stout",1,"ffffffffffffffff",381240,6,2676,"Alliance",0,false,"shimmerweed","Shimmerweed Basket in the Frostmane hills.",{276}}},
+    [666]={{"Sunken Treasure",45,"ffffffffffffffff",380638,10,4492,"",0,false,"elven gem","Calcified Elven Gem on the sea floor off Faldir's Cove. The Goggles of Gem Hunting help locate the gems.",{2712}}},
+    [696]={{"Attack on the Tower",45,"ffffffffffffffff",380991,1,4530,"",0,false,"trelane's phylactery","Trelane's Footlocker inside the tower.",{2717}},{"Attack on the Tower",45,"ffffffffffffffff",380992,1,4531,"",0,false,"trelane's orb","Trelane's Chest inside the tower.",{2716}},{"Attack on the Tower",45,"ffffffffffffffff",380993,1,4532,"",0,false,"trelane's ember agate","Trelane's Lockbox inside the tower.",{2718}}},
+    [718]={{"Mirages",3,"ffffffffffffffff",380494,1,4629,"",0,false,"supply crate","Excavation Supply Crate among the supplies taken by the Camp Kosh ogres.",{2867}}},
+    [866]={{"Root Samples",0,"ffffffffffffffff",380637,8,5056,"",0,false,"root sample","Gather herbs in the Barrens. Listed herbs include Peacebloom, Silverleaf, Earthroot, Mageroyal, Briarthorn and Bruiseweed.",{3724,3725,3726,3727,3729,3730,657458,657459}}},
+    [1010]={{"Bathran's Hair",331,"ffffffffffffffff",381031,5,5437,"",0,false,"bathran's hair","Plant Bundle in Bathran's Haunt.",{17282}}},
+    [1027]={{"Raene's Cleansing",331,"ffffffffffffffff",380904,1,5519,"",0,false,"iron pommel","Rusty Chest. Search around the druid shelter east of the road toward the Barrens.",{19021}}},
+    [1473]={{"Creature of the Void",0,"ffffffffffffffff",381612,1,6285,"Horde",9,false,"egalin's grimoire","Perrine's Chest at the Scarlet Crusade tower west of the quest giver.",{37098}}},
+    [1708]={{"Iron Coral",0,"ffffffffffffffff",381617,20,6848,"",1,false,"searing coral","Iron Coral along the coast south of Menethil Harbor.",{89634}}},
+    [1802]={{"Tome of the Cabal",0,"ffffffffffffffff",381695,1,6997,"",9,false,"tattered manuscript","Damaged Chest for the Tattered Manuscript, separate from the Moldy Tome.",{92423}}},
+    [1899]={{"The Deathstalkers",0,"0000000000000010",381919,1,7294,"Horde",4,false,"andron's ledger","Andron's Bookshelf behind Andron Gant.",{103600}}},
+    [3372]={{"Release Them",51,"55155555b1354c4d",382354,1,10442,"Alliance",0,false,"mysterious artifact","Twilight Artifact above the cave in northwestern Searing Gorge.",{148506}}},
+    [3601]={{"Kim'jael Indeed!",16,"ffffffffffffffff",382704,1,10715,"",0,false,"kim'jael's scope","Kim'jael's Equipment at the Thalassian Base Camp.",{153123}}},
+    [4450]={{"Ledger from Tanaris",51,"ffffffffffffffff",382102,1,11724,"",0,false,"overdue package","Damaged Crate for the Overdue Package.",{174728}}},
+    [4681]={{"Washed Ashore",148,"ffffffffffffffff",382968,1,12289,"Alliance",0,false,"sea turtle remains","Skeletal Sea Turtle by the wreck west of Auberdine.",{176189}}},
+    [4764]={{"Doomrigger's Clasp",1583,"ffffffffffffffff",380376,1,12352,"Alliance",0,false,"doomrigger's clasp","Doomrigger's Coffer in the old Hall of Fortune in Blackrock Spire.",{175382}}},
+    [4903]={{"Warlord's Command",1583,"ffffffffffffffff",383259,1,12562,"Horde",0,false,"important blackrock documents","Inconspicuous Documents in Blackrock Spire, separate from the three boss objectives.",{175785}}},
+    [4972]={{"Counting Out Time",28,"ffffffffffffffff",382585,5,12638,"",0,false,"andorhal watch","Small Lockbox in the rubble of Andorhal.",{175802}}},
+    [5154]={{"The Annals of Darrowshire",28,"ffffffffffffffff",381750,1,12900,"",0,false,"annals of darrowshire","Musty Tome in the Andorhal city hall.",{176150}}},
+    [5181]={{"Villains of Darrowshire",139,"ffffffffffffffff",382822,1,12956,"",0,false,"skull of horgus","Horgus' Skull at the lake northwest of Corin's Crossing.",{176208}}},
+    [5541]={{"Ammo for Rumbleshot",1,"ffffffffffffffff",382659,1,13850,"Alliance",0,false,"rumbleshot's ammo","Ammo Crate near the Grizzled Den.",{176785}}},
+    [6185]={{"The Eastern Plagues",139,"ffffffffffffffff",383588,1,16003,"Alliance",0,false,"si:7 insignia (rutger)","Search Mangled Human Remains in the Eastern Plaguelands for the agents' three insignias.",{177806}},{"The Eastern Plagues",139,"ffffffffffffffff",383589,1,16001,"Alliance",0,false,"si:7 insignia (fredo)","Search Mangled Human Remains in the Eastern Plaguelands for the agents' three insignias.",{177804}},{"The Eastern Plagues",139,"ffffffffffffffff",383590,1,16002,"Alliance",0,false,"si:7 insignia (turyen)","Search Mangled Human Remains in the Eastern Plaguelands for the agents' three insignias.",{177805}}},
+    [86926]={{"Felfire Burn, Cauldron Bubble",16,"ffffffffffffffff",457572,5,235470,"",0,false,"satyrweed","Satyrweed Bramble in the Legashi Encampment.",{507746}}},
+    [88917]={{"Slithering Looters",16,"55155555b1354c4d",459261,1,238347,"Alliance",0,false,"staff of archmage selwyn","Sesspira's Hoard in the Ruins of Eldarath.",{524759}}},
+    [92847]={{"Corrupting Tears",16651,"ffffffffffffffff",478972,3,254841,"",0,false,"petrified bark","Petrified Tree in the Valley of Bones.",{582187}}},
+    [95027]={{"Feathers in Flight",616,"55155555b1354c4d",469624,9,253341,"Alliance",0,false,"hyjal owl feather","Hyjal Owl Nest in the valley to the south. Owls are a separate source.",{577746}}},
+    [96785]={{"Ain't No Telling",0,"ffffffffffffffff",474196,1,275709,"",4,false,"stolen funds","Anastasia's Stash in Stromgarde Keep.",{656405}}},
+    [96786]={{"The Syndicate Sting",0,"ffffffffffffffff",474198,1,275882,"",4,false,"intercepted shipment","Secret Shipment near the southern end of Thoradin's Wall.",{656398}}},
+    [97617]={{"Safety Checks",3,"55155555b1354c4d",476220,1,278403,"Alliance",0,false,"explorers' league mining helmet","Explorers' League Supplies at the dig sites for the helmet.",{667674}}},
+    [99159]={{"Finding Warmth",1,"55155555b1354c4d",479520,14,286339,"Alliance",0,false,"mostly dry firewood","Fallen Log for the firewood.",{694934}}},
+}
+
 local typeAliases={"objectiveType","typeID","typeId"}
 local questAliases={"questID","questId"}
 local statuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}
@@ -4110,6 +4147,19 @@ function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
     if not p or not exactNativeLootItem(qid,item,o,list,p,gearNames[p[6]]) then return end
     local r=groupSources[p[6]]
     return ("Recorded group loot (Forever b71346): %s · %s."):format(r[1],r[2])
+end
+
+function AT.GetRankQuestNativeListedObjects(qid,item,o,list)
+    local entries=pos(qid) and nativeObjectListings[qid]
+    if not entries then return end
+    local match
+    for _,p in ipairs(entries) do
+        if exactNativeLootItem(qid,item,o,list,p,p[10]) then
+            if match then return end
+            match=p
+        end
+    end
+    if match and not value(AT.GetQuestLootObjectName,qid,match[6],o) then return match[11] end
 end
 
 function AT.GetRankQuestNativeListedCreatures(qid,item,o,list)

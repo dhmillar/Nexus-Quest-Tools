@@ -48,6 +48,7 @@ local function samePreview(a,b)
         end
     end
     if (a.stopOrder or b.stopOrder) and not AT.SameLevelingRewardStop(a.stopOrder,b.stopOrder) then return false end
+    if (a.fieldPair or b.fieldPair) and not AT.SameLevelingFieldPair(a.fieldPair,b.fieldPair) then return false end
     if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
     if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
     local p,q=a.token,b.token
@@ -509,6 +510,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         :format(numbers(stop.xp),#stop.members)
                         or ("%s reported XP after %d hand-ins"):format(numbers(stop.xp),#stop.members)
                 end
+                if p and p.fieldPair and not chapterVisible then risk="Shared field work / pick up both first" end
                 local oneSlot=stop and stop.oneSlot==true and not chapterVisible
                 if oneSlot then risk=("%s reported XP after two hand-ins"):format(numbers(stop.xp)) end
                 if payout then

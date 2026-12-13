@@ -4729,6 +4729,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     if is(list,"table") then
         local shownFieldHint,shownCreditHints
         local vendorQuestActive,shownRubbing,shownHuntLandmarks
+        local shownNativeObjects
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
@@ -4880,6 +4881,16 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     and field(o,"type")=="item" and not captureNames and not vendor and not findNpc and not objectWork and not objectItem then
                     local handOff=call(AT.GetRankQuestDirectedHandoff,row.id,item,o,list)
                     if is(handOff,"string") then add(handOff,16,.56,.86,.83) end
+                end
+                if not done and not ready and not row.partyOnly and not omitLoot
+                    and not captureNames and not vendor and not findNpc and not objectWork and not objectItem
+                    and not acquisition and not creditHint and not delivery and field(o,"type")=="item" then
+                    local objectNote=call(AT.GetRankQuestNativeListedObjects,row.id,item,o,list)
+                    if is(objectNote,"string") and not (shownNativeObjects and shownNativeObjects[objectNote]) then
+                        shownNativeObjects=shownNativeObjects or {}
+                        shownNativeObjects[objectNote]=true
+                        add("Listed pickup: "..objectNote,16,.56,.86,.83)
+                    end
                 end
                 if not done and not ready and not row.partyOnly and not omitLoot and field(o,"type")=="item" then
                     local note=call(AT.GetRankQuestRecordedDungeonMaterial,row.id,item,o,list)
