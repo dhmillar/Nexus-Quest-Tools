@@ -5161,7 +5161,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         else add(line,indent,.12,.35,.32) end
     end
     if is(list,"table") then
-        local shownFieldHint,shownCreditHints
+        local shownFieldHint,shownCreditHints,shownWitnessedField
         local vendorQuestActive,shownRubbing,shownHuntLandmarks
         local shownNativeObjects,shownAccess
         for objectiveIndex,o in ipairs(list) do
@@ -5327,6 +5327,15 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     -- Do not widen an NPC/creature button's clickable area.
                     local note=call(AT.GetRankQuestVerifiedObjectiveDirection,row.id,o,list)
                     if is(note,"string") then add(note,16,.56,.86,.83) end
+                end
+                if not ready and not done and not row.partyOnly and not shownWitnessedField
+                    and not acquisition and not creditHint and not fieldHint and not delivery
+                    and not captureNames and not vendor and not findNpc and not omitLoot then
+                    local direction=call(AT.GetRankQuestWitnessedFieldDirections,row.id,o,list)
+                    if is(direction,"string") then
+                        shownWitnessedField=true
+                        add("Field directions: "..direction,16,.56,.86,.83)
+                    end
                 end
                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
                 if not ready and not row.partyOnly and not is(delivery,"string")

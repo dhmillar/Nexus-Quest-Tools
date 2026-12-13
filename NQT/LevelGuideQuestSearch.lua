@@ -2,6 +2,7 @@ local _,AT=...
 local floor,min,max=math.floor,math.min,math.max
 local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
 local cold={.64,.65,.67,1}
+local completedGreen={.36,1,.29,1}
 local tone={
     completed={"Completed",cold},
     in_progress={"In progress",{.40,.82,.92,1}},
@@ -24,6 +25,32 @@ end
 local function tab(v)
     if payload(v,"table") then return v end
 end
+local function xpInt(n)
+    return payload(n,"number") and n>=0 and n<2147483648 and floor(n) or 0
+end
+local function formattedXP(n)
+    local t=tostring(xpInt(n))
+    return t:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
+end
+local function xpHeadline(label,data)
+    if not data then return label..": not verified" end
+    local r,e,v=xpInt(data.reportedXP),xpInt(data.estimatedXP),xpInt(data.referenceXP)
+    if r+e>0 then
+        local text=label..": "..(e>0 and "~" or "")..formattedXP(r+e).." XP"
+        if e>0 then text=text.." est." end
+        if v>0 then text=text.."  ·  ~"..formattedXP(v).." reference" end
+        return text
+    end
+    if v>0 then return label..": ~"..formattedXP(v).." XP reference" end
+    return label..": "..((xpInt(data.unknownCount)>0 or data.unavailable) and "not verified" or "none counted")
+end
+local function xpFootnote(data)
+    if not data then return "Reward XP is not an earned XP history. No matching current reward can be verified." end
+    return ("Game reported: %s XP. Estimated remaining: %s XP. Recorded reference (not counted as available): %s XP. %s without trusted rewards, %s excluded. This is not XP already earned."):format(
+        formattedXP(data.reportedXP),formattedXP(data.estimatedXP),formattedXP(data.referenceXP),
+        formattedXP(data.unknownCount),formattedXP(data.excludedCount))
+end
+
 local function invoke(f,...)
     if type(f)~="function" then return end
     local ok,res,extra=pcall(f,...)
@@ -500,6 +527,78 @@ local function requiredTree(tree,selected)
     return view
 end
 
+-- One optional lens for earlier recorded context. Never walk downstream,
+-- or through hard_any (which would imply choosing every alternative).
+-- Branches that cannot reach this selection do not appear here.
+local function addEarlier(tree,view,selected,show)
+    if not view.index[selected] then return end
+    local mandatory,seen,queue={},{[selected]=true},{selected}
+    local earlierCount=0
+    for _,row in ipairs(view.rows) do mandatory[row.id]=row end
+    for _,id in ipairs(queue) do
+        local row=tree.rows[tree.index[id]]
+        for _,e in ipairs(row.incoming) do
+            if e.kind~="hard_any" and not seen[e.from] then
+                if #queue<512 then
+                    seen[e.from]=true;queue[#queue+1]=e.from
+                    if not mandatory[e.from] then earlierCount=earlierCount+1 end
+                else view.earlierPartial=true end
+            end
+        end
+    end
+    view.earlierCount=earlierCount
+    if not show or earlierCount==0 then return end
+    local list,index={},{}
+    -- The full catalog order here is for context, never prerequisite gates.
+    -- Preserve the focused view's already ordered required cards independently.
+    local waiting,old={},1
+    local function append(row)
+        list[#list+1]=row;index[row.id]=#list
+    end
+    for _,row in ipairs(tree.rows) do
+        if seen[row.id] and not mandatory[row.id] then
+            local context={}
+            for k,v in pairs(row) do context[k]=v end
+            context.main=false;context.requiredLens=true;context.requirementLabel="Recorded earlier"
+            context.step=nil;context.sideLeaf=nil;context.contextEarlier=true;context.incoming={}
+            for _,e in ipairs(row.incoming) do
+                if seen[e.from] and e.kind~="hard_any" then context.incoming[#context.incoming+1]=e end
+            end
+            waiting[#waiting+1]=context
+        elseif mandatory[row.id] then
+            while view.rows[old] and index[view.rows[old].id] do old=old+1 end
+            if view.rows[old] and row.id==view.rows[old].id then
+                for _,context in ipairs(waiting) do append(context) end;waiting={}
+                if row.id~=selected then append(view.rows[old]);old=old+1 end
+            end
+        end
+    end
+    for _,context in ipairs(waiting) do append(context) end
+    for _,row in ipairs(view.rows) do
+        if row.id~=selected and not index[row.id] then append(row) end
+    end
+    append(mandatory[selected])
+    local links={}
+    for _,e in ipairs(view.links) do
+        links[#links+1]={from=e.from,to=e.to,kind=e.kind,first=index[e.from],last=index[e.to],lane=e.lane}
+    end
+    for _,e in ipairs(tree.links) do
+        local from,to=index[e.from],index[e.to]
+        if from and to and from<to and e.kind~="hard_any" and (not mandatory[e.from] or not mandatory[e.to]) then
+            links[#links+1]={from=e.from,to=e.to,kind=e.kind,first=from,last=to,lane=2,contextEarlier=true}
+        end
+    end
+    table.sort(links,function(x,y) return x.first~=y.first and x.first<y.first or x.first==y.first and x.last<y.last end)
+    local occupied={}
+    for _,e in ipairs(links) do
+        local lane=e.contextEarlier and 2 or 1
+        while occupied[lane] and occupied[lane]>e.first do lane=lane+1 end
+        occupied[lane]=e.last;e.lane=lane
+        view.lanes=max(view.lanes,lane)
+    end
+    view.rows,view.index,view.links=list,index,links
+end
+
 local connectorPaint={
     required={key="required",color={1,.82,.45},alpha=1,width=3.2,head=8},
     alternative={key="alternative",color={.76,.67,1},alpha=.95,width=2.6,head=8},
@@ -533,6 +632,7 @@ local function prepareConnectorEvidence(tree,view,selected)
         local profile
         if e.header then profile=connectorPaint.branch
         elseif e.toStub or e.fromStub then profile=connectorPaint.folded
+        elseif e.contextEarlier then profile=connectorPaint.optional
         elseif view.isRequiredView or hard[e.source] then profile=connectorPaint.required
         elseif alternative[e.source] then profile=connectorPaint.alternative
         elseif target and e.onPath and e.last<=target then
@@ -642,8 +742,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane.leftTabs,pane.leftMode,pane.mapCamera=tabs,"search",{zoom=1,x=.5,y=.5}
     pane.expandedBranches={}
     pane.fullChain=false
-    local title=font(pane,"Quest Search",gold,"GameFontNormalLarge")
     local subtitle=font(pane,"Find a quest, check verified requirements, and preview its giver.",muted)
+    local catalogStats=sheet(pane,{.102,.087,.060,1});pane.catalogStats=catalogStats
+    pane.statsRule=fill(catalogStats,"BORDER",{.46,.33,.13,1})
+    pane.statsTitle=font(catalogStats,"FILTER STATS",gold)
+    pane.statsSeparator=fill(catalogStats,"BORDER",{.39,.29,.17,1})
+    local resultTally=font(catalogStats,"",completedGreen);pane.resultTally=resultTally
+    local resultXP=font(catalogStats,"",gold);pane.resultXP=resultXP;resultXP:SetJustifyH("RIGHT")
+    catalogStats:SetScript("OnEnter",function(self)
+        tip(self,"Current quest filter",pane.resultXPFootnote or "Completed count and XP cover every match, not just this page.")
+    end)
+    catalogStats:SetScript("OnLeave",hideTip)
+    catalogStats:EnableMouse(true)
     local searchTab=command(tabs,"Search",function() pane:ShowLeftTab("search") end)
     local mapTab=command(tabs,"Map",function() pane:ShowLeftTab("map") end)
     searchTab.rule=fill(searchTab,"ARTWORK",gold);mapTab.rule=fill(mapTab,"ARTWORK",gold)
@@ -657,8 +767,6 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local zoneButton=command(bar,"All zones",function() pane:ToggleZones() end);pane.zoneButton=zoneButton
     zoneButton:SetScript("OnEnter",function(self) tip(self,pane.zoneLabel or "All zones","Filter search results only. Verified prerequisites can be in other zones.") end)
     zoneButton:SetScript("OnLeave",hideTip)
-    local resultsTitle=font(left,"QUEST CATALOG",gold)
-    local resultTally=font(left,"",muted)
     local resultEmpty=font(left,"",muted);resultEmpty:SetWordWrap(true);if resultEmpty.SetMaxLines then resultEmpty:SetMaxLines(3) end
     local previous=command(left,"Prev",function() pane:StepResults(-1) end)
     local nextPage=command(left,"Next",function() pane:StepResults(1) end)
@@ -675,6 +783,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     proofKey:SetScript("OnLeave",hideTip)
     local chainTitle=font(right,"Select a quest",ink,"GameFontNormalLarge")
     local chainMeta=font(right,"",muted)
+    local chainXP=font(right,"",gold);pane.chainXP=chainXP
     local chainLegend=font(right,"",muted)
     local chainStartLabel=font(right,"",muted);pane.chainStartLabel=chainStartLabel
     local chainEmpty=font(right,"",muted);chainEmpty:SetWordWrap(true);if chainEmpty.SetMaxLines then chainEmpty:SetMaxLines(3) end
@@ -685,6 +794,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane:ToggleFullChain()
     end)
     pane.chainModeToggle=chainMode
+    local earlierToggle=command(right,"Earlier steps",function() pane:ToggleEarlierSteps() end)
+    pane.earlierStepsToggle=earlierToggle
+    earlierToggle:SetScript("OnEnter",function(self)
+        tip(self,pane.showEarlier and "Hide earlier recorded steps" or "Show earlier recorded steps",
+            "Shows only earlier recorded quests that lead toward this selection. Their unlock requirements are not verified for this quest.")
+    end)
+    earlierToggle:SetScript("OnLeave",hideTip)
     chainMode:SetScript("OnEnter",function(self)
         tip(self,pane.fullChain and "Show verified requirements only" or "Show full recorded chain",
             "Story order and optional branches are not proofs of quest requirements.")
@@ -1156,6 +1272,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end)
         f.caption:SetJustifyH("LEFT")
         f.meta=font(f,"",muted)
+        f.completedMark=font(f,"",completedGreen);f.completedMark:SetJustifyH("RIGHT")
         f.rule=fill(f,"BORDER",gold)
         f:SetScript("OnEnter",function(self)
             local q=self.quest
@@ -1189,7 +1306,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local position=q.step and ("Step "..q.step.."  ·  ") or ""
                 local context=q.requiredLens and q.requirementLabel or branchState(q)
                 local before=q.requirementTargets and ("Needed for: "..table.concat(q.requirementTargets,", ")..".") or ""
-                local rules=(not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
+                local rules=q.contextEarlier and "Recorded before this quest. Not a verified requirement for the selected quest."
+                    or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
                     or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
                 tip(self,q.title,("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
@@ -1253,14 +1371,23 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),self.treeOffset+dir*(lines or self.treeCap)))
         self:PaintTree()
     end
+    function pane:ReadXPTotals(rows,edges,snapshot)
+        if type(rows)~="table" or not snapshot then return end
+        if self.xpSnapshot~=snapshot or self.xpGuideSource~=self.guideXPSource then
+            self.xpSnapshot,self.xpGuideSource=snapshot,self.guideXPSource
+            self.xpEvidence=tab(invoke(AT.PrepareLevelGuideQuestSearchXP,self.guideXPSource,snapshot))
+        end
+        return tab(invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence))
+    end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
         local data,err
+        if not self.resultProgress then self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot)) end
         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
             and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
-            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap))
+            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true))
             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
         end
         if not data then err="Quest catalog not available yet." end
@@ -1274,7 +1401,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if tab(raw) and idOf(raw.id) then
                 local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
                 picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
-                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level)}
+                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level),completed=raw.completed==true}
             end
             if #picks>=self.resultCap then break end
         end
@@ -1296,7 +1423,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             end
         else self.zoneLabel=nil end
         zoneButton.caption:SetText(self.zoneLabel or "All zones")
-        resultTally:SetText(data and ("%d quests"):format(self.resultTotal) or "Waiting")
+        local completed=data and data.completedCount
+        if not payload(completed,"number") or completed<0 or completed>self.resultTotal then completed=0 end
+        resultTally:SetText(data and (("%d/%d %s"):format(completed,self.resultTotal,
+            data.completionComplete==true and "Completed" or "confirmed complete")) or "Waiting")
+        local xp=data and self:ReadXPTotals(data.matchedIDs,data.matchedEdges,self.resultProgress)
+        resultXP:SetText(data and xpHeadline("Reward XP",xp) or "")
+        self.resultXPFootnote=xpFootnote(xp)
         if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests, check verified requirements, and preview the giver."):format(data.catalogCount))
         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
@@ -1309,13 +1442,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             r.quest=hit;r:SetShown(hit~=nil)
             if hit then
                 local width,h=self.leftW-18,40
-                place(r,left,9,63+(i-1)*43,width,h)
+                place(r,left,9,46+(i-1)*43,width,h)
                 local selected=self.selected==hit.id
                 r.bg:SetColorTexture(selected and .21 or .095,selected and .167 or .087,selected and .106 or .068,1)
                 r.rule:SetShown(selected)
                 place(r.rule,r,0,0,3,h)
-                r.caption:SetTextColor(unpack(selected and gold or ink))
-                textAt(r.caption,r,9,3,width-17,17,hit.title)
+                r.caption:SetTextColor(unpack(hit.completed and completedGreen or selected and gold or ink))
+                local badge=hit.completed and 94 or 0
+                textAt(r.caption,r,9,3,width-17-badge,17,hit.title)
+                textAt(r.completedMark,r,width-99,3,91,17,hit.completed and "- Completed" or "")
+                r.completedMark:SetShown(hit.completed)
                 local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
                 textAt(r.meta,r,9,21,width-17,15,zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or ""))
                 priorZone=hit.zoneKey
@@ -1329,6 +1465,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:Select(quest,branch)
         if not pane:IsShown() or not idOf(quest.id) then return end
         self.giverConfirm=nil
+        self.showEarlier=false
         self.selected,self.selectedRow=quest.id,quest
         if not branch then self.treeOffset=0;self.expandedBranches={};self.fullChain=false
         elseif not self.fullChain then self.treeOffset=0 end
@@ -1339,6 +1476,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:UpdateChainView()
         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
+        if not self.fullChain then addEarlier(self.tree,self.chainView,self.selected,self.showEarlier) end
         prepareConnectorEvidence(self.tree,self.chainView,self.selected)
         self.treeCount=#self.chainView.rows
         self.treeOffset=max(0,min(self.treeOffset,max(0,self.treeCount-self.treeCap)))
@@ -1346,9 +1484,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:ToggleFullChain()
         if not (self:IsShown() and self.selected and self.tree and (self.tree.edgeCount or 0)>0) then return end
         self.fullChain=not self.fullChain
+        self.showEarlier=false
         self.treeOffset=0
         self:UpdateChainView()
         self:PaintTree()
+    end
+    function pane:ToggleEarlierSteps()
+        if not (not self.fullChain and self:IsShown() and self.chainView and (self.chainView.earlierCount or 0)>0) then return end
+        self.showEarlier=not self.showEarlier
+        self.treeOffset=0;self:UpdateChainView();self:PaintTree()
     end
     function pane:ToggleBranch(id)
         if not (self.fullChain and self:IsShown() and self.tree and self.tree.groupByID[id]) then return end
@@ -1390,6 +1534,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local focused=data and tab(invoke(path,self.selected,snapshot))
         self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
         self.tree=readTree(data,focused,self.selected)
+        self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot=data and data.nodes,data and data.edges,snapshot
         self:LoadGiver()
         if self.selected and #self.tree.rows==0 and self.selectedRow then
             local row=self.selectedRow
@@ -1401,7 +1546,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self:PaintTree()
     end
 
-    local cardTop,rowPitch,rowHeight=140,47,44
+    local cardTop,rowPitch,rowHeight=158,47,44
     function pane:PaintChainConnectors(view,width,numRows)
         -- Card and main spine positions do not jump when a branch opens.
         local railW=floor(max(44,min(74,width*.18)))
@@ -1494,10 +1639,29 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local current=full and tree.current and tree.rows[tree.index[tree.current]]
         local focus=detail and tree.index[detail.id] and rows[tree.index[detail.id]]
         clipped(chainTitle,focus and focus.title or detail and detail.title or "Select a quest",width-22)
+        local xp
+        if detail and self.treeXPRows then
+            local cache=self.chainXPCache
+            if not cache or cache.tree~=tree or cache.source~=self.guideXPSource then
+                cache={tree=tree,source=self.guideXPSource,
+                    xp=self:ReadXPTotals(self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot)}
+                self.chainXPCache=cache
+            end
+            xp=cache.xp
+        end
+        clipped(chainXP,detail and xpHeadline("Recorded chain rewards",xp) or "",width-22)
+        self.chainXPFootnote=xpFootnote(xp)
         chainMode:SetShown(focus~=nil and (tree.edgeCount or 0)>0)
         self.linkLegend:SetShown(#view.links>0 and width>=300)
         chainMode.caption:SetText(full and "Required only" or "Show full chain")
-        chainKicker:SetText(full and "RECORDED QUEST CHAIN" or "REQUIRED FOR THIS QUEST")
+        local earlier=not full and (view.earlierCount or 0)>0
+        earlierToggle:SetShown(earlier)
+        if earlier then
+            earlierToggle.caption:SetText(self.showEarlier and (width>=355 and "Hide earlier steps" or "Hide earlier")
+                or ("%s (%d)"):format(width>=355 and "Earlier steps" or "Earlier",view.earlierCount))
+        end
+        chainKicker:SetText(full and "RECORDED QUEST CHAIN" or self.showEarlier and earlier and "REQUIRED & RECORDED EARLIER"
+            or "REQUIRED FOR THIS QUEST")
         if full then
             local count=#rows
             local visibleStatus
@@ -1529,12 +1693,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local phase=focus and tone[focus.state or "unknown"]
             local parts={}
             if view.requiredCount>0 then parts[#parts+1]=("%d required"):format(view.requiredCount) end
-            if view.choiceCount>0 then parts[#parts+1]=view.choiceCount==1 and "1 any-one group" or ("%d any-one groups"):format(view.choiceCount) end
+            if view.choiceCount>0 then
+                parts[#parts+1]=view.choiceCount==1 and "Choose one alternative" or ("Choose one from each of %d groups"):format(view.choiceCount)
+            end
             if view.unknownChoices>0 then parts[#parts+1]="Alternative grouping unverified" end
             if view.partialRequirements then parts[#parts+1]="Partial prerequisite evidence" end
             local coverage=not detail and "Choose a quest in the Search tab."
                 or detail.source=="internal" and "Internal catalog entry. Not a playable quest recommendation."
-                or #parts>0 and table.concat(parts,"  ·  ") or "No verified prerequisites in the catalog."
+                or #parts>0 and table.concat(parts,"  ·  ")
+                or (tree.tail or view.earlierPartial or tree.cycle) and "No verified requirements · partial records"
+                or earlier and "Earlier links recorded, not confirmed as requirements"
+                or (tree.edgeCount or 0)>0 and "No earlier requirements found in these records"
+                or "No quest links recorded"
             clipped(chainMeta,phase and ("Status: "..phase[1]) or "",width-22)
             chainMeta:SetTextColor(unpack(phase and phase[2] or muted))
             clipped(chainStartLabel,coverage,width-22)
@@ -1585,7 +1755,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     local live=self.fullChain and tree.current==row.id
                     f.bg:SetColorTexture(selected and .21 or row.main and .109 or .079,
                         selected and .166 or row.main and .095 or .077,selected and .105 or row.main and .077 or .066,1)
-                    f.branchRule:SetColorTexture(unpack(selected and gold or row.main and {.58,.49,.31,1} or {.24,.23,.19,1}))
+                    f.branchRule:SetColorTexture(unpack(selected and gold
+                        or row.contextEarlier and {.43,.63,.61,1} or row.main and {.58,.49,.31,1} or {.24,.23,.19,1}))
                     place(f.branchRule,f,0,0,2,rowHeight)
                     f.caption:SetTextColor(unpack(state[2]))
                     local status=live and "Current" or state[1]
@@ -1619,16 +1790,21 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
 
     function pane:InvalidateProgress()
         self.progressRevision=(self.progressRevision or 0)+1
+        self.cachedResults,self.resultProgress=nil,nil
     end
     pane:SetScript("OnShow",function() pane:InvalidateProgress() end)
-    function pane:Refresh(owner,character)
+    function pane:Refresh(owner,character,guideResult)
+        if self.guideXPSource~=guideResult then
+            self.guideXPSource=guideResult
+            self.xpEvidence,self.chainXPCache=nil,nil
+        end
         if self.owner~=owner or self.character~=character then
             self.owner,self.character=owner,character
-            self.selected,self.selectedRow,self.tree,self.cachedResults=nil,nil,nil,nil
+            self.selected,self.selectedRow,self.tree,self.cachedResults,self.resultProgress=nil,nil,nil,nil,nil
             self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
             self.giverQuest,self.giverChoice,self.giverMap,self.giverArt,self.giverOutcome,self.giverConfirm=nil,nil,nil,nil,nil,nil
             self.giverArtID,self.giverCharts,self.giverChart,self.giverData=nil,nil,nil,nil
-            self.expandedBranches,self.chainView,self.fullChain={},nil,false
+            self.expandedBranches,self.chainView,self.fullChain,self.showEarlier={},nil,false,false
             self.mapCamera={zoom=1,x=.5,y=.5}
             -- Identity changes discard cached marker bindings even when the
             -- map tab won't repaint until the new character asks for it.
@@ -1646,14 +1822,13 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local mapW=floor(pw*(pw>=1000 and .545 or .49))
         local rightW=pw-mapW-gap
         local listW=mapW
-        local sheetTop=77
+        local sheetTop=86
         local innerH=ph-sheetTop
         local listH=innerH
         self.leftW,self.rightW=listW,rightW
         place(pane,host,pad,header,pw,ph)
-        textAt(title,pane,0,0,pw,22)
-        textAt(subtitle,pane,0,23,pw,17)
-        place(tabs,pane,0,47,mapW,29)
+        textAt(subtitle,pane,0,1,pw,17)
+        place(tabs,pane,0,56,mapW,29)
         place(tabs.rule,tabs,0,28,mapW,1)
         for index,f in ipairs({searchTab,mapTab}) do
             local tabW=floor((mapW-11)/2)
@@ -1661,7 +1836,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             place(f.rule,f,0,22,tabW,2)
         end
         place(left,pane,0,sheetTop,listW,listH)
-        place(bar,left,9,29,listW-18,29)
+        place(bar,left,9,12,listW-18,29)
         place(bar.rule,bar,0,28,listW-18,1)
         local zoneW=min(224,max(103,floor(listW*.34)))
         local searchW=listW-zoneW-38
@@ -1688,9 +1863,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         place(pin,giverView,6,innerH-23,mapW-12,19)
         place(cancelPin,giverView,mapW-69,innerH-23,63,19)
         place(left.rule,left,0,0,listW,1);place(right.rule,right,0,0,rightW,1)
-        textAt(resultsTitle,left,10,7,listW-130,17)
-        textAt(resultTally,left,listW-99,7,89,17);resultTally:SetJustifyH("RIGHT")
-        textAt(resultEmpty,left,10,69,listW-19,55)
+        place(self.catalogStats,pane,0,23,pw,26)
+        place(self.statsRule,self.catalogStats,0,25,pw,1)
+        local tallyW=min(178,max(108,floor(pw*.25)))
+        textAt(self.statsTitle,self.catalogStats,9,4,88,17)
+        textAt(self.resultTally,self.catalogStats,103,4,tallyW,17)
+        place(self.statsSeparator,self.catalogStats,110+tallyW,5,1,16)
+        textAt(self.resultXP,self.catalogStats,120+tallyW,4,pw-tallyW-130,17)
+        textAt(resultEmpty,left,10,53,listW-19,55)
         local footer=innerH-30
         local listFooter=listH-30
         place(previous,left,9,listFooter,43,22);place(nextPage,left,listW-52,listFooter,43,22)
@@ -1701,20 +1881,23 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(chainMeta,right,11,54,rightW-22,18)
         textAt(chainStartLabel,right,11,73,rightW-22,18)
         textAt(chainLegend,right,11,92,rightW-22,18)
+        textAt(self.chainXP,right,11,109,rightW-22,17)
         local buttonBase=11
         local toggle=self.chainModeToggle
-        place(toggle,right,buttonBase,113,119,24)
+        place(toggle,right,buttonBase,131,119,24)
         toggle.caption:SetWidth(112)
-        place(jumpStart,right,buttonBase+126,115,43,20)
-        place(jumpMatch,right,buttonBase+175,115,rightW>=380 and 102 or 62,20)
-        place(jumpCurrent,right,buttonBase+(rightW>=380 and 283 or 244),115,59,20)
+        place(self.earlierStepsToggle,right,buttonBase+126,131,min(144,rightW-148),24)
+        self.earlierStepsToggle.caption:SetWidth(min(138,rightW-154))
+        place(jumpStart,right,buttonBase+126,133,43,20)
+        place(jumpMatch,right,buttonBase+175,133,rightW>=380 and 102 or 62,20)
+        place(jumpCurrent,right,buttonBase+(rightW>=380 and 283 or 244),133,59,20)
         jumpMatch.caption:SetText(rightW>=380 and "Jump to selected" or "Selected")
-        textAt(chainEmpty,right,11,142,rightW-22,54)
+        textAt(chainEmpty,right,11,161,rightW-22,54)
         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
         textAt(chainStatus,right,58,footer+3,rightW-116,16)
         place(treeScroll,right,rightW-18,140,10,max(18,footer-143))
-        self.resultCap=max(1,min(32,floor((listH-96)/43)))
-        self.treeCap=max(1,min(30,floor((innerH-170)/47)))
+        self.resultCap=max(1,min(32,floor((listH-79)/43)))
+        self.treeCap=max(1,min(30,floor((innerH-188)/47)))
         local zW,zH=min(350,listW-18),min(innerH-69,340)
         self.zoneW=zW
         place(zoneMenu,pane,listW-zW-9,sheetTop+60,zW,zH)

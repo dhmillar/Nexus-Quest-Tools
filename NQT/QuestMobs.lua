@@ -5189,6 +5189,121 @@ function AT.GetRankQuestVerifiedObjectiveDirection(qid,o,list)
     if identical==1 and seen==1 then return note end
 end
 
+-- Native b71346 objective instructions cross-checked against actual
+-- progress observations. This is a passive note, never an actor or GPS pin.
+do
+    local authoredFieldAreas={
+        [58]={"The Night Watch","ffffffffffffffff","A",10,{"plague spreader",379961,604,"monster",0,20,71346,"Search the eastern Raven Hill mausoleum in Duskwood for Plague Spreaders.",false,0,false}},
+        [245]={"Eight-Legged Menaces","ffffffffffffffff","A",10,{"pygmy venom web spider",380231,539,"monster",0,15,71346,"Look along Duskwood's western border for Pygmy Venom Web Spiders.",false,0,false}},
+        [376]={"The Damned","ffffffffffffffff","H",154,{"scavenger paw",380344,3265,"item",1,6,71346,"Look south of Deathknell for the scavengers and duskbats.",false,0,false},{"duskbat wing",380345,3264,"item",1,6,71346,"Look south of Deathknell for the scavengers and duskbats.",false,1,false}},
+        [382]={"The Red Messenger","ffffffffffffffff","H",154,{"scarlet crusade documents",380335,2885,"item",1,1,71346,"Look for Meven Korgal at the Scarlet Crusade camp for the documents.",false,0,false}},
+        [6582]={"The Test of Skulls, Scryer","ffffffffffffffff","",15,{"the skull of scryer",382560,16869,"item",1,1,71346,"Find Scryer in Winterspring. Emberstrife is the hand-in, not the skull source.",false,0,false}},
+        [6583]={"The Test of Skulls, Somnus","ffffffffffffffff","",15,{"the skull of somnus",382353,16870,"item",1,1,71346,"Find Somnus in the Swamp of Sorrows. Emberstrife is the hand-in, not the skull source.",false,0,false}},
+        [6584]={"The Test of Skulls, Chronalis","ffffffffffffffff","",15,{"the skull of chronalis",382437,16871,"item",1,1,71346,"Find Chronalis at the Caverns of Time in Tanaris. Emberstrife is the hand-in, not the skull source.",false,0,false}},
+        [6585]={"The Test of Skulls, Axtroz","ffffffffffffffff","",15,{"the skull of axtroz",383082,16872,"item",1,1,71346,"Find Axtroz at Grim Batol in the Wetlands. Emberstrife is the hand-in, not the skull source.",false,0,false}},
+        [91754]={"Rub Some Dirt In It","ffffffffffffffff","",616,{"untainted soil",463376,247889,"item",1,6,71346,"Look for Untainted Soil in uncorrupted ground southeast of the quest giver in the Hyjal foothills.",false,0,false}},
+        [92465]={"Agitators","ffffffffffffffff","",16593,{"al'aketh convert",464772,251160,"monster",0,7,71346,"Find Al'Aketh Converts and Roiling Winds in Thendal Grove.",false,0,false},{"roiling winds destroyed",464773,251143,"monster",0,6,71346,"Find Al'Aketh Converts and Roiling Winds in Thendal Grove.",false,1,true}},
+        [92515]={"The Problem With Prideclaws","ffffffffffffffff","",16593,{"prideclaw pelt",465002,252670,"item",1,10,71346,"Look for Prideclaws on the hills around the village in Shen'dar Highlands.",false,0,false}},
+        [92594]={"Kindling, Kinda","ffffffffffffffff","",616,{"tainted shrubbery",465184,248395,"monster",0,15,71346,"Search the slopes below the Tainted Foothills workshop for the Tainted Shrubbery.",false,0,false}},
+        [92642]={"Disrupting Logistics","ffffffffffffffff","",16593,{"al'aketh healer",466429,254596,"monster",0,4,71346,"Head downhill into the Gustberry Lowlands. Healers and Brawlers are separate objectives.",false,0,false},{"al'aketh brawler",466430,270201,"monster",0,8,71346,"Head downhill into the Gustberry Lowlands. Healers and Brawlers are separate objectives.",false,1,false}},
+        [92645]={"Breaking the Breaker","ffffffffffffffff","",16593,{"commander belguilos",466445,252666,"monster",0,1,71346,"Find Commander Belguilos at the villa at the foot of the hill in the Gustberry Lowlands.",false,0,false}},
+        [93160]={"The Forest's Bounty","ffffffffffffffff","",16593,{"zephyrseed",466253,257128,"item",1,8,71346,"Gather the quest acorns from the forest floor in Shadowgale Forest.",false,1,false}},
+        [93165]={"Mercy Falls on Deaf Ears","ffffffffffffffff","",16593,{"al'aketh cultist's ear",466623,258771,"item",1,5,71346,"Look for Al'Aketh cultists in Shadowgale Forest, at the Shrine of Akir, or in the Gustberry Lowlands.",false,0,false}},
+        [93172]={"Free the Hollows","ffffffffffffffff","",16593,{"wind hollow freed",466278,251676,"monster",0,10,71346,"Search the old ruins to the northeast in Shadowgale Forest for the Wind Hollows.",false,1,true}},
+        [94411]={"Meddlesome Mages","aa2aaaaa4e0ab3b2","H",16593,{"high order apprentice defeated",468519,257521,"monster",0,6,71346,"Head to the standing stones north of the village for the High Order Apprentices.",false,1,true}},
+        [94487]={"Unwanted and Unworthy","ffffffffffffffff","",16593,{"bloody heirloom",468818,265141,"item",1,10,71346,"Look for Al'Aketh Footsoldiers and Stormchasers in Shadowgale Forest for the heirlooms.",false,1,false}},
+        [95774]={"Her Name Is Olgra","aa2aaaaa4e0ab3b2","H",17,{"olgra's adornments",475545,277277,"item",1,4,71346,"Look for Razormane Raiders near the place Olgra fell for her adornments.",false,0,false}},
+        [98291]={"Death to the Dragonmaw","55155555b1354c4d","A",11,{"dragonmaw reclaimer",477279,271351,"monster",0,8,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,0,false},{"dragonmaw soulbinder",477280,271348,"monster",0,5,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,1,false},{"dragonmaw infiltrator",477281,271346,"monster",0,3,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,2,false}},
+        [99156]={"Rear Guard Patrol","aa2aaaaa4e0ab3b2","H",85,{"riptear's heart",479477,286326,"item",1,1,71346,"Look for Riptear in eastern Tirisfal Glades near Venomweb Vale. The quest recommends allies.",false,0,false}},
+    }
+    local function visibleObjective(o,qid,r)
+        if not public(o,"table") or not public(o.text,"string") or #o.text>190 then return end
+        for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+            local v=o[key]
+            if not public(v,"nil") and (not public(v,"boolean") or v==(key~="isAvailable")) then return end
+        end
+        for i,keys in ipairs({{"questID","questId"},{"typeID","typeId"},{"storageIndex"}}) do
+            local expected=i==1 and qid or i==2 and r[5] or r[10]
+            for _,key in ipairs(keys) do
+                local v=o[key]
+                if not public(v,"nil") and (not public(v,"number") or v~=expected) then return end
+            end
+        end
+        local text,n=o.text,0
+        if r[4]=="item" then
+            text,n=text:gsub("|Hitem:(%d+)[^|%s]*|h%[([^%]]+)%]|h",function(item,label)
+                return tonumber(item)==r[3] and label or "|mismatch"
+            end)
+        end
+        if n>1 or text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):find("|",1,true) then return end
+        local caption=cleanObjective(text)
+        if not caption then return end
+        caption=caption:gsub("[%.!]+$","")
+        if r[4]=="monster" and not r[11] then caption=caption:gsub(" slain$","") end
+        return caption
+    end
+    function AT.GetRankQuestWitnessedFieldDirections(qid,o,list)
+        local p=pos(qid) and authoredFieldAreas[qid]
+        if not p or not public(list,"table") or #list>32 or not public(o,"table")
+            or not public(o.finished,"boolean") or o.finished then return end
+        local r
+        for i=5,#p do
+            local row=p[i]
+            local caption=visibleObjective(o,qid,row)
+            if caption and nativeFieldMatch(o,row,caption) then
+                if r then return end
+                r=row
+            end
+        end
+        if not r then return end
+        local same,ours=0,0
+        for _,entry in ipairs(list) do
+            if not public(entry,"table") or not public(entry.type,"string")
+                or not (public(entry.text,"string") or public(entry.text,"nil")) then return end
+            if entry==o then ours=ours+1 end
+            if entry.type==r[4] and public(entry.text,"string") then
+                local caption=visibleObjective(entry,qid,r)
+                if caption==r[1] then same=same+1 end
+                local recordOK,recordFound=nativeActionIdentity(entry,fieldRecordFields,r[2])
+                if entry~=o and recordOK and recordFound and caption~=r[1] then return end
+            end
+        end
+        if ours~=1 or same~=1 then return end
+        local build,version=cohortClientBuild()
+        local locale=value(GetLocale)
+        if not public(version,"string") or version~="1.60.1" or build~=71346
+            or not public(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        if not def or def[3]~=p[4] or def[5]~=p[2] or def[9]~=p[1] then return end
+        local f=value(UnitFactionGroup,"player")
+        local side=f=="Alliance" and "A" or f=="Horde" and "H"
+        if not side or p[3]~="" and p[3]~=side or type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or race>64 and race~=95 and race~=96
+            or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
+        local Q=C_QuestLog
+        if value(Q and Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+        local index=value(Q.GetLogIndexForQuestID,qid)
+        local info=pos(index) and value(Q.GetInfo,index)
+        if not public(info,"table") or not public(info.questID,"number") or info.questID~=qid
+            or not public(info.title,"string") or info.title~=p[1] then return end
+        for _,k in ipairs({"isHidden","isHeader","isComplete"}) do
+            local state=info[k]
+            if not public(state,"nil") and not (public(state,"boolean") and not state
+                or k=="isComplete" and public(state,"number") and state==0) then return end
+        end
+        local function clear(s) return public(s,"nil") or public(s,"boolean") and not s or public(s,"number") and s==0 end
+        for _,k in ipairs({"ReadyForTurnIn","IsComplete","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+            local query=Q[k]
+            if type(query)=="function" then
+                local good,result=pcall(query,qid)
+                if not good or not clear(result) or k=="ReadyForTurnIn" and public(result,"nil") then return end
+            elseif k=="ReadyForTurnIn" or not public(query,"nil") then return end
+        end
+        return r[8]
+    end
+end
+
 -- Native Forever quests (71346 enUS, CC BY 4.0): do not confuse the
 -- encounter trigger with its resulting boss/item, a ready quest, or a route.
 do

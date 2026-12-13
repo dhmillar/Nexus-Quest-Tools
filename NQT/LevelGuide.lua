@@ -4746,6 +4746,218 @@ function AT.BuildLevelGuide(playerLevel,size)
 end
 
 
+-- Quest Search uses the real Guide census for live reward evidence. A search
+-- over the whole catalog must not query WoW for each quest or imply that an
+-- inactive reward reference is currently available on this character.
+do
+local function questSearchXPId(id)
+    return positive(id) and id%1==0 and id
+end
+local function questSearchXpNumber(amount)
+    return positive(amount) and amount%1==0 and amount
+end
+local function questSearchXPPlayer()
+    local owner,guid=AT.char,safe(UnitGUID,"player")
+    local faction=safe(UnitFactionGroup,"player")
+    local level=AT.GetLiveLevelGuideLevel()
+    local version,raw=safe(GetBuildInfo)
+    local build=plain(raw) and (type(raw)=="number" or type(raw)=="string") and tonumber(raw)
+    if type(owner)=="table" and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
+        and (faction=="Alliance" or faction=="Horde") and level and version=="1.60.1"
+        and (build==71139 or build==71309 or build==71346) then
+        return owner,guid,faction,level,build
+    end
+end
+local function noteQuestSearchAlternative(target,id,to,group)
+    if not (id and to) then return end
+    local key=tostring(to)..":"..(validName(group) and group or "")
+    local members=target.groups[key]
+    if not members then members={};target.groups[key]=members end
+    members[id]=true
+    local row=target.byQuest[id]
+    if not row then row={};target.byQuest[id]=row end
+    row[key]=true
+end
+local function markQuestSearchAlternatives(target,edges)
+    for _,edge in ipairs(type(edges)=="table" and plain(edges) and edges or {}) do
+        if field(edge,"kind")=="hard_any" then
+            noteQuestSearchAlternative(target,questSearchXPId(field(edge,"from")),
+                questSearchXPId(field(edge,"to")),field(edge,"group"))
+        end
+    end
+end
+local function guideQuestSearchAlternatives()
+    local alternate={groups={},byQuest={}}
+    markQuestSearchAlternatives(alternate,safe(AT.GetLevelGuideQuestSearchDungeonEdges))
+    markQuestSearchAlternatives(alternate,safe(AT.GetLevelGuideQuestSearchOutdoorEdges))
+    for to,links in pairs(AT.NQTDB and AT.NQTDB.QuestSearchRecordedRelations or {}) do
+        for _,link in ipairs(links) do
+            if field(link,2)=="hard_any" then
+                noteQuestSearchAlternative(alternate,questSearchXPId(field(link,1)),questSearchXPId(to),field(link,3))
+            end
+        end
+    end
+    return alternate
+end
+local function excludesQuestSearchAlternative(set,id,e)
+    local groups=set.byQuest[id]
+    if not groups then return false end
+    if not e.held[id] then return true end
+    for token in pairs(groups) do
+        for other in pairs(set.groups[token]) do
+            local live=field(e.progress.logged,other)
+            if other~=id and (e.held[other] or live=="in_progress" or live=="ready" or field(e.progress.completed,other)==true
+                or field(e.guideCompleted,other)==true or field(field(e.owner,"levelGuideTurnIns"),other)==true) then
+                -- Even if two active rows are simultaneously reported, a
+                -- signed alternative is not a promise of two separate payouts.
+                return true
+            end
+        end
+    end
+    return false
+end
+function AT.PrepareLevelGuideQuestSearchXP(result,progress)
+    local owner,guid,faction,level,build=questSearchXPPlayer()
+    local receipt={reported={},estimated={},held={},blocked={},alternates={groups={},byQuest={}},progress=progress,owner=owner,guid=guid,
+        faction=faction,level=level,build=build}
+    if not (owner and field(progress,"owner")==owner and field(progress,"guid")==guid
+        and type(field(progress,"logged"))=="table" and type(field(progress,"completed"))=="table"
+        and type(field(progress,"status"))=="table") then return receipt end
+    receipt.valid=true
+    receipt.alternates=guideQuestSearchAlternatives()
+    receipt.race,receipt.class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
+    receipt.side=faction=="Alliance" and 1 or 2
+    local green=safe(GetQuestGreenRange)
+    receipt.green=number(green) and green<=30 and green%1==0 and green or nil
+    local stamp=field(result,"levelingOfferIdentity")
+    if not (field(stamp,"owner")==owner and field(stamp,"guid")==guid and field(stamp,"faction")==faction
+        and field(stamp,"level")==level and field(result,"level")==level) then return receipt end
+    receipt.guideCompleted=field(result,"completed")
+    receipt.capped=level>=60
+    if receipt.capped then return receipt end
+    local raw=safe(M and M.GetBestMapForUnit,"player")
+    local map=field(result,"currentMap")
+    local localPOIs=positive(raw) and positive(map) and raw==field(stamp,"rawMapID") and safe(Q and Q.GetQuestsOnMap,map)
+    local offerFresh=type(localPOIs)=="table" and plain(localPOIs)
+        and type(field(result,"offerKey"))=="string" and AT.LevelingOfferKey(localPOIs)==result.offerKey
+    receipt.raw=raw
+    local conflicting={}
+    receipt.conflicting=conflicting
+    for _,place in ipairs(field(result,"places") or {}) do
+        for _,q in ipairs(field(place,"quests") or {}) do
+            local id=questSearchXPId(field(q,"id"))
+            if id then
+                local status=field(q,"status")
+                local live=field(progress.logged,id)
+                local held=field(q,"held")==true and (live=="in_progress" and status=="In log" or live=="ready" and status=="Turn in")
+                local pickup=offerFresh and raw==field(result,"rawPlayerMap") and live==nil and status=="Pick up"
+                    and type(field(q,"journeyOffers"))=="table"
+                    and not field(field(result,"pendingAccepted"),id)
+                local prohibited=field(q,"journeyFailed") or field(q,"journeyUnavailable") or field(q,"journeyActiveRepeat")
+                    or field(q,"lowXP") or field(q,"levelingNoPayout") or field(q,"levelingReputationDelay")
+                    or field(q,"levelingPayoutDelay") or field(q,"dungeonNeedsPrior")
+                    or field(field(result,"hiddenQuestIDs"),id) or field(field(result,"retiredPending"),id)
+                    or field(field(result,"levelingLocalExclusions"),id)
+                if prohibited then receipt.blocked[id]=true end
+                if not prohibited and field(q,"confirmed")==true and field(q,"eligible")==true
+                    and field(q,"availableHere")==true and (held or pickup) then
+                    if held then receipt.held[id]=true end
+                    local exact=questSearchXpNumber(field(q,"exactXP"))
+                    local estimated=not exact and (questSearchXpNumber(field(q,"levelingEstimatedXP"))
+                        or questSearchXpNumber(field(q,"estimatedXP")))
+                    if exact then
+                        if receipt.reported[id] and receipt.reported[id]~=exact then conflicting[id]=true end
+                        receipt.reported[id]=exact
+                    elseif estimated then
+                        if receipt.estimated[id] and receipt.estimated[id]~=estimated then conflicting[id]=true end
+                        receipt.estimated[id]=estimated
+                    end
+                end
+            end
+        end
+    end
+    for id in pairs(conflicting) do
+        receipt.reported[id],receipt.estimated[id]=nil,nil
+    end
+    for id in pairs(receipt.blocked) do
+        receipt.reported[id],receipt.estimated[id],receipt.held[id]=nil,nil,nil
+    end
+    return receipt
+end
+local function questSearchReferenceXP(id,row,e)
+    -- Only same-quest, same-character-level observations from the existing
+    -- Guide tables. Do not run the population fit for an unconfirmed quest.
+    local data=field(AT.ForeverLevelGuideQuests,id)
+    local minLevel,qLevel=field(data,1),field(data,2)
+    if not (e.green and positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
+        and qLevel>=e.level-e.green and field(data,9)==field(row,"title")
+        and positive(field(data,7))) then return end
+    local classMask=AT.GetLevelingGuideClassMask(id,data)
+    if not (e.race and AT.QuestCatalogRaceAllows(field(data,5),e.race,e.side)
+        and (not classMask or e.class and maskHas(classMask,e.class))) then return end
+    if not AT.QuestCatalogRaceAllows(field(data,5),nil,e.side) then return end
+    local side=bundledFaction[id]
+    local campaign=AT.GetLevelGuideCampaignRule(id,data)
+    local req=field(campaign,6)
+    if side and side~=e.faction or positive(req) and req~=e.side then return end
+    -- Explicit dungeon-reward gates are not implied by an inactive catalog
+    -- entry. Character-observed dungeon rewards above use the native census.
+    if field(data,4)==81 or id==1878 or id==WATER_POUCH_REPEAT then return end
+    local db=AT.NQTDB
+    return questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
+        or questSearchXpNumber(field(field(field(db,"GuideSameLevelObservedXP"),id),e.level))
+end
+function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e)
+    local result={reportedXP=0,estimatedXP=0,referenceXP=0,reportedCount=0,estimatedCount=0,referenceCount=0,
+        unknownCount=0,completedCount=0,excludedCount=0,alternativeCount=0,totalCount=0}
+    local owner,guid,faction,level,build=questSearchXPPlayer()
+    local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
+        and level==e.level and build==e.build
+    result.unavailable=not valid or nil
+    result.capped=valid and level>=60 or nil
+    local hasOffers=valid and positive(e.raw) and e.raw==safe(M and M.GetBestMapForUnit,"player")
+    local scopeAlternatives,seen={groups={},byQuest={}},{ }
+    markQuestSearchAlternatives(scopeAlternatives,edges)
+    for _,row in ipairs(type(rows)=="table" and plain(rows) and rows or {}) do
+        local id=questSearchXPId(field(row,"id")) or questSearchXPId(row)
+        if id and not seen[id] then
+            seen[id]=true
+            result.totalCount=result.totalCount+1
+            local source=field(row,"source")
+            local state=valid and (field(e.progress.logged,id) or field(row,"status") or field(e.progress.status,id)) or nil
+            local paid=valid and (state=="completed" or field(e.progress.completed,id)==true
+                or field(e.guideCompleted,id)==true or field(field(owner,"levelGuideTurnIns"),id)==true)
+            local held=valid and e.held[id]
+            local excluded=valid and (excludesQuestSearchAlternative(e.alternates,id,e)
+                or excludesQuestSearchAlternative(scopeAlternatives,id,e))
+            if source=="internal" then result.excludedCount=result.excludedCount+1
+            elseif paid then result.completedCount=result.completedCount+1
+            elseif excluded then result.alternativeCount=result.alternativeCount+1
+                result.excludedCount=result.excludedCount+1
+            elseif valid and (state=="failed" or e.blocked[id]) then result.excludedCount=result.excludedCount+1
+            elseif not valid then result.unknownCount=result.unknownCount+1
+            elseif result.capped then result.excludedCount=result.excludedCount+1
+            else
+                local live=held or hasOffers
+                local reported=live and e.reported[id]
+                local estimated=live and e.estimated[id]
+                local reference=not reported and not estimated and not field(e.conflicting,id) and state=="not_completed"
+                    and source~="archive" and not held and questSearchReferenceXP(id,row,e)
+                if reported then
+                    result.reportedXP,result.reportedCount=result.reportedXP+reported,result.reportedCount+1
+                elseif estimated then
+                    result.estimatedXP,result.estimatedCount=result.estimatedXP+estimated,result.estimatedCount+1
+                elseif reference then
+                    result.referenceXP,result.referenceCount=result.referenceXP+reference,result.referenceCount+1
+                else result.unknownCount=result.unknownCount+1 end
+            end
+        end
+    end
+    return result
+end
+end
+
+
 local GUIDE_MAP="Interface\\Icons\\INV_Misc_Map_01"
 local GUIDE_BOOK="Interface\\Icons\\INV_Misc_Book_09"
 local GUIDE_DUNGEON="Interface\\Icons\\INV_Misc_Head_Dragon_01"
@@ -14935,11 +15147,11 @@ render=function()
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
         or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
-    w.headerSub:SetText(section.."   /   "..levelText)
+    w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
     w.RefreshSuntaraRecovery()
     if questSearch then
         w.dalaranBrowseAccess=nil
-        questSearch:Refresh(AT.char,safe(UnitGUID,"player"))
+        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result)
         return
     end
     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
