@@ -3222,7 +3222,11 @@ local function showObjectiveMobTip(owner,liveCombat)
     end
     local source
     if not sample and not recorded and owner.lootWitnessObjective and id(npc) and not owner.sharedDropPortrait then
-        local build,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,owner.lootWitnessObjective,npc)
+        local live=liveEvidence or lifecycle.overflowObjective(qid,item,owner.sparseLootSignature,owner.sparseLootRecord)
+        local build,kind,map
+        if live and lifecycle.vendorObjectiveProof(qid,live,item) then
+            build,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,live,npc)
+        end
         local region=id(map) and mapName(map)
         if id(build) and (kind==0 or kind==1) and is(region,"string") and #region>0 and #region<=80
             and not region:find("[|%c]") then
@@ -3248,7 +3252,7 @@ local function showObjectiveMobTip(owner,liveCombat)
     end
     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
-    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison
+    tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil
     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
     tip.combatAreaReceipt=combatArea~=nil
     local context=itemContext or combatArea
@@ -4464,7 +4468,7 @@ local function setObjectiveMob(button,qid,name,overflow,vendor,sourceItem,explic
     local exact=AT.RankQuestSparseOpenedEvidence and AT.RankQuestSparseOpenedEvidence[qid]
     local archive=AT.RankQuestArchivedOpenedEvidence and AT.RankQuestArchivedOpenedEvidence[qid]
     if allowLoot and id(npc) and not shared
-        and (exact and exact[sourceItem] or archive and archive[sourceItem] or lifecycle.hasExactChoiceOpenedEvidence(qid,sourceItem)
+        and (witness or exact and exact[sourceItem] or archive and archive[sourceItem] or lifecycle.hasExactChoiceOpenedEvidence(qid,sourceItem)
             or lifecycle.hasRecentPortraitEvidence(qid,sourceItem)) then
         button.sparseLootSignature,button.sparseLootRecord=lifecycle.overflowSignature(lootObjective)
     end
@@ -4588,7 +4592,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             end)
             b.objectiveMobHits[hitsUsed]=hit
         end
-        setObjectiveMob(hit,row.id,name,nil,vendor,sourceItem,explicitNPC)
+        -- Text and its first creature portrait must use the same exact held
+        -- objective when rendering loot evidence. Keep click bindings below.
+        setObjectiveMob(hit,row.id,name,nil,vendor,sourceItem,explicitNPC,lootObjective)
         lifecycle.bindLootClick(hit,sourceItem,lootObjective,sourceIndex)
         hit.authoredMobIDs=authored
         lifecycle.bindCombatClick(hit,sourceItem,lootObjective,sourceIndex,explicitNPC)
