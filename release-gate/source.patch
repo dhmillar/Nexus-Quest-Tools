@@ -1,422 +1,138 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6530,12 +6530,15 @@
-         self.action:SetShown(hasZones)
-     end
-     function pane:UpdatePayoutGap(payout)
--        self.next:SetText(("You need %s XP. Hand in manually; no walking path is verified.")
--            :format(rewardNumber(payout.evidence.xpToLevel)))
-+        local prompt=payout.token and payout.token.method=="native_reward_dialog"
-+            and "You need %s XP. Finish the open hand-in in WoW."
-+            or "You need %s XP. Hand in manually; no walking path is verified."
-+        self.next:SetText(prompt:format(rewardNumber(payout.evidence.xpToLevel)))
-         self.shownPayout=payout
-     end
-     function pane:PaintLevelingPayout(payout)
--        self.title:SetText("A nearby hand-in can level you up")
-+        self.title:SetText(payout.token and payout.token.method=="native_reward_dialog"
-+            and "This open hand-in can level you up" or "A nearby hand-in can level you up")
-         self.summary:SetText((payout.evidence.available>1 and "Complete %s with %s for %s XP."
-             or "Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
-         self:UpdatePayoutGap(payout)
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -120,7 +120,7 @@
-     local t,u=review and review.token,p and p.kind=="payout" and p.token
-     if not (t and u and t.owner==u.owner and t.guid==u.guid and t.faction==u.faction
-         and t.mapID==u.mapID and t.rawMapID==u.rawMapID and t.actor==u.actor and t.entity==u.entity
--        and t.x==u.x and t.y==u.y and #p.steps>0 and #p.steps<=3) then return false end
-+        and t.method==u.method and t.actorGUID==u.actorGUID and t.x==u.x and t.y==u.y and #p.steps>0 and #p.steps<=3) then return false end
-     for _,s in ipairs(p.steps) do
-         if s.kind~="turnin" or not review.members[s.questID] or review.paid[s.questID]
-             or s.actor~=t.actor or s.mapID~=t.mapID or s.x~=t.x or s.y~=t.y then return false end
-@@ -153,7 +153,10 @@
-         local t=p and p.token
-         if not (p and p.kind=="payout" and t and type(t.owner)=="table" and text(t.guid)
-             and text(t.actor) and text(t.faction) and int(t.level)>0 and int(t.mapID)>0
--            and t.mapID==t.rawMapID and t.method=="native_ready_point" and #p.steps>=1 and #p.steps<=3) then
-+            and t.mapID==t.rawMapID and (t.method=="native_ready_point" and #p.steps>=1 and #p.steps<=3
-+                or t.method=="native_reward_dialog" and #p.steps==1 and p.steps[1].questID==t.questID
-+                    and t.x==nil and t.y==nil and text(t.actorGUID)
-+                    and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity)) then
-             sheet.payoutReview=nil
-             return
-         end
-@@ -404,7 +407,8 @@
-         if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
-         local empty=#choices==0
-         local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
--                or preview.kind=="payout" and "Review the nearby hand-in" or "Review before you go")
-+                or preview.kind=="payout" and (preview.token and preview.token.method=="native_reward_dialog"
-+                    and "Review the open hand-in" or "Review the nearby hand-in") or "Review before you go")
-             or self.bagOnly and "Quest starters in your bags" or receipt and "Hand-in recorded" or "Choose your next plan"
-         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
-         fieldText(self.title,self,14,25,w-120,27,heading)
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -1631,10 +1631,107 @@
-     end
-     return false
- end
-+-- A signed live reward panel needs no POI or player position. The
-+-- recipient records corroborate identity only; the visible panel supplies
-+-- readiness and XP. Inspect just the exact current held row, not the log.
-+local function openLevelingPayout(s,c,gap)
-+    local complete=_G.QuestFrameCompleteQuestButton
-+    local info,rewards=_G.QuestInfoFrame,_G.QuestInfoRewardsFrame
-+    local function rewardVisible()
-+        local enabled=get(payoutField(complete,"IsEnabled"),complete)
-+        return (enabled==true or enabled==1) and payoutField(info,"acceptButton")==complete and payoutField(info,"rewardsFrame")==rewards
-+            and payoutField(info,"chooseItems")==true and ordinary(info.questLog) and info.questLog~=true
-+            and ordinary(info.mapView) and info.mapView~=true
-+            and get(payoutField(_G.QuestFrame,"IsVisible"),_G.QuestFrame)==true
-+            and get(payoutField(_G.QuestFrameRewardPanel,"IsVisible"),_G.QuestFrameRewardPanel)==true
-+            and get(payoutField(complete,"IsVisible"),complete)==true
-+            and _G.QuestRewardScrollChildFrame~=nil
-+            and get(payoutField(rewards,"GetParent"),rewards)==_G.QuestRewardScrollChildFrame
-+            and get(payoutField(rewards,"IsVisible"),rewards)==true
-+    end
-+    if not (type(info)=="table" and ordinary(info) and ordinary(complete) and complete
-+        and ordinary(rewards) and rewards and c.raid==false and rewardVisible()
-+        and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
-+    local qid=get(GetQuestID)
-+    local q=id(qid) and payoutField(s.readyTurnInsHere,qid)
-+    if not (q and q.held and q.confirmed and q.status=="Turn in" and q.journeyTurnInMap==c.mapID
-+        and q.fits and q.eligible and q.min<=c.level
-+        and not (q.lowXP or q.journeyFailed or q.journeyUnavailable or q.journeyLiveIncomplete
-+            or q.journeyActiveRepeat or q.levelingPayoutDelay or q.waitingForWool or q.waitingForSilk
-+            or payoutField(s.completed,qid)~=false or payoutField(c.owner.levelGuideTurnIns,qid)
-+            or payoutField(s.hiddenQuestIDs,qid) or payoutField(s.retiredPending,qid))) then return end
-+    if type(GetBuildInfo)~="function" then return end
-+    local valid,version,build,_,interface=pcall(GetBuildInfo)
-+    local locale=get(GetLocale)
-+    local chart=get(C_Map and C_Map.GetMapInfo,c.mapID)
-+    build=ordinary(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
-+    if not (valid and ordinary(version) and version=="1.60.1" and ordinary(interface) and (interface==16000 or interface==16001)
-+        and (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")
-+        and payoutField(chart,"mapType")==3 and text(payoutField(chart,"name"))) then return end
-+    local side=courierSide(s)
-+    if not side then return end
-+    local r=payoutField(payoutField(AT.ForeverNamedHandInPreviews,qid),side)
-+    local def=payoutField(AT.ForeverLevelGuideQuests,qid)
-+    local class,race=get(AT.ReadLevelGuideClassIdentity),get(AT.ReadLevelGuideRaceIdentity)
-+    local mask=get(AT.GetLevelingGuideClassMask,qid,def)
-+    if not (r and r[2]==c.mapID and build>=r[4] and q.name==r[5] and payoutField(def,9)==r[5]
-+        and q.journeyDialogActor==r[3] and id(r[1]) and text(r[3])
-+        and id(class) and class<=53 and id(race) and (r[6]==0 or class==r[6])
-+        and (mask==nil or id(mask) and math.floor(mask/2^(class-1))%2==1)
-+        and get(AT.QuestCatalogRaceAllows,def[5],race,side)==true) then return end
-+    local db=AT.NQTDB or {}
-+    if payoutField(db.RoamingTurnInIdentities,qid) or get(AT.ForeverDungeonForQuest,qid) then return end
-+    -- Reuse the same conflict veto as the catalog contact preview. No
-+    -- archived role supplies a reward or location beyond the current chart.
-+    for _,refs in ipairs({AT.ObservedQuestTurnIns or {},AT.ForeverVerifiedEndpointReferences or {},
-+        db.VerifiedCompletionTurnIns or {},db.TurnIns or {},AT.ForeverSupplementalTurnInReferences or {},
-+        AT.ForeverQuestNPCReferences or {},AT.ForeverATTQuestNPCReferences or {}}) do
-+        for _,p in ipairs(refs[qid] or {}) do
-+            local owner=p[6]
-+            if owner==0 or owner==side then
-+                if p[1]~=c.mapID or p[4]~=1 or p[5]~=r[1] or text(p[7]) and p[7]~=r[3] then return end
-+            elseif owner~=1 and owner~=2 then return end
-+        end
-+    end
-+    local old=payoutField(AT.ForeverTurnInAreaReferences,qid)
-+    if old and (old[4]==side or old[4]==0) and text(old[2]) and old[2]~=r[3] then return end
-+    local Q=C_QuestLog
-+    if not (get(UnitIsDeadOrGhost,"player")==false and get(Q and Q.IsOnQuest,qid)==true
-+        and get(Q and Q.IsQuestFlaggedCompleted,qid)==false and get(Q and Q.IsFailed,qid)==false
-+        and get(Q and Q.IsQuestDisabledForSession,qid)==false and get(Q and Q.IsQuestTrivial,qid)==false
-+        and get(Q and Q.IsRepeatableQuest,qid)==false and get(Q and Q.IsQuestReplayable,qid)~=true
-+        and get(Q and Q.ReadyForTurnIn,qid)==true and get(Q and Q.GetRequiredMoney,qid)==0
-+        and get(GetQuestMoneyToGet)==0) then return end
-+    local who=get(UnitGUID,"questnpc")
-+    local ok,actor,stage=pcall(AT.GetLevelGuideFollowHandInDialog,q,s)
-+    if not (ok and ordinary(actor) and actor==r[3] and ordinary(stage) and stage=="reward"
-+        and text(who) and #who<=128 and tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==r[1]) then return end
-+    local xpFrame=payoutField(rewards,"XPFrame")
-+    local choices,xp=get(GetNumQuestChoices),get(GetRewardXP)
-+    if not (n(choices) and choices<=16 and id(xp) and get(payoutField(xpFrame,"IsShown"),xpFrame)==true
-+        and get(GetTitleText)==q.name and get(GetQuestID)==qid and get(UnitGUID,"questnpc")==who
-+        and get(UnitName,"questnpc")==actor and get(UnitExists,"questnpc")==true and get(UnitIsPlayer,"questnpc")==false
-+        and courierSide(s)==side and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false
-+        and payoutScope(c,s) and rewardVisible()) then return end
-+    if xp<gap then return end
-+    return {id="payout:dialog:"..qid..":"..r[1],kind="payout",stage="ready_turnin",title=q.name,
-+        mapID=c.mapID,disposition="actionable",
-+        evidence={available=1,reportedXP=xp,estimatedXP=0,unknownRewards=0,scouts=0,
-+            rewardScope="observed_ready_turnin",xpToLevel=gap,coversNextLevel=true},
-+        steps={{kind="turnin",title=q.name,actor=actor,questID=qid,mapID=c.mapID,reportedXP=xp,actionable=true,
-+            detail=choices>0 and "Choose a reward if needed, then finish the open hand-in in WoW."
-+                or "Finish the open hand-in in WoW.",routeEvidence="none"}},
-+        blockers={"Hand in using the open WoW reward window. Leave bag space if the reward needs it."},
-+        token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=c.mapID,rawMapID=c.rawMapID,
-+            placeID=s.currentPlaceID,questID=qid,actor=actor,entity=r[1],actorGUID=who,method="native_reward_dialog"}}
-+end
-+
- function AT.ChooseLevelingPayout(s,c,sources)
-     if type(c)=="table" then c.payoutFees=nil end
--    if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax)
--        or not scopedPayoutPool(s,sources) or #sources==0 then return end
-+    if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax) then return end
-+    local direct=openLevelingPayout(s,c,c.xpMax-c.xp)
-+    if direct then return direct end
-+    if not scopedPayoutPool(s,sources) or #sources==0 then return end
-     sources.proofBudget=8
-     local Q,M=C_QuestLog,C_Map
-     local pos=get(M and M.GetPlayerMapPosition,c.mapID,"player")
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1768
-+## Version: 1.5.1769
+-## Version: 1.5.1769
++## Version: 1.5.1770
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -45,6 +45,22 @@
- local function field(row,k)
-     if is(row,"table") and ordinary(row[k]) then return row[k] end
- end
-+-- Match the native tracker: Ready takes precedence, otherwise only the
-+-- client's affirmative failure bit can retire a Rank Quest checklist.
-+function lifecycle.nativeFailed(qid,ready)
-+    if ready==true or not id(qid) then return false end
-+    local failed=call(Q and Q.IsFailed,qid)
-+    if not is(failed,"boolean") or not failed then return false end
-+    if ready==nil then
-+        local completion=call(AT.IsQuestReadyForTurnIn or Q and Q.ReadyForTurnIn,qid)
-+        if not ordinary(completion) or completion==true or completion==1 then return false end
-+    end
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -2773,7 +2773,12 @@
+                 if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
+             else path.observedApproach=true end
+         end
+-        if latest.stale or loadingPin then job.waitingPath = path
++        if latest.stale or loadingPin then
++            job.waitingPath=path
++            local receipt=job.waitingManualChart
++            if loadingPin and receipt and receipt.epoch==nativePinPlacementRevision then
++                receipt.parked=time()
++            end
+         else
+             job.path=path
+             if ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
+@@ -3499,6 +3504,83 @@
+             or not rawequal(character,AT.char) or not rawequal(settings,AT.db)
+             or not rawequal(C_Map,maps) or safe(maps.GetBestMapForUnit,"player")~=from.map then return false end
+     end
 +    return true
 +end
 +
-+function lifecycle.failedCaption()
-+    return is(FAILED,"string") and FAILED~="" and FAILED or "Failed"
-+end
- local function zone(map)
-     for _=1,8 do
-         if not id(map) then return end
-@@ -424,6 +440,7 @@
-                 local row={id=qid,title=title,header=header,
-                     complete=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid), order=call(AT.GetQuestOrderPosition,qid), logIndex=i,
-                     level=field(entry,"level")}
-+                row.failed=ordinary(row.complete) and lifecycle.nativeFailed(qid,row.complete==true) or false
-                 row.complete=ordinary(row.complete) and row.complete==true
-                 if party then
-                     row.party=call(AT.GetQuestPartySnapshot,qid)
-@@ -1120,6 +1137,12 @@
-     local tip=questTooltip
-     tip:SetOwner(row,"ANCHOR_LEFT")
-     if tip.ClearLines then tip:ClearLines() end
-+    if not row.partyOnly and lifecycle.nativeFailed(state.qid) then
-+        tip:SetText(row.title:GetText())
-+        tip:AddLine(lifecycle.failedCaption(),1,.55,.47,true)
-+        tip:Show()
-+        return
++-- A finished ordinary solve can park privately for a short raw-pin read
++-- gap. When the same placement next resolves through a different truthful
++-- chart, apply the original chart-carry authority before first publication.
++-- A new pin at the same XY, missing floor, or an expired receipt is not a
++-- witness. Nothing here extends the gap clock or schedules another job.
++local function carryWaitingManualChart(job,from,cache,now)
++    local receipt,path=job.waitingManualChart,job.waitingPath
++    local maps=C_Map
++    if not (receipt and path and job.quest==WAYPOINT_ID and job.road==false
++        and not job.cancel and not job.path and not job.dryRetry and #cache.points==1
++        and path.roadAware==false and not (path.measuredFloorOrigin or path.verifiedDryFeeder
++            or path.surveyedNarrowOrigin or path.questSurveyPhase or path.nearbyApproach or path.observedApproach
++            or path.verifiedTurnInApproach or path.signedAlternative or path.gromgolApproach or path.freewindApproach
++            or path.durotarFloorArc or path.teldrassilFloorArc)
++        and finite(now) and finite(receipt.parked) and now>=receipt.parked and now-receipt.parked<=1.25
++        and finite(receipt.resolvedAt) and now>=receipt.resolvedAt and now-receipt.resolvedAt<=1.25
++        and maps and rawequal(maps,receipt.maps) and rawequal(receipt.owner,AT.char)
++        and rawequal(receipt.settings,AT.db) and receipt.epoch==nativePinPlacementRevision
++        and rawequal(receipt.body,UnitPosition) and rawequal(receipt.best,maps.GetBestMapForUnit)
++        and rawequal(receipt.position,maps.GetPlayerMapPosition)
++        and rawequal(receipt.city,maps.IsCityMap) and from.map==job.from.map
++        and sameWaypointOwner(job,cache)) then return false end
++    local function off(fn,...)
++        local x=safe(fn,...)
++        return clean(x) and x==false
 +    end
-     local snapshot=call(AT.GetQuestPartySnapshot,state.qid,true)
-     local rendered=model and model.rows[state.qid]
-     if rendered and partySnapshotChanged(rendered.party,snapshot) then pushRefresh() end
-@@ -1173,6 +1196,7 @@
-     AT.OpenRankQuestMenu(row,qid,{
-         minimized=AT.char.rankQuestMinimized and AT.char.rankQuestMinimized[qid],
-         locked=AT.db.rankQuestLocked,
-+        failed=function() return lifecycle.nativeFailed(qid) end,
-         refresh=pushRefresh,
-         toggleMinimized=function()
-             local state=AT.char.rankQuestMinimized or {}
-@@ -1253,7 +1277,8 @@
-     circle.dot=text(circle,"GameFontNormalSmall");circle.dot:SetPoint("CENTER");circle.dot:SetText("•")
-     circle:SetScript("OnClick",function(self,key)
-         if key=="RightButton" then openRowMenu(b);return end
--        if not self.available or not b.qid or not AT.ToggleQuestHUDManualFocus then return end
-+        if not self.available or not b.qid or not AT.ToggleQuestHUDManualFocus
-+            or lifecycle.nativeFailed(b.qid) and call(AT.GetQuestHUDManualFocus)~=b.qid then return end
-         AT.ToggleQuestHUDManualFocus(b.qid)
-         pushRefresh()
-     end)
-@@ -1275,6 +1300,7 @@
-         if not qid or b.partyOnly then return end
-         if key=="RightButton" then openRowMenu(b);return end
-         if IsControlKeyDown and IsControlKeyDown() and AT.ToggleQuestTrackingOrder then
-+            if lifecycle.nativeFailed(qid) and not call(AT.GetQuestOrderPosition,qid) then return end
-             local ok,msg=AT.ToggleQuestTrackingOrder(qid)
-             if not ok and msg then AT.Say(msg) end
-         else
-@@ -1299,6 +1325,7 @@
++    local function station()
++        local _,build=safe(GetBuildInfo)
++        if not clean(build) or build~=receipt.build or safe(receipt.best,"player")~=from.map
++            or not off(receipt.city,from.map) or not off(IsIndoors) or not off(IsInInstance)
++            or not off(IsSwimming) or not off(IsFlying) or not off(IsFalling)
++            or not off(UnitOnTaxi,"player") or not off(UnitInVehicle,"player")
++            or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown) then return false end
++        local z,w,x,y=currentFloorSample()
++        return finite(z) and finite(x) and finite(y) and w==job.originWorld
++            and finite(job.originZ) and finite(job.originWorldX) and finite(job.originWorldY)
++            and math.abs(z-job.originZ)<=.20
++            and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2
++    end
++    if not (station() and walkingFaction(job.api)==job.faction
++        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false) then return false end
++    local proved
++    if job.nativeOwner then
++        proved=canCarryNativeGoalChart(job,from,cache,path)
++    elseif job.openOwner then
++        -- The complete-walk OpenMap policy is stricter than the pending
++        -- stock-job branch. Present the waiting solution as read-only
++        -- input to that checker, never as an already published route.
++        proved=canCarryNativeGoalChart({quest=job.quest,map=job.from.map,api=job.api,
++            road=job.road,faction=job.faction,path=path,target=job.best,
++            nativeRawChart=job.nativeRawChart,openOwner=job.openOwner,
++            rawPin=job.rawPin,nativeProjection=job.nativeProjection},from,cache)
++    end
++    if not proved or not station() or state~=job or job.waitingPath~=path
++        or not rawequal(C_Map,maps) or not rawequal(AT.char,receipt.owner)
++        or not rawequal(AT.db,receipt.settings) or receipt.epoch~=nativePinPlacementRevision then return false end
++    local fresh=currentTargets(job.quest,from.map,true)
++    local original=fresh.rawPin
++    local wanted=cache.rawPin
++    local finalTime=time()
++    local scope=job.nativeProjection
++    if not (finite(finalTime) and finalTime>=now and finalTime-receipt.parked<=1.25
++        and finalTime-receipt.resolvedAt<=1.25 and station() and walkingFaction(job.api)==job.faction
++        and state==job and job.waitingPath==path and rawequal(C_Map,maps) and rawequal(AT.char,receipt.owner)
++        and rawequal(AT.db,receipt.settings) and rawequal(UnitPosition,receipt.body)
++        and rawequal(maps.GetBestMapForUnit,receipt.best) and rawequal(maps.GetPlayerMapPosition,receipt.position)
++        and rawequal(maps.IsCityMap,receipt.city) and scope and rawequal(maps.GetMapInfo,scope.info)
++        and rawequal(maps.GetMapInfoAtPosition,scope.hit) and rawequal(maps.GetWorldPosFromMapPos,scope.forward)
++        and rawequal(maps.GetMapPosFromWorldPos,scope.inverse) and rawequal(maps.GetUserWaypoint,scope.get)
++        and fresh.key==cache.key and #fresh.points==1 and exactDryRetryGoal(fresh.points[1],cache.points[1])
++        and sameWaypointOwner(job,fresh) and original and wanted and original.map==wanted.map
++        and original.x==wanted.x and original.y==wanted.y and receipt.epoch==nativePinPlacementRevision) then return false end
++    bindSolvedNativeGoal(job,fresh)
++    job.waitingManualChart=nil
+     return true
  end
- local function describe(e)
-     local row=e.row
-+    if row.failed and not row.partyOnly then return lifecycle.failedCaption() end
-     if row.complete and not row.partyOnly then return "Ready to turn in" end
-     if row.partyOnly then return row.turnedIn and "Turned in by you" or "Not in your quest log" end
  
-@@ -1475,6 +1502,7 @@
- end
- 
- local function verifiedQuestItem(qid,index,token)
-+    if lifecycle.nativeFailed(qid) then return end
-     for _,r in ipairs(questItemList(qid,index)) do
-         if not token or r.token==token then return r.link,r.icon,r.count end
-     end
-@@ -3284,6 +3312,7 @@
- end
- local function objectiveMobIsCurrent(self,b)
-     return self.questId and self.questId==b.qid and (not self.IsVisible or self:IsVisible())
-+        and not lifecycle.nativeFailed(b.qid)
- end
- -- The overflow menu has its own UI descriptions, not creature buttons.
- -- Re-resolve only the hovered source; never reuse a different portrait's sample.
-@@ -5561,7 +5590,8 @@
-     end
-     for qid,row in pairs(result.rows) do
-         if not row.partyOnly then
--            local list={lowerSearch(row.title),tostring(qid),row.complete and "completed ready to turn in" or "in progress"}
-+            local list={lowerSearch(row.title),tostring(qid),
-+                row.complete and "completed ready to turn in" or row.failed and ("failed "..lowerSearch(lifecycle.failedCaption())) or "in progress"}
-             add(list,row.header)
-             local objectives=call(Q and Q.GetQuestObjectives,qid)
-             if is(objectives,"table") then
-@@ -6250,16 +6280,20 @@
-             if b.qid~=q.id then lifecycle.clockHide(b) end
-             b.qid,b.partyOnly=q.id,q.partyOnly
-             b.feeText,b.feeShort=lifecycle.feeForQuest(feeView,q)
--            b.clockEligible=not q.complete and not q.partyOnly
-+            b.clockEligible=not q.complete and not q.partyOnly and not q.failed
-             b.clockTop,b.clockTheme,b.clockDirty=yOffset,a,true
-             b.turnInLabel,b.turnInName=nil,nil
-             b.npcHit:Hide()
-             b:ClearAllPoints();b:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
--            local assemblyState=(q.id==6504 or q.id==30 or q.id==272) and not q.partyOnly and not q.complete
-+            local assemblyState=(q.id==6504 or q.id==30 or q.id==272)
-+                and not q.partyOnly and not q.complete and not q.failed
-                 and (call(AT.GetRankQuestHeldAssembly,q.id,call(Q.GetQuestObjectives,q.id)) or false)
-             local landmarkHint,landmarkSuppression
--            if not q.partyOnly and not q.complete then landmarkHint,landmarkSuppression=call(AT.GetRankQuestHeldLandmark,q.id) end
--            local items=not q.partyOnly and questItemList(q.id,q.logIndex,assemblyState,landmarkSuppression or false) or {}
-+            if not q.partyOnly and not q.complete and not q.failed then
-+                landmarkHint,landmarkSuppression=call(AT.GetRankQuestHeldLandmark,q.id)
+@@ -3783,6 +3865,8 @@
+             if px*px+py*py<=18^2 then moved=false end
+         end
+         local changed=state.key~=cache.key
++        if changed and state.waitingPath and not moved and state.api==api and state.nav==nav
++            and carryWaitingManualChart(state,from,cache,now) then changed=false end
+         local keepPending=changed and state.cancel and not state.path and not state.waitingPath
+             and quest==WAYPOINT_ID and state.quest==quest and old.map==from.map and not moved
+             and state.api==api and state.nav==nav and not pinChangedFloor(state)
+@@ -3809,6 +3893,17 @@
+             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
+             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
+             firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
++        if quest==WAYPOINT_ID and not road and cache.nativeProjection and cache.rawPin
++            and (cache.nativeOwner or cache.openOwner) and C_Map
++            and (cache.rawPin.map==947 or cache.rawPin.map==1414 or cache.rawPin.map==1415) then
++            local _,build=safe(GetBuildInfo)
++            if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
++                state.waitingManualChart={owner=AT.char,settings=AT.db,maps=C_Map,build=build,
++                    body=UnitPosition,best=C_Map.GetBestMapForUnit,position=C_Map.GetPlayerMapPosition,
++                    city=C_Map.IsCityMap,epoch=nativePinPlacementRevision,
++                    resolvedAt=(cache.openOwner or cache.nativeOwner).lastResolvedAt}
 +            end
-+            local items=not q.partyOnly and not q.failed
-+                and questItemList(q.id,q.logIndex,assemblyState,landmarkSuppression or false) or {}
-             for i=1,math.max(#items,#b.itemTiles) do
-                 local tile=b.itemTiles[i] or makeQuestItemTile(b,i)
-                 b.itemTiles[i]=tile
-@@ -6277,8 +6311,8 @@
-             local excluded=call(AT.IsQuestExcluded,q.id)==true
-             local statusTag=q.order and ("#" .. q.order) or (excluded and "OFF" or "")
-             local circle=b.circle
--            circle.available=not q.partyOnly and not excluded
-             circle.pinned=pinnedID==q.id;circle.turnin=q.complete and not q.partyOnly
-+            circle.available=not q.partyOnly and not excluded and (not q.failed or circle.pinned)
-             local active=activeID==q.id and not q.partyOnly
-             circle.icon:SetAlpha(active and 1 or (circle.available and .44 or .18))
-             circle.dot:SetShown(active)
-@@ -6300,8 +6334,10 @@
-             b.badge:SetShown(statusTag~="")
-             b.detail:ClearAllPoints();b.detail:SetPoint("TOPLEFT",12,-(29+offset));b.detail:SetWidth(width-(link and 62 or 24))
-             applyTypography(b.badge,a,10,"GameFontNormalSmall")
--            local marker=not q.partyOnly and highlights[q.id]
--            if marker and marker.progress then
-+            local marker=not q.partyOnly and not q.failed and highlights[q.id] or nil
-+            if q.failed and not q.partyOnly then
-+                color(b.fill,.31,.11,.09,.70)
-+            elseif marker and marker.progress then
-                 color(b.fill,.26,.16,.035,.85)
-             elseif marker and marker.area then
-                 color(b.fill,.035,.25,.23,.77)
-@@ -6331,7 +6367,10 @@
-             b.titleHit:SetPoint("TOPLEFT",b,"TOPLEFT",left,-7)
-             b.titleHit:SetSize(is(titlePixels,"number") and titlePixels>0 and math.min(titleCap,titlePixels+3) or titleCap,16+offset)
-             local detail=describe(e)
--            if marker and marker.progress then
-+            if q.failed and not q.partyOnly then
-+                color(b.mark,.93,.42,.33,1)
-+                b.detail:SetTextColor(1,.63,.55)
-+            elseif marker and marker.progress then
-                 color(b.mark,1,.71,.26,1)
-                 detail=detail and ("Progress updated  |  "..detail) or "Progress updated"
-                 b.detail:SetTextColor(1,.78,.40)
-@@ -6350,7 +6389,14 @@
-             b.badge:SetTextColor(unpack(a.accent))
-             local minimized=AT.char and AT.char.rankQuestMinimized and AT.char.rankQuestMinimized[q.id]
-             local rowHeight
--            if minimized then
-+            if minimized or q.failed and not q.partyOnly then
-+                if q.failed then
-+                    for _,arrow in ipairs(b.partyShareButtons or {}) do
-+                        arrow.questID,arrow.questTitle,arrow.memberGUID,arrow.memberName=nil,nil,nil,nil
-+                        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(arrow) then GameTooltip:Hide() end
-+                        arrow:Hide()
-+                    end
-+                end
-                 resetObjectiveMobButtons(b.objectiveMobIcons)
-                 resetObjectiveMobButtons(b.objectiveMobHits)
-                 lifecycle.hideOpenedReceipts(b)
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -984,14 +984,19 @@
-             if rankEnabled() and questLogEntry(id) then fn() end
-         end
-     end
-+    local function failed() return menuCall(controls.failed)==true end
-+    local function activeOnly(fn)
-+        return live(function() if not failed() then fn() end end)
-+    end
-     MenuUtil.CreateContextMenu(owner,function(_,root)
-         local title=readFrame(questLogEntry(id),"title") or ("Quest #"..id)
-+        local blocked=failed()
-         root:CreateTitle(title)
--        root:CreateButton("Show on Map",live(function() openDetails(id) end))
-+        if not blocked then root:CreateButton("Show on Map",activeOnly(function() openDetails(id) end)) end
-         root:CreateButton("Show in Quest Log",live(function() openDetails(id) end))
-         root:CreateButton("Wowhead URL",live(function() openQuestURL(id) end))
--        if IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
--            root:CreateButton("Share Quest",live(function()
-+        if not blocked and IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
-+            root:CreateButton("Share Quest",activeOnly(function()
-                 if IsInGroup() and menuCall(q.IsPushableQuest,id)==true then
-                     withSelectedQuest(id,function() return pcall(QuestLogPushQuest or q.QuestLogPushQuest) end)
-                 end
-@@ -1009,9 +1014,11 @@
-         if root.CreateDivider then root:CreateDivider() end
-         local excluded=AT.IsQuestExcluded(id)
-         local pinned=AT.GetQuestHUDManualFocus and AT.GetQuestHUDManualFocus()==id
--        if not excluded and AT.ToggleQuestHUDManualFocus then
-+        if not excluded and (pinned or not blocked) and AT.ToggleQuestHUDManualFocus then
-             root:CreateButton(pinned and "Unfocus" or "Focus Quest",live(function()
--                if (AT.GetQuestHUDManualFocus()==id)==pinned then AT.ToggleQuestHUDManualFocus(id);controls.refresh() end
-+                if (AT.GetQuestHUDManualFocus()==id)==pinned and (pinned or not failed()) then
-+                    AT.ToggleQuestHUDManualFocus(id);controls.refresh()
-+                end
-             end))
-         end
-         root:CreateButton(controls.minimized and "Maximize Quest" or "Minimize Quest",live(controls.toggleMinimized))
-@@ -1026,8 +1033,10 @@
-             end))
-         end
-         root:CreateButton(textFor(id),live(function() AT.ToggleQuestExcluded(id);controls.refresh() end))
--        if AT.GetQuestOrderPosition(id) or (not excluded and not menuCall(AT.IsQuestReadyForTurnIn,id)) then
--            root:CreateButton(orderLabel(id),live(function() changeOrder(id);controls.refresh() end))
-+        if AT.GetQuestOrderPosition(id) or (not blocked and not excluded and not menuCall(AT.IsQuestReadyForTurnIn,id)) then
-+            root:CreateButton(orderLabel(id),live(function()
-+                if AT.GetQuestOrderPosition(id) or not failed() then changeOrder(id);controls.refresh() end
-+            end))
-         end
-         if AT.GetTrackingOrderCount()>0 then
-             root:CreateButton("Reset Tracking Order",live(function() AT.ResetTrackingOrder();controls.refresh() end))
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -3,6 +3,8 @@
- ## Level Guide and Rank Quest
- 
- Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
-+
-+Rank Quest labels a quest **Failed** when WoW reports that state. It hides only that quest’s inactive objective, item, and target prompts; the quest can still be inspected or manually abandoned. A countdown reaching zero does not by itself mark a quest failed. Other quests and existing tracking or macro choices are left alone.
- 
- Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
- 
++        end
+         local prior=providerBackoff[api]
+         if prior and now<prior.untilTime and not road and #cache.points==1 and prior.quest==quest
+             and prior.key==cache.key and retriesAutoProjection(prior,from,cache.points[1],cache,true) then
