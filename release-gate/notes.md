@@ -1,3 +1,3 @@
-- **OpenMap:** Clicking a ready hand-in now shows its verified walking line. Restored 32 paths across 13 zones without changing distances or minimap routes.
-- **Level Guide:** Auto can surface a verified hand-in when you arrive nearby, even if the reward won’t level you up. Top 10 and manual itineraries stay unchanged.
-- **Rank Quest:** Corrected Staff of the Mountain guidance for three Hyjal quests. Carry it to Tiala for the delivery, keep using it while the Pact objectives are unfinished, and hide the extra button after the relevant objective is done. Blizzard’s own quest-item button stays unchanged.
+- **Nearby Services:** OpenMap now draws verified same-zone walking routes to services you choose to track. Restored 43 paths across 14 outdoor maps and eight service categories. Existing pins and minimap paths stay unchanged.
+- **Level Guide:** Auto no longer sends you to turn in certain outdoor combat quests when WoW reports they aren’t ready and their objective counts still show work left. Genuine ready status returns when WoW confirms it.
+- **Rank Quest:** Optional tool shortcuts now follow the right objective for Reclaiming Ravencrest, Admiral Lamora’s key, and the Shen’dralas pylon repairs. Blizzard’s quest-item buttons stay unchanged.
