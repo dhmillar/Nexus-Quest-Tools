@@ -1,9 +1,9 @@
-### Level Guide
-- Leveling and Compare Plans recheck what is in your bags before suggesting travel. This keeps 17 materials and cross-zone quest plans up to date without waiting for the next inventory event.
-- Ten additional verified cross-zone quests can recognize that the required items are already carried. The guide keeps the known pickup and tells you to check credit after accepting rather than recommending another collection trip.
-
+### Level Guide: Dungeons
+- Compare Plans and held Dungeon Plans name the next unfinished objective and show the game's exact current count where available. A quest with one reported unit left can lead among held dungeon reviews without overriding a verified pickup or outdoor plan.
+- Mixed pickup and in-log plans still identify the first verified pickup. Preview updates its counters and refuses stale actions if the first quest changes.
+ 
 ### Rank Quest
-- Five verified An Epic Ride variants now show what remains to inspect and when to choose a reward. Two are confirmed for the current Forever build; three are only shown on the older builds independently verified for them.
+- Shows verified personal-bank stock for 62 ordinary recipe and profession objectives across 29 quests. Closed-bank counts are marked last known. Banked items never count as carried or ready to turn in.
 
-### OpenMap
-- Keeps 110 existing cross-zone walking routes visible during a short loss of the player's map ID when the character is stationary and the pin and signed route still match. The existing three-second limit, original walking route, and user pin are unchanged. No new ground or transport paths are inferred.
+### OpenMap Auto Focus
+- Draws the existing verified Auto Focus trail on the active OpenMap controller. Recovered 59 route/objective combinations across 16 quests and seven zones in replays, without changing which quest is selected, manual pins, or route geometry.
