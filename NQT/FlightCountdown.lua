@@ -41,7 +41,8 @@ local function speed()
 end
 
 local frame = CreateFrame("Frame")
-local status, routeText, timeText
+local status
+local widgets = {}
 local current, pending, trip, dormant
 local lastHook, earlyHook, hookedMap
 local function enabled() return not NQT.db or NQT.db.enabled ~= false end
@@ -50,52 +51,183 @@ local function textTime(n)
     n = math.max(0, math.ceil(n))
     return string.format("%d:%02d", math.floor(n / 60), n % 60)
 end
+local function taxiCompatibility(active)
+    if type(NQT.UpdateTaxiTimerCompatibility) == "function" then
+        pcall(NQT.UpdateTaxiTimerCompatibility, active)
+    end
+end
+
+local color = {
+    panel={0.061,0.056,0.049,0.98}, tile={0.102,0.086,0.062,0.93},
+    edge={0.40,0.30,0.19,1}, gold={1.00,0.79,0.44,1},
+    ink={0.96,0.93,0.85,1}, muted={0.77,0.71,0.62,1},
+    track={0.150,0.126,0.093,1}, bar={0.86,0.59,0.27,1},
+}
+local function at(o,host,x,y,w,h)
+    o:ClearAllPoints()
+    o:SetPoint("TOPLEFT",host,"TOPLEFT",x,-y)
+    o:SetSize(w,h)
+end
+local function rect(parent,layer,shade)
+    local t=parent:CreateTexture(nil,layer)
+    t:SetColorTexture(unpack(shade))
+    return t
+end
+local function label(parent,font,size,shade)
+    local t=parent:CreateFontString(nil,"OVERLAY",font)
+    local face=type(t.GetFont)=="function" and safe(t.GetFont,t) or STANDARD_TEXT_FONT
+    if type(face)=="string" and type(t.SetFont)=="function" then t:SetFont(face,size) end
+    t:SetTextColor(unpack(shade));t:SetJustifyH("LEFT");t:SetJustifyV("TOP")
+    t:SetWordWrap(false)
+    return t
+end
+local function setText(t,text)
+    if t:GetText()~=text then t:SetText(text) end
+end
+local function hideTooltip(self)
+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+end
 local function construct()
     if status then return end
-    status = CreateFrame("StatusBar", "NQTFlightCountdown", UIParent)
-    status:SetSize(316, 23)
-    status:SetPoint("TOP", UIParent, "TOP", 0, -108)
+    status=CreateFrame("Button","NQTFlightCountdown",UIParent)
+    status:SetPoint("TOP",UIParent,"TOP",0,-108)
     status:SetFrameStrata("HIGH")
-    status:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    status:SetStatusBarColor(0.15, 0.55, 0.64, 0.94)
-    status:SetMinMaxValues(0, 1)
-    status:EnableMouse(false)
-    local bg = status:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.04, 0.08, 0.11, 0.91)
-    routeText = status:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    routeText:SetPoint("LEFT", status, "LEFT", 8, 0)
-    routeText:SetWidth(215)
-    routeText:SetJustifyH("LEFT")
-    timeText = status:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    timeText:SetPoint("RIGHT", status, "RIGHT", -8, 0)
+    status:RegisterForClicks("RightButtonUp")
+    local pass=type(status.SetPassThroughButtons)=="function"
+        and pcall(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
+    status:EnableMouse(not not pass)
+    local bg=rect(status,"BACKGROUND",color.panel);bg:SetAllPoints()
+    widgets.top=rect(status,"BORDER",color.bar)
+    widgets.bottom=rect(status,"BORDER",color.edge)
+    widgets.right=rect(status,"BORDER",color.edge)
+    widgets.left=rect(status,"BORDER",color.edge)
+    widgets.readout=rect(status,"BORDER",color.tile)
+    widgets.header=label(status,"GameFontHighlightSmall",12,color.gold)
+    widgets.header:SetText("FLIGHT PATH")
+    widgets.fromTag=label(status,"GameFontHighlightSmall",10,color.muted);widgets.fromTag:SetText("FROM")
+    widgets.toTag=label(status,"GameFontHighlightSmall",10,color.gold);widgets.toTag:SetText("TO")
+    widgets.from=label(status,"GameFontHighlight",13,color.muted)
+    widgets.to=label(status,"GameFontHighlight",14,color.ink)
+    for _,t in ipairs({widgets.from,widgets.to}) do
+        t:SetWordWrap(true)
+        if t.SetNonSpaceWrap then t:SetNonSpaceWrap(true) end
+    end
+    widgets.time=label(status,"GameFontNormalHuge",31,color.gold)
+    widgets.time:SetJustifyH("CENTER")
+    widgets.unit=label(status,"GameFontHighlightSmall",10,color.muted)
+    widgets.unit:SetJustifyH("CENTER")
+    widgets.note=label(status,"GameFontHighlightSmall",11,color.muted)
+    widgets.track=rect(status,"ARTWORK",color.track)
+    widgets.bar=CreateFrame("StatusBar",nil,status)
+    widgets.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    widgets.bar:SetStatusBarColor(unpack(color.bar))
+    widgets.bar:SetMinMaxValues(0,1)
+    widgets.bar:EnableMouse(false)
+    status:SetScript("OnClick",function(self,button)
+        if button~="RightButton" or not self:IsShown() or not trip then return end
+        trip.dismissed=true
+        hideTooltip(self)
+        self:Hide()
+        taxiCompatibility(false)
+    end)
+    status:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+        GameTooltip:SetText("Flight timer")
+        GameTooltip:AddLine(widgets.from:GetText() or "",.84,.80,.72,true)
+        GameTooltip:AddLine(widgets.to:GetText() or "",.96,.93,.85,true)
+        GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
+        GameTooltip:Show()
+    end)
+    status:SetScript("OnLeave",hideTooltip)
+    status:SetScript("OnHide",hideTooltip)
     status:Hide()
 end
+local function fitRoute(t,name,width)
+    t:SetWidth(width);t:SetHeight(0)
+    setText(t,name)
+    local h=safe(t.GetStringHeight,t)
+    if type(h)~="number" or not (h>0 and h<=1024) then
+        h=math.max(1,math.ceil(#name*8/width))*17
+    end
+    return math.max(17,math.ceil(h)+1)
+end
+local function layout()
+    local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
+    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
+    local from=trip.fromName and trip.fromName:gsub("|","||") or "Departure unavailable"
+    local to=trip.toName and trip.toName:gsub("|","||") or "Destination unavailable"
+    if status.layoutWidth==width and status.fromName==from and status.toName==to then return end
+    status.layoutWidth,status.fromName,status.toName=width,from,to
+    local compact=width<294
+    local edge=12
+    local timeW=96
+    local routeW=width-2*edge-(compact and 0 or timeW+10)
+    local routeX=edge+44
+    local fromH=fitRoute(widgets.from,from,routeW-44)
+    local toH=fitRoute(widgets.to,to,routeW-44)
+    local y=34
+    at(widgets.header,status,edge,10,width-edge*2,16)
+    at(widgets.fromTag,status,edge,y+1,39,16)
+    at(widgets.from,status,routeX,y,routeW-44,fromH)
+    y=y+fromH+7
+    at(widgets.toTag,status,edge,y+1,39,16)
+    at(widgets.to,status,routeX,y,routeW-44,toH)
+    local textBottom=y+toH+5
+    local timeX=compact and math.floor((width-timeW)/2) or width-edge-timeW
+    local timeY=compact and textBottom or 26
+    at(widgets.readout,status,timeX,timeY,timeW,62)
+    -- Larger clock always has its own hit-free column. In a narrow window it
+    -- moves to a row below the route, so a wrap never steals timer space.
+    at(widgets.time,status,timeX+2,timeY+4,timeW-4,37)
+    at(widgets.unit,status,timeX+1,timeY+43,timeW-2,15)
+    local footer=math.max(textBottom,timeY+69)
+    local height=footer+29
+    at(widgets.note,status,edge,footer,width-edge*2,15)
+    at(widgets.track,status,edge,footer+17,width-edge*2,4)
+    at(widgets.bar,status,edge,footer+17,width-edge*2,4)
+    at(widgets.left,status,0,1,1,height-2)
+    at(widgets.right,status,width-1,1,1,height-2)
+    at(widgets.top,status,0,0,width,2)
+    at(widgets.bottom,status,0,height-1,width,1)
+    status:SetSize(width,height)
+end
 local function draw(t)
-    if not trip then return end
+    if not trip or trip.dismissed then return end
     construct()
+    layout()
     if not status:IsShown() then status:Show() end
-    local elapsed = math.max(0, t - trip.since)
-    local name = trip.fromName and trip.toName and (trip.fromName .. "  →  " .. trip.toName)
-        or trip.toName or "Flight path"
-    if trip.duration and elapsed < trip.duration then
-        status:SetValue(elapsed / trip.duration)
-        routeText:SetText(name .. (trip.community and "  (measured)" or ""))
-        timeText:SetText(textTime(trip.duration - elapsed))
-    else
-        status:SetValue(trip.duration and 1 or 0)
-        routeText:SetText(name)
-        if trip.early then
-            timeText:SetText("Landing early")
-        elseif trip.duration then
-            timeText:SetText("Arriving…")
+    local elapsed=math.max(0,t-trip.since)
+    local value,seconds=0,elapsed
+    local unit=trip.partial and "SINCE RELOAD" or "ELAPSED"
+    local note
+    if trip.early then
+        note="Landing early"
+    elseif trip.duration then
+        seconds=math.max(0,trip.duration-elapsed)
+        value=math.min(1,elapsed/trip.duration)
+        unit="TIME LEFT"
+        if seconds<=0 then
+            note="Waiting for landing"
+        elseif trip.timingKind=="measured" then
+            note="Recorded route"
+        elseif trip.community or trip.timingKind=="estimated" then
+            note="Route estimate"
         else
-            timeText:SetText("Timing " .. textTime(elapsed))
+            note="Previous rides"
         end
+    elseif trip.partial then
+        note="Departure not observed"
+    elseif trip.confirmed and trip.key and not trip.cancelled then
+        note="Recording this flight"
+    else
+        note="Duration unavailable"
     end
-    if type(NQT.UpdateTaxiTimerCompatibility) == "function" then
-        pcall(NQT.UpdateTaxiTimerCompatibility, true)
-    end
+    widgets.bar:SetValue(value)
+    setText(widgets.time,textTime(seconds))
+    setText(widgets.unit,unit)
+    setText(widgets.note,note)
+    taxiCompatibility(true)
 end
 
 local function db(create)
@@ -163,9 +295,7 @@ end
 local function endTrip()
     trip, pending, dormant = nil, nil, nil
     if status and status:IsShown() then status:Hide() end
-    if type(NQT.UpdateTaxiTimerCompatibility) == "function" then
-        pcall(NQT.UpdateTaxiTimerCompatibility, false)
-    end
+    taxiCompatibility(false)
     frame:SetScript("OnUpdate", nil)
 end
 
@@ -340,7 +470,7 @@ frame:SetScript("OnEvent", function(_, event)
         if enabled() and onTaxi() == true and not trip and not pending then
             -- Mid-flight reload: no proven departure, so don't learn or fabricate.
             local t = clock()
-            if t then trip = { since=t, cancelled=true }; armTicks() end
+            if t then trip = { since=t, cancelled=true, partial=true }; armTicks() end
         end
     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
         current = nil

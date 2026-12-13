@@ -2304,14 +2304,24 @@ function AT.BeginQuestWalkingScope(quest,automatic)
     switchedNativeGap=stamp
 end
 
+local nativePinPlacementRevision=0
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
     if lastPublished and path==lastPublished.path and goodPlace(from) and finite(yards) and yards<=8 then
         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
+        local open=lastPublished.openOwner
+        local directOpen=open and not lastPublished.nativeOwner and lastPublished.nativeRawChart==nil
+            and lastPublished.road==false and exactDryRetryGoal(open,lastPublished.target)
         if lastPublished.quest==WAYPOINT_ID and lastPublished.target and lastPublished.target.map~=from.map
-            and not lastPublished.openOwner and lastPublished.nativeRawChart==lastPublished.target.map
+            and (not open and lastPublished.nativeRawChart==lastPublished.target.map or directOpen)
             and finite(lastPublished.floorZ) then
             local r=lastRouteProgress
             r.floorX,r.floorY,r.floorZ,r.floorWorld=lastPublished.floorX,lastPublished.floorY,lastPublished.floorZ,lastPublished.floorWorld
+            if directOpen then
+                r.openOwner,r.openEpoch=open,nativePinPlacementRevision
+                r.openMap,r.openReader=openMapOwner,openMapReader
+                r.openAPI,r.openAddon,r.openResolver=openMapAPISeen,openMapAddonSeen,openMapResolverSeen
+                r.openCharacter,r.openSettings=AT.char,AT.db
+            end
         end
     else
         lastRouteProgress=nil
@@ -2337,7 +2347,6 @@ end
 
 -- A solve-time stock overview proof cannot survive even a same-point
 -- USER_WAYPOINT_UPDATED. Keep the token separate from arrival and paint.
-local nativePinPlacementRevision=0
 function AT.GetSignedOverviewPinEpoch()
     return nativeRoutingOwner,nativePinPlacementRevision
 end
@@ -3324,19 +3333,32 @@ end
 
 -- A single slow chart refresh can age out the ordinary boundary hold even
 -- when the player physically follows the next already signed walk edge.
--- Keep the general timeout. Prove the exact stock owner, charts, body and
+-- Keep the general timeout. Prove the exact manual owner, charts, body and
 -- reciprocal dry crossing independently before reusing a solved tail.
 local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local r,maps=lastRouteProgress,C_Map
     if not maps or not r or r.path~=saved.path or r.from.map~=saved.map or r.from.map==from.map
         or not finite(r.floorZ) or not finite(r.floorWorld) or not finite(now) or not finite(r.at)
         or now-r.at<=1.2 or now-r.at>2.25 or not finite(r.segment) or r.segment%1~=0 or r.segment<1
-        or saved.quest~=WAYPOINT_ID or saved.road or not saved.nativeOwner or saved.openOwner
+        or saved.quest~=WAYPOINT_ID or saved.road
         or #cache.points~=1 or saved.key~=cache.key or not sameWaypointOwner(saved,cache)
-        or saved.nativeRawChart~=from.map or not sameExactSurvey(saved.target,cache.points[1])
+        or not sameExactSurvey(saved.target,cache.points[1])
         or saved.path.measuredFloorOrigin or saved.path.surveyedNarrowOrigin or saved.path.freewindApproach
         or saved.path.gromgolApproach or saved.path.durotarFloorArc or saved.path.teldrassilFloorArc
         or saved.path.signedAlternative or saved.path.nearbyApproach then return false end
+    local open,openRead=saved.openOwner,AT.GetManualTaxiWalkingPin
+    if open then
+        -- A direct raw OpenMap location, not a normalized overview or
+        -- unloaded placeholder, must own the same complete route.
+        local raw=cache.directManualRaw
+        if saved.nativeOwner or saved.nativeRawChart~=nil or nativeRoutingOwner
+            or saved.road~=false or saved.path.roadAware~=false or saved.path.observedApproach
+            or saved.path.verifiedTurnInApproach or not finite(r.openEpoch) or r.openEpoch~=nativePinPlacementRevision
+            or not rawequal(r.openOwner,open) or not exactDryRetryGoal(open,raw)
+            or not exactDryRetryGoal(raw,saved.target) or raw.map~=from.map
+            or not sameExactSurvey(saved.target,saved.path.waypoints[#saved.path.waypoints])
+            or not clean(openRead) or type(openRead)~="function" then return false end
+    elseif not saved.nativeOwner or saved.nativeRawChart~=from.map then return false end
     local world=r.floorWorld
     if world~=0 and world~=1 then return false end
     local character,settings,side=AT.char,AT.db,safe(UnitFactionGroup,"player")
@@ -3353,7 +3375,8 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         local _,b=safe(GetBuildInfo)
         return clean(b) and b==build and rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(settings,AT.db)
             and settings and settings.enabled~=false and settings.showQuestRoute~=false
-            and safe(maps.GetBestMapForUnit,"player")==id and safe(maps.HasUserWaypoint)==true
+            and safe(maps.GetBestMapForUnit,"player")==id
+            and (open and off(maps.HasUserWaypoint) or not open and safe(maps.HasUserWaypoint)==true)
             and safe(UnitFactionGroup,"player")==side and verifiedOutdoors()
             and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
             and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
@@ -3389,6 +3412,19 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local info,city,body=maps.GetMapInfo,maps.IsCityMap,UnitPosition
     local function samePin()
         local q,source=safe(AT.GetWalkingNavigationID)
+        if open then
+            if not (finite(q) and q==WAYPOINT_ID and clean(source) and source=="waypoint") then return false end
+            local p,owner,epoch,kind=safe(openRead,id)
+            return clean(p) and goodPlace(p) and exactDryRetryGoal(p,saved.target)
+                and clean(kind) and kind=="openmap" and rawequal(owner,open) and rawequal(openMapWalkOwner,open)
+                and finite(epoch) and epoch==r.openEpoch and epoch==nativePinPlacementRevision
+                and not nativeRoutingOwner and rawequal(openRead,AT.GetManualTaxiWalkingPin)
+                and rawequal(r.openAPI,OpenMapAPI) and rawequal(r.openAddon,OpenMap)
+                and rawequal(r.openAPI,openMapAPISeen) and rawequal(r.openAddon,openMapAddonSeen)
+                and rawequal(r.openMap,openMapOwner) and rawequal(r.openReader,openMapReader)
+                and rawequal(r.openResolver,openMapResolverSeen)
+                and rawequal(r.openCharacter,AT.char) and rawequal(r.openSettings,AT.db)
+        end
         local raw=safe(AT.GetNativeUserWaypoint)
         return finite(q) and q==WAYPOINT_ID and clean(source) and source=="waypoint"
             and clean(raw) and goodPlace(raw) and sameExactSurvey(raw,saved.target)
@@ -3428,12 +3464,27 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         if t then return false end
     end
     if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,r.floorZ,X,Y,h)~=true then return false end
+    local function providers()
+        return rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
+            and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
+            and rawequal(back,maps.GetMapPosFromWorldPos) and rawequal(hit,maps.GetMapInfoAtPosition)
+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap) and rawequal(body,UnitPosition)
+    end
     local z,W,P,Q=currentFloorSample()
-    return finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20 and current()
-        and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
-        and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
-        and rawequal(back,maps.GetMapPosFromWorldPos) and rawequal(hit,maps.GetMapInfoAtPosition)
-        and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap) and rawequal(body,UnitPosition) and samePin()
+    if not (finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20
+        and current() and providers() and samePin()) then return false end
+    if not open then return true end
+    -- The addon reader is a separate provider. A late change while it is
+    -- answering must not authorize painting the old ground segment.
+    local readable,native=pcall(get)
+    if not readable or not clean(native) or native~=nil then return false end
+    local Z,J,X,Y=currentFloorSample()
+    return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
+        and current() and providers() and r.openEpoch==nativePinPlacementRevision
+        and rawequal(OpenMapAPI,r.openAPI) and rawequal(OpenMap,r.openAddon)
+        and rawequal(OpenMap.GetModule,r.openResolver) and rawequal(r.openMap.WaypointPoint,r.openReader)
+        and rawequal(r.openReader,openMapReader) and rawequal(openMapWalkOwner,open)
+        and rawequal(openRead,AT.GetManualTaxiWalkingPin)
 end
 
 -- Extra POIs and backup points can appear or disappear as the map updates.
