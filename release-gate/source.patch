@@ -1,225 +1,436 @@
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1692,25 +1692,59 @@
-     end
-     return pickup
+--- a/NQT/DungeonReadiness.lua
++++ b/NQT/DungeonReadiness.lua
+@@ -429,20 +429,104 @@
+     local memberships=safe(AT.ForeverDungeonsForQuest,id)
+     return usable(memberships,"table") and #memberships==1 and memberships[1]==place.name
  end
-+-- The main starter table is the recorded English source. MoreOffers may
-+-- contain a second capture of that exact NPC in Korean. A translated
-+-- label alone gains no new authority and cannot veto its identical signed
-+-- actor. Leave every other disagreement (including English-English),
-+-- different point/faction/object and unknown client scope unchanged.
-+function AT.IsLevelGuideSameKoreanStarter(primary,alias)
-+    if not (type(primary)=="table" and type(alias)=="table"
-+        and primary[1]==alias[1] and primary[2]==alias[2] and primary[3]==alias[3]
-+        and (primary[4]==1 or primary[4]==2) and primary[4]==alias[4]
-+        and positive(primary[5]) and primary[5]==alias[5] and (primary[7]==nil or primary[7]==0) and alias[7]==0) then return false end
-+    local name,other=primary[6],alias[6]
-+    if not (validName(name) and #name<=120 and name:find("[A-Za-z]") and name:match("^[A-Za-z0-9 .'%-%(%)]+$")
-+        and validName(other) and #other<=120) then return false end
-+    local i,hangul=1,false
-+    while i<=#other do
-+        local a,b,c=other:byte(i,i+2)
-+        if a==32 then i=i+1
-+        elseif a>=234 and a<=237 and b and b>=128 and b<=191 and c and c>=128 and c<=191 then
-+            local n=(a-224)*4096+(b-128)*64+c-128
-+            if n<0xAC00 or n>0xD7A3 then return false end
-+            hangul=true;i=i+3
-+        else return false end
-+    end
-+    if not hangul then return false end
+-local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld)
++-- The same signed below-band pickup can be available in an opened
++-- native NPC menu before its detail is selected. No menu entry proves
++-- instance access or a reward beyond this one quest.
++local function readEarlyBandMenu(map,method,memo)
++    if memo[method]~=nil then return memo[method] or nil end
++    memo[method]=false
 +    local locale=safe(GetLocale)
 +    local v,b=safe(GetBuildInfo)
 +    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
-+    return (locale=="enUS" or locale=="enGB") and v=="1.60.1" and (b==71139 or b==71309 or b==71346)
++    if not ((locale=="enUS" or locale=="enGB") and v=="1.60.1"
++        and (b==71139 or b==71309 or b==71346) and chart(map)
++        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
++        and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
++    local gossip,greeter,detail=_G.GossipFrame,_G.QuestFrameGreetingPanel,_G.QuestFrameDetailPanel
++    local api=C_GossipInfo
++    local isGossip=method=="gossip"
++    local pane,unit,count
++    if isGossip then pane,unit,count=gossip,"npc",field(api,"GetNumAvailableQuests")
++    else pane,unit,count=greeter,"questnpc",_G.GetNumAvailableQuests end
++    local function visible()
++        return safe(field(pane,"IsVisible"),pane)==true
++            and (not isGossip or safe(field(pane,"IsShown"),pane)==true)
++            and safe(field(detail,"IsVisible"),detail)~=true
++            and (isGossip and safe(field(greeter,"IsVisible"),greeter)~=true
++                or not isGossip and safe(field(gossip,"IsVisible"),gossip)~=true)
++    end
++    if not visible() or safe(UnitExists,unit)~=true or safe(UnitIsPlayer,unit)~=false then return end
++    local guid,actor=safe(UnitGUID,unit),safe(UnitName,unit)
++    local npc=title(guid) and #guid<=128 and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
++    local n=safe(count)
++    if not (title(actor) and positive(npc) and positive(n) and n<=128) then return end
++    local byID,seen={},0
++    if isGossip then
++        local list=safe(field(api,"GetAvailableQuests"))
++        if not usable(list,"table") then return end
++        for i,r in pairs(list) do
++            local id,name,level=field(r,"questID"),field(r,"title"),field(r,"questLevel")
++            local ignored,trivial=field(r,"isIgnored"),field(r,"isTrivial")
++            if not (positive(i) and i<=n and positive(id) and not byID[id] and title(name)
++                and (ignored==true or ignored==false) and (trivial==true or trivial==false)) then return end
++            byID[id]={title=name,level=level,available=ignored==false and trivial==false}
++            seen=seen+1
++            if seen>n then return end
++        end
++    else
++        for i=1,n do
++            local trivial,_,_,_,id=safe(_G.GetAvailableQuestInfo,i)
++            local name=safe(_G.GetAvailableTitle,i)
++            if not (positive(id) and not byID[id] and title(name)
++                and (trivial==0 or trivial==1 or trivial==true or trivial==false)) then return end
++            byID[id]={title=name,available=trivial==false or trivial==0}
++            seen=seen+1
++        end
++    end
++    if seen~=n or safe(count)~=n or not visible() or safe(UnitGUID,unit)~=guid
++        or safe(UnitName,unit)~=actor or safe(UnitExists,unit)~=true or safe(UnitIsPlayer,unit)~=false
++        or safe(C_Map and C_Map.GetBestMapForUnit,"player")~=map then return end
++    local menu={guid=guid,npc=npc,actor=actor,offers=byID}
++    memo[method]=menu
++    return menu
 +end
 +
- -- Stock Forever QuestPOIMapInfo does not include a giver name. Supply a
- -- contact only where the exact quest's recorded NPC independently matches
- -- this chart and native point. Classic/historical starts, objects and
- -- incompatible faction variants are not a substitute for that evidence.
- function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
-     if not (positive(q) and positive(map) and validPoint(x,y) and (side==1 or side==2)) then return end
--    local who,entity,conflict
--    local function consider(rows)
-+    local who,entity,conflict,primary
-+    local function consider(rows,supplemental)
-         for _,r in ipairs(rows or {}) do
-             if r[1]==map and validPoint(r[2],r[3]) and abs(r[2]-x)+abs(r[3]-y)<=.004
-                 and positive(r[5]) and validName(r[6]) and r[6]:find("%S") then
--                if (r[4]~=0 and r[4]~=side) or r[7]==1 or (entity and (entity~=r[5] or key(who)~=key(r[6]))) then
--                    conflict=true
--                else who,entity=r[6],r[5] end
-+                if (r[4]~=0 and r[4]~=side) or r[7]==1 then conflict=true
-+                elseif entity and (entity~=r[5] or key(who)~=key(r[6])) then
-+                    if not (supplemental and AT.IsLevelGuideSameKoreanStarter(primary,r)) then conflict=true end
-+                else
-+                    who,entity=r[6],r[5]
-+                    if not supplemental then primary=r end
-+                end
-             end
-         end
++local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld,menuMemo)
+     if not (state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
+         and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor) and xy(p.x,p.y)) then return end
+     local id=q.id
+     if below then
+-        -- Below the normal run range, only the current exact native
+-        -- detail, with the individual quest's own minimum met, qualifies.
++        -- Below the normal run range, require the individual minimum
++        -- and an exact current native offer, not just a map marker.
+         local def=field(AT.ForeverLevelGuideQuests,id)
+         local minimum,live=field(def,1),safe(UnitLevel,"player")
+         if not (positive(minimum) and field(q,"min")==minimum and positive(live)
+             and live>=minimum and live<place.lo and result.rawPlayerMap==map
+             and field(result.completed,id)==false
+             and safe(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,id)==false
+-            and p.method=="detail" and field(q,"journeyLiveOfferEntity")==p.entity) then return end
++            and field(q,"journeyLiveOfferEntity")==p.entity) then return end
++        if p.method~="detail" then
++            if not (p.method=="gossip" or p.method=="greeting") then return end
++            local Q=C_QuestLog
++            local here=field(result,"pickupDialogue")
++            local faction=safe(UnitFactionGroup,"player")
++            local side=faction=="Alliance" and 1 or faction=="Horde" and 2
++            if not (side and here and here.owner==owner and here.guid==guid and here.faction==faction
++                and field(q,"journeyLiveOfferActor")==p.actor and title(field(def,9)) and field(def,9)==q.name
++                and field(q,"verifiedLevel")==true and field(q,"eligible")==true
++                and field(q,"journeyOffers") and q.journeyOffers[result.currentPlaceID]==p.method
++                and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
++                and safe(Q and Q.IsRepeatableQuest,id)==false) then return end
++            local menu=readEarlyBandMenu(map,p.method,menuMemo)
++            local offer=menu and menu.offers[id]
++            local difficulty=offer and safe(Q and Q.GetQuestDifficultyLevel,id)
++            if not (positive(difficulty) and difficulty==q.level and offer and menu.npc==p.entity and menu.actor==p.actor and offer.available
++                and offer.title==q.name and (p.method~="gossip" or offer.level==q.level)
++                and positive(q.exactXP) and safe(_G.GetQuestLogRewardXP,id)==q.exactXP) then return end
++            local who,entity=safe(AT.MatchLevelGuideMapOfferContact,id,map,p.x,p.y,side)
++            if who~=p.actor or entity~=p.entity then return end
++            return true,menu.guid,difficulty
++        end
      end
-     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
--    consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
-+    if not conflict then consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],true) end
-     if not conflict then return who,entity end
+     return true
  end
- -- Separate scene evidence for object-starting offers. Original Forever
-@@ -2855,28 +2889,33 @@
-             if not (primary or more) then return false end
-             if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
-             if not signedZoneCharts[nativeMap] then return false end
--            local actor,entity,exact,ambiguous
--            local function compare(rows)
-+            local actor,entity,exact,ambiguous,signed
-+            local function compare(rows,supplemental)
-                 for _,r in ipairs(rows or {}) do
-                     if r[1]==nativeMap and validPoint(r[2],r[3]) then
-                         local distance=abs(r[2]-x)+abs(r[3]-y)
-                         if distance<=.004 then
-                             -- A nearby neutral, same-side, unnamed, object
--                            -- or conflicting witness keeps availability
--                            -- unchanged. An absent friendly record is not
--                            -- affirmative evidence of an opposing marker.
--                            if r[4]~=3-side or r[7]==1 or not positive(r[5]) or not validName(r[6]) or not r[6]:find("%S")
--                                or (entity and (entity~=r[5] or actor~=key(r[6]))) then
-+                            -- or genuinely conflicting witness keeps the
-+                            -- existing behavior. An exact duplicate capture
-+                            -- does not change which NPC or side this is.
-+                            if r[4]~=3-side or r[7]==1 or not positive(r[5]) or not validName(r[6]) or not r[6]:find("%S") then
-                                 ambiguous=true;return
-+                            elseif entity and (entity~=r[5] or actor~=key(r[6])) then
-+                                if not (supplemental and AT.IsLevelGuideSameKoreanStarter(signed,r)) then
-+                                    ambiguous=true;return
-+                                end
-+                            else
-+                                actor,entity=key(r[6]),r[5]
-+                                if not supplemental then signed=r end
-+                                if distance<=.0015 then exact=true end
-                             end
--                            actor,entity=key(r[6]),r[5]
--                            if distance<=.0015 then exact=true end
-                         end
-                     end
-                 end
-             end
-             compare(primary)
--            if not ambiguous then compare(more) end
-+            if not ambiguous then compare(more,true) end
-             return exact==true and not ambiguous
+@@ -493,13 +577,14 @@
+     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
+         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
+         and positive(safe(AT.GetLevelGuideFreeSlots,C_QuestLog,result))
++    local earlyMenus=questOnly and {}
+     local function add(q,lockedTable)
+         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
+         seen[q.id]=true
+         local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
+         local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID,selectedBand)
+         if selectedBand and state=="pickup" then
+-            if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld) then
++            if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld,earlyMenus) then
+                 state="quest_only_pickup"
+             else state,proof="out_of_band",nil end
          end
-         local opposed
+@@ -1013,15 +1098,15 @@
+ -- Instance bands are recommendations for the run, not proof that an
+ -- individual quest is unavailable. The cross-activity provider can
+ -- recover an exact pickup outside that band, not entry or a run's XP.
+-local function outsideBandPickup(result,place,owner,guid,map,below)
++local function outsideBandPickup(result,place,owner,guid,map,below,earlyMenus)
+     local best,step
+     for _,q in ipairs(place.quests) do
+         local id=field(q,"id")
+         if questOnlyCandidate(q,place) then
+             local state,p,stillUnheld=assess(q,result,place,{},false,true)
+-            if exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld)
+-                and (not best or q.exactXP>best.quest.exactXP or q.exactXP==best.quest.exactXP and id<best.quest.id) then
+-                best={proof=p,quest=q,stillUnheld=true}
++            local valid,menuGUID,menuLevel=exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld,earlyMenus)
++            if valid and (not best or q.exactXP>best.quest.exactXP or q.exactXP==best.quest.exactXP and id<best.quest.id) then
++                best={proof=p,quest=q,stillUnheld=true,earlyMenuGUID=menuGUID,earlyMenuLevel=menuLevel}
+                 step={kind="pick_up",questID=id,label="Pick up "..(title(q.name) and q.name or ("Quest #"..id)).." from "..p.actor..".",
+                     mapID=map,x=p.x,y=p.y,actor=p.actor,evidenceKind="verified_pickup_point"}
+             end
+@@ -1142,7 +1227,7 @@
+         or not positive(map) or snapshot.currentMap~=map
+         or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
+         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
+-    local courses={}
++    local courses,earlyMenus={},{}
+     for _,place in ipairs(field(snapshot,"places") or {}) do
+         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
+             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
+@@ -1152,7 +1237,7 @@
+             if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true
+                 and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+                 and number(context.slots) and context.slots>=1 then
+-                step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand)
++                step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand,earlyMenus)
+                 above=verifiedRow~=nil and plan.aboveBand
+                 below=verifiedRow~=nil and plan.belowBand
+             end
+@@ -1198,7 +1283,9 @@
+                         rawMapID=(above or below or inPerson) and snapshot.rawPlayerMap or nil,
+                         prepAboveBand=above or nil,prepBelowBand=below or nil,
+                         minPickupLevel=below and quest.min or nil,inPerson=inPerson and true or nil,
+-                        actorGUID=inPerson and openDetailActor or nil,
++                        actorGUID=inPerson and openDetailActor or verifiedRow and verifiedRow.earlyMenuGUID or nil,
++                        earlyMenu=below and verifiedRow.earlyMenuGUID~=nil or nil,
++                        earlyMenuLevel=below and verifiedRow.earlyMenuLevel or nil,
+                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
+                 local primary=list[#list]
+                 if checked and not (above or below or inPerson or plan.openPickup) then
+--- a/NQT/LevelGuidePlanBoard.lua
++++ b/NQT/LevelGuidePlanBoard.lua
+@@ -54,10 +54,10 @@
+     local p,q=a.token,b.token
+     if p or q then
+         if type(p)~="table" or type(q)~="table" then return false end
+-        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID"}) do
++        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
+             if p[k]~=q[k] then return false end
+         end
+-        if (p.prepContactCompare or p.inPerson) and p.exactPickupXP~=q.exactPickupXP then return false end
++        if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
+     end
+     if (a.dungeonRewardCourse or b.dungeonRewardCourse)
+         and not AT.SameLevelingDungeonRewardCourse(a.dungeonRewardCourse,b.dungeonRewardCourse) then return false end
+@@ -612,7 +612,7 @@
+                 c.otherPickup:SetShown(c.prepSibling~=nil)
+                 box(c.use,c,width-124,actionY,112,24)
+                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
+-                local openedOffer=p and dungeon and p.token and p.token.inPerson
++                local openedOffer=p and dungeon and p.token and (p.token.inPerson or p.token.earlyMenu)
+                 c.use.caption:SetText(chapterVisible and "Follow chapter" or openedOffer and "Review in guide"
+                     or dungeon and "Use prep plan" or short and "Use next level"
+                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -149,7 +149,9 @@
+                 and e.reportedXP==t.exactPickupXP and e.estimatedXP==0 and e.unknownRewards==0
+                 and (not ready.prepBelowBand or id(t.minPickupLevel) and context.level>=t.minPickupLevel
+                     and t.mapID==t.rawMapID
+-                    and t.method=="detail")) then return end
++                    and (t.method=="detail" or t.earlyMenu==true and context.raid==false
++                        and (t.method=="gossip" or t.method=="greeting") and text(t.actorGUID) and id(t.earlyMenuLevel)
++                        and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity))) then return end
+             -- Early preparation may pay later. It is not a way to earn
+             -- a level now without independent proof of dungeon readiness.
+             if ready.prepBelowBand then e.coversNextLevel=nil end
+@@ -1743,7 +1745,7 @@
+     local a,b=before.token,after.token
+     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
+         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
+-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID"}) do
++    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
+         if a[key]~=b[key] then return false end
+     end
+     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1763
-+## Version: 1.5.1764
+-## Version: 1.5.1764
++## Version: 1.5.1765
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -4788,7 +4788,14 @@
+                 local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
+                 local objectItem=not row.partyOnly and not done and not item and not objectWork
+                     and call(AT.GetRankQuestObjectItemState,row.id,o)
+-                local acquisition=not done and (objectWork or objectItem or call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o))
++                local acquisition,unused,campingSkill
++                if not done then
++                    acquisition=objectWork or objectItem
++                    if not acquisition then
++                        acquisition,unused,campingSkill=call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o,
++                            not row.partyOnly and lifecycle.campingView or nil)
++                    end
++                end
+                 local fieldHint=not row.partyOnly and not done and not acquisition
+                     and (call(AT.GetRankQuestNativeFieldHint,row.id,o)
+                         or call(AT.GetRankQuestExplorationHint,row.id,o,list))
+@@ -4873,6 +4880,7 @@
+                         acquisition,fusedToolMethod,knownToolMethods=lifecycle.mergeShownRankTool(row.id,item,acquisition,list,toolMerge)
+                     end
+                     add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
++                    if id(campingSkill) and lifecycle.campingView then lifecycle.campingView.shown[campingSkill]=true end
+                 elseif names and #names>0 then
+                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
+                     if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
+@@ -5681,6 +5689,28 @@
+     end
+ end
+ 
++function lifecycle.campingSet(wanted)
++    if not lifecycle.watcher or lifecycle.campingActive==wanted then return end
++    local fn=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
++    if type(fn)=="function" and pcall(fn,lifecycle.watcher,"SKILL_LINES_CHANGED") then
++        lifecycle.campingActive=wanted
++    end
++end
++function lifecycle.campingStop()
++    lifecycle.campingView=nil
++    lifecycle.campingSet(false)
++end
++function lifecycle.campingChanged()
++    if not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
++        or hud.IsVisible and not hud:IsVisible() then return end
++    local batch=lifecycle.campingView
++    if not batch then return end
++    for skill in pairs(batch.shown) do
++        local now=call(AT.ReadRankCampingBaseSkill,skill) or false
++        if now~=batch.ranks[skill] then pushRefresh();return end
++    end
++end
++
+ local function arrange()
+     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
+     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
+@@ -5940,6 +5970,13 @@
+     local feeView={maximum=0}
+     lifecycle.feeView=feeView
+     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
++    if type(AT.ReadRankCampingBaseSkill)=="function" then
++        local view=lifecycle.campingView
++        if view then
++            for skill in pairs(view.ranks) do view.ranks[skill]=nil end
++            for skill in pairs(view.shown) do view.shown[skill]=nil end
++        else lifecycle.campingView={ranks={},shown={}} end
++    else lifecycle.campingStop() end
+     for _,e in ipairs(visual) do
+         if e.group then
+             shownGroups=shownGroups+1
+@@ -6103,6 +6140,7 @@
+     end
+     lifecycle.bankCountPass=nil
+     lifecycle.standingSet(lifecycle.standingView and next(lifecycle.standingView.pointGoals)~=nil or false)
++    lifecycle.campingSet(lifecycle.campingView and next(lifecycle.campingView.shown)~=nil or false)
+     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
+     for n=shownRows+1,#hud.rows do
+         local row=hud.rows[n]
+@@ -6321,7 +6359,7 @@
+         lifecycle.clockStop()
+         lifecycle.feeView=nil
+         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
+-        lifecycle.standingStop()
++        lifecycle.standingStop();lifecycle.campingStop()
+     end
+     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
+     if not lifecycle.wants() then
+@@ -6818,7 +6856,7 @@
+     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
+     hud:SetScript("OnShow",lifecycle.clockViewport)
+     hud:SetScript("OnHide",function()
+-        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop()
++        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop();lifecycle.campingStop()
+     end)
+     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
+     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
+@@ -6849,6 +6887,7 @@
+         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
+         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
+         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
++        if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
+         if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
+             if event~="PLAYERBANKSLOTS_CHANGED" then lifecycle.bankOpen=event=="BANKFRAME_OPENED" end
+             if lifecycle.bankInterest and hud:IsShown() and not AT.db.questHUDCollapsed then pushRefresh() end
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -4669,6 +4669,21 @@
- -- A reported exploration requirement is not a waypoint or known walk.
- -- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.
- local exactExplorationDirections={
-+    -- Additional exact current b71346 trigger and criterion actions.
-+    [62]={"The Fargodeep Mine",12,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385474,44590,nil,19,0,"Scout Fargodeep Mine south of Goldshire, between the Stonefield and Maclure homesteads.",nil}},true,0},
-+    [578]={"The Stone of the Tides",33,"55155555b1354c4d","Alliance",{[71346]=true},1,{{385482,196,nil,10,1,"Scout the haunted island in Stranglethorn. The report mentions water elementals and a goblin mage; return the findings to Baron Revilgaz in Booty Bay.",nil}},true,0},
-+    [944]={"The Master's Glaive",148,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385489,223,nil,10,0,"Scout the Master's Glaive in southern Darkshore. Then use the Phial of Scrying to create a bowl and speak to Onu through it.",nil}},true,0},
-+    [1149]={"Test of Faith",400,"ffffffffffffffff","",{[71346]=true},1,{{385491,246,nil,10,1,"For the quest trial, leap from the planks overlooking Thousand Needles.",nil}},true,0},
-+    [1448]={"In Search of The Temple",1519,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385492,362,nil,10,1,"Search for the Temple of Atal'Hakkar in the Swamp of Sorrows before reporting to Brohann Caskbelly in Stormwind.",nil}},true,0},
-+    [1658]={"Crashing the Wickerman Festival",0,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385504,3991,nil,10,1,"Scout the Wickerman Festival in Tirisfal Glades, mind the festival guards, then report to Sergeant Hartman in Southshore.",nil}},true,0},
-+    [1719]={"The Affray",0,"ffffffffffffffff","",{[71346]=true},2,{{385495,522,nil,10,1,"Step on the grate in the center of the crowd on Fray Island. Twiggy Flathead will send challengers before Big Will.",nil}},true,1},
-+    [4811]={"The Red Crystal",148,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385519,2486,nil,10,1,"Look east of Auberdine along Darkshore's mountain wall for the large red crystal where the moonkin gather.",nil}},true,0},
-+    [6025]={"Unfinished Business",28,"ffffffffffffffff","",{[71346]=true},1,{{385496,3366,nil,10,1,"Enter Hearthglen and find a high vantage point that overlooks the town to scout the Scarlet Crusade.",nil}},true,0},
-+    [9260]={"Investigate the Scourge of Stormwind",0,"55155555b1354c4d","Alliance",{[71346]=true},2,{{385505,4092,nil,10,1,"Investigate the glowing rune circle by the Scourge encampment outside Stormwind. The Dim Necrotic Stones are a separate pickup.",nil}},true,0},
-+    [9261]={"Investigate the Scourge of Ironforge",0,"55155555b1354c4d","Alliance",{[71346]=true},2,{{385506,4098,nil,10,1,"Investigate the glowing rune circle by the Scourge encampment outside Ironforge. The Dim Necrotic Stones are a separate pickup.",nil}},true,0},
-+    [9262]={"Investigate the Scourge of Darnassus",0,"55155555b1354c4d","Alliance",{[71346]=true},2,{{385510,4104,nil,10,1,"Investigate the glowing rune circle by the Scourge encampment outside Darnassus. The Dim Necrotic Stones are a separate pickup.",nil}},true,0},
-+    [92474]={"Falling With Style",16593,"0000000300000000","",{[71346]=true},1,{{471661,224937,nil,14,1,"Jump from the Thendal Grove watchtower and use Walk on Air as you fall.",nil}},true,0},
-+    [99108]={"Sparring Match",215,"aa2aaaaa4e0ab3b2","Horde",{[71346]=true},1,{{479385,234591,"player duels won or novice warriors defeated",14,1,"Win three player duels or defeat three Novice Warriors in the training arena. Either is a way to finish Tang Stonehoof's task.",3}},true,0},
-     [25]={"Stonetalon Standstill",331,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},2,{{385521,2926,nil,10,1,"Scout the lakeside gazebo overlooking the Alliance outpost on Mystral Lake, southwest of Splintertree Post."}}},
-     [76]={"The Jasperlode Mine",12,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},1,{{385473,87,nil,10,1,"Follow the road east to the Tower of Azora, then head north into the foothills to reach Jasperlode Mine."}}},
-     [201]={"Investigate the Camp",33,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},1,{{385476,98,nil,10,1,"Find the hunters’ camp upstream of the Venture Company mining camp on Lake Nazferiti."}}},
-@@ -4695,6 +4710,7 @@
-     local k,t=o.type,o.objectiveType
-     if not public(k,"string") or not (public(t,"nil") or public(t,"number") and t==typ) then return false end
-     if typ==3 then return k=="talk" or k=="talkTo" or k=="monster" and t==3 end
-+    if typ==14 then return k=="criteriaTree" or k=="criteria" or k=="event" and t==14 end
-     if k=="event" or k=="areatrigger" then return true end
-     if typ==19 then return k=="areaTriggerEnter" or k=="areaTrigger" end
-     return k=="areaTrigger"
-@@ -4702,6 +4718,14 @@
- local function explorationProgressMatches(o,r)
-     if not public(o.finished,"boolean") or o.finished then return false end
-     local need,have=o.numRequired,o.numFulfilled
-+    -- The native Sparring Match template is binary, but the stated player
-+    -- requirement is three. Keep a readable partial counter live if offered.
-+    if r[7] and public(need,"number") and need==r[7] then
-+        if not public(have,"number") or have%1~=0 or have<0 or have>=need or not public(o.text,"string")
-+            or #o.text>190 then return false end
-+        local observed,total=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("(%d+)%s*/%s*(%d+)")
-+        return not observed or tonumber(observed)==have and tonumber(total)==need
-+    end
-     local needOne=r[5]==1
-     if not (public(need,"nil") or public(need,"number") and (need==1 or not needOne and need==0))
-         or not (public(have,"nil") or public(have,"number") and have==0) then return false end
-@@ -4734,18 +4758,40 @@
-         if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-             or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+@@ -466,10 +466,10 @@
      end
-+    if p[8] then
-+        local logIndex=value(Q and Q.GetLogIndexForQuestID,qid)
-+        local info=pos(logIndex) and value(Q and Q.GetInfo,logIndex)
-+        if not public(info,"table") or not pos(info.questID) or info.questID~=qid or not public(info.title,"string") or info.title~=p[1]
-+            or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden)
-+            or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
-+        for _,state in ipairs({"ReadyForTurnIn","IsComplete","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
-+            local read=Q and Q[state]
-+            if type(read)=="function" then
-+                local ok,v=pcall(read,qid)
-+                if not ok or not (state~="ReadyForTurnIn" and public(v,"nil") or public(v,"boolean") and not v
-+                    or public(v,"number") and v==0) then return end
-+            elseif state=="ReadyForTurnIn" or not public(read,"nil") then return end
-+        end
-+        if not (public(info.isComplete,"nil") or public(info.isComplete,"boolean") and not info.isComplete
-+            or public(info.isComplete,"number") and info.isComplete==0) then return end
-+        if p[9]>0 then
-+            local ok,_,_,class=pcall(UnitClass,"player")
-+            if not ok or not pos(class) or class~=p[9] then return end
-+        end
+     return action[3]
+ end
+-function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
++function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective,campingView)
+     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
+-    local training=AT.GetRankQuestNativeTrainingHint(qid,item,objective)
+-    if training then return training end
++    local training,skill=AT.GetRankQuestNativeTrainingHint(qid,item,objective,campingView)
++    if training then return training,nil,skill end
+     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
+     if objectAction then return objectAction end
+     -- Native Ley of the Land: this collection is performed with the supplied wand.
+@@ -2001,7 +2001,53 @@
+     if left and (tonumber(left)~=(wantDone and 1 or 0) or tonumber(right)~=1) then return false end
+     return true
+ end
+-function AT.GetRankQuestNativeTrainingHint(qid,item,o)
++-- Use current unmodified skill ranks, not temporary bonuses or another
++-- profession's similarly named line. No learned/ready state is inferred.
++local campingSkillLines={
++    Alchemy=171,Blacksmithing=164,Enchanting=333,Engineering=202,["First Aid"]=129,Fishing=356,
++    Herbalism=182,Leatherworking=165,Mining=186,Skinning=393,Tailoring=197,
++}
++function AT.ReadRankCampingBaseSkill(skill)
++    if not pos(skill) then return end
++    local api=C_SkillInfo
++    local data=value(api and api.GetSkillLineInfoByID,skill)
++    if not public(data,"table") or not pos(data.skillID) or data.skillID~=skill
++        or not public(data.isHeader,"boolean") or data.isHeader then return end
++    local rank=data.rank
++    if public(rank,"number") and rank>=0 and rank<=1000 and rank%1==0 then return rank end
++end
++local function exactCampingSkillCard(qid,o,view,p)
++    if not public(view,"table") or not public(view.ranks,"table")
++        or not nativeActionIdentity(o,{"questID","questId"},qid)
++        or not nativeActionIdentity(o,{"objectiveType","typeId","typeID"},14) then return end
++    local name=p[4]:match("^Camping 101: (.+)$")
++    local line=campingSkillLines[name]
++    if not line or p[1][3]~="raise your "..name:lower().." skill to 20" then return end
++    local Q=C_QuestLog
++    local ix=value(Q and Q.GetLogIndexForQuestID,qid)
++    local info=pos(ix) and value(Q and Q.GetInfo,ix)
++    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
++        or not public(info.title,"string") or info.title~=p[4]
++        or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden) then return end
++    local function clear(status)
++        return public(status,"nil") or public(status,"boolean") and not status or public(status,"number") and status==0
 +    end
-     local index
-     for _,r in ipairs(p[7]) do
--        if explorationKind(o,r[4]) and explorationProgressMatches(o,r) then
-+        if explorationKind(o,r[4]) and explorationProgressMatches(o,r)
-+            and (not p[8] or nativeActionIdentity(o,{"typeId","typeID"},r[4])) then
-             local requiredCaption=r[3]
-             local caption=cleanObjective(o.text)
-             if caption then caption=caption:gsub("[%.!]+$","") end
-             if not requiredCaption or caption==requiredCaption then
--                local subjects=r[4]==3 and fieldNPCSubject or fieldAreaSubject
-+                local subjects=r[4]==3 and fieldNPCSubject or r[4]==14 and fieldCriteriaSubject or fieldAreaSubject
-                 local recordOK,recordID=nativeActionIdentity(o,fieldRecordFields,r[1])
-                 local objectOK,objectID=nativeActionIdentity(o,fieldGenericSubject,r[2])
-                 local typeOK,typedID=nativeActionIdentity(o,subjects,r[2])
--                local indistinct=o.type=="event" and public(o.objectiveType,"nil") and not requiredCaption
-+                local indistinct=o.type=="event" and public(o.objectiveType,"nil") and (p[8] or not requiredCaption)
-                 if recordOK and objectOK and typeOK and (not indistinct or recordID or objectID or typedID) then
-                     for _,family in ipairs(fieldTypedSubjects) do
-                         if family~=subjects then
++    if not clear(info.isComplete) then return end
++    for _,flag in ipairs({"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
++        local fn=Q and Q[flag]
++        if public(fn,"function") then
++            local ok,state=pcall(fn,qid)
++            if not ok or not clear(state) or flag=="ReadyForTurnIn" and public(state,"nil") then return end
++        elseif flag=="ReadyForTurnIn" or not public(fn,"nil") then return end
++    end
++    local rank=view.ranks[line]
++    if rank==nil then
++        rank=AT.ReadRankCampingBaseSkill(line)
++        view.ranks[line]=rank or false
++    end
++    return line,rank
++end
++function AT.GetRankQuestNativeTrainingHint(qid,item,o,campingView)
+     local p=pos(qid) and nativeTrainingObjectives[qid]
+     if not p or not public(item,"nil") or not english() then return end
+     local sit=nativeTrainingProgress(o,p[1],false)
+@@ -2050,7 +2096,16 @@
+     end
+     -- The native criterion is profession skill, not purchased training or
+     -- readiness for the recipe. It does not have to be trained at this NPC.
+-    return "At skill 20, speak with "..(p[6]=="Strange Hermit" and "the " or "")..p[6]..place.." for the camping recipe"
++    local trainer=(p[6]=="Strange Hermit" and "the " or "")..p[6]..place
++    local line,rank=exactCampingSkillCard(qid,o,campingView,p)
++    if public(rank,"number") then
++        if rank<20 then
++            return ("Base skill %d/20. Then speak with %s for the camping recipe"):format(rank,trainer),line
++        end
++        -- The objective is still pending. Only WoW can mark it complete.
++        return ("Base skill %d (needs 20). Speak with %s for the camping recipe"):format(rank,trainer),line
++    end
++    return "At skill 20, speak with "..trainer.." for the camping recipe",line
+ end
+ 
+ -- One read-only next step for exact, active tool quests. Match live identities,
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -585,6 +585,8 @@
+@@ -358,6 +358,8 @@
  
- Rank Quest shows the exact recipient for selected single-item deliveries before the client marks the quest ready. Readable bag-only counts distinguish a carried item from one not in your bags; no inventory claim is made when that count is unavailable. Existing Ready to Turn In behavior, objectives, and tracking are unchanged. Recipient and item matches use [Efficient Games’ pinned native Forever b71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
  
-+Rank Quest adds passive instructions for selected exact unfinished Forever b71346 scouting triggers and training criteria. It shows what to inspect or which ability the quest asks the player to use, with no coordinates, key presses, combat actions, PvP queue, or assumption that a seasonal quest is available. Source: [Efficient Games’ pin for the current exact English native quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Rank Quest shows the current **base profession rank** toward skill 20 on verified active Camping 101 objectives, alongside the same exact trainer. Temporary bonuses do not count in this display. If WoW has not reported the matching base skill, the original trainer instruction remains without a progress number or a ready claim. Only the expanded Rank list with relevant instructions listens for changes; no extra polling. See [Blizzard’s Forever Camping guide](https://news.blizzard.com/en-gb/article/24301516/gather-around-the-campfire-in-world-of-warcraft-forever).
 +
- Rank Quest names selected world objects listed for the exact unfinished quest item in **Forever b71346**. These notes use the matching native quest and world-object templates, not corpse assumptions, map pins, open counts, live object guarantees, or drop percentages. They disappear when the counter is satisfied or WoW marks the quest ready and do not change existing targeting or loot evidence. Source: [Efficient Games’ pinned Forever b71346 quest and object exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
  
- Rank Quest can show selected creature names that the Forever b71346 client lists for the exact unfinished quest item, including the owls for Wicked Wisdom and the Frostmane troll for Call of Earth. Listed sources are separate from recorded loot samples and do not confirm a spawn, chance, or new target. Existing creature portraits and controls remain unchanged. Data from [Efficient Games](https://efficient.games), [pinned Forever client exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ Rank Quest shows how many mount previews are left on verified first-mount and epic-mount quests. It names the recorded quest region, then calls out the reward choice when the last exact native preview is checked. The original preview entries stay visible. These presentation notes do not purchase, inspect, target, track or choose a mount. Exact English quest and objective identities are adapted from [Efficient Games’ pinned Forever quest exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
