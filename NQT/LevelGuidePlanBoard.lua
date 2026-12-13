@@ -73,7 +73,12 @@ local function samePreview(a,b)
         if (x==nil)~=(y==nil) then return false end
         if x then
             for _,k in ipairs({"kind","questID","actor","itemID","mapID","x","y","title","detail","routeEvidence","actionable"}) do
-                if x[k]~=y[k] then return false end
+                -- Exact held-stage text can update in place. The quest,
+                -- preparation/selection, reward and every action remain
+                -- subject to the ordinary stale-preview identity checks.
+                local captionRefresh=k=="detail" and x.kind=="objectives" and y.kind=="objectives"
+                    and x.liveDungeonProgress and y.liveDungeonProgress
+                if x[k]~=y[k] and not captionRefresh then return false end
             end
         end
     end

@@ -9632,7 +9632,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,q in ipairs(remaining.own.members) do
                 if q.held then
                     steps[#steps+1]={kind="objectives",title=q.name,questID=q.questID,
-                        detail="Already in your quest log. Continue its unfinished objectives.",routeEvidence="unknown"}
+                        detail=read(AT.GetLevelingHeldDungeonObjectiveText,q.progress)
+                            or "Already in your quest log. Continue its unfinished objectives.",
+                        liveDungeonProgress=true,routeEvidence="unknown"}
                 end
             end
         end

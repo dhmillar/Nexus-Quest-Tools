@@ -3678,6 +3678,40 @@ lifecycle.bankTurnInProfiles={
 }
 lifecycle.bankClothNames={[2592]="Wool Cloth",[4306]="Silk Cloth",[4338]="Mageweave Cloth",[14047]="Runecloth"}
 lifecycle.bankBuildBits={[71139]=1,[71309]=2,[71346]=4}
+-- Exact authored food, recipe and trade hand-ins, not generic drop odds or Writs.
+-- Efficient Games Forever b71346 enUS quest templates (CC BY 4.0);
+-- 6870e125d9e7f0b19f3a300e18d5bc9f1edea639. Native match never reserves stock.
+lifecycle.bankOrdinaryProfiles={
+    [22]={1,40,"Goretusk Liver Pie","ffffffffffffffff",{{380107,723,8,"Goretusk Liver",0}}},
+    [38]={1,40,"Westfall Stew","ffffffffffffffff",{{380058,729,3,"Stringy Vulture Meat",0},{380059,730,3,"Murloc Eye",1},{380060,731,3,"Goretusk Snout",2},{380061,732,3,"Okra",3}}},
+    [92]={1,44,"Redridge Goulash","ffffffffffffffff",{{380896,2296,5,"Great Goretusk Snout",0},{380897,1080,5,"Tough Condor Meat",1},{380898,1081,5,"Crisp Spider Meat",2}}},
+    [93]={1,10,"Dusky Crab Cakes","ffffffffffffffff",{{380143,2251,6,"Gooey Spider Leg",0}}},
+    [317]={1,1,"Stocking Jetsteam","ffffffffffffffff",{{380195,769,4,"Chunk of Boar Meat",0},{380196,6952,2,"Thick Bear Fur",1}}},
+    [2758]={1,0,"The Origins of Smithing","ffffffffffffffff",{{381140,6040,6,"Golden Scale Bracers",0}}},
+    [2761]={0,0,"Smelt On, Smelt Off","ffffffffffffffff",{{381710,3575,40,"Iron Bar",0},{381711,3860,40,"Mithril Bar",1}}},
+    [2762]={0,0,"The Great Silver Deceiver","ffffffffffffffff",{{381877,3860,40,"Mithril Bar",0},{381878,6037,5,"Truesilver Bar",1}}},
+    [2763]={0,0,"The Art of the Imbue","ffffffffffffffff",{{381624,3860,40,"Mithril Bar",0},{381625,3864,4,"Citrine",1}}},
+    [2771]={0,0,"A Good Head On Your Shoulders","ffffffffffffffff",{{381723,7931,2,"Mithril Coif",0},{381724,7928,1,"Ornate Mithril Shoulders",1}}},
+    [2772]={0,0,"The World At Your Feet","ffffffffffffffff",{{381809,7933,2,"Heavy Mithril Boots",0},{381810,7926,1,"Ornate Mithril Pants",1}}},
+    [2773]={0,0,"The Mithril Kid","ffffffffffffffff",{{380074,7930,2,"Heavy Mithril Breastplate",0},{380075,7927,1,"Ornate Mithril Gloves",1}}},
+    [4161]={1,0,"Recipe of the Kaldorei","ffffffffffffffff",{{382372,5465,7,"Small Spider Leg",0}}},
+    [5141]={1,0,"Dragonscale Leatherworking","ffffffffffffffff",{{382222,8203,2,"Tough Scorpid Breastplate",0},{382223,8204,2,"Tough Scorpid Gloves",1},{382224,8165,10,"Worn Dragonscale",2}}},
+    [5143]={1,0,"Tribal Leatherworking","ffffffffffffffff",{{381666,8211,1,"Wild Leather Vest",0},{381667,8214,1,"Wild Leather Helmet",1}}},
+    [5144]={1,0,"Elemental Leatherworking","ffffffffffffffff",{{382112,7077,2,"Heart of Fire",0},{382113,7079,2,"Globe of Water",1},{382114,7075,2,"Core of Earth",2},{382115,7081,2,"Breath of Wind",3}}},
+    [5145]={2,0,"Dragonscale Leatherworking","ffffffffffffffff",{{381605,8203,2,"Tough Scorpid Breastplate",0},{381606,8204,2,"Tough Scorpid Gloves",1},{381607,8165,10,"Worn Dragonscale",2}}},
+    [5146]={2,0,"Elemental Leatherworking","ffffffffffffffff",{{381786,7077,2,"Heart of Fire",0},{381787,7079,2,"Globe of Water",1},{381788,7075,2,"Core of Earth",2},{381789,7081,2,"Breath of Wind",3}}},
+    [5148]={2,0,"Tribal Leatherworking","ffffffffffffffff",{{381703,8211,1,"Wild Leather Vest",0},{381704,8214,1,"Wild Leather Helmet",1}}},
+    [5283]={1,0,"The Art of the Armorsmith","ffffffffffffffff",{{381947,7937,4,"Ornate Mithril Helm",0},{381948,7936,2,"Ornate Mithril Boots",1},{381949,7935,1,"Ornate Mithril Breastplate",2}}},
+    [5302]={2,0,"The Way of the Weaponsmith","ffffffffffffffff",{{383047,3853,4,"Moonsteel Broadsword",0},{383048,3855,4,"Massive Iron Axe",1},{383049,7941,2,"Heavy Mithril Axe",2},{383050,7945,2,"Big Black Mace",3}}},
+    [80241]={1,0,"The Origins of Smithing","ffffffffffffffff",{{447568,6040,6,"Golden Scale Bracers",0}}},
+    [86776]={1,38,"Ingredients for the Forge","55155555b1354c4d",{{476974,2841,10,"Bronze Bar",1}}},
+    [92109]={1,40,"My First Alchemy Set","55155555b1354c4d",{{464212,3371,5,"Empty Vial",0},{464213,2447,5,"Peacebloom",1},{464214,765,5,"Silverleaf",2}}},
+    [92433]={1,616,"Now We're Cooking","55155555b1354c4d",{{464701,250065,6,"Savory Stag Sliders",0}}},
+    [94974]={2,16842,"Key Ingredients","aa2aaaaa4e0ab3b2",{{469488,4304,4,"Thick Leather",1},{469487,3575,12,"Iron Bar",0}}},
+    [94981]={1,16842,"Key Ingredients","55155555b1354c4d",{{469516,4304,4,"Thick Leather",1},{469517,3575,12,"Iron Bar",0}}},
+    [95982]={0,16591,"Not My Circus","ffffffffffffffff",{{471736,274971,10,"Briny Seafood Stew",1}}},
+    [97119]={2,616,"Now We're Cooking","aa2aaaaa4e0ab3b2",{{475123,250065,6,"Savory Stag Sliders",0}}},
+}
 function lifecycle.bankReadQuantity(value)
     return is(value,"number") and value>=0 and value<2^53 and value%1==0 and value or nil
 end
@@ -3710,6 +3744,68 @@ function lifecycle.bankTurnInHint(row,o,item)
     if not have or have>=need or not lifecycle.currentVendorQuest(row.id) then return end
     local count,scope=lifecycle.bankStockForMissing(item,have)
     if count then return ("Bank stock: %d (%s) · retrieve first"):format(count,scope) end
+end
+
+function lifecycle.bankOrdinaryTurnInHint(row,o,item,list)
+    local p=lifecycle.bankOrdinaryProfiles[row.id]
+    if not p or row.partyOnly or lifecycle.bankCountPass==nil
+        or not is(list,"table") or #list<1 or #list>16 or field(o,"finished")~=false then return end
+    local locale=call(GetLocale)
+    local version,build=call(GetBuildInfo)
+    if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[1]~=0 and p[1]~=side then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+    if not def or def[3]~=p[2] or def[5]~=p[4]
+        or row.title~=p[3] or def[9]~=p[3] or call(Q.GetTitleForQuestID,row.id)~=p[3] then return end
+    if p[4]~="ffffffffffffffff" then
+        local _,_,race=call(UnitRace,"player")
+        if not id(race) or call(AT.QuestCatalogRaceAllows,p[4],race,side)~=true then return end
+    end
+    local exact,have
+    for _,r in ipairs(p[5]) do
+        if not item or item==r[2] then
+            local caption,record,need,count=lifecycle.vendorObjectiveProof(row.id,o,r[2],r[4],true)
+            if caption and need==r[3] and (not record or record==r[1]) then
+                if exact then return end
+                exact,have=r,count
+            end
+        end
+    end
+    if not exact or not lifecycle.bankReadQuantity(field(o,"numFulfilled"))
+        or not lifecycle.bankReadQuantity(field(o,"numRequired")) then return end
+    for _,key in ipairs({"typeID","typeId","storageIndex"}) do
+        local found=o[key]
+        if not ordinary(found) or found~=nil and found~=(key=="storageIndex" and exact[5] or 1) then return end
+    end
+    local matches=0
+    for _,other in ipairs(list) do
+        if not is(other,"table") then return end
+        local text=field(other,"text")
+        local label=is(text,"string") and dropName(text:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1"))
+        local rec,valid=lifecycle.overflowRecord(other)
+        if other==o or rec==exact[1] or label and label:lower()==exact[4]:lower()
+            and field(other,"type")=="item" then
+            if not valid then return end
+            matches=matches+1
+        end
+    end
+    if matches~=1 or call(Q.IsOnQuest,row.id)~=true or call(Q.ReadyForTurnIn,row.id)~=false then return end
+    local index=call(Q.GetLogIndexForQuestID,row.id)
+    local info=id(index) and call(Q.GetInfo,index)
+    if field(info,"questID")~=row.id or field(info,"title")~=p[3]
+        or not (ordinary(info.isHidden) and (info.isHidden==nil or info.isHidden==false))
+        or not lifecycle.supplementalToolStillActive(row.id,info) then return end
+    if type(Q.IsQuestFlaggedCompleted)~="function" then return end
+    local ok,paid=pcall(Q.IsQuestFlaggedCompleted,row.id)
+    if not ok or not ordinary(paid) or (paid~=false and paid~=0) then return end
+    local stored,scope=lifecycle.bankStockForMissing(exact[2],have)
+    if not stored then return end
+    local left=exact[3]-have-stored
+    return ("Bank stock: %d (%s) · retrieve first"):format(stored,scope)
+        ..(left>0 and (" · %d still missing"):format(left) or "")
 end
 
 -- Keep one native bank/bag lookup per item per render across both display
@@ -5483,6 +5579,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         end
                     end
                     local bankNote=lifecycle.bankTurnInHint(row,o,item)
+                        or lifecycle.bankOrdinaryTurnInHint(row,o,item,list)
                     if bankNote then add(bankNote,0,.72,.86,1) end
                     local landmark=lifecycle.incursionItemLandmark(row,o,item,list)
                     if landmark then add(landmark,0,.56,.86,.83) end

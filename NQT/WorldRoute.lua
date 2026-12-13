@@ -1139,9 +1139,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
     local pad
     if not mw and AT.IsOpenMapPadSurfaceActive() then
-        -- Draw only an existing manual walk. Controller support neither
-        -- supplies a target nor changes route/arrival state.
-        if waypoint and status=="routed" and controllerWalkPhase() then
+        -- The controller can display a previously solved manual walk or
+        -- the one exact current native nearby objective. Neither supplies
+        -- a target, changes focus, or grants any route/arrival authority.
+        local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="nearby"
+        if (waypoint or auto) and status=="routed" and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
         if not pad then suspendWorldProjection("OpenMap controller view");return end
@@ -1161,6 +1163,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
+    if pad and not waypoint then
+        pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module)
+        if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
+    end
     if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
         -- All manual destinations share the same internal ID. A pin can
         -- move between the walking update and world painting; require the
@@ -1599,20 +1605,34 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             suspendWorldProjection("OpenMap controller viewport changed")
             return
         end
-        local q,source=call(AT.GetWalkingNavigationID)
-        local p,o,rawChart=call(AT.GetSelectedUserWaypoint)
-        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
-        if not finite(q) or q~=quest or source~="waypoint" or not finite(epoch) or epoch~=pad.epoch
-            or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
-            or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
-            or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
-            or not controllerPinOwner(p,o,rawChart)
-            or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
-            or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
-            or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
-            or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad" then
-            suspendWorldProjection("OpenMap controller route changed")
-            return
+        if pad.auto then
+            local q,source=call(AT.GetWalkingNavigationID)
+            local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+            if not finite(q) or q~=quest or not clean(source) or source~="nearby" or not finite(epoch) or epoch~=pad.epoch
+                or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
+                or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
+                or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
+                or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad"
+                or call(pad.auto)~=true then
+                suspendWorldProjection("OpenMap controller objective changed")
+                return
+            end
+        else
+            local q,source=call(AT.GetWalkingNavigationID)
+            local p,o,rawChart=call(AT.GetSelectedUserWaypoint)
+            local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+            if not finite(q) or q~=quest or source~="waypoint" or not finite(epoch) or epoch~=pad.epoch
+                or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
+                or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
+                or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
+                or not controllerPinOwner(p,o,rawChart)
+                or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
+                or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
+                or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
+                or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad" then
+                suspendWorldProjection("OpenMap controller route changed")
+                return
+            end
         end
     end
     for i=used+1,#lines do

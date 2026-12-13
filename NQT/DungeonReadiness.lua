@@ -1482,7 +1482,7 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex)
     local live=safe(Q.GetQuestObjectives,id)
     if not (usable(recipe,"table") and #recipe>=1 and #recipe<=8
         and usable(live,"table") and #live==#recipe) then return end
-    local shapes={}
+    local shapes,entities={},{}
     for i=1,#recipe do
         local o=recipe[i]
         local kind=field(o,1)
@@ -1490,8 +1490,15 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex)
         if (kind~=1 and kind~=2) or not positive(units) then return end
         local k=(kind==1 and "monster" or "item")..":"..units
         shapes[k]=(shapes[k] or 0)+1
+        local entity=field(o,2)
+        if positive(entity) then
+            if not entities[k] then entities[k]={} end
+            entities[k][#entities[k]+1]=entity
+        end
     end
     local pending,nativeCount
+    local progress,seen={total=#recipe,complete=0},{ }
+    local readable=true
     for k in pairs(live) do
         if not positive(k) or k>#recipe then return end
         nativeCount=(nativeCount or 0)+1
@@ -1505,9 +1512,49 @@ local function heldDungeonPayout(q,def,snapshot,strictIndex)
         local k=kind..":"..units
         if not shapes[k] or shapes[k]==0 then return end
         shapes[k]=shapes[k]-1
+        -- Never name a contradictory native alias. This annotation does
+        -- not alter the prior course's reward/admission proof.
+        local compatible
+        for _,object in ipairs(entities[k] or {}) do
+            local matches,explicit=counterIdentity(o,kind=="item" and itemAliases or npcAliases,object)
+            local typed=kind..":"..object
+            if matches and (not explicit or not seen[typed]) then
+                if explicit then seen[typed]=true end
+                compatible=true
+                break
+            end
+        end
+        if not compatible then readable=false end
+        if done then progress.complete=progress.complete+1
+        elseif not pending then
+            local label=field(o,"text")
+            progress.name=title(label) and label or nil
+            progress.credit,progress.required=credit,units
+            progress.ordinary=progress.name and safe(AT.IsScriptedQuestObjective,id,o,progress.name)==false
+        end
         pending=pending or not done
     end
+    if pending and readable then
+        progress.near=progress.ordinary and progress.required-progress.credit==1
+            and progress.total-progress.complete==1 and (progress.complete>0 or progress.credit>0)
+        return true,progress
+    end
     return pending
+end
+
+function AT.GetLevelingHeldDungeonObjectiveText(progress)
+    if not (usable(progress,"table") and positive(field(progress,"total")) and number(field(progress,"complete"))) then return end
+    local label=field(progress,"name")
+    if not title(label) then
+        if progress.complete>0 then return ("%d/%d objectives done. Check the next in your quest log. Already in your log."):format(progress.complete,progress.total) end
+        return
+    end
+    local credit,required=field(progress,"credit"),field(progress,"required")
+    if not (number(credit) and positive(required) and credit<required) then return end
+    local counter=("%d/%d"):format(credit,required)
+    if not label:find(counter,1,true) then label=label.." ("..counter..")" end
+    return "Next: "..label..(progress.total>1 and ("; %d/%d objectives done"):format(progress.complete,progress.total) or "")
+        ..". Already in your log."
 end
 
 local function dungeonHasDependency(from,to,known,db,place)
@@ -1577,8 +1624,11 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
                 and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
                 and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsQuestTrivial,id)==false
                 and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.GetRequiredMoney,id)==0) then return end
+            local progress
             if held then
-                if not heldDungeonPayout(q,def,snapshot) then return end
+                local unfinished
+                unfinished,progress=heldDungeonPayout(q,def,snapshot)
+                if not unfinished then return end
             elseif not (r.stillUnheld and comparePrepContact(p,owner,guid,map) and p.method=="map_offer"
                 and safe(Q and Q.IsOnQuest,id)==false and (not withHeld
                     or safe(_G.GetQuestLogRewardXP,id)==q.exactXP)) then return end
@@ -1598,7 +1648,7 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
             ids[id],variants[q.name]=true,true
             if held then
                 heldCount=heldCount+1
-                members[#members+1]={questID=id,name=q.name,xp=q.exactXP,held=true}
+                members[#members+1]={questID=id,name=q.name,xp=q.exactXP,held=true,progress=progress}
             else
                 pickupCount=pickupCount+1
                 members[#members+1]={questID=id,name=q.name,xp=q.exactXP,actor=p.actor,entity=p.entity,x=p.x,y=p.y}
@@ -1658,8 +1708,9 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map)
                 and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
                 and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true
                 and safe(Q.IsQuestDisabledForSession,id)==false and safe(Q.IsQuestTrivial,id)==false
-                and safe(Q.IsRepeatableQuest,id)==false and safe(Q.GetRequiredMoney,id)==0
-                and heldDungeonPayout(q,def,snapshot,true)) then return end
+                and safe(Q.IsRepeatableQuest,id)==false and safe(Q.GetRequiredMoney,id)==0) then return end
+            local unfinished,progress=heldDungeonPayout(q,def,snapshot,true)
+            if not unfinished then return end
             for _,m in ipairs(members) do
                 if dungeonHasDependency(id,m.id,known,db,place) or dungeonHasDependency(m.id,id,known,db,place) then return end
             end
@@ -1671,18 +1722,23 @@ local function buildHeldDungeonReview(plan,place,snapshot,c,owner,guid,map)
                 end
             end
             seen[questName]=true
-            members[#members+1]={id=id,name=questName,xp=q.exactXP}
+            members[#members+1]={id=id,name=questName,xp=q.exactXP,progress=progress}
             amount=amount+q.exactXP
         end
     end
     if #members~=plan.inLogCount then return end
-    table.sort(members,function(a,b) return a.id<b.id end)
+    table.sort(members,function(a,b)
+        local x,y=a.progress and a.progress.near==true,b.progress and b.progress.near==true
+        if (not not x)~=(not not y) then return x==true end
+        return a.id<b.id
+    end)
     local first=members[1]
     local steps={}
     for i,m in ipairs(members) do
         steps[i]={kind="objectives",questID=m.id,title=m.name,
-            detail="Already in your log. Review unfinished objectives in the Dungeon Guide.",
-            actionable=i==1,routeEvidence="none"}
+            detail=AT.GetLevelingHeldDungeonObjectiveText(m.progress)
+                or "Already in your log. Review unfinished objectives in the Dungeon Guide.",
+            liveDungeonProgress=true,actionable=i==1,routeEvidence="none"}
     end
     local entryName=plan.entry.name
     if not title(entryName) then return end

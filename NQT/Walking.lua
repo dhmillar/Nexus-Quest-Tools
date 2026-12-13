@@ -2385,6 +2385,148 @@ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
 end
 
+-- Present only the already-solved native nearby objective on the active
+-- OpenMap controller. A rendered line is not a new target, tracking,
+-- route solve, pin/arrival authority, or permission to use recorded-only
+-- or protected positions.
+function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module)
+    local saved,c=lastPublished,candidateCache
+    local warm=c and c.warmNative
+    local issued=saved and saved.autoController
+    local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
+    if not (saved and c and warm and issued and finite(quest) and quest>0 and goodPlace(goal)
+        and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.turnIn and not saved.road
+        and c.quest==quest and c.map==goal.map and c.key==saved.key and not c.turnIn and not c.stale
+        and exactDryRetryGoal(saved.target,goal) and exactDryRetryGoal(saved.autoAuthority,goal)
+        and exactDryRetryGoal(c.autoAuthority,goal) and clean(path) and type(path)=="table" and path.roadAware==false
+        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+            or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
+    local points=path.waypoints
+    if not clean(points) or type(points)~="table" or #points<2 or #points>512 then return end
+    for i=1,#points do
+        local p=points[i]
+        if not goodPlace(p) or p.map~=goal.map then return end
+    end
+    local side=warm.side
+    local api,addon=OpenMapAPI,OpenMap
+    if not (clean(api) and type(api)=="table" and clean(addon) and type(addon)=="table"
+        and clean(module) and type(module)=="table" and (side=="Alliance" and saved.faction==1 or side=="Horde" and saved.faction==2)
+        and maps and log and stock and settings and character) then return end
+
+    local resolve,pinRead=addon.GetModule,module.WaypointPoint
+    local localRead,globalRead,held,ready,objectives=log.GetNextWaypointForMap,log.GetNextWaypoint,log.IsOnQuest,
+        log.ReadyForTurnIn,log.GetQuestObjectives
+    local watch,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
+    local forward,inverse,pose,best,info,city=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetPlayerMapPosition,
+        maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap
+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
+    local cell=AT.IsBundledRawStockWaypointCell
+    local vec,body,ground,endpoint=CreateVector2D,UnitPosition,AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
+    local build,atlas,worlds,terrain,tiles=issued.build,issued.atlas,issued.worlds,issued.terrain,issued.tiles
+    local epoch=nativePinPlacementRevision
+    local startX,startY,startZ,startWorld
+    local function same()
+        return rawequal(lastPublished,saved) and rawequal(candidateCache,c) and rawequal(path.waypoints,points)
+            and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
+            and rawequal(worlds[issued.world],terrain) and rawequal(terrain.tiles,tiles)
+            and rawequal(C_Map,maps) and rawequal(C_QuestLog,log) and rawequal(C_SuperTrack,stock)
+            and rawequal(AT.char,character) and rawequal(AT.db,settings) and settings.enabled~=false
+            and settings.showQuestRoute~=false and settings.autoFocus==true and warm.generation==warmNativeGeneration
+            and rawequal(warm.maps,maps) and rawequal(warm.owner,character) and rawequal(warm.settings,settings)
+            and rawequal(warm.stock,stock) and rawequal(warm.log,log) and epoch==nativePinPlacementRevision
+            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
+            and rawequal(module.WaypointPoint,pinRead) and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+            and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+            and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetBestMapForUnit,best)
+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.IsCityMap,city) and rawequal(UnitPosition,body)
+            and rawequal(CreateVector2D,vec) and rawequal(AT.IsRecoveredWaypointOriginGround,ground)
+            and rawequal(AT.IsBundledColdOutdoorPin,endpoint) and rawequal(AT.IsBundledRawStockWaypointCell,cell)
+            and rawequal(log.GetNextWaypointForMap,localRead)
+            and rawequal(log.GetNextWaypoint,globalRead) and rawequal(log.IsOnQuest,held)
+            and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.GetQuestObjectives,objectives)
+            and rawequal(stock.GetSuperTrackedQuestID,watch) and rawequal(stock.IsSuperTrackingQuest,tracking)
+    end
+    local function off(fn,...)
+        local x=safe(fn,...)
+        return clean(x) and x==false
+    end
+    local function noPin()
+        if not clean(get) or type(get)~="function" or not clean(pinRead) or type(pinRead)~="function"
+            or not rawequal(safe(resolve,addon,"worldmap",true),module) or not off(has) then return false end
+        local ok,p=pcall(get)
+        local read,id,x,y,own=pcall(pinRead)
+        return ok and clean(p) and p==nil and read and clean(id) and clean(x) and clean(y) and clean(own)
+            and id==nil and x==nil and y==nil and (own==nil or own==false)
+    end
+    local function pointCurrent()
+        local map=goal.map
+        local a,b=safe(localRead,quest,map)
+        local m,u,v=safe(globalRead,quest)
+        if not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
+            and a==goal.x and b==goal.y and u==goal.x and v==goal.y)
+            or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,a,b)~=false then return false end
+        local rows=safe(objectives,quest)
+        if not clean(rows) or type(rows)~="table" or #rows<1 or #rows>64 then return false end
+        for i=1,#rows do
+            local r=rawget(rows,i)
+            if clean(r) and type(r)=="table" then
+                local done,n,N=rawget(r,"finished"),rawget(r,"numFulfilled"),rawget(r,"numRequired")
+                if clean(done) and done==false and finite(n) and finite(N) and n>=0 and n<N then return true end
+            end
+        end
+        return false
+    end
+    local function check()
+        local id,source=safe(AT.GetWalkingNavigationID)
+        local active=safe(best,"player")
+        local _,stamp=safe(GetBuildInfo)
+        local playerSide=safe(UnitFactionGroup,"player")
+        local tracked=safe(watch)
+        if not (same() and clean(stamp) and stamp==build and clean(playerSide) and playerSide==side
+            and finite(id) and id==quest and clean(source) and source=="nearby" and finite(tracked) and tracked==quest
+            and safe(tracking)==true and safe(held,quest)==true and off(ready,quest)
+            and finite(active) and active==goal.map and off(city,active) and verifiedOutdoors()
+            and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
+            and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+            and noPin() and pointCurrent()) then return false end
+
+        local z,world,x,y=currentFloorSample()
+        if not finite(z) or world~=issued.world then return false end
+        if startX and (world~=startWorld or (x-startX)^2+(y-startY)^2>.10^2 or math.abs(z-startZ)>.20) then return false end
+        local root=world==0 and 1415 or 1414
+        local kinds=Enum and Enum.UIMapType
+        local function typed(map,kind,parent)
+            local row=safe(info,map)
+            if not clean(row) or type(row)~="table" then return false end
+            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(a) and a==map and finite(b) and b==kind and finite(c) and c==parent
+        end
+        local function xy(v) if clean(v) and v then return safe(v.GetXY,v) end end
+        if not typed(root,kinds and kinds.Continent or 2,947) or not typed(active,kinds and kinds.Zone or 3,root) then return false end
+        local v=safe(pose,active,"player")
+        local a,b=xy(v)
+        local p={map=active,x=a,y=b}
+        if not goodPlace(p) or a==0 and b==0 then return false end
+        local area,position=safe(forward,active,v)
+        local X,Y=xy(position)
+        local rm,back=safe(inverse,world,safe(vec,x,y),active)
+        local u,w=xy(back)
+        local targetWorld,target=safe(forward,active,safe(vec,goal.x,goal.y))
+        local gx,gy=xy(target)
+        if not (finite(area) and area==world and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.10^2
+            and finite(rm) and rm==active and finite(u) and finite(w) and math.abs(u-a)<=1e-7 and math.abs(w-b)<=1e-7
+            and finite(targetWorld) and targetWorld==world and finite(gx) and finite(gy)
+            -- The existing bundled path ends at a surveyed cell center;
+            -- do not invent a final line to the exact native marker.
+            and safe(ground,p,world,x,y,z)==true and safe(endpoint,goal,world)==true
+            and safe(cell,points[#points],world,gx,gy)==true and noPin() and same()) then return false end
+        startX,startY,startZ,startWorld=x,y,z,world
+        return true
+    end
+    if check() then return check end
+end
+
 -- A solve-time stock overview proof cannot survive even a same-point
 -- USER_WAYPOINT_UPDATED. Keep the token separate from arrival and paint.
 function AT.GetSignedOverviewPinEpoch()
@@ -4419,6 +4561,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             end
         end
         if not state.turnIn and not state.road and exactDryRetryGoal(state.autoAuthority,state.best) then
+            -- Cache the real build and terrain owner only once for this
+            -- verified ordinary publication, not during route polling.
+            local atlas,world=AT.NQTDB,state.originWorld
+            local worlds=atlas and atlas.RouteWorlds
+            local terrain=worlds and (world==0 or world==1) and worlds[world]
+            if terrain and terrain.tiles then
+                local _,build=safe(GetBuildInfo)
+                if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
+                    lastPublished.autoController={build=build,atlas=atlas,worlds=worlds,world=world,terrain=terrain,tiles=terrain.tiles}
+                end
+            end
             safe(AT.NoteSolvedNativeObjectiveChart,quest,state.best)
         end
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
