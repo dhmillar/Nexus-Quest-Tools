@@ -5725,6 +5725,134 @@ function AT.GetRankQuestNativeListedObjects(qid,item,o,list)
     if match and not value(AT.GetQuestLootObjectName,qid,match[6],o) then return match[11] end
 end
 
+-- Exact authored outdoor source roles in the held quest, using the same
+-- native source admission as existing Rank loot text. No spawn, rate, target
+-- ID or waypoint is added. Efficient Games Forever b71346 (CC BY 4.0).
+do
+local outdoorSourceCues={
+    [92065]={"Blackmaw Reclamation",16554,"ffffffffffffffff","",{
+        {464115,249692,1,"head of varrox bleakhoof",1,2,"Find Varrox Bleakhoof inside Blackmaw Hold; Gatekeeper Rageroar at Ursolan is the hand-in, not the source.",""},
+    }},
+    [92069]={"Claws That Rend, Tusks that Gore",16554,"ffffffffffffffff","",{
+        {464120,249697,1,"claws of the great bear",1,1,"Look for Withermaw in the Blackmaw's former home; the claws are separate from Bonesnout's tusks.",""},
+        {464239,249696,1,"tusks of the unbroken",1,0,"Look for Bonesnout the Unbroken in the Blackmaw's former home; the tusks are separate from Withermaw's claws.",""},
+    }},
+    [92466]={"Call of Earth",16593,"ffffffffffffffff","",{
+        {464775,251924,1,"signet of akir",1,0,"Recover the signet from Al'Aketh Converts at the standing stones east of Windshaper Boro.",""},
+    }},
+    [92533]={"Twisted Tools",616,"ffffffffffffffff","",{
+        {473074,273832,1,"wicked ritualist's kris",1,2,"Look for the Wicked Ritualist's Kris on Blackthorne Cultists. The staff has separate listed sources.",""},
+        {473075,273828,1,"recoiling gnarlybark staff",1,3,"Blackthorne Adepts or Blackthorne Priests are listed staff sources. The ritual kris is a separate Cultist item.",""},
+    }},
+    [93422]={"Blackthorne Blackout",616,"ffffffffffffffff","",{
+        {472776,264508,1,"blackthorne courier slain",0,0,"",""},
+        {472777,273772,1,"blackthorne intelligence",1,1,"The Blackthorne Courier moves between camps. Defeating her and looting the intelligence are separate steps.","The courier kill is credited. Loot her Blackthorne Intelligence separately."},
+    }},
+    [94680]={"Twilight Missives",16591,"aa2aaaaa4e0ab3b2","Horde",{
+        {469086,265745,3,"twilight missive",1,2,"Collect the missives from Twilight Shadowmancers in Sunnyglade; return them to Tran'gul in Rog'mar.",""},
+    }},
+    [94881]={"Curious Trinkets",16591,"55155555b1354c4d","Alliance",{
+        {469295,266425,25,"twilight charm",1,0,"Both Twilight Shadowmancers and Twilight Neophytes in Sunnyglade are named charm sources.",""},
+    }},
+    [95254]={"WANTED: Trapclaw",16591,"ffffffffffffffff","",{
+        {470193,268586,1,"trapclaw's pincer",1,1,"Look for Trapclaw under the docks for the pincer.",""},
+    }},
+    [95494]={"Bruised Pride and Lion Hides",17,"aa2aaaaa4e0ab3b2","Horde",{
+        {470742,269715,6,"savannah lion hide",1,1,"Collect hides from Savannah Matriarchs or Savannah Patriarchs in the Barrens.",""},
+    }},
+    [95991]={"WANTED: Ghostmaw",16591,"55155555b1354c4d","Alliance",{
+        {471783,271828,1,"ghostmaw's fang",1,0,"Look for Ghostmaw along the Riverglades rivers. Wheatley at Farholde Keep is the hand-in.",""},
+    }},
+    [96130]={"Chakuyak",215,"aa2aaaaa4e0ab3b2","Horde",{
+        {475474,270302,1,"chakuyak's pelt",1,0,"Look for Chakuyak among the trees west of Stonebull Lake for her pelt.",""},
+    }},
+    [97223]={"Bloodtalon Matriarch",14,"ffffffffffffffff","",{
+        {475459,277128,1,"bloodtalon matriarch eggs",1,1,"Look for the Bloodtalon Matriarch on the isles off the coast; recover her eggs after defeating her.",""},
+    }},
+    [97985]={"Thundering Hearts",1497,"aa2aaaaa4e0ab3b2","Horde",{
+        {476681,279186,1,"stormheart's still-beating heart",1,0,"Look for Stormheart along the canyon edge in Thousand Needles. The quest giver suggests bringing friends.",""},
+    }},
+    [98326]={"Frosthowl",1,"ffffffffffffffff","",{
+        {477401,280426,1,"sack of fish",1,0,"Look for Frosthowl deep inside the Grizzled Den to recover Gretta's Sack of Fish.",""},
+    }},
+    [99080]={"Drive Them Out",215,"aa2aaaaa4e0ab3b2","Horde",{
+        {479334,2967,6,"galak centaur slain",0,0,"",""},
+        {479335,2968,4,"galak outrunner slain",0,1,"",""},
+        {479372,286075,1,"herak's head",1,2,"Herak the Pillager is the head objective. The centaur and outrunner quotas are separate.",""},
+    }},
+    [99161]={"Rime's Wrath",1,"55155555b1354c4d","Alliance",{
+        {479481,286325,1,"avala's core",1,0,"Recover the core from Avala, the larger elemental that appeared after the rockslide.",""},
+    }},
+    [99257]={"A Heart of Crystal",16651,"ffffffffffffffff","",{
+        {479766,286647,1,"depleted crystal heart",1,0,"Recover the heart from a Decrepit Pylon Protector. Historian Biraxas at the temple of Shen'dralas is the recipient.",""},
+    }},
+
+}
+local function openSourceRow(q,o,r)
+    if not public(o,"table") or not public(o.type,"string") or not public(o.finished,"boolean")
+        or not public(o.numRequired,"number") or o.numRequired~=r[3]
+        or not public(o.numFulfilled,"number") or o.numFulfilled%1~=0 or o.numFulfilled<0
+        or o.numFulfilled>r[3] or o.finished~=(o.numFulfilled==r[3]) then return end
+    for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+        local slot=o[key]
+        if not public(slot,"nil") and (not public(slot,"number") or slot~=r[6]) then return end
+    end
+    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+        local flag=o[key]
+        if not (public(flag,"nil") or public(flag,"boolean") and flag==(key=="isAvailable")) then return end
+    end
+    if r[5]==1 then return matches(o,q,{nil,nil,nil,r[1],r[3]},r[2],r[4]) end
+    if r[5]~=0 or o.type~="monster" and o.type~="kill"
+        or not public(o.text,"string") or #o.text>190 or o.text:find("|H",1,true)
+        or not nativeActionIdentity(o,fieldRecordFields,r[1])
+        or not nativeActionIdentity(o,fieldNPCSubject,r[2])
+        or not nativeActionIdentity(o,fieldGenericSubject,r[2])
+        or not nativeActionIdentity(o,{"questID","questId"},q) then return end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fieldNPCSubject then
+            for _,k in ipairs(family) do if not public(o[k],"nil") then return end end
+        end
+    end
+    for _,k in ipairs({"objectiveType","typeID","typeId"}) do
+        local v=o[k]
+        if not(public(v,"nil") or public(v,"number") and v==0) then return end
+    end
+    local s=cleanObjective(o.text)
+    if s~=r[4] and s~=r[4]:gsub(" slain$","") then return end
+    local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
+    if a and (tonumber(a)~=o.numFulfilled or tonumber(b)~=o.numRequired) then return end
+    return true
+end
+function AT.GetRankQuestAuthoredOutdoorSourceCue(q,item,objective,list)
+    local p=pos(q) and outdoorSourceCues[q]
+    if not p or not public(list,"table") or #list~=#p[5] or not public(objective,"table")
+        or not public(objective.type,"string") or objective.type~="item" then return end
+    local matched,seen,states=nil,{},{}
+    for i,r in ipairs(p[5]) do
+        local hit
+        for _,o in ipairs(list) do
+            if openSourceRow(q,o,r) then
+                if hit or seen[o] then return end
+                hit=o
+            end
+        end
+        if not hit then return end
+        seen[hit],states[i]=true,hit.finished
+        if hit==objective then matched=r end
+    end
+    if not matched or matched[5]~=1 or matched[7]=="" then return end
+    local qlog=C_QuestLog
+    if not qlog or value(qlog.IsFailed,q)~=false or value(qlog.IsQuestDisabledForSession,q)~=false
+        or value(qlog.IsQuestFlaggedCompleted,q)~=false or value(qlog.IsComplete,q)~=false then return end
+    local native={p[1],p[2],p[3],matched[1],matched[3],matched[2],p[4],0,true}
+    if not exactNativeLootItem(q,item,objective,list,native,matched[4]) then return end
+    -- This single exact courier has a separately recorded kill goal.
+    -- A kill alone does not finish the actual item counter.
+    local text=matched[8]~="" and states[1] and matched[8] or matched[7]
+    return "Source directions: "..text
+end
+end
+
 function AT.GetRankQuestNativeListedCreatures(qid,item,o,list)
     local entries=pos(qid) and nativeCreatureListings[qid]
     if not entries then return end

@@ -26,27 +26,38 @@ local function tab(v)
     if payload(v,"table") then return v end
 end
 local function xpInt(n)
-    return payload(n,"number") and n>=0 and n<2147483648 and floor(n) or 0
+    return payload(n,"number") and n>=0 and n<17592186044416 and floor(n) or 0
 end
 local function formattedXP(n)
     local t=tostring(xpInt(n))
     return t:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
 end
-local function xpHeadline(label,data)
-    if not data then return label..": not verified" end
-    local r,e,v=xpInt(data.reportedXP),xpInt(data.estimatedXP),xpInt(data.referenceXP)
-    if r+e>0 then
-        local text=label..": "..(e>0 and "~" or "")..formattedXP(r+e).." XP"
-        if e>0 then text=text.." est." end
-        if v>0 then text=text.."  ·  ~"..formattedXP(v).." reference" end
-        return text
-    end
-    if v>0 then return label..": ~"..formattedXP(v).." XP reference" end
-    return label..": "..((xpInt(data.unknownCount)>0 or data.unavailable) and "not verified" or "none counted")
+local function xpHeadline(data)
+    if not data then return "Remaining: unknown" end
+    local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
+    if r+e>0 then return "Remaining: "..(e>0 and "~" or "")..formattedXP(r+e).." XP" end
+    if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
+    return "Remaining: none known"
 end
-local function xpFootnote(data)
-    if not data then return "Reward XP is not an earned XP history. No matching current reward can be verified." end
-    return ("Game reported: %s XP. Estimated remaining: %s XP. Recorded reference (not counted as available): %s XP. %s without trusted rewards, %s excluded. This is not XP already earned."):format(
+local function earnedHeadline(data)
+    if not data then return "Earned XP: unrecorded" end
+    local value=data.recorded>0 and formattedXP(data.xp).." XP earned" or "Earned XP: —"
+    if data.partial and data.recorded>0 then return value..(" (%d recorded)"):format(data.recorded) end
+    if not data.partial and data.completed>0 then return value..(" (%d/%d)"):format(data.recorded,data.completed) end
+    return value
+end
+local function xpFootnote(earned,data,scope)
+    local history=not earned and "No verified earned-XP record."
+        or earned.recorded==0 and "No native turn-in XP was recorded in this selection."
+        or (formattedXP(earned.xp).." XP paid across "..earned.recorded..(earned.recorded==1 and " recorded turn-in." or " recorded turn-ins."))
+    if earned and earned.completed>0 then
+        history=history..(" %d of %s%d confirmed completions have an XP receipt."):format(
+            earned.recorded,earned.partial and "at least " or "",earned.completed)
+    end
+    history=scope..". "..history
+        .." Earlier unrecorded completions have unknown XP, not zero. One-time quest payments only."
+    if not data then return history.." Remaining rewards are not verified." end
+    return history..("\nRemaining rewards: %s XP game-reported + %s XP estimated. %s XP reference only (not included); %s without trusted rewards, %s excluded."):format(
         formattedXP(data.reportedXP),formattedXP(data.estimatedXP),formattedXP(data.referenceXP),
         formattedXP(data.unknownCount),formattedXP(data.excludedCount))
 end
@@ -748,6 +759,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane.statsTitle=font(catalogStats,"FILTER STATS",gold)
     pane.statsSeparator=fill(catalogStats,"BORDER",{.39,.29,.17,1})
     local resultTally=font(catalogStats,"",completedGreen);pane.resultTally=resultTally
+    local resultEarned=font(catalogStats,"",completedGreen);pane.resultEarned=resultEarned
     local resultXP=font(catalogStats,"",gold);pane.resultXP=resultXP;resultXP:SetJustifyH("RIGHT")
     catalogStats:SetScript("OnEnter",function(self)
         tip(self,"Current quest filter",pane.resultXPFootnote or "Completed count and XP cover every match, not just this page.")
@@ -783,7 +795,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     proofKey:SetScript("OnLeave",hideTip)
     local chainTitle=font(right,"Select a quest",ink,"GameFontNormalLarge")
     local chainMeta=font(right,"",muted)
-    local chainXP=font(right,"",gold);pane.chainXP=chainXP
+    local chainRewardBar=CreateFrame("Frame",nil,right)
+    pane.chainRewardBar=chainRewardBar
+    local chainEarned=font(chainRewardBar,"",completedGreen);pane.chainEarned=chainEarned
+    local chainXP=font(chainRewardBar,"",gold);pane.chainXP=chainXP;chainXP:SetJustifyH("RIGHT")
+    chainRewardBar:EnableMouse(true)
+    chainRewardBar:SetScript("OnEnter",function(self)
+        if pane.selected then tip(self,"Recorded quest-chain XP",pane.chainXPFootnote) end
+    end)
+    chainRewardBar:SetScript("OnLeave",hideTip)
     local chainLegend=font(right,"",muted)
     local chainStartLabel=font(right,"",muted);pane.chainStartLabel=chainStartLabel
     local chainEmpty=font(right,"",muted);chainEmpty:SetWordWrap(true);if chainEmpty.SetMaxLines then chainEmpty:SetMaxLines(3) end
@@ -1428,8 +1448,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         resultTally:SetText(data and (("%d/%d %s"):format(completed,self.resultTotal,
             data.completionComplete==true and "Completed" or "confirmed complete")) or "Waiting")
         local xp=data and self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress)
-        resultXP:SetText(data and xpHeadline("Reward XP",xp) or "")
-        self.resultXPFootnote=xpFootnote(xp)
+        local earned
+        if data then
+            local cache=self.earnedFilter
+            if not cache or cache.query~=q or cache.zone~=self.zone or cache.snapshot~=self.resultProgress then
+                cache={query=q,zone=self.zone,snapshot=self.resultProgress,
+                    value=invoke(AT.SummarizeLevelGuideQuestSearchEarned,data.matchedIDs,self.resultProgress)}
+                self.earnedFilter=cache
+            end
+            earned=cache.value
+        end
+        resultEarned:SetText(data and earnedHeadline(earned) or "")
+        resultXP:SetText(data and xpHeadline(xp) or "")
+        self.resultXPFootnote=xpFootnote(earned,xp,"All quests matching the current name and zone filters, across pages")
         if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests, check verified requirements, and preview the giver."):format(data.catalogCount))
         else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
@@ -1639,18 +1670,20 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local current=full and tree.current and tree.rows[tree.index[tree.current]]
         local focus=detail and tree.index[detail.id] and rows[tree.index[detail.id]]
         clipped(chainTitle,focus and focus.title or detail and detail.title or "Select a quest",width-22)
-        local xp
+        local xp,earned
         if detail and self.treeXPRows then
             local cache=self.chainXPCache
             if not cache or cache.tree~=tree or cache.source~=self.guideXPSource then
                 cache={tree=tree,source=self.guideXPSource,
-                    xp=self:ReadXPTotals(self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot)}
+                    xp=self:ReadXPTotals(self.treeXPRows,self.treeXPEdges,self.treeXPSnapshot),
+                    earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,self.treeXPRows,self.treeXPSnapshot)}
                 self.chainXPCache=cache
             end
-            xp=cache.xp
+            xp,earned=cache.xp,cache.earned
         end
-        clipped(chainXP,detail and xpHeadline("Recorded chain rewards",xp) or "",width-22)
-        self.chainXPFootnote=xpFootnote(xp)
+        chainEarned:SetText(detail and earnedHeadline(earned) or "")
+        chainXP:SetText(detail and xpHeadline(xp) or "")
+        self.chainXPFootnote=xpFootnote(earned,xp,"All recorded connected quests, including collapsed branches")
         chainMode:SetShown(focus~=nil and (tree.edgeCount or 0)>0)
         self.linkLegend:SetShown(#view.links>0 and width>=300)
         chainMode.caption:SetText(full and "Required only" or "Show full chain")
@@ -1790,7 +1823,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
 
     function pane:InvalidateProgress()
         self.progressRevision=(self.progressRevision or 0)+1
-        self.cachedResults,self.resultProgress=nil,nil
+        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
     end
     pane:SetScript("OnShow",function() pane:InvalidateProgress() end)
     function pane:Refresh(owner,character,guideResult)
@@ -1865,11 +1898,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         place(left.rule,left,0,0,listW,1);place(right.rule,right,0,0,rightW,1)
         place(self.catalogStats,pane,0,23,pw,26)
         place(self.statsRule,self.catalogStats,0,25,pw,1)
-        local tallyW=min(178,max(108,floor(pw*.25)))
-        textAt(self.statsTitle,self.catalogStats,9,4,88,17)
-        textAt(self.resultTally,self.catalogStats,103,4,tallyW,17)
-        place(self.statsSeparator,self.catalogStats,110+tallyW,5,1,16)
-        textAt(self.resultXP,self.catalogStats,120+tallyW,4,pw-tallyW-130,17)
+        local tallyW=min(168,max(104,floor(pw*.20)))
+        textAt(self.statsTitle,self.catalogStats,9,4,78,17)
+        textAt(self.resultTally,self.catalogStats,91,4,tallyW,17)
+        local statsX=104+tallyW
+        place(self.statsSeparator,self.catalogStats,statsX-8,5,1,16)
+        local amountW=floor((pw-statsX-21)*.52)
+        textAt(self.resultEarned,self.catalogStats,statsX,4,amountW,17)
+        textAt(self.resultXP,self.catalogStats,statsX+amountW+6,4,pw-statsX-amountW-16,17)
         textAt(resultEmpty,left,10,53,listW-19,55)
         local footer=innerH-30
         local listFooter=listH-30
@@ -1881,7 +1917,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(chainMeta,right,11,54,rightW-22,18)
         textAt(chainStartLabel,right,11,73,rightW-22,18)
         textAt(chainLegend,right,11,92,rightW-22,18)
-        textAt(self.chainXP,right,11,109,rightW-22,17)
+        place(self.chainRewardBar,right,11,108,rightW-22,20)
+        local earnedW=floor((rightW-28)*.53)
+        textAt(self.chainEarned,self.chainRewardBar,0,1,earnedW,17)
+        textAt(self.chainXP,self.chainRewardBar,earnedW+6,1,rightW-28-earnedW,17)
         local buttonBase=11
         local toggle=self.chainModeToggle
         place(toggle,right,buttonBase,131,119,24)

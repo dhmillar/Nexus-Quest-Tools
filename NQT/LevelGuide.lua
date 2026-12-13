@@ -18060,6 +18060,9 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
+            safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+        end
         local searchPanel=w.questSearchPanel
         if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
             or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
@@ -18430,7 +18433,11 @@ do
             safe(witness.RegisterEvent,witness,event)
         end
         safe(witness.SetScript,witness,"OnEvent",function(_,event,qid,second)
-            if guide or not observedGuideCompletions() then return end
+            if guide then return end
+            if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
+                safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
+            end
+            if not observedGuideCompletions() then return end
             if event=="QUEST_ACCEPTED" then
                 local accepted=acceptedEventQuestID(qid,second)
                 if accepted then

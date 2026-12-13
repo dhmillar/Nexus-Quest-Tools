@@ -679,6 +679,69 @@ function AT.NoteLevelGuideQuestSearchTurnIn(q)
     if ownerKey~=guid or ownerRef~=AT.char then ownerKey,ownerRef,turnInEvidence=guid,AT.char,{} end
     turnInEvidence[q]=true
 end
+-- A completion flag never tells us what XP the character was paid. Persist
+-- only native one-time turn-in XP, including explicit zero. This uses the
+-- already registered Guide lifecycle events, even before creating its window.
+do
+    local limit=8192 -- more than the current playable catalog; no eviction or replay writes
+    local function ledger(owner,guid)
+        local book=field(owner,"levelGuideSearchEarned")
+        if field(book,"version")==1 and field(book,"guid")==guid
+            and type(field(book,"byQuest"))=="table" then return book end
+    end
+    local function actual(v)
+        return plain(v) and type(v)=="number" and v>=0 and v<2147483648 and v%1==0
+    end
+    function AT.RecordLevelGuideQuestSearchEarnedXP(q,xp)
+        local owner,guid=AT.char,player()
+        if not (type(owner)=="table" and plain(owner) and guid and type(AT.db)=="table"
+            and field(AT.db,"enabled")~=false and id(q) and actual(xp)) then return end
+        local log=C_QuestLog
+        if call(log and log.IsRepeatableQuest,q)~=false then return end
+        local replay=field(log,"IsQuestReplayable")
+        if type(replay)=="function" and call(replay,q)~=false then return end
+        local book=ledger(owner,guid)
+        if not book then
+            -- Never reuse or overwrite a saved ledger held under another
+            -- character identity, even if this owner table is still loaded.
+            if field(owner,"levelGuideSearchEarned")~=nil then return end
+            book={version=1,guid=guid,byQuest={},count=0}
+            owner.levelGuideSearchEarned=book
+        end
+        local count=field(book,"count")
+        if not (actual(count) and count<limit and field(book.byQuest,q)==nil) then return end
+        book.byQuest[q]=xp
+        book.count=count+1
+    end
+    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot)
+        if type(rows)~="table" or not plain(rows) or not searchSnapshotValid(snapshot) then return end
+        local result={xp=0,recorded=0,completed=0,partial=false,total=0}
+        local book=ledger(snapshot.owner,snapshot.guid)
+        local indexed=build().byID
+        local seen={}
+        for _,row in ipairs(rows) do
+            local q=field(row,"id") or row
+            local entry=id(q) and indexed[q]
+            if entry and entry.source~="internal" and not seen[q] then
+                seen[q]=true
+                result.total=result.total+1
+                local xp=book and field(book.byQuest,q)
+                local state=searchListProgress(q,snapshot,false)
+                -- An admitted paid event is its own completion witness,
+                -- even if the client hasn't synced the flag yet.
+                if actual(xp) then
+                    result.xp,result.recorded=result.xp+xp,result.recorded+1
+                    result.completed=result.completed+1
+                elseif state=="completed" then
+                    result.completed=result.completed+1
+                elseif state=="unknown" then
+                    result.partial=true
+                end
+            end
+        end
+        return result
+    end
+end
 local function progress(q,s)
     if not s then return "unknown" end
     local active=s.logged[q]

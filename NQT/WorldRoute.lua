@@ -217,7 +217,7 @@ local function controllerBounds(p,w,h)
 end
 
 
-local function projectController(p,src,x,y)
+local function projectController(p,src,x,y,markPending)
     if not fraction(x,y) or not finite(src) then return end
     local kind=mapKind(src)
     local types=Enum and Enum.UIMapType
@@ -226,15 +226,21 @@ local function projectController(p,src,x,y)
     if not fraction(u,v) then return end
     local sx,sy=call(p.inverse,src,u,v)
     if not fraction(sx,sy) or math.abs(x-sx)>1e-6 or math.abs(y-sy)>1e-6 then return end
-    local a,b=call(p.inverse,p.id,u,v)
+    local a,b
+    if markPending then
+        local ok
+        ok,a,b=pcall(p.inverse,p.id,u,v)
+        if not ok or not clean(a) or not clean(b) then return end
+        if a==nil and b==nil then return nil,nil,nil,true end
+    else a,b=call(p.inverse,p.id,u,v) end
     if not fraction(a,b) then return end
     local du,dv=call(p.forward,p.id,a,b)
     if fraction(du,dv) and math.abs(du-u)<=1e-6 and math.abs(dv-v)<=1e-6 then return a,b end
 end
 
-local function project(src,x,y,dst,allowSibling,chart)
+local function project(src,x,y,dst,allowSibling,chart,strictWake)
     if controller then
-        if chart and allowSibling then return projectController(controller,src,x,y) end
+        if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
         return
     end
     if not finite(src) or not finite(x) or not finite(y) then return end
@@ -287,6 +293,11 @@ local function project(src,x,y,dst,allowSibling,chart)
         local ok
         ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
         if not ok or not clean(id) or not clean(dstVec) then return end
+    elseif chart and chart.recoverPending then
+        local ok
+        ok,id,dstVec=pcall(C_Map.GetMapPosFromWorldPos,world,vec,dst)
+        if not ok or not clean(id) or not clean(dstVec) then return end
+        if dstVec==nil and (id==nil or id==dst) then return nil,nil,nil,true end
     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
     local a,b
     if finite(id) and id==dst and clean(dstVec) and dstVec then
@@ -326,6 +337,15 @@ local function project(src,x,y,dst,allowSibling,chart)
     end
     if chart and allowSibling and dstKind==3 and srcKind==3 and AT.RepairRouteZoneInverse then
         a,b=AT.RepairRouteZoneInverse(world,vec,dst,chart,a,b)
+    end
+    if strictWake then
+        if not fraction(a,b) or a==0 and b==0 or not (dst==1414 and world==1 or dst==1415 and world==0) then return end
+        local actual,sample=call(C_Map.GetWorldPosFromMapPos,dst,CreateVector2D(a,b))
+        local wx,wy=call(vec.GetXY,vec)
+        local ax,ay
+        if clean(sample) and sample then ax,ay=call(sample.GetXY,sample) end
+        if not finite(actual) or actual~=world or not finite(wx) or not finite(wy) or not finite(ax) or not finite(ay)
+            or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
     end
     if parentVertex then
         -- The native inverse can return a chart that doesn't describe the
@@ -1872,6 +1892,97 @@ local function captureControllerNativeStage(pad,path,goal,openOwner,rawChart)
     if current() then return current end
 end
 
+-- A missing draw is not a new solve. An earlier retry is allowed only with
+-- the same published manual pin, supported outdoor body, and actual current
+-- projection/chart. Nothing here chooses a target or mutates route state.
+local function previewRecoveryCurrent(snapshot,pad,id,isVisible,map,pending)
+    local maps,path=C_Map,snapshot.path
+    if not maps or not controllerWalkPhase() or call(InCombatLockdown)~=false
+        or call(AT.GetWalkingTravelSuspension)~=nil then return end
+    local character,settings=AT.char,AT.db
+    local reader,epochRead,body,ownerReader=AT.GetSelectedUserWaypoint,AT.GetSignedOverviewPinEpoch,UnitPosition,AT.DoesPublishedWaypointMatch
+    local best,pose,info,forward,inverse=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.GetMapInfo,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local owns,rawRead,vector,ground=maps.HasUserWaypoint,AT.GetNativeUserWaypoint,CreateVector2D,AT.IsRecoveredWaypointOriginGround
+    local mapID=call(best,"player")
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    local row=call(info,mapID)
+    if not clean(row) or type(row)~="table" or not finite(mapID) then return end
+    local reported,kind,parent=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+    if not finite(reported) or reported~=mapID or not finite(kind) or not finite(parent) or kind~=(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+        or parent~=1414 and parent~=1415 or not pad and id~=parent or call(maps.IsCityMap,mapID)~=false
+        or not clean(side) or not clean(build) or side~="Alliance" and side~="Horde" or build~="71139" and build~="71309" and build~="71346" then return end
+    local w=parent==1414 and 1 or 0
+    local selected,owner,rawChart=call(reader)
+    local _,epoch=call(epochRead)
+    if not finite(epoch) or epoch~=pending.recoveryEpoch or not rawequal(character,pending.recoveryChar)
+        or not rawequal(settings,pending.recoverySettings) or not rawequal(maps,pending.recoveryMaps)
+        or not clean(owner) or not clean(rawChart) or not clean(selected) or type(selected)~="table" or not snapshot.selected
+        or selected.map~=snapshot.selected.map or selected.x~=snapshot.selected.x or selected.y~=snapshot.selected.y
+        or call(ownerReader,path,owner,rawChart)~=true or not controllerPinOwner(selected,owner,rawChart) then return end
+    local raw=selected
+    if owner==nil then raw=call(rawRead) end
+    if not raw or not finite(raw.map) or not fraction(raw.x,raw.y) then return end
+    local pmap,px,py=raw.map,raw.x,raw.y
+    local origin=call(pose,mapID,"player")
+    local u,v
+    if clean(origin) and origin then u,v=call(origin.GetXY,origin) end
+    local x,y,z,world
+    if type(body)=="function" then
+        local ok
+        ok,x,y,z,world=pcall(body,"player")
+        if not ok then return end
+    end
+    if not fraction(u,v) or not finite(x) or not finite(y) or not finite(z) or not finite(world) or world~=w then return end
+    local area,vec=call(forward,mapID,call(vector,u,v))
+    local q,r
+    if clean(vec) and vec then q,r=call(vec.GetXY,vec) end
+    if not finite(area) or area~=w or not finite(q) or not finite(r) or (q-x)^2+(r-y)^2>.10^2
+        or call(ground,{map=mapID,x=u,y=v},w,x,y,z)~=true then return end
+    return function()
+        if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(settings,AT.db)
+            or not rawequal(body,UnitPosition) or not rawequal(reader,AT.GetSelectedUserWaypoint)
+            or not rawequal(epochRead,AT.GetSignedOverviewPinEpoch) or not rawequal(ownerReader,AT.DoesPublishedWaypointMatch)
+            or not rawequal(rawRead,AT.GetNativeUserWaypoint) or not rawequal(vector,CreateVector2D)
+            or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(pose,maps.GetPlayerMapPosition)
+            or not rawequal(owns,maps.HasUserWaypoint) or not rawequal(info,maps.GetMapInfo)
+            or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+            or not rawequal(ground,AT.IsRecoveredWaypointOriginGround) or not rawequal(map,WorldMapFrame)
+            or not rawequal(isVisible,map.IsVisible) or call(isVisible,map)~=true or not controllerWalkPhase()
+            or call(InCombatLockdown)~=false or call(AT.GetWalkingTravelSuspension)~=nil
+            or call(best,"player")~=mapID or call(UnitFactionGroup,"player")~=side then return end
+        if pad then
+            local latest=controllerSurface(map)
+            if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
+                or latest.zoom~=pad.zoom or latest.top~=pad.top then return end
+            local box=pad.bounds
+            if not box or not pad.dimensions then return end
+            local a,b,c,d,e,f,g,h,i=controllerBounds(latest,pad.dimensions[1],pad.dimensions[2])
+            if a~=box[1] or b~=box[2] or c~=box[3] or d~=box[4] or e~=box[5]
+                or f~=box[6] or g~=box[7] or h~=box[8] or i~=box[9] then return end
+        elseif call(map.GetMapID,map)~=id then return end
+        local _,ver=call(GetBuildInfo)
+        local n,source=call(AT.GetWalkingNavigationID)
+        local nextPin,token,chart=call(reader)
+        local _,now=call(epochRead)
+        if not clean(ver) or ver~=build or not finite(n) or n~=-1 or not clean(source) or source~="waypoint" or not clean(now) or now~=epoch
+            or not clean(nextPin) or type(nextPin)~="table" or nextPin.map~=selected.map or nextPin.x~=selected.x or nextPin.y~=selected.y
+            or not clean(token) or not clean(chart) or not rawequal(token,owner) or chart~=rawChart
+            or call(ownerReader,path,token,chart)~=true or not controllerPinOwner(nextPin,token,chart) then return end
+        local stable=nextPin
+        if token==nil then stable=call(rawRead) end
+        if not stable or stable.map~=pmap or stable.x~=px or stable.y~=py then return end
+        local current=call(pose,mapID,"player")
+        local a,b
+        if clean(current) and current then a,b=call(current.GetXY,current) end
+        local ok,X,Y,Z,W=pcall(body,"player")
+        local _,final=call(epochRead)
+        return ok and finite(final) and final==epoch and finite(X) and finite(Y) and finite(Z) and finite(W)
+            and W==w and Z==z and (X-x)^2+(Y-y)^2<=.10^2 and a==u and b==v
+    end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
@@ -2180,9 +2291,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
-    local edgeScope
+    local edgeScope,recoveryUsed
     if walk then
         local path=snapshot.path
+        local recoverPending=waypoint and path.roadAware==false and not path.coldForwardWaypoint
+            and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin and not path.questSurveyPhase
+            and not path.durotarFloorArc and not path.teldrassilFloorArc and not path.gromgolApproach and not path.freewindApproach
+            and not path.signedAlternative and not snapshot.caveStaging
+            and (pad and not pad.town and not pad.autoSource and not pad.explicitReady and not pad.nativeObjective and not pad.cave and not pad.nativeStage
+                or not (pad or stitch or mapWise or ownCanvas) and (id==1414 or id==1415))
         local mark=path.openMapCrossZoneProjection
         if waypoint and not (pad or stitch or mapWise or ownCanvas)
             and port and mark and (id==mark[1] or id==mark[2]) then
@@ -2282,34 +2399,73 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or prior and not edgeScope
         if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
+                recoverPending=recoverPending==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
         end
         local first,last=snapshot.segment,#path.waypoints
         local now=GetTime and GetTime() or 0
-        local function attempt(i)
+        local function attempt(i,early)
             local pt=path.waypoints[i]
             if not clean(pt) or type(pt)~="table" then return end
-            local u,v,outside=project(pt.map,pt.x,pt.y,id,true,points)
-            if u then points[i]={u,v,outside}; return points[i] end
+            local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early)
+            if u then
+                local p={u,v,outside}
+                if not early then points[i]=p end
+                return p
+            end
+            if early then return end
+            if blank and points.recoveryEpoch==nil then
+                local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+                points.recoveryEpoch=finite(epoch) and epoch or false
+                points.recoveryChar,points.recoverySettings,points.recoveryMaps=AT.char,AT.db,C_Map
+            end
             points[i]=false
             local q=points.retry
             if not q then q={head=1,tail=0}; points.retry=q end
             q.tail=q.tail+1
-            q[q.tail]={i,now+((mapWise or stitch) and .35 or 2)}
+            q[q.tail]={i,now+((mapWise or stitch) and .35 or 2),blank==true}
         end
         -- Stock and third-party map projection data can arrive late.
         -- Retry failed vertices in insertion order with a per-refresh cap.
         -- Valid vertices are never recalculated and gaps are never joined.
         local q=points.retry
         if q then
-            for _=1,24 do
+            local tried=0
+            -- A rendered route can open before the stock/controller inverse
+            -- is published. Its existing, bounded queue should not keep two
+            -- adjacent verified vertices blank after both recover together.
+            local a,b=q[q.head],q[q.head+1]
+            if recoverPending and a and b and a[3] and b[3] and a[1]==first and b[1]==first+1
+                and finite(now) and now>=a[2]-1.75 and now<a[2] and now<b[2]
+                and (not points.recoveryAt or now>=points.recoveryAt+.25)
+                and (points.recoveryCount or 0)<3 then
+                points.recoveryAt,points.recoveryCount=now,(points.recoveryCount or 0)+1
+                if pad then pad.dimensions={w,h} end
+                local witness=previewRecoveryCurrent(snapshot,pad,id,map.IsVisible,map,points)
+                if witness then
+                    local firstPoint,secondPoint=attempt(a[1],true),attempt(b[1],true)
+                    tried=2
+                    if firstPoint and secondPoint and witness() then
+                        points[a[1]],points[b[1]]=firstPoint,secondPoint
+                        q[q.head],q[q.head+1]=nil,nil
+                        q.head=q.head+2
+                        recoveryUsed=witness
+                    end
+                end
+            end
+            for _=tried+1,24 do
                 local entry=q[q.head]
-                if not entry or now<entry[2] then break end
+                if not entry then break end
+                local i=entry[1]
+                if now<entry[2] then
+                    if not recoveryUsed or not entry[3] or i<first then break end
+                    local point=attempt(i,true)
+                    if not point then break end
+                    points[i]=point
+                elseif i>=first then attempt(i) else points[i]=nil end
                 q[q.head]=nil
                 q.head=q.head+1
-                local i=entry[1]
-                if i>=first then attempt(i) else points[i]=nil end
             end
             if q.head>q.tail then points.retry=nil end
         end
@@ -2472,6 +2628,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
     text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
     if not earlyLegend then legend:SetText(text or "") end
+    if recoveryUsed and recoveryUsed()~=true then
+        suspendWorldProjection("world-map placement or ground changed during preview recovery")
+        return
+    end
     if flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
