@@ -1,5 +1,3 @@
-## Nexus Quest Tools 1.5.1838 · WoW Forever
-
-- **Level Guide:** Auto now puts a verified eligible quest already open at the NPC in front of you first. Close the quest dialog to return to the usual recommendation. Top 10 rankings and manually chosen itineraries stay unchanged.
-- **Rank Quest:** Completed conversations no longer show stale clickable portraits when WoW updates the objective count before it marks the objective finished. Unfinished sibling objectives stay available.
-- **OpenMap:** Restored the line for verified local pickup routes you select from Level Guide, without altering the existing path or distance.
+- **OpenMap:** Clicking a ready hand-in now shows its verified walking line. Restored 32 paths across 13 zones without changing distances or minimap routes.
+- **Level Guide:** Auto can surface a verified hand-in when you arrive nearby, even if the reward won’t level you up. Top 10 and manual itineraries stay unchanged.
+- **Rank Quest:** Corrected Staff of the Mountain guidance for three Hyjal quests. Carry it to Tiala for the delivery, keep using it while the Pact objectives are unfinished, and hide the extra button after the relevant objective is done. Blizzard’s own quest-item button stays unchanged.
