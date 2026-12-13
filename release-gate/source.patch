@@ -1,416 +1,425 @@
 --- a/NQT/CharacterStats.lua
 +++ b/NQT/CharacterStats.lua
-@@ -73,9 +73,19 @@
-     return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
-         and call(pane.GetUnit,pane)=="player"
+@@ -1089,6 +1089,33 @@
+         alpha=src and number(call(src.GetAlpha,src)) or 1,
+         blend=src and text(call(src.GetBlendMode,src),20)},src
  end
-+local function canShowChrome()
-+    local ch,paper=UI.character,_G.PaperDollFrame
-+    if not (isEnabled() and ch and UI.stock and ch==_G.CharacterFrame and visible(ch)
-+        and visible(paper) and call(ch.IsRightPaneCollapsed,ch)~=true
-+        and call(InCombatLockdown)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
-+    local sub=field(ch,"activeSubframe")
-+    if type(sub)=="string" and sub~="PaperDollFrame" then return false end
-+    local side=field(paper,"currentSideBar")
-+    -- The main model can remain shown on the Pet or other right pane.
-+    return not side or side==UI.stock
-+end
- local function canOverlay()
--    return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
--        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
-+    return canShowChrome() and hasVisibleOwner()
- end
- -- Give the extension the whole native Character width, but never move or
- -- resize Blizzard's protected panel. Convert scaled bottoms to screen space.
-@@ -469,7 +479,7 @@
-     b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
-     return b
- end
--local function release()
-+local function release(keepChrome)
-     for _,p in pairs(UI.panels or {}) do
-         for _,f in ipairs(p.cards) do
-             hideTip(f);hideTip(f.check)
-@@ -480,8 +490,10 @@
-         p.view,p.layout,p.categoryAnchor=nil,nil,nil
-         p:Hide()
-     end
--    if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
--    if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
-+    if not keepChrome then
-+        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
-+        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
-+    end
-     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
-     UI.flowPlan,UI.autoPlacement=nil,nil
- end
-@@ -582,7 +594,7 @@
- end
- 
- local strataRank={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
--local function stockSpot(ch)
-+local function stockSpot(ch,cached)
-     local frame=projectionBounds(ch,ch)
-     if not frame then return end
-     local modes,system,side=ch.ModeTabs,ch.TabSystem,_G.PaperDollSidebarTabs
-@@ -652,33 +664,55 @@
-         if not not a.exact~=not not b.exact then return not not a.exact end
-         return a.a.l<b.a.l
-     end)
 +
-+    local function openSpace(xr,y,size)
-+        local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
-+        if not (a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156) then return end
-+        for _,used in ipairs(others) do if intersects(a,used) then return end end
-+        return true
-+    end
-+    local w,h=frame.r-frame.l,frame.t-frame.b
-+    -- A mode flip can rebind or temporarily hide the native compact tab
-+    -- objects. Hold the measured place on the main Character frame, not
-+    -- an anchor attached to a tab whose lifetime we do not own.
-+    if cached and (UI.stockMode or not hasCompactIdentity) and cached.w==w and cached.h==h
-+        and openSpace(frame.l+cached.x,frame.t+cached.y,cached.size) then
-+        return cached.x,cached.y,cached.size,w,h,cached.reference
-+    end
-+    local anchor=top[1]
-     for _,space in ipairs({3,5,8,24,29,46,53,70}) do
--        local anchor=top[1]
-         for size=20,14,-2 do
-             local y=anchor and anchor.cy or gy or frame.t-44
-             local xr=(anchor and anchor.a.l or right and right.l+18 or frame.r-111)-space
--            local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
--            local free=a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156
--            if free then
--                for _,used in ipairs(others) do if intersects(a,used) then free=false;break end end
--            end
--            if free then
--                if anchor then return anchor.frame,"RIGHT","LEFT",-space,0,size end
--                return ch,"RIGHT","TOPLEFT",xr-frame.l,y-frame.t,size
--            end
--        end
--    end
-+            if openSpace(xr,y,size) then return xr-frame.l,y-frame.t,size,w,h,anchor and anchor.frame end
-+        end
-+    end
++local function matchingTrim(a,b)
++    if not (a and b) then return false end
++    if a.atlas or b.atlas then return a.atlas~=nil and a.atlas==b.atlas end
++    return a.file~=nil and a.file==b.file
 +end
-+local function paintStockButton(b,hover)
-+    fill(b.bg,hover and {.11,.27,.44,1} or UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
- end
- local function showStockButton()
-     local b,ch=UI.stockButton,UI.character
-     if not b or not ch then return end
--    local target,p,rp,x,y,size=stockSpot(ch)
--    if not target then b:Hide();hideTip(b);return end
--    b:ClearAllPoints();b:SetPoint(p,target,rp,x,y);b:SetSize(size,size)
--    -- A native high-strata inner pane can otherwise occlude a correctly
--    -- positioned Character sibling even with a high relative frame level.
--    local z,level="HIGH",b:GetFrameLevel()
--    for _,f in ipairs({ch,target,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
-+    if not canShowChrome() then b:Hide();hideTip(b);return end
-+    local cached=b.anchor
-+    local x,y,size,w,h,reference=stockSpot(ch,cached)
-+    if not x then
-+        -- A one-frame unreadable owner rect cannot evict a rooted, still
-+        -- valid button. A measured collision, however, remains a refusal.
-+        if not cached or projectionBounds(ch,ch) then b:Hide();hideTip(b) end
-+        return
-+    end
-+    if not cached or cached.x~=x or cached.y~=y or cached.size~=size then
-+        b:ClearAllPoints();b:SetPoint("RIGHT",ch,"TOPLEFT",x,y);b:SetSize(size,size)
-+    end
-+    b.anchor={x=x,y=y,size=size,w=w,h=h,reference=reference}
-+    -- The native stock strip can be above the addon's stats layer. Keep
-+    -- at least the last established native stratum during a view switch.
-+    local z=call(b.GetFrameStrata,b)
-+    if not strataRank[z] or strataRank[z]<strataRank.HIGH or strataRank[z]>strataRank.DIALOG then z="HIGH" end
-+    local level=b:GetFrameLevel()
-+    for _,f in ipairs({ch,reference or ch,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
-         local s=call(f.GetFrameStrata,f)
-         if strataRank[s] and strataRank[s]>strataRank[z] and strataRank[s]<=strataRank.DIALOG then z=s end
-         level=max(level,(number(call(f.GetFrameLevel,f)) or 0)+9)
-@@ -691,7 +725,7 @@
-         local a=run[i];local slant=(12-a[2])*.12
-         place(t,b,(4+a[1]+slant)*u,(4+a[2])*u,a[3]*u,a[4]*u)
++local function observedRightRail(outer,ch,expected)
++    if not outer then return end
++    local art,src=artSource(outer,5)
++    if not (src and matchingTrim(art,expected)) then return end
++    local rect=artBox(src,ch)
++    if rect then return rect.r end
++    -- Some native texture handles expose their anchors but not usable
++    -- screen bounds. Blizzard attaches the right edge at TOPRIGHT to
++    -- the actual TopRightCorner's BOTTOMRIGHT. Read that exact anchor.
++    local corner=call(outer.GetNineSlicePiece,outer,"TopRightCorner") or outer.TopRightCorner or outer.TopRight
++    if not corner or type(src.GetPoint)~="function" then return end
++    local ok,point,relative,relativePoint,x=pcall(src.GetPoint,src,1)
++    if not (ok and plain(point) and plain(relative) and plain(relativePoint) and plain(x)
++        and point=="TOPRIGHT" and relative==corner and relativePoint=="BOTTOMRIGHT") then return end
++    local a=artBox(corner,ch)
++    local scale=number(call(ch.GetEffectiveScale,ch))
++    local parent=call(src.GetParent,src)
++    local es=number(call(src.GetEffectiveScale,src)) or parent and number(call(parent.GetEffectiveScale,parent))
++    if a and scale and scale>0 and es and es>0 and (x==nil or number(x)) then return a.r+(x or 0)*es/scale end
++end
++
+ local function nativeArt(dst,art)
+     if not art then dst:Hide();return end
+     -- Do not seed with transparent vertex paint; only the stock texture
+@@ -1161,9 +1188,24 @@
+             origin="stock"
+         end
      end
--    fill(b.bg,UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
-+    paintStockButton(b,b:IsMouseOver())
-     b:Show()
- end
- local function showGear()
-@@ -1337,16 +1371,22 @@
-         b.mark={}
-         for i=1,7 do b.mark[i]=rect(b,"ARTWORK",{.41,.80,1,1}) end
-         b:SetScript("OnClick",function(self)
--            if not canOverlay() or not visible(self) then return end
-+            if not canShowChrome() or not visible(self) then return end
-+            local o,g=owner()
-+            if o~=UI.owner or not o or g~=UI.guid then refresh();return end
-             hideTip(self);UI.stockMode=not UI.stockMode;UI.edit=false
-             resetScroll();refresh()
-+            if GameTooltip and self:IsMouseOver() and visible(self) then
-+                tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
-+                    "Click to switch the Character stats view.")
-+            end
-         end)
-         b:SetScript("OnEnter",function(self)
--            fill(self.bg,{.11,.27,.44,1})
-+            paintStockButton(self,true)
-             tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
-                 "Click to switch the Character stats view.")
-         end)
--        b:SetScript("OnLeave",function(self) hideTip(self);showStockButton() end)
-+        b:SetScript("OnLeave",function(self) hideTip(self);paintStockButton(self,false) end)
-         b:Hide()
-         UI.stockButton=b
-         p.normal=b -- compatibility handle, no footer Blizzard control
-@@ -1686,13 +1726,15 @@
- refresh=function(nativeUpdated)
-     if UI.refreshing then return end
-     local o,g=owner()
--    if not (canOverlay() and o) then release();return end
-+    if not (canShowChrome() and o) then release();return end
-     if UI.owner~=o or UI.guid~=g then
-         UI.owner,UI.guid=o,g
-         UI.stockMode,UI.edit=false,false;resetScroll();release()
-     end
--    if UI.stockMode then
--        release()
-+    if UI.stockMode or not canOverlay() then
-+        -- Clear only NQT's rows. Sidebar data and tab geometry can settle
-+        -- later than the main body; retain the exit/return control meanwhile.
-+        release(true)
-         showGear();showStockButton()
-         return
-     end
-@@ -1710,7 +1752,7 @@
-         UI.panel:Show()
-         repaint()
-     else
--        release()
-+        release(true);showGear();showStockButton()
-     end
-     UI.refreshing=nil
- end
-@@ -1727,14 +1769,23 @@
-     end)
-     if not ok then return end
-     UI.stock,UI.character=pane,character
--    pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
--    pane:HookScript("OnHide",function() if isEnabled() then release() end end)
-+    local function switched() if isEnabled() then refresh() end end
-+    pane:HookScript("OnShow",switched)
-+    pane:HookScript("OnHide",switched)
-+    local paper=_G.PaperDollFrame
-+    if paper and type(paper.HookScript)=="function" then
-+        paper:HookScript("OnShow",switched)
-+        paper:HookScript("OnHide",switched)
-+    end
-+    if type(_G.PaperDollFrame_SetSidebar)=="function" then pcall(hooksecurefunc,"PaperDollFrame_SetSidebar",switched) end
-+    if type(_G.ToggleCharacter)=="function" then pcall(hooksecurefunc,"ToggleCharacter",switched) end
-+    if type(character.SetRightPaneCollapsed)=="function" then
-+        pcall(hooksecurefunc,character,"SetRightPaneCollapsed",switched)
-+    end
-     local function shifted()
--        if canOverlay() and UI.panel then
--            if UI.stockMode then showGear();showStockButton()
--            elseif UI.groups then UI.panel:Show();repaint()
--            else refresh() end
--        end
-+        if not (isEnabled() and UI.panel) then return end
-+        if canOverlay() and not UI.stockMode and UI.groups then UI.panel:Show();repaint()
-+        else refresh() end
-     end
-     pane:HookScript("OnSizeChanged",shifted)
-     character:HookScript("OnSizeChanged",shifted)
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -4839,16 +4839,18 @@
-             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
-                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
-             -- Reuse this held census for a deliberate Leveling visit:
--            -- logged work can become payable before QUEST_LOG_UPDATE.
-+            -- logged work can change before QUEST_LOG_UPDATE. Include known
-+            -- session blocks so recovery is detectable without the event.
-             -- This is a wake hint, not a location, XP or route proof.
-             if currentArea and currentArea.kind=="zone" and p.kind=="zone"
-                 and (p==currentArea or q.journeyNativeMap==currentMap or q.journeyTurnInMap==currentMap)
--                and q.held and q.confirmed and listedQuestIDs[q.id] and q.fits and not q.lowXP
--                and not (q.journeyActiveRepeat or q.journeyFailed or q.journeyUnavailable or q.waitingForWool
--                    or q.waitingForSilk or q.levelingPayoutDelay or q.levelingReputationDelay
--                    or q.levelingCentaurPayout or q.journeyDialogActor)
-+                and q.held and q.confirmed and listedQuestIDs[q.id] and not hiddenQuestIDs[q.id]
-+                and (q.fits or q.journeyUnavailable) and not q.lowXP
-+                and not (q.journeyActiveRepeat or q.waitingForWool or q.waitingForSilk or q.levelingPayoutDelay
-+                    or q.levelingReputationDelay or q.levelingCentaurPayout or q.journeyDialogActor)
-                 and (q.status=="In log" or q.status=="Turn in") then
--                levelingLocalHeldPhases[q.id]=q.status
-+                local phase=q.journeyFailed and "failed" or q.journeyUnavailable and "disabled" or q.status
-+                levelingLocalHeldPhases[q.id]={phase=phase,name=q.name}
-             end
-             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
-                 and not (q.status=="Turn in" and q.levelingPayoutDelay)
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6725,6 +6725,31 @@
-         if n==#rows then return n end
-     end
-     local localWorkOrder={awaiting_hand_in=1,objectives=2,turn_in=3}
-+    -- This is explanatory only. Don't resurrect a stale cached block after
-+    -- a character/chart change, or let it compete with an actionable plan.
-+    local function stalledLocalWork(q,a,s,Q,map,raw,guid,previous)
-+        local saved=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[q.id]
-+        local phase=saved and saved.phase
-+        local stamp=s.levelingOfferIdentity
-+        if not ((phase=="failed" or phase=="disabled") and saved.name==q.name and safeTitle(q.name)
-+            and (not previous or q.id<previous.id) and stamp and stamp.owner==AT.char and stamp.guid==guid
-+            and stamp.level==s.level and stamp.rawMapID==raw and s.rawPlayerMap==raw
-+            and stamp.faction==read(UnitFactionGroup,"player")
-+            and a.map==map and a.id==s.currentPlaceID and q.journeyNativeMap==map
-+            and not (s.completed and s.completed[q.id] or AT.char and AT.char.levelGuideTurnIns
-+                and AT.char.levelGuideTurnIns[q.id])
-+            and read(Q and Q.IsOnQuest,q.id)==true and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
-+            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,q.id,true))==map) then return end
-+        local failed,disabled=read(Q.IsFailed,q.id),read(Q.IsQuestDisabledForSession,q.id)
-+        local index=read(Q.GetLogIndexForQuestID,q.id)
-+        local row=id(index) and read(Q.GetInfo,index)
-+        if type(row)=="table" and ordinary(row) and id(row.questID) and row.questID==q.id
-+            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
-+            and ordinary(row.isTask) and row.isTask~=true and safeTitle(row.title)==q.name
-+            and (phase=="failed" and failed==true or phase=="disabled" and failed==false and disabled==true) then
-+            return {id=q.id,phase=phase,name=q.name}
++
+     local exact=slices~=nil
+     local b,l,r,le,re
+     if exact then b,l,r,le,re=unpack(slices) end
++    if exact and origin~="live" and root then
++        -- A missing unrelated piece can require the native template
++        -- probe, but it must not replace a corroborated right rail with
++        -- the probe's nominal x. Translate all joins as a single edge.
++        local chartScale=number(call(ch.GetEffectiveScale,ch))
++        local right=observedRightRail(outer,ch,style[5])
++        local dx=right and (right-root.l-re.r)
++        if dx and chartScale and chartScale>0 and abs(dx)*chartScale>.25
++            and abs(dx)<=min(7,8/chartScale) and b.r+dx>b.l and r.l+dx>l.r then
++            re.l,re.r=re.l+dx,re.r+dx
++            r.l,r.r=r.l+dx,r.r+dx
++            b.r=b.r+dx
 +        end
 +    end
-     function pane:ReadCurrentWork()
-         local s,Q=w.result,C_QuestLog
-         local map=s and s.currentMap
-@@ -6733,12 +6758,15 @@
-         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
-             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
--        local best
-+        local best,stalled
-         for _,a in ipairs(s.places or {}) do
-             if a.kind=="zone" then
-                 for _,q in ipairs(a.quests or {}) do
-                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
-                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
-+                    if here and q.held and q.confirmed and q.journeyUnavailable then
-+                        stalled=stalledLocalWork(q,a,s,Q,map,raw,guid,stalled) or stalled
-+                    end
-                     if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat or q.levelingPayoutDelay
-                         or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
-                         or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
-@@ -6784,7 +6812,7 @@
-                 end
-             end
-         end
--        return best
-+        return best,stalled
-     end
-     local function sameWork(a,b)
-         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
-@@ -6918,6 +6946,13 @@
-         self.action:Hide()
-         place(self.dungeonWork,self,15,154,160,28)
-         self.dungeonWork:Show()
-+    end
-+    function pane:PaintStalledWork(work)
-+        self.tag:SetText("ALREADY IN YOUR LOG / ON HOLD")
-+        self.title:SetText(work.phase=="failed" and "A local quest failed" or "A local quest is unavailable")
-+        self.summary:SetText(work.name)
-+        self.next:SetText(work.phase=="failed" and "Check the quest log for how to retry. No XP or route is counted."
-+            or "WoW reports this quest unavailable for this session. No XP or route is counted.")
-     end
-     function pane:RenderGate()
-         local g=self.unlockGate
-@@ -9955,28 +9990,41 @@
-             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-         return s,Q
-     end
--    -- A held local quest can become (or stop being) payable before the
--    -- usual quest event. Never turn a cached log row into a new payout:
--    -- demand an exact native phase/departure, then use one normal census.
-+    -- A held local quest can become (or stop being) payable, fail or
-+    -- recover before the usual quest event. Demand an exact native phase
-+    -- or departure, then let one ordinary census own the new result.
-     function w:HasFreshLevelingHeldInput()
-         local s,Q=autoProspectSnapshot(self)
-         if not (s and self:IsShown() and type(s.levelingLocalHeldPhases)=="table"
-             and type(s.listedQuestIDs)=="table" and logCount(s.listedQuestCount)
-             and s.listedQuestCount<=50) then return false end
--        for quest,phase in pairs(s.levelingLocalHeldPhases) do
-+        for quest,saved in pairs(s.levelingLocalHeldPhases) do
-+            local phase=saved.phase
-             if s.listedQuestIDs[quest] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest]) then
-                 if exactHeldDeparture(Q,quest) then return true end
--                local held,row=exactVisibleNativeHold(Q,quest)
-+                local held,row=exactVisibleNativeHold(Q,quest,true)
-                 if held then
--                    local ready=read(Q.ReadyForTurnIn,quest)
--                    if phase=="In log" and (ready==true or ready==1)
--                        and read(Q.IsFailed,quest)~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
--                        return true
-+                    local failed,disabled=read(Q.IsFailed,quest),read(Q.IsQuestDisabledForSession,quest)
-+                    if safeTitle(row.title)==saved.name and ordinary(row.isTask) and row.isTask~=true
-+                        and read(Q.IsQuestFlaggedCompleted,quest)==false then
-+                        local nativeBlock=failed==true and "failed" or failed==false and disabled==true and "disabled"
-+                        if nativeBlock and phase~=nativeBlock then return true end
-+                        if (phase=="failed" or phase=="disabled") and failed==false and disabled==false then return true end
-+                        -- An explicit disable suffices to withdraw an old
-+                        -- ordinary step, even if its failure bit is absent.
-+                        if disabled==true and phase~="failed" and phase~="disabled" then return true end
-                     end
--                    if phase=="Turn in" and (ready==false or ready==0)
--                        and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
--                        and read(AT.IsQuestReadyForTurnIn,quest)~=true then
--                        return true
-+                    if (phase=="In log" or phase=="Turn in") and disabled~=true then
-+                        local ready=read(Q.ReadyForTurnIn,quest)
-+                        if phase=="In log" and (ready==true or ready==1)
-+                            and failed~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
-+                            return true
-+                        end
-+                        if phase=="Turn in" and (ready==false or ready==0)
-+                            and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
-+                            and read(AT.IsQuestReadyForTurnIn,quest)~=true then
-+                            return true
-+                        end
-                     end
-                 end
-             end
-@@ -10401,9 +10449,11 @@
-             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
-             emptyPane.dungeonFees=fees
-             local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
--            local outdoorWork=planner and knownLevel and knownLocation and not capped
--                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork)
--                and emptyPane:ReadCurrentWork()
-+            local outdoorWork,stalledWork
-+            if planner and knownLevel and knownLocation and not capped
-+                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork) then
-+                outdoorWork,stalledWork=emptyPane:ReadCurrentWork()
-+            end
-             if chapterReview then
-                 emptyPane:PaintChapter(chapterReview,#topZones>0)
-             elseif partyWork then
-@@ -10425,6 +10475,9 @@
-                 emptyPane.compare:Show()
-             elseif payout and emptyPane.compare then
-                 emptyPane:PaintLevelingPayout(payout)
-+            elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
-+                or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
-+                emptyPane:PaintStalledWork(stalledWork)
-             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
-                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
-             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
+     local key={origin,tostring(outer),w}
+     for i=1,exact and 5 or 0 do
+         local a,art=slices[i],style[i]
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1814
-+## Version: 1.5.1815
+-## Version: 1.5.1815
++## Version: 1.5.1816
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -12915,14 +12915,28 @@
+     end,nil,onWork,contours,nil,nil,3500,true)
+ end
+ 
++local openSurveyedPaths=setmetatable({},{__mode="k"})
++-- Only a solve-time direct OpenMap witness may open the controller.
++-- Held/overview placements and stock narrow-floor traces are not equivalent.
++function AT.GetPublishedOpenMapSurveyedChart(path,verify)
++    local mark=openSurveyedPaths[path]
++    if mark and path.surveyedNarrowOrigin
++        and (not verify or mark.current() and call(AT.DoesPublishedWaypointMatch,path,mark.owner,nil)==true) then
++        return path.surveyedNarrowOrigin.map
++    end
++end
++
+ function api.WalkPinnedPath(owner,from,to,callback,onWork)
+     if from and from.surveyedNarrowOrigin then
+         local W,X,Y=project(from)
+         local _,_,z=call(UnitPosition,"player")
+-        if call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
++        local valid,witness,openOwner=call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)
++        if valid~=true then return nil,"projection" end
+         local exact=surveyedLeg(from,to,false,true,nil,nil,true)
+-        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
++        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true
++            or witness and not witness() then return nil,"projection" end
+         exact.surveyedNarrowOrigin,exact.surveyedNarrowTarget=from,to
++        if witness then openSurveyedPaths[exact]={current=witness,owner=openOwner} end
+         callback(exact);return function()end
+     end
+     local rule=from and to and from.map==to.map and coastArcRules[from.map]
+@@ -13395,7 +13409,7 @@
+ end
+ 
+ -- A physically corroborated single-layer narrow stand can rejoin only
+--- its already surveyed, directional stock-pin route. This is never a
++-- its already surveyed, directional pin route. This is never a
+ -- general allowance for another platform, close-by destination, or floor.
+ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
+     local maps,character,settings=C_Map,AT.char,AT.db
+@@ -13409,6 +13423,8 @@
+     local body=UnitPosition
+     local kind=Enum and Enum.UIMapType
+     local root=world==0 and 1415 or 1414
++    local function clean(v) return not issecretvalue or not issecretvalue(v) end
++    local openSource
+     local function off(fn,...)
+         local v=call(fn,...)
+         return (not issecretvalue or not issecretvalue(v)) and v==false
+@@ -13421,12 +13437,16 @@
+             and rawequal(city,maps.IsCityMap) and rawequal(pose,maps.GetPlayerMapPosition)
+             and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+             and rawequal(body,UnitPosition) and side==playerSide() and geometryEvidenceBuild()=="71139"
+-            and call(best,"player")==origin.map and call(has)==true
++            and call(best,"player")==origin.map
++            and (readPlaced~=nil or (openSource and off(has) or not openSource and call(has)==true))
+             and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+             and off(UnitOnTaxi,"player") and off(IsFalling) and off(UnitInVehicle,"player")
+             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+     end
+-    if not status() then return end
++    local placed=call(has)
++    if not clean(placed) or type(placed)~="boolean" then return end
++    openSource=placed==false
++    if not status(placed) then return end
+     local function typed(id,t,parent)
+         local r=call(info,id)
+         return type(r)=="table" and (not issecretvalue or not issecretvalue(r))
+@@ -13437,6 +13457,14 @@
+     local function currentPin()
+         local nav,source=call(AT.GetWalkingNavigationID)
+         if not finite(nav) or nav~=-1 or issecretvalue and issecretvalue(source) or source~="waypoint" then return end
++        if openSource then
++            local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
++            if not clean(selected) or type(selected)~="table"
++                or not clean(owner) or type(owner)~="table" or not clean(chart) or chart~=nil
++                or not (finite(selected.map) and selected.map==origin.map
++                    and finite(selected.x) and finite(selected.y)) then return end
++            return selected,owner
++        end
+         local raw=call(AT.GetNativeUserWaypoint)
+         if type(raw)~="table" or issecretvalue and issecretvalue(raw)
+             or not (finite(raw.map) and finite(raw.x) and finite(raw.y))
+@@ -13468,7 +13496,7 @@
+     local i,j=floor(x/TILE*67)-D.tx*67,floor(y/TILE*67)-D.ty*67
+     local mask,h,layer,narrow=bits(D,i,j)
+     if not mask or layer or not narrow or abs(z-h)>5 then return end
+-    local goal=currentPin()
++    local goal,openOwner=currentPin()
+     local zone=kind and kind.Zone or 3
+     if not goal or target and (target.map~=goal.map or target.x~=goal.x or target.y~=goal.y)
+         or not typed(root,kind and kind.Continent or 2,947)
+@@ -13478,6 +13506,68 @@
+     local guards=factionHazards(world)
+     if not q or not guards or not approachSafe(D,guards,goal,q,p)
+         or not surveyedLeg(origin,goal,true,true,nil,nil,true) then return end
++    if openOwner then
++        -- Independently identify the current provider and raw pin; no
++        -- inferred OpenMap or competing native/Guide/Town owner.
++        local direct=AT.GetDirectOpenMapWalkProjectionOwner
++        local witness,sameReaders=call(direct,goal)
++        if type(witness)~="function" or type(sameReaders)~="function" then return end
++        local ledger,tiles,components=AT.NQTDB,D.tiles,AT.NQTDB.DryComponents
++        local index,vector,buildReader=maps.GetMapInfoAtPosition,CreateVector2D,GetBuildInfo
++        local _,build=call(buildReader)
++        if not clean(build) or (build~="71139" and build~="71309" and build~="71346") then return end
++        local function currentOrigin()
++            local point=call(vector,x,y)
++            local function xy(v)
++                if clean(v) and v then return call(v.GetXY,v) end
++            end
++            if not clean(point) or not point then return end
++            local function exact(map,v)
++                local area,p=call(forward,map,v)
++                local X,Y=xy(p)
++                return finite(area) and area==world and finite(X) and finite(Y)
++                    and (X-x)^2+(Y-y)^2<=.03^2
++            end
++            local function inverseAt(map)
++                local ok,id,v=pcall(inverse,world,point,map)
++                if not ok or not clean(id) or not clean(v) or (id~=map and (id~=nil or v~=nil)) then return end
++                if v==nil then return "blank" end
++                local u,vcoord=xy(v)
++                if not finite(u) or not finite(vcoord) or u<0 or u>1 or vcoord<0 or vcoord>1 then return end
++                if u==0 and vcoord==0 then return "blank" end
++                if exact(map,v) then return "verified",u,vcoord end
++            end
++            local scoped=inverseAt(origin.map)
++            if scoped=="verified" then return true end
++            if scoped~="blank" then return end
++            local verified,u,v=inverseAt(root)
++            if verified~="verified" then return end
++            local hit=call(index,root,u,v)
++            if not clean(hit) or type(hit)~="table" then return end
++            local id,kind,parent=rawget(hit,"mapID"),rawget(hit,"mapType"),rawget(hit,"parentMapID")
++            return finite(id) and id==origin.map and finite(kind) and kind==zone and finite(parent) and parent==root
++        end
++        local function current()
++            local function ledgerStill()
++                local _,b=call(buildReader)
++                return clean(b) and b==build and rawequal(GetBuildInfo,buildReader)
++                    and rawequal(AT.NQTDB,ledger) and ledger.RouteWorlds and rawequal(ledger.RouteWorlds[world],D)
++                    and rawequal(D.tiles,tiles) and rawequal(ledger.DryComponents,components)
++                    and rawequal(guards,factionHazards(world)) and D.topologyProof==dryFeederTopology[world]
++                    and rawequal(AT.GetDirectOpenMapWalkProjectionOwner,direct)
++                    and rawequal(index,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
++            end
++            if not ledgerStill() or not status() or not sameReaders() or not exactBody()
++                or not stockBlank() or not currentOrigin()
++                or not typed(root,kind and kind.Continent or 2,947)
++                or not typed(origin.map,zone,root) or not off(city,origin.map) then return false end
++            local pin,owner=currentPin()
++            return pin and rawequal(owner,openOwner) and pin.map==goal.map and pin.x==goal.x and pin.y==goal.y
++                and stockBlank() and exactBody() and status() and witness() and ledgerStill()
++        end
++        if current() then return true,current,openOwner end
++        return
++    end
+     local current=currentPin()
+     return current and current.map==goal.map and current.x==goal.x and current.y==goal.y and status() and exactBody()
+ end
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3187,6 +3187,37 @@
+     return "Recorded combat area: "..name..(safe(row[9],140) and ("\n"..row[9]) or "")
+ end
+ 
++function lifecycle.rankLootSampleArea(qid,item,o,npc,sample,mode,objectives)
++    if not lifecycle.wants() or not AT.db or AT.db.rankQuestDropRates==false
++        or AT.db.questHUDCollapsed then return end
++    if objectives then
++        -- Direct portrait already read its live log once; use that same
++        -- list to exclude a duplicate shown counter. Overflow has already
++        -- done the equivalent unique-objective validation.
++        if not is(objectives,"table") or #objectives>32 then return end
++        local count=0
++        local caption=dropName(field(o,"text"))
++        local record=lifecycle.overflowRecord(o)
++        for _,other in ipairs(objectives) do
++            if field(other,"type")=="item" and (other==o or record and lifecycle.overflowRecord(other)==record
++                or caption and dropName(field(other,"text"))==caption) then
++                count=count+1
++                if count>1 then return end
++            end
++        end
++        if count~=1 then return end
++    end
++    local chart=call(AT.GetRankQuestMatchedLootArea,qid,item,o,npc,sample,mode)
++    local info=id(chart) and call(M and M.GetMapInfo,chart)
++    local zoneType=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
++    local name=field(info,"name")
++    if field(info,"mapType")~=zoneType or not is(name,"string") or #name==0 or #name>80
++        or not name:find("%S") or name:find("[|%c]") then return end
++    local actual=info.mapID
++    if not ordinary(actual) or actual~=nil and actual~=chart then return end
++    return "Recorded loot area: "..name
++end
++
+ local function showObjectiveMobTip(owner,liveCombat)
+     local name=owner.mobName
+     if not name then
+@@ -3199,14 +3230,14 @@
+         return
+     end
+     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
+-    local sample,mode,itemContext,alternateObjective,alternateContext
++    local sample,mode,itemContext,alternateObjective,alternateContext,sampleObjective,sampleList
+     if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
+         local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
+         if evidence then
+-            local live,description=lifecycle.publishedLootHoverObjective(owner,evidence)
++            local live,description,activeList=lifecycle.publishedLootHoverObjective(owner,evidence)
+             if not live then hideObjectiveMobTip(owner);return end
+             sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
+-            if sample then itemContext=description
++            if sample then itemContext,sampleObjective,sampleList=description,live,activeList
+             else alternateObjective,alternateContext=live,description end
+         end
+     end
+@@ -3278,6 +3309,10 @@
+     local recent=hasRecent and not recorded and sparseBuild~=71346 and liveEvidence
+         and lifecycle.currentPortraitOpenedTip(qid,item,liveEvidence,npc)
+     local loot=recent or (sample and openedLootText(sample,mode,false) or recorded or source or sparse)
++    if sampleObjective and not recent then
++        local area=lifecycle.rankLootSampleArea(qid,item,sampleObjective,npc,sample,mode,sampleList)
++        if area then loot=loot.."\n"..area end
++    end
+     local alternate,alternateMode
+     if loot==nil and alternateObjective then
+         alternate,alternateMode=lifecycle.otherModeOpenedSample(qid,item,alternateObjective,npc)
+@@ -3420,7 +3455,7 @@
+     -- ID already checked above. Strip display formatting only.
+     cap=cap:gsub("|Hitem:%d+[^|]*|h%[([^]]+)%]|h","%1")
+     if cap=="" or #cap>180 or cap:find("[|%c]") then return live end
+-    return live,("Quest item: %s · %d/%d"):format(cap,have,need)
++    return live,("Quest item: %s · %d/%d"):format(cap,have,need),list
+ end
+ 
+ function AT.IsRankQuestVendorActionCurrent(qid,owner)
+@@ -4598,7 +4633,9 @@
+     if not id(npc) or shared then return end
+     local sample,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true)
+     if rejected then return end
+-    if sample and sample[5]>=build then return openedLootText(sample,mode,false) end
++    if sample and sample[5]>=build then
++        return openedLootText(sample,mode,false),nil,lifecycle.rankLootSampleArea(qid,item,objective,npc,sample,mode)
++    end
+     local recorded=not sample and lifecycle.exactChoiceOpenedTip(qid,item,objective,npc)
+     if recorded then return recorded end
+     local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
+@@ -4642,14 +4679,19 @@
+                     end
+                     if objective then
+                         local ids=owner.overflowNPCs
+-                        local note,comparison=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+-                        if comparison then
++                        local note,comparison,area=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
++                        if comparison or area then
+                             local anchor=call(tip.GetOwner,tip)
+                             if anchor and type(tip.Hide)=="function" then
+                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
+-                            else note=nil end
++                            else
++                                if comparison then note=nil end
++                                area=nil
++                            end
+                         end
+-                        if note then tip:AddLine(note,.88,.82,.66,true)
++                        if note then
++                            tip:AddLine(note,.88,.82,.66,true)
++                            if area then tip:AddLine(area,.88,.82,.66,true) end
+                         elseif AT.db.rankQuestDropRates==false then
+                             tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
+                         else tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true) end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -6517,7 +6517,7 @@
+ -- This is not the broader item-source resolver. It is a read-only proof for
+ -- an already visible actor. Generic Classic and item-only rates never feed it.
+ local nativeLootItemFields={"itemID","itemId","objectID","objectId"}
+-function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
++function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode,exactItem)
+     local p=pos(qid) and AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
+     if not p or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
+         or not public(o,"table") or not public(o.type,"string") or o.type~="item"
+@@ -6559,7 +6559,7 @@
+             match=r
+         end
+     end
+-    if not match or need~=match[3]
++    if not match or need~=match[3] or exactItem~=nil and match[2]~=exactItem
+         or not nativeActionIdentity(o,nativeWorldRecordFields,match[1])
+         or not nativeActionIdentity(o,nativeLootItemFields,match[2]) then return end
+     -- A native link can never contradict the item whose caption is shown.
+@@ -6574,6 +6574,28 @@
+     local waves=receipt and receipt[1]==match[2] and receipt[3][build]
+     local counts=waves and waves[mode]
+     return sources,side,build,have,need,display,counts and receipt[2],counts
++end
++
++-- The Rank sample and documented outdoor source must refer to the same
++-- actor, build, mode and counts. Never reuse a map from another receipt.
++function AT.GetRankQuestMatchedLootArea(qid,item,o,npc,sample,mode)
++    if not pos(qid) or not pos(item) or not pos(npc) or not public(sample,"table")
++        or not pos(sample[1]) or sample[1]~=npc or not pos(sample[5]) or sample[5]~=71346
++        or not public(o,"table") or not nativeActionIdentity(o,{"questID","questId"},qid)
++        or not nativeActionIdentity(o,{"objectiveType","typeID","typeId"},1) then return end
++    local profile=AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
++    if not profile then return end
++    local Q=C_QuestLog
++    local title=value(Q and Q.GetTitleForQuestID,qid)
++    if value(Q and Q.ReadyForTurnIn,qid)~=false or value(Q and Q.IsQuestFlaggedCompleted,qid)~=false
++        or value(Q and Q.IsFailed,qid)~=false or value(Q and Q.IsQuestDisabledForSession,qid)~=false then return end
++    local sources,side,observed,_,_,_,_,counts=AT.GetVerifiedNativeWorldLootRows(qid,o,o.text,profile[2],title,mode,item)
++    local sideMask=sources and sources[npc]
++    local same=counts and counts[npc]
++    if observed==sample[5] and (sideMask==side or sideMask==3) and same
++        and pos(sample[2]) and pos(sample[3]) and same[1]==sample[2] and same[2]==sample[3] then
++        return profile[2]
++    end
+ end
+ 
+ -- Unsupported clients do not gain world marks or rewrite the existing Rank
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1202,10 +1202,12 @@
+     -- normal controller must not turn another measured floor into a pin.
+     local padCoast=pad and walk and (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc)
+         and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)
++    local narrowChart=walk and snapshot.path.surveyedNarrowOrigin
++        and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path)
+     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
+         or snapshot.path.freewindApproach and not padLift
+         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
+-        or snapshot.path.surveyedNarrowOrigin
++        or snapshot.path.surveyedNarrowOrigin and not narrowChart
+         or (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc) and not padCoast
+         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
+         or call(AT.GetWalkingTravelSuspension)~=nil) then
+@@ -1572,6 +1574,11 @@
+             return
+         end
+     end
++    if narrowChart and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,true)~=narrowChart then
++        call(AT.ReplanQuestWalking,snapshot.path)
++        suspendWorldProjection("OpenMap surveyed origin or pin changed")
++        return
++    end
+     if padCoast and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)~=padCoast then
+         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
+         return
