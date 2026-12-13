@@ -56,145 +56,174 @@ local function witness(row)
     if row.observedBuild then return "  /  Seen in build "..row.observedBuild end
     return ""
 end
-local function readTree(data,selected)
-    local result={rows={},index={},related={},current=nil,tail=false}
+local function edgeKey(from,to,kind,group)
+    return from..":"..to..":"..kind..":"..(group or "")
+end
+
+local function letter(n)
+    local out=""
+    repeat
+        n=n-1;out=string.char(65+n%26)..out;n=floor(n/26)
+    until n==0
+    return out
+end
+
+-- Full component and highlighted strand are different scopes. Only the
+-- provider's typed connected edges can draw a stroke; nearby or related
+-- quest records do not enter this chart. The same stage keeps its number
+-- across paging and changes in the selected strand.
+local function readTree(data,focused,selected)
+    local result={rows={},index={},related={},links={},lanes=0,current=nil,tail=false}
     if not data then return result end
-    local nodes={}
-    for _,node in ipairs(tab(data.nodes) or {}) do
-        if tab(node) and idOf(node.id) and not nodes[node.id] then
-            local state=s(node.status,"unknown")
-            nodes[node.id]={id=node.id,title=s(node.title,("Quest #%d"):format(node.id)),
-                observedBuild=idOf(node.observedBuild),zoneLabel=s(node.zoneLabel,"Unknown area"),state=tone[state] and state or "unknown",incoming={},after={}}
+    local strand,focusLinks={},{}
+    for _,q in ipairs(focused and tab(focused.nodes) or {}) do
+        if tab(q) and idOf(q.id) then strand[q.id]=true end
+    end
+    for _,e in ipairs(focused and tab(focused.edges) or {}) do
+        if tab(e) and idOf(e.from) and idOf(e.to) and edgeTone[s(e.kind,"")] then
+            local group=s(e.group,nil) or (idOf(e.group) and tostring(e.group))
+            focusLinks[edgeKey(e.from,e.to,e.kind,group)]=true
         end
     end
-    local dedup,joinCount={},0
+    local nodes,all,roots={},{},{}
+    for _,q in ipairs(tab(data.nodes) or {}) do
+        if tab(q) and idOf(q.id) and not nodes[q.id] then
+            local state=s(q.status,"unknown")
+            nodes[q.id]={id=q.id,title=s(q.title,("Quest #%d"):format(q.id)),onPath=strand[q.id]==true or q.id==selected,
+                observedBuild=idOf(q.observedBuild),zoneLabel=s(q.zoneLabel,"Unknown area"),
+                state=tone[state] and state or "unknown",incoming={},after={},depth=0}
+            all[#all+1]=q.id
+        end
+    end
+    local dedup={}
     for _,e in ipairs(tab(data.edges) or {}) do
         if tab(e) and idOf(e.from) and idOf(e.to) and e.from~=e.to and nodes[e.from] and nodes[e.to]
             and edgeTone[s(e.kind,"")] then
             local group=s(e.group,nil) or (idOf(e.group) and tostring(e.group))
-            local sig=e.from..":"..e.to..":"..e.kind..":"..(group or "")
+            local sig=edgeKey(e.from,e.to,e.kind,group)
             if not dedup[sig] then
                 dedup[sig]=true
-                local link={from=e.from,to=e.to,kind=e.kind,group=group,witnessBuild=idOf(e.witnessBuild)}
                 local child,parent=nodes[e.to],nodes[e.from]
+                local link={from=e.from,to=e.to,kind=e.kind,group=group,witnessBuild=idOf(e.witnessBuild),
+                    onPath=focusLinks[sig]==true,fromTitle=parent.title,fromState=parent.state}
                 child.incoming[#child.incoming+1]=link
                 parent.after[#parent.after+1]=link
-                joinCount=joinCount+1
+                result.links[#result.links+1]=link
             end
         end
     end
-    for _,e in ipairs(tab(data.externalRequirements) or {}) do
-        local child=tab(e) and idOf(e.to) and nodes[e.to]
-        if child and idOf(e.from) and (e.kind=="hard_all" or e.kind=="hard_any") then
-            child.external=child.external or {}
-            child.external[#child.external+1]={from=e.from,title=s(e.title,("Quest #%d"):format(e.from)),
-                kind=e.kind,group=s(e.group,nil) or idOf(e.group),status=s(e.status,"unknown")}
-        end
-    end
-    local order,roots={},{}
+    local pending={}
     for id,node in pairs(nodes) do
-        order[#order+1]=id
-        if #node.incoming==0 then roots[#roots+1]=id end
-        table.sort(node.after,function(a,b)
-            if a.to~=b.to then return a.to<b.to end
-            return a.kind<b.kind
-        end)
+        pending[id]=#node.incoming
+        if pending[id]==0 then roots[#roots+1]=id end
         table.sort(node.incoming,function(a,b)
-            if a.from~=b.from then return a.from<b.from end
-            return a.kind<b.kind
+            if a.kind~=b.kind then return a.kind<b.kind end
+            if a.group~=b.group then return (a.group or "")<(b.group or "") end
+            return a.from<b.from
         end)
-    end
-    table.sort(roots);table.sort(order)
-    local pending,queue,built={},{},{}
-    for id,node in pairs(nodes) do pending[id]=#node.incoming end
-    for _,id in ipairs(roots) do queue[#queue+1]=id end
-    local function show(id,link)
-        local row=nodes[id]
-        local parent=link and nodes[link.from]
-        row.relation,row.depth=link,parent and parent.depth+1 or 0
-        row.parents,row.last={},true
-        if parent then
-            for j=1,5 do row.parents[j]=parent.parents[j] end
-            if parent.depth>0 and parent.depth<=5 then row.parents[parent.depth]=not parent.last end
-            for _,sibling in ipairs(parent.after) do
-                if sibling.to~=id and not built[sibling.to] then row.last=false;break end
+        local nonGateOnly=#node.incoming>0 and #node.after==0
+        for _,e in ipairs(node.incoming) do
+            if e.kind=="hard_all" or e.kind=="hard_any" then nonGateOnly=false;break end
+        end
+        if nonGateOnly then
+            for _,e in ipairs(node.incoming) do
+                for _,peerLink in ipairs(nodes[e.from].after) do
+                    if peerLink.to~=id then node.sideLeaf=true;break end
+                end
+                if node.sideLeaf then break end
             end
         end
-        built[id]=true
-        result.rows[#result.rows+1]=row
-        result.index[id]=#result.rows
     end
-    local cursor=1
-    while cursor<=#queue do
-        local id=queue[cursor];cursor=cursor+1
-        local best
-        for _,e in ipairs(nodes[id].incoming) do
-            if not best or result.index[e.from]>result.index[best.from] then best=e end
-        end
-        show(id,best)
-        for _,e in ipairs(nodes[id].after) do
+    table.sort(roots)
+    local seen={}
+    for _,id in ipairs(roots) do
+        local row=nodes[id]
+        seen[id]=true
+        for _,e in ipairs(row.after) do
+            local child=nodes[e.to]
+            child.depth=max(child.depth,row.depth+1)
             pending[e.to]=pending[e.to]-1
-            if pending[e.to]==0 then queue[#queue+1]=e.to end
+            if pending[e.to]==0 then roots[#roots+1]=e.to end
         end
     end
-    -- Cycle/contradictory ordering: retain exact IDs and evidence references,
-    -- but don't draw a directional branch or suggest a valid start path.
-    for _,id in ipairs(order) do
-        if not built[id] then result.cycle=true;show(id,nil) end
+    for _,id in ipairs(all) do
+        if not seen[id] then nodes[id].depth=nil;result.cycle=true end
+    end
+    table.sort(all,function(a,b)
+        local d1,d2=nodes[a].depth or math.huge,nodes[b].depth or math.huge
+        return d1==d2 and a<b or d1<d2
+    end)
+    local levels,numbers={},{}
+    for _,id in ipairs(all) do
+        local row=nodes[id]
+        if row.depth then levels[row.depth]=(levels[row.depth] or 0)+1 end
+    end
+    for _,id in ipairs(all) do
+        local row=nodes[id]
+        result.rows[#result.rows+1]=row;result.index[id]=#result.rows
+        if row.depth then
+            local d=row.depth
+            numbers[d]=(numbers[d] or 0)+1
+            row.step=tostring(d+1)..(levels[d]>1 and letter(numbers[d]) or "")
+        end
+    end
+    result.edgeCount=#result.links
+    -- Intervals overlap for branches and joins. Allocate shared columns
+    -- only where two strokes never occupy the same open row interval.
+    -- Links touching at a node can reuse the column to make one long stem.
+    for _,e in ipairs(result.links) do e.first,e.last=result.index[e.from],result.index[e.to] end
+    table.sort(result.links,function(a,b)
+        if a.first~=b.first then return a.first<b.first end
+        if a.onPath~=b.onPath then return a.onPath end
+        if a.last~=b.last then return a.last<b.last end
+        if a.kind~=b.kind then return a.kind<b.kind end
+        return (a.group or "")<(b.group or "")
+    end)
+    local occupied={}
+    for _,e in ipairs(result.links) do
+        if nodes[e.from].depth and nodes[e.to].depth and e.first<e.last then
+            local lane=1
+            while occupied[lane] and occupied[lane]>e.first do lane=lane+1 end
+            occupied[lane]=e.last
+            e.lane=lane
+            result.lanes=max(result.lanes,lane)
+        end
     end
     local current=idOf(data.currentQuestID)
-    local currentNode=current and nodes[current]
-    if currentNode and (currentNode.state=="in_progress" or currentNode.state=="ready") then result.current=current end
-    local seen={}
-    for _,row in ipairs(tab(data.related) or {}) do
-        if tab(row) and idOf(row.id) and row.id~=selected and not nodes[row.id] and not seen[row.id] then
-            seen[row.id]=true
-            result.related[#result.related+1]={id=row.id,title=s(row.title,("Quest #%d"):format(row.id)),zoneLabel=s(row.zoneLabel,"Unknown area")}
-        end
-    end
-    result.edgeCount=joinCount
+    local q=current and nodes[current]
+    if q and (q.state=="in_progress" or q.state=="ready") then result.current=current end
     local coverage=tab(data.chainCoverage)
     result.tail=coverage and coverage.truncated==true or data.truncated==true or data.chainCoverage=="partial"
     result.cycle=result.cycle or data.hasCycle==true
     return result
 end
 
-local function edgeCopy(row)
-    if #row.incoming==0 and not row.external then return "Earliest linked step on this path" end
+local function edgeCopy(row,verbose)
+    if #row.incoming==0 then return row.depth==0 and "Earliest recorded step" or "No confirmed earlier step" end
     local groups,ordered={},{}
-    local function add(k,label,n,outside)
-        local g=groups[k]
-        if not g then g={label=label,ids={}};groups[k]=g;ordered[#ordered+1]=g end
-        g.ids[#g.ids+1]="#"..n..(outside and " (off path)" or "")
-    end
     for _,e in ipairs(row.incoming) do
         local label=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Any of"
             or e.kind=="breadcrumb" and "Optional lead from" or "Recorded after"
-        if e.witnessBuild and e.kind=="sequence" then label="Build "..e.witnessBuild.." after" end
-        add(e.kind..":"..(e.group or e.witnessBuild or ""),label,e.from)
-    end
-    local separately=0
-    for _,e in ipairs(row.external or {}) do
-        if e.kind=="hard_any" then add("hard_any:"..tostring(e.group or ""), "Any of",e.from,true)
-        else separately=separately+1 end
+        if e.witnessBuild and e.kind=="sequence" then label="Build "..e.witnessBuild.." sequence after" end
+        local k=e.kind..":"..(e.group or e.witnessBuild or "")
+        local g=groups[k]
+        if not g then g={label=label,ids={},separate=e.kind=="hard_all"};groups[k]=g;ordered[#ordered+1]=g end
+        local tag=verbose and ("%s (#%d)"):format(e.fromTitle,e.from)
+            or (e.kind~="sequence" and e.fromTitle or "#"..e.from)
+        if verbose and e.fromState=="completed" then tag=tag.." [completed]" end
+        g.ids[#g.ids+1]=tag
     end
     local out={}
-    for _,g in ipairs(ordered) do out[#out+1]=g.label.." "..table.concat(g.ids,g.label=="Any of" and " OR " or ", ") end
-    if separately>0 then out[#out+1]=separately==1 and "1 separate requirement off this path"
-        or (separately.." separate requirements off this path") end
-    return table.concat(out,"  /  ")
+    for _,g in ipairs(ordered) do
+        out[#out+1]=g.label.." "..table.concat(g.ids,g.label=="Any of" and " OR " or g.separate and " AND " or ", ")
+    end
+    return table.concat(out,verbose and "\n" or "  /  ")
 end
 
-local function externalCopy(row)
-    if not row.external then return "" end
-    local lines={}
-    for i,e in ipairs(row.external) do
-        if i>10 then lines[#lines+1]=("…and %d more."):format(#row.external-i+1);break end
-        local status=tone[e.status] and (" · "..tone[e.status][1]) or ""
-        lines[#lines+1]=("%s: %s (#%d)%s"):format(e.kind=="hard_any" and "Alternative prerequisite"
-            or "Required separately",e.title,e.from,status)
-    end
-    return "\n\nPrerequisites outside this displayed path:\n"..table.concat(lines,"\n")
+local function branchState(row)
+    if row.sideLeaf then return "Side branch · not a recorded requirement" end
+    if row.onPath then return "On selected path" end
+    return "Connected branch"
 end
 
 function AT.CreateLevelGuideQuestSearch(host,theme)
@@ -265,7 +294,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local resultsNav=font(left,"",muted);resultsNav:SetJustifyH("CENTER")
     local rows,branches,zoneRows={},{},{}
     pane.resultRows,pane.branchRows,pane.zoneRows=rows,branches,zoneRows
-    local chainKicker=font(right,"SELECTED QUEST PATH",gold)
+    local chainKicker=font(right,"RECORDED QUEST CHAIN",gold)
     local chainTitle=font(right,"Select a quest",ink,"GameFontNormalLarge")
     local chainMeta=font(right,"",muted)
     local chainLegend=font(right,"",muted)
@@ -275,7 +304,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local chainPrev=command(right,"Prev",function() pane:StepTree(-1) end)
     local chainNext=command(right,"Next",function() pane:StepTree(1) end)
     local jumpStart=command(right,"Start",function() pane.treeOffset=0;pane:PaintTree() end)
-    local jumpMatch=command(right,"Match",function() pane:JumpTo(pane.selected) end)
+    local jumpMatch=command(right,"Jump to selected",function() pane:JumpTo(pane.selected) end)
     local jumpCurrent=command(right,"Current",function() pane:JumpTo(pane.tree and pane.tree.current) end)
     local treeScroll=CreateFrame("Slider",nil,right);pane.treeScroll=treeScroll
     treeScroll:SetOrientation("VERTICAL")
@@ -291,6 +320,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane.treeOffset=max(0,min(limit,limit-floor(value+.5)));pane:PaintTree()
     end)
 
+    local connectors={}
+    pane.chainSegments=connectors
+    local rail=CreateFrame("Frame",nil,right)
+    pane.chainRail=rail
     pane.chainTitle,pane.chainMeta,pane.chainLegend,pane.chainEmpty=chainTitle,chainMeta,chainLegend,chainEmpty
     pane.chainPrev,pane.chainNext,pane.chainStart,pane.chainMatch,pane.chainCurrent=chainPrev,chainNext,jumpStart,jumpMatch,jumpCurrent
     local giverView=sheet(pane,{.071,.066,.054,1});pane.giverView=giverView
@@ -747,17 +780,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         f.caption:SetJustifyH("LEFT")
         f.status=font(f,"",muted);f.status:SetJustifyH("RIGHT")
         f.detail=font(f,"",muted)
-        f.posts={}
-        for i=1,5 do f.posts[i]=fill(f,"ARTWORK",{.29,.27,.24,1}) end
-        f.fork=fill(f,"ARTWORK",gold)
-        f.stem=fill(f,"ARTWORK",gold)
-        f.dot=fill(f,"ARTWORK",gold)
+        f.step=font(f,"",gold);f.step:SetJustifyH("CENTER")
+        f.branchRule=fill(f,"BORDER",gold)
         f:SetScript("OnEnter",function(self)
             local q=self.row
             if q and q.id then
-                local status=q.state and tone[q.state][1] or "Related; chain link not verified"
-                tip(self,q.title,("#%d  /  %s\n%s\n%s"):format(q.id,q.zoneLabel..witness(q),status,
-                    q.state and edgeCopy(q)..externalCopy(q) or "Different eligibility or conflicting order. Not a verified continuation."))
+                local status=tone[q.state or "unknown"][1]
+                local position=q.step and ("Step "..q.step.."  ·  ") or ""
+                tip(self,q.title,("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
+                    status,branchState(q),edgeCopy(q,true)))
             end
         end)
         f:SetScript("OnLeave",hideTip)
@@ -896,8 +927,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.selected,self.selectedRow=quest.id,quest
         if not branch then self.treeOffset=0 end
         self:RefreshTree(true)
-        -- Catalog selection previews the map. Choosing a different path
-        -- row changes the selected quest without closing a user's Search.
+        -- A catalog result shows the beginning of its connected chain.
+        -- Choosing one of those full-chain rows keeps the current viewport.
         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
     end
     function pane:JumpTo(id)
@@ -906,30 +937,87 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),found-1-floor(self.treeCap/2)))
         self:PaintTree()
     end
-    function pane:RefreshTree(focusMatch,keepScroll)
+    function pane:RefreshTree(force)
         if not self.rightW or not pane:IsShown() then return end
-        local provider=AT.GetLevelGuideQuestSearchPath or AT.GetLevelGuideQuestSearchChain
+        local provider,path=AT.GetLevelGuideQuestSearchChain,AT.GetLevelGuideQuestSearchPath
         if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-            and self.chainProvider==provider and not focusMatch then return end
+            and self.chainProvider==provider and self.pathProvider==path and not force then return end
         local snapshot=self.selected and invoke(AT.GetLevelGuideQuestSearchSnapshot)
         local data=self.selected and tab(invoke(provider,self.selected,snapshot))
-        self.treeQuest,self.treeRevision,self.chainProvider=self.selected,self.progressRevision,provider
-        self.tree=readTree(data,self.selected)
+        local focused=data and tab(invoke(path,self.selected,snapshot))
+        self.treeQuest,self.treeRevision,self.chainProvider,self.pathProvider=self.selected,self.progressRevision,provider,path
+        self.tree=readTree(data,focused,self.selected)
         self:LoadGiver()
         if self.selected and #self.tree.rows==0 and self.selectedRow then
             local row=self.selectedRow
-            self.tree.rows[1]={id=row.id,title=row.title,zoneLabel=row.zoneLabel,state="unknown",incoming={},depth=0,parents={}}
+            self.tree.rows[1]={id=row.id,title=row.title,zoneLabel=row.zoneLabel,state="unknown",incoming={},after={},onPath=true}
             self.tree.index[row.id]=1
         end
-        local count=#self.tree.rows+#self.tree.related+(#self.tree.related>0 and 1 or 0)
+        local count=#self.tree.rows
         self.treeCount=count
         self.treeOffset=max(0,min(self.treeOffset,max(0,count-self.treeCap)))
-        if focusMatch and self.selected and not keepScroll then self:JumpTo(self.selected) else self:PaintTree() end
+        self:PaintTree()
+    end
+
+    local cardTop,rowPitch,rowHeight=140,47,44
+    function pane:PaintChainConnectors(tree,width,numRows)
+        local railW=max(24,min(76,26+(max(1,tree.lanes)-1)*6,width*.17))
+        local span=numRows*rowPitch
+        place(rail,right,9,cardTop,railW,max(1,span))
+        local used=0
+        local dotX=railW-5
+        local function draw(x,y,w,h,color,alpha,label)
+            if w<=0 or h<=0 then return end
+            used=used+1
+            local f=connectors[used]
+            if not f then f=fill(rail,"ARTWORK",color);connectors[used]=f end
+            f:SetColorTexture(color[1],color[2],color[3],alpha)
+            f.connector=label
+            place(f,rail,x,y,w,h);f:Show()
+        end
+        local function yAt(i) return (i-self.treeOffset-1)*rowPitch+rowHeight/2 end
+        for pass=1,2 do
+            for _,e in ipairs(tree.links) do
+                if e.lane and e.onPath==(pass==2) then
+                    local first,last=yAt(e.first),yAt(e.last)
+                    if last>=0 and first<span then
+                        local color=e.kind=="sequence" and (e.onPath and gold or edgeTone.sequence) or edgeTone[e.kind]
+                        local alpha=e.onPath and .94 or .57
+                        local thick=e.onPath and 2 or 1.5
+                        local spread=(railW-15)/max(1,tree.lanes)
+                        local x=dotX-4-e.lane*spread
+                        local x0,y0=max(0,x-thick/2),max(0,first-thick/2)
+                        local h=min(span,last+thick/2)-y0
+                        draw(x0,y0,thick,h,color,alpha,{from=e.from,to=e.to,kind=e.kind,onPath=e.onPath,role="vertical",lane=e.lane})
+                        if first>=0 and first<span then
+                            local y=max(0,first-thick/2)
+                            draw(x0,y,dotX-x0,min(thick,span-y),color,alpha,
+                                {from=e.from,to=e.to,kind=e.kind,onPath=e.onPath,role="from",lane=e.lane})
+                        end
+                        if last>=0 and last<span then
+                            local y=max(0,last-thick/2)
+                            draw(x0,y,dotX-x0,min(thick,span-y),color,alpha,
+                                {from=e.from,to=e.to,kind=e.kind,onPath=e.onPath,role="to",lane=e.lane})
+                        end
+                    end
+                end
+            end
+        end
+        for i=1,numRows do
+            local row=tree.rows[self.treeOffset+i]
+            local color=self.selected==row.id and gold or row.onPath and tone[row.state][2] or muted
+            local y=(i-1)*rowPitch+rowHeight/2
+            draw(dotX-1,y-1,railW-dotX+1,2,color,row.onPath and 1 or .63,{role="node_bridge",id=row.id,onPath=row.onPath})
+            draw(dotX-3,y-3,6,6,color,row.onPath and 1 or .63,{role="node",id=row.id,onPath=row.onPath})
+        end
+        for i=used+1,#connectors do connectors[i].connector=nil;connectors[i]:Hide() end
+        rail:SetShown(numRows>0)
+        return railW
     end
     function pane:PaintTree()
         local tree,detail=self.tree,self.selectedRow
         if not tree or not self.rightW then return end
-        local rows,extra=tree.rows,tree.related
+        local rows=tree.rows
         local width=self.rightW
         local current=tree.current and tree.rows[tree.index[tree.current]]
         local focus=detail and tree.index[detail.id] and rows[tree.index[detail.id]]
@@ -943,7 +1031,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             visibleStatus=held==0 and "No current step verified" or (held.." in log; no single current step verified")
         end
         local coverage=not detail and "Choose a quest in the Search tab."
-            or (tree.edgeCount or 0)>0 and ("%d quests on this path  /  %d recorded links"):format(count,tree.edgeCount)
+            or (tree.edgeCount or 0)>0 and ("%d connected quests  /  %d recorded links"):format(count,tree.edgeCount)
             or detail.source=="internal" and "Internal catalog entry. Not a playable quest recommendation."
             or "No verified chain links for this quest."
         if tree.cycle then coverage=coverage.."  /  Order conflict" elseif tree.tail then coverage=coverage.."  /  Partial evidence" end
@@ -951,16 +1039,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local roots,first=0
         if (tree.edgeCount or 0)>0 and not tree.cycle then
             for _,row in ipairs(rows) do
-                if #(row.incoming or {})==0 then roots=roots+1;first=first or row end
+                if row.depth==0 then roots=roots+1;first=first or row end
             end
         end
         local lead=roots==1 and ("First known: #%d %s"):format(first.id,first.title)
             or roots>1 and ("%d recorded starting branches"):format(roots)
             or "Select any step to preview its giver map."
         clipped(chainStartLabel,lead,width-22)
-        clipped(chainLegend,visibleStatus or "A name match is not proof of a prerequisite.",width-22)
+        clipped(chainLegend,visibleStatus or (detail and "Selected path highlighted  ·  Other branches shown"
+            or "Only recorded links connect quests."),width-22)
         chainLegend:SetTextColor(unpack(current and tone[current.state][2] or muted))
-        chainEmpty:SetText("Pick a result to see the recorded steps leading to and continuing from that quest.")
+        chainEmpty:SetText("Pick a result to see the whole recorded chain. Only linked quests appear here.")
         chainEmpty:SetShown(not detail)
         jumpStart:SetShown(detail~=nil);jumpMatch:SetShown(detail~=nil);jumpCurrent:SetShown(current~=nil)
         local visibleCount=self.treeCount or 0
@@ -971,64 +1060,48 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         treeScroll:SetMinMaxValues(0,max(1,scrollLimit))
         treeScroll:SetValue(scrollLimit-self.treeOffset);treeScroll:SetShown(scrollLimit>0)
         self.settingTreeScroll=nil
+        local visible=max(0,min(self.treeCap,visibleCount-self.treeOffset))
+        local railW=self:PaintChainConnectors(tree,width,visible)
+        local cardLeft=9+railW
+        local paintW=width-cardLeft-(scrollLimit>0 and 22 or 11)
         for i=1,self.treeCap do
             local f=branches[i]
             if not f then f=newBranch();branches[i]=f end
-            local index=i+self.treeOffset
-            local relatedIndex=index-count-1
-            local section=(#extra>0 and index==count+1)
-            local row=rows[index] or extra[relatedIndex]
-            f.row=row;f:SetShown(row~=nil or section)
-            if row then f:Enable() else f:Disable() end
-            if row or section then
-                local y=140+(i-1)*47
-                local indent=row and min(row.depth or 0,5) or 0
-                local spacer=indent*12
-                local paintW=width-(scrollLimit>0 and 33 or 22)
-                -- Keep the entire indentation lane per card, so continued
-                -- sibling posts and edge angles never extend beyond hit rects.
-                place(f,right,11,y,paintW,44)
-                local state=row and row.state and tone[row.state]
-                local selected=row and self.selected==row.id
-                local live=row and tree.current==row.id
-                f.bg:SetColorTexture(section and .085 or selected and .21 or .083,section and .075 or selected and .164 or .077,
-                    section and .061 or selected and .103 or .065,1)
-                local textColor=state and state[2] or muted
-                f.caption:SetTextColor(unpack(textColor))
-                local status=live and "Current" or state and state[1] or ""
+            local row=rows[i+self.treeOffset]
+            f.row=row;f:SetShown(row~=nil)
+            if row then
+                f:Enable()
+                local y=cardTop+(i-1)*rowPitch
+                place(f,right,cardLeft,y,paintW,rowHeight)
+                local state=tone[row.state or "unknown"]
+                local selected=self.selected==row.id
+                local live=tree.current==row.id
+                f.bg:SetColorTexture(selected and .21 or row.onPath and .109 or .079,
+                    selected and .166 or row.onPath and .095 or .077,selected and .105 or row.onPath and .077 or .066,1)
+                f.branchRule:SetColorTexture(unpack(selected and gold or row.onPath and {.58,.49,.31,1} or {.24,.23,.19,1}))
+                place(f.branchRule,f,0,0,2,rowHeight)
+                f.caption:SetTextColor(unpack(state[2]))
+                local status=live and "Current" or state[1]
                 f.status:SetText(status)
                 local measured=invoke(f.status.GetUnboundedStringWidth,f.status)
-                local statusW=min(floor(paintW*.49),max(88,payload(measured,"number") and measured>0
-                    and math.ceil(measured)+4 or 147))
+                local statusW=min(floor(paintW*.46),max(72,payload(measured,"number") and measured>0
+                    and math.ceil(measured)+4 or 132))
                 textAt(f.status,f,paintW-statusW-7,4,statusW,16)
-                f.status:SetTextColor(unpack(textColor))
-                local textX=19+spacer
-                local titleW=paintW-textX-(status~="" and statusW+13 or 10)
-                textAt(f.caption,f,textX,4,titleW,17,section and "RELATED ONLY  •  NOT REQUIRED" or row.title)
-                local link=row and row.state and (tree.edgeCount or 0)>0 and edgeCopy(row)
-                local key=row and ("#%d · %s"):format(row.id,row.zoneLabel) or ""
-                if link then key=key.."  /  "..link end
-                if row then key=key..witness(row) end
-                if live then key=state[1].."  /  "..key end
-                textAt(f.detail,f,textX,23,paintW-textX-7,16,key)
-                for p,post in ipairs(f.posts) do
-                    local show=row and row.parents and row.parents[p] and p<=indent
-                    post:SetShown(not not show)
-                    if show then place(post,f,8+(p-1)*12,0,1,44) end
-                end
-                local linkColor=row and row.relation and edgeTone[row.relation.kind]
-                local nested=linkColor~=nil and indent>0
-                f.fork:SetShown(nested);f.stem:SetShown(nested);f.dot:SetShown(row~=nil)
-                if nested then
-                    f.fork:SetColorTexture(unpack(linkColor));f.stem:SetColorTexture(unpack(linkColor))
-                    place(f.fork,f,8+(indent-1)*12,12,12,1)
-                    place(f.stem,f,8+(indent-1)*12,0,1,row.last and 13 or 44)
-                end
-                if row then
-                    f.dot:SetColorTexture(unpack(textColor))
-                    place(f.dot,f,8+spacer,9,6,6)
-                end
-            end
+                f.status:SetTextColor(unpack(state[2]))
+                local badgeW=34
+                textAt(f.step,f,5,4,badgeW,17,row.step or "—")
+                f.step:SetTextColor(unpack(row.onPath and gold or muted))
+                local textX=badgeW+10
+                local titleW=paintW-textX-statusW-13
+                textAt(f.caption,f,textX,4,titleW,17,row.title)
+                local desc=(live and state[1].." · " or "")..(row.sideLeaf and "Side branch" or row.zoneLabel)
+                    ..("  /  #%d"):format(row.id)
+                if row.sideLeaf then desc=desc.."  /  Not a recorded requirement" end
+                -- Relationship text can be long; exact titles and each AND/
+                -- OR/optional/sequence distinction remain in the tooltip.
+                if #row.incoming>0 then desc=desc.."  /  "..edgeCopy(row,false) end
+                textAt(f.detail,f,10,23,paintW-17,16,desc..witness(row))
+            else f:Disable() end
         end
         for i=self.treeCap+1,#branches do branches[i].row=nil;branches[i]:Hide() end
         chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
@@ -1119,8 +1192,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(chainStartLabel,right,11,73,rightW-22,18)
         textAt(chainLegend,right,11,92,rightW-22,18)
         place(jumpStart,right,11,115,63,20)
-        place(jumpMatch,right,79,115,64,20)
-        place(jumpCurrent,right,148,115,75,20)
+        place(jumpMatch,right,79,115,106,20)
+        place(jumpCurrent,right,190,115,75,20)
         textAt(chainEmpty,right,11,142,rightW-22,54)
         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
         textAt(chainStatus,right,58,footer+3,rightW-116,16)
