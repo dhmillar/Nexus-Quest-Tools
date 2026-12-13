@@ -306,6 +306,10 @@ local function currentRankingPosition(map)
         return {x=x,y=y,w=w,h=h,map=map}
     end
 end
+local function materialApproachNear(target,origin)
+    return origin~=nil and target.map==origin.map and type(target.x)=="number" and type(target.y)=="number"
+        and ((target.x-origin.x)*origin.w)^2+((target.y-origin.y)*origin.h)^2<=350^2
+end
 local function pickupProximity(q,place,map,getOrigin)
     if place.kind~="zone" or q.held or q.status~="Pick up" or q.journeyCarriedStartItem
         or type(q.journeyOffers)~="table" or q.journeyOffers["zone:"..map]~="map_offer" then return end
@@ -765,12 +769,14 @@ do
             and s.currentPlaceID=="zone:"..s.currentMap and read(IsInInstance)==false
             and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
     end
-    local function inside(witness,gap)
-        return not not (gap and gap>witness.remotePeak and gap<=witness.localXP)
+    local function inside(witness,s)
+        local gap=rewardGap(s)
+        return not not (gap and gap>witness.remotePeak and gap<=witness.localXP
+            and (not witness.prepared or materialApproachNear(witness.prepared,currentRankingPosition(s.currentMap))))
     end
-    function AT.HasLevelingNextLevelRankChange(s)
+    function AT.HasLevelingNextLevelRankChange(s,preparedOnly)
         local window=s and s.levelingNextLevelRank
-        return window and current(s) and inside(window,rewardGap(s))~=window.applied
+        return window and (not preparedOnly or window.prepared) and current(s) and inside(window,s)~=window.applied
     end
     function AT.LevelingSlotRankChanged(s)
         local applied=s and s.levelingSlotRank
@@ -918,21 +924,40 @@ do
                     and near.preferredEstimated==0 and near.preferredUnknown==0
                     and near.preferredZero==0 and id(near.preferredVerified)
                     and near.preferredVerified>bound and near.preferredVerified<total) then return end
-                local rows={}
+                local rows,prepared={}
                 for _,r in ipairs(near.rows) do
                     if r.actionable then
                         if not (r.action=="pick_up" and safeTitle(r.name) and id(r.id)
                             and id(r.xp) and r.xpConfidence=="verified"
-                            and not (r.groupAdvice or r.materialsReady or r.completionWindow or r.delivery or r.crossChartWork)
+                            and not (r.groupAdvice or r.completionWindow or r.delivery or r.crossChartWork)
                             and read(Q.IsOnQuest,r.id)==false and read(Q.IsQuestFlaggedCompleted,r.id)==false
                             and read(Q.IsQuestDisabledForSession,r.id)==false and read(Q.IsQuestTrivial,r.id)==false
                             and read(Q.IsRepeatableQuest,r.id)==false and read(Q.GetRequiredMoney,r.id)==0) then return end
+                        if r.materialsReady then
+                            -- One signed, nearby contact can replace an
+                            -- already-travel-requiring first level plan.
+                            -- Re-read carried stock and the exact shared
+                            -- starter/recipient; credit and payment are
+                            -- still unproven before accepting.
+                            local src=near.sources[r.id]
+                            local q=src and src.quest
+                            if not (n==1 and src and src.offerMap==near.map and src.offerPlaceID==near.id
+                                and q and q.journeyOffers and q.journeyOffers[near.id]=="map_offer"
+                                and read(Q.IsQuestReplayable,r.id)~=true
+                                and read(UnitIsDeadOrGhost,"player")==false) then return end
+                            local p=read(AT.GetLevelingMaterialPrep,q,near,snapshot,{})
+                            if not (p and p.map==near.map and id(p.entity) and safeTitle(p.actor)
+                                and p.actor==r.giver and p.actor==r.materialsReady.actor and p.entity==r.materialsReady.entity
+                                and p.x==r.materialsReady.x and p.y==r.materialsReady.y and safeTitle(p.list)) then return end
+                            prepared=p
+                        end
                         rows[#rows+1]=r
                     end
                 end
                 if #rows~=n then return end
                 local proof=read(AT.GetLevelingLocalPayoutEvidence,near,snapshot,slots)
-                if not (proof and proof.count==n and proof.reported==near.preferredVerified and not proof.carriedPreparation) then return end
+                if not (proof and proof.count==n and proof.reported==near.preferredVerified
+                    and (not proof.carriedPreparation or prepared)) then return end
                 local row,peer,actor=rows[1],rows[2]
                 local titles
                 if course then
@@ -951,9 +976,9 @@ do
                 end
                 local witness={otherId=far.id,quest=row.id,questName=row.name,localXP=proof.reported,
                     remotePeak=bound,remoteXP=total,count=n,peer=peer and peer.id,peerName=peer and peer.name,
-                    actor=actor,titles=titles}
+                    actor=prepared and prepared.actor or actor,titles=titles,prepared=prepared}
                 snapshot.levelingNextLevelRank=witness
-                witness.applied=inside(witness,rewardGap(snapshot))
+                witness.applied=inside(witness,snapshot)
                 if witness.applied then
                     local function stillExact(r)
                         local value=read(_G.GetQuestLogRewardXP,r.id)
@@ -1305,10 +1330,6 @@ local function materialApproachPosition(snapshot)
         and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
         and read(IsInRaid)==false) then return end
     return currentRankingPosition(m)
-end
-local function materialApproachNear(target,origin)
-    return origin~=nil and target.map==origin.map and type(target.x)=="number" and type(target.y)=="number"
-        and ((target.x-origin.x)*origin.w)^2+((target.y-origin.y)*origin.h)^2<=350^2
 end
 local function sortLevelingProspectRows(a)
     table.sort(a.rows,function(x,y)
@@ -1848,7 +1869,10 @@ function AT.FormatLevelingDecisionLine(receipt)
     end
     local advance=receipt.localNextLevel
     if advance then
-        if advance.count==2 then
+        if advance.prepared then
+            return ("Materials in your bags. %s XP after hand-in if credited; %s has more total XP.")
+                :format(rewardNumber(advance.localXP),b.name)
+        elseif advance.count==2 then
             return ("%s: two local quests can cover the next level (%s XP after both hand-ins). %s has more total XP.")
                 :format(a.name,rewardNumber(advance.localXP),b.name)
         elseif advance.count>2 then
@@ -1907,7 +1931,11 @@ local function showDecisionReceipt(button)
                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
     end
     local advance=decision.localNextLevel
-    if advance and advance.count>2 then
+    if advance and advance.prepared then
+        tip:AddLine(("%s: you carry %s. Accept from %s and check credit before returning to the same NPC for %s reported XP. %s has %s total reported XP; travel time is unknown.")
+            :format(advance.questName,advance.prepared.list,advance.prepared.actor,rewardNumber(advance.localXP),
+                decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
+    elseif advance and advance.count>2 then
         tip:AddLine(("%s: %s reported XP after all %d hand-ins to %s. All pickups and recorded work are here; %s has %s across more quests. No time comparison.")
             :format(table.concat(advance.titles,", "),rewardNumber(advance.localXP),advance.count,advance.actor,
                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
@@ -11341,11 +11369,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self:Update()
         if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
     end
-    function frame:RefreshNextLevelForecast(slotOnly)
+    function frame:RefreshNextLevelForecast(slotOnly,preparedOnly)
         local s=w.result
         if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
-            and not w:HasQueuedGuideCensus() and (AT.LevelingSlotRankChanged(s)
-                or not slotOnly and AT.HasLevelingNextLevelRankChange(s))) then return end
+            and not w:HasQueuedGuideCensus() and (not preparedOnly and AT.LevelingSlotRankChanged(s)
+                or not slotOnly and AT.HasLevelingNextLevelRankChange(s,preparedOnly))) then return end
         local slots=questlogSlots(C_QuestLog,s)
         prospectRank=AT.RankJourneyLevelingZones(prospectAreas,s.level,true,s,slots)
         if self.activityCache then self.activityCache.outdoors=nil end
@@ -12625,7 +12653,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             fieldElapsed=fieldElapsed+delta
             if fieldElapsed>=3 then
                 fieldElapsed=0
-                if frame:RefreshLocalMaterialApproaches() then frame:Update();return end
+                if frame:RefreshLocalMaterialApproaches() or frame:RefreshNextLevelForecast(false,true) then
+                    frame:Update();return
+                end
                 local board=areaPicker.planBoard
                 if board and board:IsShown() and not board.preview and not board.bagOnly
                     and frame.activityCache and frame.activityCache.snapshot==w.result

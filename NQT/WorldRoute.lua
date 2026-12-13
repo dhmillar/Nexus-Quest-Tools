@@ -1137,9 +1137,9 @@ function AT.HideOpenMapCrossingNotice()
     crossingNoticeViewport=nil
 end
 
-local function renderControllerCrossing(map,status,quest)
-    local liftStaging=status=="lift_staging"
-    if quest~=-1 or not (liftStaging or optionStatus(status)) or not controllerWalkPhase()
+local function renderControllerCrossing(map,status,quest,snapshot)
+    local liftStaging,zeppelinStaging=status=="lift_staging",status=="zeppelin_staging"
+    if quest~=-1 or not (liftStaging or zeppelinStaging or optionStatus(status)) or not controllerWalkPhase()
         or call(InCombatLockdown)~=false then return false end
     local pad=controllerSurface(map)
     local maps,settings,character=C_Map,AT.db,AT.char
@@ -1281,6 +1281,25 @@ local function renderControllerCrossing(map,status,quest)
     local lift=liftStaging and build=="71346" and side=="Horde" and sw==1 and gw==1
         and origin.map==1441 and goal.map==1441 and not alias and not stock and not recovered
     if liftStaging and not lift then return false end
+    -- Only the existing, separately authenticated dry end of a
+    -- directed path 285/301/302 approach. Never show a boarding line.
+    local towerWitness,towerStation,towerMaster,towerNative285
+    if zeppelinStaging then
+        if side~="Horde" or alias or stock or recovered then return false end
+        if origin.map==1434 and goal.map==1411 and sw==0 and gw==1 then
+            towerNative285=raw~=nil
+            if not towerNative285 then towerStation=false end
+            towerWitness=towerNative285 and AT.GetGromgolStagePinWitness or AT.GetGromgolOrgrimmarDirectStageWitness
+        elseif sw==0 and gw==0 and (origin.map==1434 and goal.map==1420 or origin.map==1420 and goal.map==1434) then
+            towerWitness=AT.GetGromgolUndercityStageWitness
+            towerStation=goal.map==1420 and "Undercity" or "Grom'gol"
+        elseif origin.map==1411 and goal.map==1420 and sw==1 and gw==0
+            or origin.map==1420 and goal.map==1411 and sw==0 and gw==1 then
+            towerWitness=AT.GetOrgrimmarUndercityStageWitness
+            towerStation,towerMaster=goal.map==1420 and "Undercity" or "Orgrimmar",goal.map==1420 and "Frezza" or "Zapetta"
+        end
+        if not clean(towerWitness) or type(towerWitness)~="function" then return false end
+    end
     local skycutter=origin.map==2521 and sw==2991 and (gw==0 or gw==1)
         and not alias and not stock and not recovered
     local feralas=build=="71346" and side=="Alliance" and sw==1 and gw==1
@@ -1293,7 +1312,7 @@ local function renderControllerCrossing(map,status,quest)
         end
         return call(ground,origin,sw,x,y,z)==true
     end
-    if not ((lift or skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode))
+    if not ((lift or zeppelinStaging or skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode))
         and startWorld==sw and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
         and signedGround(startX,startY,startZ)) then return false end
@@ -1446,8 +1465,39 @@ local function renderControllerCrossing(map,status,quest)
             and not advice.board and not advice.land and not advice.eta and not advice.waypoints
             and not advice.transfer and not advice.complete then return advice end
     end
-    local options=not (lift or feralas or skycutter or localMode) and ferryChoices(origin,target,stock,recovered)
-    local first=lift and liftChoice() or skycutter and skyChoice() or feralas and feralasChoice() or localMode and localChoice()
+    local atTower=AT.IsAtGromgolWalkStage
+    local function towerChoice()
+        local stop=clean(snapshot) and type(snapshot)=="table" and snapshot.zeppelinStop
+        if not (zeppelinStaging and clean(stop) and type(stop)=="table"
+            and rawequal(stop.maps,maps) and rawequal(stop.character,character) and rawequal(stop.settings,settings)
+            and clean(snapshot.path) and type(snapshot.path)=="table" and rawequal(stop.path,snapshot.path)
+            and clean(stop.approach) and type(stop.approach)=="table" and rawequal(stop.approach,snapshot.path.gromgolApproach)
+            and stop.source==origin.map and sameTravelPoint(stop.goal,goal) and finite(stop.epoch) and stop.epoch==epoch
+            and rawequal(stop.nativeOwner,owner) and rawequal(stop.openOwner,openOwner) and stop.rawChart==rawChart
+            and call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)==true)
+            or not rawequal(atTower,AT.IsAtGromgolWalkStage)
+            or not rawequal(info,maps.GetMapInfo) or not rawequal(city,maps.IsCityMap)
+            or not skyOwns() or not samePin() or not sameScene() then return end
+        local witness
+        if towerNative285 then
+            if not rawequal(towerWitness,AT.GetGromgolStagePinWitness) then return end
+            witness=call(towerWitness,goal,origin,false)
+        else
+            local verify=origin.map==1434 and goal.map==1411 and AT.GetGromgolOrgrimmarDirectStageWitness
+                or sw==0 and gw==0 and AT.GetGromgolUndercityStageWitness or AT.GetOrgrimmarUndercityStageWitness
+            if not rawequal(towerWitness,verify) then return end
+            witness=call(towerWitness,origin,goal)
+        end
+        if not (sameTravelPoint(witness,goal) and (not openOwner and witness.stageOpenOwner==nil
+            or openOwner and rawequal(witness.stageOpenOwner,openOwner) and witness.stageOpenEpoch==epoch)) then return end
+        local reached,station,master=call(atTower,origin,goal)
+        if reached~=true or station~=towerStation or master~=towerMaster then return end
+        local text,_,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal)
+        if clean(text) and type(text)=="string" and clean(mode) and mode=="zeppelin_option"
+            and sameScene() and samePin() and skyOwns() then return {instruction=text,mode=mode} end
+    end
+    local options=not (lift or zeppelinStaging or feralas or skycutter or localMode) and ferryChoices(origin,target,stock,recovered)
+    local first=lift and liftChoice() or zeppelinStaging and towerChoice() or skycutter and skyChoice() or feralas and feralasChoice() or localMode and localChoice()
         or clean(options) and type(options)=="table" and rawget(options,1)
     local readCard=AT.GetPinnedTravelCardInstruction
     local function islandOption(v)
@@ -1461,7 +1511,7 @@ local function renderControllerCrossing(map,status,quest)
     if not (clean(first) and type(first)=="table" and clean(first.instruction)
         and type(first.instruction)=="string" and #first.instruction>0
         and #first.instruction<=510 and not first.instruction:find("[%c|]")
-        and (lift or skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+        and (lift or zeppelinStaging or skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
@@ -1538,6 +1588,8 @@ local function renderControllerCrossing(map,status,quest)
         local latest=controllerSurface(map)
         if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
             or latest.zoom~=pad.zoom or latest.top~=pad.top then return false end
+        if zeppelinStaging and (call(latest.host.GetWidth,latest.host)~=w
+            or call(latest.host.GetHeight,latest.host)~=h) then return false end
         local box={controllerBounds(latest,w,h)}
         for i=1,8 do if box[i]~=bounds[i] then return false end end
         if not samePin() or not sameScene() or call(best,"player")~=origin.map then return false end
@@ -1554,6 +1606,10 @@ local function renderControllerCrossing(map,status,quest)
         if confirmOption then
             if lift then
                 local fresh=liftChoice()
+                return fresh~=nil and fresh.instruction==first.instruction
+                    and current(false) and skyOwns() and samePin()
+            elseif zeppelinStaging then
+                local fresh=towerChoice()
                 return fresh~=nil and fresh.instruction==first.instruction
                     and current(false) and skyOwns() and samePin()
             elseif skycutter then
@@ -1585,8 +1641,8 @@ local function renderControllerCrossing(map,status,quest)
     end
     if not current() or not setup(pad.port) then return false end
     crossingNoticeViewport=pad.port
-    -- An existing approach line must not reappear behind the lift cue.
-    if lift then AT.HideWorldQuestRoute() else overlay:Hide() end
+    -- An existing walk must not reappear behind a transfer-stage cue.
+    if lift or zeppelinStaging then AT.HideWorldQuestRoute() else overlay:Hide() end
     legend:ClearAllPoints()
     legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
     legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
@@ -2209,8 +2265,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
     local pad
     if not mw and AT.IsOpenMapPadSurfaceActive() then
-        if waypoint and (optionStatus(status) or status=="lift_staging") then
-            if not call(renderControllerCrossing,map,status,quest) then
+        if waypoint and (optionStatus(status) or status=="lift_staging" or status=="zeppelin_staging") then
+            if not call(renderControllerCrossing,map,status,quest,snapshot) then
                 suspendWorldProjection("OpenMap crossing unavailable")
             end
             return

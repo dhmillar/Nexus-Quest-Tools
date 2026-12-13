@@ -3135,6 +3135,21 @@ local function draw()
     if count==0 then
         painted,currentPath=nil,nil
         routeStatus=steadyStatus(d.path.gromgolApproach and "zeppelin_staging" or d.path.freewindApproach and "lift_staging" or d.caveStaging and "replan" or "arrival",d.origin.map)
+        if routeStatus=="zeppelin_staging" and waypoint and d.selected and not d.recoveredOrigin
+            and d.rawPlayerChart==d.origin.map then
+            -- The first renderer decided the approach has ended. Tie
+            -- that decision to its exact current manual placement; a
+            -- same-point replacement cannot inherit this display scope.
+            local p,o,chart=call(AT.GetSelectedUserWaypoint)
+            local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+            if worldRetreadPoint(p) and p.map==d.selected.map and p.x==d.selected.x and p.y==d.selected.y
+                and finite(epoch) and call(AT.DoesPublishedWaypointMatch,d.path,o,chart)==true then
+                mapRoute={quest=quest,path=d.path,selected=d.selected,zeppelinStop={
+                    maps=C_Map,character=AT.char,settings=AT.db,path=d.path,approach=d.path.gromgolApproach,
+                    source=d.origin.map,goal={map=p.map,x=p.x,y=p.y},
+                    epoch=epoch,nativeOwner=owner,openOwner=o,rawChart=chart}}
+            end
+        end
         hide(); return
     end
     if not mapRoute then
