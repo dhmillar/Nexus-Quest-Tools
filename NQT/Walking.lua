@@ -2481,6 +2481,56 @@ function AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)
         and rawequal(saved.openOwner,openOwner) and saved.nativeRawChart==rawChart
 end
 
+-- The projection retry may complete only an original terminal edge
+-- of the current ordinary directly owned manual pin. This proof does
+-- not choose a different pin, re-run walking, or authorize arrival.
+function AT.IsExactPublishedTerminalPinEdge(path,goal)
+    local saved=lastPublished
+    if not (saved and saved.path==path and saved.quest==WAYPOINT_ID and saved.road==false
+        and clean(path) and type(path)=="table" and path.roadAware==false
+        and exactDryRetryGoal(saved.target,goal) and goal.map==saved.map) then return false end
+    local open=saved.openOwner
+    local token=open and saved.stationaryOpen or not open and saved.stationaryStock
+    local proof=token and token.cellTail
+    local side=safe(UnitFactionGroup,"player")
+    local faction=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
+    local _,build=safe(GetBuildInfo)
+    if not (proof and faction and clean(side) and side==faction and clean(build) and build==token.build
+        and proof.epoch==nativePinPlacementRevision and token.maps==C_Map
+        and rawequal(token.character,AT.char) and rawequal(token.db,AT.db)
+        and rawequal(proof.atlas,AT.NQTDB) and rawequal(proof.atlas.RouteWorlds,proof.worlds)
+        and (saved.floorWorld==0 or saved.floorWorld==1) and rawequal(proof.worlds[saved.floorWorld],proof.terrain)
+        and rawequal(proof.terrain.tiles,proof.tiles) and rawequal(proof.cell,AT.IsBundledRawStockWaypointCell)
+        and rawequal(token.forward,C_Map.GetWorldPosFromMapPos) and rawequal(token.vector,CreateVector2D)
+        and (open and exactDryRetryGoal(token.open,goal) and rawequal(open,openMapWalkOwner)
+            or not open and token.scopedPin and exactDryRetryGoal(token.scopedPin,goal)
+                and rawequal(token.scopedPin.owner,nativeRoutingOwner))
+        and AT.DoesPublishedWaypointMatch(path,open,saved.nativeRawChart)
+        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
+            or path.continentProjectionCarrier or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.questSurveyPhase or path.signedAlternative or path.caveStaging
+            or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc)) then return false end
+    local points,costs=proof.points,proof.costs
+    local n=#proof.trace
+    if not (n>=2 and n<=128 and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards)
+        and #points==n and #costs==n and finite(path.yards) and path.yards==proof.yards) then return false end
+    local function unchanged()
+        for i=n-1,n do
+            local p,r=points[i],proof.trace[i]
+            if not (rawequal(p,r[1]) and goodPlace(p) and p.map==goal.map and p.map==r[2]
+                and p.x==r[3] and p.y==r[4] and finite(costs[i]) and costs[i]==r[5]) then return false end
+        end
+        return true
+    end
+    if not unchanged() then return false end
+    local w,vec=safe(token.forward,goal.map,safe(token.vector,goal.x,goal.y))
+    local x,y
+    if clean(vec) and vec then x,y=safe(function() return vec:GetXY() end) end
+    return finite(w) and w==saved.floorWorld and finite(x) and finite(y)
+        and safe(proof.cell,points[n],w,x,y)==true and unchanged()
+        and lastPublished==saved and nativePinPlacementRevision==proof.epoch
+end
+
 -- A controller service line cannot reuse a route solved for another
 -- character, build, faction, physical world, or unowned native marker.
 function AT.IsPublishedNativeTownWalk(path,goal,service,side,build,world)

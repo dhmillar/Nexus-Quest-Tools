@@ -2637,16 +2637,39 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             local before,after=points[first],points[first+2]
             local single=a and a[3] and a[1]==first+1 and type(before)=="table" and type(after)=="table"
                 and not before[3] and not after[3]
+            local previousTail=points[last-1]
+            local terminal=a and a[3] and a[1]==last and last>first
+                and type(previousTail)=="table" and not previousTail[3]
             local recoverBurst
-            if recoverPending and (leadingPair or single)
+            if recoverPending and (leadingPair or single or terminal)
                 and finite(now) and now>=a[2]-1.75 and now<a[2] and (not leadingPair or now<b[2])
                 and (not points.recoveryAt or now>=points.recoveryAt+.25)
                 and (points.recoveryCount or 0)<3 then
                 points.recoveryAt,points.recoveryCount=now,(points.recoveryCount or 0)+1
                 if pad then pad.dimensions={w,h} end
-                local witness=previewRecoveryCurrent(snapshot,pad,id,map.IsVisible,map,points,single)
+                local witness=previewRecoveryCurrent(snapshot,pad,id,map.IsVisible,map,points,single or terminal)
                 if witness then
-                    if leadingPair then
+                    if terminal then
+                        local signed=AT.IsExactPublishedTerminalPinEdge
+                        local function current()
+                            return rawequal(signed,AT.IsExactPublishedTerminalPinEdge)
+                                and call(signed,path,snapshot.selected)==true and witness()
+                                and call(signed,path,snapshot.selected)==true
+                        end
+                        if current() then
+                            -- Test the last original edge's two projections.
+                            -- A blank endpoint never connects across a gap.
+                            local prior,finish=attempt(last-1,true),attempt(last,true)
+                            tried=2
+                            if prior and finish and not prior[3] and not finish[3]
+                                and prior[1]==previousTail[1] and prior[2]==previousTail[2] and current() then
+                                points[last]=finish
+                                q[q.head]=nil
+                                q.head=q.head+1
+                                recoveryUsed=current
+                            end
+                        end
+                    elseif leadingPair then
                         local firstPoint,secondPoint=attempt(a[1],true),attempt(b[1],true)
                         tried=2
                         if firstPoint and secondPoint and witness() then

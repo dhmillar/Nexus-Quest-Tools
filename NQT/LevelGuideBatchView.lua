@@ -11643,8 +11643,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- ordinary native quest count on the existing visible cadence, then
     -- only wake the normal producer after an exact relevant phase changes.
     -- A changed count alone does not prove a pickup, loss, or completion.
-    local rosterWitness
-    local function changedLowerForecastRow(s,Q,entries)
+    local rosterWitness,rosterExchange
+    local function changedLowerForecastRow(s,Q,entries,exchange)
         -- Taking an offer in a lower-ranked zone must also change its XP
         -- and counts. Examine only the bounded, real live log on a count
         -- edge, looking up its exact new IDs in the already-built cards.
@@ -11652,7 +11652,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local row=read(Q.GetInfo,i)
             local q=type(row)=="table" and ordinary(row) and row.questID
             if id(q) and not s.listedQuestIDs[q] and ordinary(row.isHeader) and row.isHeader~=true
-                and ordinary(row.isHidden) and row.isHidden~=true and ordinary(row.isTask) and row.isTask~=true then
+                and ordinary(row.isHidden) and row.isHidden~=true and ordinary(row.isTask) and row.isTask~=true
+                and (not exchange or row.isHeader==false and row.isHidden==false
+                    and read(Q.IsFailed,q)==false) then
                 local title=safeTitle(row.title)
                 for _,a in ipairs(prospectRank or {}) do
                     local source=a.sources[q]
@@ -11667,6 +11669,58 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         return false
+    end
+    local function sameExchangeOwner(probe,scope,stamp,now)
+        return probe and stamp and type(now)=="number" and now>=probe.at and now-probe.at<=7
+            and probe.scope==scope and probe.owner==stamp.owner
+            and probe.guid==stamp.guid and probe.faction==stamp.faction
+            and probe.level==stamp.level and probe.raw==stamp.rawMapID
+    end
+    function frame:ObserveSettlingLevelingRoster()
+        local scope=self:GetLevelingColdScope()
+        local s=scope and autoProspectSnapshot(w)
+        local stamp=s and s.levelingOfferIdentity
+        local first=prospectRank and prospectRank[1]
+        local now=read(GetTime)
+        if not (stamp and type(now)=="number" and now>=0 and now<math.huge and prospectCensus==s and logCount(s.listedQuestCount) and s.listedQuestCount>0
+            and s.listedQuestCount<=50 and type(s.listedQuestIDs)=="table" and first and first.confirmed>0) then
+            rosterExchange=nil;return
+        end
+        -- Quest log events can precede both indexed changes. Borrow the
+        -- existing visible cadence for at most three checks, not a new
+        -- timer or an idle log walk. Repeated notices keep the same budget.
+        if not sameExchangeOwner(rosterExchange,scope,stamp,now) then
+            rosterExchange={scope=scope,owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,
+                level=stamp.level,raw=stamp.rawMapID,at=now,left=3,delay=1}
+        end
+    end
+    local function verifySettledLevelingExchange(scope,s,Q,entries)
+        if not rosterExchange then return end
+        local current=autoProspectSnapshot(w)
+        local stamp=current==s and s.levelingOfferIdentity
+        local probe=rosterExchange
+        if not sameExchangeOwner(probe,scope,stamp,read(GetTime)) then rosterExchange=nil;return end
+        probe.delay=probe.delay-1
+        if probe.delay>0 then return end
+        probe.left=probe.left-1
+        if probe.left==0 then rosterExchange=nil else probe.delay=2 end
+        if not changedLowerForecastRow(s,Q,entries,true) then return end
+        -- Same total is safe to refresh only if a genuine forecast
+        -- pickup is now indexed and a different old visible row settled.
+        -- A paid result and an abandonment remain distinct in the census.
+        for q in pairs(s.listedQuestIDs) do
+            if id(q) and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q]) and exactHeldDeparture(Q,q) then
+                local paid=read(Q.IsQuestFlaggedCompleted,q)
+                if paid==false or paid==true and read(Q.IsRepeatableQuest,q)==false
+                    and read(Q.IsQuestReplayable,q)~=true then
+                    if w:RefreshJourneyEvidence(s.level,stamp) then
+                        rosterExchange=nil
+                        w.OnJourneyViewChanged()
+                        return true
+                    end
+                end
+            end
+        end
     end
     local function settledLocalRosterDeparture(s,Q)
         local localHeld=s.levelingLocalHeldPhases or {}
@@ -11684,14 +11738,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     function frame:RefreshSettledLevelingRoster()
         local scope=self:GetLevelingColdScope()
-        if not scope or w:HasQueuedGuideCensus() then return end
+        if not scope then rosterExchange=nil;return end
+        if w:HasQueuedGuideCensus() then return end
         local s,Q=w.result,C_QuestLog
         local seen=s and s.listedQuestCount
         if not (Q and s and prospectCensus==s and logCount(seen) and seen<=50
             and type(s.listedQuestIDs)=="table") then return end
         local entries,count=read(Q.GetNumQuestLogEntries)
         if not (logCount(entries) and logCount(count) and entries<=128 and count<=50 and count<=entries) then return end
-        if count==seen then rosterWitness=nil;return end
+        if count==seen then
+            rosterWitness=nil
+            return verifySettledLevelingExchange(scope,s,Q,entries)
+        end
+        rosterExchange=nil -- ordinary count-change proof owns this path
         local watch=rosterWitness
         if watch and watch.stamp==s.levelingOfferIdentity and watch.scope==scope and watch.count==count
             and watch.left<=0 then return end

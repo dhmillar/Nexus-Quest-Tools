@@ -18708,6 +18708,7 @@ local function buildWindow()
         local batchView=w.batchView
         if batchView and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ITEM_UPDATE" or event=="QUEST_COMPLETE") then
             safe(batchView.ObserveSettlingLevelingWork,batchView)
+            if event=="QUEST_LOG_UPDATE" then safe(batchView.ObserveSettlingLevelingRoster,batchView) end
         end
         if batchView and not w:IsShown() then
             if event=="PLAYER_ENTERING_WORLD" then
