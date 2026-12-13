@@ -1,6 +1,4 @@
-### Player iLvL
-- Removed Show Stats, Share with this group, and all related group-stat processing and sharing. Player iLvL stays focused on equipped item levels. Keep the floating button, item-level tooltips, text sizing, resizing, and refresh.
-### Dungeon Browse
-- Show the verified item that starts eligible dungeon quests and its source where known. Show an in-bag pickup reminder only when WoW confirms the matching item is currently carried.
-### Map Routing
-- Recover an isolated missing map-line vertex when the original verified route can be projected again. Keep the existing pin, geometry, minimap, and route cost unchanged.
+### OpenMap routing
+- Show the verified Southshore to Menethil ferry itinerary, including the existing instruction to stay aboard at Auberdine. The distinct direct trip in the other direction is unchanged.
+### Dungeon Guide
+- Dungeon chain steps now show known eligible, prerequisite-locked and class/faction-restricted states from the current dungeon's verified quest list rather than just “Not completed.” Unscoped quests retain the generic history view.
