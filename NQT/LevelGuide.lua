@@ -8217,9 +8217,13 @@ local function drawGuideObjectives(w,q,location,place)
                 rows[#rows+1]={kind="description",text="Unverified links are not included."}
             end
         else
-            if q.dungeonExteriorPhase and info~="" then
+            if q.held and w.dungeonDossierShowing=="quest" and info~="" then
+                -- Present the current phase, not the old pickup as the next
+                -- action. The explicit Pickup map / chain review still has it.
                 table.insert(rows,1,{kind="description",text=info,focus=true})
-                if #dossier.places>0 then table.insert(rows,2,{kind="description",text=pickup}) end
+                if q.dungeonReference and #dossier.places>0 then
+                    table.insert(rows,2,{kind="description",text=pickup})
+                end
             else
                 table.insert(rows,1,{kind="description",text=pickup,focus=true})
                 if info~="" and info~=pickup and (q.held or not q.dungeonReference and not dossier.itemStarter) then
@@ -16272,10 +16276,15 @@ render=function()
         heldPreview,dest,pinKey=nil,nil,nil
         location=dungeonPlan.next.label
     end
+    if selectedHeld and w.mode=="dungeons" and not positive(heldPreview) and not validName(location) then
+        location=selectedQuest.journeyFailed and "This quest failed. Check your quest log."
+            or selectedQuest.status=="Turn in" and "Turn-in location not verified."
+            or "Objective location not verified."
+    end
     -- Resolve the view only after the current objective / recipient or
     -- its explicit no-map guard has been decided independently.
     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-        selectedQuest,chosen,result,pickupProof,heldPreview) end
+        selectedQuest,chosen,result,pickupProof) end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(exteriorBrowse and exteriorBrowse.text
@@ -16419,6 +16428,14 @@ render=function()
             dest,pinKey=nil,nil
             dossierLabel=map and "DUNGEON OVERVIEW" or "NO VERIFIED PICKUP"
         end
+    elseif w.dungeonDossier and selectedHeld and not positive(heldPreview) then
+        -- An already accepted quest does not return to its starter just
+        -- because the client's active objective/recipient is not located.
+        -- Do not silently display the general instance chart as that phase.
+        map,dest,pinKey=nil,nil,nil
+        if selectedQuest.dungeonReference then w.mapButton:Hide();w.nextDungeonMap:Hide() end
+        dossierLabel=selectedQuest.journeyFailed and "QUEST FAILED"
+            or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
     elseif w.dungeonDossier and selectedQuest.dungeonReference then
         w.mapButton:Hide();w.nextDungeonMap:Hide()
     end
@@ -17994,7 +18011,7 @@ local function buildWindow()
         else return end
         render()
     end
-    function w:UpdateDungeonDossier(wanted,q,place,result,live,heldMap)
+    function w:UpdateDungeonDossier(wanted,q,place,result,live)
         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
         local who=scope and safe(UnitGUID,"player")
@@ -18017,7 +18034,7 @@ local function buildWindow()
         -- defaults to the live held phase; an explicit choice persists
         -- across a progress redraw of the same quest, not across roots.
         self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
-            or q.held and (positive(heldMap) or choices==0) and "quest" or "pickup") or nil
+            or q.held and "quest" or "pickup") or nil
         self.dungeonDossierToggle:SetShown(not not showMap)
         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")

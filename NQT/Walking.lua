@@ -3415,6 +3415,140 @@ function AT.GetManualTaxiWalkingPin(map)
     return pin,native or open,now,native and "native" or "openmap"
 end
 
+-- OpenMap may paint an already solved, directly placed stock zone pin
+-- when only the raw position object is empty. The still-readable current
+-- stock chart scope must independently name the exact original pin.
+-- No pin normalization, selection, geo lookup, or arrival uses this proof.
+function AT.CaptureOpenMapScopedStockPin(path,goal,rawChart,module)
+    local saved,job=lastPublished,state
+    local token=saved and saved.stationaryStock
+    local pin,proof=token and token.scopedPin,token and token.cellTail
+    if not (pin and proof and saved.path==path and saved.quest==WAYPOINT_ID and saved.road==false
+        and job and job.quest==WAYPOINT_ID and rawequal(job.path,path) and job.key==saved.key
+        and not saved.openOwner and not job.openOwner and saved.nativeRawChart==rawChart and job.nativeRawChart==rawChart
+        and saved.map==rawChart and exactDryRetryGoal(saved.target,goal) and exactDryRetryGoal(job.best,goal)
+        and exactDryRetryGoal(pin,goal) and pin.map==rawChart and (saved.floorWorld==0 or saved.floorWorld==1)
+        and finite(saved.floorX) and finite(saved.floorY) and finite(saved.floorZ)
+        and rawequal(saved.nativeOwner,pin.owner) and rawequal(job.nativeOwner,pin.owner)
+        and clean(path) and type(path)=="table" and path.roadAware==false
+        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
+            or path.continentProjectionCarrier or path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.questSurveyPhase or path.signedAlternative or path.caveStaging or path.freewindApproach
+            or path.gromgolApproach or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+            or path.durotarFloorArc or path.teldrassilFloorArc)) then return end
+    local maps,api,addon=C_Map,OpenMapAPI,OpenMap
+    if not (rawequal(token.maps,maps) and clean(api) and type(api)=="table"
+        and clean(addon) and type(addon)=="table" and clean(module) and type(module)=="table") then return end
+    local resolve,read=addon.GetModule,module.WaypointPoint
+    local side=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
+    local world=saved.floorWorld
+    local points,costs=proof.points,proof.costs
+    local best,pose,info,city,body,vector=token.best,token.pose,token.info,proof.city,token.body,token.vector
+    local forward,inverse,get,has=token.forward,token.inverse,token.get,token.has
+    local function stateCurrent()
+        return rawequal(lastPublished,saved) and rawequal(state,job)
+            and rawequal(saved.stationaryStock,token) and rawequal(nativeRoutingOwner,pin.owner)
+            and rawequal(C_Map,maps) and rawequal(AT.char,token.character) and rawequal(AT.db,token.db)
+            and token.db and token.db.enabled==true and token.db.showQuestRoute~=false
+            and proof.epoch==nativePinPlacementRevision and rawequal(pin.reader,maps.GetUserWaypointPositionForMap)
+            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
+            and rawequal(module.WaypointPoint,read) and rawequal(best,maps.GetBestMapForUnit)
+            and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(info,maps.GetMapInfo)
+            and rawequal(city,maps.IsCityMap) and rawequal(forward,maps.GetWorldPosFromMapPos)
+            and rawequal(inverse,maps.GetMapPosFromWorldPos) and rawequal(get,maps.GetUserWaypoint)
+            and rawequal(has,maps.HasUserWaypoint) and rawequal(body,UnitPosition) and rawequal(vector,CreateVector2D)
+            and rawequal(AT.NQTDB,proof.atlas) and rawequal(proof.atlas.RouteWorlds,proof.worlds)
+            and rawequal(proof.worlds[world],proof.terrain) and rawequal(proof.terrain.tiles,proof.tiles)
+            and rawequal(proof.ground,AT.IsRecoveredWaypointOriginGround)
+            and rawequal(proof.endpoint,AT.IsBundledColdOutdoorPin)
+            and rawequal(proof.cell,AT.IsBundledRawStockWaypointCell)
+            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
+            and #points==#proof.trace and #costs==#points and path.yards==proof.yards and path.roadAware==false
+            and exactDryRetryGoal(pin,goal) and safe(AT.IsActiveTownServiceWaypoint,goal)==false
+            and (not AT.IsLevelGuideNativeWaypoint or safe(AT.IsLevelGuideNativeWaypoint,goal)==false)
+    end
+    local function header()
+        local ok,raw=pcall(get)
+        if not ok or not clean(raw) or type(raw)~="table" then return false end
+        local id,pos=rawget(raw,"uiMapID"),rawget(raw,"position")
+        return finite(id) and id==rawChart and clean(pos) and pos==nil and safe(has)==true
+    end
+    local function xy(v)
+        if clean(v) and v then return safe(function() return v:GetXY() end) end
+    end
+    local function scope()
+        if not header() or not rawequal(safe(resolve,addon,"worldmap",true),module) then return false end
+        local ok,id,u,v,own=pcall(read)
+        if not AT.IsNoncompetingOpenMapNativePin(ok,id,u,v,own,pin) then return false end
+        local found,point=pcall(pin.reader,rawChart)
+        local x,y
+        if found then x,y=xy(point) end
+        return finite(x) and finite(y) and x==pin.x and y==pin.y and header()
+    end
+    local function roundTrip(x,y)
+        local w,p=safe(forward,rawChart,safe(vector,x,y))
+        local X,Y=xy(p)
+        if not finite(w) or w~=world or not finite(X) or not finite(Y) then return end
+        local id,result=safe(inverse,w,p,rawChart)
+        local a,b=xy(result)
+        if finite(id) and id==rawChart and finite(a) and finite(b)
+            and math.abs(a-x)<=1e-7 and math.abs(b-y)<=1e-7 then return X,Y end
+    end
+    local function typed(id,kind,parent)
+        local row=safe(info,id)
+        if not clean(row) or type(row)~="table" then return false end
+        local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==parent
+    end
+    local function phase()
+        local function off(fn,...)
+            local value=safe(fn,...)
+            return clean(value) and value==false
+        end
+        local _,build=safe(GetBuildInfo)
+        local faction=safe(UnitFactionGroup,"player")
+        local current=safe(best,"player")
+        return clean(build) and build==token.build and side and clean(faction) and faction==side
+            and finite(current) and current==rawChart and off(city,rawChart) and verifiedOutdoors()
+            and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+            and off(UnitIsDeadOrGhost,"player") and off(IsFalling) and off(InCombatLockdown)
+    end
+    local px,py,pz
+    local function current()
+        local id,source=safe(AT.GetWalkingNavigationID)
+        if not (stateCurrent() and finite(id) and id==WAYPOINT_ID and clean(source) and source=="waypoint"
+            and phase() and scope()) then return false end
+        local parent=world==0 and 1415 or 1414
+        local kinds=Enum and Enum.UIMapType
+        local zc,cont=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+        if not typed(rawChart,zc,parent) or not typed(parent,cont,947) then return false end
+        local x,y=xy(safe(pose,rawChart,"player"))
+        if not goodPlace({map=rawChart,x=x,y=y}) or x==0 and y==0 then return false end
+        local X,Y=roundTrip(x,y)
+        local gx,gy=roundTrip(pin.x,pin.y)
+        local a,b,z,w=safe(body,"player")
+        if not (finite(a) and finite(b) and finite(z) and finite(w) and w==world and finite(X) and finite(Y)
+            and finite(gx) and finite(gy) and (X-a)^2+(Y-b)^2<=.10^2
+            and (not ((a-saved.floorX)^2+(b-saved.floorY)^2<=3^2) or math.abs(z-saved.floorZ)<RETRY_FLOOR_YARDS)
+            and (not px or (a-px)^2+(b-py)^2<=.03^2 and math.abs(z-pz)<=.20)
+            and safe(proof.ground,{map=rawChart,x=x,y=y},w,a,b,z)==true
+            and safe(proof.endpoint,goal,w)==true and safe(proof.cell,points[#points],w,gx,gy)==true) then return false end
+        if not scope() or not phase() or not typed(rawChart,zc,parent) or not typed(parent,cont,947)
+            or not stateCurrent() then return false end
+        local A,B,Z,W=safe(body,"player")
+        if not (finite(A) and finite(B) and finite(Z) and finite(W) and W==w
+            and (A-a)^2+(B-b)^2<=.03^2 and math.abs(Z-z)<=.20) then return false end
+        for i=1,#points do
+            local p,r=points[i],proof.trace[i]
+            if not (r and rawequal(p,r[1]) and goodPlace(p) and p.map==rawChart and p.map==r[2]
+                and p.x==r[3] and p.y==r[4] and finite(costs[i]) and costs[i]==r[5]) then return false end
+        end
+        px,py,pz=a,b,z
+        return true
+    end
+    if current() then return current end
+end
+
 -- Exact manual OpenMap placement authority for an already searched
 -- ordinary path with clean inverse gaps, never for arrival, normalizing
 -- an overview pin, or selecting a different endpoint.
@@ -5740,6 +5874,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     end
                     if stock then
                         lastPublished.stationaryStock=token
+                        if token.cellTail and clean(maps.GetUserWaypointPositionForMap)
+                            and type(maps.GetUserWaypointPositionForMap)=="function"
+                            and exactDryRetryGoal(cache.directManualRaw,state.best)
+                            and rawequal(state.nativeOwner,cache.nativeOwner) then
+                            token.scopedPin={map=state.best.map,x=state.best.x,y=state.best.y,
+                                reader=maps.GetUserWaypointPositionForMap,owner=state.nativeOwner}
+                        end
                         local service=safe(AT.GetConfirmedTownServiceNativeWaypoint)
                         if clean(service) and goodPlace(service) and exactDryRetryGoal(service,state.best)
                             and state.from.map==service.map and (state.originWorld==0 or state.originWorld==1) then

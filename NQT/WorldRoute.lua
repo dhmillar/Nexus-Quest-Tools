@@ -2282,9 +2282,18 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not clean(current) or type(current)~="table" or not finite(current.map)
             or not fraction(current.x,current.y)
             or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
-            or match==false or pad and (match~=true or not (pad.town or controllerPinOwner(current,openOwner,rawChart))) then
+            or match==false or pad and match~=true then
             AT.HideWorldQuestRoute("waypoint changed or loading")
             return
+        end
+        if pad and not pad.town and not controllerPinOwner(current,openOwner,rawChart) then
+            if openOwner==nil and rawChart==current.map then
+                pad.scopedStock=call(AT.CaptureOpenMapScopedStockPin,snapshot.path,current,rawChart,pad.module)
+            end
+            if type(pad.scopedStock)~="function" then
+                AT.HideWorldQuestRoute("waypoint changed or loading")
+                return
+            end
         end
     end
 
@@ -2822,7 +2831,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
                 or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
                 or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
-                or not (pad.town and call(pad.town)==true or not pad.town and controllerPinOwner(p,o,rawChart))
+                or not (pad.town and call(pad.town)==true
+                    or pad.scopedStock and not o and rawChart==p.map and call(pad.scopedStock)==true
+                    or not pad.town and not pad.scopedStock and controllerPinOwner(p,o,rawChart))
                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
                 or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
