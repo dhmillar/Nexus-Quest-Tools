@@ -1,5 +1,5 @@
-### Routing
-- Restore the two existing walking approaches to the Orgrimmar–Undercity zeppelin towers when the destination is pinned through OpenMap. Verified 320 starting positions on the Durotar and Tirisfal sides. The line stops before the boarding platform; pins, route geometry, and boat or zeppelin timing are unchanged.
+### Level Guide
+- Review unfinished dungeon quests you already hold, even when that dungeon has no new pickups to offer. Compare keeps the already-held XP separate, without counting it as newly available work. Use Review in guide to open the matching row after the game confirms it is still current. Tested across 13 held quests in five dungeons.
 
-### Rank Quest
-- For 126 current Craftsman's Writ quests, show whether the matching document is in your bags and show the destination area's name when the game supplies a valid quest marker. Unknown possession is not treated as missing. Existing Ready status and completed Writ badges in bags and the Auction House are unchanged.
+### Routing
+- Restore an existing walking route to your pin when control returns after a flight and the correct zone first becomes available. Tested 68 existing routes with Blizzard and OpenMap pins. The route, pin and flight behavior are unchanged; this removes an extra wait for the next routing refresh.
