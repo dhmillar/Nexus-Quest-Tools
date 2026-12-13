@@ -14,7 +14,7 @@ local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
 local taxiManual,manualTaxiWake,indoorManual
-local watchingTaxiReturn,watchingIndoorPin=false,false
+local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
 local worldRetread
 
 local function ordinary(value)
@@ -693,10 +693,12 @@ local function exteriorScope(t,indoor,onTaxi)
     local q,source=call(AT.GetWalkingNavigationID)
     local _,build=call(GetBuildInfo)
     local mode=call(IsIndoors)
+    local watched=t.advance and t.source=="watched"
     local selected=(t.taxi or t.advance) and t.source=="selected"
+    local manual=selected or watched
     if not (rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack) and rawequal(log,C_QuestLog)
         and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false
-        and AT.db.autoFocus==(not selected)
+        and AT.db.autoFocus==(not manual)
         and AT.db.showQuestRoute~=false and ordinary(build) and build==t.build and ordinary(mode) and mode==indoor
         and finite(q) and q==quest and ordinary(source) and source==t.source
         and call(UnitFactionGroup,"player")==t.side and call(maps.IsCityMap,t.map)==false
@@ -720,20 +722,28 @@ local function exteriorScope(t,indoor,onTaxi)
         and off(InCombatLockdown)) then return false end
     local active,id,held,ready=call(stock.IsSuperTrackingQuest),call(t.track),
         call(log.IsOnQuest,quest),call(t.ready,quest)
-    if not (ordinary(active) and active==true and finite(id) and id==quest and ordinary(held) and held==true
+    if not (ordinary(active) and ordinary(id) and ordinary(held) and held==true
         and ordinary(ready) and ready==(source=="nearby-turn-in")) then return false end
-    local types=Enum and Enum.SuperTrackingType
-    if types and types.Quest~=nil then
-        local best=call(stock.GetHighestPrioritySuperTrackingType)
-        if not ordinary(best) or best~=types.Quest then return false end
+    if watched then
+        if active~=false or id~=nil and id~=0 then return false end
+        -- Readable absence of all tracking is rechecked by the exact
+        -- watch witness below; a protected priority is not absence.
+    else
+        if active~=true or not finite(id) or id~=quest then return false end
+        local types=Enum and Enum.SuperTrackingType
+        if types and types.Quest~=nil then
+            local best=call(stock.GetHighestPrioritySuperTrackingType)
+            if not ordinary(best) or best~=types.Quest then return false end
+        end
     end
     for _,name in ipairs(coldTrackingConflicts) do
         local getter=rawget(stock,name)
         if not ordinary(getter) or type(getter)=="function" and not off(getter) then return false end
     end
-    if selected then
-        if not (rawequal(t.selectedReader,AT.ReadSelectedTaxiObjective)
-            and rawequal(t.selectedScope,AT.CaptureOpenMapNativeSelectedScope) and selectedTaxiNoPin(t)) then return false end
+    if manual then
+        if not (rawequal(t.selectedReader,watched and AT.ReadNativeWatchedAdvanceObjective or AT.ReadSelectedTaxiObjective)
+            and rawequal(t.selectedScope,watched and AT.CaptureOpenMapNativeWatchedScope or AT.CaptureOpenMapNativeSelectedScope)
+            and selectedTaxiNoPin(t)) then return false end
         local scope=call(t.selectedScope,quest)
         return type(scope)=="function" and call(scope)==true and selectedTaxiNoPin(t)
     end
@@ -751,7 +761,8 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
         prior.at=now
         return prior
     end
-    if not (AT.char and (source=="nearby" or source=="nearby-turn-in" or (onTaxi or advance) and source=="selected")
+    if not (AT.char and (source=="nearby" or source=="nearby-turn-in" or (onTaxi or advance) and source=="selected"
+        or advance and source=="watched")
         and ordinary(maps) and type(maps)=="table" and ordinary(stock) and type(stock)=="table"
         and ordinary(log) and type(log)=="table") then return end
     local side=call(UnitFactionGroup,"player")
@@ -773,8 +784,10 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
         if not finite(epoch) then return end
         t.epoch=epoch
     end
-    if source=="selected" then
-        t.selectedScope,t.selectedReader=AT.CaptureOpenMapNativeSelectedScope,AT.ReadSelectedTaxiObjective
+    if source=="selected" or source=="watched" then
+        local watched=source=="watched"
+        t.selectedScope=watched and AT.CaptureOpenMapNativeWatchedScope or AT.CaptureOpenMapNativeSelectedScope
+        t.selectedReader=watched and AT.ReadNativeWatchedAdvanceObjective or AT.ReadSelectedTaxiObjective
         t.nativeRead,t.nativeHas=maps.GetUserWaypoint,maps.HasUserWaypoint
         t.openAddon,t.openAPI=OpenMap,OpenMapAPI
         if not ordinary(t.openAddon) or not ordinary(t.openAPI) then return end
@@ -1036,9 +1049,9 @@ local function exteriorProof(t)
     local qx,qy=call(function()return projected:GetXY()end)
     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
-    local selected=(t.taxi or t.advance) and t.source=="selected"
-    local goal=call(selected and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
-    if selected then
+    local manual=(t.taxi or t.advance) and t.source=="selected" or t.advance and t.source=="watched"
+    local goal=call(manual and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
+    if manual then
         if not (ordinary(goal) and type(goal)=="table" and goal.map==t.map
             and frac(goal.x,goal.y) and (goal.x~=0 or goal.y~=0)) then return end
         local area,vec=call(t.forward,t.map,call(CreateVector2D,goal.x,goal.y))
@@ -1077,8 +1090,9 @@ local function selectedEndpointAdvance(packet)
     local now=call(GetTime)
     if not (finite(packet.at) and finite(now) and now>=packet.at and now-packet.at<=.8) then return end
     local goal=snapshot and snapshot.selected
+    local source=packet.source or "selected"
     if not (rawequal(painted,old) and rawequal(mapRoute,snapshot)
-        and routeStatus=="routed" and selectionSource=="selected"
+        and (source=="selected" or source=="watched") and routeStatus=="routed" and selectionSource==source
         and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake)
         and finite(statusQuest) and statusQuest==scopeQuest and snapshot and snapshot.quest==statusQuest
         and sameColdQuestPath(snapshot.path,goal,goal) and goal.map==old.map) then return end
@@ -1088,11 +1102,11 @@ local function selectedEndpointAdvance(packet)
     local nx,ny=call(log and log.GetNextWaypointForMap,statusQuest,old.map)
     if not frac(nx,ny) or (nx==0 and ny==0)
         or math.abs(nx-goal.x)<=1e-6 and math.abs(ny-goal.y)<=1e-6 then return end
-    local t=notePausedAutomaticRoute(statusQuest,"selected",old.map,nil,false,true)
+    local t=notePausedAutomaticRoute(statusQuest,source,old.map,nil,false,true)
     if not t or t.side~=old.faction then return end
     t.at=packet.at
-    -- The selected marker read also used on taxi exit is a marker
-    -- proof only; this receipt does not represent a travel phase.
+    -- The native marker read is objective proof only; this receipt
+    -- does not represent travel or a change to what the player watches.
     local nextGoal=exteriorProof(t)
     if not nextGoal or nextGoal.x==goal.x and nextGoal.y==goal.y then return end
     local w,p=call(t.forward,goal.map,call(CreateVector2D,goal.x,goal.y))
@@ -1196,8 +1210,8 @@ local function data(quest)
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
         autoExactExitGoal=exactExit}
-    if exactExit and exit.source=="selected" then
-        origin.selectedTaxiPaint={goal=exactExit,current=function()
+    if exactExit and (exit.source=="selected" or exit.advance and exit.source=="watched") then
+        origin.selectedTaxiPaint={goal=exactExit,watched=exit.source=="watched" or nil,current=function()
             if not rawequal(exteriorWake,exit) then return false end
             local point=exteriorProof(exit)
             return point~=nil and point.map==exactExit.map and point.x==exactExit.x and point.y==exactExit.y
@@ -3357,6 +3371,12 @@ local function updateObserver()
             else call(observer.UnregisterEvent,observer,routeEvents[i]) end
         end
     end
+    local watched=active and selectionSource=="watched" and routeStatus=="routed" and painted~=nil
+    if watched~=watchingManualObjective then
+        watchingManualObjective=watched
+        if watched then call(observer.RegisterEvent,observer,"QUEST_WATCH_UPDATE")
+        else call(observer.UnregisterEvent,observer,"QUEST_WATCH_UPDATE") end
+    end
     local controls=enabled() and true or false
     if controlEvents~=controls then
         controlEvents=controls
@@ -3497,6 +3517,12 @@ function AT.InitQuestRoute()
                 end
                 if not (firstReady or movingReady or visibleReady or visiblePacket) then return end
             else return end
+        elseif event=="QUEST_WATCH_UPDATE" and selectionSource=="watched" then
+            -- Only the currently painted native watch may consume its
+            -- tagged objective update, coalesced with the current frame.
+            if not (finite(questID) and questID==scopeQuest and questID==statusQuest and painted
+                and not exteriorWake and not scopeTurnIn and routeStatus=="routed") then return end
+            selectedEndpointWake=selectedEndpointWake or {paint=painted,at=call(GetTime),source="watched"}
         elseif event=="WAYPOINT_UPDATE" or event=="QUEST_WATCH_UPDATE" then
             -- These QuestLog signals cannot provide a map pin, objective
             -- point, or turn-in recipient. They only wake existing proof.

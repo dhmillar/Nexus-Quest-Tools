@@ -2892,6 +2892,16 @@ function AT.ReadSelectedTaxiObjective(id,map)
     if point and witness() then return point end
 end
 
+-- A tagged watch update can retire the old leg of the one exact
+-- manually watched quest. The signal itself supplies no objective.
+function AT.ReadNativeWatchedAdvanceObjective(id,map)
+    local witness=AT.CaptureOpenMapNativeWatchedScope(id)
+    if not witness or call(M.GetBestMapForUnit,"player")~=map
+        or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
+    local point=readPairedOutdoorObjective(id,map)
+    if point and witness() then return point end
+end
+
 -- The stock general waypoint can briefly remain on the old chart
 -- after the scoped query starts reporting the newly local objective.
 -- A published native automatic route, not a remembered offer, proves A.

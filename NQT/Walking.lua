@@ -4016,7 +4016,8 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)
                         and isTurnIn(job.quest)==job.turnIn and not travelSuspension()
                 end)
-            elseif cooperative and job.source=="selected" and not job.road
+            elseif cooperative and (job.source=="selected" or job.source=="watched" and job.from.selectedTaxiPaint
+                and job.from.selectedTaxiPaint.watched) and not job.road
                 and job.from.selectedTaxiPaint and AT.QueueCurrentAutoQuestPaint then
                 local taxi=job.from.selectedTaxiPaint
                 job.from.selectedTaxiPaint=nil
@@ -4033,7 +4034,9 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                     and finite(x) and finite(y) and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true then
                     AT.QueueCurrentAutoQuestPaint(path,function()
                         return state==job and job.path==path and safe(taxi.current)==true
-                    end)
+                    end,taxi.watched and function()
+                        if state==job and job.path==path then clear() end
+                    end or nil)
                 end
             elseif job.quest==WAYPOINT_ID and not job.road and job.from.manualTaxiPaint and AT.QueueCurrentAutoQuestPaint then
                 local taxi=job.from.manualTaxiPaint
