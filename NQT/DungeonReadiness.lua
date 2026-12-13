@@ -519,6 +519,12 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
             plan.readyPickupCount=plan.readyPickupCount+1
             if opts.passive==true and opts.openDetail==true and not (plan.belowBand or plan.aboveBand) then
                 r.openDetailActor=openPickupDetail(r,result,scope,plan)
+                if r.openDetailActor then
+                    -- One native Accept panel; do not choose between
+                    -- contradictory rows claiming that same panel.
+                    if plan.openPickup==nil then plan.openPickup=r
+                    else plan.openPickup=false end
+                end
             end
             -- A no-coordinate fallback must not eclipse a signed point
             -- or suppress the existing comparable pickup choices.
@@ -1106,6 +1112,27 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                         actorGUID=inPerson and openDetailActor or nil,
                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
                 local primary=list[#list]
+                local shown=plan.openPickup
+                if checked and not (above or below or inPerson) and not mixed and shown and shown.questID~=step.questID
+                    and context.rawMapID==map and comparePrepContact(p,owner,guid,map)
+                    and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
+                    local q=shown.proof
+                    local xp=field(shown.quest,"exactXP")
+                    -- Keep the mapped primary and its alternatives. The
+                    -- other offer is in front of the player, not a point.
+                    primary.openOffer={kind="dungeon",stage="prep",id=place.id..":"..shown.questID,
+                        title=place.name,mapID=map,disposition="actionable",readiness=primary.readiness,
+                        evidence={available=1,rewardScope="after_dungeon_quest",
+                            reportedXP=number(xp) and xp or 0,
+                            reportedZeroRewards=xp==0 and shown.quest.levelingNoPayout==true and 1 or nil,
+                            unknownRewards=not number(xp) and 1 or 0,scouts=plan.scouts},
+                        steps={{kind="pickup",actionable=true,title="Review the open offer for "..shown.name.." from "..q.actor..".",
+                            questID=shown.questID,mapID=map,actor=q.actor,routeEvidence="none"}},
+                        blockers=primary.blockers,provenance=primary.provenance,
+                        token={owner=owner,guid=guid,placeID=place.id,questID=shown.questID,mapID=map,rawMapID=map,
+                            actor=q.actor,entity=q.entity,level=context.level,faction=context.faction,method="detail",
+                            inPerson=true,actorGUID=shown.openDetailActor,exactPickupXP=number(xp) and xp or nil}}
+                end
                 if checked and not above and not below and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
                     and comparePrepContact(p,owner,guid,map) and not mixed
                     and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then

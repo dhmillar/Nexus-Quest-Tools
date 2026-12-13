@@ -396,6 +396,16 @@ function AT.DecideLevelingActivity(context,candidates)
                 end)
                 local chosen,different,pay=comparePrepContacts(context,nextPlan,p.otherContacts,options)
                 if pay then comparedPrep[chosen.id]=true end
+                local open=t and normalize(context,p.openOffer)
+                local u=open and open.token
+                if open and open.kind=="dungeon" and open.stage=="prep" and open.disposition=="actionable"
+                    and type(u)=="table" and u.inPerson==true and u.placeID==t.placeID and u.mapID==t.mapID
+                    and u.questID~=t.questID and open.id~=chosen.id then
+                    -- This exact dialogue is individually usable, never an
+                    -- input to the mapped recommendation or party ranking.
+                    table.insert(options,1,open)
+                    different=true -- same proven chart, not necessarily the same exact stop
+                end
                 if #options>0 then out.prepOptions[chosen.id]=options end
                 if different then out.prepDifferentContacts[chosen.id]=true end
                 nextPlan=chosen

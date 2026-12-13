@@ -3955,6 +3955,42 @@ local nativeCreatureListings={
     [98815]={{"Highland Hides",16732,"ffffffffffffffff",478750,4,284845,"",0,false,"thicket raptor hide","Thicket Hunter"}},
     [99130]={{"An Enticing Offer",12,"55155555b1354c4d",479454,6,286215,"Alliance",0,false,"vial of animal blood","Young Forest Bear"}},
 }
+-- Recorded recipient of the item with which this exact quest started.
+-- Current b71346 NPC quest-pane takes and native item/quest data. No pins or actor targeting.
+local directedCourierProfiles={
+    [8]={"A Rogue's Deal",154,"ffffffffffffffff",380063,1,7628,"Horde",0,false,"nondescript letter","Innkeeper Renee","Brill",""},
+    [68]={"The Legend of Stalvan",10,"ffffffffffffffff",379959,1,889,"Alliance",0,false,"a dusty unsent letter","Clerk Daltry","Duskwood",""},
+    [145]={"Messenger to Darkshire",44,"ffffffffffffffff",380076,1,1409,"Alliance",0,false,"solomon's plea to darkshire","Lord Ello Ebonlocke","Darkshire",""},
+    [146]={"Messenger to Darkshire",44,"ffffffffffffffff",380118,1,1410,"Alliance",0,false,"ebonlocke's response to solomon","Magistrate Solomon","Lakeshire",""},
+    [149]={"Ghost Hair Thread",10,"ffffffffffffffff",380099,1,1453,"Alliance",0,false,"spectral comb","Blind Mary","the farmhouse south of Darkshire","Ask Blind Mary to comb her hair."},
+    [157]={"Deliver the Thread",10,"ffffffffffffffff",380113,1,1596,"Alliance",0,false,"ghost hair thread","Abercrombie","the shack north of Raven Hill Cemetery",""},
+    [160]={"Note to the Mayor",10,"ffffffffffffffff",379989,1,1637,"Alliance",0,false,"letter to ello","Lord Ello Ebonlocke","Darkshire",""},
+    [161]={"A Dark Threat Looms",38,"ffffffffffffffff",380119,1,2563,"Alliance",0,false,"strange smelling powder","Ashlan Stonesmirk","Dun Modr",""},
+    [164]={"Deliveries to Sven",10,"ffffffffffffffff",380089,1,1922,"Alliance",0,false,"supplies for sven","Sven Yorgen","the camp on Duskwood’s northwest edge",""},
+    [223]={"Worgen in the Woods",10,"ffffffffffffffff",381098,1,2113,"Alliance",0,false,"calor's note","Jonathan Carevin","Duskwood",""},
+    [230]={"Sven's Camp",10,"ffffffffffffffff",380004,1,2161,"Alliance",0,false,"book from sven's farm","Sven Yorgen","Duskwood",""},
+    [240]={"Return to Jitters",10,"ffffffffffffffff",380304,1,2250,"Alliance",0,false,"dusky crab cakes","Jitters","Duskwood",""},
+    [251]={"Translate Abercrombie's Note",10,"ffffffffffffffff",380047,1,1637,"Alliance",0,false,"letter to ello","Sirra Von'Indi","Duskwood",""},
+    [252]={"Translation to Ello",10,"ffffffffffffffff",380021,1,1656,"Alliance",0,false,"translated letter","Lord Ello Ebonlocke","Duskwood",""},
+    [268]={"Return to Sven",10,"ffffffffffffffff",380384,1,2560,"Alliance",0,false,"jitters' completed journal","Sven Yorgen","Duskwood",""},
+    [269]={"Seeking Wisdom",10,"ffffffffffffffff",380319,1,2560,"Alliance",0,false,"jitters' completed journal","Bishop Farthing","the Cathedral of Light, Stormwind",""},
+    [286]={"Return the Statuette",11,"ffffffffffffffff",380176,1,2625,"Alliance",0,false,"menethil statuette","Karl Boran","Menethil Harbor",""},
+    [325]={"Armed and Ready",10,"ffffffffffffffff",380177,1,7297,"Alliance",0,false,"morbent's bane","Sven Yorgen","Duskwood",""},
+    [337]={"An Old History Book",10,"55155555b1354c4d",380299,1,2794,"Alliance",0,false,"an old history book","Milton Sheaf","Stormwind Library",""},
+    [383]={"Vital Intelligence",154,"ffffffffffffffff",380246,1,2885,"Horde",0,false,"scarlet crusade documents","Executor Zygand","Brill",""},
+    [392]={"The Curious Visitor",1519,"ffffffffffffffff",381082,1,8687,"Alliance",0,false,"sealed description of thredd's visitor","Baros Alexston","Stormwind City",""},
+    [407]={"Fields of Grief",85,"ffffffffffffffff",380343,1,3035,"Horde",0,false,"laced pumpkin","Captured Scarlet Zealot","Gallow’s End Tavern cellar",""},
+    [674]={"Raising Spirits",45,"aa2aaaaa4e0ab3b2",380484,1,4526,"Horde",0,false,"raptor talon amulet","Gor'mul","Arathi Highlands",""},
+    [1242]={"The Missing Diplomat",1519,"ffffffffffffffff",381194,1,5946,"Alliance",0,false,"sealed note to elling","Elling Trias","Trias’ Cheese, Stormwind Trade District",""},
+    [1245]={"The Missing Diplomat",1519,"ffffffffffffffff",381771,1,5947,"Alliance",0,false,"defias docket","Elling Trias","Stormwind City",""},
+    [95803]={"A Token of Good Faith",0,"0000000000000010",471397,1,270436,"Horde",0,false,"rudolph gelhardt's head","Lady Sylvanas Windrunner","Undercity",""},
+    [97234]={"Reading Room",1519,"ffffffffffffffff",475478,1,277158,"Alliance",0,false,"wrapped reading material","Donyal Tovald","Stormwind Library",""},
+    [98189]={"Return the Statuette",11,"55155555b1354c4d",476964,1,279589,"Alliance",0,false,"menethil statuette","Captain Stoutfist","Menethil Keep",""},
+    [98223]={"Old Habits",11,"55155555b1354c4d",477066,1,280042,"Alliance",0,false,"tattered spellbook","Captain Stoutfist","Menethil Harbor",""},
+    [98240]={"Crimson Crate Delivery",11,"55155555b1354c4d",477099,1,280099,"Alliance",0,false,"crimson crate","Howin Kindfeather","east of Menethil Harbor, past Whelgar’s Excavation Site",""},
+    [98545]={"Leonid's Letter",85,"aa2aaaaa4e0ab3b2",478102,1,282065,"Horde",0,false,"sealed letter","Glix Xizzix","the Undercity Trade Quarter",""},
+}
+
 local typeAliases={"objectiveType","typeID","typeId"}
 local questAliases={"questID","questId"}
 local statuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}
@@ -3981,13 +4017,18 @@ local function matches(o,qid,p,item,caption)
     return true
 end
 
-local function exactNativeLootItem(qid,item,o,list,p,caption)
+local function exactNativeLootItem(qid,item,o,list,p,caption,handOff)
     if not p or not (public(item,"nil") or pos(item) and item==p[6]) or not english()
         or not public(list,"table") or #list<1 or #list>24 then return end
     -- The native item counter can omit its item ID. Keep this lookup local
     -- to a provable caption/amount on a signed quest; never widen targeting.
     item=p[6]
-    if not matches(o,qid,p,item,caption) or o.finished or o.numFulfilled>=p[5] then return end
+    if not matches(o,qid,p,item,caption) then return end
+    if handOff then
+        -- A carried delivery can already have a full counter while the
+        -- client has yet to mark the whole quest ready. Never override it.
+        if o.numFulfilled>p[5] or o.finished~=(o.numFulfilled==p[5]) then return end
+    elseif o.finished or o.numFulfilled>=p[5] then return end
     local build,version=cohortClientBuild()
     if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
     local Q=C_QuestLog
@@ -4047,6 +4088,21 @@ local function exactNativeLootItem(qid,item,o,list,p,caption)
         end
     end
     if seen and count==1 then return true end
+end
+
+function AT.GetRankQuestDirectedHandoff(qid,item,o,list)
+    local p=pos(qid) and directedCourierProfiles[qid]
+    if not p or not public(list,"table") or #list~=1 or next(list)~=1 or next(list,1)~=nil
+        or not exactNativeLootItem(qid,item,o,list,p,p[10],true) then return end
+    local itemCount=value(C_Item and C_Item.GetItemCount or GetItemCount,p[6],false,false,false,false)
+    local detail=""
+    if public(itemCount,"number") and itemCount%1==0 then
+        if itemCount>=p[5] then
+            detail=" In your bags."
+            if p[13]~="" then detail=detail.." "..p[13] end
+        elseif itemCount==0 and not o.finished then detail=" Not in your bags." end
+    end
+    return ("Hand-off: %s · %s.%s"):format(p[11],p[12],detail)
 end
 
 function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
