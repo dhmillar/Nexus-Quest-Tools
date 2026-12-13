@@ -1,5 +1,3 @@
-### Level Guide
-- Compare Plans can recommend a different dungeon when its independently verified quest pickups together could cover the XP you need for your next level. The preview separates the first quest’s XP from the potential total after hand-ins. It does not assume a single run, dungeon access, or travel time.
-
-### Rank Quest
-- Added instructions for using supplied items on 34 objectives across 28 quests, including Morbent’s Bane, Fire Plume Forged, and the Goaz Stone. Existing item buttons and targeting are unchanged.
+### Walking routes after a flight path
+- When WoW returns control after a flight path, an unchanged map pin can resume its verified onward walking route without waiting for the next routine refresh.
+- Verified on 60 distinct walking paths across 24 zones, for both native and OpenMap pins in offline tests. No new terrain, flight timing predictions, or changes to pin ownership.
