@@ -4669,6 +4669,21 @@ end
 -- A reported exploration requirement is not a waypoint or known walk.
 -- Efficient Games pinned English Forever objectives (CC BY 4.0); see README.
 local exactExplorationDirections={
+    -- Additional exact current b71346 trigger and criterion actions.
+    [62]={"The Fargodeep Mine",12,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385474,44590,nil,19,0,"Scout Fargodeep Mine south of Goldshire, between the Stonefield and Maclure homesteads.",nil}},true,0},
+    [578]={"The Stone of the Tides",33,"55155555b1354c4d","Alliance",{[71346]=true},1,{{385482,196,nil,10,1,"Scout the haunted island in Stranglethorn. The report mentions water elementals and a goblin mage; return the findings to Baron Revilgaz in Booty Bay.",nil}},true,0},
+    [944]={"The Master's Glaive",148,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385489,223,nil,10,0,"Scout the Master's Glaive in southern Darkshore. Then use the Phial of Scrying to create a bowl and speak to Onu through it.",nil}},true,0},
+    [1149]={"Test of Faith",400,"ffffffffffffffff","",{[71346]=true},1,{{385491,246,nil,10,1,"For the quest trial, leap from the planks overlooking Thousand Needles.",nil}},true,0},
+    [1448]={"In Search of The Temple",1519,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385492,362,nil,10,1,"Search for the Temple of Atal'Hakkar in the Swamp of Sorrows before reporting to Brohann Caskbelly in Stormwind.",nil}},true,0},
+    [1658]={"Crashing the Wickerman Festival",0,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385504,3991,nil,10,1,"Scout the Wickerman Festival in Tirisfal Glades, mind the festival guards, then report to Sergeant Hartman in Southshore.",nil}},true,0},
+    [1719]={"The Affray",0,"ffffffffffffffff","",{[71346]=true},2,{{385495,522,nil,10,1,"Step on the grate in the center of the crowd on Fray Island. Twiggy Flathead will send challengers before Big Will.",nil}},true,1},
+    [4811]={"The Red Crystal",148,"ffffffffffffffff","Alliance",{[71346]=true},1,{{385519,2486,nil,10,1,"Look east of Auberdine along Darkshore's mountain wall for the large red crystal where the moonkin gather.",nil}},true,0},
+    [6025]={"Unfinished Business",28,"ffffffffffffffff","",{[71346]=true},1,{{385496,3366,nil,10,1,"Enter Hearthglen and find a high vantage point that overlooks the town to scout the Scarlet Crusade.",nil}},true,0},
+    [9260]={"Investigate the Scourge of Stormwind",0,"55155555b1354c4d","Alliance",{[71346]=true},2,{{385505,4092,nil,10,1,"Investigate the glowing rune circle by the Scourge encampment outside Stormwind. The Dim Necrotic Stones are a separate pickup.",nil}},true,0},
+    [9261]={"Investigate the Scourge of Ironforge",0,"55155555b1354c4d","Alliance",{[71346]=true},2,{{385506,4098,nil,10,1,"Investigate the glowing rune circle by the Scourge encampment outside Ironforge. The Dim Necrotic Stones are a separate pickup.",nil}},true,0},
+    [9262]={"Investigate the Scourge of Darnassus",0,"55155555b1354c4d","Alliance",{[71346]=true},2,{{385510,4104,nil,10,1,"Investigate the glowing rune circle by the Scourge encampment outside Darnassus. The Dim Necrotic Stones are a separate pickup.",nil}},true,0},
+    [92474]={"Falling With Style",16593,"0000000300000000","",{[71346]=true},1,{{471661,224937,nil,14,1,"Jump from the Thendal Grove watchtower and use Walk on Air as you fall.",nil}},true,0},
+    [99108]={"Sparring Match",215,"aa2aaaaa4e0ab3b2","Horde",{[71346]=true},1,{{479385,234591,"player duels won or novice warriors defeated",14,1,"Win three player duels or defeat three Novice Warriors in the training arena. Either is a way to finish Tang Stonehoof's task.",3}},true,0},
     [25]={"Stonetalon Standstill",331,"ffffffffffffffff","Horde",{[71139]=true,[71309]=true,[71346]=true},2,{{385521,2926,nil,10,1,"Scout the lakeside gazebo overlooking the Alliance outpost on Mystral Lake, southwest of Splintertree Post."}}},
     [76]={"The Jasperlode Mine",12,"ffffffffffffffff","Alliance",{[71139]=true,[71309]=true,[71346]=true},1,{{385473,87,nil,10,1,"Follow the road east to the Tower of Azora, then head north into the foothills to reach Jasperlode Mine."}}},
     [201]={"Investigate the Camp",33,"ffffffffffffffff","",{[71139]=true,[71309]=true,[71346]=true},1,{{385476,98,nil,10,1,"Find the hunters’ camp upstream of the Venture Company mining camp on Lake Nazferiti."}}},
@@ -4695,6 +4710,7 @@ local function explorationKind(o,typ)
     local k,t=o.type,o.objectiveType
     if not public(k,"string") or not (public(t,"nil") or public(t,"number") and t==typ) then return false end
     if typ==3 then return k=="talk" or k=="talkTo" or k=="monster" and t==3 end
+    if typ==14 then return k=="criteriaTree" or k=="criteria" or k=="event" and t==14 end
     if k=="event" or k=="areatrigger" then return true end
     if typ==19 then return k=="areaTriggerEnter" or k=="areaTrigger" end
     return k=="areaTrigger"
@@ -4702,6 +4718,14 @@ end
 local function explorationProgressMatches(o,r)
     if not public(o.finished,"boolean") or o.finished then return false end
     local need,have=o.numRequired,o.numFulfilled
+    -- The native Sparring Match template is binary, but the stated player
+    -- requirement is three. Keep a readable partial counter live if offered.
+    if r[7] and public(need,"number") and need==r[7] then
+        if not public(have,"number") or have%1~=0 or have<0 or have>=need or not public(o.text,"string")
+            or #o.text>190 then return false end
+        local observed,total=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("(%d+)%s*/%s*(%d+)")
+        return not observed or tonumber(observed)==have and tonumber(total)==need
+    end
     local needOne=r[5]==1
     if not (public(need,"nil") or public(need,"number") and (need==1 or not needOne and need==0))
         or not (public(have,"nil") or public(have,"number") and have==0) then return false end
@@ -4734,18 +4758,40 @@ function AT.GetRankQuestExplorationHint(qid,o,list)
         if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
             or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
     end
+    if p[8] then
+        local logIndex=value(Q and Q.GetLogIndexForQuestID,qid)
+        local info=pos(logIndex) and value(Q and Q.GetInfo,logIndex)
+        if not public(info,"table") or not pos(info.questID) or info.questID~=qid or not public(info.title,"string") or info.title~=p[1]
+            or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden)
+            or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+        for _,state in ipairs({"ReadyForTurnIn","IsComplete","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+            local read=Q and Q[state]
+            if type(read)=="function" then
+                local ok,v=pcall(read,qid)
+                if not ok or not (state~="ReadyForTurnIn" and public(v,"nil") or public(v,"boolean") and not v
+                    or public(v,"number") and v==0) then return end
+            elseif state=="ReadyForTurnIn" or not public(read,"nil") then return end
+        end
+        if not (public(info.isComplete,"nil") or public(info.isComplete,"boolean") and not info.isComplete
+            or public(info.isComplete,"number") and info.isComplete==0) then return end
+        if p[9]>0 then
+            local ok,_,_,class=pcall(UnitClass,"player")
+            if not ok or not pos(class) or class~=p[9] then return end
+        end
+    end
     local index
     for _,r in ipairs(p[7]) do
-        if explorationKind(o,r[4]) and explorationProgressMatches(o,r) then
+        if explorationKind(o,r[4]) and explorationProgressMatches(o,r)
+            and (not p[8] or nativeActionIdentity(o,{"typeId","typeID"},r[4])) then
             local requiredCaption=r[3]
             local caption=cleanObjective(o.text)
             if caption then caption=caption:gsub("[%.!]+$","") end
             if not requiredCaption or caption==requiredCaption then
-                local subjects=r[4]==3 and fieldNPCSubject or fieldAreaSubject
+                local subjects=r[4]==3 and fieldNPCSubject or r[4]==14 and fieldCriteriaSubject or fieldAreaSubject
                 local recordOK,recordID=nativeActionIdentity(o,fieldRecordFields,r[1])
                 local objectOK,objectID=nativeActionIdentity(o,fieldGenericSubject,r[2])
                 local typeOK,typedID=nativeActionIdentity(o,subjects,r[2])
-                local indistinct=o.type=="event" and public(o.objectiveType,"nil") and not requiredCaption
+                local indistinct=o.type=="event" and public(o.objectiveType,"nil") and (p[8] or not requiredCaption)
                 if recordOK and objectOK and typeOK and (not indistinct or recordID or objectID or typedID) then
                     for _,family in ipairs(fieldTypedSubjects) do
                         if family~=subjects then

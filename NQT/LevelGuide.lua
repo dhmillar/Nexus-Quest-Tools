@@ -1692,25 +1692,59 @@ local function chooseGiver(q,p,side,fallback)
     end
     return pickup
 end
+-- The main starter table is the recorded English source. MoreOffers may
+-- contain a second capture of that exact NPC in Korean. A translated
+-- label alone gains no new authority and cannot veto its identical signed
+-- actor. Leave every other disagreement (including English-English),
+-- different point/faction/object and unknown client scope unchanged.
+function AT.IsLevelGuideSameKoreanStarter(primary,alias)
+    if not (type(primary)=="table" and type(alias)=="table"
+        and primary[1]==alias[1] and primary[2]==alias[2] and primary[3]==alias[3]
+        and (primary[4]==1 or primary[4]==2) and primary[4]==alias[4]
+        and positive(primary[5]) and primary[5]==alias[5] and (primary[7]==nil or primary[7]==0) and alias[7]==0) then return false end
+    local name,other=primary[6],alias[6]
+    if not (validName(name) and #name<=120 and name:find("[A-Za-z]") and name:match("^[A-Za-z0-9 .'%-%(%)]+$")
+        and validName(other) and #other<=120) then return false end
+    local i,hangul=1,false
+    while i<=#other do
+        local a,b,c=other:byte(i,i+2)
+        if a==32 then i=i+1
+        elseif a>=234 and a<=237 and b and b>=128 and b<=191 and c and c>=128 and c<=191 then
+            local n=(a-224)*4096+(b-128)*64+c-128
+            if n<0xAC00 or n>0xD7A3 then return false end
+            hangul=true;i=i+3
+        else return false end
+    end
+    if not hangul then return false end
+    local locale=safe(GetLocale)
+    local v,b=safe(GetBuildInfo)
+    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
+    return (locale=="enUS" or locale=="enGB") and v=="1.60.1" and (b==71139 or b==71309 or b==71346)
+end
+
 -- Stock Forever QuestPOIMapInfo does not include a giver name. Supply a
 -- contact only where the exact quest's recorded NPC independently matches
 -- this chart and native point. Classic/historical starts, objects and
 -- incompatible faction variants are not a substitute for that evidence.
 function AT.MatchLevelGuideMapOfferContact(q,map,x,y,side)
     if not (positive(q) and positive(map) and validPoint(x,y) and (side==1 or side==2)) then return end
-    local who,entity,conflict
-    local function consider(rows)
+    local who,entity,conflict,primary
+    local function consider(rows,supplemental)
         for _,r in ipairs(rows or {}) do
             if r[1]==map and validPoint(r[2],r[3]) and abs(r[2]-x)+abs(r[3]-y)<=.004
                 and positive(r[5]) and validName(r[6]) and r[6]:find("%S") then
-                if (r[4]~=0 and r[4]~=side) or r[7]==1 or (entity and (entity~=r[5] or key(who)~=key(r[6]))) then
-                    conflict=true
-                else who,entity=r[6],r[5] end
+                if (r[4]~=0 and r[4]~=side) or r[7]==1 then conflict=true
+                elseif entity and (entity~=r[5] or key(who)~=key(r[6])) then
+                    if not (supplemental and AT.IsLevelGuideSameKoreanStarter(primary,r)) then conflict=true end
+                else
+                    who,entity=r[6],r[5]
+                    if not supplemental then primary=r end
+                end
             end
         end
     end
     consider(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q])
-    consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q])
+    if not conflict then consider(AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q],true) end
     if not conflict then return who,entity end
 end
 -- Separate scene evidence for object-starting offers. Original Forever
@@ -2855,28 +2889,33 @@ function AT.BuildLevelGuide(playerLevel,size)
             if not (primary or more) then return false end
             if signedZoneCharts[nativeMap]==nil then signedZoneCharts[nativeMap]=field(mapInfo(nativeMap),"mapType")==3 end
             if not signedZoneCharts[nativeMap] then return false end
-            local actor,entity,exact,ambiguous
-            local function compare(rows)
+            local actor,entity,exact,ambiguous,signed
+            local function compare(rows,supplemental)
                 for _,r in ipairs(rows or {}) do
                     if r[1]==nativeMap and validPoint(r[2],r[3]) then
                         local distance=abs(r[2]-x)+abs(r[3]-y)
                         if distance<=.004 then
                             -- A nearby neutral, same-side, unnamed, object
-                            -- or conflicting witness keeps availability
-                            -- unchanged. An absent friendly record is not
-                            -- affirmative evidence of an opposing marker.
-                            if r[4]~=3-side or r[7]==1 or not positive(r[5]) or not validName(r[6]) or not r[6]:find("%S")
-                                or (entity and (entity~=r[5] or actor~=key(r[6]))) then
+                            -- or genuinely conflicting witness keeps the
+                            -- existing behavior. An exact duplicate capture
+                            -- does not change which NPC or side this is.
+                            if r[4]~=3-side or r[7]==1 or not positive(r[5]) or not validName(r[6]) or not r[6]:find("%S") then
                                 ambiguous=true;return
+                            elseif entity and (entity~=r[5] or actor~=key(r[6])) then
+                                if not (supplemental and AT.IsLevelGuideSameKoreanStarter(signed,r)) then
+                                    ambiguous=true;return
+                                end
+                            else
+                                actor,entity=key(r[6]),r[5]
+                                if not supplemental then signed=r end
+                                if distance<=.0015 then exact=true end
                             end
-                            actor,entity=key(r[6]),r[5]
-                            if distance<=.0015 then exact=true end
                         end
                     end
                 end
             end
             compare(primary)
-            if not ambiguous then compare(more) end
+            if not ambiguous then compare(more,true) end
             return exact==true and not ambiguous
         end
         local opposed
