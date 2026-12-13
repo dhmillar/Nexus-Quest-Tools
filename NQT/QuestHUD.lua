@@ -5185,6 +5185,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     if rubbing then shownRubbing=true end
                 end
                 if not done and not ready and not row.partyOnly then
+                    local setup=call(AT.GetRankQuestRecordedEncounterSetup,row.id,o,list,item)
+                    if is(setup,"string") then add("Encounter setup: "..setup,16,.56,.86,.83) end
                     local bankNote=lifecycle.bankTurnInHint(row,o,item)
                     if bankNote then add(bankNote,0,.72,.86,1) end
                     local landmark=lifecycle.incursionItemLandmark(row,o,item,list)

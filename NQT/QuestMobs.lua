@@ -5189,6 +5189,135 @@ function AT.GetRankQuestVerifiedObjectiveDirection(qid,o,list)
     if identical==1 and seen==1 then return note end
 end
 
+-- Native Forever quests (71346 enUS, CC BY 4.0): do not confuse the
+-- encounter trigger with its resulting boss/item, a ready quest, or a route.
+do
+    local encounterSetups={
+        [348]={"Stranglethorn Fever","ffffffffffffffff","",0,
+            {"heart of mokk",380249,2797,"item",1,1,71346,"Ask Witch Doctor Unbagwa to summon Mokk the Savage in the hidden cave on the southern cape.",{[71346]=true}},
+        },
+        [409]={"Proving Allegiance","ffffffffffffffff","",0,
+            {"lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
+            {"lillith nefara slain",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
+            {"slay lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
+            {"slain lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
+            {"lillith nefara defeated",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
+            {"defeat lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
+        },
+        [618]={"Facing Negolash","ffffffffffffffff","",0,
+            {"smotts' cutlass",380471,3935,"item",1,1,71346,"Put 10 Barbecued Buzzard Wings and 5 bottles of Junglevine Wine in Smotts' lifeboat, southeast of the captain along the coast, to lure Negolash.",{[71346]=true}},
+        },
+        [656]={"Summoning the Princess","ffffffffffffffff","",0,
+            {"eldritch shackles",380463,4473,"item",1,1,71346,"Summon Myzrael at the Shards of Myzrael and defeat her. The shackles go back to the same shards.",{[71346]=true}},
+        },
+        [778]={"This Is Going to Be Hard","ffffffffffffffff","",0,
+            {"lotwil's shackles of elemental binding",380804,4847,"item",1,1,71346,"Lotwil summons the Fam'retor Guardian for this encounter. Defeat that guardian to recover the shackles.",{[71346]=true}},
+        },
+        [4005]={"Aquementas","ffffffffffffffff","",0,
+            {"silver totem of aquementas",382692,11522,"item",1,1,71346,"Read the Book of Aquor in the stone circle on Lost Rigger Cove's easternmost peninsula in Tanaris. Bring the Silvery Claws and Irontree Heart, and stay inside the circle for the transformation.",{[71346]=true}},
+        },
+        [4292]={"The Bait for Lar'korwi","ffffffffffffffff","",0,
+            {"lar'korwi's head",383244,11510,"item",1,1,71346,"On the bony trail north of Torwa, lay the meat from the pouch, then apply his mixture to it to lure Lar'korwi.",{[71346]=true}},
+        },
+        [4507]={"Pawn Captures Queen","ffffffffffffffff","",0,
+            {"gorishi queen brain",383159,11835,"item",1,1,71346,"Apply the lure to the crystal in the silithid hatcheries to summon the Gorishi Hive Queen, then defeat her.",{[71346]=true}},
+            {"gorishi queen's brain",383159,11835,"item",1,1,71346,"Apply the lure to the crystal in the silithid hatcheries to summon the Gorishi Hive Queen, then defeat her.",{[71346]=true}},
+        },
+        [4743]={"Seal of Ascension","ffffffffffffffff","",0,
+            {"forged seal of ascension",383672,12324,"item",1,1,71346,"In the Wyrmbog, weaken Emberstrife. Place the Unforged Seal, then use the Orb of Draconic Energy on Emberstrife and breathe fire onto the seal.",{[71346]=true}},
+        },
+        [5056]={"Shy-Rotam","ffffffffffffffff","",0,
+            {"shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
+            {"shy-rotam slain",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
+            {"slay shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
+            {"slain shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
+            {"shy-rotam defeated",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
+            {"defeat shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
+        },
+        [5088]={"Arikara","ffffffffffffffff","",0,
+            {"arikara serpent skin",382793,12925,"item",1,1,71346,"Put the refined Incendia Powder on the sacred fire of life at Darkcloud Pinnacle's burial needle in Thousand Needles to summon Arikara.",{[71346]=true}},
+        },
+        [7583]={"Suppression","ffffffffffffffff","",9,
+            {"imprisoned doomguard",384114,18605,"item",1,1,71346,"Use the Glowing Crystal Prison on a Doomguard Commander in the Tainted Scar and withstand its attempts to escape.",{[71346]=true}},
+        },
+        [7647]={"Judgment and Redemption","ffffffffffffffff","",2,
+            {"charger's redeemed soul",383857,18799,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
+        },
+        [7668]={"The Darkreaver Menace","ffffffffffffffff","",7,
+            {"darkreaver's head",383936,18880,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
+        },
+        [8258]={"The Darkreaver Menace","ffffffffffffffff","",7,
+            {"darkreaver's head",384008,18880,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
+        },
+        [8481]={"The Root of All Evil","ffffffffffffffff","",0,
+            {"essence of xandivious",381713,21145,"item",1,1,71346,"Plant the Demon Summoning Torch at the mouth of High Chief Winterfall's cave in the Winterfall village, then defeat Xandivious.",{[71346]=true}},
+        },
+        [8554]={"Facing Negolash","ffffffffffffffff","",0,
+            {"smotts' cutlass",384310,3935,"item",1,1,71346,"Put 10 Barbecued Buzzard Wings and 5 bottles of Junglevine Wine in Smotts' lifeboat, southeast of the captain along the coast, to lure Negolash.",{[71346]=true}},
+        },
+        [78830]={"Terror of the Desert Skies","ffffffffffffffff","",0,
+            {"crimson trophy quill",445004,211293,"item",1,1,71346,"Use the supplied cage to catch small wildlife outside the Badlands for live bait. Look for Gharrik's nest northeast of Camp Cagg.",{[71346]=true}},
+        },
+        [79366]={"Heed My Call","aa2aaaaa4e0ab3b2","H",7,
+            {"eye of the tempest",446124,212792,"item",1,1,71346,"Use the Corrupted Totems at the steam pools to draw out the corrupted elementals. Defeat them to stop the quilboar ritual.",{[71346]=true}},
+        },
+        [92446]={"Head Scratcher","aa2aaaaa4e0ab3b2","H",0,
+            {"head scratcher's scratchers",464725,251781,"item",1,1,71346,"Take the rabbit carcass into the woods south of Zet'gan to lure out Head Scratcher. Defeat him for the Scratchers.",{[71346]=true}},
+        },
+        [96135]={"Heed My Call","55155555b1354c4d","A",7,
+            {"eye of the tempest",475235,212792,"item",1,1,71346,"Use the Corrupted Totems at the steam pools in Thousand Needles to draw out the corrupted elementals and defeat them.",{[71346]=true}},
+        },
+        [96222]={"Khan Hratha","ffffffffffffffff","",0,
+            {"maraudine key fragment",472537,6077,"item",1,1,71346,"Find a war horn mouthpiece from the Maraudine in the Valley of Spears. Use it at the highest peak to challenge Khan Hratha.",{[71346]=true}},
+        },
+        [97169]={"The Darkreaver Menace","ffffffffffffffff","",7,
+            {"darkreaver's head",475264,18880,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
+        },
+        [97185]={"Justice and Retribution","ffffffffffffffff","",2,
+            {"spirit of retribution",475324,276783,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
+        },
+    }
+    function AT.GetRankQuestRecordedEncounterSetup(qid,objective,list,item)
+        local p=pos(qid) and encounterSetups[qid]
+        if not p or not public(objective,"table") or not public(list,"table") or #list>32
+            or not public(objective.type,"string") or not public(objective.text,"string")
+            or #objective.text>190 then return end
+        if not public(item,"nil") and (not pos(item) or objective.type~="item" or p[5][3]~=item) then return end
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        if not def or def[9]~=p[1] or def[5]~=p[2] then return end
+        local kind=objective.type
+        for _,key in ipairs({"typeId","typeID"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not public(v,"number") or v~=p[5][5]) then return end
+        end
+        for _,key in ipairs({"questID","questId"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not pos(v) or v~=qid) then return end
+        end
+        for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not public(v,"boolean") or v==(key~="isAvailable")) then return end
+        end
+        local note=rankExactManualSceneHint(qid,objective,p)
+        if not note then return end
+        local matches,contains=0,false
+        for _,o in ipairs(list) do
+            if not public(o,"table") or not public(o.type,"string") or not public(o.text,"string")
+                or #o.text>190 then return end
+            if o.type==kind then
+                local caption=cleanObjective(o.text)
+                if not caption then return end
+                caption=caption:gsub("[%.!]+$","")
+                for i=5,#p do
+                    if p[i][1]==caption then matches=matches+1;break end
+                end
+            end
+            if o==objective then contains=true end
+        end
+        if contains and matches==1 then return note end
+    end
+end
+
 function AT.GetRankQuestCreditActionHint(qid,o)
     local p=pos(qid) and fieldCreditActions[qid]
     if not p then return AT.GetRankQuestManualSceneHint(qid,o) end
