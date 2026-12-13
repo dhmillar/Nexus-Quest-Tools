@@ -1,4 +1,3 @@
-### Quest Search: quest-giver map and pins
-- Select a quest from search results or its chain to see verified quest-giver locations on an embedded zone map. Choose a location if more than one is available.
-- Click **Pin quest giver** to set your waypoint. If a pin is already active, the button asks you to confirm before replacing it; previewing never changes the route.
-- Includes verified packaged NPC starter locations for 1,596 quests, plus verified live offers when available. Unknown locations are not guessed.
+### Quest starters and flight directions
+- Adds 39 verified quest-start cases on the current Forever build. 25 have verified packaged NPC locations; 14 use a corroborated in-game start marker when available. Quest Search and the Level Guide share this evidence.
+- When a route reaches a flight master, the guide no longer directs you to select a landing whose button cannot be verified. When it can verify the button, the specific instruction returns.
