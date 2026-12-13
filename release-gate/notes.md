@@ -1,5 +1,5 @@
-### Level Guide
-- Review an already available dungeon quest from its open NPC menu even when WoW doesn't provide a map pin. The guide shows the pickup and reported quest reward without inventing a location or assuming you can enter the dungeon. Tested 22 quests across 11 dungeons.
+### Rank Quest
+- Show when you are wearing a piece of armor needed for a Dungeon Set hand-in. Covers 70 quests and does not unequip gear or change quest readiness.
 
-### Enemy Threat %
-- Handle the case where Plater switches to the Blizzard enemy health bar and finishes placing it after the first refresh. Verify the exact live nameplate before showing only the percentage WoW reports.
+### Level Guide
+- Keep the exact quest fee in the recommendation when you open the giver's quest list or Accept panel. If you cannot pay it, the Guide no longer treats that quest's reward as available now.

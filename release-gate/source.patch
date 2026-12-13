@@ -1,380 +1,446 @@
 --- a/NQT/DungeonReadiness.lua
 +++ b/NQT/DungeonReadiness.lua
-@@ -429,10 +429,9 @@
-     local memberships=safe(AT.ForeverDungeonsForQuest,id)
-     return usable(memberships,"table") and #memberships==1 and memberships[1]==place.name
+@@ -489,6 +489,9 @@
+     memo[method]=menu
+     return menu
  end
---- The same signed below-band pickup can be available in an opened
---- native NPC menu before its detail is selected. No menu entry proves
---- instance access or a reward beyond this one quest.
--local function readEarlyBandMenu(map,method,memo)
-+-- A complete, foreground NPC list proves only the individual offer.
-+-- Reuse one read per menu method in the already existing activity census.
-+local function readPickupMenu(map,method,memo)
-     if memo[method]~=nil then return memo[method] or nil end
-     memo[method]=false
-     local locale=safe(GetLocale)
-@@ -517,7 +516,7 @@
-                 and field(q,"journeyOffers") and q.journeyOffers[result.currentPlaceID]==p.method
-                 and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
-                 and safe(Q and Q.IsRepeatableQuest,id)==false) then return end
--            local menu=readEarlyBandMenu(map,p.method,menuMemo)
-+            local menu=readPickupMenu(map,p.method,menuMemo)
-             local offer=menu and menu.offers[id]
-             local difficulty=offer and safe(Q and Q.GetQuestDifficultyLevel,id)
-             if not (positive(difficulty) and difficulty==q.level and offer and menu.npc==p.entity and menu.actor==p.actor and offer.available
-@@ -529,6 +528,49 @@
-         end
-     end
-     return true
-+end
 +
-+-- A coordinate-free offer at the NPC is useful even without a map marker.
-+-- Keep it separate from the mapped stop and from future dungeon rewards.
-+local function openPickupMenu(row,result,scope,place,memo)
-+    local q,p=row.quest,row.proof
-+    local map=result.currentMap
-+    if not (scope and scope.rawMapID==map and row.stillUnheld
-+        and field(p,"kind")=="area" and field(p,"actorEvidence")=="dialog_actor"
-+        and (p.method=="gossip" or p.method=="greeting") and p.map==map and p.x==nil and p.y==nil
-+        and p.owner==scope.owner and p.guid==scope.guid and positive(p.entity) and title(p.actor)
-+        and result.currentPlaceID=="zone:"..map
-+        and field(q,"journeyLiveOfferEntity")==p.entity and q.journeyLiveOfferActor==p.actor
-+        and field(field(q,"journeyOffers"),result.currentPlaceID)==p.method and field(q,"eligible")==true
-+        and questOnlyCandidate(q,place)) then return end
-+    local who=field(result,"pickupDialogue")
-+    local def=field(AT.ForeverLevelGuideQuests,q.id)
-+    local minimum=field(def,1)
-+    if not (who and who.owner==scope.owner and who.guid==scope.guid and who.faction==scope.faction
-+        and positive(minimum) and minimum==q.min and scope.level>=minimum and q.verifiedLevel==true
-+        and field(def,9)==q.name and title(q.name)
-+        and not (q.levelingPayoutDelay or q.levelingReputationDelay or q.levelingStandingGoal)
-+        and field(field(result,"completed"),q.id)==false
-+        and not field(field(scope.owner,"levelGuideTurnIns"),q.id)) then return end
-+    local menu=readPickupMenu(map,p.method,memo)
-+    local entry=menu and menu.offers[q.id]
-+    if not (entry and entry.available and entry.title==q.name and menu.actor==p.actor and menu.npc==p.entity) then return end
-+    local faction=scope.faction=="Alliance" and 1 or 2
-+    local function signed(rows)
-+        for _,g in ipairs(rows or {}) do
-+            if g[1]==map and g[5]==p.entity and g[6]==p.actor and g[7]~=1
-+                and (g[4]==0 or g[4]==faction) then return true end
-+        end
-+    end
-+    if not (signed(field(AT.LevelGuideQuestGivers,q.id)) or signed(field(AT.LevelGuideMoreOffers,q.id))) then return end
-+    local Q=C_QuestLog
-+    local difficulty=safe(Q and Q.GetQuestDifficultyLevel,q.id)
-+    if not (positive(difficulty) and difficulty==q.level and (p.method~="gossip" or entry.level==difficulty)
-+        and safe(_G.GetQuestLogRewardXP,q.id)==q.exactXP
-+        and safe(Q and Q.IsOnQuest,q.id)==false and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
-+        and safe(Q and Q.IsQuestDisabledForSession,q.id)==false and safe(Q and Q.IsQuestTrivial,q.id)==false
-+        and safe(Q and Q.IsRepeatableQuest,q.id)==false and safe(Q and Q.IsQuestReplayable,q.id)~=true) then return end
-+    return menu.guid,difficulty
- end
++-- Shared with the cost forecast. This is live menu identity only.
++AT.ReadLevelGuideNativePickupMenu=readPickupMenu
  
- function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
-@@ -609,12 +651,18 @@
-                     -- contradictory rows claiming that same panel.
-                     if plan.openPickup==nil then plan.openPickup=r
-                     else plan.openPickup=false end
-+                elseif usable(opts.openMenus,"table") then
-+                    r.openMenuActor,r.openMenuLevel=openPickupMenu(r,result,scope,place,opts.openMenus)
-+                    local earlier=plan.openMenuPickup
-+                    if r.openMenuActor and (not earlier or q.exactXP>earlier.quest.exactXP
-+                        or q.exactXP==earlier.quest.exactXP and q.id<earlier.questID) then plan.openMenuPickup=r end
-                 end
-             end
--            -- A no-coordinate fallback must not eclipse a signed point
--            -- or suppress the existing comparable pickup choices.
--            local rank=r.openDetailActor and 2.5 or nextPickupRank(r,result.currentMap,scope,inside==false)
--            if not firstPickRank or rank>firstPickRank then firstPick,firstPickRank=r,rank end
-+            -- A no-coordinate review must not eclipse a signed point.
-+            local rank=r.openDetailActor and 2.5 or r.openMenuActor and 2.4 or
-+                nextPickupRank(r,result.currentMap,scope,inside==false)
-+            if not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
-+                and plan.openMenuPickup==r then firstPick,firstPickRank=r,rank end
-             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
-             -- Explicit multi-dungeon requirements stay deferred.
-             local ids=safe(AT.ForeverDungeonsForQuest,q.id)
-@@ -719,7 +767,7 @@
-         local action=field(p,"kind")=="in_person" and "Accept "
-             or field(p,"kind")=="point" and "Pick up " or "Check the offer for "
-         if not p and r.quest.journeyCarriedStartItem then action="Use the item in your bags to start " end
--        if r.openDetailActor then
-+        if r.openDetailActor or r.openMenuActor then
-             next("pick_up","Review the open offer for "..r.name.." from "..actor..".",r,p.map,actor,
-                 nil,nil,"native_open_offer")
-         else
-@@ -1231,7 +1279,8 @@
-     for _,place in ipairs(field(snapshot,"places") or {}) do
-         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
-             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
--                openDetail=field(context,"aboveBandDungeonPrep")~=false})
-+                openDetail=field(context,"aboveBandDungeonPrep")~=false,
-+                openMenus=field(context,"aboveBandDungeonPrep")~=false and earlyMenus or nil})
-             local step=plan and plan.available and plan.next
-             local above,below,verifiedRow
-             if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true
-@@ -1242,19 +1291,20 @@
-                 below=verifiedRow~=nil and plan.belowBand
-             end
-             if step and step.kind=="pick_up" then
--                local p,quest,stillUnheld,openDetailActor
-+                local p,quest,stillUnheld,openActor,menuLevel
-                 if above or below then p,quest,stillUnheld=verifiedRow.proof,verifiedRow.quest,verifiedRow.stillUnheld
-                 else
-                     for _,row in ipairs(plan.rows) do
-                         if row.questID==step.questID then
--                            p,quest,stillUnheld,openDetailActor=row.proof,row.quest,row.stillUnheld,row.openDetailActor
-+                            p,quest,stillUnheld,openActor=row.proof,row.quest,row.stillUnheld,row.openDetailActor or row.openMenuActor
-+                            menuLevel=row.openMenuLevel
-                             break
-                         end
-                     end
-                 end
-                 local localMethod=p and (p.method=="gossip" or p.method=="greeting" or p.method=="detail" or p.method=="map_offer")
--                local inPerson=openDetailActor and step.evidenceKind=="native_open_offer" and context.rawMapID==map
--                    and not (above or below) and p.method=="detail"
-+                local inPerson=openActor and step.evidenceKind=="native_open_offer" and context.rawMapID==map
-+                    and not (above or below)
-                 local checked=(step.evidenceKind=="verified_pickup_point" or inPerson) and step.mapID==map and title(step.actor)
-                     and stillUnheld and localMethod and p.owner==owner and p.guid==guid
-                     and number(context.slots) and context.slots>=1 and safe(IsInInstance)==false
-@@ -1283,7 +1333,8 @@
-                         rawMapID=(above or below or inPerson) and snapshot.rawPlayerMap or nil,
-                         prepAboveBand=above or nil,prepBelowBand=below or nil,
-                         minPickupLevel=below and quest.min or nil,inPerson=inPerson and true or nil,
--                        actorGUID=inPerson and openDetailActor or verifiedRow and verifiedRow.earlyMenuGUID or nil,
-+                        actorGUID=inPerson and openActor or verifiedRow and verifiedRow.earlyMenuGUID or nil,
-+                        menuLevel=inPerson and menuLevel or nil,
-                         earlyMenu=below and verifiedRow.earlyMenuGUID~=nil or nil,
-                         earlyMenuLevel=below and verifiedRow.earlyMenuLevel or nil,
-                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
-@@ -1291,7 +1342,7 @@
-                 if checked and not (above or below or inPerson or plan.openPickup) then
-                     courses[#courses+1]={primary=primary,plan=plan,place=place}
-                 end
--                local shown=plan.openPickup
-+                local shown=plan.openPickup or plan.openMenuPickup
-                 if checked and not (above or below or inPerson) and not mixed and shown and shown.questID~=step.questID
-                     and context.rawMapID==map and comparePrepContact(p,owner,guid,map)
-                     and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
-@@ -1309,8 +1360,9 @@
-                             questID=shown.questID,mapID=map,actor=q.actor,routeEvidence="none"}},
-                         blockers=primary.blockers,provenance=primary.provenance,
-                         token={owner=owner,guid=guid,placeID=place.id,questID=shown.questID,mapID=map,rawMapID=map,
--                            actor=q.actor,entity=q.entity,level=context.level,faction=context.faction,method="detail",
--                            inPerson=true,actorGUID=shown.openDetailActor,exactPickupXP=number(xp) and xp or nil}}
-+                            actor=q.actor,entity=q.entity,level=context.level,faction=context.faction,method=q.method,
-+                            inPerson=true,actorGUID=shown.openDetailActor or shown.openMenuActor,menuLevel=shown.openMenuLevel,
-+                            exactPickupXP=number(xp) and xp or nil}}
-                 end
-                 if checked and not above and not below and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
-                     and comparePrepContact(p,owner,guid,map) and not mixed
---- a/NQT/EnemyThreatPercent.lua
-+++ b/NQT/EnemyThreatPercent.lua
-@@ -2,6 +2,7 @@
- local active, driver, preview, previewPending
- local tracked, drawn = {}, {}
- local pendingLayout, layoutScheduled = {}, false
-+local waitingLateLayout, activeLateLayout = {}, nil
- local widgets = setmetatable({}, {__mode = "k"})
- local events = {
-     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
-@@ -69,7 +70,7 @@
-     if read(loaded, "Plater") == true then return frame end
- end
- 
--local function platerStockBar(plate, custom, unit)
-+local function platerStockParts(plate, custom, unit)
-     -- Plater v664 can leave its custom actor allocated while deliberately
-     -- showing the Blizzard bar. Require its own visible anchor to identify
-     -- that exact live stock bar; a hidden/pending custom alone is not proof.
-@@ -84,8 +85,12 @@
-     if not readable(bars) or method(bars, "GetParent") ~= stock
-         or not anchorable(hp) or field(stock, "healthBar") ~= hp
-         or method(hp, "IsVisible") ~= true or method(hp, "GetParent") ~= bars then return end
--    local witness = field(plate, "PlaterAnchorFrame")
--    if readable(witness) and method(witness, "IsVisible") == true
-+    return hp, field(plate, "PlaterAnchorFrame")
-+end
-+
-+local function platerStockBar(plate, custom, unit)
-+    local hp, witness = platerStockParts(plate, custom, unit)
-+    if hp and readable(witness) and method(witness, "IsVisible") == true
-         and method(witness, "GetParent") == hp then return hp end
- end
- 
-@@ -219,6 +224,11 @@
-         or tryDock(widget, plate, outer, "refusedOuter")
- end
- 
-+local function forgetLateLayout(unit)
-+    waitingLateLayout[unit] = nil
-+    if activeLateLayout then activeLateLayout[unit] = nil end
-+end
-+
- local function update(unit)
-     if not active or not token(unit) or not tracked[unit] then return "untracked" end
-     local plate = plateFor(unit)
-@@ -228,6 +238,7 @@
-     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
-     local parent, source, hp, bars, outer = plateLayout(plate, unit)
-     if not parent then hide(unit); return source end
-+    forgetLateLayout(unit)
-     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
-     local mode, value = percent(unit)
-     if not mode then hide(unit); return value, source end
-@@ -268,7 +279,43 @@
-     return mode == "native" and "submitted_native" or "submitted", source
- end
- 
-+local function collectLateStock(unit, plate)
-+    if not accessible(plate) or boundUnit(plate) ~= unit or not eligible(unit) then return end
-+    local custom = activePlaterFrame(plate)
-+    if not custom then return end
-+    local hp, witness = platerStockParts(plate, custom, unit)
-+    if not hp or not accessible(witness) or method(witness, "IsShown") ~= true then return end
-+    local owner = method(witness, "GetParent")
-+    if owner ~= plate and (not UIParent or owner ~= UIParent) then return end
-+    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness}
-+end
-+
-+local function scheduleLateStock(after)
-+    if activeLateLayout or not next(waitingLateLayout) then return end
-+    local batch = waitingLateLayout
-+    activeLateLayout, waitingLateLayout = batch, {}
-+    -- Plater v664's deliberate stock branch docks its visible witness after
-+    -- 0.10s. A coalesced pass 0.12s later can verify that exact binding
-+    -- instead of waiting indefinitely for another native threat event.
-+    if not pcall(after, .12, function()
-+        if activeLateLayout ~= batch then return end
-+        activeLateLayout = nil
-+        if not active then return end
-+        for unit, expected in pairs(batch) do
-+            local plate = expected.plate
-+            if tracked[unit] and plateFor(unit) == plate and accessible(plate)
-+                and boundUnit(plate) == unit and activePlaterFrame(plate) == expected.custom
-+                and field(plate, "PlaterAnchorFrame") == expected.witness
-+                and platerStockBar(plate, expected.custom, unit) == expected.bar then
-+                update(unit)
-+            end
-+        end
-+        scheduleLateStock(after)
-+    end) then activeLateLayout = nil end
-+end
-+
- local function updateInitialLayout(unit, plate)
-+    forgetLateLayout(unit)
-     pendingLayout[unit] = nil
-     local result = update(unit)
-     if result ~= "plater_pending" or not eligible(unit) then return end
-@@ -284,10 +331,12 @@
-         pendingLayout, layoutScheduled = {}, false
-         if not active then return end
-         for nameplate, expected in pairs(batch) do
--            if tracked[nameplate] and plateFor(nameplate) == expected then
--                update(nameplate)
-+            if tracked[nameplate] and plateFor(nameplate) == expected
-+                and update(nameplate) == "plater_pending" then
-+                collectLateStock(nameplate, expected)
-             end
-         end
-+        scheduleLateStock(after)
-     end) then
-         pendingLayout, layoutScheduled = {}, false
-     end
-@@ -330,7 +379,10 @@
-     clearPreview()
-     for unit in pairs(drawn) do hide(unit) end
-     for _, widget in pairs(widgets) do resetDocks(widget) end
--    tracked, pendingLayout = {}, {}
-+    tracked, pendingLayout, waitingLateLayout = {}, {}, {}
-+    if activeLateLayout then
-+        for unit in pairs(activeLateLayout) do activeLateLayout[unit] = nil end
-+    end
- end
- 
- local function seedVisible()
-@@ -370,6 +422,7 @@
-         if token(unit) then
-             hide(unit)
-             tracked[unit], pendingLayout[unit] = nil, nil
-+            forgetLateLayout(unit)
-             if preview and preview.unit == unit then clearPreview() end
-         end
-     elseif event == "PLAYER_LEAVING_WORLD" then
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -54,7 +54,7 @@
-     local p,q=a.token,b.token
-     if p or q then
-         if type(p)~="table" or type(q)~="table" then return false end
--        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
-+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID","menuLevel","earlyMenu","earlyMenuLevel"}) do
-             if p[k]~=q[k] then return false end
-         end
-         if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
-@@ -540,7 +540,8 @@
-                     local party=ready.party=="formed" and "Party formed, readiness unverified"
-                         or ready.party=="raid" and "Switch from raid to a five-player party"
-                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
--                    note=p.token and p.token.inPerson and "Quest offer open. Party and entry are not verified."
-+                    note=p.token and p.token.menuLevel and "Quest in the open NPC menu. Party and entry not verified."
-+                        or p.token and p.token.inPerson and "Quest offer open. Party and entry are not verified."
-                         or aboveBand and "Above the normal run range. Check party, entry and travel."
-                         or belowBand and "Below the normal run range. Pick up only; entry not verified."
-                         or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
-@@ -595,7 +596,9 @@
-                         ((verbs[step.kind] or "Review")..": "..stepTitle))
-                     if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
-                     fieldText(row.title,c,38,y,fieldW-26,17,name)
--                    local detail=step and (text(step.detail) or text(step.actor) or route[step.routeEvidence])
-+                    local detail=step and (dungeon and index==1 and p.token and p.token.menuLevel
-+                        and "Choose this quest in the open list with "..step.actor.."."
-+                        or text(step.detail) or text(step.actor) or route[step.routeEvidence])
-                     fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,
-                         brief(detail,preview and math.max(85,math.floor((fieldW-26)*.23)) or math.max(65,math.floor((fieldW-26)*.23))))
-                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))
+ local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld,menuMemo)
+     if not (state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
 --- a/NQT/LevelingActivityPlanner.lua
 +++ b/NQT/LevelingActivityPlanner.lua
-@@ -128,7 +128,10 @@
-         local witnessed=direct and context.aboveBandDungeonPrep~=false and not (ready.prepAboveBand or ready.prepBelowBand)
-             and context.onTaxi==false and context.raid==false and first.routeEvidence=="none"
-             and first.x==nil and first.y==nil and t.x==nil and t.y==nil
--            and t.method=="detail" and t.owner==context.owner and t.guid==context.guid and t.level==context.level
-+            and (t.method=="detail" and t.menuLevel==nil
-+                or (t.method=="gossip" or t.method=="greeting") and id(t.menuLevel) and e.reportedXP>0
-+                    and t.exactPickupXP==e.reportedXP and e.estimatedXP==0 and e.unknownRewards==0)
-+            and t.owner==context.owner and t.guid==context.guid and t.level==context.level
-             and t.faction==context.faction and t.mapID==context.mapID and t.rawMapID==context.rawMapID
-             and t.rawMapID==t.mapID and t.questID==first.questID and t.actor==first.actor and id(t.entity)
-             and text(t.actorGUID) and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity
-@@ -212,6 +215,7 @@
-         if p.kind=="dungeon" then
-             if p.readiness.prepBelowBand then return 2.4 end
-             if p.readiness.prepAboveBand then return 3.4 end
-+            if type(p.token)=="table" and p.token.menuLevel then return 3.35 end
-             return p.stage=="prep" and p.evidence.rewardScope=="after_dungeon_quest"
-                 and p.evidence.reportedXP>0 and 3.5 or 3
-         end
-@@ -1745,7 +1749,7 @@
-     local a,b=before.token,after.token
-     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
-         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
--    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
-+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID","menuLevel","earlyMenu","earlyMenuLevel"}) do
-         if a[key]~=b[key] then return false end
-     end
-     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
+@@ -1504,6 +1504,41 @@
+     if balance>=cost then return "covered" end
+     return "short"
+ end
++local function foregroundFeeOffer(s,q,r,method,checks)
++    local stamp,dialog=s.levelingOfferIdentity,s.pickupDialogue
++    local Q=C_QuestLog
++    if not (s.currentMap==r[7] and type(stamp)=="table" and type(dialog)=="table"
++        and dialog.owner==stamp.owner and dialog.guid==stamp.guid and dialog.faction==stamp.faction
++        and q.journeyLiveOfferEntity==r[11] and q.journeyLiveOfferActor==r[10]
++        and q.verifiedLevel==true and q.eligible==true and get(UnitIsDeadOrGhost,"player")==false
++        and get(Q and Q.IsQuestTrivial,q.id)==false and get(Q and Q.IsQuestReplayable,q.id)~=true
++        and id(q.level) and get(Q and Q.GetQuestDifficultyLevel,q.id)==q.level) then return end
++    if method=="gossip" or method=="greeting" then
++        checks.feeMenus=checks.feeMenus or {}
++        local menu=get(AT.ReadLevelGuideNativePickupMenu,r[7],method,checks.feeMenus)
++        local entry=menu and menu.offers[q.id]
++        return entry and entry.available and entry.title==q.name and menu.npc==r[11] and menu.actor==r[10]
++            and (method~="gossip" or entry.level==q.level)
++    end
++    if method~="detail" then return end
++    local pane,accept,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
++    local function visiblePanel(p)
++        return ordinary(p) and (type(p)=="table" or type(p)=="userdata") and get(p.IsVisible,p)
++    end
++    local function visible()
++        return ordinary(info) and type(info)=="table" and ordinary(info.acceptButton)
++            and info.acceptButton==accept and ordinary(info.questLog) and info.questLog~=true
++            and ordinary(info.mapView) and info.mapView~=true
++            and visiblePanel(pane)==true and visiblePanel(accept)==true
++            and visiblePanel(_G.GossipFrame)~=true and visiblePanel(_G.QuestFrameGreetingPanel)~=true
++    end
++    if not visible() or get(UnitExists,"questnpc")~=true or get(UnitIsPlayer,"questnpc")~=false then return end
++    local who=get(UnitGUID,"questnpc")
++    return text(who) and #who<=128 and tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==r[11]
++        and get(UnitName,"questnpc")==r[10] and get(GetQuestID)==q.id and get(GetTitleText)==q.name
++        and get(UnitGUID,"questnpc")==who and get(UnitName,"questnpc")==r[10]
++        and get(C_Map and C_Map.GetBestMapForUnit,"player")==r[7] and visible()
++end
+ function AT.GetLevelingForecastFee(s,q,offer,checks)
+     local r=forecastFees[q.id]
+     if not (r and q.confirmed and q.status=="Pick up" and not q.held and not q.locked
+@@ -1526,30 +1561,32 @@
+     local Q=C_QuestLog
+     if not (get(Q and Q.IsOnQuest,q.id)==false and get(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+         and get(Q and Q.IsRepeatableQuest,q.id)==false and get(Q and Q.IsQuestDisabledForSession,q.id)==false) then return end
+-    local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+-    local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
++    local method=q.journeyOffers and q.journeyOffers[offer.id]
+     local chart=get(C_Map and C_Map.GetMapInfo,r[7])
+-    if not (q.journeyOffers and q.journeyOffers[offer.id]=="map_offer"
+-        and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
+-        and point and point.map==r[7] and coordinate(point.x) and coordinate(point.y)
+-        and math.abs(point.x-r[8])+math.abs(point.y-r[9])<=.002) then return end
+-    if actor and actor~=r[10] or point.catalogEntity and point.catalogEntity~=r[11] then return end
+-    if not actor then
+-        -- The stock POI carries the exact quest and marker, not a giver name.
+-        -- For the two old mold starts only, use the independently documented
+-        -- faction-specific NPC and position. A newer conflicting record vetoes.
+-        if not (point.stockAnonymous and (q.id==5514 or q.id==5538)) then return end
+-        local function agrees(rows)
+-            for _,t in ipairs(rows and rows[q.id] or {}) do
+-                if (t[4]==0 or t[4]==side) and (t[1]~=r[7] or t[5]~=r[11] or t[6]~=r[10] or t[7]==1) then
+-                    return false
++    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3) then return end
++    if method=="map_offer" then
++        local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
++        local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
++        if not (point and point.map==r[7] and coordinate(point.x) and coordinate(point.y)
++            and math.abs(point.x-r[8])+math.abs(point.y-r[9])<=.002) then return end
++        if actor and actor~=r[10] or point.catalogEntity and point.catalogEntity~=r[11] then return end
++        if not actor then
++            -- The stock POI carries the exact quest and marker, not a giver name.
++            -- For the two old mold starts only, use the independently documented
++            -- faction-specific NPC and position. A newer conflicting record vetoes.
++            if not (point.stockAnonymous and (q.id==5514 or q.id==5538)) then return end
++            local function agrees(rows)
++                for _,t in ipairs(rows and rows[q.id] or {}) do
++                    if (t[4]==0 or t[4]==side) and (t[1]~=r[7] or t[5]~=r[11] or t[6]~=r[10] or t[7]==1) then
++                        return false
++                    end
+                 end
+-            end
+-            return true
+-        end
+-        if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers)
+-            and agrees(AT.NQTDB and AT.NQTDB.ClassicStarts)) then return end
+-    end
++                return true
++            end
++            if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers)
++                and agrees(AT.NQTDB and AT.NQTDB.ClassicStarts)) then return end
++        end
++    elseif not foregroundFeeOffer(s,q,r,method,checks) then return end
+     -- A positive, exact by-ID observation is required. Unavailable, zero
+     -- or contradictory required-money reads do not change ordinary admission.
+     if get(Q and Q.GetRequiredMoney,q.id)~=r[1] then return end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1766
-+## Version: 1.5.1767
+-## Version: 1.5.1767
++## Version: 1.5.1768
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3302,11 +3302,13 @@
+ -- A vendor portrait belongs to one unfinished native item counter, not the
+ -- entire quest. Snapshot who needs what at render, then check it at hover
+ -- and the existing secure click without relying on a later redraw.
+-function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption)
+-    if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
++function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption,allowFulfilled)
++    if not is(o,"table") or field(o,"type")~="item" then return end
++    local finished=field(o,"finished")
++    if finished~=false and not (allowFulfilled and finished==true) then return end
+     local label=field(o,"text")
+     if not is(label,"string") or #label>240 then return end
+-    local caption=dropName(label)
++    local caption=dropName(allowFulfilled and label:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1") or label)
+     if not caption or caption=="" then return end
+     local record,valid=lifecycle.overflowRecord(o)
+     if not valid then return end
+@@ -3338,7 +3340,7 @@
+     h,n=tonumber(h),tonumber(n)
+     if have and h and have~=h or need and n and need~=n then return end
+     have,need=have or h,need or n
+-    if not id(need) or not is(have,"number") or have>=need then return end
++    if not id(need) or not is(have,"number") or (finished and have<need) or (not finished and have>=need) then return end
+     return caption,record,need,have
+ end
+ 
+@@ -4512,6 +4514,204 @@
+     return shown,nil,methods or false
+ end
+ 
++-- Exact Dungeon Set hand-ins, not equipment or quest automation. Current
++-- Forever 71346 quest objective records and names from Efficient Games (CC BY
++-- 4.0): d74e924305bd6b602a99ee6973e0d3b0c6b6ea89 quests/item_hotfixes.enUS.
++lifecycle.handInGearTitles={"An Earnest Proposition","Just Compensation","Saving the Best for Last"}
++lifecycle.handInGearSlots={{"WristSlot","Wrists"},{"WaistSlot","Waist"},{"HandsSlot","Hands"},
++    {"HeadSlot","Head"},{"ChestSlot","Chest"}}
++lifecycle.handInGearItems={
++    [16666]={5,"Vest of Elements"},
++    [16667]={4,"Coif of Elements"},
++    [16671]={1,"Bindings of Elements"},
++    [16672]={3,"Gauntlets of Elements"},
++    [16673]={2,"Cord of Elements"},
++    [16674]={5,"Beaststalker's Tunic"},
++    [16676]={3,"Beaststalker's Gloves"},
++    [16677]={4,"Beaststalker's Cap"},
++    [16680]={2,"Beaststalker's Belt"},
++    [16681]={1,"Beaststalker's Bindings"},
++    [16683]={1,"Magister's Bindings"},
++    [16686]={4,"Magister's Crown"},
++    [16688]={5,"Magister's Robes"},
++    [16690]={5,"Devout Robe"},
++    [16692]={3,"Devout Gloves"},
++    [16693]={4,"Devout Crown"},
++    [16696]={2,"Devout Belt"},
++    [16697]={1,"Devout Bracers"},
++    [16698]={4,"Dreadmist Mask"},
++    [16700]={5,"Dreadmist Robe"},
++    [16702]={2,"Dreadmist Belt"},
++    [16703]={1,"Dreadmist Bracers"},
++    [16705]={3,"Dreadmist Wraps"},
++    [16706]={5,"Wildheart Vest"},
++    [16707]={4,"Shadowcraft Cap"},
++    [16710]={1,"Shadowcraft Bracers"},
++    [16712]={3,"Shadowcraft Gloves"},
++    [16713]={2,"Shadowcraft Belt"},
++    [16714]={1,"Wildheart Bracers"},
++    [16716]={2,"Wildheart Belt"},
++    [16717]={3,"Wildheart Gloves"},
++    [16720]={4,"Wildheart Cowl"},
++    [16721]={5,"Shadowcraft Tunic"},
++    [16722]={1,"Lightforge Bracers"},
++    [16723]={2,"Lightforge Belt"},
++    [16724]={3,"Lightforge Gauntlets"},
++    [16726]={5,"Lightforge Breastplate"},
++    [16727]={4,"Lightforge Helm"},
++    [16730]={5,"Breastplate of Valor"},
++    [16731]={4,"Helm of Valor"},
++    [16735]={1,"Bracers of Valor"},
++    [16736]={2,"Belt of Valor"},
++    [16737]={3,"Gauntlets of Valor"},
++}
++lifecycle.handInGearQuests={
++    [8905]={1,1,381496,16714},
++    [8906]={1,1,381468,16681},
++    [8907]={1,1,382184,16683},
++    [8909]={1,1,382801,16697},
++    [8910]={1,1,381914,16710},
++    [8912]={1,1,382309,16735},
++    [8913]={1,2,382426,16714},
++    [8914]={1,2,382678,16681},
++    [8915]={1,2,382852,16683},
++    [8916]={1,2,382493,16697},
++    [8917]={1,2,382399,16710},
++    [8918]={1,2,382663,16671},
++    [8919]={1,2,383332,16703},
++    [8920]={1,2,383395,16735},
++    [8927]={2,2,383706,16716,383707,16717},
++    [8931]={2,1,384194,16680,384195,16676},
++    [8936]={2,1,383770,16702,383771,16705},
++    [8937]={2,1,384455,16736,384456,16737},
++    [8940]={2,2,384239,16696,384240,16692},
++    [8942]={2,2,384085,16673,384086,16672},
++    [8943]={2,2,384116,16702,384117,16705},
++    [8944]={2,2,384762,16736,384763,16737},
++    [8999]={3,1,384560,16720,384561,16706},
++    [9003]={3,1,385134,16693,385135,16690},
++    [9007]={3,2,384998,16720,384999,16706},
++    [84147]={1,1,451791,16714},
++    [84148]={1,1,451797,16681},
++    [84149]={1,1,451803,16683},
++    [84150]={1,1,451809,16722},
++    [84151]={1,1,451815,16697},
++    [84152]={1,1,451821,16710},
++    [84154]={1,1,451833,16735},
++    [84155]={1,2,451839,16714},
++    [84156]={1,2,451845,16681},
++    [84157]={1,2,451851,16683},
++    [84158]={1,2,451857,16697},
++    [84159]={1,2,451863,16710},
++    [84160]={1,2,451869,16671},
++    [84161]={1,2,451875,16703},
++    [84162]={1,2,451881,16735},
++    [84163]={2,1,451887,16716,451888,16717},
++    [84164]={2,1,451891,16680,451892,16676},
++    [84166]={2,1,451899,16723,451900,16724},
++    [84167]={2,1,451903,16696,451904,16692},
++    [84169]={2,1,451911,16702,451912,16705},
++    [84172]={2,2,451923,16680,451924,16676},
++    [84174]={2,2,451931,16696,451932,16692},
++    [84175]={2,2,451935,16713,451936,16712},
++    [84177]={2,2,451943,16702,451944,16705},
++    [84178]={2,2,451947,16736,451948,16737},
++    [84195]={3,1,452047,16720,452048,16706},
++    [84197]={3,1,452055,16686,452056,16688},
++    [84198]={3,1,452059,16727,452060,16726},
++    [84199]={3,1,452063,16693,452064,16690},
++    [84200]={3,1,452067,16707,452068,16721},
++    [84202]={3,1,452075,16731,452076,16730},
++    [84203]={3,2,452079,16720,452080,16706},
++    [84204]={3,2,452083,16677,452084,16674},
++    [84205]={3,2,452087,16686,452088,16688},
++    [84206]={3,2,452091,16693,452092,16690},
++    [84207]={3,2,452095,16707,452096,16721},
++    [84208]={3,2,452099,16667,452100,16666},
++    [84209]={3,2,452103,16698,452104,16700},
++    [84210]={3,2,452107,16731,452108,16730},
++    [97411]={1,2,475883,16722},
++    [97412]={2,2,475885,16723,475886,16724},
++    [97414]={3,2,475890,16727,475891,16726},
++    [97447]={1,1,475912,16671},
++    [97448]={2,1,475918,16673,475919,16672},
++    [97450]={3,1,475933,16667,475934,16666},
++}
++function lifecycle.handInGearRead(slot)
++    local item=call(GetInventoryItemID,"player",slot)
++    return id(item) and item or false
++end
++function lifecycle.handInGear(row,list,add)
++    local profile=lifecycle.handInGearQuests[row.id]
++    local batch=lifecycle.handInGearView
++    if not profile or not batch or row.partyOnly or type(GetInventoryItemID)~="function" then return end
++    local version,build=call(GetBuildInfo)
++    if not is(version,"string") or version~="1.60.1"
++        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
++    local locale=call(GetLocale)
++    if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
++    local title=lifecycle.handInGearTitles[profile[1]]
++    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
++    local faction=call(UnitFactionGroup,"player")
++    local side=profile[2]
++    if not q or q[9]~=title or row.title~=title
++        or not is(faction,"string") or faction~=(side==1 and "Alliance" or "Horde") then return end
++    local _,_,race=call(UnitRace,"player")
++    if not id(race) or call(AT.QuestCatalogRaceAllows,q[5],race,side)~=true then return end
++    local owned=call(Q.IsOnQuest,row.id)
++    if not is(owned,"boolean") or not owned then return end
++    for _,method in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
++        if type(Q[method])~="function" then return end
++        local ok,value=pcall(Q[method],row.id)
++        if not ok or not is(value,"boolean") or value then return end
++    end
++    local index=call(Q.GetLogIndexForQuestID,row.id)
++    local info=id(index) and call(Q.GetInfo,index)
++    if field(info,"questID")~=row.id or field(info,"title")~=title then return end
++    local logTitle=call(Q.GetTitleForQuestID,row.id)
++    if not is(logTitle,"string") or logTitle~=title then return end
++    -- Ready cards do not normally render the checklist. Read it only for
++    -- the exact personally held upgrades to identify currently worn gear.
++    if row.complete then list=call(Q.GetQuestObjectives,row.id) end
++    if not is(list,"table") then return end
++    for i=3,#profile,2 do
++        local criterion,item=profile[i],profile[i+1]
++        local pieces=lifecycle.handInGearItems[item]
++        local name=pieces[2]
++        local matches,valid=0,false
++        for _,objective in ipairs(list) do
++            local t=field(objective,"text")
++            local caption=is(t,"string") and #t<=240 and dropName(t:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1"))
++            if caption and caption:lower()==name:lower() then
++                matches=matches+1
++                local exact,record,need=lifecycle.vendorObjectiveProof(row.id,objective,item,name,true)
++                valid=exact and need==1 and (not record or record==criterion)
++            end
++        end
++        if matches==1 and valid then
++            local slotKey=pieces[1]
++            local slotInfo=lifecycle.handInGearSlots[slotKey]
++            local slot=batch.indices[slotKey]
++            if slot==nil then
++                local value=call(C_PaperDollInfo and C_PaperDollInfo.GetInventorySlotInfo,slotInfo[1])
++                slot=id(value) and value or false
++                batch.indices[slotKey]=slot
++            end
++            if slot then
++                local known=batch.slots[slot]
++                if not known then
++                    known={item=lifecycle.handInGearRead(slot),required={}}
++                    batch.slots[slot]=known
++                end
++                known.required[item]=true
++                if known.item==item then
++                    add("Equipped turn-in gear: "..name.." ("..slotInfo[2]..").",0,1,.78,.46)
++                end
++            end
++        end
++    end
++end
++
+ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
+     local ready=row.complete and not row.partyOnly
+     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
+@@ -4703,6 +4903,7 @@
+             if is(landmark,"string") then add("Hand-in landmark: "..landmark,0,.56,.86,.83) end
+         end
+     end
++    lifecycle.handInGear(row,list,add)
+     local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)
+     if is(correspondence,"string") then add(correspondence,0,.56,.86,.83) end
+     if b.feeText then
+@@ -5711,6 +5912,29 @@
+     end
+ end
+ 
++function lifecycle.handInGearSet(wanted)
++    if not lifecycle.watcher or lifecycle.handInGearActive==wanted then return end
++    local fn=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
++    if type(fn)=="function" and pcall(fn,lifecycle.watcher,"PLAYER_EQUIPMENT_CHANGED") then
++        lifecycle.handInGearActive=wanted
++    end
++end
++function lifecycle.handInGearStop()
++    lifecycle.handInGearView=nil
++    lifecycle.handInGearSet(false)
++end
++function lifecycle.handInGearChanged(slot)
++    local batch=lifecycle.handInGearView
++    local known=id(slot) and batch and batch.slots[slot]
++    if not known or not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
++        or hud.IsVisible and not hud:IsVisible() then return end
++    local now=lifecycle.handInGearRead(slot)
++    local previous=known.item
++    if now==previous then return end
++    known.item=now
++    if known.required[previous] or known.required[now] then pushRefresh() end
++end
++
+ local function arrange()
+     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
+     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
+@@ -5970,6 +6194,7 @@
+     local feeView={maximum=0}
+     lifecycle.feeView=feeView
+     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
++    lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
+     if type(AT.ReadRankCampingBaseSkill)=="function" then
+         local view=lifecycle.campingView
+         if view then
+@@ -6141,6 +6366,7 @@
+     lifecycle.bankCountPass=nil
+     lifecycle.standingSet(lifecycle.standingView and next(lifecycle.standingView.pointGoals)~=nil or false)
+     lifecycle.campingSet(lifecycle.campingView and next(lifecycle.campingView.shown)~=nil or false)
++    lifecycle.handInGearSet(lifecycle.handInGearView and next(lifecycle.handInGearView.slots)~=nil or false)
+     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
+     for n=shownRows+1,#hud.rows do
+         local row=hud.rows[n]
+@@ -6359,7 +6585,7 @@
+         lifecycle.clockStop()
+         lifecycle.feeView=nil
+         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
+-        lifecycle.standingStop();lifecycle.campingStop()
++        lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
+     end
+     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
+     if not lifecycle.wants() then
+@@ -6856,7 +7082,7 @@
+     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
+     hud:SetScript("OnShow",lifecycle.clockViewport)
+     hud:SetScript("OnHide",function()
+-        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop();lifecycle.campingStop()
++        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
+     end)
+     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
+     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
+@@ -6888,6 +7114,7 @@
+         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
+         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
+         if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
++        if event=="PLAYER_EQUIPMENT_CHANGED" then lifecycle.handInGearChanged(first);return end
+         if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
+             if event~="PLAYERBANKSLOTS_CHANGED" then lifecycle.bankOpen=event=="BANKFRAME_OPENED" end
+             if lifecycle.bankInterest and hud:IsShown() and not AT.db.questHUDCollapsed then pushRefresh() end
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -358,6 +358,8 @@
+ 
+ For verified active outdoor objectives, a small orange **!** by a hostile nameplate and a line in its normal hover tooltip show the exact outstanding kill or item. It is intentionally not a blanket highlight for every mob in a zone. Nameplate and tooltip eligibility use native creature, objective, zone, faction and progress checks, with no addon targeting, loot or attack on hover. The outdoor relationships in QuestMobData.lua adapt [Efficient Games native Forever observations](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the selected observations do not imply a drop percentage, and unsupported rows do not add a marker.
+ 
++Rank Quest calls out **equipped turn-in gear** on verified Dungeon Set upgrades (*An Earnest Proposition*, *Just Compensation*, and *Saving the Best for Last*) on Forever build 71346. The warning appears only for an exact required piece currently in one of the player’s equipment slots. It updates when that slot changes and leaves the stock objectives, readiness, and turn-in controls alone. NQT never equips or unequips gear and does not turn in the quest. Source: [Efficient Games’ pinned Forever quest and item records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++
+ Rank Quest shows the current **base profession rank** toward skill 20 on verified active Camping 101 objectives, alongside the same exact trainer. Temporary bonuses do not count in this display. If WoW has not reported the matching base skill, the original trainer instruction remains without a progress number or a ready claim. Only the expanded Rank list with relevant instructions listens for changes; no extra polling. See [Blizzard’s Forever Camping guide](https://news.blizzard.com/en-gb/article/24301516/gather-around-the-campfire-in-world-of-warcraft-forever).
+ 
+ Rank Quest names the correct **riding trainer** on supported active Apprentice and Journeyman objectives. Camping 101 shows the trainer to see once the required profession skill reaches 20, and selected campfire quests name the correct campfire and show the wait step after the sit objective is credited. These directions are adapted from [Efficient Games’ pinned Forever quest and objective records](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They do not train skills, change quest readiness, or place waypoints.
