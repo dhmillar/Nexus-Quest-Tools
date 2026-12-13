@@ -26,8 +26,8 @@ local function tab(v)
 end
 local function invoke(f,...)
     if type(f)~="function" then return end
-    local ok,res=pcall(f,...)
-    if ok then return res end
+    local ok,res,extra=pcall(f,...)
+    if ok then return res,extra end
 end
 local function place(o,host,x,y,w,h)
     o:ClearAllPoints();o:SetPoint("TOPLEFT",host,"TOPLEFT",x,-y)
@@ -240,6 +240,217 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local jumpCurrent=command(right,"Current",function() pane:JumpTo(pane.tree and pane.tree.current) end)
     pane.chainTitle,pane.chainMeta,pane.chainLegend,pane.chainEmpty=chainTitle,chainMeta,chainLegend,chainEmpty
     pane.chainPrev,pane.chainNext,pane.chainStart,pane.chainMatch,pane.chainCurrent=chainPrev,chainNext,jumpStart,jumpMatch,jumpCurrent
+    local giverView=sheet(pane,{.071,.066,.054,1});pane.giverView=giverView
+    local giverTitle=font(giverView,"GIVER MAP",gold)
+    local chartLabel=font(giverView,"Select a quest",ink);chartLabel:SetJustifyH("CENTER")
+    local mapCanvas=sheet(giverView,{.042,.049,.048,1});pane.giverCanvas=mapCanvas
+    local mapEmpty=font(mapCanvas,"",muted);mapEmpty:SetJustifyH("CENTER");mapEmpty:SetWordWrap(true)
+    if mapEmpty.SetMaxLines then mapEmpty:SetMaxLines(2) end
+    local markerPool,tiles={},{};pane.giverMarkers=markerPool
+    local location=font(giverView,"",muted);pane.giverLocation=location
+    local chartPrev=command(giverView,"<",function() pane:MoveGiverChart(-1) end)
+    local chartNext=command(giverView,">",function() pane:MoveGiverChart(1) end)
+    local giverPrev=command(giverView,"<",function() pane:MoveGiverChoice(-1) end)
+    local giverNext=command(giverView,">",function() pane:MoveGiverChoice(1) end)
+    local pin=command(giverView,"Pin quest giver",function(self)
+        if not (absolute(self) and pane:IsShown() and pane.giverQuest==pane.selected and pane.giverChoice) then return end
+        local outcome,confirmation=invoke(AT.PinLevelGuideQuestSearchGiver,pane.selected,pane.giverChoice,
+            pane.owner,pane.character,pane.giverConfirm)
+        pane.giverOutcome,pane.giverConfirm=outcome or "unavailable",confirmation
+        pane:PaintGiver()
+    end)
+    local cancelPin=command(giverView,"Cancel",function(self)
+        if absolute(self) then pane.giverConfirm=nil;pane.giverOutcome=nil;pane:PaintGiver() end
+    end)
+    pane.giverCancelPin=cancelPin
+    pane.giverChartLabel,pane.giverPin=chartLabel,pin
+    pane.giverChartPrev,pane.giverChartNext,pane.giverPrev,pane.giverNext=chartPrev,chartNext,giverPrev,giverNext
+    local giverWhy={
+        internal="Internal entry; no playable giver.", character="Character information unavailable.",
+        restricted="Not for your race or class.", item="Starts from an item, not an NPC.",
+        object="Starts at a world object, not an NPC.", faction="No recorded giver for your faction.",
+        chart="No verified giver map or floor.", missing="No verified NPC location.",
+    }
+    local pinWhy={
+        replace="Replace active map pin…", switch="Use this map pin…", combat="Cannot pin in combat.",
+        unsupported="This map does not support map pins.", unavailable="Waypoint status is unavailable.",
+        failed="The game did not place the pin.", stale="Giver information changed. Select the quest again.",
+        off="NQT is disabled.",
+    }
+    local function coordinate(v)
+        return payload(v,"number") and v>=0 and v<=1
+    end
+    local function giverDetail(g)
+        return ("%s  /  %.1f, %.1f\n%s"):format(g.area,g.x*100,g.y*100,
+            g.source=="current" and "Confirmed on the game's offer map." or "Recorded starter location; availability may vary.")
+    end
+    for _,ctrl in ipairs({chartLabel,location}) do
+        -- Labels are not interactive; the adjacent map marker and pin
+        -- offer the full area name and coordinates in their tooltips.
+        ctrl:SetWordWrap(false)
+    end
+    local function giverControlHint(f,title,body)
+        f:SetScript("OnEnter",function(self) tip(self,title,body) end)
+        f:SetScript("OnLeave",hideTip)
+    end
+    giverControlHint(chartPrev,"Previous giver map","Preview this chart only. Does not change your map or waypoint.")
+    giverControlHint(chartNext,"Next giver map","Preview this chart only. Does not change your map or waypoint.")
+    giverControlHint(giverPrev,"Previous NPC","Choose a named quest giver on this map without placing a pin.")
+    giverControlHint(giverNext,"Next NPC","Choose a named quest giver on this map without placing a pin.")
+    pin:SetScript("OnEnter",function(self)
+        local g=pane.giverChoice
+        if g then
+            local block=invoke(AT.GetLevelGuideQuestSearchPinBlock,g.map)
+            local expl=block=="replace" and "The existing Blizzard pin is replaced only after confirmation."
+                or block=="switch" and "This becomes active only after confirmation. Your other pin is not deleted."
+                or "Click to place a standard map pin."
+            tip(self,g.name,giverDetail(g).."\n"..expl)
+        end
+    end)
+    pin:SetScript("OnLeave",hideTip)
+
+    local function mapArt(map)
+        if not idOf(map) or not C_Map then return end
+        local layers=tab(invoke(C_Map.GetMapArtLayers,map))
+        local layer=layers and tab(layers[1])
+        if not layer then return end
+        local w,h,tw,th=idOf(layer.layerWidth),idOf(layer.layerHeight),idOf(layer.tileWidth),idOf(layer.tileHeight)
+        if not (w and h and tw and th) then return end
+        local cols,rows=math.ceil(w/tw),math.ceil(h/th)
+        if cols*rows>144 then return end
+        local files=tab(invoke(C_Map.GetMapArtLayerTextures,map,1))
+        if not files or #files~=cols*rows then return end
+        for _,file in ipairs(files) do if not idOf(file) then return end end
+        return {w=w,h=h,tw=tw,th=th,cols=cols,files=files}
+    end
+    local function newGiverMarker()
+        local f=command(mapCanvas,"",function(self)
+            if not (absolute(self) and pane.giverQuest==pane.selected and self.choice) then return end
+            pane.giverChoice=self.choice;pane.giverOutcome=nil;pane.giverConfirm=nil;pane:PaintGiver()
+        end)
+        f.caption:SetTextColor(unpack(gold))
+        f:SetScript("OnEnter",function(self)
+            local g=self.choice
+            if g then tip(self,g.name,giverDetail(g)) end
+        end)
+        f:SetScript("OnLeave",hideTip)
+        return f
+    end
+    function pane:MoveGiverChart(delta)
+        local groups=self.giverCharts or {}
+        if not absolute(giverView) or #groups<2 then return end
+        self.giverChart=((self.giverChart or 1)-1+delta)%#groups+1
+        self.giverChoice=nil
+        self.giverOutcome=nil;self.giverConfirm=nil;self:PaintGiver()
+    end
+    function pane:MoveGiverChoice(delta)
+        local active=self.giverCharts and self.giverCharts[self.giverChart]
+        if not absolute(giverView) or not active or #active.options==0 then return end
+        local i=delta<0 and (#active.options+1) or 0
+        for j,g in ipairs(active.options) do if g==self.giverChoice then i=j;break end end
+        self.giverChoice=active.options[(i-1+delta)%#active.options+1]
+        self.giverOutcome=nil;self.giverConfirm=nil;self:PaintGiver()
+    end
+    function pane:LoadGiver()
+        if self.giverQuest~=self.selected then self.giverOutcome=nil;self.giverConfirm=nil end
+        local prior=self.giverQuest==self.selected and self.giverChoice
+        local shown=self.giverQuest==self.selected and self.giverCharts and self.giverCharts[self.giverChart]
+        self.giverQuest=self.selected
+        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchGivers,self.selected))
+        local groups,byMap={},{}
+        local chosen
+        for _,g in ipairs(data and tab(data.options) or {}) do
+            if idOf(g.map) and idOf(g.npc) and s(g.name) and s(g.area) and coordinate(g.x) and coordinate(g.y) then
+                local group=byMap[g.map]
+                if not group then
+                    group={map=g.map,name=g.area,options={},index=#groups+1};groups[#groups+1]=group;byMap[g.map]=group
+                end
+                group.options[#group.options+1]=g
+                if prior and prior.map==g.map and prior.npc==g.npc and prior.x==g.x and prior.y==g.y then chosen=g end
+            end
+        end
+        if #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
+            groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
+        end
+        local active=byMap[chosen and chosen.map or shown and shown.map or data and data.previewMap or 0] or groups[1]
+        self.giverCharts,self.giverChart,self.giverData=groups,active and active.index or nil,data
+        self.giverChoice=chosen or active and data and #data.options==1 and active.options[1] or nil
+    end
+    function pane:PaintGiver()
+        if not self.giverW then return end
+        local groups,data=self.giverCharts or {},self.giverData
+        local active=groups[self.giverChart or 0]
+        local map,choice=active and active.map,self.giverChoice
+        local w,h=self.giverW,self.giverH
+        local cw,ch=w-12,h-87
+        if map~=self.giverMap or map and not self.giverArt then
+            self.giverMap,self.giverArt=map,mapArt(map)
+        end
+        local src=map and self.giverArt
+        chartLabel:SetText(active and (#groups>1 and ("%s  (%d/%d)"):format(active.name,active.index,#groups)
+            or active.name) or self.selected and "No chart available" or "Select a quest")
+        chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
+        for _,f in ipairs(tiles) do f:Hide() end
+        for _,f in ipairs(markerPool) do hideTip(f);f.choice=nil;f:Hide() end
+        self.giverGeometry=nil
+        if src then
+            local scale=min((cw-20)/src.w,(ch-20)/src.h)
+            if scale>0 then
+                local physicalW,physicalH=src.w*scale,src.h*scale
+                local x0,y0=(cw-physicalW)*.5,(ch-physicalH)*.5
+                self.giverGeometry={x=x0,y=y0,w=physicalW,h=physicalH}
+                for i,file in ipairs(src.files) do
+                    local x,y=((i-1)%src.cols)*src.tw,floor((i-1)/src.cols)*src.th
+                    local tw,th=min(src.tw,src.w-x),min(src.th,src.h-y)
+                    local t=tiles[i]
+                    if not t then t=mapCanvas:CreateTexture(nil,"ARTWORK");tiles[i]=t end
+                    if t.file~=file then t:SetTexture(file);t.file=file end
+                    t:SetTexCoord(0,tw/src.tw,0,th/src.th)
+                    place(t,mapCanvas,x0+x*scale,y0+y*scale,tw*scale,th*scale);t:Show()
+                end
+                for i,g in ipairs(active.options) do
+                    local f=markerPool[i]
+                    if not f then f=newGiverMarker();markerPool[i]=f end
+                    local picked=g==choice
+                    f.choice=g;f.caption:SetText(#active.options>1 and tostring(i) or "!")
+                    f.bg:SetColorTexture(picked and .26 or .10,picked and .16 or .085,picked and .045 or .064,1)
+                    local d=picked and #active.options>9 and 19 or 16
+                    place(f,mapCanvas,x0+g.x*physicalW-d*.5,y0+g.y*physicalH-d*.5,d,d)
+                    f:Show()
+                end
+            end
+        end
+        mapEmpty:SetText(not self.selected and "Select a quest to see its giver map."
+            or active and "Map artwork unavailable" or "No verified zone chart.")
+        mapEmpty:SetShown(not self.giverGeometry)
+        local options=active and active.options or {}
+        local many=#options>1 or #options==1 and data and #data.options>1
+        giverPrev:SetShown(many);giverNext:SetShown(many)
+        location:SetWidth(many and w-67 or w-14)
+        location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
+            or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
+        local block,old
+        if choice then block,old=invoke(AT.GetLevelGuideQuestSearchPinBlock,choice.map) end
+        local confirm=self.giverConfirm
+        if confirm and not (old and confirm.old and confirm.old.kind==old.kind and confirm.old.map==old.map
+            and confirm.old.x==old.x and confirm.old.y==old.y and rawequal(confirm.old.owner,old.owner)) then
+            confirm=nil;self.giverConfirm=nil
+        end
+        local outcome=self.giverOutcome
+        if outcome=="pinned" and not invoke(AT.IsLevelGuideQuestSearchGiverPinned,self.selected,choice) then
+            self.giverOutcome=nil;outcome=nil
+        end
+        local action=confirm and "Confirm pin" or block and pinWhy[block] or outcome=="pinned" and "Pinned on world map"
+            or (outcome~="replace" and outcome~="switch") and pinWhy[outcome] or "Pin quest giver"
+        -- A transient error remains legible, but can be retried directly.
+        local pinW=w-12-(confirm and 66 or 0)
+        place(pin,giverView,6,h-23,pinW,19);pin.caption:SetWidth(pinW-10)
+        cancelPin:SetShown(confirm~=nil)
+        pin.caption:SetText(action)
+        pin:SetShown(#options>0)
+        available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
+    end
+
     local zoneMenu=sheet(left,{.101,.088,.063,1});pane.zoneMenu=zoneMenu
     if zoneMenu.SetFrameLevel and left.GetFrameLevel then zoneMenu:SetFrameLevel(left:GetFrameLevel()+12) end
     zoneMenu:EnableMouse(true)
@@ -441,6 +652,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:Select(quest)
         if not pane:IsShown() or not idOf(quest.id) then return end
+        self.giverConfirm=nil
         self.selected,self.selectedRow=quest.id,quest
         self.treeOffset=0
         self:RefreshTree(true)
@@ -460,6 +672,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchChain,self.selected,snapshot))
         self.treeQuest,self.treeRevision,self.chainProvider=self.selected,self.progressRevision,AT.GetLevelGuideQuestSearchChain
         self.tree=readTree(data,self.selected)
+        self:LoadGiver()
         if self.selected and #self.tree.rows==0 and self.selectedRow then
             local row=self.selectedRow
             self.tree.rows[1]={id=row.id,title=row.title,zoneLabel=row.zoneLabel,state="unknown",incoming={},depth=0,parents={}}
@@ -499,6 +712,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         jumpStart:SetShown(detail~=nil);jumpMatch:SetShown(detail~=nil);jumpCurrent:SetShown(current~=nil)
         local visibleCount=self.treeCount or 0
         self.treeOffset=max(0,min(self.treeOffset,max(0,visibleCount-self.treeCap)))
+        self:PaintGiver()
         for i=1,self.treeCap do
             local f=branches[i]
             if not f then f=newBranch();branches[i]=f end
@@ -573,6 +787,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.owner,self.character=owner,character
             self.selected,self.selectedRow,self.tree,self.cachedResults=nil,nil,nil,nil
             self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
+            self.giverQuest,self.giverChoice,self.giverMap,self.giverArt,self.giverOutcome,self.giverConfirm=nil,nil,nil,nil,nil,nil
             self:CloseZones()
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
@@ -582,16 +797,34 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local pad,header,gap=17,94,12
         local pw,ph=floor(w-pad*2),floor(h-header-14)
         if pw<500 or ph<205 then return end
-        local leftW=max(201,min(306,floor(pw*.36)))
-        local rightW=pw-leftW-gap
+        local wide=pw>=870
+        local leftW=wide and max(205,min(270,floor(pw*.255))) or max(201,min(306,floor(pw*.36)))
+        local viewW=wide and max(231,min(334,floor(pw*.285))) or leftW
+        local rightW=pw-leftW-gap-(wide and viewW+gap or 0)
         self.leftW,self.rightW=leftW,rightW
         place(pane,host,pad,header,pw,ph)
         textAt(title,pane,0,0,pw,22)
         textAt(subtitle,pane,0,23,pw,17)
         local sheetTop=49
         local innerH=ph-sheetTop
-        place(left,pane,0,sheetTop,leftW,innerH)
+        local mapH=wide and innerH or max(151,min(214,floor(innerH*.46)))
+        local listH=wide and innerH or innerH-mapH-8
+        place(left,pane,0,sheetTop,leftW,listH)
         place(right,pane,leftW+gap,sheetTop,rightW,innerH)
+        place(giverView,pane,wide and pw-viewW or 0,wide and sheetTop or sheetTop+listH+8,viewW,mapH)
+        self.giverW,self.giverH=viewW,mapH
+        place(giverView.rule,giverView,0,0,viewW,1)
+        textAt(giverTitle,giverView,7,5,viewW-14,14)
+        place(chartPrev,giverView,6,21,21,17);place(chartNext,giverView,viewW-27,21,21,17)
+        textAt(chartLabel,giverView,30,21,viewW-60,17)
+        place(mapCanvas,giverView,6,40,viewW-12,mapH-87)
+        place(mapCanvas.rule,mapCanvas,0,0,viewW-12,1)
+        textAt(mapEmpty,mapCanvas,6,max(0,floor((mapH-87-32)*.5)),viewW-24,32)
+        textAt(location,giverView,7,mapH-43,viewW-14,18)
+        place(giverPrev,giverView,viewW-51,mapH-43,20,17);place(giverNext,giverView,viewW-28,mapH-43,21,17)
+        place(pin,giverView,6,mapH-23,viewW-12,19)
+        pin.caption:SetWidth(viewW-22)
+        place(cancelPin,giverView,viewW-69,mapH-23,63,19)
         place(left.rule,left,0,0,leftW,1);place(right.rule,right,0,0,rightW,1)
         textAt(findTitle,left,10,9,leftW-20,16)
         place(search,left,12,28,leftW-25,23)
@@ -602,8 +835,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(resultTally,left,leftW-97,87,87,17);resultTally:SetJustifyH("RIGHT")
         textAt(resultEmpty,left,10,113,leftW-19,55)
         local footer=innerH-30
-        place(previous,left,9,footer,43,22);place(nextPage,left,leftW-52,footer,43,22)
-        textAt(resultsNav,left,56,footer+3,leftW-112,16)
+        local listFooter=listH-30
+        place(previous,left,9,listFooter,43,22);place(nextPage,left,leftW-52,listFooter,43,22)
+        textAt(resultsNav,left,56,listFooter+3,leftW-112,16)
         textAt(chainKicker,right,11,9,rightW-22,16)
         textAt(chainTitle,right,11,28,rightW-22,25)
         textAt(chainMeta,right,11,55,rightW-22,18)
@@ -614,7 +848,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(chainEmpty,right,11,120,rightW-22,54)
         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
         textAt(chainStatus,right,58,footer+3,rightW-116,16)
-        self.resultCap=max(1,min(32,floor((innerH-143)/43)))
+        self.resultCap=max(1,min(32,floor((listH-143)/43)))
         self.treeCap=max(1,min(30,floor((innerH-154)/47)))
         place(zoneMenu,left,5,49,leftW-10,innerH-56)
         local zW,zH=leftW-10,innerH-56
@@ -655,6 +889,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane:SetScript("OnHide",function()
         search:ClearFocus()
         pane:CloseZones()
+        pane.giverConfirm=nil
+        hideTip(pin)
+        for _,f in ipairs(markerPool) do hideTip(f) end
         for _,pool in ipairs({rows,branches,zoneRows}) do for _,row in ipairs(pool) do hideTip(row) end end
     end)
     pane:Hide()

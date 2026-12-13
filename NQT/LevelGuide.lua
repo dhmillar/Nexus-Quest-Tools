@@ -1334,7 +1334,7 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
         local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
         if linked and #linked==1 then
             local dungeon=dungeons[dungeonKey(linked[1])]
-            if dungeon then return {key=dungeon.id,label=dungeon.name} end
+            if dungeon then return {key=dungeon.id,label=dungeon.name,previewMap=dungeon.artMap} end
         end
         if positive(area) then
             local cached=fromArea[area]
@@ -1346,7 +1346,7 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
                     p=chart and zones[chart]
                     if not p and validName(name) then p={id="area:"..area,name=name} end
                 end
-                cached=p and {key=p.id,label=p.name} or false
+                cached=p and {key=p.id,label=p.name,previewMap=p.kind=="zone" and p.map or p.artMap} or false
                 fromArea[area]=cached
             end
             if cached then return cached end
@@ -1369,7 +1369,7 @@ function AT.GetLevelGuideQuestSearchZoneResolver()
                 found=place
             end
         end
-        if found then return {key=found.id,label=found.name} end
+        if found then return {key=found.id,label=found.name,previewMap=found.map} end
     end
 end
 -- Rank Quest's geography census is intentionally independent of For You:
@@ -6145,6 +6145,88 @@ local function giverWaypointBlock()
     end
     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
 end
+-- An explicit Quest Search pin is a location bookmark, NOT an instruction
+-- to accept, track or turn in a quest. Use the normal native waypoint route.
+-- Only our own Quest Search pin can be replaced without confirmation.
+do
+local function sameSearchPin(a,b)
+    return a and b and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
+        and rawequal(a.owner,b.owner)
+end
+function AT.GetLevelGuideQuestSearchPinBlock(map)
+    if not AT.db or AT.db.enabled==false then return "off" end
+    if safe(InCombatLockdown)~=false then return "combat" end
+    local pointAPI=_G.UiMapPoint or _G.MapPoint
+    if not (M and type(M.SetUserWaypoint)=="function" and type(M.GetUserWaypoint)=="function"
+        and pointAPI and type(pointAPI.CreateFromCoordinates)=="function") then return "unavailable" end
+    if not positive(map) or type(M.CanSetUserWaypointOnMap)=="function" and safe(M.CanSetUserWaypointOnMap,map)~=true then
+        return "unsupported"
+    end
+    local external=safe(AT.HasPriorityWaypoint,true)
+    if external~=true and external~=false then return "unavailable" end
+    local ok,current=pcall(M.GetUserWaypoint)
+    if not ok or not plain(current) then return "unavailable" end
+    if current~=nil then
+        local prior=trackedGiver
+        if prior and prior.questSearch and prior.native and prior.owner==safe(UnitGUID,"player") and sameWaypoint(prior) then return end
+        local mapID,position=field(current,"uiMapID"),field(current,"position")
+        local x,y=safe(position and position.GetXY,position)
+        if not (positive(mapID) and validPoint(x,y)) then return "unavailable" end
+        return "replace",{kind="native",map=mapID,x=x,y=y}
+    end
+    if type(M.HasUserWaypoint)=="function" and safe(M.HasUserWaypoint)~=false then return "unavailable" end
+    if external then
+        local active=safe(AT.GetWorldWaypointClearTarget)
+        local kind=field(active,"kind")
+        if not ((kind=="openmap" or kind=="town") and positive(field(active,"map"))
+            and validPoint(field(active,"x"),field(active,"y")) and field(active,"owner")) then return "unavailable" end
+        -- The provider's pin is never deleted: confirmed native navigation
+        -- takes precedence without modifying OpenMap or Services collections.
+        return "switch",{kind=kind,map=active.map,x=active.x,y=active.y,owner=active.owner}
+    end
+end
+function AT.IsLevelGuideQuestSearchGiverPinned(q,choice)
+    local prior=trackedGiver
+    return choice and prior and prior.questSearch and prior.id==q and prior.npc==choice.npc
+        and prior.owner==safe(UnitGUID,"player") and sameWaypoint(choice) or false
+end
+function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
+    if not (owner and owner==AT.char and validName(character) and character==safe(UnitGUID,"player")
+        and positive(q) and q%1==0 and type(choice)=="table" and positive(choice.npc)
+        and positive(choice.map) and validPoint(choice.x,choice.y)) then return "stale" end
+    local known=safe(AT.GetLevelGuideQuestSearchGivers,q)
+    local g
+    for _,source in ipairs(known and known.owner==character and known.options or {}) do
+        if source.npc==choice.npc and source.map==choice.map and source.x==choice.x and source.y==choice.y then g=source;break end
+    end
+    if not g then return "stale" end
+    local block,old=AT.GetLevelGuideQuestSearchPinBlock(g.map)
+    if block=="replace" or block=="switch" then
+        if not (confirmation and confirmation.q==q and confirmation.owner==owner and confirmation.character==character
+            and confirmation.npc==g.npc and confirmation.map==g.map and confirmation.x==g.x and confirmation.y==g.y
+            and sameSearchPin(confirmation.old,old)) then
+            return block,{q=q,owner=owner,character=character,npc=g.npc,map=g.map,x=g.x,y=g.y,old=old}
+        end
+    elseif block then return block end
+    local prior=trackedGiver
+    if prior and prior.questSearch and prior.id==q and prior.npc==g.npc and sameWaypoint(g) then return "pinned" end
+    local pointAPI=_G.UiMapPoint or _G.MapPoint
+    local point=safe(pointAPI.CreateFromCoordinates,g.map,g.x,g.y)
+    if not point then return "unsupported" end
+    settingWaypoint=true
+    safe(M.SetUserWaypoint,point)
+    local placed=sameWaypoint(g)
+    if placed then
+        trackedGiver={id=q,map=g.map,x=g.x,y=g.y,name=g.name,npc=g.npc,owner=character,native=true,questSearch=true}
+        safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true)
+    end
+    settingWaypoint=nil
+    if not placed then return "failed" end
+    refreshRoute()
+    return "pinned"
+end
+end
+
 local function blockedGuidePickup(id)
     return characterAcceptances()[id]~=nil or logIdentity(id) or completionFlag(id)==true
         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true

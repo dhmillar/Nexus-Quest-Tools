@@ -64,7 +64,7 @@ local function build()
             key,label=key or "unknown",label or unknown
             local level=field(live,2) or field(old,2)
             if not id(level) then level=nil end
-            local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,
+            local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,previewMap=not development and field(place,"previewMap") or nil,
                 source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
             byID[q]=row
             if not development then
@@ -212,6 +212,140 @@ local function player()
     local guid=call(UnitGUID,"player")
     if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") then return guid end
 end
+-- Reads only exact, typed NPC offer records for the selected quest. An
+-- objective, historical Classic relationship, rounded preview lead, or turn-in
+-- can never supply coordinates here. "Recorded giver" does not assert that
+-- this character can accept the quest today.
+do
+local function coords(x,y)
+    return type(x)=="number" and x>=0 and x<=1 and type(y)=="number" and y>=0 and y<=1 and (x~=0 or y~=0)
+end
+local function chart(map)
+    if not id(map) then return end
+    local info=call(C_Map and C_Map.GetMapInfo,map)
+    local kind,name=field(info,"mapType"),caption(field(info,"name"))
+    local own=field(info,"mapID")
+    if not name or own~=nil and own~=map then return end
+    if kind==3 or kind==4 or kind==5 or kind==2 and map>=1453 and map<=1458 then
+        return name
+    end
+end
+local function raceID()
+    if type(UnitRace)~="function" then return end
+    local ok,_,_,race=pcall(UnitRace,"player")
+    return ok and id(race) and race or nil
+end
+local function allows(q,side)
+    local d=(AT.ForeverLevelGuideQuests or {})[q]
+    local mask=caption(field(d,5))
+    if mask and not (mask:match("^0+$") or #mask==16 and mask:match("^[fF]+$")) then
+        local race=raceID()
+        if not race then return nil end
+        if call(AT.QuestCatalogRaceAllows,mask,race,side)~=true then return false end
+    end
+    local classes=call(AT.GetLevelingGuideClassMask,q,d)
+    if type(classes)=="number" and classes>0 and classes<2^53 and classes%1==0 then
+        local class=call(AT.ReadLevelGuideClassIdentity)
+        if not id(class) or class>53 then return nil end
+        if math.floor(classes/2^(class-1))%2~=1 then return false end
+    end
+    return true
+end
+local function nativeContact(q,row,side)
+    local w=(AT.ForeverObservedOfferContacts or {})[q]
+    if not w or w[3]~=side or w[5]~=row.title then return end
+    if type(GetBuildInfo)~="function" then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    local build=plain(b) and tonumber(b)
+    local locale=call(GetLocale)
+    if not (ok and plain(version) and version=="1.60.1" and build and build>=w[6] and
+        (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
+    local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,w[2])
+    if type(matches)~="table" or #matches>2000 then return end
+    local here
+    for _,r in ipairs(matches) do
+        if field(r,"questID")==q then
+            local x,y=field(r,"x"),field(r,"y")
+            local who=field(r,"questGiverName")
+            if not (field(r,"isQuestStart")==true and field(r,"inProgress")==false and field(r,"mapID")==w[2]
+                and call(AT.LevelGuideMapOfferOwnsChart,r,w[2],w[2])==true and plain(r.questGiverName)
+                and (who==nil or who==w[4]) and coords(x,y) and math.abs(x-w[7])+math.abs(y-w[8])<=.004
+                and plain(r.isHidden) and plain(r.isAccountCompleted) and plain(r.isOnQuest)
+                and not (field(r,"isHidden") or field(r,"isAccountCompleted") or field(r,"isOnQuest"))) then return end
+            if here and (math.abs(here[2]-x)+math.abs(here[3]-y)>.0001) then return end
+            here={w[2],x,y,side,w[1],w[4],0}
+        end
+    end
+    return here
+end
+function AT.GetLevelGuideQuestSearchGivers(q)
+    local row=id(q) and build().byID[q]
+    if not row then return end
+    local previewMap=row.previewMap
+    local label=chart(previewMap)
+    local data={options={},previewMap=label and previewMap or nil,previewName=label,owner=player()}
+    if row.source=="internal" then data.reason="internal";data.previewMap=nil;return data end
+    local f=call(UnitFactionGroup,"player")
+    local side=f=="Alliance" and 1 or f=="Horde" and 2
+    if not (data.owner and side) then data.reason="character";return data end
+    local compatible=allows(q,side)
+    if compatible~=true then data.reason=compatible==false and "restricted" or "character";return data end
+
+    local db=AT.NQTDB or {}
+    if field(AT.LevelGuideItemStarts,q) or field(db.ItemStarterWitnesses,q) then
+        data.reason="item";return data
+    end
+    local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
+    local extra=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q] or {}
+    local authored=db.Starts and db.Starts[q] or {}
+    local opposing={}
+    for _,src in ipairs({items,extra,authored}) do
+        for _,r in ipairs(src) do
+            if r[4]==3-side and (r[7]==nil or r[7]==0) and id(r[5]) then opposing[r[5]]=true end
+        end
+    end
+    local object,other,invalid
+    local function offer(r,provenance)
+        local map,x,y,sideOf,npc,name,kind=unpack(r)
+        if sideOf~=0 and sideOf~=side then
+            if sideOf==3-side then other=true end
+            return
+        end
+        if kind==1 then object=true;return end
+        if kind~=0 and kind~=nil or not id(npc) or not caption(name) or not coords(x,y) then return end
+        if sideOf==0 and opposing[npc] then other=true;return end
+        local area=chart(map)
+        if not area then invalid=true;return end
+        for _,g in ipairs(data.options) do
+            -- Repeated or translated captures of the same actor at the
+            -- same spot are one choice. Keep genuinely distinct locations.
+            if g.map==map and g.npc==npc and math.abs(x-g.x)+math.abs(y-g.y)<=.004 then return end
+        end
+        data.options[#data.options+1]={map=map,x=x,y=y,npc=npc,name=name,area=area,source=provenance}
+    end
+    for _,src in ipairs({items,extra,authored}) do
+        for _,r in ipairs(src) do offer(r,"recorded") end
+    end
+    if #data.options==0 and not (other or object or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
+        local native=nativeContact(q,row,side)
+        if native then offer(native,"current") end
+    end
+    table.sort(data.options,function(a,b)
+        if a.area~=b.area then return a.area<b.area end
+        if a.map~=b.map then return a.map<b.map end
+        if a.name~=b.name then return a.name<b.name end
+        if a.npc~=b.npc then return a.npc<b.npc end
+        if a.x~=b.x then return a.x<b.x end
+        return a.y<b.y
+    end)
+    if #data.options==0 then
+        data.reason=(object or field(AT.LevelGuideWorldStartAreas,q)) and "object" or other and "faction"
+            or invalid and "chart" or "missing"
+    end
+    return data
+end
+end
+
 function AT.GetLevelGuideQuestSearchSnapshot()
     local guid=player()
     if not guid then return {logged={},completed={},status={}} end
