@@ -2527,6 +2527,63 @@ local function openPickupContacts(area,snapshot)
     end
     return contacts
 end
+-- A real open detail is the action the player has already reached. It
+-- can choose the next Auto step, not change the Top 10 total, establish
+-- a pin, or claim a better XP/hour destination. Require current native
+-- payout/shown Accept evidence, not a gossip list or a historical giver.
+local function openOutdoorDetail(areas,snap,cap)
+    local stamp=snap and snap.levelingOfferIdentity
+    local map=snap and snap.currentMap
+    local Q=C_QuestLog
+    local root,panel,button,info=_G.QuestFrame,_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+    local sheet=type(info)=="table" and info.rewardsFrame
+    if not (id(cap) and type(stamp)=="table" and stamp.owner==AT.char and stamp.guid==characterKey()
+        and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==read(UnitFactionGroup,"player")
+        and id(map) and snap.rawPlayerMap==map and stamp.rawMapID==map and snap.currentPlaceID=="zone:"..map
+        and map==read(C_Map and C_Map.GetBestMapForUnit,"player")
+        and stamp.level==snap.level and snap.level==read(AT.GetLiveLevelGuideLevel)
+        and id(snap.level) and snap.level<60 and Q and read(IsInInstance)==false and read(IsInRaid)==false
+        and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false
+        and root and panel and button and read(root.IsVisible,root)==true and read(panel.IsVisible,panel)==true
+        and read(button.IsVisible,button)==true and type(info)=="table" and info.acceptButton==button and ordinary(info.questLog)
+        and info.questLog~=true and ordinary(info.mapView) and info.mapView~=true
+        and sheet and sheet==_G.QuestInfoRewardsFrame and read(sheet.IsVisible,sheet)==true
+        and sheet.XPFrame and read(sheet.XPFrame.IsShown,sheet.XPFrame)==true) then return end
+    local qid,actor,title=read(GetQuestID),safeTitle(read(UnitName,"questnpc")),safeTitle(read(GetTitleText))
+    local xp=read(GetRewardXP)
+    local spawn=read(UnitGUID,"questnpc")
+    local npc=type(spawn)=="string" and #spawn<=128
+        and tonumber(spawn:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+    if not (id(qid) and actor and title and id(xp) and id(npc) and snap.completed and snap.completed[qid]==false
+        and read(UnitExists,"questnpc")==true and read(UnitIsPlayer,"questnpc")==false
+        and read(Q.IsOnQuest,qid)==false and read(Q.IsQuestFlaggedCompleted,qid)==false
+        and read(Q.IsQuestDisabledForSession,qid)==false and read(Q.IsQuestTrivial,qid)==false
+        and read(Q.ShouldShowQuestRewards,qid)==true and read(Q.GetRequiredMoney,qid)==0) then return end
+    local chosen
+    for _,area in ipairs(areas or {}) do
+        local src=area.sources and area.sources[qid]
+        local q=src and src.quest
+        if q and area.prospects and src.offerMap==map and src.offerPlaceID==snap.currentPlaceID
+            and q.journeyOffers and q.journeyOffers[src.offerPlaceID]=="detail"
+            and q.journeyLiveOfferActor==actor and q.journeyLiveOfferEntity==npc
+            and not (q.held or q.locked or q.lowXP or q.journeyUnavailable or q.journeyFailed
+                or q.levelingReputationDelay or q.waitingForSpace or q.journeyCarriedStartItem) then
+            for _,item in ipairs(area.rows) do
+                if item.id==qid and item.actionable and item.action=="pick_up" and item.name==title
+                    and item.giver==actor and item.xpConfidence=="verified" and item.xp==xp
+                    and not (item.partyDeferred or item.fee or item.completionWindow or item.objectStarter) then
+                    local contacts=openPickupContacts(area,snap)
+                    if contacts and contacts[qid]==actor then
+                        if chosen then return end -- ambiguous attribution
+                        chosen={area=area,quest=qid,actor=actor}
+                    end
+                    break
+                end
+            end
+        end
+    end
+    return chosen
+end
 local function samePickupContacts(a,b)
     if a==b then return true end
     if not a or not b then return false end
@@ -3635,6 +3692,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and a.character==b.character and a.owner==b.owner and a.level==b.level and sameContact(a.contact,b.contact)
     end
     function desk:Choice(zones,areas)
+        self.autoOpenPickup=nil
         if not w.result then self:Reset();return end
         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
         self.localArea=nil
@@ -3744,7 +3802,19 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- destination recommendation. Verified offers are still forecasts
         -- when the character has no space to accept anything.
         local best=zones[1]
-        if id(w.result.level) and w.result.level<60 and questlogSlots(C_QuestLog,w.result)==0 then return nil,nil,"full" end
+        local slots=questlogSlots(C_QuestLog,w.result)
+        if id(w.result.level) and w.result.level<60 and slots==0 then return nil,nil,"full" end
+        local follow=picker.expeditionFollow
+        if not (self.preview or self.followHere or self.chosen or self.chapterRun or self.roadbook
+            or self.focusStamp or self.reading or follow and follow:HasAcceptedIntent()
+            or picker.planBoard and picker.planBoard:IsShown()) then
+            local immediate=openOutdoorDetail(areas,w.result,slots)
+            if immediate then
+                self.autoOpenPickup=immediate
+                for i,zone in ipairs(zones) do if zone.id==immediate.area.id then return immediate.area,i end end
+                return immediate.area,0
+            end
+        end
         if frame.localOffersPending and best and not best.here and not self.localPickup
             and not (self.localArea and self.localArea.preferredCount>(self.localArea.preferredZero or 0)) then
             return nil,nil,"local_unreadable"
@@ -4605,10 +4675,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         -- behind the sheet, but never swap the quest being read.
         local reading=self.reading
         local entry=reading and plan.byID[reading.id]
+        local immediate=self.autoOpenPickup
+        local direct=immediate and immediate.area==a and plan.byID[immediate.quest]
+        if not (direct and direct.directActor==immediate.actor and direct.map==w.result.currentMap) then direct=nil end
         if reading and not sameStep(reading,stepStamp(entry,a)) then
             self.reading,entry=nil,nil
         end
-        local e=entry or selected or plan.entries[1]
+        local e=entry or direct or selected or plan.entries[1]
         local item,camp=e.item,e.camp
         self.area,self.item,self.active=a,item,e
         self.mapOwner,self.mapCharacter=AT.char,characterKey()
@@ -4727,7 +4800,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or (item.fee and "Review " or item.partyDeferred and "Review " or item.actionable and "Pick up " or "Unconfirmed: ")..item.name
         label(self.flag,self,x,top,r-112,16,(self.roadbook and (self.roadbook.retry and "PICK UP AGAIN" or "NEXT CONTACT")
             or item.fee and "COINS NEEDED" or item.partyDeferred and "GROUP OFFER"
-            or self.focus and "STEP PREVIEW" or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
+            or direct and e==direct and "AT THIS NPC" or self.focus and "STEP PREVIEW"
+            or e.directActor and "AT THIS NPC" or at and "START HERE" or item.actionable and "ON ARRIVAL" or "SCOUTING LEG")..
             (item.chain and "   /   FOLLOW-UP" or ""))
         box(self.prev,self,x+r-106,top-3,24,22);box(self.next,self,x+r-24,top-3,24,22)
         self.prev:SetShown(e.ordinal>1);self.next:SetShown(e.ordinal<#plan.entries)

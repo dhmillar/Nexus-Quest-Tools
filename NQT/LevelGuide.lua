@@ -6732,6 +6732,31 @@ local function blockedGuidePickup(id)
         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true
         or safe(Q and Q.IsQuestDisabledForSession,id)==true
 end
+-- Only the Journey's explicit, local quest pickup can sponsor its existing
+-- walking line. A Browse bookmark, world-object pin, or another character cannot.
+function AT.CaptureLevelGuideJourneyWalk(quest,point)
+    local g,owner,guidAPI,log=trackedGiver,AT.char,UnitGUID,C_QuestLog
+    if not (type(point)=="table" and plain(point) and g and owner and rawequal(log,Q) and log and g.id==quest and g.journey
+        and not g.native and not g.object and not g.pickup and not g.journeyDungeon
+        and point.map==g.map and point.x==g.x and point.y==g.y) then return end
+    local guid,name,map,x,y=g.owner,g.name,g.map,g.x,g.y
+    local held,ready,flag=log.IsOnQuest,log.ReadyForTurnIn,log.IsQuestFlaggedCompleted
+    local disabled,index=log.IsQuestDisabledForSession,log.GetLogIndexForQuestID
+    local function current()
+        return rawequal(g,trackedGiver) and rawequal(owner,AT.char) and rawequal(C_QuestLog,log)
+            and rawequal(UnitGUID,guidAPI) and validName(guid) and safe(guidAPI,"player")==guid
+            and g.journeyOwner==guid and g.id==quest and g.name==name and g.map==map and g.x==x and g.y==y
+            and point.map==map and point.x==x and point.y==y
+            and rawequal(log.IsOnQuest,held) and safe(held,quest)==false
+            and rawequal(log.ReadyForTurnIn,ready) and safe(ready,quest)==false
+            and rawequal(log.IsQuestFlaggedCompleted,flag) and safe(flag,quest)==false
+            and rawequal(index,log.GetLogIndexForQuestID) and not positive(safe(index,quest))
+            and rawequal(disabled,log.IsQuestDisabledForSession) and (not disabled or safe(disabled,quest)==false)
+            and characterAcceptances()[quest]==nil and not (owner.levelGuideTurnIns and owner.levelGuideTurnIns[quest])
+            and completionFlag(quest)==false and rawequal(g,trackedGiver) and rawequal(owner,AT.char)
+    end
+    return current() and current or nil
+end
 function AT.TrackLevelGuideGiver(q,localOnly,isDungeon)
     if q and positive(q.id) and blockedGuidePickup(q.id) then return false end
     local g=q and q.status~="In log" and q.status~="Turn in" and q.giver

@@ -5601,7 +5601,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 end
                 local findNpc,findId,findDisplay,objectiveAction,trainerPortrait
                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
-                    findNpc,findId,findDisplay,objectiveAction,trainerPortrait=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
+                    findNpc,findId,findDisplay,objectiveAction,trainerPortrait=call(AT.GetRankQuestObjectiveNPC or AT.GetQuestObjectiveNPC,row.id,o,label,list)
                 end
                 local vendor,npc,display,vendorProof
                 if not done and not ready and not row.partyOnly and not findNpc and id(item) then

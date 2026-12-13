@@ -1144,6 +1144,33 @@ local function currentTrainer(p,qid,objective,label,list)
     -- another creature's art. No macro or training purchase is created.
     return p[10],p[9],trainer and trainer[5] or (pos(p[11]) and p[11] or nil),"exact",true
 end
+-- TalkTo completion can advance its native counter before the finished bit.
+-- Accept the original counted or countless unfinished contact, but do not
+-- show or bind one whose exact counter is full or contradicts the log label.
+local function rankTalkObjectivePending(o,label)
+    if not public(o.finished,"boolean") or o.finished or not public(label,"string") then return end
+    local have,need=o.numFulfilled,o.numRequired
+    if not (public(have,"nil") or public(have,"number") and have>=0 and have<math.huge and have%1==0)
+        or not (public(need,"nil") or pos(need)) then return end
+    local raw=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local h,n=raw:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    local endHave,endNeed=raw:match("[%s:(](%d+)%s*/%s*(%d+)%)?%s*$")
+    if h and endHave and (tonumber(h)~=tonumber(endHave) or tonumber(n)~=tonumber(endNeed)) then return end
+    h,n=h or endHave,n or endNeed
+    if h then
+        h,n=tonumber(h),tonumber(n)
+        if not (h and h<math.huge and pos(n)) or have and have~=h or need and need~=n then return end
+        have,need=have or h,need or n
+    end
+    return not (have and need and have>=need)
+end
+
+function AT.GetRankQuestObjectiveNPC(qid,objective,label,objectives)
+    if public(objective,"table") and public(objective.type,"string") and objective.type=="talkTo"
+        and not rankTalkObjectivePending(objective,label) then return end
+    return AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
+end
+
 function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
     -- Exact dialogue counters retain the verified interaction portraits;
     -- the normal exact-data matcher below still checks their identity.

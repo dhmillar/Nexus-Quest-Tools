@@ -1568,7 +1568,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         local measured=not waypoint and finite(nav) and nav==98407 and nav==quest and clean(kind) and kind=="turn-in"
             and type(snapshot)=="table" and clean(snapshot) and type(snapshot.path)=="table"
             and clean(snapshot.path) and snapshot.path.measuredFloorOrigin
-        if (waypoint or auto or explicit or measured) and status=="routed" and controllerWalkPhase() then
+        local journey=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="guide"
+        if (waypoint or auto or explicit or measured or journey) and status=="routed" and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
         if not pad then suspendWorldProjection("OpenMap controller view");return end
@@ -1590,7 +1591,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
     if pad and not waypoint then
         pad.autoSource=kind
-        if kind=="turn-in" and walk and quest==98407 and snapshot.path.measuredFloorOrigin then
+        if kind=="guide" and walk then
+            pad.auto=call(AT.CaptureOpenMapGuideWalk,snapshot.path,quest,snapshot.selected,pad.module)
+        elseif kind=="turn-in" and walk and quest==98407 and snapshot.path.measuredFloorOrigin then
             pad.measured=call(AT.CaptureOpenMapMeasuredReadyPaint,snapshot.path,quest,snapshot.selected,pad.module)
             pad.auto=pad.measured
         else
@@ -1901,7 +1904,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed then
+        if path~=projectedPath or id~=projectedMap or changed or pad and pad.autoSource=="guide" then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
@@ -1970,6 +1973,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
+            elseif pad and pad.autoSource=="guide" then
+                suspendWorldProjection("OpenMap Journey pickup projection incomplete")
+                return
             else
                 flush()
             end
@@ -2024,6 +2030,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
+    local guidePaint=pad and pad.autoSource=="guide"
+    if guidePaint then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a
         -- getter during resize/close/repin. Never leave stale pixels behind.
@@ -2077,7 +2085,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
     text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
-    legend:SetText(text or "")
+    if not guidePaint then legend:SetText(text or "") end
     if flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end

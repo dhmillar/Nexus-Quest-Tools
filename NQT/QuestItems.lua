@@ -224,7 +224,7 @@ local function validate(b)
             end
             -- The Aamelia follow action depends on a different native row
             -- already being credited; revalidate the same list the HUD uses.
-            local name,npc,_,action=call(AT.GetQuestObjectiveNPC,b.qid,o,o.text,objectives)
+            local name,npc,_,action=call(AT.GetRankQuestObjectiveNPC or AT.GetQuestObjectiveNPC,b.qid,o,o.text,objectives)
             if npc~=b.npcID or name~=b.name or action~=b.objectiveAction then return false end
             if action=="exact" then return b.kind=="target" and b.token==npc end
             return npcMacro(name,true,action)==b.token
