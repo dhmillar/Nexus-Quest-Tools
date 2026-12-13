@@ -12915,14 +12915,28 @@ local function certifiedCoastCrossing(rule,from,to,callback,onWork)
     end,nil,onWork,contours,nil,nil,3500,true)
 end
 
+local openSurveyedPaths=setmetatable({},{__mode="k"})
+-- Only a solve-time direct OpenMap witness may open the controller.
+-- Held/overview placements and stock narrow-floor traces are not equivalent.
+function AT.GetPublishedOpenMapSurveyedChart(path,verify)
+    local mark=openSurveyedPaths[path]
+    if mark and path.surveyedNarrowOrigin
+        and (not verify or mark.current() and call(AT.DoesPublishedWaypointMatch,path,mark.owner,nil)==true) then
+        return path.surveyedNarrowOrigin.map
+    end
+end
+
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
     if from and from.surveyedNarrowOrigin then
         local W,X,Y=project(from)
         local _,_,z=call(UnitPosition,"player")
-        if call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
+        local valid,witness,openOwner=call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)
+        if valid~=true then return nil,"projection" end
         local exact=surveyedLeg(from,to,false,true,nil,nil,true)
-        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true then return nil,"projection" end
+        if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true
+            or witness and not witness() then return nil,"projection" end
         exact.surveyedNarrowOrigin,exact.surveyedNarrowTarget=from,to
+        if witness then openSurveyedPaths[exact]={current=witness,owner=openOwner} end
         callback(exact);return function()end
     end
     local rule=from and to and from.map==to.map and coastArcRules[from.map]
@@ -13395,7 +13409,7 @@ function AT.IsBundledRawStockWaypointCell(point,world,rawX,rawY)
 end
 
 -- A physically corroborated single-layer narrow stand can rejoin only
--- its already surveyed, directional stock-pin route. This is never a
+-- its already surveyed, directional pin route. This is never a
 -- general allowance for another platform, close-by destination, or floor.
 function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
     local maps,character,settings=C_Map,AT.char,AT.db
@@ -13409,6 +13423,8 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
     local body=UnitPosition
     local kind=Enum and Enum.UIMapType
     local root=world==0 and 1415 or 1414
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    local openSource
     local function off(fn,...)
         local v=call(fn,...)
         return (not issecretvalue or not issecretvalue(v)) and v==false
@@ -13421,12 +13437,16 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
             and rawequal(city,maps.IsCityMap) and rawequal(pose,maps.GetPlayerMapPosition)
             and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
             and rawequal(body,UnitPosition) and side==playerSide() and geometryEvidenceBuild()=="71139"
-            and call(best,"player")==origin.map and call(has)==true
+            and call(best,"player")==origin.map
+            and (readPlaced~=nil or (openSource and off(has) or not openSource and call(has)==true))
             and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
             and off(UnitOnTaxi,"player") and off(IsFalling) and off(UnitInVehicle,"player")
             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
     end
-    if not status() then return end
+    local placed=call(has)
+    if not clean(placed) or type(placed)~="boolean" then return end
+    openSource=placed==false
+    if not status(placed) then return end
     local function typed(id,t,parent)
         local r=call(info,id)
         return type(r)=="table" and (not issecretvalue or not issecretvalue(r))
@@ -13437,6 +13457,14 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
     local function currentPin()
         local nav,source=call(AT.GetWalkingNavigationID)
         if not finite(nav) or nav~=-1 or issecretvalue and issecretvalue(source) or source~="waypoint" then return end
+        if openSource then
+            local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
+            if not clean(selected) or type(selected)~="table"
+                or not clean(owner) or type(owner)~="table" or not clean(chart) or chart~=nil
+                or not (finite(selected.map) and selected.map==origin.map
+                    and finite(selected.x) and finite(selected.y)) then return end
+            return selected,owner
+        end
         local raw=call(AT.GetNativeUserWaypoint)
         if type(raw)~="table" or issecretvalue and issecretvalue(raw)
             or not (finite(raw.map) and finite(raw.x) and finite(raw.y))
@@ -13468,7 +13496,7 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
     local i,j=floor(x/TILE*67)-D.tx*67,floor(y/TILE*67)-D.ty*67
     local mask,h,layer,narrow=bits(D,i,j)
     if not mask or layer or not narrow or abs(z-h)>5 then return end
-    local goal=currentPin()
+    local goal,openOwner=currentPin()
     local zone=kind and kind.Zone or 3
     if not goal or target and (target.map~=goal.map or target.x~=goal.x or target.y~=goal.y)
         or not typed(root,kind and kind.Continent or 2,947)
@@ -13478,6 +13506,68 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
     local guards=factionHazards(world)
     if not q or not guards or not approachSafe(D,guards,goal,q,p)
         or not surveyedLeg(origin,goal,true,true,nil,nil,true) then return end
+    if openOwner then
+        -- Independently identify the current provider and raw pin; no
+        -- inferred OpenMap or competing native/Guide/Town owner.
+        local direct=AT.GetDirectOpenMapWalkProjectionOwner
+        local witness,sameReaders=call(direct,goal)
+        if type(witness)~="function" or type(sameReaders)~="function" then return end
+        local ledger,tiles,components=AT.NQTDB,D.tiles,AT.NQTDB.DryComponents
+        local index,vector,buildReader=maps.GetMapInfoAtPosition,CreateVector2D,GetBuildInfo
+        local _,build=call(buildReader)
+        if not clean(build) or (build~="71139" and build~="71309" and build~="71346") then return end
+        local function currentOrigin()
+            local point=call(vector,x,y)
+            local function xy(v)
+                if clean(v) and v then return call(v.GetXY,v) end
+            end
+            if not clean(point) or not point then return end
+            local function exact(map,v)
+                local area,p=call(forward,map,v)
+                local X,Y=xy(p)
+                return finite(area) and area==world and finite(X) and finite(Y)
+                    and (X-x)^2+(Y-y)^2<=.03^2
+            end
+            local function inverseAt(map)
+                local ok,id,v=pcall(inverse,world,point,map)
+                if not ok or not clean(id) or not clean(v) or (id~=map and (id~=nil or v~=nil)) then return end
+                if v==nil then return "blank" end
+                local u,vcoord=xy(v)
+                if not finite(u) or not finite(vcoord) or u<0 or u>1 or vcoord<0 or vcoord>1 then return end
+                if u==0 and vcoord==0 then return "blank" end
+                if exact(map,v) then return "verified",u,vcoord end
+            end
+            local scoped=inverseAt(origin.map)
+            if scoped=="verified" then return true end
+            if scoped~="blank" then return end
+            local verified,u,v=inverseAt(root)
+            if verified~="verified" then return end
+            local hit=call(index,root,u,v)
+            if not clean(hit) or type(hit)~="table" then return end
+            local id,kind,parent=rawget(hit,"mapID"),rawget(hit,"mapType"),rawget(hit,"parentMapID")
+            return finite(id) and id==origin.map and finite(kind) and kind==zone and finite(parent) and parent==root
+        end
+        local function current()
+            local function ledgerStill()
+                local _,b=call(buildReader)
+                return clean(b) and b==build and rawequal(GetBuildInfo,buildReader)
+                    and rawequal(AT.NQTDB,ledger) and ledger.RouteWorlds and rawequal(ledger.RouteWorlds[world],D)
+                    and rawequal(D.tiles,tiles) and rawequal(ledger.DryComponents,components)
+                    and rawequal(guards,factionHazards(world)) and D.topologyProof==dryFeederTopology[world]
+                    and rawequal(AT.GetDirectOpenMapWalkProjectionOwner,direct)
+                    and rawequal(index,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
+            end
+            if not ledgerStill() or not status() or not sameReaders() or not exactBody()
+                or not stockBlank() or not currentOrigin()
+                or not typed(root,kind and kind.Continent or 2,947)
+                or not typed(origin.map,zone,root) or not off(city,origin.map) then return false end
+            local pin,owner=currentPin()
+            return pin and rawequal(owner,openOwner) and pin.map==goal.map and pin.x==goal.x and pin.y==goal.y
+                and stockBlank() and exactBody() and status() and witness() and ledgerStill()
+        end
+        if current() then return true,current,openOwner end
+        return
+    end
     local current=currentPin()
     return current and current.map==goal.map and current.x==goal.x and current.y==goal.y and status() and exactBody()
 end

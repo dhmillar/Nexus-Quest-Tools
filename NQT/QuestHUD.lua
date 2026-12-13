@@ -3187,6 +3187,37 @@ function lifecycle.rankCombatAreaText(owner,live)
     return "Recorded combat area: "..name..(safe(row[9],140) and ("\n"..row[9]) or "")
 end
 
+function lifecycle.rankLootSampleArea(qid,item,o,npc,sample,mode,objectives)
+    if not lifecycle.wants() or not AT.db or AT.db.rankQuestDropRates==false
+        or AT.db.questHUDCollapsed then return end
+    if objectives then
+        -- Direct portrait already read its live log once; use that same
+        -- list to exclude a duplicate shown counter. Overflow has already
+        -- done the equivalent unique-objective validation.
+        if not is(objectives,"table") or #objectives>32 then return end
+        local count=0
+        local caption=dropName(field(o,"text"))
+        local record=lifecycle.overflowRecord(o)
+        for _,other in ipairs(objectives) do
+            if field(other,"type")=="item" and (other==o or record and lifecycle.overflowRecord(other)==record
+                or caption and dropName(field(other,"text"))==caption) then
+                count=count+1
+                if count>1 then return end
+            end
+        end
+        if count~=1 then return end
+    end
+    local chart=call(AT.GetRankQuestMatchedLootArea,qid,item,o,npc,sample,mode)
+    local info=id(chart) and call(M and M.GetMapInfo,chart)
+    local zoneType=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local name=field(info,"name")
+    if field(info,"mapType")~=zoneType or not is(name,"string") or #name==0 or #name>80
+        or not name:find("%S") or name:find("[|%c]") then return end
+    local actual=info.mapID
+    if not ordinary(actual) or actual~=nil and actual~=chart then return end
+    return "Recorded loot area: "..name
+end
+
 local function showObjectiveMobTip(owner,liveCombat)
     local name=owner.mobName
     if not name then
@@ -3199,14 +3230,14 @@ local function showObjectiveMobTip(owner,liveCombat)
         return
     end
     local qid,item,npc=owner.questId,owner.dropItem,owner.npcID
-    local sample,mode,itemContext,alternateObjective,alternateContext
+    local sample,mode,itemContext,alternateObjective,alternateContext,sampleObjective,sampleList
     if owner.allowLootSample and id(npc) and not owner.sharedDropPortrait and AT.db.rankQuestDropRates~=false then
         local evidence=call(AT.GetForeverPublishedLootEvidence,qid,item,true)
         if evidence then
-            local live,description=lifecycle.publishedLootHoverObjective(owner,evidence)
+            local live,description,activeList=lifecycle.publishedLootHoverObjective(owner,evidence)
             if not live then hideObjectiveMobTip(owner);return end
             sample,mode=AT.GetRankQuestOpenedLootSample(qid,item,live,npc,true)
-            if sample then itemContext=description
+            if sample then itemContext,sampleObjective,sampleList=description,live,activeList
             else alternateObjective,alternateContext=live,description end
         end
     end
@@ -3278,6 +3309,10 @@ local function showObjectiveMobTip(owner,liveCombat)
     local recent=hasRecent and not recorded and sparseBuild~=71346 and liveEvidence
         and lifecycle.currentPortraitOpenedTip(qid,item,liveEvidence,npc)
     local loot=recent or (sample and openedLootText(sample,mode,false) or recorded or source or sparse)
+    if sampleObjective and not recent then
+        local area=lifecycle.rankLootSampleArea(qid,item,sampleObjective,npc,sample,mode,sampleList)
+        if area then loot=loot.."\n"..area end
+    end
     local alternate,alternateMode
     if loot==nil and alternateObjective then
         alternate,alternateMode=lifecycle.otherModeOpenedSample(qid,item,alternateObjective,npc)
@@ -3420,7 +3455,7 @@ function lifecycle.publishedLootHoverObjective(owner,evidence)
     -- ID already checked above. Strip display formatting only.
     cap=cap:gsub("|Hitem:%d+[^|]*|h%[([^]]+)%]|h","%1")
     if cap=="" or #cap>180 or cap:find("[|%c]") then return live end
-    return live,("Quest item: %s · %d/%d"):format(cap,have,need)
+    return live,("Quest item: %s · %d/%d"):format(cap,have,need),list
 end
 
 function AT.IsRankQuestVendorActionCurrent(qid,owner)
@@ -4598,7 +4633,9 @@ function lifecycle.overflowMobInfo(qid,item,objective,name,explicitNPC)
     if not id(npc) or shared then return end
     local sample,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,objective,npc,true)
     if rejected then return end
-    if sample and sample[5]>=build then return openedLootText(sample,mode,false) end
+    if sample and sample[5]>=build then
+        return openedLootText(sample,mode,false),nil,lifecycle.rankLootSampleArea(qid,item,objective,npc,sample,mode)
+    end
     local recorded=not sample and lifecycle.exactChoiceOpenedTip(qid,item,objective,npc)
     if recorded then return recorded end
     local seen,kind,map=call(AT.GetRankQuestSourceWitness,qid,item,objective,npc)
@@ -4642,14 +4679,19 @@ function lifecycle.openOverflow(owner,row)
                     end
                     if objective then
                         local ids=owner.overflowNPCs
-                        local note,comparison=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
-                        if comparison then
+                        local note,comparison,area=lifecycle.overflowMobInfo(qid,item,objective,name,ids and ids[name])
+                        if comparison or area then
                             local anchor=call(tip.GetOwner,tip)
                             if anchor and type(tip.Hide)=="function" then
                                 lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
-                            else note=nil end
+                            else
+                                if comparison then note=nil end
+                                area=nil
+                            end
                         end
-                        if note then tip:AddLine(note,.88,.82,.66,true)
+                        if note then
+                            tip:AddLine(note,.88,.82,.66,true)
+                            if area then tip:AddLine(area,.88,.82,.66,true) end
                         elseif AT.db.rankQuestDropRates==false then
                             tip:AddLine("Loot sample display is off.",.76,.82,.86,true)
                         else tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true) end

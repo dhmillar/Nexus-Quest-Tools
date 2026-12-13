@@ -1089,6 +1089,33 @@ local function artSource(outer,index)
         alpha=src and number(call(src.GetAlpha,src)) or 1,
         blend=src and text(call(src.GetBlendMode,src),20)},src
 end
+
+local function matchingTrim(a,b)
+    if not (a and b) then return false end
+    if a.atlas or b.atlas then return a.atlas~=nil and a.atlas==b.atlas end
+    return a.file~=nil and a.file==b.file
+end
+local function observedRightRail(outer,ch,expected)
+    if not outer then return end
+    local art,src=artSource(outer,5)
+    if not (src and matchingTrim(art,expected)) then return end
+    local rect=artBox(src,ch)
+    if rect then return rect.r end
+    -- Some native texture handles expose their anchors but not usable
+    -- screen bounds. Blizzard attaches the right edge at TOPRIGHT to
+    -- the actual TopRightCorner's BOTTOMRIGHT. Read that exact anchor.
+    local corner=call(outer.GetNineSlicePiece,outer,"TopRightCorner") or outer.TopRightCorner or outer.TopRight
+    if not corner or type(src.GetPoint)~="function" then return end
+    local ok,point,relative,relativePoint,x=pcall(src.GetPoint,src,1)
+    if not (ok and plain(point) and plain(relative) and plain(relativePoint) and plain(x)
+        and point=="TOPRIGHT" and relative==corner and relativePoint=="BOTTOMRIGHT") then return end
+    local a=artBox(corner,ch)
+    local scale=number(call(ch.GetEffectiveScale,ch))
+    local parent=call(src.GetParent,src)
+    local es=number(call(src.GetEffectiveScale,src)) or parent and number(call(parent.GetEffectiveScale,parent))
+    if a and scale and scale>0 and es and es>0 and (x==nil or number(x)) then return a.r+(x or 0)*es/scale end
+end
+
 local function nativeArt(dst,art)
     if not art then dst:Hide();return end
     -- Do not seed with transparent vertex paint; only the stock texture
@@ -1161,9 +1188,24 @@ local function positionLowerArt(p)
             origin="stock"
         end
     end
+
     local exact=slices~=nil
     local b,l,r,le,re
     if exact then b,l,r,le,re=unpack(slices) end
+    if exact and origin~="live" and root then
+        -- A missing unrelated piece can require the native template
+        -- probe, but it must not replace a corroborated right rail with
+        -- the probe's nominal x. Translate all joins as a single edge.
+        local chartScale=number(call(ch.GetEffectiveScale,ch))
+        local right=observedRightRail(outer,ch,style[5])
+        local dx=right and (right-root.l-re.r)
+        if dx and chartScale and chartScale>0 and abs(dx)*chartScale>.25
+            and abs(dx)<=min(7,8/chartScale) and b.r+dx>b.l and r.l+dx>l.r then
+            re.l,re.r=re.l+dx,re.r+dx
+            r.l,r.r=r.l+dx,r.r+dx
+            b.r=b.r+dx
+        end
+    end
     local key={origin,tostring(outer),w}
     for i=1,exact and 5 or 0 do
         local a,art=slices[i],style[i]

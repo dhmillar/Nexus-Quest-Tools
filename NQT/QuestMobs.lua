@@ -6517,7 +6517,7 @@ end
 -- This is not the broader item-source resolver. It is a read-only proof for
 -- an already visible actor. Generic Classic and item-only rates never feed it.
 local nativeLootItemFields={"itemID","itemId","objectID","objectId"}
-function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
+function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode,exactItem)
     local p=pos(qid) and AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
     if not p or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
         or not public(o,"table") or not public(o.type,"string") or o.type~="item"
@@ -6559,7 +6559,7 @@ function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
             match=r
         end
     end
-    if not match or need~=match[3]
+    if not match or need~=match[3] or exactItem~=nil and match[2]~=exactItem
         or not nativeActionIdentity(o,nativeWorldRecordFields,match[1])
         or not nativeActionIdentity(o,nativeLootItemFields,match[2]) then return end
     -- A native link can never contradict the item whose caption is shown.
@@ -6574,6 +6574,28 @@ function AT.GetVerifiedNativeWorldLootRows(qid,o,label,map,title,mode)
     local waves=receipt and receipt[1]==match[2] and receipt[3][build]
     local counts=waves and waves[mode]
     return sources,side,build,have,need,display,counts and receipt[2],counts
+end
+
+-- The Rank sample and documented outdoor source must refer to the same
+-- actor, build, mode and counts. Never reuse a map from another receipt.
+function AT.GetRankQuestMatchedLootArea(qid,item,o,npc,sample,mode)
+    if not pos(qid) or not pos(item) or not pos(npc) or not public(sample,"table")
+        or not pos(sample[1]) or sample[1]~=npc or not pos(sample[5]) or sample[5]~=71346
+        or not public(o,"table") or not nativeActionIdentity(o,{"questID","questId"},qid)
+        or not nativeActionIdentity(o,{"objectiveType","typeID","typeId"},1) then return end
+    local profile=AT.VerifiedNativeWorldLoot and AT.VerifiedNativeWorldLoot[qid]
+    if not profile then return end
+    local Q=C_QuestLog
+    local title=value(Q and Q.GetTitleForQuestID,qid)
+    if value(Q and Q.ReadyForTurnIn,qid)~=false or value(Q and Q.IsQuestFlaggedCompleted,qid)~=false
+        or value(Q and Q.IsFailed,qid)~=false or value(Q and Q.IsQuestDisabledForSession,qid)~=false then return end
+    local sources,side,observed,_,_,_,_,counts=AT.GetVerifiedNativeWorldLootRows(qid,o,o.text,profile[2],title,mode,item)
+    local sideMask=sources and sources[npc]
+    local same=counts and counts[npc]
+    if observed==sample[5] and (sideMask==side or sideMask==3) and same
+        and pos(sample[2]) and pos(sample[3]) and same[1]==sample[2] and same[2]==sample[3] then
+        return profile[2]
+    end
 end
 
 -- Unsupported clients do not gain world marks or rewrite the existing Rank
