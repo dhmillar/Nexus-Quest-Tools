@@ -127,6 +127,7 @@ do
     local indexedLootMode,lastGroupMode,lastReceiptPreference
     local watchedTooltip
     local queued,zoneGeneration,settling=false,0,false
+    local pendingChart,lastChart,lastChartTime
     local function npc(unit)
         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
         local guid=plain(read(UnitGUID,unit))
@@ -161,6 +162,12 @@ do
     local function index()
         byNPC,lootByNPC,lootReceiptByNPC,indexedLootMode={},{},{},nil
         local map=playerMap()
+        if pendingChart then
+            -- A chart notification can precede the player location data.
+            -- Never restore the departed chart on a delayed/stale read.
+            if map~=pendingChart then indexedMap=nil;return end
+            pendingChart=nil
+        end
         indexedMap=map
         if not active or not C_QuestLog or not read(AT.IsExactOutdoorQuestMobMap,map) then return end
         local Q=C_QuestLog
@@ -392,25 +399,66 @@ do
         if C_Timer and type(C_Timer.After)=="function" then
             for _,delay in ipairs({.15,.65}) do
                 C_Timer.After(delay,function()
-                    if active and generation==zoneGeneration and (delay>=.65 or playerMap()~=before and playerMap()~=nil) then
-                        settling=false;rebuild()
+                    if not active or generation~=zoneGeneration then return end
+                    local sampled=playerMap()
+                    local confirmed=pendingChart and sampled==pendingChart
+                    if delay>=.65 or confirmed or not pendingChart and sampled~=before and sampled~=nil then
+                        settling=false
+                        -- A precise arrival needs no second early probe.
+                        rebuild()
+                        if confirmed and not pendingChart then zoneGeneration=zoneGeneration+1 end
                     end
                 end)
             end
         else settling=false;rebuild() end
     end
-    local function events(_,event,unit)
-        if event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
+    local function chartID(value)
+        return readable(value) and type(value)=="number"
+            and value>0 and value<math.huge and value%1==0
+    end
+    local function playerChartChanged(departed,arriving)
+        if not chartID(arriving) or not readable(departed) or type(departed)~="number"
+            or (departed~=0 and not chartID(departed)) or departed==arriving then return end
+        local sampled=playerMap()
+        if sampled==arriving then
+            if indexedMap==arriving and not pendingChart and not settling then return end
+            -- Native event and live chart agree. Do not make a player wait
+            -- for the next quest update or a mouse re-entry to see this chart.
+            pendingChart=arriving
+            zoneGeneration=zoneGeneration+1
+            settling=false;rebuild()
+            if pendingChart then zoneChanged()
+            else lastChart,lastChartTime=arriving,read(GetTime) end
+        elseif (departed~=indexedMap and departed~=pendingChart) or pendingChart==arriving then
+            return
+        else
+            pendingChart=arriving
+            -- Reuse any existing bounded arrival checks when the zone
+            -- notification and the native player chart event arrive together.
+            if not settling then zoneChanged() end
+        end
+    end
+    local function events(_,event,unit,arriving)
+        if event=="PLAYER_MAP_CHANGED" then
+            playerChartChanged(unit,arriving)
+        elseif event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
             if not plain(unit) then return end
             if event=="NAME_PLATE_UNIT_REMOVED" then paint(units[unit],nil,false);units[unit]=nil
             else
+                if not settling and pendingChart and playerMap()==pendingChart then rebuild();return end
                 local p=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
                 if p then
                     units[unit]=p;paint(p,unit,indexedMap~=nil and indexedMap==playerMap())
                 end
             end
         elseif event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
-            zoneChanged()
+            local observed,stamp=lastChart,lastChartTime
+            lastChart,lastChartTime=nil,nil
+            -- A same-frame zone notification need not blank a just verified
+            -- chart. Real later zone/world changes still invalidate normally.
+            if event=="ZONE_CHANGED_NEW_AREA" and observed and type(stamp)=="number"
+                and stamp==read(GetTime) and observed==playerMap() then return end
+            if not (settling and pendingChart) then zoneChanged() end
         elseif event=="GROUP_ROSTER_UPDATE" then
             -- Old solo loot guidance cannot remain on a plate after joining
             -- a group. This does not erase an unrelated combat objective.
@@ -430,7 +478,7 @@ do
         local wanted=AT.db and AT.db.enabled==true and AT.db.questHUDEnabled==true
         if not wanted then
             if active then
-                active=false;zoneGeneration=zoneGeneration+1;settling=false
+                active=false;zoneGeneration=zoneGeneration+1;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
                 frame:UnregisterAllEvents()
                 byNPC,lootByNPC,lootReceiptByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},nil,nil,nil,nil
                 for _,m in pairs(plates) do read(m.Hide,m) end
@@ -463,7 +511,7 @@ do
             end
         end
         active=true
-        for _,event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
+        for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
                 "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","GROUP_ROSTER_UPDATE"}) do
             pcall(frame.RegisterEvent,frame,event)
         end
