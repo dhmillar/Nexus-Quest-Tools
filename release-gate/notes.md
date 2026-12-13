@@ -1,11 +1,11 @@
-### Leveling and Top 10 Zones
-- Leveling no longer hides a verified current quest just because the game hasn't supplied a walking point. It shows the current local objective and changes the instruction as you progress. The quest-steps review is available without moving your pin. In Mount Hyjal it tells you when to use the Staff for Paying Back the Pact and when to fight the druids.
-- A verified earlier step can reveal a named next contact. When the new offer isn't confirmed, it remains a lead to check, not an available pickup or a promised XP reward.
-- Top 10 Zones now separates confirmed quests from eligible catalog prospects. When there are no live offers, it shows useful potential quest and follow-up counts, labels catalog XP estimates and unreported rewards, and keeps unavailable or completed work out of the verified totals.
-- Shows eight recorded follow-ups that Zone Browse previously hid when separate quests shared a title and item. Their rewards remain future work.
+### Leveling
+- Shows the verified local hand-in NPC for 23 ready quests across six areas when the game has not loaded the turn-in marker. No route or XP is inferred. A current dialog or verified map action still takes priority.
+- After Gordo’s Task is turned in, Leveling can advance to Doom Weed when the game confirms the new offer.
 
-### Routing
-- Keeps 11 tested OpenMap route pairs visible across equivalent destination charts when the existing route and ground evidence still match. Shifted destinations and uncertain crossings still require fresh verification.
+### OpenMap routing
+- Keeps 25 existing same-zone walking routes visible when the native API stops returning an intermediate projection but the pinned path still has independent local map evidence.
+- Original route geometry, cost and pin position are unchanged. Cross-zone and uncertain positions remain subject to the previous checks.
 
-### Quest Search
-- The filter XP strip now picks up a verified catalog reference estimate even if the matching quest is not on this page. Reference rewards stay distinct from current available XP.
+### Flight timer
+- Adds community-observed countdown estimates for three exact Horde flight directions on Forever build 71346: Everlook to and from Tainted Foothills, and Ratchet to the Crossroads. Personal completed rides take priority.
+- Data: [Efficient Games Forever build 71346 observations](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/flights.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Requires the exact native itinerary and matching flight-speed perk. Everlook to Summit of Eternity continues to show elapsed time because the full forward trip has not been verified.
