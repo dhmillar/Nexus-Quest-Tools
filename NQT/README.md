@@ -4,6 +4,8 @@
 
 Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
 
+Rank Quest labels a quest **Failed** when WoW reports that state. It hides only that quest’s inactive objective, item, and target prompts; the quest can still be inspected or manually abandoned. A countdown reaching zero does not by itself mark a quest failed. Other quests and existing tracking or macro choices are left alone.
+
 Rank Quest leaves completed item counters visible but removes the source buttons for those items. Unfinished objectives retain their targets, and the buttons return if a required item is lost. This does not change your chosen target macro.
 
 Rank Quest adds exact held-item guidance and missing manual source choices for Forever build 71346. These notes use the native quest/item text and exact creature templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) (CC BY 4.0). The two Ashenvale items have separate recorded actors; the dagger source is shown only in the observed solo mode. Existing sources, loot notes, and manually selected targets are preserved. No new rates or route points are implied.

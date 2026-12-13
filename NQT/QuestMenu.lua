@@ -984,14 +984,19 @@ function AT.OpenRankQuestMenu(owner,id,controls)
             if rankEnabled() and questLogEntry(id) then fn() end
         end
     end
+    local function failed() return menuCall(controls.failed)==true end
+    local function activeOnly(fn)
+        return live(function() if not failed() then fn() end end)
+    end
     MenuUtil.CreateContextMenu(owner,function(_,root)
         local title=readFrame(questLogEntry(id),"title") or ("Quest #"..id)
+        local blocked=failed()
         root:CreateTitle(title)
-        root:CreateButton("Show on Map",live(function() openDetails(id) end))
+        if not blocked then root:CreateButton("Show on Map",activeOnly(function() openDetails(id) end)) end
         root:CreateButton("Show in Quest Log",live(function() openDetails(id) end))
         root:CreateButton("Wowhead URL",live(function() openQuestURL(id) end))
-        if IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
-            root:CreateButton("Share Quest",live(function()
+        if not blocked and IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
+            root:CreateButton("Share Quest",activeOnly(function()
                 if IsInGroup() and menuCall(q.IsPushableQuest,id)==true then
                     withSelectedQuest(id,function() return pcall(QuestLogPushQuest or q.QuestLogPushQuest) end)
                 end
@@ -1009,9 +1014,11 @@ function AT.OpenRankQuestMenu(owner,id,controls)
         if root.CreateDivider then root:CreateDivider() end
         local excluded=AT.IsQuestExcluded(id)
         local pinned=AT.GetQuestHUDManualFocus and AT.GetQuestHUDManualFocus()==id
-        if not excluded and AT.ToggleQuestHUDManualFocus then
+        if not excluded and (pinned or not blocked) and AT.ToggleQuestHUDManualFocus then
             root:CreateButton(pinned and "Unfocus" or "Focus Quest",live(function()
-                if (AT.GetQuestHUDManualFocus()==id)==pinned then AT.ToggleQuestHUDManualFocus(id);controls.refresh() end
+                if (AT.GetQuestHUDManualFocus()==id)==pinned and (pinned or not failed()) then
+                    AT.ToggleQuestHUDManualFocus(id);controls.refresh()
+                end
             end))
         end
         root:CreateButton(controls.minimized and "Maximize Quest" or "Minimize Quest",live(controls.toggleMinimized))
@@ -1026,8 +1033,10 @@ function AT.OpenRankQuestMenu(owner,id,controls)
             end))
         end
         root:CreateButton(textFor(id),live(function() AT.ToggleQuestExcluded(id);controls.refresh() end))
-        if AT.GetQuestOrderPosition(id) or (not excluded and not menuCall(AT.IsQuestReadyForTurnIn,id)) then
-            root:CreateButton(orderLabel(id),live(function() changeOrder(id);controls.refresh() end))
+        if AT.GetQuestOrderPosition(id) or (not blocked and not excluded and not menuCall(AT.IsQuestReadyForTurnIn,id)) then
+            root:CreateButton(orderLabel(id),live(function()
+                if AT.GetQuestOrderPosition(id) or not failed() then changeOrder(id);controls.refresh() end
+            end))
         end
         if AT.GetTrackingOrderCount()>0 then
             root:CreateButton("Reset Tracking Order",live(function() AT.ResetTrackingOrder();controls.refresh() end))

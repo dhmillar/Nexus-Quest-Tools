@@ -6530,12 +6530,15 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action:SetShown(hasZones)
     end
     function pane:UpdatePayoutGap(payout)
-        self.next:SetText(("You need %s XP. Hand in manually; no walking path is verified.")
-            :format(rewardNumber(payout.evidence.xpToLevel)))
+        local prompt=payout.token and payout.token.method=="native_reward_dialog"
+            and "You need %s XP. Finish the open hand-in in WoW."
+            or "You need %s XP. Hand in manually; no walking path is verified."
+        self.next:SetText(prompt:format(rewardNumber(payout.evidence.xpToLevel)))
         self.shownPayout=payout
     end
     function pane:PaintLevelingPayout(payout)
-        self.title:SetText("A nearby hand-in can level you up")
+        self.title:SetText(payout.token and payout.token.method=="native_reward_dialog"
+            and "This open hand-in can level you up" or "A nearby hand-in can level you up")
         self.summary:SetText((payout.evidence.available>1 and "Complete %s with %s for %s XP."
             or "Hand in %s to %s for %s XP."):format(payout.title,payout.steps[1].actor,rewardNumber(payout.evidence.reportedXP)))
         self:UpdatePayoutGap(payout)

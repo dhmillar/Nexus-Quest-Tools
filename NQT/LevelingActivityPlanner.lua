@@ -1631,10 +1631,107 @@ function AT.LevelingPayoutAffordabilityChanged(c)
     end
     return false
 end
+-- A signed live reward panel needs no POI or player position. The
+-- recipient records corroborate identity only; the visible panel supplies
+-- readiness and XP. Inspect just the exact current held row, not the log.
+local function openLevelingPayout(s,c,gap)
+    local complete=_G.QuestFrameCompleteQuestButton
+    local info,rewards=_G.QuestInfoFrame,_G.QuestInfoRewardsFrame
+    local function rewardVisible()
+        local enabled=get(payoutField(complete,"IsEnabled"),complete)
+        return (enabled==true or enabled==1) and payoutField(info,"acceptButton")==complete and payoutField(info,"rewardsFrame")==rewards
+            and payoutField(info,"chooseItems")==true and ordinary(info.questLog) and info.questLog~=true
+            and ordinary(info.mapView) and info.mapView~=true
+            and get(payoutField(_G.QuestFrame,"IsVisible"),_G.QuestFrame)==true
+            and get(payoutField(_G.QuestFrameRewardPanel,"IsVisible"),_G.QuestFrameRewardPanel)==true
+            and get(payoutField(complete,"IsVisible"),complete)==true
+            and _G.QuestRewardScrollChildFrame~=nil
+            and get(payoutField(rewards,"GetParent"),rewards)==_G.QuestRewardScrollChildFrame
+            and get(payoutField(rewards,"IsVisible"),rewards)==true
+    end
+    if not (type(info)=="table" and ordinary(info) and ordinary(complete) and complete
+        and ordinary(rewards) and rewards and c.raid==false and rewardVisible()
+        and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
+    local qid=get(GetQuestID)
+    local q=id(qid) and payoutField(s.readyTurnInsHere,qid)
+    if not (q and q.held and q.confirmed and q.status=="Turn in" and q.journeyTurnInMap==c.mapID
+        and q.fits and q.eligible and q.min<=c.level
+        and not (q.lowXP or q.journeyFailed or q.journeyUnavailable or q.journeyLiveIncomplete
+            or q.journeyActiveRepeat or q.levelingPayoutDelay or q.waitingForWool or q.waitingForSilk
+            or payoutField(s.completed,qid)~=false or payoutField(c.owner.levelGuideTurnIns,qid)
+            or payoutField(s.hiddenQuestIDs,qid) or payoutField(s.retiredPending,qid))) then return end
+    if type(GetBuildInfo)~="function" then return end
+    local valid,version,build,_,interface=pcall(GetBuildInfo)
+    local locale=get(GetLocale)
+    local chart=get(C_Map and C_Map.GetMapInfo,c.mapID)
+    build=ordinary(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
+    if not (valid and ordinary(version) and version=="1.60.1" and ordinary(interface) and (interface==16000 or interface==16001)
+        and (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")
+        and payoutField(chart,"mapType")==3 and text(payoutField(chart,"name"))) then return end
+    local side=courierSide(s)
+    if not side then return end
+    local r=payoutField(payoutField(AT.ForeverNamedHandInPreviews,qid),side)
+    local def=payoutField(AT.ForeverLevelGuideQuests,qid)
+    local class,race=get(AT.ReadLevelGuideClassIdentity),get(AT.ReadLevelGuideRaceIdentity)
+    local mask=get(AT.GetLevelingGuideClassMask,qid,def)
+    if not (r and r[2]==c.mapID and build>=r[4] and q.name==r[5] and payoutField(def,9)==r[5]
+        and q.journeyDialogActor==r[3] and id(r[1]) and text(r[3])
+        and id(class) and class<=53 and id(race) and (r[6]==0 or class==r[6])
+        and (mask==nil or id(mask) and math.floor(mask/2^(class-1))%2==1)
+        and get(AT.QuestCatalogRaceAllows,def[5],race,side)==true) then return end
+    local db=AT.NQTDB or {}
+    if payoutField(db.RoamingTurnInIdentities,qid) or get(AT.ForeverDungeonForQuest,qid) then return end
+    -- Reuse the same conflict veto as the catalog contact preview. No
+    -- archived role supplies a reward or location beyond the current chart.
+    for _,refs in ipairs({AT.ObservedQuestTurnIns or {},AT.ForeverVerifiedEndpointReferences or {},
+        db.VerifiedCompletionTurnIns or {},db.TurnIns or {},AT.ForeverSupplementalTurnInReferences or {},
+        AT.ForeverQuestNPCReferences or {},AT.ForeverATTQuestNPCReferences or {}}) do
+        for _,p in ipairs(refs[qid] or {}) do
+            local owner=p[6]
+            if owner==0 or owner==side then
+                if p[1]~=c.mapID or p[4]~=1 or p[5]~=r[1] or text(p[7]) and p[7]~=r[3] then return end
+            elseif owner~=1 and owner~=2 then return end
+        end
+    end
+    local old=payoutField(AT.ForeverTurnInAreaReferences,qid)
+    if old and (old[4]==side or old[4]==0) and text(old[2]) and old[2]~=r[3] then return end
+    local Q=C_QuestLog
+    if not (get(UnitIsDeadOrGhost,"player")==false and get(Q and Q.IsOnQuest,qid)==true
+        and get(Q and Q.IsQuestFlaggedCompleted,qid)==false and get(Q and Q.IsFailed,qid)==false
+        and get(Q and Q.IsQuestDisabledForSession,qid)==false and get(Q and Q.IsQuestTrivial,qid)==false
+        and get(Q and Q.IsRepeatableQuest,qid)==false and get(Q and Q.IsQuestReplayable,qid)~=true
+        and get(Q and Q.ReadyForTurnIn,qid)==true and get(Q and Q.GetRequiredMoney,qid)==0
+        and get(GetQuestMoneyToGet)==0) then return end
+    local who=get(UnitGUID,"questnpc")
+    local ok,actor,stage=pcall(AT.GetLevelGuideFollowHandInDialog,q,s)
+    if not (ok and ordinary(actor) and actor==r[3] and ordinary(stage) and stage=="reward"
+        and text(who) and #who<=128 and tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==r[1]) then return end
+    local xpFrame=payoutField(rewards,"XPFrame")
+    local choices,xp=get(GetNumQuestChoices),get(GetRewardXP)
+    if not (n(choices) and choices<=16 and id(xp) and get(payoutField(xpFrame,"IsShown"),xpFrame)==true
+        and get(GetTitleText)==q.name and get(GetQuestID)==qid and get(UnitGUID,"questnpc")==who
+        and get(UnitName,"questnpc")==actor and get(UnitExists,"questnpc")==true and get(UnitIsPlayer,"questnpc")==false
+        and courierSide(s)==side and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false
+        and payoutScope(c,s) and rewardVisible()) then return end
+    if xp<gap then return end
+    return {id="payout:dialog:"..qid..":"..r[1],kind="payout",stage="ready_turnin",title=q.name,
+        mapID=c.mapID,disposition="actionable",
+        evidence={available=1,reportedXP=xp,estimatedXP=0,unknownRewards=0,scouts=0,
+            rewardScope="observed_ready_turnin",xpToLevel=gap,coversNextLevel=true},
+        steps={{kind="turnin",title=q.name,actor=actor,questID=qid,mapID=c.mapID,reportedXP=xp,actionable=true,
+            detail=choices>0 and "Choose a reward if needed, then finish the open hand-in in WoW."
+                or "Finish the open hand-in in WoW.",routeEvidence="none"}},
+        blockers={"Hand in using the open WoW reward window. Leave bag space if the reward needs it."},
+        token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=c.mapID,rawMapID=c.rawMapID,
+            placeID=s.currentPlaceID,questID=qid,actor=actor,entity=r[1],actorGUID=who,method="native_reward_dialog"}}
+end
+
 function AT.ChooseLevelingPayout(s,c,sources)
     if type(c)=="table" then c.payoutFees=nil end
-    if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax)
-        or not scopedPayoutPool(s,sources) or #sources==0 then return end
+    if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax) then return end
+    local direct=openLevelingPayout(s,c,c.xpMax-c.xp)
+    if direct then return direct end
+    if not scopedPayoutPool(s,sources) or #sources==0 then return end
     sources.proofBudget=8
     local Q,M=C_QuestLog,C_Map
     local pos=get(M and M.GetPlayerMapPosition,c.mapID,"player")

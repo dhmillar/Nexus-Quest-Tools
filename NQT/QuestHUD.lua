@@ -45,6 +45,22 @@ end
 local function field(row,k)
     if is(row,"table") and ordinary(row[k]) then return row[k] end
 end
+-- Match the native tracker: Ready takes precedence, otherwise only the
+-- client's affirmative failure bit can retire a Rank Quest checklist.
+function lifecycle.nativeFailed(qid,ready)
+    if ready==true or not id(qid) then return false end
+    local failed=call(Q and Q.IsFailed,qid)
+    if not is(failed,"boolean") or not failed then return false end
+    if ready==nil then
+        local completion=call(AT.IsQuestReadyForTurnIn or Q and Q.ReadyForTurnIn,qid)
+        if not ordinary(completion) or completion==true or completion==1 then return false end
+    end
+    return true
+end
+
+function lifecycle.failedCaption()
+    return is(FAILED,"string") and FAILED~="" and FAILED or "Failed"
+end
 local function zone(map)
     for _=1,8 do
         if not id(map) then return end
@@ -424,6 +440,7 @@ local function build(zoneID,zoneName,playerMap)
                 local row={id=qid,title=title,header=header,
                     complete=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid), order=call(AT.GetQuestOrderPosition,qid), logIndex=i,
                     level=field(entry,"level")}
+                row.failed=ordinary(row.complete) and lifecycle.nativeFailed(qid,row.complete==true) or false
                 row.complete=ordinary(row.complete) and row.complete==true
                 if party then
                     row.party=call(AT.GetQuestPartySnapshot,qid)
@@ -1120,6 +1137,12 @@ local function drawQuestHover()
     local tip=questTooltip
     tip:SetOwner(row,"ANCHOR_LEFT")
     if tip.ClearLines then tip:ClearLines() end
+    if not row.partyOnly and lifecycle.nativeFailed(state.qid) then
+        tip:SetText(row.title:GetText())
+        tip:AddLine(lifecycle.failedCaption(),1,.55,.47,true)
+        tip:Show()
+        return
+    end
     local snapshot=call(AT.GetQuestPartySnapshot,state.qid,true)
     local rendered=model and model.rows[state.qid]
     if rendered and partySnapshotChanged(rendered.party,snapshot) then pushRefresh() end
@@ -1173,6 +1196,7 @@ local function openRowMenu(row)
     AT.OpenRankQuestMenu(row,qid,{
         minimized=AT.char.rankQuestMinimized and AT.char.rankQuestMinimized[qid],
         locked=AT.db.rankQuestLocked,
+        failed=function() return lifecycle.nativeFailed(qid) end,
         refresh=pushRefresh,
         toggleMinimized=function()
             local state=AT.char.rankQuestMinimized or {}
@@ -1253,7 +1277,8 @@ local function addRow(n)
     circle.dot=text(circle,"GameFontNormalSmall");circle.dot:SetPoint("CENTER");circle.dot:SetText("•")
     circle:SetScript("OnClick",function(self,key)
         if key=="RightButton" then openRowMenu(b);return end
-        if not self.available or not b.qid or not AT.ToggleQuestHUDManualFocus then return end
+        if not self.available or not b.qid or not AT.ToggleQuestHUDManualFocus
+            or lifecycle.nativeFailed(b.qid) and call(AT.GetQuestHUDManualFocus)~=b.qid then return end
         AT.ToggleQuestHUDManualFocus(b.qid)
         pushRefresh()
     end)
@@ -1275,6 +1300,7 @@ local function addRow(n)
         if not qid or b.partyOnly then return end
         if key=="RightButton" then openRowMenu(b);return end
         if IsControlKeyDown and IsControlKeyDown() and AT.ToggleQuestTrackingOrder then
+            if lifecycle.nativeFailed(qid) and not call(AT.GetQuestOrderPosition,qid) then return end
             local ok,msg=AT.ToggleQuestTrackingOrder(qid)
             if not ok and msg then AT.Say(msg) end
         else
@@ -1299,6 +1325,7 @@ local function addRow(n)
 end
 local function describe(e)
     local row=e.row
+    if row.failed and not row.partyOnly then return lifecycle.failedCaption() end
     if row.complete and not row.partyOnly then return "Ready to turn in" end
     if row.partyOnly then return row.turnedIn and "Turned in by you" or "Not in your quest log" end
 
@@ -1475,6 +1502,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
 end
 
 local function verifiedQuestItem(qid,index,token)
+    if lifecycle.nativeFailed(qid) then return end
     for _,r in ipairs(questItemList(qid,index)) do
         if not token or r.token==token then return r.link,r.icon,r.count end
     end
@@ -3284,6 +3312,7 @@ local function chooseQuestMob(name)
 end
 local function objectiveMobIsCurrent(self,b)
     return self.questId and self.questId==b.qid and (not self.IsVisible or self:IsVisible())
+        and not lifecycle.nativeFailed(b.qid)
 end
 -- The overflow menu has its own UI descriptions, not creature buttons.
 -- Re-resolve only the hovered source; never reuse a different portrait's sample.
@@ -5561,7 +5590,8 @@ local function questSearchIndex(result)
     end
     for qid,row in pairs(result.rows) do
         if not row.partyOnly then
-            local list={lowerSearch(row.title),tostring(qid),row.complete and "completed ready to turn in" or "in progress"}
+            local list={lowerSearch(row.title),tostring(qid),
+                row.complete and "completed ready to turn in" or row.failed and ("failed "..lowerSearch(lifecycle.failedCaption())) or "in progress"}
             add(list,row.header)
             local objectives=call(Q and Q.GetQuestObjectives,qid)
             if is(objectives,"table") then
@@ -6250,16 +6280,20 @@ local function arrange()
             if b.qid~=q.id then lifecycle.clockHide(b) end
             b.qid,b.partyOnly=q.id,q.partyOnly
             b.feeText,b.feeShort=lifecycle.feeForQuest(feeView,q)
-            b.clockEligible=not q.complete and not q.partyOnly
+            b.clockEligible=not q.complete and not q.partyOnly and not q.failed
             b.clockTop,b.clockTheme,b.clockDirty=yOffset,a,true
             b.turnInLabel,b.turnInName=nil,nil
             b.npcHit:Hide()
             b:ClearAllPoints();b:SetPoint("TOPLEFT",hud.content,"TOPLEFT",indent,-yOffset)
-            local assemblyState=(q.id==6504 or q.id==30 or q.id==272) and not q.partyOnly and not q.complete
+            local assemblyState=(q.id==6504 or q.id==30 or q.id==272)
+                and not q.partyOnly and not q.complete and not q.failed
                 and (call(AT.GetRankQuestHeldAssembly,q.id,call(Q.GetQuestObjectives,q.id)) or false)
             local landmarkHint,landmarkSuppression
-            if not q.partyOnly and not q.complete then landmarkHint,landmarkSuppression=call(AT.GetRankQuestHeldLandmark,q.id) end
-            local items=not q.partyOnly and questItemList(q.id,q.logIndex,assemblyState,landmarkSuppression or false) or {}
+            if not q.partyOnly and not q.complete and not q.failed then
+                landmarkHint,landmarkSuppression=call(AT.GetRankQuestHeldLandmark,q.id)
+            end
+            local items=not q.partyOnly and not q.failed
+                and questItemList(q.id,q.logIndex,assemblyState,landmarkSuppression or false) or {}
             for i=1,math.max(#items,#b.itemTiles) do
                 local tile=b.itemTiles[i] or makeQuestItemTile(b,i)
                 b.itemTiles[i]=tile
@@ -6277,8 +6311,8 @@ local function arrange()
             local excluded=call(AT.IsQuestExcluded,q.id)==true
             local statusTag=q.order and ("#" .. q.order) or (excluded and "OFF" or "")
             local circle=b.circle
-            circle.available=not q.partyOnly and not excluded
             circle.pinned=pinnedID==q.id;circle.turnin=q.complete and not q.partyOnly
+            circle.available=not q.partyOnly and not excluded and (not q.failed or circle.pinned)
             local active=activeID==q.id and not q.partyOnly
             circle.icon:SetAlpha(active and 1 or (circle.available and .44 or .18))
             circle.dot:SetShown(active)
@@ -6300,8 +6334,10 @@ local function arrange()
             b.badge:SetShown(statusTag~="")
             b.detail:ClearAllPoints();b.detail:SetPoint("TOPLEFT",12,-(29+offset));b.detail:SetWidth(width-(link and 62 or 24))
             applyTypography(b.badge,a,10,"GameFontNormalSmall")
-            local marker=not q.partyOnly and highlights[q.id]
-            if marker and marker.progress then
+            local marker=not q.partyOnly and not q.failed and highlights[q.id] or nil
+            if q.failed and not q.partyOnly then
+                color(b.fill,.31,.11,.09,.70)
+            elseif marker and marker.progress then
                 color(b.fill,.26,.16,.035,.85)
             elseif marker and marker.area then
                 color(b.fill,.035,.25,.23,.77)
@@ -6331,7 +6367,10 @@ local function arrange()
             b.titleHit:SetPoint("TOPLEFT",b,"TOPLEFT",left,-7)
             b.titleHit:SetSize(is(titlePixels,"number") and titlePixels>0 and math.min(titleCap,titlePixels+3) or titleCap,16+offset)
             local detail=describe(e)
-            if marker and marker.progress then
+            if q.failed and not q.partyOnly then
+                color(b.mark,.93,.42,.33,1)
+                b.detail:SetTextColor(1,.63,.55)
+            elseif marker and marker.progress then
                 color(b.mark,1,.71,.26,1)
                 detail=detail and ("Progress updated  |  "..detail) or "Progress updated"
                 b.detail:SetTextColor(1,.78,.40)
@@ -6350,7 +6389,14 @@ local function arrange()
             b.badge:SetTextColor(unpack(a.accent))
             local minimized=AT.char and AT.char.rankQuestMinimized and AT.char.rankQuestMinimized[q.id]
             local rowHeight
-            if minimized then
+            if minimized or q.failed and not q.partyOnly then
+                if q.failed then
+                    for _,arrow in ipairs(b.partyShareButtons or {}) do
+                        arrow.questID,arrow.questTitle,arrow.memberGUID,arrow.memberName=nil,nil,nil,nil
+                        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(arrow) then GameTooltip:Hide() end
+                        arrow:Hide()
+                    end
+                end
                 resetObjectiveMobButtons(b.objectiveMobIcons)
                 resetObjectiveMobButtons(b.objectiveMobHits)
                 lifecycle.hideOpenedReceipts(b)

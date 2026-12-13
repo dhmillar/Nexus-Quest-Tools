@@ -120,7 +120,7 @@ local function withinPayoutReview(review,p)
     local t,u=review and review.token,p and p.kind=="payout" and p.token
     if not (t and u and t.owner==u.owner and t.guid==u.guid and t.faction==u.faction
         and t.mapID==u.mapID and t.rawMapID==u.rawMapID and t.actor==u.actor and t.entity==u.entity
-        and t.x==u.x and t.y==u.y and #p.steps>0 and #p.steps<=3) then return false end
+        and t.method==u.method and t.actorGUID==u.actorGUID and t.x==u.x and t.y==u.y and #p.steps>0 and #p.steps<=3) then return false end
     for _,s in ipairs(p.steps) do
         if s.kind~="turnin" or not review.members[s.questID] or review.paid[s.questID]
             or s.actor~=t.actor or s.mapID~=t.mapID or s.x~=t.x or s.y~=t.y then return false end
@@ -153,7 +153,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local t=p and p.token
         if not (p and p.kind=="payout" and t and type(t.owner)=="table" and text(t.guid)
             and text(t.actor) and text(t.faction) and int(t.level)>0 and int(t.mapID)>0
-            and t.mapID==t.rawMapID and t.method=="native_ready_point" and #p.steps>=1 and #p.steps<=3) then
+            and t.mapID==t.rawMapID and (t.method=="native_ready_point" and #p.steps>=1 and #p.steps<=3
+                or t.method=="native_reward_dialog" and #p.steps==1 and p.steps[1].questID==t.questID
+                    and t.x==nil and t.y==nil and text(t.actorGUID)
+                    and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity)) then
             sheet.payoutReview=nil
             return
         end
@@ -404,7 +407,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if not (preview and preview.chapter and #preview.chapter>0) then self.chapterOnly=nil end
         local empty=#choices==0
         local heading=self.chapterOnly and "The rest of this chapter" or preview and (preview.kind=="bag" and "Review a bag quest"
-                or preview.kind=="payout" and "Review the nearby hand-in" or "Review before you go")
+                or preview.kind=="payout" and (preview.token and preview.token.method=="native_reward_dialog"
+                    and "Review the open hand-in" or "Review the nearby hand-in") or "Review before you go")
             or self.bagOnly and "Quest starters in your bags" or receipt and "Hand-in recorded" or "Choose your next plan"
         fieldText(self.tag,self,14,9,195,14,preview and "PLAN PREVIEW" or "LEVEL GUIDE / PLAN BOARD")
         fieldText(self.title,self,14,25,w-120,27,heading)
