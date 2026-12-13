@@ -327,8 +327,12 @@ function AT.GetLevelGuideQuestSearchGivers(q)
         for _,r in ipairs(src) do offer(r,"recorded") end
     end
     if #data.options==0 and not (other or object or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
-        local native=nativeContact(q,row,side)
-        if native then offer(native,"current") end
+        local linked=call(AT.GetLevelGuideSourceLinkedStarter,q,side)
+        if linked then offer({linked[2],linked[7],linked[8],side,linked[1],linked[4],0},"recorded") end
+        if #data.options==0 then
+            local native=nativeContact(q,row,side)
+            if native then offer(native,"current") end
+        end
     end
     table.sort(data.options,function(a,b)
         if a.area~=b.area then return a.area<b.area end

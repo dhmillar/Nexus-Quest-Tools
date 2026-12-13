@@ -790,7 +790,25 @@ function AT.GetFlightRouteAdvice(origin,goal,currentOnly)
         -- Allow one invalidation when the still-open native route returns.
         manualCuePending=openGeneration
     end
-    return flightAdvice(origin,goal,currentOnly,snapshot)
+    local advice=flightAdvice(origin,goal,currentOnly,snapshot)
+    if not advice or advice.stage~="choose_flight" then return advice end
+    -- Reachable directory rows do not by themselves identify a selectable
+    -- button on the open stock board. The private overlay keeps its
+    -- existing landing precedence; only the actionable wording is gated.
+    local view,board,character=TaxiFrame,liveBoard,AT.char
+    local visible=ordinary(view) and view and view.IsVisible
+    local button
+    if snapshot and taxiFlag(visible,true,view) then
+        button=safe(liveLandingButton,advice.land,snapshot)
+    end
+    if not (ordinary(button) and button and open and board and openGeneration==snapshot.generation
+        and rawequal(board,liveBoard) and rawequal(character,AT.char) and rawequal(view,TaxiFrame)
+        and taxiFlag(UnitFactionGroup,board.faction,"player")
+        and rawequal(visible,view.IsVisible) and taxiFlag(visible,true,view)) then
+        advice.instruction="Flight option: check whether "..advice.land.name.." is available. Its button is not confirmed."
+        advice.stage="confirm_flight"
+    end
+    return advice
 end
 
 -- Exact quest IDs and endpoints, never quest titles or a broad zone category.
@@ -2233,7 +2251,11 @@ liveLandingButton=function(land,snapshot)
     if conflict or unavailableTaxiState(kind) then return nil,true end
     if not slot or kind~="REACHABLE" then return end
     local button=_G["TaxiButton"..slot]
-    if button and safe(button.IsVisible,button)==true and safe(button.GetID,button)==slot then return button end
+    if ordinary(button) and button and taxiFlag(button.IsVisible,true,button) and taxiFlag(button.GetID,slot,button) then
+        local enabled=button.IsEnabled
+        if ordinary(enabled) and (enabled==nil or taxiFlag(enabled,true,button))
+            and taxiFlag(button.IsVisible,true,button) and rawequal(button,_G["TaxiButton"..slot]) then return button end
+    end
 end
 
 local function syncManualTaxiCue(snapshot,flight,chain,button,quest,kind,goal)

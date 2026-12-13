@@ -1034,7 +1034,8 @@ local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,
         -- A live, named port choice must not survive losing current
         -- manual pin ownership or outdoor/floor authorization.
         lastFlight.namedCrossing=advice.stage=="named_crossing_option"
-        lastFlight.liveFlight=clean(advice.stage) and advice.stage=="choose_flight"
+        lastFlight.liveFlight=clean(advice.stage)
+            and (advice.stage=="choose_flight" or advice.stage=="confirm_flight")
         lastFlight.mode=clean(advice.mode) and advice.mode or nil
         lastFlight.ferry=lastFlight.mode=="ferry"
         if (lastFlight.ferry or lastFlight.mode=="zeppelin" or lastFlight.mode=="skycutter") and clean(advice.board) and type(advice.board)=="table"

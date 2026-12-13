@@ -5727,6 +5727,57 @@ AT.ForeverObservedOfferContacts={
  [98291]={270637,1437,1,"Howin Kindfeather","Death to the Dragonmaw",71346,0.4941,0.4208},
  [98297]={270637,1437,1,"Howin Kindfeather","Stopping the Cycle",71346,0.4941,0.4208},
  [98427]={2988,1412,2,"Morin Cloudstalker","Ceasing Operations",71139,0.5636,0.6504},
+-- Separately observed, named Forever NPC offers. Coordinates are
+-- INTERACTION approach comparators only, never map pins. Observe the
+-- matching exact native map offer before using its position.
+-- Efficient Games CC BY 4.0, pinned d74e924305bd6b602a99ee6973e0d3b0c6b6ea89.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf
+ [105]={10837,1420,2,"High Executor Derrington","Alas, Andorhal",71139,0.8306,0.6902},
+ [1170]={4501,1445,2,"Draz'Zilb","The Brood of Onyxia",71309,0.371,0.3306},
+ [1171]={4500,1445,2,"Overlord Mok'Morokk","The Brood of Onyxia",71309,0.3633,0.3138},
+ [1172]={4501,1445,2,"Draz'Zilb","The Brood of Onyxia",71309,0.371,0.3306},
+ [1266]={4967,1445,1,"Archmage Tervosh","The Missing Diplomat",71346,0.5968,0.4123},
+ [1324]={4966,1445,1,"Private Hendel","The Missing Diplomat",71346,0.4518,0.2455},
+ [2984]={3066,1412,2,"Narm Skychaser","Call of Fire",71139,0.474,0.626},
+ [4981]={9080,1418,2,"Lexlort","Operative Bijou",71139,0.0587,0.4778},
+ [5148]={7871,1434,2,"Se'Jib","Tribal Leatherworking",71139,0.3657,0.3415},
+ [6133]={11878,1423,2,"Nathanos Blightcaller","The Ranger Lord's Behest",71139,0.2218,0.6365},
+ [7142]={13817,1416,2,"Voggah Deathgrip","The Battle for Alterac",71139,0.6374,0.6053},
+ [86757]={3955,1440,1,"Shandrina","Slowing the Orc Advance",71346,0.4957,0.6706},
+ [92597]={251371,2521,1,"Falorne Fallwind","Reading the Leylines",71346,0.4327,0.2489},
+ [95646]={1244,1437,1,"Rethiel the Greenwarden","Horrors in the Highland",71309,0.562,0.4049},
+}
+
+-- Exact starter links newly recorded in Forever. Coordinates come from a
+-- pre-existing packaged record of this same named NPC at the same site,
+-- NOT from the player's approach. Field 9 identifies that anchor quest.
+-- Same pinned CC BY 4.0 captures as the contacts above. No eligibility proof.
+AT.ForeverSourceLinkedQuestStarters={
+ [387]={1719,1453,1,"Warden Thelwater","Quell the Uprising",71309,0.5158,0.6934,391},
+ [860]={3441,1456,2,"Melor Stonehoof","Sergra Darkthorn",71346,0.6125,0.8069,1205},
+ [1123]={5769,1456,2,"Arch Druid Hamuul Runetotem","Rabine Saturna",71309,0.7818,0.287,886},
+ [1246]={482,1453,1,"Elling Trias","The Missing Diplomat",71346,0.6612,0.7424,2745},
+ [2928]={6579,1453,1,"Shoni the Shilent","Gyrodrillmatic Excavationators",71139,0.6252,0.3425,2040},
+ [2965]={3978,1456,2,"Sage Truthseeker","Portents of Uldum",71139,0.3472,0.474,1049},
+ [2968]={5770,1456,2,"Nara Wildmane","A Future Task",71139,0.7551,0.3097,92343},
+ [4002]={4949,1454,2,"Thrall","The Eastern Kingdoms",71139,0.3206,0.3789,5726},
+ [4003]={4949,1454,2,"Thrall","The Royal Rescue",71139,0.3206,0.3789,5726},
+ [4724]={9081,1418,2,"Galamav the Marksman","The Pack Mistress",71139,0.059,0.4769,3981},
+ [4768]={9078,1418,2,"Shadowmage Vivian Lagrave","The Darkstone Tablet",71139,0.0299,0.4768,4134},
+ [4974]={4949,1454,2,"Thrall","For The Horde!",71309,0.3206,0.3789,5726},
+ [5056]={10303,1452,2,"Storm Shadowhoof","Shy-Rotam",71139,0.6188,0.3839,5054},
+ [5725]={2425,1458,2,"Varimathras","The Power to Destroy...",71309,0.5633,0.9297,1048},
+ [6123]={3702,1439,1,"Alanndarian Nightsong","Gathering the Cure",71139,0.3769,0.4072,2178},
+ [6566]={4949,1454,2,"Thrall","What the Wind Carries",71309,0.3206,0.3789,5726},
+ [6567]={4949,1454,2,"Thrall","The Champion of the Horde",71309,0.3206,0.3789,5726},
+ [8273]={7825,1458,2,"Oran Snakewrithe","Oran's Gratitude",71139,0.7338,0.3303,84398},
+ [79951]={211022,1458,2,"Owen Thadd","Mummies: A Guide to the Unsavory Undead",71139,0.7362,0.3303,79950},
+ [81949]={211022,1458,2,"Owen Thadd","Legends of the Tidesages",71139,0.7362,0.3303,79950},
+ [81953]={211022,1458,2,"Owen Thadd","Stonewrought Design",71139,0.7362,0.3303,79950},
+ [84395]={7825,1458,2,"Oran Snakewrithe","Undead Potatoes",71139,0.7338,0.3303,84398},
+ [94946]={252475,2521,1,"Elaadrin Evengale","The Magical City of Dalaran",71139,0.6657,0.7994,92834},
+ [95663]={2787,1417,2,"Zaruk","Dragonmaw Rumors",71346,0.7447,0.3559,687},
+ [97957]={265812,1420,2,"Eleanor Shackleton","Camping 101: Herbalism",71139,0.5729,0.5558,97960},
 }
 
 -- Quest rewards and provided items are protected from cleanup markers.

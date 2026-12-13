@@ -1923,6 +1923,51 @@ function AT.GetLevelGuideCurrentObjectStart(q,place,snapshot)
     if name and not conflict then return name,entity end
 end
 end
+-- Only an independently observed Forever quest relationship plus a
+-- packaged, matching NPC/location on another quest releases a static pin.
+-- No fallback from the reported approach coordinates to a map location.
+do
+function AT.GetLevelGuideSourceLinkedStarter(q,side)
+    local w=AT.ForeverSourceLinkedQuestStarters and AT.ForeverSourceLinkedQuestStarters[q]
+    if not w or side~=w[3] then return end
+    local version,b=safe(GetBuildInfo)
+    b=plain(b) and (type(b)=="number" or type(b)=="string") and tonumber(b)
+    if version~="1.60.1" or not b or b<w[6] or (b~=71139 and b~=71309 and b~=71346) then return end
+    local def=(AT.ForeverLevelGuideQuests or {})[q]
+    if not def or def[9]~=w[5] or not validPoint(w[7],w[8]) then return end
+    local faction=safe(UnitFactionGroup,"player")
+    if not (faction=="Alliance" and side==1 or faction=="Horde" and side==2) then return end
+    local _,_,race=safe(UnitRace,"player")
+    local cls=AT.ReadLevelGuideClassIdentity()
+    if not (positive(race) and race%1==0 and positive(cls) and cls%1==0 and cls<=53
+        and AT.QuestCatalogRaceAllows(def[5],race,side) and maskHas(AT.GetLevelingGuideClassMask(q,def),cls)) then return end
+    local map=mapInfo(w[2])
+    if not (field(map,"mapType")==3 or field(map,"mapType")==2 and w[2]>=1453 and w[2]<=1458) then return end
+    local proven
+    local function match(source)
+        for _,r in ipairs(source and source[w[9]] or {}) do
+            if r[1]==w[2] and r[2]==w[7] and r[3]==w[8] and (r[4]==side or r[4]==0) and r[5]==w[1]
+                and r[6]==w[4] and (r[7]==nil or r[7]==0) then proven=true;return end
+        end
+    end
+    local db=AT.NQTDB
+    match(AT.LevelGuideQuestGivers);match(AT.LevelGuideMoreOffers);match(db and db.Starts)
+    if not proven then return end
+    local function agrees(source)
+        for _,r in ipairs(source and source[q] or {}) do
+            if (r[4]==side or r[4]==0) and (r[1]~=w[2] or r[5]~=w[1] or r[7]==1) then return false end
+        end
+        return true
+    end
+    if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers) and agrees(AT.LevelGuideHistoricalStartLeads)
+        and agrees(db and db.Starts) and agrees(db and db.ClassicStarts))
+        or AT.LevelGuideItemStarts and AT.LevelGuideItemStarts[q]
+        or AT.LevelGuideWorldStartAreas and AT.LevelGuideWorldStartAreas[q]
+        or db and db.ItemStarterWitnesses and db.ItemStarterWitnesses[q] then return end
+    return w
+end
+end
+
 -- Level Guide art/Steps only: this contact never creates eligibility or enters
 -- the authenticated pickup, waypoint, ranking, chain or party/action records.
 function AT.GetLevelGuideRecordedStockContact(q,place)
@@ -1931,6 +1976,13 @@ function AT.GetLevelGuideRecordedStockContact(q,place)
     local x,y,map=point.x,point.y,point.map
     local id=q.id
     local witness=AT.ForeverObservedOfferContacts and AT.ForeverObservedOfferContacts[id]
+    local faction=safe(UnitFactionGroup,"player")
+    local activeSide=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local linked
+    if not witness then
+        witness=AT.GetLevelGuideSourceLinkedStarter(id,activeSide)
+        linked=witness~=nil
+    end
     if not witness or witness[2]~=map then return end
     local side=witness[3]
     local locale=safe(GetLocale)
@@ -1939,14 +1991,15 @@ function AT.GetLevelGuideRecordedStockContact(q,place)
     local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
     if not plain(version) or version~="1.60.1" or not build or build<witness[6]
         or (build~=71139 and build~=71309 and build~=71346) then return end
-    local faction=safe(UnitFactionGroup,"player")
-    if not (side==1 and faction=="Alliance" or side==2 and faction=="Horde") then return end
+    if activeSide~=side then return end
     local _,_,race=safe(UnitRace,"player")
     local _,_,class=safe(UnitClass,"player")
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
     if not def or def[9]~=witness[5] or not positive(race) or race~=floor(race) or not positive(class)
         or class~=floor(class) or not AT.QuestCatalogRaceAllows(def[5],race,side)
-        or not maskHas(recordedClassMask[id] or def[8],class) or field(mapInfo(map),"mapType")~=3 then return end
+        or not maskHas(recordedClassMask[id] or def[8],class) then return end
+    local mtype=field(mapInfo(map),"mapType")
+    if mtype~=3 and not (linked and mtype==2 and map>=1453 and map<=1458) then return end
     if not validPoint(x,y) or abs(witness[7]-x)+abs(witness[8]-y)>.004 then return end
     -- Any newer conflicting exact source takes priority, even if far away.
     local function agrees(rows)
