@@ -1,6 +1,7 @@
-### Player ILVL
-- The floating shortcut uses the original Nexus Quest Tools artwork with a readable `iLvL` label. It still opens the same group list, remembers its position, and can be dragged or hidden as before.
+### Quest Search
+- Shows 197 previously missing, evidence-backed prerequisites. In Mount Hyjal, A Clever Creature has eight required earlier steps and To Outfox a Demon has nine. Parallel and later quests remain collapsed; earlier steps without verified unlock evidence are optional to inspect.
+- A stats bar above the search table shows completed quests out of all matches and the filter's reward XP. Completed search results are neon green and labeled `- Completed`. The repeated top title is removed.
+- The selected chain shows reward XP with clear distinctions between game-reported, estimated, unverified, and catalog reference amounts. These are not a history of XP earned, and the guide does not add mutually exclusive rewards.
 
-### Routing and the Dungeon Guide
-- Keep verified OpenMap routes visible across delayed chart transitions on 63 tested route pairs. Paths and pins stay where they were; uncertain positions still require a replan.
-- The Dungeon Guide checks whether the tool for a selected, in-progress quest is actually in your bags. Coverage includes 20 quests across six dungeons. If the game cannot confirm the count, the guide leaves the original instructions in place.
+### Rank Quest
+- Adds verified field instructions for 27 objectives across 22 quests when those native objectives are held and unfinished. Existing pins, targets, loot stats, and quest ranking are unchanged.
