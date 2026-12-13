@@ -1,463 +1,86 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -136,6 +136,13 @@
-         GameTooltip:SetText("Flight timer")
-         GameTooltip:AddLine(widgets.from:GetText() or "",.84,.80,.72,true)
-         GameTooltip:AddLine(widgets.to:GetText() or "",.96,.93,.85,true)
-+        local sample=trip and trip.observedETA
-+        if sample and not trip.early then
-+            local rides=sample.rides==1 and "One community ride (limited sample)" or (sample.rides.." community rides")
-+            GameTooltip:AddLine(rides,.96,.79,.47,true)
-+            local range=sample.low~=sample.high and (textTime(sample.low).."–"..textTime(sample.high)) or textTime(sample.low)
-+            GameTooltip:AddLine("Observed: "..range..". Estimate, not a live ETA.",.82,.76,.68,true)
-+        end
-         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
-         GameTooltip:Show()
-     end)
-@@ -206,7 +213,7 @@
-     elseif trip.duration then
-         seconds=math.max(0,trip.duration-elapsed)
-         value=math.min(1,elapsed/trip.duration)
--        unit="TIME LEFT"
-+        unit=trip.observedETA and "EST. TIME LEFT" or "TIME LEFT"
-         if seconds<=0 then
-             note="Waiting for landing"
-         elseif trip.timingKind=="measured" then
-@@ -257,6 +264,9 @@
-             table.sort(v)
-             return #v == 2 and (v[1] + v[2]) / 2 or v[math.ceil(#v / 2)]
-         end
-+    end
-+    if tr.observed and minutes(tr.observed.seconds) then
-+        return tr.observed.seconds, true, tr.observed
-     end
-     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
-     local group = side and side[tr.from]
-@@ -320,7 +330,13 @@
-         trip = pending
-         trip.since = trip.lostAt or t
-         trip.confirmed = true
--        if not trip.cancelled then trip.duration, trip.community = lookup(trip) end
-+        if trip.observed then
-+            local _, currentBoost = speed()
-+            if currentBoost ~= trip.boost or faction() ~= trip.side then
-+                trip.key, trip.observed = nil, nil
-+            end
-+        end
-+        if not trip.cancelled then trip.duration, trip.community, trip.observedETA = lookup(trip) end
-         pending = nil
-     end
-     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
-@@ -344,6 +360,42 @@
-     tick(frame, 0.15)
- end
- 
-+local function observedProfiles(side, from, to)
-+    if safe(GetBuildInfo) ~= "1.60.1" then return end
-+    local pack = NQT.ForeverTaxiObserved and NQT.ForeverTaxiObserved[build]
-+    local routes = pack and pack[side]
-+    local fromRows = routes and routes[from]
-+    if not fromRows or not to then return fromRows end
-+    return fromRows[to]
-+end
-+
-+-- Called only for a direction with attributed same-build observations, in
-+-- the existing open-map snapshot. Both endpoint slots of each leg must be
-+-- readable and connect in order. Neither display names nor a guessed hop
-+-- (including an inferred final destination) can qualify this source.
-+local function exactObservedChain(slots, originSlot, lastSlot, legs)
-+    local count = safe(NumTaxiNodes)
-+    if not id(count) or count > 512 or originSlot > count or lastSlot > count
-+        or legs > count - 1 or slots[originSlot].state ~= 0 or slots[lastSlot].state ~= 1
-+        or not slots[originSlot].ordinary or safe(TaxiNodeGetType, originSlot) ~= "CURRENT" then return end
-+    local previous, chain, seen = originSlot, { slots[originSlot].id }, { [slots[originSlot].id] = true }
-+    for leg = 1, legs do
-+        local from = safe(TaxiGetNodeSlot, lastSlot, leg, true)
-+        local to = safe(TaxiGetNodeSlot, lastSlot, leg, false)
-+        if from ~= previous or not id(to) or to > count or not slots[to] or not slots[to].ordinary
-+            or (to == lastSlot) ~= (leg == legs) or seen[slots[to].id] then return end
-+        local kind = safe(TaxiNodeGetType, to)
-+        local state = slots[to].state
-+        if kind == "REACHABLE" then
-+            if state ~= 1 then return end
-+        elseif leg == legs or kind ~= "DISTANT" or state ~= 2 then return end
-+        previous = to
-+        local stop = slots[to].id
-+        chain[#chain + 1], seen[stop] = stop, true
-+    end
-+    return table.concat(chain, ">")
-+end
-+
- local function snapshot()
-     local getMap = FlightMapFrame and FlightMapFrame.GetMapID
-     local map = safe(getMap, FlightMapFrame)
-@@ -351,7 +403,8 @@
-     if not id(map) or type(C_TaxiMap) ~= "table" then return end
-     local list = safe(C_TaxiMap.GetAllTaxiNodes, map)
-     if type(list) ~= "table" then return end
--    local slots, origin, originName, seen = {}, nil, nil, {}
-+    local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
-+    local nodesSeen, duplicateNode = {}, false
-     if #list > 512 then return end
-     for _, raw in ipairs(list) do
-         if type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
-@@ -361,16 +414,22 @@
-             local slot = raw.slotIndex
-             if seen[slot] then return end
-             seen[slot] = true
-+            if nodesSeen[raw.nodeID] then duplicateNode = true end
-+            nodesSeen[raw.nodeID] = true
-             local state = raw.state
-             if type(issecretvalue) == "function" and issecretvalue(state) then state = nil end
--            slots[slot] = { id = raw.nodeID, name = raw.name, state = state }
-+            local layer = raw.isMapLayerTransition
-+            local ordinary = not (type(issecretvalue) == "function" and issecretvalue(layer))
-+                and (layer == nil or layer == false)
-+            slots[slot] = { id = raw.nodeID, name = raw.name, state = state, ordinary = ordinary }
-             if state == 0 or safe(TaxiNodeGetType, slot) == "CURRENT" then
-                 if origin then return end
--                origin, originName = raw.nodeID, raw.name
-+                origin, originName, originSlot = raw.nodeID, raw.name, slot
-             end
-         end
-     end
-     if not origin then return end
-+    local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
-     for slot, dst in pairs(slots) do
-         if dst.id ~= origin and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
-             local n = safe(GetNumRoutes, slot)
-@@ -387,6 +446,9 @@
-                     ids[#ids+1] = dst.id
-                     dst.chain = table.concat(ids, ">")
-                 end
-+                if exactProfiles and exactProfiles[dst.id] then
-+                    dst.observedChain = exactObservedChain(slots, originSlot, slot, n)
-+                end
-             end
-             dst.reachable = true
-         end
-@@ -407,10 +469,16 @@
-     if not (dst and dst.reachable and dst.id ~= map.origin) then return end
-     local side = faction()
-     local factor, boost = speed()
--    local key = side and factor and dst.chain and id(tonumber(build))
--        and table.concat({build, side, boost, dst.chain}, ":") or nil
-+    local profiles = observedProfiles(side, map.origin, dst.id)
-+    local chain = dst.chain
-+    if profiles then chain = dst.observedChain end
-+    local key = side and factor and chain and id(tonumber(build))
-+        and table.concat({build, side, boost, chain}, ":") or nil
-+    local observed = key and profiles and profiles[boost]
-+    if observed and observed.chain ~= chain then observed = nil end
-     pending = { at=t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
--        side=side, factor=factor, boost=boost, key=key, lostAt=onTaxi()==true and t or nil }
-+        side=side, factor=factor, boost=boost, key=key, observed=observed,
-+        lostAt=onTaxi()==true and t or nil }
-     current, dormant = nil, nil
-     armTicks()
- end
---- a/NQT/ForeverTaxiMeasured.lua
-+++ b/NQT/ForeverTaxiMeasured.lua
-@@ -182,3 +182,17 @@
- }
- 
- NQT.ForeverTaxiMeasured = measured
-+
-+
-+-- Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0
-+-- (https://creativecommons.org/licenses/by/4.0/). Condensed to unique, directed
-+-- native paths and same-build/faction/perk median and endpoint evidence.
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/flights.json
-+-- The route's newest observed stops and pooled times are separate in the source.
-+-- Do not admit routes with alternative native itineraries. These are estimates
-+-- from community rides, not this character's history or live server ETAs.
-+NQT.ForeverTaxiObserved = { ["71346"] = { Horde = {
-+        [53] = { [3242] = { [0] = { chain = "53>3242", seconds = 82, rides = 2, low = 82, high = 82 } } },
-+        [80] = { [25] = { [0] = { chain = "80>25", seconds = 69, rides = 2, low = 69, high = 69 } } },
-+        [3242] = { [53] = { [0] = { chain = "3242>53", seconds = 80, rides = 1, low = 80, high = 80 } } },
-+} } }
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -6617,6 +6617,49 @@
-         end
-         if first then return {map=map,textOnly=true,objective=detailObjective or first,hint=detail,faction=faction,team=team} end
-     end
-+    -- The normal map/dialog proof still wins. If it is not available,
-+    -- a separately witnessed outdoor recipient may name the hand-in for
-+    -- an exactly held, native-ready quest. This is never a pin or route.
-+    local function maplessReady(q,a,s,map)
-+        local Q=C_QuestLog
-+        local quest=q.id
-+        local record=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
-+        if not (type(record)=="table" and safeTitle(record[9])==q.name
-+            and q.eligible==true and q.status=="Turn in" and a.map==map and a.id==s.currentPlaceID
-+            and read(IsIndoors)==false and not (q.journeyLiveIncomplete or q.journeyActiveRepeat
-+                or q.levelingPayoutDelay or q.journeyDialogActor or q.journeyReadyElsewhere
-+                or q.journeyWingMap or q.journeySplitDungeonProgress
-+                or s.retiredPending and s.retiredPending[quest])
-+            and (not q.journeyTurnInMap or q.journeyTurnInMap==map)
-+            and (not q.journeyRankedReadyMap or q.journeyRankedReadyMap==map)
-+            and read(Q and Q.IsQuestFlaggedCompleted,quest)==false
-+            and read(Q and Q.IsFailed,quest)~=true and read(Q and Q.IsQuestDisabledForSession,quest)~=true) then return end
-+        local faction=read(UnitFactionGroup,"player")
-+        if faction~="Alliance" and faction~="Horde" then return end
-+        local index=read(Q and Q.GetLogIndexForQuestID,quest)
-+        local row=id(index) and read(Q and Q.GetInfo,index)
-+        if not (type(row)=="table" and id(row.questID) and row.questID==quest
-+            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
-+            and ordinary(row.isComplete) and (row.isComplete==nil or row.isComplete==true or row.isComplete==1)
-+            and safeTitle(row.title)==q.name) then return end
-+        local ready=read(Q and Q.ReadyForTurnIn,quest)
-+        if ready~=true and ready~=1 then return end
-+        local destination=read(Q and Q.GetQuestUiMapID,quest,true)
-+        if destination~=nil and read(AT.GetLevelGuidePlayerZoneChart,destination)~=map then return end
-+        local rows=read(Q and Q.GetQuestObjectives,quest)
-+        if type(rows)=="table" then
-+            if #rows>24 then return end
-+            for i,o in ipairs(rows) do
-+                if i>24 or not ordinary(o) or type(o)~="table" or not ordinary(o.finished)
-+                    or o.finished==false then return end
-+            end
-+        end
-+        local actor,area,neighborhood=read(AT.GetRankQuestRecordedReadyRecipient,quest,map,a.name)
-+        actor,area,neighborhood=safeTitle(actor),safeTitle(area),safeTitle(neighborhood)
-+        if not actor or not area or area~=a.name
-+            or q.journeyTurnInActor and actor~=q.journeyTurnInActor then return end
-+        return {map=map,actor=actor,textOnly=true,faction=faction,neighborhood=neighborhood}
-+    end
-     function pane:ReadCurrentWork()
-         local s,Q=w.result,C_QuestLog
-         local map=s and s.currentMap
-@@ -6640,7 +6683,10 @@
-                         local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
-                         -- An exact conflicting chart wins over a native
-                         -- quest's associated area, even without local POIs.
--                        if not data and phase=="objectives" then data=maplessObjective(q,a,s,map) end
-+                        if not data then
-+                            if phase=="objectives" then data=maplessObjective(q,a,s,map)
-+                            elseif phase=="turn_in" then data=maplessReady(q,a,s,map) end
-+                        end
-                         local actor=data and safeTitle(data.actor)
-                         if data and data.map==map and (phase~="turn_in" or actor) then
-                             local xp=id(q.exactXP) and q.exactXP or 0
-@@ -6660,7 +6706,8 @@
-                                 end
-                                 best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
-                                     name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
--                                    hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,xp=xp,quest=q,place=a}
-+                                    hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,
-+                                    neighborhood=data.neighborhood,xp=xp,quest=q,place=a}
-                             end
-                         end
-                     end
-@@ -6673,7 +6720,8 @@
-         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
-             and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
-             and a.x==b.x and a.y==b.y and a.textOnly==b.textOnly and a.faction==b.faction
--            and (not a.textOnly or a.objective==b.objective and a.hint==b.hint and a.team==b.team)
-+            and (not a.textOnly or a.objective==b.objective and a.hint==b.hint
-+                and a.team==b.team and a.neighborhood==b.neighborhood)
-     end
-     pane.localWork=theme.button(pane,"Review local quest",143,28,0,0,function(b)
-         local intent=pane.workPress
-@@ -6842,19 +6890,26 @@
-             local q=self.work
-             self.title:SetText(q.phase=="turn_in" and "Turn in a quest here"
-                 or q.textOnly and "Continue your current quest" or "Continue a quest here")
--            self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,q.actor)
-+            local recipient=q.actor and q.actor..(q.neighborhood and " in "..q.neighborhood or "")
-+            self.summary:SetText(q.phase=="turn_in" and ("%s / Return to %s."):format(q.name,recipient)
-                 or q.name.."\n"..(q.hint or q.objective or "Review your current objectives."))
-             self.afterSlot=why=="full" and q.phase=="turn_in"
-                 and afterFreeSlot(w.result,frame.activityContextForBoard,frame.activityCache,q,areas) or nil
-             self.next:SetText(self.afterSlot and ("After hand-in, recheck %s with the same NPC when a slot opens."):format(self.afterSlot.name)
-                 or why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
-                 or "No new leveling pickup is verified. This quest is already in your log.")
--            self.localWork.caption:SetText(q.textOnly and "Review quest steps" or "Review local quest")
-+            self.localWork.caption:SetText(q.textOnly and q.phase=="turn_in" and "Review hand-in"
-+                or q.textOnly and "Review quest steps" or "Review local quest")
-             local actionY=154
-             if q.textOnly then
--                self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
--                self.next:SetText((q.hint and ("Current objective: "..q.objective.."\n") or "")
--                    ..(q.team or "")..(why=="full" and "Quest log full. " or "").."No verified route for this step.")
-+                self.tag:SetText(q.phase=="turn_in" and "NEXT ACTION / READY TO HAND IN"
-+                    or "NEXT ACTION / ALREADY IN YOUR LOG")
-+                local detail=q.phase=="turn_in" and (self.afterSlot
-+                    and ("After hand-in, recheck "..self.afterSlot.name.." with the same NPC. ")
-+                    or why=="full" and "Hand in to free a quest slot. " or "The game reports this quest ready. ")
-+                    or (q.hint and ("Current objective: "..q.objective.."\n") or "")
-+                        ..(q.team or "")..(why=="full" and "Quest log full. " or "")
-+                self.next:SetText(detail.."No verified route for this step.")
-                 local width=self:GetWidth()
-                 local compact=width<490
-                 local body,note=compact and 82 or 61,compact and 58 or 45
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1797
-+## Version: 1.5.1798
+-## Version: 1.5.1798
++## Version: 1.5.1799
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -1212,11 +1212,11 @@
-     verified[from]=nil
-     return D,sx,sy,witness
+--- a/NQT/PlayerILVL.lua
++++ b/NQT/PlayerILVL.lua
+@@ -2,7 +2,7 @@
+ local frame,window,shortcut,scroll,body,summary,hooked
+ local active,ownRequest=false,false
+ local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
+-local pending,timer,hover,nextInspect,rangeUntil
++local pending,timer,hover,nextInspect,rangeUntil,busyTimer
+ local generation=0
+ local interval,timeout,ttl=2.25,4,120
+ local worker
+@@ -42,17 +42,29 @@
+     return r and id(r.unit)==r.guid and safe(UnitIsConnected,r.unit)~=false
+         and safe(CanInspect,r.unit,false)==true
  end
---- Only a real direct stock Zone pin can sponsor missing intermediate
---- coordinate projections. The two native endpoint anchors still have
---- to be readable; pre-existing overview and special-floor routes are
---- separate. This cannot authorize a terrain edge or arrival.
--local function directProjectionOwner(D,from,to,coastOpen)
-+-- A direct, actively owned Zone pin can sponsor clean missing intermediate
-+-- projections for an already searched ordinary path. The two native
-+-- endpoints are still readable, and overview/special floors are separate.
-+-- No new terrain, placement or arrival authority.
-+local function directProjectionOwner(D,from,to,coastOpen,allowOpen)
-     local maps,character,db=C_Map,AT.char,AT.db
-     if not maps or type(character)~="table" or not db or db.enabled==false or db.showQuestRoute==false
-         or type(AT.ProjectExactColdWalkChart)~="function" or not (D.world==0 or D.world==1)
-@@ -1230,6 +1230,9 @@
-     if side~=1 and side~=2 then return end
-     local root=D.world==0 and 1415 or 1414
-     local types=Enum and Enum.UIMapType
-+    local open,openStable,openReader,atlas,worlds,tiles,components,endpointFlags,topology,build,hazards,decidedOpen
-+    local buildRead,sideRead=GetBuildInfo,UnitFactionGroup
-+    local floorProof,endpointProof,chartProof=AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin,AT.ProjectExactColdWalkChart
-     local function typed(map,kind,parent)
-         local row=call(meta,map)
-         if not clean(row) or type(row)~="table" then return false end
-@@ -1252,12 +1255,54 @@
-         local q,kind=call(AT.GetWalkingNavigationID)
-         local has=call(hasPin)
-         if not (finite(map) and map==from.map and finite(q) and q==-1 and clean(kind) and kind=="waypoint"
--            and clean(has) and has==(not coastOpen) and off(IsIndoors) and off(IsInInstance)
-+            and clean(has) and (has==true or has==false) and off(IsIndoors) and off(IsInInstance)
-             and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
-             and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return false end
--        -- The only non-stock caller is the two already-signed same-Zone
--        -- coastal corridors. Never offer this proof to general projection.
-+        -- Read OpenMap only after a positive no-stock result, and only
-+        -- once this actual ordinary projection fallback is necessary.
-+        if allowOpen and not coastOpen and not decidedOpen and has==false then
-+            decidedOpen=true
-+            -- Cross-Zone chart-edge rendering is separately qualified.
-+            if from.map~=to.map or from.coldCapitalSource or from.surveyedNarrowOrigin or from.manualTaxiPaint then return false end
-+            openReader=AT.GetDirectOpenMapWalkProjectionOwner
-+            local receipt,stable=call(openReader,to)
-+            if type(receipt)~="function" or type(stable)~="function" then return false end
-+            atlas=AT.NQTDB
-+            worlds=atlas and atlas.RouteWorlds
-+            if not worlds or not rawequal(worlds[D.world],D) then return false end
-+            tiles,components,endpointFlags,topology=D.tiles,atlas.DryComponents,D.endpointFlags2,D.topologyProof
-+            build=select(2,call(buildRead))
-+            hazards=factionHazards(D.world)
-+            if not (clean(build) and (build=="71139" or build=="71309" or build=="71346") and hazards) then return false end
-+            open,openStable=receipt,stable
-+        end
-+        if has~=(not (coastOpen or open)) then return false end
-+        -- Coastal authority is still only the original two exact corridors.
-         if coastOpen then return from.map==to.map and coastOpen() end
-+        if open then
-+            local function scope()
-+                local live=select(2,call(buildRead))
-+                return clean(live) and live==build and playerSide()==side
-+                    and rawequal(GetBuildInfo,buildRead) and rawequal(UnitFactionGroup,sideRead)
-+                    and rawequal(AT.GetDirectOpenMapWalkProjectionOwner,openReader)
-+                    and rawequal(AT.IsRecoveredWaypointOriginGround,floorProof)
-+                    and rawequal(AT.IsBundledColdOutdoorPin,endpointProof) and rawequal(AT.ProjectExactColdWalkChart,chartProof)
-+                    and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds) and rawequal(worlds[D.world],D)
-+                    and rawequal(D.tiles,tiles) and rawequal(atlas.DryComponents,components)
-+                    and rawequal(D.endpointFlags2,endpointFlags) and rawequal(D.topologyProof,topology)
-+                    and rawequal(factionHazards(D.world),hazards)
-+                    and rawequal(C_Map,maps) and rawequal(maps.GetMapPosFromWorldPos,inv)
-+                    and rawequal(maps.GetWorldPosFromMapPos,fwd) and rawequal(maps.GetMapInfo,meta)
-+                    and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.GetBestMapForUnit,best)
-+                    and rawequal(maps.IsCityMap,isCity) and rawequal(UnitPosition,body)
-+            end
-+            if not scope() or not open() then return false end
-+            local active=call(best,"player")
-+            return finite(active) and active==from.map and off(IsIndoors) and off(IsInInstance)
-+                and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(IsFalling)
-+                and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
-+                and scope() and openStable()
-+        end
-         local p=call(AT.GetNativeUserWaypoint)
-         return clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
-             and p.map==to.map and p.x==to.x and p.y==to.y
-@@ -1287,9 +1332,16 @@
-         local live={map=from.map,x=a,y=b}
-         local w,x,y=project(live)
-         local wx,wy,z,world=call(body,"player")
--        return w==D.world and finite(world) and world==w and finite(wx) and finite(wy) and finite(z)
-+        local valid=w==D.world and finite(world) and world==w and finite(wx) and finite(wy) and finite(z)
-             and (X-x)^2+(Y-y)^2<=18^2 and (wx-x)^2+(wy-y)^2<=.10^2
-             and call(AT.IsRecoveredWaypointOriginGround,live,w,x,y,z)==true and still()
-+        if not valid or not open then return valid end
-+        local a,b,c,d=call(body,"player")
-+        return finite(a) and finite(b) and finite(c) and finite(d) and d==w
-+            and (a-wx)^2+(b-wy)^2<=.03^2 and abs(c-z)<=.20
-+            and rawequal(UnitPosition,body) and rawequal(AT.IsRecoveredWaypointOriginGround,floorProof)
-+            and rawequal(AT.IsBundledColdOutdoorPin,endpointProof)
-+            and rawequal(AT.ProjectExactColdWalkChart,chartProof) and openStable()
-     end
-     if not verify() then return end
-     if from.map==to.map then return verify end
-@@ -1422,7 +1474,7 @@
-                         -- A reverse search uses swapped computational
-                         -- endpoints, not swapped native pin ownership.
-                         decision,parentProof,parentChart=directProjectionOwner(D,
--                            authority and authority.origin or from,authority and authority.goal or to)
-+                            authority and authority.origin or from,authority and authority.goal or to,nil,true)
-                         decision=decision or false
-                     end
-                     if decision then
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -2453,6 +2453,41 @@
-     return pin,native or open,now,native and "native" or "openmap"
- end
- 
-+-- Exact manual OpenMap placement authority for an already searched
-+-- ordinary path with clean inverse gaps, never for arrival, normalizing
-+-- an overview pin, or selecting a different endpoint.
-+function AT.GetDirectOpenMapWalkProjectionOwner(goal)
-+    if not goodPlace(goal) then return end
-+    local maps,character,db=C_Map,AT.char,AT.db
-+    local read=AT.GetManualTaxiWalkingPin
-+    local pin,owner,epoch,kind=safe(read,goal.map)
-+    if not (clean(kind) and kind=="openmap" and owner and exactDryRetryGoal(pin,goal)) then return end
-+    local api,addon,resolver=openMapAPISeen,openMapAddonSeen,openMapResolverSeen
-+    local mod,waypoint=openMapOwner,openMapReader
-+    local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
-+    local function unchanged()
-+        return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,db)
-+            and db and db.enabled~=false and db.showQuestRoute~=false and epoch==nativePinPlacementRevision
-+            and rawequal(AT.GetManualTaxiWalkingPin,read) and rawequal(maps.GetUserWaypoint,get)
-+            and rawequal(maps.HasUserWaypoint,has) and nativeRoutingOwner==nil
-+            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolver)
-+            and rawequal(openMapOwner,mod) and rawequal(openMapReader,waypoint)
-+            and rawequal(mod.WaypointPoint,waypoint) and rawequal(openMapWalkOwner,owner)
-+    end
-+    local function verified()
-+        if not unchanged() then return false end
-+        local live,observed,revision,source=safe(read,goal.map)
-+        if not (clean(source) and source=="openmap" and rawequal(observed,owner)
-+            and revision==epoch and exactDryRetryGoal(live,goal) and unchanged()) then return false end
-+        local point,provider,present=openMapWaypoint()
-+        local a,b=pcall(has)
-+        local c,d=pcall(get)
-+        return present==true and rawequal(provider,mod) and exactDryRetryGoal(point,goal)
-+            and a and c and clean(b) and b==false and clean(d) and d==nil and unchanged()
-+    end
-+    if verified() then return verified,unchanged end
+-local function inspectBusy() return shown(InspectFrame) or shown(InspectPaperDollFrame) end
++local function inspectVisible(f)
++    if not f then return false end
++    local visible=safe(f.IsVisible,f)
++    if visible~=nil then return visible==true end
++    return safe(f.IsShown,f)==true
 +end
-+
- function AT.RevokeStationaryNativePinHold()
-     nativePinPlacementRevision=nativePinPlacementRevision+1
-     if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end
++local function inspectBusy()
++    -- Blizzard leaves the selected paper-doll tab shown when its parent
++    -- closes. Native Inspect owns the channel only while a view is visible.
++    return inspectVisible(InspectFrame) or inspectVisible(InspectPaperDollFrame)
++        or (inspectVisible(PlayerSpellsFrame) and safe(PlayerSpellsFrame.IsInspecting,PlayerSpellsFrame)==true)
++end
+ local function schedule(delay)
+     if not active or timer or not C_Timer or not C_Timer.NewTimer then return end
+     local g=generation
+     timer=C_Timer.NewTimer(delay or .05,function()
+         if g~=generation then return end
+-        timer=nil;worker()
++        timer,busyTimer=nil,nil;worker()
+     end)
+ end
+ local function clearTimer()
+     if timer then timer:Cancel();timer=nil end
++    busyTimer=nil
+ end
+ local function add(unit)
+     local guid=id(unit)
+@@ -207,6 +219,18 @@
+ local function interest()
+     return shown(window) or (hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid])
+ end
++local hookedInspectFrames=setmetatable({},{__mode="k"})
++local function inspectClosed()
++    if not active or not interest() or inspectBusy() then return end
++    -- Only replace the busy retry, never an owned reply or cadence timer.
++    if busyTimer and timer==busyTimer then clearTimer() end
++    schedule()
++end
++local function hookInspectClose(f)
++    if f and not hookedInspectFrames[f] and type(f.HookScript)=="function" then
++        hookedInspectFrames[f]=pcall(f.HookScript,f,"OnHide",inspectClosed) or nil
++    end
++end
+ worker=function()
+     if not active or not interest() then return end
+     local t=now()
+@@ -216,8 +240,11 @@
+     end
+     if not canRead() or combat() then paint();return end
+     if inspectBusy() then
++        hookInspectClose(InspectFrame)
++        hookInspectClose(InspectPaperDollFrame)
++        hookInspectClose(PlayerSpellsFrame)
+         paint()
+-        if shown(window) and t<(rangeUntil or 0) then schedule(4) end
++        if shown(window) and t<(rangeUntil or 0) then schedule(4);busyTimer=timer end
+         return
+     end
+     local function eligible(r)
