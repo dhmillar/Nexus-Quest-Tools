@@ -648,8 +648,9 @@ local function verifiedTimedPickup(row,source,area,snapshot)
 end
 -- This first-action preference is not a new forecast or XP/hour rate.
 -- Prefer comparable exact work here when the competing payout requires
--- a documented extra chart after pickup or only documented timed work. Mixed,
--- ordinary, unknown or estimated alternatives keep their original rank.
+-- a documented extra chart after pickup or only documented timed work.
+-- Do not require every extra chart to serve the same purpose; ordinary,
+-- unknown and estimated work, or a mix with timed-only work, keep their rank.
 local function preferCoherentLocalPayout(candidates,snapshot,slots)
     local first=candidates[1]
     local a=first and first.area
@@ -658,6 +659,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         and a.preferredUnknown==0 and a.preferredEstimated==0
         and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
     local reported,count,destination,multiple,hasReport,kind,departure=0,0
+    local fields,deliveries=0,0
     for _,row in ipairs(a.rows) do
         if row.actionable and not row.partyDeferred and not knownNoXP(row) then
             local source=a.sources[row.id]
@@ -666,15 +668,17 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
             if not d and not row.completionWindow and row.crossChartWork==a.name and safeTitle(row.crossChartWork)
                 and id(source.offerMap) and source.offerMap~=a.map and source.offerMap~=snapshot.currentMap
                 and source.offerPlaceID=="zone:"..source.offerMap and safeTitle(row.offerPlaceName)
-                and (not kind or kind=="field") then
+                and kind~="timed" then
                 -- The exact signed field assignment already proved a
                 -- different work chart. Compare that hurdle without adding an
                 -- ETA or making a pickup along the current path less useful.
-                kind,destination="field",a.name
+                fields=fields+1
+                kind="field"
                 if departure and departure~=row.offerPlaceName then multiple=true end
                 departure=row.offerPlaceName
             elseif source.offerMap==a.map and d and id(d.map) and d.map~=a.map and safeTitle(d.area)
-                and (not kind or kind=="delivery") then
+                and kind~="timed" then
+                deliveries=deliveries+1
                 kind="delivery"
                 if destination and destination~=d.area then multiple=true end
                 destination=d.area
@@ -687,6 +691,8 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         end
     end
     if reported~=a.preferredVerified or not id(count) or count~=a.preferredCount-a.preferredZero then return end
+    if fields>0 and deliveries>0 then kind="mixed";destination=nil
+    elseif kind=="field" then destination=a.name end
     for i=2,#candidates do
         local localArea=candidates[i]
         if localArea.tier~=2 then break end
@@ -702,6 +708,8 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
                     pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
                         count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil,
                         fieldWork=kind=="field" or nil,pickupChart=kind=="field" and not multiple and departure or nil,
+                        mixedTravel=kind=="mixed" or nil,fieldCount=kind=="mixed" and fields or nil,
+                        deliveryCount=kind=="mixed" and deliveries or nil,
                         timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil}
                 end
             end
@@ -1851,7 +1859,11 @@ function AT.FormatLevelingDecisionLine(receipt)
             :format(a.name,rewardNumber(advance.localXP),b.name)
     end
     local r=receipt.localPayout
-    if r and r.fieldWork then
+    if r and r.mixedTravel then
+        return ("%s: %s XP here%s. %s: %s XP; every quest needs another zone. Travel time unknown.")
+            :format(a.name,rewardNumber(r.reported),r.carriedPreparation and " with materials in bags" or "",
+                b.name,rewardNumber(r.comparedReported))
+    elseif r and r.fieldWork then
         return ("%s: %s XP here%s. %s: %s XP after field work; pick up in %s. Travel time unknown.")
             :format(a.name,rewardNumber(r.reported),r.carriedPreparation and " with materials in bags" or "",
                 b.name,rewardNumber(r.comparedReported),r.pickupChart or "other zones")
@@ -1909,7 +1921,11 @@ local function showDecisionReceipt(button)
             .85,.84,.75,true)
     end
     local r=decision.localPayout
-    if r and r.fieldWork then
+    if r and r.mixedTravel then
+        tip:AddLine(("%s reported XP from verified work and hand-ins here. The %s XP in the other plan requires another zone for every quest: %d cross-zone field pickup%s and %d off-zone hand-in%s. Travel time is unknown.")
+            :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),r.fieldCount,r.fieldCount==1 and "" or "s",
+                r.deliveryCount,r.deliveryCount==1 and "" or "s"),.85,.84,.75,true)
+    elseif r and r.fieldWork then
         tip:AddLine(("%s reported XP from verified work and hand-in here. The %s XP alternative has pickups in %s before the objectives in %s. Travel time is unknown.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),r.pickupChart or "other zones",decision.compared.name),
             .85,.84,.75,true)
@@ -5310,7 +5326,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 upside=r.compared.name.." / more total XP"
             elseif r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
-                upside=r.compared.name..(r.localPayout.fieldWork and " / pickup in another zone"
+                upside=r.compared.name..(r.localPayout.mixedTravel and " / extra zone on every quest"
+                    or r.localPayout.fieldWork and " / pickup in another zone"
                     or r.localPayout.timed and " / timed work"
                     or r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
             elseif r and r.compared and not r.incompleteComparison then

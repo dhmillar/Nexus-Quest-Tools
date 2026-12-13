@@ -3449,6 +3449,7 @@ function AT.InitQuestRoute()
     observer=CreateFrame("Frame")
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
     local interiorWake,manualWake,selectedEndpointWake,indoorPinWake
+    local manualChartWake,otherNormalEvent
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -3520,6 +3521,10 @@ function AT.InitQuestRoute()
             else return end
         else
             normalEvent=true
+            if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
+                and ordinary(questID) and questID==nil then
+                if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual end
+            else otherNormalEvent=true end
             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
                 nativeChanged=true
             end
@@ -3534,7 +3539,7 @@ function AT.InitQuestRoute()
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end
         if event=="PLAYER_REGEN_ENABLED" and not wantRoute() then
-            if not eventPending then normalEvent=nil end
+            if not eventPending then normalEvent,manualChartWake,otherNormalEvent=nil,nil,nil end
             pcall(updateStockQuestArrow);updateObserver();return
         end
         if eventPending then return end
@@ -3544,7 +3549,9 @@ function AT.InitQuestRoute()
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
+            local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
             interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
+            manualChartWake,otherNormalEvent=nil,nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
@@ -3590,7 +3597,14 @@ function AT.InitQuestRoute()
                     -- The first positively off-taxi control signal consumes
                     -- this receipt even if the dry state is still unreadable.
                     setTaxiRouteReceipts(taxiAuto,nil)
-                    wakingManual=not normal and currentManualTaxiGround(manual)
+                    -- Zone notifications often share this control signal.
+                    -- They may wake the usual route poll, but only this
+                    -- same one-shot pin receipt can paint on completion.
+                    local chart=chartManual and call(manual.best,"player")
+                    if not normal or finite(chart) and chart~=manual.map then
+                        wakingManual=currentManualTaxiGround(manual)
+                        if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
+                    end
                     if wakingManual then manualTaxiWake=wakingManual end
                 elseif leftInterior and indoorManual==leftInterior and routeStatus=="interior" then
                     -- Consume this one observation. The event alone does

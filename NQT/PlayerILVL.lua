@@ -389,7 +389,8 @@ local function statsMessage(prefix,payload,channel,sender)
     local receipt=stats.request
     if not statsVisible() or not receipt or t>=receipt.replyUntil then return end
     local key,to,from,raw=payload:match("^R1:(%d+%.%d+):([^:]+):([^:]+):([%d,%-]+)$")
-    if key~=receipt.token or not statsGUID(from) or stats.data[from] then return end
+    if key~=receipt.token or not statsGUID(from) or stats.data[from]
+        or receipt.inventoryChanged and receipt.inventoryChanged[from] then return end
     local proof=groupProof()
     applyStatsScope(proof)
     if not proof or receipt.key~=proof.key or proof.channel~=channel
@@ -423,6 +424,81 @@ local function equippedLink(link)
     if not item and link:match("^item:[%d:%-]+$") then item=link:match("^item:(%d+)") end
     item=item and tonumber(item)
     return item and item>0 and item<2147483648 and item or nil
+end
+-- Supplemental text comes only from Blizzard's exact typed inventory
+-- lines for the same inspected item. No localized string is interpreted
+-- as a rating or added to the sparse GetItemStats totals.
+local enhancementBuilds={[71139]=true,[71309]=true,[71346]=true}
+local slotCaption={[1]="Head",[2]="Neck",[3]="Shoulder",[5]="Chest",[6]="Waist",[7]="Legs",[8]="Feet",
+    [9]="Wrist",[10]="Hands",[11]="Ring 1",[12]="Ring 2",[13]="Trinket 1",[14]="Trinket 2",
+    [15]="Back",[16]="Main hand",[17]="Off hand",[18]="Ranged"}
+local function gearField(t,k)
+    if plain(t) and type(t)=="table" then
+        local v=t[k]
+        if plain(v) then return v end
+    end
+end
+local function gearTooltipAPI()
+    local version,build=safe(GetBuildInfo)
+    if version~="1.60.1" or not enhancementBuilds[tonumber(build)] then return end
+    local kinds=Enum and Enum.TooltipDataLineType
+    local enum=Enum and Enum.TooltipDataType
+    local item,ench,gem=gearField(enum,"Item"),gearField(kinds,"ItemEnchantmentPermanent"),gearField(kinds,"GemSocketEnchantment")
+    local getter=C_TooltipInfo and C_TooltipInfo.GetInventoryItem
+    if finite(item) and finite(ench) and finite(gem) and ench~=gem and type(getter)=="function" then
+        return getter,item,ench,gem
+    end
+end
+local function enhancementHints(link)
+    -- A full equipped item link has an enchant field followed by four
+    -- socket fields. Positive fields only bound which slots we inspect;
+    -- a missing or zero field is not used to assert a missing enhancement.
+    local e,g1,g2,g3,g4=link:match("|Hitem:%d+:([%d]*):([%d]*):([%d]*):([%d]*):([%d]*):")
+    if not e then return end
+    local function positive(v)
+        local n=tonumber(v)
+        return n and n>0 and n<2147483648
+    end
+    local gems=0
+    for _,g in ipairs({g1,g2,g3,g4}) do if positive(g) then gems=gems+1 end end
+    return positive(e),gems
+end
+local function gearCaption(v)
+    if type(v)~="string" or #v>240 then return end
+    v=v:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|n"," "):gsub("%s+"," "):gsub("^ ",""):gsub(" $","")
+    if v~="" and not v:find("[|%c]") then return v end
+end
+local function recordEnhancements(p,r,slot,link,item,api)
+    local hasEnchant,hasGem=enhancementHints(link)
+    if not hasEnchant and (not hasGem or hasGem==0) then return end
+    p.enhancedSlots=p.enhancedSlots+1
+    local fetch,itemKind,enchKind,gemKind=unpack(api)
+    local data=safe(fetch,r.unit,slot)
+    -- Confirm the link is still the full exact equipped variant after
+    -- the native read, not another inspected unit or a same-ID swap.
+    if not statsVisible() or not available(r) or combat() or inspectBusy()
+        or safe(GetInventoryItemLink,r.unit,slot)~=link then return false end
+    local lines=gearField(data,"lines")
+    if gearField(data,"id")~=item or gearField(data,"type")~=itemKind or type(lines)~="table" then return end
+    local enchantFound,gemFound,seen=false,0,{}
+    for i=1,math.min(#lines,64) do
+        local line=gearField(lines,i)
+        local k=gearField(line,"type")
+        local kind=k==enchKind and hasEnchant and "Enchant" or k==gemKind and hasGem>0 and "Gem"
+        if kind then
+            local left,right=gearCaption(gearField(line,"leftText")),gearCaption(gearField(line,"rightText"))
+            local value=left and right and left~=right and (left.." · "..right) or left or right
+            if value and #value<=240 then
+                if kind=="Enchant" then enchantFound=true else gemFound=gemFound+1 end
+            end
+            if value and #value<=240 and not seen[kind..value] then
+                seen[kind..value]=true
+                if #p.enhancements<10 then p.enhancements[#p.enhancements+1]=slotCaption[slot].." · "..kind..": "..value
+                else p.moreEnhancements=p.moreEnhancements+1 end
+            end
+        end
+    end
+    if (not hasEnchant or enchantFound) and gemFound>=hasGem then p.enhancementSlotsRead=p.enhancementSlotsRead+1 end
 end
 -- The stat table is sparse. Accept explicit, mode-specific legacy keys
 -- when the shared key is absent; never add shared and typed aliases on
@@ -469,28 +545,42 @@ local function captureGear(r,request)
         and now()<request.deadline and available(r) and not combat() and not inspectBusy()) then return end
     local t=now()
     for i,due in pairs(gearLoads) do if due<=t then gearLoads[i]=nil end end
-    local p={owner=AT.char,player=id("player"),untilTime=t+gearTTL,values={},waiting={},unknown={},read=0,links=0,proven=0}
+    local p={owner=AT.char,player=id("player"),untilTime=t+gearTTL,values={},waiting={},unknown={},read=0,links=0,proven=0,unlinked=0}
     if not p.player then return end
     local loads={}
+    local enhancementAPI={gearTooltipAPI()}
+    if enhancementAPI[1] then
+        p.enhancedSlots,p.enhancementSlotsRead,p.moreEnhancements,p.enhancements=0,0,0,{}
+    end
     for _,slot in ipairs(combatSlots) do
         local link=safe(GetInventoryItemLink,r.unit,slot)
         local item=equippedLink(link)
         if item then
             p.links=p.links+1
-            local cached=safe(C_Item.IsItemDataCachedByID,item)
-            if cached~=false and scoreItemGear(p,link,cached==true) then p.read=p.read+1
-            elseif type(C_Item.RequestLoadItemDataByID)=="function" then
-                local entries=p.waiting[item]
-                if not entries then entries={};p.waiting[item]=entries end
-                entries[#entries+1]=link
-                if not gearLoads[item] then gearLoads[item]=t+45;loads[#loads+1]=item end
+            if not enhancementAPI[1] or recordEnhancements(p,r,slot,link,item,enhancementAPI)~=false then
+                local cached=safe(C_Item.IsItemDataCachedByID,item)
+                if cached~=false and scoreItemGear(p,link,cached==true) then p.read=p.read+1
+                elseif type(C_Item.RequestLoadItemDataByID)=="function" then
+                    local entries=p.waiting[item]
+                    if not entries then entries={};p.waiting[item]=entries end
+                    entries[#entries+1]=link
+                    if not gearLoads[item] then gearLoads[item]=t+45;loads[#loads+1]=item end
+                end
+            end
+        else
+            -- The stock Inspect paper doll can confirm an equipped item ID
+            -- even when its full link has not arrived. Never substitute the
+            -- ID for the link (random properties and variants could differ).
+            local occupied=safe(GetInventoryItemID,r.unit,slot)
+            if finite(occupied) and occupied%1==0 and occupied>0 and occupied<2147483648 then
+                p.unlinked=p.unlinked+1
             end
         end
     end
     -- INSPECT_READY can carry iLvL without any readable inventory links.
     -- Do not cache that as a gear snapshot; the existing bounded Inspect
     -- retry may still receive real links on the next owned result.
-    if p.links==0 then return end
+    if p.links==0 or enhancementAPI[1] and (not statsVisible() or not available(r) or combat() or inspectBusy()) then return end
     gearCache[r.guid]=p
     -- Fetch only the inspect-owned item IDs that the client didn't have.
     -- Replays use the captured links, not the now-global inspect target.
@@ -514,6 +604,9 @@ local function gearLoaded(item,success)
     end
     if changed then queueStatsPaint() end
 end
+local function pendingGearLink(p)
+    return not p or p.unlinked>0
+end
 local function gearCells(p,width)
     local v=p.values
     local suffix=width<350 and "r" or " rtg"
@@ -528,8 +621,13 @@ local function gearCells(p,width)
     -- as a second ranged-only bonus. The label tells which is shown.
     local m=stats.mode
     local range=m==2 and v[9]~=nil and v[9]~=0
-    local apName=range and (width<360 and "Rng AP " or "Ranged AP ") or (width<360 and "AP " or "Attack Power ")
-    return {"Crit "..value(m,suffix),"Hit "..value(m+3,suffix),"Spell Power "..value(7),apName..value(range and 9 or 8)}
+    local apName=width<360 and "AP " or "Attack Power "
+    local ap=apName..value(8)
+    if range then
+        local ranged=(width<360 and "Rng AP " or "Ranged AP ")..value(9)
+        ap=v[8]~=nil and v[8]~=0 and (ap.." · "..ranged) or ranged
+    end
+    return {"Crit "..value(m,suffix),"Hit "..value(m+3,suffix),"Spell Power "..value(7),ap}
 end
 
 local function retireStatsView(revoke)
@@ -539,7 +637,10 @@ local function retireStatsView(revoke)
         -- survive a toggle; incomplete receipts need a fresh inspect.
         for guid,p in pairs(gearCache) do if next(p.waiting) then gearCache[guid]=nil end end
     end
-    if frame and frame.UnregisterEvent then frame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+    if frame and frame.UnregisterEvent then
+        frame:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+        frame:UnregisterEvent("UNIT_INVENTORY_CHANGED")
+    end
     if revoke then resetStatsScope()
     else
         stats.request,stats.data,stats.refreshAfterCombat=nil,{},nil
@@ -556,6 +657,7 @@ local function activateStatsView()
     if statsPrefix() then listenForStats() end
     if canReadGear() then
         pcall(frame.RegisterEvent,frame,"ITEM_DATA_LOAD_RESULT")
+        pcall(frame.RegisterEvent,frame,"UNIT_INVENTORY_CHANGED")
         -- Existing item-level results should not impose the old attempt's
         -- 15-second backoff on the newly requested gear snapshot.
         local supplement
@@ -748,6 +850,62 @@ local function rowTextLayout(row,width,extra,hasStats)
     end
     return math.max(42,y+2)
 end
+local function hideGearTooltip(hit)
+    if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,hit)==true then safe(GameTooltip.Hide,GameTooltip) end
+end
+local function gearHover(row,p)
+    local hit=row.gearHover
+    if p and not hit and GameTooltip then
+        hit=CreateFrame("Frame",nil,row)
+        row.gearHover=hit
+        hit:Hide()
+        if type(hit.SetMouseMotionEnabled)~="function" or type(hit.SetMouseClickEnabled)~="function" then return end
+        hit:SetMouseClickEnabled(false);hit:SetMouseMotionEnabled(true)
+        if hit.SetPropagateMouseMotion then hit:SetPropagateMouseMotion(true) end
+        hit:SetAllPoints(row.statSource)
+        local underline=hit:CreateTexture(nil,"ARTWORK")
+        underline:SetPoint("BOTTOMLEFT",hit,"BOTTOMLEFT",0,-1)
+        underline:SetPoint("BOTTOMRIGHT",hit,"BOTTOMRIGHT",0,-1)
+        underline:SetHeight(1);underline:SetColorTexture(.71,.61,.40,.72)
+        hit:SetScript("OnLeave",hideGearTooltip)
+        hit:SetScript("OnHide",hideGearTooltip)
+        hit:SetScript("OnEnter",function(self)
+            local r=roster[row.owner]
+            local proof=row.gearHoverEvidence
+            if not statsVisible() or not proof or gearFor(r)~=proof or not row.statSource:IsShown() then return end
+            local y=safe(scroll.GetVerticalScroll,scroll)
+            local h=safe(scroll.GetHeight,scroll)
+            if finite(y) and finite(h) and h>0 and (row.nqtY+row:GetHeight()<=y or row.nqtY>=y+h) then return end
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            GameTooltip:SetText("Inspected gear details")
+            GameTooltip:AddLine("Base gear bonuses only, not live character totals.",.91,.86,.72,true)
+            GameTooltip:AddLine(("%d/%d linked items read for base stats"):format(proof.read,proof.links),.80,.77,.66,true)
+            if proof.unlinked>0 then
+                GameTooltip:AddLine(("%d equipped item links not yet readable"):format(proof.unlinked),.92,.69,.52,true)
+            end
+            GameTooltip:AddLine("Crit and Hit are rating, not percentages. Generic AP and ranged-only AP are separate bonuses.",.82,.83,.81,true)
+            if proof.enhancements and #proof.enhancements>0 then
+                GameTooltip:AddLine("Native enchant and gem descriptions. Not added to the gear totals.",.82,.83,.81,true)
+                for _,text in ipairs(proof.enhancements) do GameTooltip:AddLine(text,.92,.84,.63,true) end
+                if proof.moreEnhancements>0 then
+                    GameTooltip:AddLine(("+%d additional reported lines"):format(proof.moreEnhancements),.78,.77,.72,true)
+                end
+            elseif proof.enhancedSlots and proof.enhancedSlots>0 then
+                GameTooltip:AddLine("WoW did not provide readable enchant or gem details for these items.",.82,.83,.81,true)
+            end
+            if proof.enhancedSlots and proof.enhancementSlotsRead<proof.enhancedSlots then
+                GameTooltip:AddLine("Some linked enhancements could not be confirmed.",.81,.76,.63,true)
+            end
+            GameTooltip:Show()
+        end)
+        hit.nqtActive=true
+    end
+    if hit and hit.nqtActive then
+        if row.gearHoverEvidence~=p then hideGearTooltip(hit) end
+        row.gearHoverEvidence=p
+        hit:SetShown(p~=nil)
+    end
+end
 paint=function(geometryOnly)
     if not shown(window) then return end
     local extra=statsVisible()
@@ -800,15 +958,20 @@ paint=function(geometryOnly)
             local live=a and next(a)
             local gear=not live and r.unit~="player" and gearFor(r)
             local text=live and statsCells(a) or gear and (next(gear.values) or gear.proven==#combatSlots) and gearCells(gear,row.width)
-            local source=live and "Live" or text and ((gear.read<gear.links or next(gear.unknown)) and "Gear partial" or "Gear only") or nil
+            local enhancements=gear and gear.enhancedSlots and gear.enhancedSlots>0
+            local partial=gear and (gear.unlinked>0 or gear.read<gear.links or next(gear.unknown))
+            local source=live and "Live" or gear and (partial and "Partial gear" or text and "Base gear"
+                or enhancements and "Gear details") or nil
             sizedText(row.statSource);row.statSource:SetText(source or "")
             row.statSource:SetShown(source~=nil)
+            gearHover(row,source and gear or nil)
             hasStats=not not text
             for k,f in ipairs(row.stats) do
                 sizedText(f)
                 f:SetText(text and text[k] or k==1 and (r.unit=="player" and "Stats unavailable"
                     or safe(UnitIsConnected,r.unit)==false and "Offline"
-                    or gear and (gear.read<gear.links and (next(gear.waiting) and "Loading gear stats…" or "Gear stats incomplete") or "No verified gear bonuses")
+                    or gear and (gear.read<gear.links and (next(gear.waiting) and "Loading gear stats…" or "Gear stats incomplete")
+                        or gear.unlinked>0 and "Equipped item links unavailable" or "No verified gear bonuses")
                     or canReadGear() and (inspectBusy() and "Inspect in use" or combat() and "After combat"
                         or not available(r) and "Gear out of range"
                         or pending and pending.guid==r.guid and "Inspecting gear…"
@@ -819,6 +982,7 @@ paint=function(geometryOnly)
                 f:SetShown(not not (text or k==1))
             end
         elseif row.stats then
+            gearHover(row)
             row.statSource:Hide()
             for _,f in ipairs(row.stats) do f:Hide() end
         end
@@ -836,7 +1000,7 @@ paint=function(geometryOnly)
         if row.owner==anchor and finite(inside) then targetOffset=pos+math.min(inside,height-1) end
         pos=pos+height;row:Show()
     end
-    for i=#ordered+1,#rows do rows[i]:Hide() end
+    for i=#ordered+1,#rows do gearHover(rows[i]);rows[i]:Hide() end
     body:SetHeight(math.max(1,pos))
     summary:SetText(#ordered>1 and ("%d players • equipped gear"):format(#ordered) or "")
     if #ordered>1 and textWidth(summary)>summary:GetWidth() then summary:SetText(("%d players"):format(#ordered)) end
@@ -883,7 +1047,7 @@ local function interest()
     return shown(window) or (hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid])
 end
 local function needsInspect(r)
-    return not current(r) or statsVisible() and canReadGear() and not gearFor(r)
+    return not current(r) or statsVisible() and canReadGear() and pendingGearLink(gearFor(r))
 end
 local hookedInspectFrames=setmetatable({},{__mode="k"})
 local function inspectClosed()
@@ -967,6 +1131,32 @@ local function event(_,e,guid,...)
         if shown(window) then rangeUntil=now()+60;schedule() end
         return
     end
+    if e=="UNIT_INVENTORY_CHANGED" then
+        -- Match the same native token the stock Inspect paper doll uses.
+        -- Ignore events during this unit's outstanding NQT Inspect, which
+        -- can coincide with delivery of inventory data for that request.
+        if not (statsVisible() and plain(guid) and type(guid)=="string" and guid~="player") then return end
+        local g=id(guid)
+        local r=g and roster[g]
+        if r and r.unit==guid and not ownRequest and (not pending or pending.guid~=g) then
+            local changed=false
+            if gearFor(r) then
+                -- Keep the last confirmed iLvL until a valid owned response.
+                gearCache[g]=nil;changed=true
+                schedule()
+            end
+            if stats.request then
+                -- A reply to the older query can no longer prove current
+                -- stats for this peer. Do not request or send a new snapshot.
+                local receipt=stats.request
+                receipt.inventoryChanged=receipt.inventoryChanged or {}
+                receipt.inventoryChanged[g]=true
+                if stats.data[g] then stats.data[g]=nil;changed=true end
+            end
+            if changed then queueStatsPaint() end
+        end
+        return
+    end
     if e=="INSPECT_READY" then
         if not plain(guid) or not pending or guid~=pending.guid then return end
         local r,request=roster[guid],pending
@@ -974,8 +1164,10 @@ local function event(_,e,guid,...)
         if r and id(r.unit)==guid and not inspectBusy() and not combat() then
             local value=level(safe(C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel,r.unit))
             if value then cache[guid]={value=value,untilTime=now()+ttl} end
-            local tookGear=not gearFor(r) and captureGear(r,request)
-            if tookGear or value and not (statsVisible() and canReadGear() and not gearFor(r)) then retries[guid]=nil end
+            local tookGear=pendingGearLink(gearFor(r)) and captureGear(r,request)
+            if (value or tookGear) and not (statsVisible() and canReadGear() and pendingGearLink(gearFor(r))) then
+                retries[guid]=nil
+            end
         end
         paintHover();paint();schedule()
         return
@@ -1113,14 +1305,14 @@ local function makeWindow()
         stats.mode=stats.mode%#modeNames+1;paint()
     end)
     if AT.AttachSettingsTooltip then
-        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","No sharing needed to see gear bonuses. Gear only shows base bonuses from the equipped items WoW could read. Gear partial means some linked item stats could not be read. Dashes mean unknown; zeros refer only to the base gear stats, never live totals. r / rtg is rating, not percent. Talents, buffs, enchants and other unverified effects are not included. Live means your own stats or an optional shared snapshot.")
+        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","No sharing needed to see gear bonuses. Base gear shows only direct item bonuses. Partial gear means WoW did not provide some equipped item links or stats. Dashes mean unknown; zeros only refer to verified base gear, never the player's totals. r / rtg is rating, not percent. Hover a gear badge for coverage and available enchant/gem descriptions. Live means your own stats or an optional shared snapshot.")
         AT.AttachSettingsTooltip(stats.shareCheck,function()
             local group,problem=groupProof()
             if group then problem=wireProblem() or stats.shareRegistrationFailed end
             if problem then return "Sharing unavailable · "..problem end
             return group and stats.share==group.key and "Sharing live stats with this group" or "Share with this group"
         end,"Optional: share your live character stats with this group. Gear inspection does not require sharing. Sharing works with this window closed and stops when switched off, Player ILVL is disabled, or the group changes.")
-        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Switch Melee, Ranged and Spell. Gear uses the shared rating or the matching mode-specific rating the item reports, never both on the same item. Gear does not calculate live percentages. Ranged AP means the separately listed ranged-only bonus.")
+        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Switch Melee, Ranged and Spell. Gear uses the shared rating or the matching mode-specific rating the item reports, never both on the same item. Gear does not calculate live percentages. Ranged AP is an additional item-stat field. It is shown separately from generic AP; the two are not summed.")
     end
     -- Draw the same rounded outline and tooth proportions used by the
     -- Character gear control with native textures (no font glyph needed).
@@ -1203,6 +1395,7 @@ local function makeWindow()
     end
     showTextDrawer(false)
     window:SetScript("OnHide",function()
+        for _,row in ipairs(rows) do gearHover(row) end
         showTextDrawer(false)
         rangeUntil=nil;finishResize();retireStatsView()
         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
