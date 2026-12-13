@@ -2638,9 +2638,10 @@ local function request(job, method, target, callback, refused)
             state=nil
             return
         end
+        local cooperative=job.cancel~=NO_CANCEL
         job.phase = job.phase + 1
         job.cancel = nil
-        callback(result, why, projectionReady)
+        callback(result, why, projectionReady, cooperative)
     end
     local ok,cancel,reason
     if not job.road and job.api.progressCallbacks==true then
@@ -2733,7 +2734,100 @@ local function rejectLatePoseCache(cache,first)
     end
 end
 
-local function acceptPath(job,path,why,projectionReady)
+-- The unmodified provider completed a direct manual walk cooperatively.
+-- Request one paint only; the initial pending state is not proof and no
+-- marker, solver or arrival state is changed here. A synchronous completion
+-- already belongs to the current draw, so it does not need a timer.
+local function queueManualFirstPaint(job,path,latest)
+    local r=job.manualFirstPaint
+    job.manualFirstPaint=nil
+    local finish=path.waypoints[#path.waypoints]
+    if not (r and not job.dryRetry and AT.QueueCurrentAutoQuestPaint and path.roadAware==false
+        and #path.waypoints>=2 and path.yards>12
+        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.verifiedDryFeeder
+            or path.questSurveyPhase or path.nearbyApproach or path.observedApproach
+            or path.verifiedTurnInApproach or path.signedAlternative or path.gromgolApproach
+            or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc or path.caveStaging)
+        and exactDryRetryGoal(job.best,latest.directManualRaw) and latest.key==job.key
+        and finish.map==job.best.map and math.abs(finish.x-job.best.x)<=1e-10
+        and math.abs(finish.y-job.best.y)<=1e-10 and latest.points[1]
+        and exactDryRetryGoal(latest.points[1],job.best) and #latest.points==1
+        and nativePinPlacementRevision==r.epoch and rawequal(AT.char,r.character)
+        and rawequal(AT.db,r.db) and rawequal(C_Map,r.maps)) then return end
+    local ended=time()
+    if not finite(ended) then return end
+    local function off(fn,...)
+        local v=safe(fn,...)
+        return clean(v) and v==false
+    end
+    local function owner()
+        return state==job and job.path==path and job.quest==WAYPOINT_ID
+            and rawequal(AT.char,r.character) and rawequal(AT.db,r.db)
+            and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+            and rawequal(C_Map,r.maps) and nativePinPlacementRevision==r.epoch
+            and rawequal(UnitPosition,r.body) and rawequal(r.maps.GetBestMapForUnit,r.best)
+            and rawequal(r.maps.GetPlayerMapPosition,r.position) and rawequal(r.maps.GetMapInfo,r.info)
+            and rawequal(r.maps.GetWorldPosFromMapPos,r.forward) and rawequal(r.maps.GetMapPosFromWorldPos,r.inverse)
+            and rawequal(r.maps.IsCityMap,r.city) and rawequal(r.maps.GetUserWaypoint,r.pinRead)
+            and rawequal(r.maps.HasUserWaypoint,r.pinHas) and rawequal(CreateVector2D,r.vector)
+            and rawequal(AT.IsRecoveredWaypointOriginGround,r.ground) and rawequal(AT.IsBundledColdOutdoorPin,r.endpoint)
+    end
+    local function readXY(v)
+        if clean(v) and v then return safe(function()return v:GetXY() end) end
+    end
+    local function pose()
+        local nav,source=safe(AT.GetWalkingNavigationID)
+        local _,build=safe(GetBuildInfo)
+        local chart=safe(r.best,"player")
+        if not finite(nav) or nav~=WAYPOINT_ID or not clean(source) or source~="waypoint"
+            or not clean(build) or build~=r.build or (job.faction~=1 and job.faction~=2)
+            or walkingFaction(job.api)~=job.faction or not finite(chart) or chart~=job.from.map
+            or not off(r.city,job.from.map) or not off(IsIndoors) or not off(IsInInstance)
+            or not off(IsSwimming) or not off(IsFlying) or not off(IsFalling)
+            or not off(UnitOnTaxi,"player") or not off(UnitInVehicle,"player")
+            or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown) then return end
+        local z,w,x,y=currentFloorSample()
+        if not (finite(z) and finite(x) and finite(y) and w==job.originWorld
+            and finite(job.originZ) and finite(job.originWorldX) and finite(job.originWorldY)
+            and math.abs(z-job.originZ)<=.20 and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2) then return end
+        return x,y,z,w
+    end
+    AT.QueueCurrentAutoQuestPaint(path,function()
+        local at=time()
+        if not (finite(at) and at>=ended and at-ended<=.25 and owner()) then return false end
+        local x,y,z,w=pose()
+        if not x or (w~=0 and w~=1) then return false end
+        local chart=safe(r.info,job.from.map)
+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+        if not clean(chart) or type(chart)~="table" then return false end
+        local id,kind,parent=rawget(chart,"mapID"),rawget(chart,"mapType"),rawget(chart,"parentMapID")
+        if not (finite(id) and id==job.from.map and finite(kind) and kind==zone
+            and finite(parent) and parent==(w==0 and 1415 or 1414)) then return false end
+        local u,v=readXY(safe(r.position,job.from.map,"player"))
+        if not (finite(u) and finite(v) and u==job.from.x and v==job.from.y) then return false end
+        local function exact(p)
+            local W,pos=safe(r.forward,p.map,safe(r.vector,p.x,p.y))
+            local X,Y=readXY(pos)
+            if not (finite(W) and W==w and finite(X) and finite(Y)) then return end
+            local id,q=safe(r.inverse,w,safe(r.vector,X,Y),p.map)
+            local a,b=readXY(q)
+            if finite(id) and id==p.map and finite(a) and finite(b)
+                and math.abs(a-p.x)<=1e-6 and math.abs(b-p.y)<=1e-6 then return X,Y end
+        end
+        local a,b=exact(job.from)
+        local g,h=exact(job.best)
+        if not (a and g and (x-a)^2+(y-b)^2<=.10^2 and (x-g)^2+(y-h)^2>12^2
+            and safe(r.ground,job.from,w,x,y,z)==true and safe(r.endpoint,job.best,w)==true) then return false end
+        local p,actualOwner,epoch=safe(AT.GetManualTaxiWalkingPin,job.from.map)
+        local X,Y,Z=pose()
+        at=time()
+        return X~=nil and (X-x)^2+(Y-y)^2<=.10^2 and math.abs(Z-z)<=.20
+            and finite(at) and at>=ended and at-ended<=.25 and owner() and epoch==r.epoch
+            and rawequal(actualOwner,job.nativeOwner or job.openOwner) and exactDryRetryGoal(p,job.best)
+    end)
+end
+
+local function acceptPath(job,path,why,projectionReady,cooperative)
         if not why and type(path)=="table" and pinChangedFloor(job) then
             clear()
             return
@@ -2836,6 +2930,8 @@ local function acceptPath(job,path,why,projectionReady)
                         return state==job and job.path==path and safe(taxi.current)==true
                     end)
                 end
+            elseif cooperative and job.quest==WAYPOINT_ID and job.manualFirstPaint then
+                queueManualFirstPaint(job,path,latest)
             end
         end
 end
@@ -2970,13 +3066,13 @@ end
 local function requestPath(job)
     if not job.best then failDestination(job,"unreachable"); return end
     local method=job.quest==WAYPOINT_ID and not job.road and job.api.WalkPinnedPath or job.api.WalkPath
-    request(job,method,job.best,function(path,why,projectionReady)
+    request(job,method,job.best,function(path,why,projectionReady,cooperative)
         if why=="projection" and not job.road and not job.usingBackup and not job.turnIn
             and job.source=="nearby" and exactDryRetryGoal(job.best,job.autoAuthority)
             and type(projectionReady)=="function" then job.autoProjectionReceipt=projectionReady end
         if job.autoProjectionRetry and why then fail(job,why);return end
         if not tryVerifiedBackup(job,why) and not tryTanarisCoastObjective(job,why) and not tryNearbyApproach(job,why) then
-            acceptPath(job,path,why,projectionReady)
+            acceptPath(job,path,why,projectionReady,cooperative)
         end
     end,function(why)
         if job.autoProjectionRetry then fail(job,why);return true end
@@ -3057,6 +3153,7 @@ currentTargets = function(quest, map, force, warm)
         -- Read on every waypoint job validation so replacement/clear never
         -- publishes geometry for the previous pin or reuses quest POIs.
         local p,openOwner,rawChart,gapTarget,rawPin=AT.GetSelectedUserWaypoint()
+        local direct=exactDryRetryGoal(p,rawPin) and rawPin or nil
         local projection=rawPin and lastRoutingPin
         -- A warm path may only carry the same exact physical placement.
         -- The separately verified OpenMap branch never promotes a read
@@ -3102,7 +3199,8 @@ currentTargets = function(quest, map, force, warm)
         if p and openOwner then openOwner.lastResolvedAt=safe(GetTime) end
         return {quest=quest,map=map,turnIn=false,points=p and {p} or {},backups={},key=key,
             nativeOwner=p and nativeRoutingOwner or nil,openOwner=p and openOwner or nil,nativeRawChart=p and rawChart or nil,
-            metadataGap=metadataGap,rawPin=p and rawPin or nil,nativeProjection=p and projection or nil}
+            metadataGap=metadataGap,rawPin=p and rawPin or nil,nativeProjection=p and projection or nil,
+            directManualRaw=p and direct or nil}
     end
     local staging=AT.GetScrimshankStagingTarget and AT.GetScrimshankStagingTarget(quest,map)
     if staging then
@@ -3938,6 +4036,22 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                     body=UnitPosition,best=C_Map.GetBestMapForUnit,position=C_Map.GetPlayerMapPosition,
                     city=C_Map.IsCityMap,epoch=nativePinPlacementRevision,
                     resolvedAt=(cache.openOwner or cache.nativeOwner).lastResolvedAt}
+            end
+        end
+        -- Only capture a receipt for an ordinary, literal outdoor pin on
+        -- this chart. All positive native reads happen once after its async
+        -- solve; hidden/overview/quest/taxi and steady-state paths stay put.
+        if quest==WAYPOINT_ID and not road and (cache.nativeOwner or cache.openOwner)
+            and not (from.manualTaxiPaint or from.surveyedNarrowOrigin or from.coldCapitalSource or from.autoReadyBody)
+            and cache.directManualRaw and #cache.points==1 and cache.directManualRaw.map==from.map and C_Map then
+            local _,build=safe(GetBuildInfo)
+            if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
+                local maps=C_Map
+                state.manualFirstPaint={character=AT.char,db=AT.db,maps=maps,epoch=nativePinPlacementRevision,
+                    build=build,body=UnitPosition,best=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
+                    info=maps.GetMapInfo,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
+                    city=maps.IsCityMap,pinRead=maps.GetUserWaypoint,pinHas=maps.HasUserWaypoint,vector=CreateVector2D,
+                    ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
             end
         end
         local prior=providerBackoff[api]

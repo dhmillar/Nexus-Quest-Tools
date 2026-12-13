@@ -1602,6 +1602,10 @@ local fieldSweeps={
     {map=1434,kill=196,loot=572,mob=687,item=3863,
         mobText="Jungle Stalker",itemText="Jungle Stalker Feathers"},
 }
+local pairedFieldMembership={[195]=568,[568]=195}
+for _,r in ipairs(fieldSweeps) do
+    pairedFieldMembership[r.kill],pairedFieldMembership[r.loot]=r.loot,r.kill
+end
 local function hasSweepObjective(quest,kind,target)
     local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
     local objectives=q and q[10]
@@ -1618,12 +1622,9 @@ local function observedSweepDrop(item,mob)
 end
 -- Exact packaged outdoor kill records at four mutually matching fields.
 -- This is a small shared-target alternative, never a shared-credit promise.
-local function raptorFieldPair(area,quest,byID)
+local function sharedRaptorField(area,quest)
     if area.map~=1434 or (quest~=195 and quest~=568) or read(UnitFactionGroup,"player")~="Horde"
-        or read(IsInInstance)~=false then return end
-    local partner=byID[quest==195 and 568 or 195]
-    if not (partner and partner.item.actionable and not partner.item.partyDeferred and partner.x and partner.map==1434
-        and hasSweepObjective(195,1,686) and hasSweepObjective(568,1,686)) then return end
+        or read(IsInInstance)~=false or not hasSweepObjective(195,1,686) or not hasSweepObjective(568,1,686) then return end
     local db=AT.NQTDB and AT.NQTDB.ObjectiveSpots
     local a,b={},{}
     local function points(quest,counter,data)
@@ -1641,7 +1642,13 @@ local function raptorFieldPair(area,quest,byID)
     points(195,10,a);points(568,15,b)
     local shared=0
     for point in pairs(a) do if b[point] then shared=shared+1 end end
-    if shared>=2 then
+    return shared>=2
+end
+
+local function raptorFieldPair(area,quest,byID)
+    local partner=(quest==195 or quest==568) and byID[quest==195 and 568 or 195]
+    if partner and partner.item.actionable and not partner.item.partyDeferred and partner.x and partner.map==1434
+        and sharedRaptorField(area,quest) then
         return partner,"Pick up both quests before hunting Lashtail Raptors. Those are enemies both quests require. Check both counters as you go; finish each quest's remaining work separately.",true,"Lashtail Raptors"
     end
 end
@@ -1994,6 +2001,131 @@ function AT.SameLevelingFieldPair(a,b)
     for _,k in ipairs({"first","second"}) do
         local x,y=a[k],b[k]
         if not (x and y and x.quest==y.quest and x.xp==y.xp and x.confidence==y.confidence and sameContact(x.contact,y.contact)) then return false end
+    end
+    return true
+end
+
+-- One held quest can share a field with one new pickup. This is
+-- separate from two NEW offers and never contributes held-quest XP or
+-- changes the ranked itinerary. Stock objective rows need not carry IDs;
+-- match every full English caption and typed counter rather than order.
+local function heldFieldTarget(q,def,kind,target)
+    local Q=C_QuestLog
+    local data=def and def[10]
+    local live=read(Q and Q.GetQuestObjectives,q)
+    if not (type(data)=="table" and #data>=1 and #data<=8 and type(live)=="table" and #live==#data) then return end
+    for k in pairs(live) do if not id(k) or k>#data then return end end
+    local seen,found={},nil
+    for i=1,#data do
+        local o=live[i]
+        if not ordinary(o) or type(o)~="table" then return end
+        local t,n,credit,done,caption=o.type,o.numRequired,o.numFulfilled,o.finished,o.text
+        if not (ordinary(t) and (t=="monster" or t=="item") and id(n)
+            and ordinary(credit) and type(credit)=="number" and credit>=0 and credit<=n and credit%1==0
+            and ordinary(done) and done==(credit==n) and safeTitle(caption)) then return end
+        local have,want,label=caption:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)$")
+        if not label then
+            label,have,want=caption:match("^%s*(.-)%s*:?%s+(%d+)%s*/%s*(%d+)%s*$")
+        end
+        if not label then
+            label,have,want=caption:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$")
+        end
+        if label and (tonumber(have)~=credit or tonumber(want)~=n) then return end
+        label=(label or caption):match("^%s*(.-)%s*$"):lower()
+        local selected
+        for j,r in ipairs(data) do
+            local k,idNumber=r[1],r[2]
+            local records=AT.QuestMobData and AT.QuestMobData.creatures
+            local canon=k==1 and records and records[idNumber] and records[idNumber][1]
+                or k==2 and AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[idNumber]
+            if safeTitle(canon) and r[3]==n and t==(k==1 and "monster" or "item") then
+                canon=canon:lower()
+                if label==canon or t=="monster" and label==canon.." slain" or t=="item" and label==canon.."s" then
+                    if selected or seen[j] then return end
+                    selected=j
+                end
+            end
+        end
+        if not selected then return end
+        local r=data[selected]
+        for _,key in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
+            local value=o[key]
+            if not ordinary(value) or value~=nil and (not id(value) or value~=r[2]
+                or (key=="itemID" or key=="itemId")~=(t=="item")) then return end
+        end
+        seen[selected]=true
+        if r[1]==kind and r[2]==target then
+            if found~=nil then return end
+            found=not done
+        end
+    end
+    return found==true
+end
+
+function AT.GetLevelingHeldFieldPair(area,first,s,slots)
+    local item=first and first.item
+    local other=item and pairedFieldMembership[item.id]
+    if not (other and s.listedQuestIDs and s.listedQuestIDs[other]==true) then return end
+    local stamp=s.levelingOfferIdentity
+    local map=s.rawPlayerMap
+    local who=characterKey()
+    local faction=read(UnitFactionGroup,"player")
+    local locale=read(GetLocale)
+    local v,build=read(GetBuildInfo)
+    build=tonumber(build)
+    if not (item and item.actionable and item.action=="pick_up" and id(slots) and slots>=1 and id(map)
+        and s.currentMap==map and area.map==map and first.map==map and first.x and first.y
+        and not (item.partyDeferred or item.completionWindow or item.delivery or item.crossChartWork or item.materialsReady
+            or knownNoXP(item)) and who and (faction=="Alliance" or faction=="Horde")
+        and type(stamp)=="table" and stamp.owner==AT.char and stamp.guid==who and stamp.rawMapID==map and stamp.faction==faction
+        and stamp.level==s.level and s.level==read(UnitLevel,"player") and map==read(C_Map and C_Map.GetBestMapForUnit,"player")
+        and v=="1.60.1" and (build==71139 or build==71309 or build==71346)
+        and (locale=="enUS" or locale=="enGB") and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+        and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false) then return end
+    local pickup,held,k,target,caption,loot=item.id
+    for _,r in ipairs(fieldSweeps) do
+        if r.map==map and (pickup==r.loot or pickup==r.kill) and hasSweepObjective(r.kill,1,r.mob)
+            and hasSweepObjective(r.loot,2,r.item) and observedSweepDrop(r.item,r.mob) then
+            if pickup==r.loot then held,k,target=r.kill,1,r.mob else held,k,target=r.loot,2,r.item end
+            caption,loot=r.mobText,r.itemText
+            break
+        end
+    end
+    if not held and (pickup==195 or pickup==568) and sharedRaptorField(area,pickup) then
+        held,k,target,caption=pickup==195 and 568 or 195,1,686,"Lashtail Raptors"
+    end
+    if not (held==other and s.completed and s.completed[held]==false and s.completed[pickup]==false
+        and not (s.hiddenQuestIDs and s.hiddenQuestIDs[held] or s.retiredPending and s.retiredPending[held]
+            or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[held])) then return end
+    local contact=first.previewContact
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[held]
+    local index=read(Q and Q.GetLogIndexForQuestID,held)
+    local row=id(index) and index<=512 and read(Q.GetInfo,index)
+    if not (contact and contact.map==map and contact.faction==faction and id(contact.npc)
+        and contact.x==first.x and contact.y==first.y and item.giver==contact.actor
+        and def and safeTitle(def[9]) and id(def[1]) and s.level>=def[1] and def[4]==0
+        and ordinary(row) and type(row)=="table" and ordinary(row.questID) and row.questID==held
+        and ordinary(row.title) and row.title==def[9] and ordinary(row.isHeader) and row.isHeader==false
+        and ordinary(row.isHidden) and row.isHidden==false and read(_G.GetQuestUiMapID,held,true)==map
+        and read(Q.IsOnQuest,pickup)==false and read(Q.IsQuestDisabledForSession,pickup)==false
+        and read(Q.IsQuestFlaggedCompleted,pickup)==false and read(Q.IsRepeatableQuest,pickup)==false
+        and read(Q.IsOnQuest,held)==true and read(Q.IsQuestFlaggedCompleted,held)==false
+        and read(Q.IsQuestDisabledForSession,held)==false and read(Q.IsRepeatableQuest,held)==false
+        and read(Q.IsComplete,held)==false and read(Q.ReadyForTurnIn,held)==false and read(Q.IsFailed,held)==false
+        and heldFieldTarget(held,def,k,target)) then return end
+    local note=("You already have %s in your quest log. Pick up this quest before tackling the shared target: %s."):format(def[9],caption)
+    if loot then note=note..(" This target can drop %s; drops are not guaranteed."):format(loot)
+    else note=note.." Both quests need this target. Check credit on each one." end
+    return {held=held,title=def[9],pickup=pickup,contact=contact,target=caption,kind=k,entity=target,detail=note,
+        owner=AT.char,character=who,faction=faction,map=map,level=s.level,build=build}
+end
+
+function AT.SameLevelingHeldFieldPair(a,b)
+    if a==b then return true end
+    if not (a and b and sameContact(a.contact,b.contact)) then return false end
+    for _,k in ipairs({"held","title","pickup","target","kind","entity","detail","owner","character","faction","map","level","build"}) do
+        if a[k]~=b[k] then return false end
     end
     return true
 end
@@ -4193,6 +4325,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.contactGroup=contactCompanions(plan,e,cap)
             groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
         else self.contactGroup=nil end
+        local heldPair=not (sole or shared or groupHere) and AT.GetLevelingHeldFieldPair(a,e,w.result,cap)
+        if heldPair and not unlock then
+            label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel.."  /  SHARED FIELD")
+        end
         local contactText=groupHere and contactPlanText(item,previewContact,groupHere,totalHere)
         local nextEntry=sweep or groupHere and groupHere[1] or plan.entries[e.ordinal+1]
         local same=nextEntry and nextEntry.camp==camp
@@ -4220,7 +4356,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local instruction=materials and ("In your bags: "..materials.list..". After accepting, check credit before gathering more.")
             or goal or (item.actionable and "Read the objective at the giver before setting out."
             or "Verify the offer with this NPC before planning the objective.")
-        local full=shared and (instruction.."\n\n"..shared) or instruction
+        local full=shared and (instruction.."\n\n"..shared)
+            or heldPair and (heldPair.detail.."\n\n"..instruction) or instruction
         if item.crossChartWork then
             full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unverified.\n\n"..full
         end
@@ -4260,6 +4397,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and (elsewhere and (handoff and "Hand-in is in a different area. See Steps for the recipient and location."
                 or "Hand-in is in "..finishArea..". See Steps for objectives and the recipient.")
                 or shared and ("Pick up both before field work. See Steps for the shared target"..(killOnly and "." or " and loot."))
+                or heldPair and ("Shared target: "..heldPair.target..". Pick up this quest first. See Steps.")
                 or contactText and "Pick up the other quests at this contact. See Steps for the order." or instruction)
             or "Use Steps to read the details."
         if alternate then
@@ -8592,7 +8730,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local single=canChoose and order.singleReward
         if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
         local take={}
-        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair
+        local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField
         if first then
             local function pickup(e,names,actor)
                 local detail=(e.item.giver and (e.item.giver.." in ") or "")..e.place..(e.coords and (" / "..e.coords) or "")
@@ -8635,6 +8773,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local partner
             if canChoose and not (single or singleComparison or stopOrder or buddies) then
                 partner,fieldPair=AT.CompareLevelingFieldPair(a,first,order,snapshot,capacity)
+                if not fieldPair then heldField=AT.GetLevelingHeldFieldPair(a,first,snapshot,capacity) end
             end
             if fieldPair then
                 local other=pickup(partner)
@@ -8712,6 +8851,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+        if heldField then
+            table.insert(take,2,{kind="objectives",title="Shared field: "..heldField.target,questID=heldField.held,
+                detail=heldField.detail,routeEvidence="unknown",actionable=false})
+        end
         if canChoose and first and not single then
             local continuation=AT.GetLevelingCampaignContinuations(a,first.item,snapshot)
             for _,r in ipairs(continuation or {}) do
@@ -8722,7 +8865,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local chapter,canFollow=AT.GetLevelingChapterHorizon(a,first,snapshot)
         return {id=a.id,kind="outdoor",stage="expedition",title=a.name,mapID=a.map,chapter=chapter,canFollow=canFollow,stopYield=stopYield,
-            rewardFirst=order.rewardFirst,singleReward=single,fieldPair=fieldPair,
+            rewardFirst=order.rewardFirst,singleReward=single,fieldPair=fieldPair,heldField=heldField,
             horizon=single and {kind="quick_level",payout=single.payout,gap=single.gap,unchecked=true,sameCamp=true} or nil,
             stopOrder=stopOrder,compactSteps=compactSteps,sequentialStep=stopOrder and sequentialStep or nil,
             disposition=canChoose and "actionable" or "preview",steps=take,blockers=blocks,
@@ -8874,6 +9017,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     firstLeg.title==p.steps[1].title and firstLeg.detail==p.steps[1].detail and
                     AT.SameLevelingRewardStop(p.stopOrder,updated.stopOrder) and
                     AT.SameLevelingFieldPair(p.fieldPair,updated.fieldPair) and
+                    AT.SameLevelingHeldFieldPair(p.heldField,updated.heldField) and
                     first.item.actionable and not first.item.partyDeferred and
                     t.faction and read(UnitFactionGroup,"player")==t.faction and
                     t.owner==AT.char and t.character==characterKey() and first.item.id==t.step.id and
