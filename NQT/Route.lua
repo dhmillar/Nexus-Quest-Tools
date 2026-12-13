@@ -680,14 +680,20 @@ local function selectedTaxiNoPin(t)
 end
 
 -- Remember a positively shielded quest leg on its actual outdoor chart.
--- A selected leg is eligible only after an observed taxi phase.
+-- Selected work needs either a witnessed taxi phase or a new native
+-- endpoint for the same already painted, nonautomatic quest.
 local function exteriorScope(t,indoor,onTaxi)
-    if t.taxi and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
+    if (t.taxi or t.advance) and not rawequal(t.taxiReader,UnitOnTaxi) then return false end
+    if t.advance then
+        local _,epoch=call(t.pinEpoch)
+        if not rawequal(t.pinEpoch,AT.GetSignedOverviewPinEpoch) or not finite(epoch)
+            or epoch~=t.epoch then return false end
+    end
     local maps,quest,stock,log=t.maps,t.quest,t.stock,t.log
     local q,source=call(AT.GetWalkingNavigationID)
     local _,build=call(GetBuildInfo)
     local mode=call(IsIndoors)
-    local selected=t.taxi and t.source=="selected"
+    local selected=(t.taxi or t.advance) and t.source=="selected"
     if not (rawequal(maps,C_Map) and rawequal(stock,C_SuperTrack) and rawequal(log,C_QuestLog)
         and rawequal(t.owner,AT.char) and rawequal(t.db,AT.db) and AT.db.enabled~=false
         and AT.db.autoFocus==(not selected)
@@ -734,7 +740,7 @@ local function exteriorScope(t,indoor,onTaxi)
     return true
 end
 
-local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
+local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
     local maps,stock,log=C_Map,C_SuperTrack,C_QuestLog
     local now=call(GetTime)
     -- The renderer already saw this exact raw chart and paused phase.
@@ -745,7 +751,7 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
         prior.at=now
         return prior
     end
-    if not (AT.char and (source=="nearby" or source=="nearby-turn-in" or onTaxi and source=="selected")
+    if not (AT.char and (source=="nearby" or source=="nearby-turn-in" or (onTaxi or advance) and source=="selected")
         and ordinary(maps) and type(maps)=="table" and ordinary(stock) and type(stock)=="table"
         and ordinary(log) and type(log)=="table") then return end
     local side=call(UnitFactionGroup,"player")
@@ -756,11 +762,17 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
         and finite(parent) and (parent==1414 or parent==1415)
         and ordinary(side) and (side=="Alliance" or side=="Horde")) then return end
     local t={quest=quest,source=source,map=map,maps=maps,stock=stock,log=log,side=side,at=now,taxi=onTaxi==true,
-        taxiReader=onTaxi and UnitOnTaxi or nil,
+        taxiReader=(onTaxi or advance) and UnitOnTaxi or nil,advance=advance,
         owner=AT.char,db=AT.db,build=build,parent=parent,chart=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,body=UnitPosition,
         poi=log.GetQuestsOnMap,scoped=log.GetNextWaypointForMap,general=log.GetNextWaypoint,
         ready=log.ReadyForTurnIn,track=stock.GetSuperTrackedQuestID}
+    if advance then
+        t.pinEpoch=AT.GetSignedOverviewPinEpoch
+        local _,epoch=call(t.pinEpoch)
+        if not finite(epoch) then return end
+        t.epoch=epoch
+    end
     if source=="selected" then
         t.selectedScope,t.selectedReader=AT.CaptureOpenMapNativeSelectedScope,AT.ReadSelectedTaxiObjective
         t.nativeRead,t.nativeHas=maps.GetUserWaypoint,maps.HasUserWaypoint
@@ -778,7 +790,7 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
             if not ordinary(t.openRead) or type(t.openRead)~="function" then return end
         end
     end
-    if exteriorScope(t,not onTaxi,onTaxi) then return t end
+    if exteriorScope(t,not onTaxi and not advance,onTaxi) then return t end
 end
 
 
@@ -959,7 +971,7 @@ local function exteriorProof(t)
     local qx,qy=call(function()return projected:GetXY()end)
     if not (finite(back) and back==world and finite(qx) and finite(qy) and (qx-bx)^2+(qy-by)^2<=.1^2
         and call(AT.IsRecoveredWaypointOriginGround,{map=t.map,x=x,y=y},world,bx,by,z)==true) then return end
-    local selected=t.taxi and t.source=="selected"
+    local selected=(t.taxi or t.advance) and t.source=="selected"
     local goal=call(selected and t.selectedReader or AT.ReadAutomaticExteriorPoint,t.quest,t.map,t.source)
     if selected then
         if not (ordinary(goal) and type(goal)=="table" and goal.map==t.map
@@ -992,6 +1004,41 @@ local function currentSelectedTaxiGround(t)
     -- original parent world and proves the actual now-dry outdoor chart.
     current.map=map
     if exteriorProof(current) then return current end
+end
+
+local function selectedEndpointAdvance(packet)
+    local old=packet.paint
+    local snapshot=old and old.snapshot
+    local now=call(GetTime)
+    if not (finite(packet.at) and finite(now) and now>=packet.at and now-packet.at<=.8) then return end
+    local goal=snapshot and snapshot.selected
+    if not (rawequal(painted,old) and rawequal(mapRoute,snapshot)
+        and routeStatus=="routed" and selectionSource=="selected"
+        and not (scopeTurnIn or scopeWaypoint or scopeGuide or exteriorWake)
+        and finite(statusQuest) and statusQuest==scopeQuest and snapshot and snapshot.quest==statusQuest
+        and sameColdQuestPath(snapshot.path,goal,goal) and goal.map==old.map) then return end
+    -- Cheap negative preflight only; a changed scoped hint grants no
+    -- authority without the complete paired marker and ground proof.
+    local log=C_QuestLog
+    local nx,ny=call(log and log.GetNextWaypointForMap,statusQuest,old.map)
+    if not frac(nx,ny) or (nx==0 and ny==0)
+        or math.abs(nx-goal.x)<=1e-6 and math.abs(ny-goal.y)<=1e-6 then return end
+    local t=notePausedAutomaticRoute(statusQuest,"selected",old.map,nil,false,true)
+    if not t or t.side~=old.faction then return end
+    t.at=packet.at
+    -- The selected marker read also used on taxi exit is a marker
+    -- proof only; this receipt does not represent a travel phase.
+    local nextGoal=exteriorProof(t)
+    if not nextGoal or nextGoal.x==goal.x and nextGoal.y==goal.y then return end
+    local w,p=call(t.forward,goal.map,call(CreateVector2D,goal.x,goal.y))
+    local world,new=call(t.forward,nextGoal.map,call(CreateVector2D,nextGoal.x,nextGoal.y))
+    local x,y=call(function()return p:GetXY()end)
+    local nx,ny=call(function()return new:GetXY()end)
+    if not (finite(w) and w==world and finite(x) and finite(y) and finite(nx) and finite(ny)
+        and (x-nx)^2+(y-ny)^2>15^2 and call(AT.IsBundledColdOutdoorPin,goal,w)==true
+        and call(AT.IsBundledRawStockWaypointCell,goal,w,nx,ny)==false
+        and exteriorScope(t,false) and rawequal(painted,old) and rawequal(mapRoute,snapshot)) then return end
+    return t
 end
 
 local function data(quest)
@@ -3315,7 +3362,7 @@ function AT.InitQuestRoute()
     ensureRouteArt()
     observer=CreateFrame("Frame")
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
-    local interiorWake,manualWake
+    local interiorWake,manualWake,selectedEndpointWake
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -3343,6 +3390,9 @@ function AT.InitQuestRoute()
             if cold then nativePathUpdated=true
             elseif warm then warmPath=warm
             elseif newFocusPose then positionWake=newFocusPose
+            elseif finite(statusQuest) and selectionSource=="selected" and not scopeTurnIn
+                and painted and not exteriorWake then
+                selectedEndpointWake=selectedEndpointWake or {paint=painted,at=call(GetTime)}
             elseif scopeTurnIn and selectionSource=="nearby-turn-in" then
                 if routeStatus=="turnin_missing" then
                     firstReady=firstReady or call(AT.GetAwaitingNativeTurnInRouteToken)
@@ -3403,8 +3453,8 @@ function AT.InitQuestRoute()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
-            local manual=manualWake
-            interiorWake,manualWake=nil,nil
+            local manual,endpoint=manualWake,selectedEndpointWake
+            interiorWake,manualWake,selectedEndpointWake=nil,nil,nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
@@ -3453,7 +3503,14 @@ function AT.InitQuestRoute()
                     wakingManual=not normal and currentManualTaxiGround(manual)
                     if wakingManual then manualTaxiWake=wakingManual end
                 end
-                if normal or wake or advanced or moved or first or outside or wakingManual
+                local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
+                    and selectedEndpointAdvance(endpoint)
+                if confirmed then
+                    exteriorWake=confirmed
+                    painted,metadata=nil,nil
+                    call(AT.CancelQuestWalking)
+                end
+                if normal or wake or advanced or moved or first or outside or wakingManual or confirmed
                     or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
                 manualTaxiWake=nil
             elseif normal and enabled() then refreshControl() end

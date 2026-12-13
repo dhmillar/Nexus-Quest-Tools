@@ -7524,6 +7524,93 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         return best,stalled,reputation
     end
+    -- The wide forecast remains about unfinished quests the character
+    -- can still pick up. Interrupt only an automatic departure for one
+    -- precisely verified, ordinary final kill close to its native marker.
+    function pane:ReadFinalNearbyObjective()
+        local s,Q=w.result,C_QuestLog
+        local map=s and s.currentMap
+        local stamp=s and s.levelingOfferIdentity
+        local guid,faction=characterKey(),read(UnitFactionGroup,"player")
+        if not (id(map) and stamp and guid and stamp.guid==guid and stamp.owner==AT.char
+            and (faction=="Alliance" or faction=="Horde") and stamp.faction==faction
+            and stamp.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
+            and stamp.rawMapID==map and s.rawPlayerMap==map and s.currentPlaceID=="zone:"..map
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
+            and read(IsInInstance)==false and read(IsIndoors)==false and read(IsInRaid)==false
+            and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false) then return end
+        local v,b=read(GetBuildInfo)
+        b=tonumber(b)
+        if v~="1.60.1" or not (b==71139 or b==71309 or b==71346) then return end
+        local here=currentRankingPosition(map)
+        if not here then return end
+        local best,checked
+        local source=AT.NQTDB and AT.NQTDB.ObjectiveSpots
+        for _,p in ipairs(s.places or {}) do
+            if p.kind=="zone" and p.id==s.currentPlaceID and p.map==map then
+                for _,q in ipairs(p.quests or {}) do
+                    local quest=q.id
+                    if q.held and q.confirmed and q.fits and q.status=="In log" and q.journeyNativeMap==map
+                        and id(q.exactXP) and not (q.lowXP or q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat
+                            or q.levelingStandingGate or q.levelingPayoutDelay or q.waitingForSilk or q.waitingForWool
+                            or q.journeyLocalObjectiveMap or q.journeySplitDungeonProgress or completionWindow(quest))
+                        and s.listedQuestIDs and s.listedQuestIDs[quest]
+                        and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest])
+                        and s.completed and s.completed[quest]==false then
+                        checked=(checked or 0)+1
+                        if checked>8 then break end
+                        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
+                        local kind=def and def[4]==0 and def[9]==q.name and def[10]
+                        local target=type(kind)=="table" and #kind==1 and kind[1]
+                        local spots=source and source[quest]
+                        local witness=type(spots)=="table" and #spots==1 and spots[1]
+                        if type(target)=="table" and target[1]==1 and id(target[2]) and id(target[3])
+                            and type(witness)=="table" and witness[1]=="monster" and witness[2]==target[2]
+                            and witness[3]==target[3] and type(witness[4])=="table" and #witness[4]>=1 and #witness[4]<=128
+                            and read(Q and Q.IsOnQuest,quest)==true and read(Q.IsQuestFlaggedCompleted,quest)==false
+                            and read(Q.IsQuestDisabledForSession,quest)==false and read(Q.IsFailed,quest)==false
+                            and read(Q.IsQuestTrivial,quest)==false and read(Q.IsRepeatableQuest,quest)==false
+                            and read(Q.IsQuestReplayable,quest)~=true and read(Q.GetRequiredMoney,quest)==0
+                            and read(Q.ReadyForTurnIn,quest)==false and not read(AT.ReadLevelGuideGroupAdvice,quest) then
+                            local rows=read(Q.GetQuestObjectives,quest)
+                            local n=localOrdinaryObjectives(q,rows)
+                            local o=n==1 and rows[1]
+                            local x,y=read(Q.GetNextWaypointForMap,quest,map)
+                            if o and o.type=="monster" and not o.finished and o.numRequired-o.numFulfilled==1
+                                and type(x)=="number" and x>0 and x<1 and type(y)=="number" and y>0 and y<1 then
+                                local dx,dy=(x-here.x)*here.w,(y-here.y)*here.h
+                                local dist=dx*dx+dy*dy
+                                if dist<=100^2 and (not best or dist<best.finalDistance) then
+                                    local matching=false
+                                    for _,s in ipairs(witness[4]) do
+                                        if s[1]~=map then matching=false;break end
+                                        if type(s[2])=="number" and s[2]>0 and s[2]<1 and type(s[3])=="number"
+                                            and s[3]>0 and s[3]<1 then
+                                            if math.abs(x-s[2])+math.abs(y-s[3])<=.018 then matching=true end
+                                        else matching=false;break end
+                                    end
+                                    if matching and read(AT.IsCompletedNativeQuestObjectivePoint,quest,map,x,y)~=true then
+                                        local verified=self:ReadCurrentWork({place=p,quest=q},rows)
+                                        local reward=read(_G.GetQuestLogRewardXP,quest)
+                                        if not id(reward) then reward=read(Q.GetQuestRewardXP,quest) end
+                                        if verified and verified.phase=="objectives" and not verified.textOnly
+                                            and verified.x==x and verified.y==y and reward==q.exactXP
+                                            and safeTitle(o.text) then
+                                            verified.finalDistance=dist
+                                            verified.objective=o.text
+                                            best=verified
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                break
+            end
+        end
+        return best
+    end
     local function sameWork(a,b)
         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
             and a.level==b.level and a.owner==b.owner and a.guid==b.guid and a.name==b.name and a.place.id==b.place.id
@@ -7950,6 +8037,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.title:SetText("Hand in nearby before leaving")
         self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is verified.")
             :format(rewardNumber(work.xp),math.floor(work.yards+.5)))
+    end
+    function pane:PaintFinalNearbyObjective(work,areas)
+        self:PaintScoutRecovery("nearby",#areas>0,areas,nil,work)
+        self.tag:SetText("NEXT ACTION / FINAL OBJECTIVE")
+        self.title:SetText("Finish one nearby objective")
+        self.summary:SetText(work.name.."\n"..work.objective)
+        self.next:SetText(("%s reported XP after hand-in / objective marker %d yd direct. No walking path verified.")
+            :format(rewardNumber(work.xp),math.floor(math.sqrt(work.finalDistance)+.5)))
     end
     function pane:PaintAfterRunHandIn(plan)
         local step=plan.steps[1]
@@ -11747,7 +11842,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not (autoNext or visitWork or automaticPayout or nearbyFinish or chapterReview or frame.dungeonManualOwner)
             and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
             and frame.activityDecision and frame.activityDecision.afterRun
-        if autoNext or automaticPayout or nearbyFinish or afterRun then selected,rank,focusedArea=nil,nil,nil end
+        local finalObjective
+        if planner and selected and selected.map~=w.result.currentMap and not selected.here
+            and not (autoNext or visitWork or automaticPayout or nearbyFinish or afterRun or chapterReview
+                or frame.dungeonManualOwner or desk and desk.autoOpenPickup)
+            and frame:GetLevelingColdScope() then
+            local first=selected.rows[1]
+            local source=first and selected.sources[first.id]
+            local function opened(f) return f and (read(f.IsVisible,f)==true or read(f.IsShown,f)==true) end
+            -- A cross-chart plan may actually start here, and the NPC
+            -- dialog the player is already using owns that action.
+            if source and id(source.offerMap) and source.offerMap~=w.result.currentMap
+                and not opened(_G.QuestFrame) and not opened(_G.GossipFrame) then
+                finalObjective=emptyPane:ReadFinalNearbyObjective()
+            end
+        end
+        if autoNext or automaticPayout or nearbyFinish or afterRun or finalObjective then selected,rank,focusedArea=nil,nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -11847,7 +11957,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 output[#output+1]=a
                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
             end
-        elseif not automaticPayout and not nearbyFinish and not afterRun and not visitWork and not chapterReview and not autoNext
+        elseif not automaticPayout and not nearbyFinish and not afterRun and not finalObjective and not visitWork and not chapterReview and not autoNext
             and not scoutRecovery and (not planner or knownLocation) then
             output=recordedOnly or topZones or areas
         end
@@ -11958,6 +12068,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintNearbyFinish(nearbyFinish,areas)
             elseif afterRun and emptyPane.compare then
                 emptyPane:PaintAfterRunHandIn(afterRun)
+            elseif finalObjective then
+                emptyPane:PaintFinalNearbyObjective(finalObjective,areas)
             elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintStalledWork(stalledWork)

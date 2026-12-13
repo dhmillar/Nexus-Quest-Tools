@@ -5713,18 +5713,24 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)
     if is(correspondence,"string") then add(correspondence,0,.56,.86,.83) end
     if b.feeText then
-        local stockMoney
+        local stockMoney,unpaidMoney
         for _,o in ipairs(is(list,"table") and list or {}) do
             local kind=field(o,"type")
             local typ=field(o,"objectiveType")
             local wording=field(o,"text")
             if (kind=="money" or typ==8) and is(wording,"string") and wording~="" then
-                stockMoney=true;break
+                stockMoney=true
+                if kind=="money" or is(kind,"nil") then
+                    unpaidMoney=unpaidMoney or field(o,"finished")==false
+                end
             end
         end
-        -- Stock clients that already include a real money counter should not
-        -- get a second visible cost row. The hover still offers the shortfall.
-        if not stockMoney then add(b.feeText,0,1,b.feeShort and .52 or .78,.40) end
+        if not stockMoney then add(b.feeText,0,1,b.feeShort and .52 or .78,.40)
+        elseif unpaidMoney and b.feeShort then
+            -- Keep the stock objective intact; show only the live carried-coin
+            -- deficit for a native outstanding money objective on this quest.
+            add("Quest cost shortfall: "..lifecycle.feeCoins(b.feeShort),0,1,.52,.40)
+        end
     end
     local profession=not row.partyOnly and call(AT.GetRankQuestProfessionStep,row.id,list,ready)
     if is(profession,"string") then add(profession,0,.56,.86,.83) end
