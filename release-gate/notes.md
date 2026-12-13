@@ -1,5 +1,2 @@
-### Routing
-- Keep the current ferry, zeppelin, or skycutter instruction visible when a verified OpenMap destination continues into a non-taxi vehicle state. Covers 22 tested travel directions, including the Southshore circuit's “stay aboard” cue. No route geometry, arrival times, or map pins change.
-
-### Rank Quest
-- Add precise access instructions for 30 verified objectives across 24 quests, including the Intrepid's strongbox, Rackmore's two-key chest, Thermaplugg's safe, and the Blackrock Depths Lower Vault. Existing progress, portraits, targeting, and loot rates are unchanged.
+### Level Guide
+- Compare Plans can now offer a one-slot path across two different quest contacts in the same camp when the confirmed rewards together cover the remaining XP for a level. Shows the second quest only after the first pays out, a quest-log slot opens, and the second offer and reward still check out. Tested 18 qualifying plans covering 27 quests across eight camps, including Sentinel Hill, Lakeshire and Revantusk Village. Does not accept or turn in quests, move pins, or change zone ranking.
