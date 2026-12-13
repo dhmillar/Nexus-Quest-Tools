@@ -537,6 +537,44 @@ queueStatsPaint=function(sample)
     stats.paintQueued=true;C_Timer.After(.12,redraw)
 end
 local bottomInset=20
+local textMin,textMax,textStep=85,160,5
+local textPrefs={pct=100,tableTop=92}
+local function textPercent(n)
+    if not finite(n) then return 100 end
+    return math.max(textMin,math.min(textMax,math.floor(n/textStep+.5)*textStep))
+end
+local function sizedText(f,cap)
+    if not f then return end
+    if not f.nqtBaseFont then
+        local ok,face,size,flags=pcall(f.GetFont,f)
+        if ok and plain(face) and plain(size) and plain(flags) and type(face)=="string" and finite(size) and size>0 then
+            f.nqtBaseFont={face,size,flags}
+        end
+    end
+    local base=f.nqtBaseFont
+    if not base then return end
+    local px=math.max(8,math.floor(base[2]*math.min(textPrefs.pct,cap or textMax)/100+.5))
+    if px~=f.nqtFontSize then
+        if safe(f.SetFont,f,base[1],px,base[3])~=false then f.nqtFontSize=px end
+    end
+end
+local function textWidth(f)
+    local w=safe(f.GetUnboundedStringWidth,f) or safe(f.GetStringWidth,f)
+    if finite(w) then return math.max(0,w) end
+    local s=safe(f.GetText,f) or ""
+    return #s*(f.nqtFontSize or 12)*.57
+end
+local function textHeight(f,width)
+    local native=safe(f.GetStringHeight,f)
+    local leading=math.ceil((f.nqtFontSize or 12)*1.16)
+    if finite(native) and native>0 then return math.ceil(math.max(leading,native)) end
+    return leading*math.max(1,math.ceil(textWidth(f)/math.max(1,width)))
+end
+local function atText(f,x,y,width)
+    f:ClearAllPoints();f:SetPoint("TOPLEFT",x,-y);f:SetWidth(math.max(1,width))
+    f:SetWordWrap(true)
+    if f.SetNonSpaceWrap then f:SetNonSpaceWrap(true) end
+end
 local function limits()
     local sw,sh=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
     local w=finite(sw) and sw>0 and math.min(780,math.max(1,math.floor(sw)-12)) or 780
@@ -575,21 +613,105 @@ end
 layoutStats=function()
     local extra=stats.show
     local controls=extra or stats.share~=nil
-    body:SetWidth(math.max(1,window:GetWidth()-44))
+    local width=window:GetWidth()
+    local offset=shown(textPrefs.drawer) and 66 or 0
+    textPrefs.tableTop=(controls and 117 or 92)+offset
+    sizedText(window.title,125);sizedText(summary,120)
+    sizedText(window.playerColumn,135);sizedText(window.levelColumn,135)
+    sizedText(stats.viewCheck.textLabel,115);sizedText(stats.shareCheck.textLabel,115)
+    sizedText(stats.modeButton.caption,120)
+    body:SetWidth(math.max(1,width-44))
     scroll:ClearAllPoints()
-    scroll:SetPoint("TOPLEFT",13,controls and -117 or -92);scroll:SetPoint("BOTTOMRIGHT",-30,bottomInset)
+    scroll:SetPoint("TOPLEFT",13,-textPrefs.tableTop);scroll:SetPoint("BOTTOMRIGHT",-30,bottomInset)
     window.playerColumn:ClearAllPoints()
-    window.playerColumn:SetPoint("TOPLEFT",21,controls and -94 or -68)
+    local labelsTop=(controls and 94 or 68)+offset
+    window.playerColumn:SetPoint("TOPLEFT",21,-labelsTop)
     window.levelColumn:ClearAllPoints()
-    window.levelColumn:SetPoint("TOPRIGHT",-36,controls and -94 or -68)
+    window.levelColumn:SetPoint("TOPRIGHT",-36,-labelsTop)
+    summary:ClearAllPoints();summary:SetPoint("TOPLEFT",16,-39-offset)
+    summary:SetWidth(math.max(1,width-135))
+    local viewW=math.max(102,math.ceil(textWidth(stats.viewCheck.textLabel))+26)
+    local shareW=math.min(math.max(1,width-126),math.max(150,math.ceil(textWidth(stats.shareCheck.textLabel))+26))
+    stats.viewCheck:SetWidth(viewW)
+    stats.shareCheck:SetWidth(shareW)
+    summary:SetWidth(math.max(1,width-viewW-44))
+    stats.viewCheck:ClearAllPoints();stats.viewCheck:SetPoint("TOPRIGHT",-13,-39-offset)
+    stats.shareCheck:ClearAllPoints();stats.shareCheck:SetPoint("TOPLEFT",16,-66-offset)
+    stats.modeButton:ClearAllPoints();stats.modeButton:SetPoint("TOPRIGHT",-13,-66-offset)
     stats.shareCheck:SetShown(controls==true);stats.modeButton:SetShown(extra==true)
     stats.shareCheck:SetChecked(stats.share~=nil)
+    if textPrefs.value then textPrefs.value:SetText(textPrefs.pct.."%") end
+end
+local function rowTextLayout(row,width,extra,hasStats)
+    local inner=math.max(1,width-16)
+    local vw=math.min(math.max(39,textWidth(row.value)+3),math.max(1,math.floor(inner*.45)))
+    local source=extra and row.statSource:IsShown()
+    local sw=source and math.ceil(textWidth(row.statSource))+2 or 0
+    local inline=source and inner-vw-sw-13>=math.min(100,inner*.42)
+    local nw=math.max(1,inner-vw-(inline and sw+13 or 8))
+    local lead=extra and 5 or 4
+    atText(row.name,8,lead,nw)
+    atText(row.value,width-8-vw,lead,vw)
+    local nh,vh=textHeight(row.name,nw),textHeight(row.value,vw)
+    if source then
+        if inline then
+            atText(row.statSource,width-15-vw-sw,lead,sw)
+            vh=math.max(vh,textHeight(row.statSource,sw))
+        else
+            sw=math.min(inner,math.max(vw,sw))
+            atText(row.statSource,width-8-sw,lead+vh+1,sw)
+            vh=vh+1+textHeight(row.statSource,sw)
+        end
+    end
+    local main=math.max(nh,vh)
+    if not extra then return math.max(23,lead+main+4) end
+    local y=math.max(23,lead+main+4)
+    if not hasStats then
+        local f=row.stats[1]
+        atText(f,8,y,inner)
+        return math.max(42,y+textHeight(f,inner)+5)
+    end
+    local fractions={0,.205,.405,.728,1}
+    local compact=false
+    for k,f in ipairs(row.stats) do
+        if textWidth(f)>math.floor(inner*(fractions[k+1]-fractions[k]))-2 then compact=true;break end
+    end
+    if not compact then
+        local line=0
+        for k,f in ipairs(row.stats) do
+            local fw=math.max(1,math.floor(inner*(fractions[k+1]-fractions[k]))-2)
+            atText(f,8+math.floor(inner*fractions[k]),y,fw)
+            line=math.max(line,textHeight(f,fw))
+        end
+        return math.max(42,y+line+5)
+    end
+    -- Keep every label/value when the requested size is larger than the
+    -- four-column lane. Two columns, or one at an exceptionally small viewport.
+    local columns=inner>=176 and 2 or 1
+    local gap=8
+    local cell=math.max(1,math.floor((inner-gap*(columns-1))/columns))
+    local tallest=0
+    for k,f in ipairs(row.stats) do
+        local col=(k-1)%columns
+        atText(f,8+col*(cell+gap),y,cell)
+        tallest=math.max(tallest,textHeight(f,cell))
+        if col==columns-1 or k==#row.stats then y=y+tallest+3;tallest=0 end
+    end
+    return math.max(42,y+2)
 end
 paint=function(geometryOnly)
     if not shown(window) then return end
     local extra=statsVisible()
-    local stride=extra and 42 or 23
-    body:SetHeight(math.max(1,#ordered*stride))
+    local oldOffset=safe(scroll.GetVerticalScroll,scroll)
+    local anchor,inside
+    if geometryOnly and finite(oldOffset) and oldOffset>0 then
+        for _,r in ipairs(rows) do
+            if r:IsShown() and r.nqtY and r.nqtY<=oldOffset and r.nqtY+r:GetHeight()>oldOffset then
+                anchor,inside=r.owner,oldOffset-r.nqtY;break
+            end
+        end
+    end
+    local pos,targetOffset=0,nil
     if extra then
         if not stats.self then stats.self=sampleStats() end
         stats.shareCheck:SetChecked(stats.share~=nil)
@@ -602,25 +724,21 @@ paint=function(geometryOnly)
             local bg=row:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints()
             bg:SetColorTexture(.9,.77,.56,i%2==0 and .045 or .018)
             row.name=label(row,"GameFontHighlight")
-            row.name:SetJustifyH("LEFT");row.name:SetWordWrap(false)
-            row.value=label(row,"GameFontHighlight")
+            row.name:SetJustifyH("LEFT")
+            row.value=label(row,"GameFontHighlight");row.value:SetJustifyH("RIGHT")
             rows[i]=row
         end
-        if row.stride~=stride or row.width~=body:GetWidth() then
-            row.stride,row.width=stride,body:GetWidth()
-            row:SetHeight(stride);row:ClearAllPoints()
-            row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-(i-1)*stride)
-            row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-(i-1)*stride)
-            row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",8,extra and -5 or -4)
-            row.name:SetWidth(math.max(70,math.min(240,row.width-(extra and 166 or 102))))
-            row.value:ClearAllPoints();row.value:SetPoint("TOPRIGHT",-8,extra and -5 or -4)
-        end
+        row.width=body:GetWidth()
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-pos)
+        row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-pos)
+        sizedText(row.name);sizedText(row.value)
+        local hasStats
         if extra then
             if not row.stats then
                 row.stats={}
                 row.statSource=label(row)
-                row.statSource:SetPoint("RIGHT",row.value,"LEFT",-8,0)
-                row.statSource:SetTextColor(.68,.69,.65)
+                row.statSource:SetJustifyH("RIGHT");row.statSource:SetTextColor(.68,.69,.65)
                 for k=1,4 do
                     local f=label(row)
                     f:SetJustifyH("LEFT");f:SetWordWrap(false);f:SetTextColor(.87,.78,.63)
@@ -634,13 +752,11 @@ paint=function(geometryOnly)
             local gear=not live and r.unit~="player" and gearFor(r)
             local text=live and statsCells(a) or gear and next(gear.values) and gearCells(gear,row.width)
             local source=live and "Live" or text and "Gear only" or nil
-            row.statSource:SetText(source or "")
+            sizedText(row.statSource);row.statSource:SetText(source or "")
             row.statSource:SetShown(source~=nil)
-            local cellWidth=row.width-16
-            local fractions={0,.205,.405,.728,1}
+            hasStats=not not text
             for k,f in ipairs(row.stats) do
-                f:ClearAllPoints();f:SetPoint("TOPLEFT",8+math.floor(cellWidth*fractions[k]),-23)
-                f:SetWidth(text and math.floor(cellWidth*(fractions[k+1]-fractions[k]))-2 or cellWidth)
+                sizedText(f)
                 f:SetText(text and text[k] or k==1 and (r.unit=="player" and "Stats unavailable"
                     or safe(UnitIsConnected,r.unit)==false and "Offline" or gear and "No verified gear bonuses"
                     or canReadGear() and (inspectBusy() and "Inspect in use" or combat() and "After combat"
@@ -662,15 +778,21 @@ paint=function(geometryOnly)
             row.value:SetTextColor(known and 1 or .68,known and .90 or .63,known and .71 or .56)
             row.value:SetText(value)
         end
-        row:Show()
+        local height=rowTextLayout(row,row.width,extra,hasStats)
+        row.nqtY=pos;row:SetHeight(height)
+        if row.owner==anchor and finite(inside) then targetOffset=pos+math.min(inside,height-1) end
+        pos=pos+height;row:Show()
     end
     for i=#ordered+1,#rows do rows[i]:Hide() end
+    body:SetHeight(math.max(1,pos))
     summary:SetText(#ordered>1 and ("%d players • equipped gear"):format(#ordered) or "")
+    if #ordered>1 and textWidth(summary)>summary:GetWidth() then summary:SetText(("%d players"):format(#ordered)) end
     summary:SetShown(#ordered>1)
-    local offset=safe(scroll.GetVerticalScroll,scroll)
-    local top=(stats.show or stats.share~=nil) and 117 or 92
-    local maxOffset=math.max(0,body:GetHeight()-math.max(1,window:GetHeight()-top-bottomInset))
-    if finite(offset) and offset>maxOffset then scroll:SetVerticalScroll(maxOffset) end
+    local maxOffset=math.max(0,pos-math.max(1,window:GetHeight()-textPrefs.tableTop-bottomInset))
+    if finite(oldOffset) then
+        local adjusted=math.min(targetOffset or oldOffset,maxOffset)
+        if adjusted~=oldOffset then scroll:SetVerticalScroll(adjusted) end
+    end
 end
 local function tooltipUnit(t)
     local _,u=safe(t.GetUnit,t)
@@ -824,7 +946,10 @@ local function event(_,e,guid,...)
             if proof and proof.key==wanted then requestStats() end
         end
     end
-    if e=="PLAYER_REGEN_DISABLED" then pending=nil;clearTimer() end
+    if e=="PLAYER_REGEN_DISABLED" then
+        pending=nil;clearTimer()
+        if shown(textPrefs.drawer) and textPrefs.slider and textPrefs.slider.EnableKeyboard then textPrefs.slider:EnableKeyboard(false) end
+    end
     paint();paintHover()
     if interest() then schedule() end
 end
@@ -832,9 +957,10 @@ local function makeWindow()
     window=CreateFrame("Frame","NQTPlayerILVLWindow",UIParent,"BackdropTemplate")
     window:SetResizable(true);window:SetFrameStrata("DIALOG");fill(window,.075,.063,.048,.99)
     local header=CreateFrame("Frame",nil,window)
-    header:SetPoint("TOPLEFT",6,-4);header:SetPoint("TOPRIGHT",-75,-4);header:SetHeight(33)
+    header:SetPoint("TOPLEFT",6,-4);header:SetPoint("TOPRIGHT",-105,-4);header:SetHeight(33)
     movable(window,"playerILVLWindowPoint",0,0,header)
     local title=label(header,"GameFontNormalLarge");title:SetPoint("TOPLEFT",10,-8);title:SetText("Player ILVL")
+    window.title=title
     summary=label(window)
     summary:SetPoint("TOPLEFT",16,-39);summary:SetTextColor(.77,.69,.55)
     local function input(b)
@@ -847,8 +973,10 @@ local function makeWindow()
     end
     local close=input(button(window,"NQTPlayerILVLClose","×",29,26));close:SetPoint("TOPRIGHT",-9,-8)
     close:SetScript("OnClick",function() window:Hide() end)
+    local gear=input(button(window,"NQTPlayerILVLSettings","",26,26))
+    gear:SetPoint("RIGHT",close,"LEFT",-4,0)
     local refresh=input(button(window,"NQTPlayerILVLRefresh","",26,26))
-    refresh:SetPoint("RIGHT",close,"LEFT",-4,0)
+    refresh:SetPoint("RIGHT",gear,"LEFT",-4,0)
     local arrow=refresh:CreateTexture(nil,"ARTWORK")
     arrow:SetSize(18,18);arrow:SetPoint("CENTER")
     arrow:SetTexture("Interface\\AddOns\\NQT\\ResumeAuto.tga")
@@ -885,6 +1013,7 @@ local function makeWindow()
             end
         end
         local l=label(b);l:SetPoint("LEFT",b,"LEFT",24,0);l:SetText(caption);l:SetTextColor(.94,.84,.67)
+        b.textLabel=l
         return b
     end
     stats.viewCheck=check("NQTPlayerILVLShowStats","Show stats",102)
@@ -918,7 +1047,88 @@ local function makeWindow()
         AT.AttachSettingsTooltip(stats.shareCheck,"Share with this group","Optional: share live stats, not required for gear inspection. Sharing works with this window closed and stops when switched off, Player ILVL is disabled, or the group changes.")
         AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Switch Melee, Ranged and Spell live stats. Gear only shows explicit ratings and power on the items; it does not calculate live percentages. In Ranged mode an explicit ranged-only AP bonus is identified separately.")
     end
+    -- Draw the same rounded outline and tooth proportions used by the
+    -- Character gear control with native textures (no font glyph needed).
+    local paintCog={}
+    for i=1,8 do
+        local angle=(i-1)*math.pi/4
+        for part=1,2 do
+            local t=gear:CreateTexture(nil,"ARTWORK")
+            local radius=part==1 and 7 or 4.8
+            t:SetPoint("CENTER",gear,"CENTER",math.cos(angle)*radius,math.sin(angle)*radius)
+            t:SetSize(part==1 and 3.7 or 5.1,part==1 and 3.2 or 2.3)
+            if t.SetRotation then t:SetRotation(part==1 and angle or angle+math.pi/2) end
+            paintCog[#paintCog+1]=t
+        end
+    end
+    local drawer=CreateFrame("Frame","NQTPlayerILVLTextSettings",window,"BackdropTemplate")
+    textPrefs.drawer=drawer
+    drawer:SetPoint("TOPLEFT",9,-36);drawer:SetPoint("TOPRIGHT",-9,-36);drawer:SetHeight(61)
+    if drawer.SetFrameLevel and gear.GetFrameLevel then drawer:SetFrameLevel(gear:GetFrameLevel()+2) end
+    drawer:EnableMouse(true);fill(drawer,.103,.083,.060,.99)
+    local heading=label(drawer,"GameFontNormal");heading:SetPoint("TOPLEFT",12,-8);heading:SetText("Text size")
+    local percent=label(drawer,"GameFontHighlight")
+    percent:SetPoint("TOPRIGHT",-12,-8);textPrefs.value=percent
+    local slider=CreateFrame("Slider","NQTPlayerILVLTextSize",drawer,"BackdropTemplate")
+    textPrefs.slider=slider
+    slider:SetPoint("TOPLEFT",46,-37);slider:SetPoint("TOPRIGHT",-46,-37);slider:SetHeight(13)
+    slider:SetOrientation("HORIZONTAL");slider:EnableMouse(true);fill(slider,.072,.056,.039)
+    slider:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
+    slider:SetMinMaxValues(textMin,textMax);slider:SetValueStep(textStep)
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+    slider:SetValue(textPrefs.pct)
+    local less=button(drawer,"NQTPlayerILVLTextLess","−",25,21);less:SetPoint("TOPLEFT",12,-32)
+    local more=button(drawer,"NQTPlayerILVLTextMore","+",25,21);more:SetPoint("TOPRIGHT",-12,-32)
+    local function setControlKey(on)
+        if slider.EnableKeyboard then slider:EnableKeyboard(on and not combat()) end
+        safe(slider.SetPropagateKeyboardInput,slider,true)
+    end
+    local function showTextDrawer(on)
+        drawer:SetShown(on)
+        setControlKey(on)
+        for _,t in ipairs(paintCog) do
+            if on then t:SetColorTexture(1,.79,.41,1) else t:SetColorTexture(.91,.83,.68,1) end
+        end
+        if shown(window) and window:GetWidth()>1 then layoutStats();paint(true) end
+    end
+    local function apply(n)
+        if not shown(drawer) or not shown(window) then return end
+        n=textPercent(n)
+        if n==textPrefs.pct then return end
+        textPrefs.pct=n
+        if AT.char then AT.char.playerILVLTextScale=n end
+        layoutStats();paint(true)
+    end
+    slider:SetScript("OnValueChanged",function(_,v) apply(v) end)
+    if slider.HookScript then slider:HookScript("OnMouseDown",function() setControlKey(true) end) end
+    slider:SetScript("OnKeyDown",function(self,key)
+        if not shown(drawer) or not shown(window) then return end
+        local k=key=="LEFT" and textPrefs.pct-textStep or key=="RIGHT" and textPrefs.pct+textStep
+            or key=="HOME" and textMin or key=="END" and textMax
+        safe(self.SetPropagateKeyboardInput,self,not k and key~="ESCAPE")
+        if k then self:SetValue(textPercent(k))
+        elseif key=="ESCAPE" then
+            showTextDrawer(false)
+            -- Stop this key before the default window-close handler sees it.
+            safe(self.SetPropagateKeyboardInput,self,false)
+        end
+    end)
+    if slider.EnableMouseWheel then
+        slider:EnableMouseWheel(true)
+        slider:SetScript("OnMouseWheel",function(self,d)
+            if shown(drawer) and finite(d) and d~=0 then self:SetValue(textPercent(textPrefs.pct+(d>0 and textStep or -textStep))) end
+        end)
+    end
+    less:SetScript("OnClick",function() if shown(drawer) then slider:SetValue(textPercent(textPrefs.pct-textStep)) end end)
+    more:SetScript("OnClick",function() if shown(drawer) then slider:SetValue(textPercent(textPrefs.pct+textStep)) end end)
+    gear:SetScript("OnClick",function() if shown(window) then showTextDrawer(not shown(drawer)) end end)
+    if AT.AttachSettingsTooltip then
+        AT.AttachSettingsTooltip(gear,"Player ILVL settings","Adjust the text size without changing the window size.")
+        AT.AttachSettingsTooltip(slider,"Text size","Drag the slider, use the plus/minus buttons, or press Left and Right. Home and End jump to either limit.")
+    end
+    showTextDrawer(false)
     window:SetScript("OnHide",function()
+        showTextDrawer(false)
         rangeUntil=nil;finishResize();retireStatsView()
         if frame.UnregisterEvent then frame:UnregisterEvent("UNIT_IN_RANGE_UPDATE") end
         if not interest() then clearTimer() end
@@ -954,6 +1164,8 @@ function AT.TogglePlayerILVL()
     rangeUntil=now()+60
     pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
     window:Show()
+    textPrefs.pct=textPercent(AT.char and AT.char.playerILVLTextScale)
+    textPrefs.slider:SetValue(textPrefs.pct)
     stats.show=AT.char and AT.char.playerILVLShowStats==true or false
     stats.viewCheck:SetChecked(stats.show)
     fitWindow();layoutStats()

@@ -1135,7 +1135,8 @@ function AT.HideOpenMapCrossingNotice()
 end
 
 local function renderControllerCrossing(map,status,quest)
-    if quest~=-1 or not optionStatus(status) or not controllerWalkPhase()
+    local liftStaging=status=="lift_staging"
+    if quest~=-1 or not (liftStaging or optionStatus(status)) or not controllerWalkPhase()
         or call(InCombatLockdown)~=false then return false end
     local pad=controllerSurface(map)
     local maps,settings,character=C_Map,AT.db,AT.char
@@ -1271,6 +1272,11 @@ local function renderControllerCrossing(map,status,quest)
         and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
         and (side=="Horde" and (origin.map==1434 and goal.map==1420 or origin.map==1420 and goal.map==1434)
             and "zeppelin" or side=="Alliance" and origin.map==1437 and goal.map==1424 and "ferry")
+    -- The existing Freewind walk has ended on its signed approach,
+    -- not at the pin or on a moving lift.
+    local lift=liftStaging and build=="71346" and side=="Horde" and sw==1 and gw==1
+        and origin.map==1441 and goal.map==1441 and not alias and not stock and not recovered
+    if liftStaging and not lift then return false end
     local skycutter=origin.map==2521 and sw==2991 and (gw==0 or gw==1)
         and not alias and not stock and not recovered
     local feralas=build=="71346" and side=="Alliance" and sw==1 and gw==1
@@ -1283,7 +1289,7 @@ local function renderControllerCrossing(map,status,quest)
         end
         return call(ground,origin,sw,x,y,z)==true
     end
-    if not ((skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode))
+    if not ((lift or skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas or localMode))
         and startWorld==sw and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
         and signedGround(startX,startY,startZ)) then return false end
@@ -1402,8 +1408,31 @@ local function renderControllerCrossing(map,status,quest)
         if clean(message) and message==choice.instruction and clean(mode) and mode==localMode
             and sameScene() and skyOwns() and samePin() then return choice end
     end
-    local options=not (feralas or skycutter or localMode) and ferryChoices(origin,target,stock,recovered)
-    local first=skycutter and skyChoice() or feralas and feralasChoice() or localMode and localChoice()
+    local getLift,walkStage=AT.GetFreewindLiftPinAdvice,AT.GetFreewindWalkStageAt
+    local function liftChoice()
+        if not (lift and type(getLift)=="function" and type(walkStage)=="function"
+            and rawequal(getLift,AT.GetFreewindLiftPinAdvice) and rawequal(walkStage,AT.GetFreewindWalkStageAt)
+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap)
+            and skyOwns() and samePin() and sameScene() and call(city,1441)==false) then return end
+        local kinds=Enum and Enum.UIMapType
+        local function typed(map,kind,parent)
+            local row=call(info,map)
+            return clean(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==map
+                and finite(rawget(row,"mapType")) and rawget(row,"mapType")==kind
+                and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==parent
+        end
+        if not typed(1441,kinds and kinds.Zone or 3,1414)
+            or not typed(1414,kinds and kinds.Continent or 2,947) then return end
+        -- lift_staging returns a direction only if the packed walk
+        -- stage independently proves this floor and this pin now.
+        local advice=call(getLift,origin,goal,status)
+        if clean(advice) and type(advice)=="table" and clean(advice.mode) and advice.mode=="lift_approach"
+            and clean(advice.instruction) and type(advice.instruction)=="string"
+            and not advice.board and not advice.land and not advice.eta and not advice.waypoints
+            and not advice.transfer and not advice.complete then return advice end
+    end
+    local options=not (lift or feralas or skycutter or localMode) and ferryChoices(origin,target,stock,recovered)
+    local first=lift and liftChoice() or skycutter and skyChoice() or feralas and feralasChoice() or localMode and localChoice()
         or clean(options) and type(options)=="table" and rawget(options,1)
     local readCard=AT.GetPinnedTravelCardInstruction
     local function islandOption(v)
@@ -1417,7 +1446,7 @@ local function renderControllerCrossing(map,status,quest)
     if not (clean(first) and type(first)=="table" and clean(first.instruction)
         and type(first.instruction)=="string" and #first.instruction>0
         and #first.instruction<=510 and not first.instruction:find("[%c|]")
-        and (skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+        and (lift or skycutter or feralas or localMode or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
@@ -1508,7 +1537,11 @@ local function renderControllerCrossing(map,status,quest)
             if not recovered or not (q==nil or u==0 and v==0) then return false end
         elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
         if confirmOption then
-            if skycutter then
+            if lift then
+                local fresh=liftChoice()
+                return fresh~=nil and fresh.instruction==first.instruction
+                    and current(false) and skyOwns() and samePin()
+            elseif skycutter then
                 local fresh=skyChoice()
                 return fresh~=nil and fresh.instruction==first.instruction
                     and sameTravelPoint(fresh.board,first.board) and sameTravelPoint(fresh.land,first.land)
@@ -1536,7 +1569,8 @@ local function renderControllerCrossing(map,status,quest)
     end
     if not current() or not setup(pad.port) then return false end
     crossingNoticeViewport=pad.port
-    overlay:Hide()
+    -- An existing approach line must not reappear behind the lift cue.
+    if lift then AT.HideWorldQuestRoute() else overlay:Hide() end
     legend:ClearAllPoints()
     legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
     legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
@@ -2118,7 +2152,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
     local pad
     if not mw and AT.IsOpenMapPadSurfaceActive() then
-        if waypoint and optionStatus(status) then
+        if waypoint and (optionStatus(status) or status=="lift_staging") then
             if not call(renderControllerCrossing,map,status,quest) then
                 suspendWorldProjection("OpenMap crossing unavailable")
             end

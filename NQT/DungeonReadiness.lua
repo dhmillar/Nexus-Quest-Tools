@@ -894,6 +894,46 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
     -- Show the signed gates beside it, never as a competing first action.
     plan.prerequisiteInHeadline=step=="scout" and not otherHeld
     local owner=scope.owner
+    -- A locked dungeon follow-up can have an independently confirmed
+    -- outdoor prerequisite pickup. Reuse the exact current offer census;
+    -- recorded names, objectives and saved markers cannot stand in.
+    local pickup={}
+    local slots=safe(AT.GetLevelGuideFreeSlots,Q,result)
+    if positive(slots) and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false then
+        local side=scope.faction=="Alliance" and 1 or 2
+        for _,out in ipairs(field(result,"places") or {}) do
+            if out.kind=="zone" and positive(out.map) and out.id=="zone:"..out.map then
+                for _,q in ipairs(field(out,"quests") or {}) do
+                    if predecessorSet[q.id] and q.name==field(field(known,q.id),9)
+                        and q.confirmed==true and q.eligible==true and q.status=="Pick up"
+                        and not (q.held or q.locked or q.journeyUnavailable or q.journeyFailed
+                            or q.journeyCarriedStartItem or q.levelingPayoutDelay or q.levelingReputationDelay
+                            or field(result.hiddenQuestIDs,q.id) or field(result.retiredPending,q.id)
+                            or field(result.pendingAccepted,q.id) or field(result.listedQuestIDs,q.id)
+                            or field(owner.levelGuideTurnIns,q.id))
+                        and field(result.completed,q.id)==false and safe(Q.IsQuestDisabledForSession,q.id)==false
+                        and safe(Q.IsRepeatableQuest,q.id)==false and safe(Q.GetRequiredMoney,q.id)==0
+                        and field(q.journeyOffers,out.id)=="map_offer" then
+                        local point=field(q.levelingOfferPoints,out.id)
+                        if field(point,"map")==out.map and xy(point.x,point.y) then
+                            local actor,entity=safe(AT.MatchLevelGuideMapOfferContact,q.id,out.map,point.x,point.y,side)
+                            local observed,_,nativeEntity=safe(AT.GetLevelGuideOfferActor,q,out.id)
+                            local area=title(actor) and chart(out.map)
+                            if area and positive(entity) and actor==observed
+                                and (nativeEntity==nil or nativeEntity==entity) then
+                                local previous=pickup[q.id]
+                                if previous==nil then
+                                    pickup[q.id]={actor=actor,entity=entity,map=out.map,area=area}
+                                elseif previous and (previous.entity~=entity or previous.map~=out.map) then
+                                    pickup[q.id]=false -- multiple verified alternatives, no one contact chosen
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
     local function verifiedRecipient(prior,name)
         local map,actor
         for _,out in ipairs(field(result,"places") or {}) do
@@ -933,6 +973,7 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
     local function check(candidate)
         local predecessors,state=candidate.predecessors,candidate.state
         local found,remaining,ambiguous=nil,true,false
+        local offered,multiOffer
         local suffix={}
         for _,prior in ipairs(predecessors) do
             local record=field(known,prior)
@@ -955,9 +996,16 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
                     if found then ambiguous=true end -- never choose between both held OR alternatives
                     found=found or {id=prior,name=name,phase=ready and "ready" or "objectives"}
                 else remaining=false end
-            elseif not (held==false and completion==false) then remaining=false end
+            elseif held==false and completion==false then
+                if pickup[prior] then
+                    if offered then multiOffer=true end
+                    offered=offered or prior
+                end
+            else remaining=false end
         end
-        local root=found and found.id or predecessors[1]
+        local contact=not (found or multiOffer) and remaining and state=="unpaid_dungeon_prior"
+            and offered and pickup[offered]
+        local root=found and found.id or contact and offered or predecessors[1]
         local name=suffix[root]
         local orBranches=#predecessors==2
         local qualified=found and remaining and not ambiguous and state=="unpaid_dungeon_prior"
@@ -966,6 +1014,9 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         if qualified then
             local period=phrase:find("[.!?]$") and "" or "."
             label=(found.phase=="ready" and "Ready to hand in: " or "Finish the objectives for ")..phrase..period
+        elseif contact then
+            label=("Pick up %s from %s in %s%s."):format(phrase,contact.actor,contact.area,
+                orBranches and " (one prerequisite option)" or "")
         elseif orBranches then
             label=state=="unpaid_dungeon_prior" and "Complete either earlier A Taste of Flame quest (#4022 or #4023)."
                 or "Check either earlier A Taste of Flame quest (#4022 or #4023)."
@@ -976,9 +1027,12 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         end
         local actor,area
         if qualified and found.phase=="ready" then actor,area=verifiedRecipient(found.id,found.name) end
+        if contact then actor,area=contact.actor,contact.area end
         return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
-            blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or nil,phase=qualified and found.phase or nil,
-            priorName=qualified and found.name or nil,label=label,actor=actor,area=area}
+            blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or contact and offered or nil,
+            phase=qualified and found.phase or contact and "pickup" or nil,
+            priorName=(qualified or contact) and name or nil,label=label,actor=actor,area=area,
+            entity=contact and contact.entity or nil,contactMap=contact and contact.map or nil}
     end
     local reviews={}
     for _,candidate in ipairs(candidates) do
@@ -986,7 +1040,8 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         if value then reviews[#reviews+1]=value end
     end
     table.sort(reviews,function(a,b)
-        local function priority(x) return x.phase=="ready" and 3 or x.phase=="objectives" and 2 or 1 end
+        local function priority(x) return x.phase=="ready" and 4 or x.phase=="objectives" and 3
+            or x.phase=="pickup" and 2 or 1 end
         local x,y=priority(a),priority(b)
         return x==y and a.blockedID<b.blockedID or x>y
     end)
@@ -998,11 +1053,19 @@ function AT.SameDungeonPrerequisiteReview(a,b,samePhase)
     for _,k in ipairs({"owner","guid","faction","level","raw","place","blockedID","blockedName","priorName"}) do
         if a[k]~=b[k] then return false end
     end
+    if a.phase=="pickup" or b.phase=="pickup" then
+        return a.phase==b.phase and a.actor==b.actor and a.area==b.area
+            and a.entity==b.entity and a.contactMap==b.contactMap
+    end
     return not samePhase or a.phase==b.phase
 end
 
 function AT.ReadDungeonPrerequisiteReviewText(recovery)
     if not (recovery and positive(recovery.priorID)) then return end
+    if recovery.phase=="pickup" then
+        return recovery.label.."\n\nAfter finishing and turning it in, recheck the dungeon follow-up. "
+            .."This is not the dungeon entrance or a route."
+    end
     local Q=C_QuestLog
     local lines={}
     local list=safe(Q and Q.GetQuestObjectives,recovery.priorID)
