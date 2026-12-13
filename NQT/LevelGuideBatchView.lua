@@ -3530,6 +3530,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and not (self.localArea and self.localArea.preferredCount>(self.localArea.preferredZero or 0)) then
             return nil,nil,"local_unreadable"
         end
+        if w.result.localStarterUnreadable and (not best or best.confirmed<=(best.pickupZero or 0)) then
+            return nil,nil,"local_unreadable"
+        end
         if best and best.confirmed<=(best.pickupZero or 0) then return nil,nil,"scout" end
         if AT.LevelingPartyDeferredArea(best) then return nil,nil,"group_deferred" end
         if not best then
@@ -7081,6 +7084,12 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.unlock.caption:SetText(self.readingGate and "Show next chapter" or "Read prerequisite")
         self.unlock:Show()
     end
+    function pane:PaintLocalOfferWait(hasZones)
+        self.title:SetText("Waiting for local quest offers")
+        self.summary:SetText("WoW hasn't reported a readable quest list for your current zone. This doesn't mean you're out of quests.")
+        self.next:SetText(hasZones and "Compare known zones while WoW loads local offers. Catalog quests aren't live pickups."
+            or "The guide checks local offers again when the game reports them.")
+    end
     function pane:PaintScoutRecovery(why,hasZones,areas,gate,work)
         local here=safeTitle(w.result.currentPlaceName)
         self.work=work
@@ -7145,9 +7154,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             place(self.localWork,self,q.textOnly and 15 or hasZones and 181 or 15,actionY,143,28)
             self.localWork:Show()
         elseif why=="local_unreadable" then
-            self.title:SetText("Local quest offers unavailable")
-            self.summary:SetText("The game hasn't reported a readable local list. Previous offers or XP aren't being counted.")
-            self.next:SetText("Other verified zones are still available in Top 10. The Guide will reconsider when local offers are readable.")
+            self:PaintLocalOfferWait(hasZones)
         elseif check then
             local proof=check.projected
             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
@@ -8178,6 +8185,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local desk=areaPicker.fieldGuide
         if self.areaMode=="leveling" and desk and not (desk.preview or desk.chosen or desk.chapterRun or desk.roadbook
             or desk.followHere or desk.focusStamp) then return self.levelingUnlockScope end
+    end
+    function frame:GetLevelingColdScope()
+        local a=self.areaPicker
+        local d,follow=a.fieldGuide,a.expeditionFollow
+        if not (d and d.reading or follow and follow:HasAcceptedIntent()) then
+            return self:GetLevelingUnlockScope()
+        end
     end
     function frame:ShowLeveling()
         self.levelingUnlockScope={}
@@ -10652,8 +10666,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or capped and "Level cap reached. Open Dungeons for dungeon quests."
             or not knownLocation and (planner and "Your current location is unavailable. Preview known areas in Top 10 Zones."
                 or "Current location unavailable. Catalog choices still use your level and quest history.")
-            or top and not selected and frame.localOffersPending
-                and "Local offers unreadable. Catalog numbers are references, not current offers."
+            or top and not selected and (frame.localOffersPending or w.result.localStarterUnreadable)
+                and "Waiting for local offers. Catalog numbers are references, not current offers."
             or not selected and #output==0 and (not w.result.historyLoaded
                 and "No eligible quest starts verified. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
@@ -10678,6 +10692,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Keep the wider Top 10 back control and pane outside one another.
             if top then areaBack:Hide() end
             emptyPane:Paint(knownLevel,knownLocation,capped,#topZones>0)
+            if top and knownLevel and knownLocation and not capped and w.result.localStarterUnreadable then
+                emptyPane:PaintLocalOfferWait(false)
+            end
             local live=planner and knownLocation and not capped and frame.activityDecision
             local bag=autoNext and autoNext.kind=="bag" and autoNext or live and live.bags and live.bags[1]
             local dungeonPlan=live and nextDungeonAlternatives(live)

@@ -2461,6 +2461,8 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
     local poi,failed,disabled,observed=log.GetQuestsOnMap,log.IsFailed,log.IsQuestDisabledForSession,AT.GetObservedQuestObjectiveSpots
     local goalMap,goalX,goalY=goal.map,goal.x,goal.y
     local evidence,poiTrace
+    local parentX,parentY
+    local mapHit=maps.GetMapInfoAtPosition
     local forward,inverse,pose,best,info,city=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetPlayerMapPosition,
         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap
     local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
@@ -2566,6 +2568,41 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
         end
         return true
     end
+    -- The global quest waypoint can use the exact parent chart while
+    -- the stock zone waypoint names the same already-solved objective.
+    -- A sibling, loading map or nearby point is not equivalent.
+    local function sameParentPoint(parent,u,v)
+        local w=issued.world
+        local root=w==0 and 1415 or 1414
+        if parent~=root or not goodPlace({map=root,x=u,y=v}) or (u==0 and v==0)
+            or not clean(mapHit) or type(mapHit)~="function" or not rawequal(mapHit,maps.GetMapInfoAtPosition) then return false end
+        local kind=Enum and Enum.UIMapType
+        local continent,zone=kind and kind.Continent or 2,kind and kind.Zone or 3
+        local function typed(p,id,t,ancestor)
+            if not clean(p) or type(p)~="table" then return false end
+            local a,b,c=rawget(p,"mapID"),rawget(p,"mapType"),rawget(p,"parentMapID")
+            return finite(a) and a==id and finite(b) and b==t and finite(c) and c==ancestor
+        end
+        local function xy(p)
+            if clean(p) and p then return safe(p.GetXY,p) end
+        end
+        if not typed(safe(info,root),root,continent,947) or not typed(safe(info,goalMap),goalMap,zone,root)
+            or not typed(safe(mapHit,root,u,v),goalMap,zone,root) then return false end
+        local a,p=safe(forward,root,safe(vec,u,v))
+        local b,q=safe(forward,goalMap,safe(vec,goalX,goalY))
+        local X,Y=xy(p)
+        local x,y=xy(q)
+        if not (finite(a) and a==w and finite(b) and b==w and finite(X) and finite(Y)
+            and finite(x) and finite(y) and (X-x)^2+(Y-y)^2<=1e-10) then return false end
+        local c,r=safe(inverse,w,p,root)
+        local d,t=safe(inverse,w,p,goalMap)
+        local U,V=xy(r)
+        local A,B=xy(t)
+        return finite(c) and c==root and finite(d) and d==goalMap and finite(U) and finite(V)
+            and finite(A) and finite(B) and math.abs(U-u)<=1e-7 and math.abs(V-v)<=1e-7
+            and math.abs(A-goalX)<=1e-7 and math.abs(B-goalY)<=1e-7
+            and safe(cell,goal,w,X,Y)==true and rawequal(mapHit,maps.GetMapInfoAtPosition)
+    end
     local function pointCurrent()
         if turnIn then
             if safe(scene)~=true or #trace~=#points then return false end
@@ -2584,12 +2621,18 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
             -- The stock map can load an exact typed objective before
             -- either waypoint accessor. A throw/partial answer never
             -- counts as this successful simultaneous absence.
-            if evidence=="paired" or not currentOrdinaryPOI()
+            if evidence and evidence~="poi" or not currentOrdinaryPOI()
                 or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,goalX,goalY)~=false then return false end
             evidence="poi"
             return true
         end
-        if evidence=="poi" or not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
+        if finite(m) and m~=map then
+            if evidence and evidence~="parent" or not (finite(a) and finite(b) and a==goalX and b==goalY)
+                or evidence=="parent" and (u~=parentX or v~=parentY) or not sameParentPoint(m,u,v) then return false end
+            evidence,parentX,parentY="parent",u,v
+            return true
+        end
+        if evidence and evidence~="paired" or not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
             and a==goal.x and b==goal.y and u==goal.x and v==goal.y)
             or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,a,b)~=false then return false end
         evidence="paired"
@@ -2649,6 +2692,22 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
             -- do not invent a final line to the exact native marker.
             and safe(ground,p,world,x,y,z)==true and safe(endpoint,goal,world)==true
             and safe(cell,points[#points],world,gx,gy)==true and noPin() and same()) then return false end
+        if evidence=="parent" then
+            if not currentOrdinaryPOI() or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,goalMap,goalX,goalY)~=false then return false end
+            -- Re-read both real markers after transforms/viewport work.
+            -- This does not move or replace a configured navigation source.
+            local ok,U,V=pcall(localRead,quest,goalMap)
+            local found,m,A,B=pcall(globalRead,quest)
+            local new,mode=safe(AT.GetWalkingNavigationID)
+            if not (ok and found and finite(U) and finite(V) and U==goalX and V==goalY
+                and finite(m) and m==root and finite(A) and finite(B) and A==parentX and B==parentY
+                and finite(new) and new==quest and clean(mode) and mode==sourceMode
+                and safe(watch)==quest and safe(tracking)==true and safe(held,quest)==true
+                and off(ready,quest) and noPin() and safe(best,"player")==goalMap) then return false end
+            local Z,W,X,Y=currentFloorSample()
+            if not (finite(Z) and W==world and (X-x)^2+(Y-y)^2<=.03^2 and math.abs(Z-z)<=.20
+                and rawequal(mapHit,maps.GetMapInfoAtPosition) and same()) then return false end
+        end
         startX,startY,startZ,startWorld=x,y,z,world
         return true
     end

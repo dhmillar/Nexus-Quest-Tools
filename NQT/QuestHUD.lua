@@ -5507,7 +5507,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     if is(list,"table") then
         local shownFieldHint,shownCreditHints,shownWitnessedField
-        local vendorQuestActive,shownRubbing,shownHuntLandmarks
+        local vendorQuestActive,shownRubbing,shownHuntLandmarks,shownActionNote
         local shownNativeObjects,shownAccess
         if not ready and not row.partyOnly and lifecycle.campingView then
             local training,ranks,skills=call(AT.GetRankQuestSkillIssue,row.id,list,lifecycle.campingView)
@@ -5682,6 +5682,15 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     -- Do not widen an NPC/creature button's clickable area.
                     local note=call(AT.GetRankQuestVerifiedObjectiveDirection,row.id,o,list)
                     if is(note,"string") then add(note,16,.56,.86,.83) end
+                end
+                if not ready and not done and not row.partyOnly and not acquisition and not creditHint
+                    and not fieldHint and not delivery and not omitLoot then
+                    local action=call(AT.GetRankQuestNativeActionNote,row.id,o,list)
+                    if is(action,"string") and not (shownActionNote and shownActionNote[action]) then
+                        shownActionNote=shownActionNote or {}
+                        shownActionNote[action]=true
+                        add(action,16,.56,.86,.83)
+                    end
                 end
                 if not ready and not done and not row.partyOnly and not shownWitnessedField
                     and not acquisition and not creditHint and not fieldHint and not delivery

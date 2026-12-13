@@ -5384,6 +5384,112 @@ function AT.GetRankQuestVerifiedObjectiveDirection(qid,o,list)
     if identical==1 and seen==1 then return note end
 end
 
+-- Item use, event setup and conversation context from exact b71346 English
+-- native quest briefing/objectives (Efficient Games, CC BY 4.0). These are
+-- instructions for held counters, never evidence of the item being carried,
+-- a ready-to-interact NPC, a target, a route or a completed prerequisite.
+do
+    local notes={
+        [434]={434,"The Attack!",1519,"ffffffffffffffff","A",0,{{380179,1754,0,1,"lord gregor lescovar slain",0,"If the encounter hasn’t started, wait in the garden for Lescovar and Marzon to finish talking before attacking."},{380180,1755,0,1,"marzon the silent blade slain",1,"If the encounter hasn’t started, wait in the garden for Lescovar and Marzon to finish talking before attacking."}}},
+        [1955]={1955,"The Exorcism",0,"ffffffffffffffff","",8,{{381968,6549,0,1,"demon of the orb slain",0,"Let Tabetha release the demon from the orb, then defeat it before it retreats."}}},
+        [4734]={4734,"Egg Freezing",1583,"ffffffffffffffff","",0,{{383216,12286,1,1,"eggscilloscope prototype",0,"Use the Eggscilloscope Prototype on a dragon egg in the Blackrock Spire Rookery."}}},
+        [4771]={4771,"Dawn's Gambit",2057,"ffffffffffffffff","",0,{{383626,10432,0,1,"vectus slain",0,"Place Dawn's Gambit in Scholomance's Viewing Room before fighting Vectus."}}},
+        [4961]={4961,"Cleansing of the Orb of Orahil",0,"ffffffffffffffff","",9,{{382125,6549,0,1,"demon of the orb slain",0,"Let Tabetha release the demon from the orb, then defeat it before it retreats."}}},
+        [5321]={5321,"The Sleeper Has Awakened",148,"ffffffffffffffff","A",0,{{476783,11218,0,1,"kerlonian evershade",1,"Take the horn from the chest before escorting Kerlonian. Use it to wake him if he falls asleep."}}},
+        [5384]={5384,"Kirtonos the Herald",2057,"ffffffffffffffff","",0,{{383006,10506,0,1,"kirtonos the herald slain",0,"Place the Blood of Innocents in the brazier on Scholomance's porch to summon Kirtonos."}}},
+        [5621]={5621,"Garments of the Moon",0,"0000000000000008","A",5,{{382626,12429,0,1,"heal and fortify sentinel shaya",0,"Find the injured Sentinel Shaya south of Dolanaar. Cast Lesser Heal (Rank 2), then Power Word: Fortitude."}}},
+        [6389]={6389,"A Plague Upon Thee",28,"ffffffffffffffff","A",0,{{383866,15044,1,1,"barrel of plagueland termites",0,"Release the termites inside Northridge Lumber Mill, then take the barrel to Nathaniel Dumah at Chillwind Camp."}}},
+        [6390]={6390,"A Plague Upon Thee",28,"ffffffffffffffff","H",0,{{383889,15044,1,1,"barrel of plagueland termites",0,"Release the termites inside Northridge Lumber Mill, then take the barrel to Mickey Levine at the Bulwark."}}},
+        [99435]={99435,"The Great Masquerade",1519,"ffffffffffffffff","A",0,{{480182,12580,0,1,"reginald's march",0,"Follow Reginald Windsor through Stormwind and protect him. Speak to Squire Rowe again if you lose contact."}}},
+    }
+    local subject={
+        [0]=fieldNPCSubject,[1]=fieldItemSubject,[3]=fieldNPCSubject,
+    }
+    local function matches(o,p,r)
+        if not public(o,"table") or not public(o.type,"string") or not public(o.finished,"boolean") or o.finished
+            or not public(o.text,"string") or #o.text>170 then return end
+        local k,t=o.type,r[3]
+        if t==0 and k~="monster" and k~="kill" or t==1 and k~="item"
+            or t==3 and k~="talk" and k~="talkTo" then return end
+        local clean=cleanObjective(o.text)
+        if not clean or clean:gsub("[%.!]+$","")~=r[5] then return end
+        for _,v in ipairs({"objectiveType","typeID","typeId"}) do
+            local typed=o[v]
+            if not public(typed,"nil") and (not public(typed,"number") or typed~=t) then return end
+        end
+        for _,slot in ipairs({"storageIndex","objectiveStorageIndex"}) do
+            local i=o[slot]
+            if not public(i,"nil") and (not public(i,"number") or i~=r[6]) then return end
+        end
+        if not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldGenericSubject,r[2])
+            or not nativeActionIdentity(o,subject[t],r[2]) or not nativeActionIdentity(o,{"questID","questId"},p[1]) then return end
+        for _,f in ipairs(fieldTypedSubjects) do
+            if f~=subject[t] then
+                for _,key in ipairs(f) do if not public(o[key],"nil") then return end end
+            end
+        end
+        for item in o.text:gmatch("|Hitem:(%d+)") do if t~=1 or tonumber(item)~=r[2] then return end end
+        local req,got=o.numRequired,o.numFulfilled
+        if not public(req,"nil") and (not public(req,"number") or req~=r[4])
+            or not public(got,"nil") and (not public(got,"number") or got<0 or got%1~=0 or got>=r[4]) then return end
+        if t~=3 and (not public(req,"number") or not public(got,"number")) then return end
+        local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
+        if a and (tonumber(b)~=r[4] or tonumber(a)~=(got or 0)) then return end
+        return true
+    end
+    function AT.GetRankQuestNativeActionNote(qid,o,list)
+        local p=pos(qid) and notes[qid]
+        if not p or not public(list,"table") or #list<1 or #list>25 or not english() then return end
+        local build,version=cohortClientBuild()
+        if build~=71346 or version~="1.60.1" then return end
+        local Q=C_QuestLog
+        if value(Q and Q.IsOnQuest,qid)~=true then return end
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        if not def or def[9]~=p[2] or def[3]~=p[3] or def[5]~=p[4] or value(Q.GetTitleForQuestID,qid)~=p[2] then return end
+        local index=value(Q.GetLogIndexForQuestID,qid)
+        local info=pos(index) and value(Q.GetInfo,index)
+        if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+            or not public(info.title,"string") or info.title~=p[2] then return end
+        for _,field in ipairs({"isHidden","isHeader","isComplete"}) do
+            local bit=info[field]
+            if not public(bit,"nil") and (not public(bit,"boolean") or bit) then return end
+        end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete","ReadyForTurnIn"}) do
+            local reader=Q[key]
+            if type(reader)=="function" then
+                local ok,v=pcall(reader,qid)
+                if not ok or not public(v,"nil") and not (public(v,"boolean") and not v or public(v,"number") and v==0) then return end
+            end
+        end
+        local faction=value(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and "A" or faction=="Horde" and "H"
+        if not side or p[5]~="" and side~=p[5] then return end
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[4],race,side=="H" and 2 or 1)~=true then return end
+        if p[6]>0 then
+            if type(UnitClass)~="function" then return end
+            local safe,_,_,klass=pcall(UnitClass,"player")
+            if not safe or not pos(klass) or klass~=p[6] then return end
+        end
+        for _,r in ipairs(p[7]) do
+            if matches(o,p,r) then
+                local found=0
+                for _,candidate in ipairs(list) do
+                    if not public(candidate,"table") or not public(candidate.type,"string")
+                        or not (public(candidate.text,"string") or public(candidate.text,"nil")) then return end
+                    if candidate==o then found=found+1
+                    elseif public(candidate.text,"string") then
+                        local caption=cleanObjective(candidate.text)
+                        if caption and caption:gsub("[%.!]+$","")==r[5] then return end
+                    end
+                end
+                if found==1 then return r[7] end
+            end
+        end
+    end
+end
+
 -- Native b71346 objective instructions cross-checked against actual
 -- progress observations. This is a passive note, never an actor or GPS pin.
 do

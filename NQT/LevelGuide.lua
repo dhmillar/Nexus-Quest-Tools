@@ -16346,6 +16346,45 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
         end
     end
 end
+do
+local function levelGuideReadableStarts(rows)
+    if not (plain(rows) and type(rows)=="table" and #rows<=128) then return false end
+    for _,row in ipairs(rows) do
+        if not positive(field(row,"questID")) then return false end
+    end
+    return true -- A valid empty reply is different from no reply.
+end
+local coldLevelingDelays={3,4,8,12}
+local function levelGuideColdInput(self,s,raw)
+    local stamp,view=s.levelingOfferIdentity,self.batchView
+    return (s.localStarterUnreadable or s.awaitingRace or s.awaitingClass)
+        and stamp and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player")
+        and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==s.level
+        and stamp.level==AT.GetLiveLevelGuideLevel() and s.level<60
+        and s.currentMap==raw and s.rawPlayerMap==raw and stamp.rawMapID==raw
+        and s.currentPlaceID=="zone:"..raw
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and view and view.GetLevelingColdScope and view:GetLevelingColdScope()
+end
+local function reconsiderColdLeveling(s,probe)
+    local stamp=s.levelingOfferIdentity
+    local c=probe.cold
+    if not c or c.owner~=stamp.owner or c.guid~=stamp.guid or c.faction~=stamp.faction or c.level~=stamp.level then
+        c={owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,attempt=1,delay=coldLevelingDelays[1]}
+        probe.cold=c
+    end
+    c.stamp=stamp
+    if not c.delay then return end
+    c.delay=c.delay-1
+    if c.delay>0 then return end
+    c.attempt=c.attempt+1
+    c.delay=coldLevelingDelays[c.attempt]
+    -- This only wakes the normal census. It never admits a live offer,
+    -- guesses the player's profile, or queries a remote zone.
+    if s.awaitingRace and AT.ReadLevelGuideRaceIdentity() then return true end
+    if s.awaitingClass and AT.ReadLevelGuideClassIdentity() then return true end
+    return s.localStarterUnreadable and levelGuideReadableStarts(safe(Q and Q.GetQuestsOnMap,s.currentMap))
+end
 -- A zone notification can precede the actual map change. The visible
 -- guide checks only the player's chart, never the user's world map.
 -- For a few seconds after arrival, compare just local starter witnesses
@@ -16376,16 +16415,25 @@ function AT.FollowLevelingLocation(self)
         changed=snap.awaitingRace and AT.ReadLevelGuideRaceIdentity()~=nil
             or snap.awaitingClass and AT.ReadLevelGuideClassIdentity()~=nil
         if not changed then
-            local function keyFor(chart) return AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,chart)) end
-            changed=keyFor(snap.currentMap)~=snap.offerKey or snap.microKey and keyFor(raw)~=snap.microKey
+            local rows=safe(Q and Q.GetQuestsOnMap,snap.currentMap)
+            if snap.localStarterUnreadable and levelGuideColdInput(self,snap,raw) then
+                changed=levelGuideReadableStarts(rows)
+            else changed=AT.LevelingOfferKey(rows)~=snap.offerKey end
+            if not changed and snap.microKey then
+                changed=AT.LevelingOfferKey(safe(Q and Q.GetQuestsOnMap,raw))~=snap.microKey
+            end
         end
     elseif not changed and probe.unlock then
         changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
+    elseif not changed and positive(raw) and (not probe.cold or probe.cold.delay
+        or probe.cold.stamp~=snap.levelingOfferIdentity) and levelGuideColdInput(self,snap,raw) then
+        changed=reconsiderColdLeveling(snap,probe)
     end
     if changed then
         if self:RefreshJourneyEvidence() then render() end
         return true
     end
+end
 end
 local function buildWindow()
     -- The Guide and Options share the NQT visual vocabulary: warm surfaces,
