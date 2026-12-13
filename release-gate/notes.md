@@ -1,13 +1,12 @@
 ## Character
-- Enchant labels preserve full native effects at every text size. Labels choose nearby spacing and wrap without replacing effect descriptions with short names.
-- Hovering a label pulses only its matching equipped item until the pointer leaves. Native item controls remain unchanged.
+- The expanded Character panel keeps its rounded frame and blue B toggle in client layouts that don't expose all native border pieces or tab names. Click the blue B to switch to Blizzard stats, and click it again to return to NQT stats.
+- Dual-wield weapons are checked separately. When both are missing permanent enchants, one warning pulses both weapons on hover. When only one is missing, the warning identifies that weapon. Applied effects are read and shown separately once enchanted.
 
-## Level Guide
-- Compare Plans refreshes stale pickup recommendations when a quest was just accepted or completed before a normal game update. It reuses Leveling's existing checks instead of polling or changing pins.
+## OpenMap
+- Existing verified routes can stay visible for pins placed on the continent map when the adjacent zone finishes loading late. The route and exact pin are unchanged; uncertain crossings still replan.
 
 ## Rank Quest
-- Seven current Camping 101 quests now show base Camping skill and the right next contact. Mount Hyjal's Skill Issue shows progress toward 300 in any one of Blacksmithing, Leatherworking, or Tailoring.
+- If a party member has full counted objectives but still reports the quest as unfinished, the tracker keeps showing them and labels the remaining work as pending. It does not infer what is missing or mark them complete.
 
-## Character frame
-- The expanded panel aligns to the live Character window's native side rails and copies its rounded bottom corners and border thickness.
-- The small blue B immediately left of the Character tab switches to Blizzard stats and back to NQT stats. Removed the old bottom-right button.
+## Level Guide
+- Current quest steps and the Follow drawer now include proven field directions alongside objective progress. The new guidance covers 86 quest/objective contexts across 77 quests on the verified current build, and preserves existing specialist instructions.
