@@ -5512,6 +5512,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         if is(objectAction,"string") then add(objectAction,0,.56,.86,.83) end
         if not row.partyOnly and (not is(npc,"string") or npc=="") then
             local recipient,recordedArea,landmark=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
+            if is(recipient,"nil") and not coords and is(npc,"nil") and is(npcOnly,"nil")
+                and is(entity,"nil") and is(objectAction,"nil") and not row.failed and readReadyLogIndex(row) then
+                recipient,recordedArea,landmark=call(AT.GetRankQuestLandmarkReference,row.id,map,area)
+            end
             if is(recipient,"string") and recipient~="" then
                 local where=not area and is(recordedArea,"string") and (" · "..recordedArea) or ""
                 if not coords and is(landmark,"string") then where=" · "..landmark..where end

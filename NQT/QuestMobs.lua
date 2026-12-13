@@ -2996,10 +2996,8 @@ local rankReadyLandmarks={
     [98575]={1411,3156,"Nartok","Tainted Tablet","Durotar","Inside the Den in the Valley of Trials",2,"0000000000000080",9},
     [99123]={1411,3304,"Master Vornal","Lost in the Shadows","Durotar","Sen'jin Village",2,"aa2aaaaa4e0ab3b2",0},
 }
-function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
-    local r=pos(qid) and rankReadyLandmarks[qid]
-    if not r or not english() or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
-        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
+local function eligibleRankReadyLandmark(qid,r)
+    if not english() then return end
     local build,version=cohortClientBuild()
     if version~="1.60.1" or build~=71346 or value(IsInInstance)~=false then return end
     local Q=C_QuestLog
@@ -3030,7 +3028,25 @@ function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
         local ok,_,_,class=pcall(UnitClass,"player")
         if not ok or not pos(class) or class~=r[9] then return end
     end
-    return r[6]
+    return true
+end
+
+function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
+    local r=pos(qid) and rankReadyLandmarks[qid]
+    if not r or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
+        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
+    if eligibleRankReadyLandmark(qid,r) then return r[6] end
+end
+
+-- A read-only display fallback, never a resolved point or live NPC lookup.
+-- The signed quest completion-pane witness identifies the recipient even
+-- if its POI is absent. It cannot supersede any existing chart or object.
+function AT.GetRankQuestLandmarkReference(qid,chart,area)
+    local row=pos(qid) and rankReadyLandmarks[qid]
+    if not row or not public(chart,"nil")
+        or not (public(area,"nil") or public(area,"string") and area==row[5])
+        or not eligibleRankReadyLandmark(qid,row) then return end
+    return row[3],row[5],row[6]
 end
 
 -- Exact physical hand-ins, not NPCs to target. Directions adapt native open

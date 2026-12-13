@@ -11286,6 +11286,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not (desk.focusStamp or desk.reading)
             and read(IsInInstance)==true and read(AT.GetLevelGuideCurrentDungeonVisit,w.result) then
             visitWork,visitFees=read(AT.GetLevelGuideCurrentDungeonOpenHandIn,w.result)
+            -- The player has already opened an exact Accept dialog on
+            -- this floor. Keep that action ahead of a separate active
+            -- objective, without losing the objective after the dialog.
+            -- A directly open hand-in still takes priority; a saved
+            -- opt-out or an owned outdoor view is never replaced.
+            if not visitWork and frame.activityContextForBoard
+                and frame.activityContextForBoard.aboveBandDungeonPrep~=false then
+                visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
+            end
             if selected and not visitWork then
                 local ready,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
                 visitWork=ready or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
@@ -11295,10 +11304,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 if not visitWork then
                     local nextWork,exitFees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
-                    -- A real Accept panel on this floor is useful even
-                    -- when there is no other after-run hand-in. Do not
-                    -- require an unrelated held quest to notice the offer.
-                    visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork
+                    visitWork=nextWork
                     if exitFees then
                         visitFees=visitFees or {}
                         for cost,affordable in pairs(exitFees) do visitFees[cost]=affordable end

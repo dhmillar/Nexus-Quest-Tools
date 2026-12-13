@@ -126,6 +126,7 @@ end
 -- A transient interruption of both native waypoint reads must not hand
 -- navigation to a quest or service. This cache keeps priority only.
 local nativeRoutingOwner
+local nativePinPlacementRevision=0
 local function nativeForRouting()
     local pin,chart,getterFault=rawNativeWaypoint()
     local maps=C_Map
@@ -1565,11 +1566,25 @@ local function publishedPinChangedFloor(saved,quest,map)
     local liveScope=open and goal and saved.road==false and not saved.nativeOwner
         and saved.nativeRawChart==nil and saved.map==map and goal.map~=map
         and (open.map==goal.map and open.x==goal.x and open.y==goal.y or overviewOpenSeamReceipt(saved))
-    local body,ownerMaps=liveScope and UnitPosition,liveScope and C_Map
+    local nativeScope=not open and goal and saved.road==false and saved.nativeOwner
+        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.nativeRawChart==goal.map
+        and saved.map==map and goal.map~=map
+    local body,ownerMaps=(liveScope or nativeScope) and UnitPosition,(liveScope or nativeScope) and C_Map
+    local pose,get,has
+    if nativeScope and ownerMaps then pose,get,has=ownerMaps.GetPlayerMapPosition,ownerMaps.GetUserWaypoint,ownerMaps.HasUserWaypoint end
+    local epoch,character,settings=nativeScope and nativePinPlacementRevision,AT.char,AT.db
     local z,world,px,py=currentFloorSample()
     -- The small-pocket anchor below intentionally keeps an older XY to
     -- detect vertical motion. Do not mistake it for this paint's body.
     saved.openPaintAt=nil
+    saved.nativeSeamPaint=nil
+    if nativeScope and z~=nil and rawequal(C_Map,ownerMaps) and rawequal(UnitPosition,body)
+        and rawequal(saved.nativeOwner,nativeRoutingOwner) and epoch==nativePinPlacementRevision then
+        -- Keep the current body sample separate from the small-pocket
+        -- floor anchor below. Only the same direct native pin may use it.
+        saved.nativeSeamPaint={at=now,x=px,y=py,z=z,world=world,map=map,maps=ownerMaps,body=body,
+            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings}
+    end
     if liveScope and z~=nil and rawequal(body,UnitPosition) and rawequal(ownerMaps,C_Map) then
         saved.openPaintAt,saved.openPaintBody,saved.openPaintMaps=now,body,ownerMaps
         saved.openPaintX,saved.openPaintY,saved.openPaintZ,saved.openPaintWorld=px,py,z,world
@@ -2371,7 +2386,6 @@ function AT.BeginQuestWalkingScope(quest,automatic)
     switchedNativeGap=stamp
 end
 
-local nativePinPlacementRevision=0
 
 -- A continent-scoped native pin can keep an already-authenticated
 -- reciprocal walking crossing only if its exact raw placement and live
@@ -2415,6 +2429,12 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
             local r=lastRouteProgress
             r.floorX,r.floorY,r.floorZ,r.floorWorld=lastPublished.floorX,lastPublished.floorY,lastPublished.floorZ,lastPublished.floorWorld
             r.stockOverview=lastPublished.stockOverview
+            local body=lastPublished.nativeSeamPaint
+            if body and finite(r.at) and r.at>=body.at and r.at-body.at<.25 and body.map==from.map
+                and rawequal(body.maps,C_Map) and rawequal(body.body,UnitPosition)
+                and rawequal(body.owner,lastPublished.nativeOwner) and body.epoch==nativePinPlacementRevision then
+                r.nativeSeamPaint=body
+            end
             if directOpen then
                 r.openOwner,r.openEpoch=open,nativePinPlacementRevision
                 r.openMap,r.openReader=openMapOwner,openMapReader
@@ -4479,6 +4499,19 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local h,w,p,q=currentFloorSample()
     local u,v=xy(safe(pose,id,"player"))
     local floorX,floorY,floorZ=r.floorX,r.floorY,r.floorZ
+    local latest=r.nativeSeamPaint
+    local function sameNativeSample()
+        return latest and not open and not stockOverview and r.from.map==latest.map
+            and finite(now-latest.at) and now>=latest.at and now-latest.at<=2.25
+            and finite(latest.x) and finite(latest.y) and finite(latest.z) and latest.world==world
+            and rawequal(latest.maps,maps) and rawequal(latest.body,body) and rawequal(latest.pose,pose)
+            and rawequal(latest.get,get) and rawequal(latest.has,has)
+            and rawequal(latest.owner,saved.nativeOwner) and rawequal(latest.owner,nativeRoutingOwner)
+            and rawequal(latest.char,character) and rawequal(latest.db,settings)
+            and latest.epoch==nativePinPlacementRevision and saved.nativeRawChart==id
+    end
+    local usedNativeSample=x and (floorX-x)^2+(floorY-y)^2>.15^2 and sameNativeSample()
+    if usedNativeSample then floorX,floorY,floorZ=latest.x,latest.y,latest.z end
     if open and x and (floorX-x)^2+(floorY-y)^2>.15^2 and r.openPaintWorld==world
         and finite(r.openPaintAt) and now-r.openPaintAt<=2.25
         and finite(r.openPaintX) and finite(r.openPaintY) and finite(r.openPaintZ)
@@ -4541,7 +4574,18 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
                 and rawequal(stockOverview.feeder,safe(stockOverview.feederReader,saved.path))
                 and safe(stockOverview.feeder,saved.path,false)==true)
     end
-    if not open then return true end
+    if not open then
+        if not usedNativeSample then return true end
+        -- No extra solve or inherited map authority. Recheck the actual
+        -- direct placement and fresh body after the ordinary seam proof.
+        if not providers() or not sameNativeSample() or not samePin()
+            or safe(AT.IsActiveTownServiceWaypoint,saved.target)~=false
+            or AT.IsLevelGuideNativeWaypoint and safe(AT.IsLevelGuideNativeWaypoint,saved.target)~=false
+            or not current() then return false end
+        local Z,J,X,Y=currentFloorSample()
+        return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
+            and providers() and sameNativeSample()
+    end
     if aliasMatches and (not aliasMatches() or not providers()) then return false end
     -- The addon reader is a separate provider. A late change while it is
     -- answering must not authorize painting the old ground segment.
