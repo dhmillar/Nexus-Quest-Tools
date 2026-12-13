@@ -1189,7 +1189,9 @@ end
 -- The existing stock map vector stays authoritative for route planning,
 -- world progress and pin arrival. Return a separate, tightly corroborated
 -- pose only when two ordinary ground observations narrowly disagree.
-local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
+local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy,body,pose)
+    local best,forward,inverse=maps.GetBestMapForUnit,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local character,db=AT.char,AT.db
     if (world~=0 and world~=1) or not verifiedOutdoors() or not C_Map or not rawequal(C_Map,maps)
         or safe(maps.GetBestMapForUnit,"player")~=map or safe(AT.IsKnownCrossingCapital,map)==true then return end
     local info=safe(maps.GetMapInfo,map)
@@ -1204,9 +1206,12 @@ local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
         local v=safe(fn,...)
         return clean(v) and v==false
     end
-    if not off(IsFalling) or not off(IsFlying) or not off(IsSwimming) or not off(UnitOnTaxi,"player")
-        or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
-        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
+    local function phase()
+        return off(IsFalling) and off(IsFlying) and off(IsSwimming) and off(UnitOnTaxi,"player")
+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+            and (type(UnitInVehicle)~="function" or off(UnitInVehicle,"player"))
+    end
+    if not phase() then return end
     local vector=safe(CreateVector2D,wx,wy)
     if not clean(vector) or not vector then return end
     local chart,p=safe(maps.GetMapPosFromWorldPos,world,vector,map)
@@ -1221,7 +1226,25 @@ local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
         and safe(AT.IsRecoveredWaypointOriginGround,actual,world,wx,wy,z)==true) then return end
     if rawequal(C_Map,maps)
         and safe(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,sx,sy,z)==true
-        and safe(maps.GetBestMapForUnit,"player")==map and safe(UnitFactionGroup,"player")==side then return u,v end
+        and safe(maps.GetBestMapForUnit,"player")==map and safe(UnitFactionGroup,"player")==side then
+        -- A trailing pose is useful only on this paint, after the
+        -- renderer has confirmed the unchanged route/pin authority.
+        return u,v,function()
+            if not rawequal(maps,C_Map) or not rawequal(body,UnitPosition) or not rawequal(best,maps.GetBestMapForUnit)
+                or not rawequal(pose,maps.GetPlayerMapPosition) or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+                or not rawequal(character,AT.char) or not rawequal(db,AT.db) or not db
+                or db.enabled==false or db.showQuestRoute==false or not verifiedOutdoors() or not phase()
+                or not off(UnitInVehicle,"player") or safe(best,"player")~=map
+                or safe(UnitFactionGroup,"player")~=side then return false end
+            local p=safe(pose,map,"player")
+            local U,V
+            if clean(p) and p then U,V=safe(function()return p:GetXY()end) end
+            if not finite(U) or not finite(V) or U~=x or V~=y then return false end
+            local X,Y,Z,W=safe(body,"player")
+            return finite(X) and finite(Y) and finite(Z) and finite(W) and W==world and math.abs(Z-z)<=.10
+                and (X-wx)^2+(Y-wy)^2<=.03^2 and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
+        end
+    end
 end
 
 -- Shared by map-pin progress and near-pin arrival. A healthy map sample
@@ -1234,20 +1257,22 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
         if clean(v) and v then return safe(function() return v:GetXY() end) end
     end
     local pos,stockOK=rawSample,true
+    local pose=maps.GetPlayerMapPosition
     local knownCity=map>=1453 and map<=1458
     if (map==2521 or knownCity or minimapVisual==true) and allowRecovery then
         if not clean(pos) then return end
         if not pos then
-            stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
+            stockOK,pos=pcall(pose,map,"player")
             if not stockOK then pos=nil end
         end
-    else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
+    else pos=rawSample or safe(pose,map,"player") end
     local x,y=vectorXY(pos)
     local posx,posy=x,y
     local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
-    local wx,wy,z,world=safe(UnitPosition,"player")
+    local body=UnitPosition
+    local wx,wy,z,world=safe(body,"player")
     local hasWorld=finite(wx) and finite(wy) and finite(z) and finite(world) and (wx~=0 or wy~=0)
     if readable then
         if hasWorld then
@@ -1261,8 +1286,8 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
             if minimapVisual and allowRecovery and finite(area) and area==world and finite(u) and finite(v) then
                 local d=(u-wx)^2+(v-wy)^2
                 if d>.20^2 and d<=1.75^2 then
-                    local a,b=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v)
-                    if a then return x,y,nil,nil,nil,a,b end
+                    local a,b,current=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v,body,pose)
+                    if a then return x,y,nil,nil,nil,a,b,nil,nil,current end
                 end
             end
         end

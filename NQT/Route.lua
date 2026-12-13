@@ -781,7 +781,7 @@ local function data(quest)
         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
     end
-    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody
+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
     local exactExit,ex,ey
     local exit=exteriorWake
     local manualExit=manualTaxiWake
@@ -799,7 +799,7 @@ local function data(quest)
         end
     end
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
+        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
         if originReason then return nil,originReason end
     else
         px,py,coldGoal,gap,originReason,readyBody=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
@@ -871,7 +871,7 @@ local function data(quest)
     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
         readyBody=readyBody,
-        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,
+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
         rawPlayerChart=rawChart}
 end
 
@@ -1445,6 +1445,8 @@ end
 -- route trim/high-water stays exactly what the walking renderer found.
 local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
     d.bodyPainted=nil
+    local bodyCurrent=d.bodyCurrent
+    d.bodyCurrent=nil
     if not (scopeWaypoint and finite(d.bodyX) and finite(d.bodyY) and not d.recoveredOrigin
          and not d.minimapRecovering and not d.caveStaging) then
         return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
@@ -1471,13 +1473,13 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
             return f,a*a+b*b
         end
     end
-    local _,oldFit=edge(segment,origin.x,origin.y)
+    local oldT,oldFit=edge(segment,origin.x,origin.y)
     local a,b=cost[segment],cost[segment+1]
     if not oldFit or oldFit>.10^2 or not finite(a) or not finite(b) or b<=a then
         return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
     end
     local cursor=a+(b-a)*fraction
-    local best,progress
+    local best,progress,trailing
     -- Query only the prior, active and contiguous following edge. If a
     -- second physical interpretation fits, leave the normal paint alone.
     for i=math.max(1,segment-1),math.min(#points-1,segment+1) do
@@ -1488,12 +1490,34 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
             end
             local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
             if walked<.15 or walked>2.5 then
-                return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+                -- A readable stock XY can also lead the verified body.
+                -- Restore only the missing head of the very same edge.
+                -- Do not unwind a true trim, a corner, a floor or an owner.
+                if walked>-.15 or walked < -1.75 or i~=segment
+                    or math.abs(oldT-fraction)*(b-a)>.10
+                    or type(bodyCurrent)~="function" or path.surveyedNarrowOrigin
+                    or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc
+                    or path.observedApproach or path.verifiedTurnInApproach or path.verifiedDryFeeder then
+                    return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+                end
+                trailing=true
             end
             best,progress=i,t
         end
     end
     if not best then return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask) end
+    if trailing then
+        local nav,source=call(AT.GetWalkingNavigationID)
+        local target,owner,raw=call(AT.GetSelectedUserWaypoint)
+        local exact=d.selected
+        if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint"
+            or not ordinary(target) or type(target)~="table" or not exact or target.map~=exact.map
+            or target.x~=exact.x or target.y~=exact.y
+            or call(AT.DoesPublishedWaypointMatch,path,owner,raw)~=true
+            or call(bodyCurrent)~=true then
+            return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
+        end
+    end
     d.origin={map=origin.map,x=x,y=y}
     local shown=paintMinimap(d,scale,xLimit,yLimit,best,progress,mask)
     d.origin=origin
@@ -2767,9 +2791,10 @@ local function fastMinimap()
     -- A fast minimap paint can precede the next full refresh. Share the
     -- published pin's floor sampler, including when map XY is unreadable.
     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
-    local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal
+    local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal,bodyCurrent
     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
-        x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
+        local capital,narrow
+        x,y,originReason,recovered,coldGround,bodyX,bodyY,capital,narrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
         if originReason then return false end
     else
         local ignored,readyBody
@@ -2811,7 +2836,7 @@ local function fastMinimap()
     if not scale then return false end
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
-    d.bodyX,d.bodyY=bodyX,bodyY
+    d.bodyX,d.bodyY,d.bodyCurrent,d.selected=bodyX,bodyY,bodyCurrent,p.snapshot.selected
     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
     local segment,pct,best=visualSegment,visualFraction
     local initialFraction,initialDistance

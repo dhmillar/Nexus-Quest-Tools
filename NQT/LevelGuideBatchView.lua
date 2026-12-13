@@ -3285,7 +3285,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if self.herePress then self.herePress=false end
         self.localPickup,self.localPickupNotice=nil,nil
         self.reading=nil
-        self.active,self.companion,self.alternate=nil,nil,nil
+        self.active,self.companion,self.alternate,self.chapterVisit=nil,nil,nil,nil
         self.pickupHandoff,self.contactGroup,self.roadbook,self.stockContactGroup,self.stockNext=nil,nil,nil,nil,nil
         self.pickupContacts,self.pickupSlots=nil,nil
         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
@@ -3303,7 +3303,18 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     function desk:Moved()
         if not self:IsShown() or not self.plan or self.census~=w.result or not self.area then return end
         local map=self.census.currentMap
-        if not id(map) or self.active.map~=map or self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then return end
+        if not id(map) or self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then return end
+        local watch=self.chapterVisit
+        if watch and watch.snapshot==self.census and self:AllowsStockContactHandoff() then
+            local position=read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+                and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
+                and read(C_Map and C_Map.GetBestMapForUnit,"player")==map and currentRankingPosition(map) or nil
+            local nextStop=self:ClosestPaidChapter(watch.candidates,position)
+            if (nextStop and nextStop.quest)~=(self.localPickup and self.localPickup.quest) then
+                frame:Update();return
+            end
+        end
+        if self.active.map~=map then return end
         local from=currentRankingPosition(map)
         local p=self.plan.origin
         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
@@ -3745,12 +3756,72 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         end
     end
+    -- This is a different action from starting the top-ranked zone. A
+    -- completed prerequisite and exact in-range current pickup justify a
+    -- brief optional stop, never a different XP rank or a hard route.
+    function desk:ClosestPaidChapter(candidates,pos)
+        if not pos then return end
+        local best,distance
+        for _,entry in ipairs(candidates) do
+            local p=entry.contact
+            local sq=((p.x-pos.x)*pos.w)^2+((p.y-pos.y)*pos.h)^2
+            if sq<=75^2 and (not distance or sq<distance or sq==distance and entry.quest<best.quest) then
+                best,distance=entry,sq
+            end
+        end
+        return best
+    end
+    function desk:NearbyPaidChapter(best,here,s)
+        local now=s.currentMap
+        if not (best and best.map~=now and not best.here and best.preferredCount>(best.preferredZero or 0)
+            and here and here.here and here.map==now and s.currentPlaceID==here.id
+            and s.rawPlayerMap==now and id(questlogSlots(C_QuestLog,s)) and id(s.level) and s.level<60
+            and type(s.completed)=="table"
+            and AT.db and AT.db.enabled and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
+            and self:AllowsStockContactHandoff()) then return end
+        local faction=read(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        if not side then return end
+        local Q=C_QuestLog
+        local held=s.listedQuestIDs or {}
+        local function paid(q)
+            return s.completed and s.completed[q]==true and read(Q.IsQuestFlaggedCompleted,q)==true
+                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true
+        end
+        local candidates={}
+        for i,item in ipairs(here.rows) do
+            if i>16 or #candidates>=8 then break end
+            if item.actionable and item.action=="pick_up" and item.chain and not item.partyDeferred
+                and item.xpConfidence=="verified" and id(item.xp)
+                and not (item.groupAdvice or item.fee or item.completionWindow or item.crossChartWork or item.delivery)
+                and s.completed[item.id]==false and read(Q.IsQuestFlaggedCompleted,item.id)==false
+                and read(Q.IsQuestDisabledForSession,item.id)==false and read(Q.IsQuestTrivial,item.id)==false
+                and read(Q.IsRepeatableQuest,item.id)==false and read(Q.IsQuestReplayable,item.id)~=true then
+                local src=here.sources[item.id]
+                local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[item.id]
+                local rule=src and src.offerMap==now and src.offerPlaceID==here.id
+                    and read(AT.GetLevelGuideOutdoorPaidPrior,item.id,def,here)
+                if rule and rule[7]==now and (rule[6]==0 or rule[6]==side)
+                    and read(AT.GetLevelGuideOutdoorPriorState,rule,paid,held,side)==true then
+                    local contact=stockPreviewContact(here,item,s)
+                    if contact and contact.npc==rule[8] and contact.actor==rule[9] then
+                        candidates[#candidates+1]={areaID=here.id,quest=item.id,title=item.name,zone=here.name,
+                            contact=contact,character=characterKey(),owner=AT.char,level=s.level,reason="paid_chapter"}
+                    end
+                end
+            end
+        end
+        if #candidates==0 then return end
+        self.chapterVisit={snapshot=s,candidates=candidates}
+        return self:ClosestPaidChapter(candidates,currentRankingPosition(now))
+    end
     local function sameLocalPickup(a,b)
         return a and b and a.areaID==b.areaID and a.quest==b.quest and a.title==b.title and a.zone==b.zone
-            and a.character==b.character and a.owner==b.owner and a.level==b.level and sameContact(a.contact,b.contact)
+            and a.character==b.character and a.owner==b.owner and a.level==b.level and a.reason==b.reason
+            and sameContact(a.contact,b.contact)
     end
     function desk:Choice(zones,areas)
-        self.autoOpenPickup=nil
+        self.autoOpenPickup,self.chapterVisit=nil,nil
         if not w.result then self:Reset();return end
         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
         self.localArea=nil
@@ -3880,6 +3951,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 for i,zone in ipairs(zones) do if zone.id==immediate.area.id then return immediate.area,i end end
                 return immediate.area,0
             end
+            if not self.localPickup then self.localPickup=self:NearbyPaidChapter(best,self.localArea,w.result) end
         end
         if frame.localOffersPending and best and not best.here and not self.localPickup
             and not (self.localArea and self.localArea.preferredCount>(self.localArea.preferredZero or 0)) then
@@ -4020,7 +4092,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if not (q and GameTooltip and desk.census==w.result and not desk.reading) then return end
         GameTooltip:SetOwner(b,"ANCHOR_BOTTOM")
         GameTooltip:SetText(q.title)
-        GameTooltip:AddLine(("Pick up from %s. Do the objectives in %s."):format(q.contact.actor,q.zone),1,.92,.79,true)
+        GameTooltip:AddLine(q.reason=="paid_chapter" and ("Prerequisites completed. %s has this pickup nearby."):format(q.contact.actor)
+            or ("Pick up from %s. Do the objectives in %s."):format(q.contact.actor,q.zone),1,.92,.79,true)
         GameTooltip:AddLine("Preview only. Your current pins and tracking stay put.",.73,.88,.84,true)
         GameTooltip:Show()
     end)
@@ -4811,14 +4884,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local atPickup=pickup and pickup.areaID==a.id and pickup.quest==item.id
         local canSwitch=not self.reading and (pickup and not atPickup or not pickup and self.localArea and not self.followHere)
         local location=here and ("Here: "..here) or "Locating player..."
-        local suffix=pickup and (atPickup and "  /  Pickup here" or "  /  Review local pickup >")
+        local chapterPickup=pickup and pickup.reason=="paid_chapter"
+        local suffix=pickup and (atPickup and "  /  Pickup here"
+                or chapterPickup and "  /  Review nearby chapter >" or "  /  Review local pickup >")
             or not here and "" or not self.localArea and "  /  No starts"
             or canSwitch and "  /  View >" or "  /  Following"
         box(self.here,self,120,bodyTop,left-126,20)
         self.here.caption:SetWidth(left-136)
         self.here.caption:SetText(location..suffix)
         if (read(self.here.caption.GetUnboundedStringWidth,self.here.caption) or 0)>left-136 then
-            self.here.caption:SetText(pickup and (atPickup and "Here: Pickup confirmed" or "Here: Review local pickup >") or location)
+            self.here.caption:SetText(pickup and (atPickup and "Here: Pickup confirmed"
+                or chapterPickup and "Here: Nearby chapter >" or "Here: Review local pickup >") or location)
         end
         if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.here)==true then GameTooltip:Hide() end
         self.here:EnableMouse(not not canSwitch)

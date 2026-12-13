@@ -4988,22 +4988,105 @@ local listedOutdoorMixed={
         {"Cut Off the Heads",16591,"55155555b1354c4d",477662,1,265751,"Alliance",0,false,"zac's head",{{256899,"Chogg'Zac"}},1},
     }},
 }
+-- More exact outdoor world associations for b71346. The authored quest
+-- explicitly names the source and disambiguates its outdoor chart, and the
+-- creature template independently lists this exact item. Efficient Games,
+-- CC BY 4.0 (quest 6870e125d9e7f0b19f3a300e18d5bc9f1edea639;
+-- creature 55f4e1a4783898322e18dfaab4ef1c847e7b40d4, see README).
+-- Only the existing cursor tooltip and orange ! use this data. This is
+-- not a spawn point, a new Rank click, an observation, or a drop chance.
+local listedOutdoorAdditional={
+    [98]={1431,1,{{"The Legend of Stalvan",10,"ffffffffffffffff",380114,1,3629,"Alliance",0,false,"mistmantle family ring",{{315,"Stalvan Mistmantle",1562}},0}}},
+    [169]={1433,1,{{"WANTED: Gath'Ilzogg",44,"ffffffffffffffff",380104,1,3633,"Alliance",0,false,"head of gath'ilzogg",{{334,"Gath'Ilzogg",6050}},0}}},
+    [176]={1429,1,{{"WANTED: \"Hogger\"",12,"55155555b1354c4d",380006,1,1931,"Alliance",0,false,"huge gnoll claw",{{448,"Hogger",384}},0}}},
+    [180]={1433,1,{{"WANTED: Lieutenant Fangore",44,"ffffffffffffffff",379966,1,3632,"Alliance",0,false,"fangore's paw",{{703,"Lieutenant Fangore",492}},0}}},
+    [188]={1434,1,{{"Tiger Mastery",33,"ffffffffffffffff",380309,1,3879,"",0,false,"paw of sin'dall",{{729,"Sin'Dall",471}},0}}},
+    [197]={1434,1,{{"Raptor Mastery",33,"ffffffffffffffff",379992,1,3877,"",0,false,"talon of tethis",{{730,"Tethis",8472}},0}}},
+    [208]={1434,1,{{"Big Game Hunter",33,"ffffffffffffffff",379965,1,3880,"",0,false,"head of bangalash",{{731,"King Bangalash",616}},0}}},
+    [228]={1431,1,{{"Mor'Ladim",10,"ffffffffffffffff",380038,1,3514,"Alliance",0,false,"mor'ladim's skull",{{522,"Mor'Ladim",612}},0}}},
+    [249]={1433,1,{{"Morganth",44,"ffffffffffffffff",380994,1,3617,"Alliance",0,false,"pendant of shadow",{{397,"Morganth",3383}},0}}},
+    [296]={1437,1,{{"Ormer's Revenge",11,"ffffffffffffffff",380034,1,3638,"Alliance",0,false,"sarltooth's talon",{{1353,"Sarltooth",755}},0}}},
+    [304]={1437,1,{{"A Grim Task",11,"ffffffffffffffff",380264,1,3639,"Alliance",0,false,"ear of balgaras",{{1364,"Balgaras the Foul",1398}},0}}},
+    [314]={1426,1,{{"Protecting the Herd",1,"ffffffffffffffff",380248,1,3627,"Alliance",0,false,"fang of vagash",{{1388,"Vagash",1050}},0}}},
+    [398]={1420,1,{{"WANTED: Maggot Eye",85,"ffffffffffffffff",380308,1,3635,"Horde",0,false,"maggot eye's paw",{{1753,"Maggot Eye",848}},0}}},
+    [424]={1421,1,{{"Arugal's Folly",130,"ffffffffffffffff",380536,1,3634,"Horde",0,false,"head of grimson",{{1972,"Grimson the Pale",564}},0}}},
+    [425]={1421,1,{{"Ivar the Foul",130,"ffffffffffffffff",380270,1,3621,"Horde",0,false,"ivar's head",{{1971,"Ivar the Foul",1065}},0}}},
+    [442]={1421,1,{{"Assault on Fenris Isle",130,"ffffffffffffffff",380147,1,3623,"Horde",0,false,"thule's head",{{1947,"Thule Ravenclaw",4430}},0}}},
+    [501]={1424,1,{{"Elixir of Pain",267,"ffffffffffffffff",380622,10,3496,"Horde",0,false,"mountain lion blood",{{2406,"Mountain Lion",1058}},0}}},
+    [530]={1421,1,{{"A Husband's Revenge",130,"ffffffffffffffff",381401,1,3613,"Horde",0,false,"valdred's hands",{{2332,"Valdred Moray",3555}},0}}},
+    [566]={1416,1,{{"WANTED: Baron Vardus",267,"ffffffffffffffff",380819,1,3626,"Horde",0,false,"head of baron vardus",{{2306,"Baron Vardus",1827}},0}}},
+    [571]={1434,1,{{"Mok'thardin's Enchantment",33,"ffffffffffffffff",381284,1,3862,"Horde",0,false,"aged gorilla sinew",{{1557,"Elder Mistvale Gorilla",838}},0}}},
+    [572]={1434,1,{{"Mok'thardin's Enchantment",33,"ffffffffffffffff",380458,10,3863,"Horde",0,false,"jungle stalker feather",{{687,"Jungle Stalker",11317}},0}}},
+    [575]={1434,1,{{"Supply and Demand",33,"ffffffffffffffff",380490,2,4053,"",0,false,"large river crocolisk skin",{{1150,"River Crocolisk",1039}},0}}},
+    [643]={1417,1,{{"Sigil of Arathor",45,"aa2aaaaa4e0ab3b2",380418,1,4458,"Horde",0,false,"sigil of arathor",{{2612,"Lieutenant Valorcall",4141}},0}}},
+    [644]={1417,1,{{"Sigil of Trollbane",45,"aa2aaaaa4e0ab3b2",380693,1,4466,"Horde",0,false,"sigil of trollbane",{{2607,"Prince Galen Trollbane",1364}},0}}},
+    [652]={1417,1,{{"Breaking the Keystone",45,"ffffffffffffffff",380489,1,4469,"",0,false,"rod of order",{{2611,"Fozruk",1918}},0}}},
+    [656]={1417,1,{{"Summoning the Princess",45,"ffffffffffffffff",380463,1,4473,"",0,false,"eldritch shackles",{{2755,"Myzrael",1165}},0}}},
+    [680]={1417,1,{{"The Real Threat",45,"ffffffffffffffff",380493,1,4551,"Horde",0,false,"or'kalar's head",{{2773,"Or'Kalar",11568}},0}}},
+    [684]={1417,1,{{"WANTED: Marez Cowl",45,"ffffffffffffffff",380607,1,4515,"Alliance",0,false,"marez's head",{{2783,"Marez Cowl",4031}},0}}},
+    [762]={1418,1,{{"An Ambassador of Evil",3,"ffffffffffffffff",380975,1,4621,"Alliance",0,false,"ambassador infernus' bracer",{{2745,"Ambassador Infernus",5488}},0}}},
+    [782]={1418,1,{{"Broken Alliances",3,"ffffffffffffffff",380706,1,4640,"Horde",0,false,"sign of the earth",{{2944,"Boss Tho'grun",10170}},0}}},
+    [806]={1411,1,{{"Dark Storms",14,"ffffffffffffffff",380972,1,4869,"Horde",0,false,"fizzle's claw",{{3203,"Fizzle Darkstorm",7128}},0}}},
+    [843]={1413,3,{{"Gann's Reclamation",17,"ffffffffffffffff",380800,1,5006,"Horde",0,false,"khazgorm's journal",{{3392,"Prospector Khazgorm",1400}},2}}},
+    [850]={1413,1,{{"Kolkar Leaders",17,"ffffffffffffffff",381010,1,5022,"Horde",0,false,"kodobane's head",{{3394,"Barak Kodobane",4874}},0}}},
+    [851]={1413,1,{{"Verog the Dervish",17,"ffffffffffffffff",380795,1,5023,"Horde",0,false,"verog's head",{{3395,"Verog the Dervish",9446}},0}}},
+    [852]={1413,1,{{"Hezrul Bloodmark",17,"ffffffffffffffff",380808,1,5025,"Horde",0,false,"hezrul's head",{{3396,"Hezrul Bloodmark",9448}},0}}},
+    [861]={1412,1,{{"The Hunter's Way",215,"ffffffffffffffff",380970,4,5203,"Horde",0,false,"flatland prowler claw",{{3566,"Flatland Prowler",1056}},0}}},
+    [872]={1413,3,{{"The Disruption Ends",17,"ffffffffffffffff",380878,1,5063,"Horde",0,false,"kreenig snarlsnout's tusk",{{3438,"Kreenig Snarlsnout",6115}},2}}},
+    [891]={1413,4,{{"The Guns of Northwatch",17,"aa2aaaaa4e0ab3b2",380867,10,5078,"Horde",0,false,"theramore medal",{{3393,"Captain Fairmount",1855},{3454,"Cannoneer Smythe",1863},{3455,"Cannoneer Whessan",1864}},3}}},
+    [901]={1413,1,{{"Samophlange",17,"ffffffffffffffff",380854,1,5089,"Horde",0,false,"console key",{{3471,"Tinkerer Sniggles",7048}},0}}},
+    [1035]={1440,1,{{"Fallen Sky Lake",331,"ffffffffffffffff",381097,1,5508,"Alliance",0,false,"fallen moonstone",{{3931,"Shadethicket Oracle",1549}},0}}},
+    [3783]={1452,1,{{"Are We There, Yeti?",618,"ffffffffffffffff",380368,10,12366,"",0,false,"thick yeti fur",{{7458,"Ice Thistle Yeti",10579}},0}}},
+    [3822]={1428,1,{{"Krom'Grul",46,"ffffffffffffffff",381499,1,11058,"Horde",0,false,"sha'ni's nose-ring",{{8977,"Krom'Grul",11543}},0}}},
+    [4809]={1452,1,{{"Chillwind Horns",618,"ffffffffffffffff",382761,8,12444,"",0,false,"uncracked chillwind horn",{{7448,"Chillwind Chimaera",10810}},0}}},
+    [5086]={1448,1,{{"Toxic Horrors",618,"ffffffffffffffff",382929,3,12822,"",0,false,"toxic horror droplet",{{7132,"Toxic Horror",5498}},0}}},
+    [5147]={1441,1,{{"WANTED: Arnak Grimtotem",400,"aa2aaaaa4e0ab3b2",382278,1,12884,"Horde",0,false,"arnak's hoof",{{10896,"Arnak Grimtotem",10243}},0}}},
+    [5741]={1443,1,{{"Sceptre of Light",405,"ffffffffffffffff",382814,1,15750,"",0,false,"sceptre of light",{{13019,"Burning Blade Seer",4707}},0}}},
+    [6135]={1423,1,{{"Duskwing, Oh How I Hate Thee...",139,"ffffffffffffffff",383449,1,15850,"Horde",0,false,"patch of duskwing's fur",{{11897,"Duskwing",11829}},0}}},
+    [6284]={1442,1,{{"Arachnophobia",406,"aa2aaaaa4e0ab3b2",383862,1,16192,"Horde",0,false,"besseleth's fang",{{11921,"Besseleth",11348}},0}}},
+    [6582]={1452,1,{{"The Test of Skulls, Scryer",15,"ffffffffffffffff",382560,1,16869,"Horde",0,false,"the skull of scryer",{{10664,"Scryer",6373}},0}}},
+    [6583]={1435,1,{{"The Test of Skulls, Somnus",15,"ffffffffffffffff",382353,1,16870,"Horde",0,false,"the skull of somnus",{{12900,"Somnus",7553}},0}}},
+    [6584]={1446,1,{{"The Test of Skulls, Chronalis",15,"ffffffffffffffff",382437,1,16871,"Horde",0,false,"the skull of chronalis",{{8197,"Chronalis",6370}},0}}},
+    [6585]={1437,1,{{"The Test of Skulls, Axtroz",15,"ffffffffffffffff",383082,1,16872,"Horde",0,false,"the skull of axtroz",{{12899,"Axtroz",12821}},0}}},
+    [7816]={1425,1,{{"Gammerita, Mon!",47,"ffffffffffffffff",384271,1,19023,"Horde",0,false,"katoom's best lure",{{7977,"Gammerita",7114}},0}}},
+    [8925]={1428,1,{{"A Portable Power Source",440,"ffffffffffffffff",383880,1,21938,"",0,false,"magma core",{{16043,"Magma Lord Bokk",16021}},0}}},
+    [86777]={1447,1,{{"Master Feardred",16,"ffffffffffffffff",457386,1,235334,"",0,false,"feardred's amulet",{{236496,"Master Feardred",2011}},0}}},
+    [91883]={2482,1,{{"Spear of the Skylord",616,"ffffffffffffffff",470471,1,268998,"",0,false,"omnuron's spear",{{260826,"Zarrat Wormwing",3218}},0}}},
+    [91923]={2482,1,{{"Celastrus the Bitter",616,"ffffffffffffffff",463696,1,282028,"",0,false,"broken frond of celastrus",{{249051,"Celastrus the Bitter",131805}},1}}},
+    [92850]={2521,1,{{"The Missing Scholar",16593,"55155555b1354c4d",465692,1,257107,"Alliance",0,false,"shriekling matriarch's head",{{253283,"Shriekling Matriarch",139493}},0}}},
+    [92859]={1452,2,{{"Shroud of the Winter Wilds",618,"ffffffffffffffff",477790,5,281242,"",0,false,"winterspring owl feather",{{7455,"Winterspring Owl",6212}},1}}},
+    [93430]={1435,1,{{"Taking the Bait Back",8,"ffffffffffffffff",466557,1,258530,"",0,false,"lucky lure",{{757,"Lost One Fisherman",152}},0}}},
+    [94533]={2548,1,{{"Snargl's Snout",16591,"aa2aaaaa4e0ab3b2",468852,1,265357,"Horde",0,false,"snargl's snout",{{255906,"Snargl",376}},3}}},
+    [94679]={2548,1,{{"Snargl's Snout",16591,"55155555b1354c4d",469083,1,265357,"Alliance",0,false,"snargl's snout",{{255906,"Snargl",376}},3}}},
+    [94768]={2548,1,{{"Bring Me His Head",16591,"aa2aaaaa4e0ab3b2",469122,1,265837,"Horde",0,false,"kilgar's head",{{256881,"Overlord Kilgar",139857}},2}}},
+    [94890]={2548,1,{{"Bring Me His Head",16591,"55155555b1354c4d",469305,1,265837,"Alliance",0,false,"kilgar's head",{{256881,"Overlord Kilgar",139857}},2}}},
+    [95433]={2548,1,{{"Death to the Executioner",16591,"aa2aaaaa4e0ab3b2",470582,1,269351,"Horde",0,false,"executioner's mace",{{256891,"Executioner Morg",145171}},1}}},
+    [96108]={2548,1,{{"Poison Tips",16591,"aa2aaaaa4e0ab3b2",472324,4,271776,"Horde",0,false,"glade viper venom",{{263307,"Glade Viper",14557}},0}}},
+    [97003]={1413,1,{{"Chol'aruk the Ravener",17,"aa2aaaaa4e0ab3b2",474697,1,276070,"Horde",0,false,"chol'aruk's head",{{267307,"Chol'aruk",145023}},0}}},
+    [97005]={1413,1,{{"Chol'aruk the Ravener",17,"55155555b1354c4d",474706,1,276070,"Alliance",0,false,"chol'aruk's head",{{267307,"Chol'aruk",145023}},0}}},
+    [97490]={1452,1,{{"Halt the Hail",616,"ffffffffffffffff",476017,1,278091,"",0,false,"hailspite frostmoss",{{269213,"Hailspite",10317}},2}}},
+    [98042]={1439,1,{{"It's All Fun and Games Until...",148,"ffffffffffffffff",476778,1,279279,"",0,false,"peerless eye",{{2338,"Twilight Disciple",2873}},0}}},
+}
+local function listedWorldMixed(qid)
+    return listedOutdoorMixed[qid] or listedOutdoorAdditional[qid]
+end
 local listedMixedCharts={}
 for _,p in pairs(listedOutdoorMixed) do listedMixedCharts[p[1]]=true end
+for _,p in pairs(listedOutdoorAdditional) do listedMixedCharts[p[1]]=true end
 function AT.IsRankQuestListedOutdoorChart(map)
     return pos(map) and (listedOutdoorCharts[map] or listedMixedCharts[map])==true
 end
 function AT.GetRankQuestWorldListedSource(qid)
-    return pos(qid) and (listedOutdoorQuests[qid]~=nil or listedOutdoorMixed[qid]~=nil)
+    return pos(qid) and (listedOutdoorQuests[qid]~=nil or listedWorldMixed(qid)~=nil)
 end
 function AT.GetRankQuestWorldListedMulti(qid,list,map)
-    local p=pos(qid) and listedOutdoorMixed[qid]
+    local p=pos(qid) and listedWorldMixed(qid)
     if not p or not pos(map) or map~=p[1] or value(IsInInstance)~=false
         or not public(list,"table") or #list~=p[2] then return end
     return p[2]
 end
-local function rankMixedListedActors(qid,o,list)
-    local ref=pos(qid) and listedOutdoorMixed[qid]
+local function rankMixedListedActors(qid,o,list,worldRef)
+    local ref=worldRef or pos(qid) and listedOutdoorMixed[qid]
     if not ref or not public(list,"table") or #list~=ref[2] or not public(o,"table")
         or not public(o.type,"string") or o.type~="item" or not public(o.text,"string") or #o.text>190 then return end
     for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
@@ -5029,7 +5112,12 @@ end
 function AT.GetRankQuestWorldListedMultiActors(qid,o,list,map)
     if not AT.GetRankQuestWorldListedMulti(qid,list,map) then return end
     -- The Rank portrait can browse a region; the cursor always requires it.
-    local names,ids,item,have,need=rankMixedListedActors(qid,o,list)
+    local extra=listedOutdoorAdditional[qid]
+    if extra then
+        local Q=C_QuestLog
+        if value(Q and Q.IsComplete,qid)~=false then return end
+    end
+    local names,ids,item,have,need=rankMixedListedActors(qid,o,list,extra)
     return names,ids,item,have,need
 end
 function AT.GetRankQuestWorldListedActors(qid,o,list,map)
