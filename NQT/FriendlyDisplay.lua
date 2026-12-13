@@ -9,6 +9,10 @@ local pump,maintain,pumpOn,timerPending
 local jobs,priority,healthWork,active={},{},{},{}
 local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
 local census,censusSerial,refreshStyle
+local waiting,waitingWork={},{}
+local observedTokenLimit=60
+local stockHooked
+local sampledUnbound=setmetatable({},{__mode="k"})
 local function append(q,node)
     node.prev,node.next=q.last,nil
     if q.last then q.last.next=node else q.first=node end
@@ -43,8 +47,12 @@ local function forgetRetry(u)
     local row=retries[u]
     if row then detach(row.queue,row);retries[u]=nil end
 end
+local function forgetWaiting(u)
+    local row=waiting[u]
+    if row then detach(waitingWork,row);waiting[u]=nil end
+end
 local function scheduleMaintenance()
-    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first)
+    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
     timerPending=true
     C_Timer.After(.15,function()
@@ -541,12 +549,57 @@ local function updateHealth(u)
     local bars=AT.db.friendlyBars==true and paintHealth(f.bar,u)==true
     if bars~=f.healthVisible then enqueue(u,true) end
 end
-local function plateToken(p)
-    if not available(p) then return end
+local function learnTokenBound(u)
+    local i=tonumber(u:match("^nameplate(%d+)$"))
+    -- This caps work, not the number of plates the client may provide.
+    if i and i>observedTokenLimit then observedTokenLimit=math.min(1024,i) end
+end
+local function exactToken(p,u,peek)
+    if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then
+        if not peek then learnTokenBound(u) end
+        return u
+    end
+end
+local function plateToken(p,peek)
+    if not modifiable(p) then return end
+    -- Blizzard's base frame:GetUnit() is public. Still round-trip every
+    -- candidate (including wrappers): a stale field is never authority,
+    -- and a stale first field must not hide a valid later one.
+    local u=exactToken(p,safe(p.GetUnit,p),peek) or exactToken(p,p.unitToken,peek)
+        or exactToken(p,p.namePlateUnitToken,peek)
+    if u then return u end
     local native=p.UnitFrame
-    local u=p.namePlateUnitToken or p.unitToken or
-        (plain(native) and type(native)=="table" and (native.unit or native.namePlateUnitToken))
-    if token(u) and safe(nameplate.GetNamePlateForUnit,u)==p then return u end
+    if plain(native) and type(native)=="table" then
+        u=exactToken(p,native.unit,peek) or exactToken(p,native.namePlateUnitToken,peek)
+        if u then return u end
+    end
+    local owned=pools[p]
+    if owned then return exactToken(p,owned.owner,peek) end
+end
+local function maybeLateFriendly(u,p)
+    if not friendOn() or not outdoor() or not modifiable(p) then return end
+    if friendly(u) then return true end
+    -- A native binding with no identity yet may still become ready.
+    -- A verified NPC, enemy, our player, or opposite-faction player
+    -- is not work owed by the friendly renderer.
+    local known=safe(UnitExists,u)
+    local player=safe(UnitIsPlayer,u)
+    if known==true and player==false or safe(UnitIsUnit,u,"player")==true
+        or safe(UnitCanAttack,"player",u)==true or player==true and otherFaction(u) then return end
+    return known~=true or player==nil or safe(UnitIsFriend,"player",u)==nil
+end
+local function rememberWaiting(u)
+    local p=safe(nameplate.GetNamePlateForUnit,u)
+    if not maybeLateFriendly(u,p) then forgetWaiting(u);return end
+    local now=safe(GetTime)
+    if not finite(now) then return end
+    local row=waiting[u]
+    if row and row.plate==p then return end
+    if row then forgetWaiting(u) end
+    row={u=u,plate=p,due=now+1.4,delay=1.4}
+    waiting[u]=row
+    append(waitingWork,row)
+    scheduleMaintenance()
 end
 local function retryMode(u,style)
     local enemy=enemyOn() and enemyArea()
@@ -570,9 +623,9 @@ local function retryUnit(u,style)
         queue=retryFirst,kind=mode}
     retries[u]=row;append(retryFirst,row);scheduleMaintenance()
 end
-local function beginCensus()
-    censusSerial=(censusSerial or 0)+1
-    census={index=1,seen={},unknown=0,id=censusSerial}
+local function beginCensus(findOnly)
+    if not findOnly then censusSerial=(censusSerial or 0)+1 end
+    census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly}
 end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
@@ -594,18 +647,20 @@ function AT.RefreshFriendlyDisplay()
     setEvent("GROUP_ROSTER_UPDATE",friendlyHere)
     setEvent("NAME_PLATE_UNIT_ADDED",show)
     setEvent("NAME_PLATE_UNIT_REMOVED",show)
+    setEvent("NAME_PLATE_CREATED",show)
     setEvent("UNIT_NAME_UPDATE",show)
     setEvent("UNIT_FACTION",show)
     setEvent("UNIT_HEALTH",friendlyHere and d.friendlyBars==true)
     setEvent("UNIT_MAXHEALTH",friendlyHere and d.friendlyBars==true)
     local enemyHere=enemyOn() and enemyArea()
     setEvent("PLAYER_FLAGS_CHANGED",enemyHere)
-    setEvent("PLAYER_TARGET_CHANGED",enemyHere)
-    setEvent("UPDATE_MOUSEOVER_UNIT",enemyHere)
+    setEvent("PLAYER_TARGET_CHANGED",show)
+    setEvent("UPDATE_MOUSEOVER_UNIT",show)
     if not show then
         census=nil
         priority,healthWork,jobs={},{},{}
         retryFirst,retryLast,retries={},{friend={},enemy={}},{}
+        waiting,waitingWork={},{}
         for u in pairs(current) do clear(u) end
         for region in pairs(mask) do unmask(region) end
         work()
@@ -614,6 +669,7 @@ function AT.RefreshFriendlyDisplay()
     -- Settings/world/roster changes share one census. Clear an area or
     -- mode that's intentionally disabled immediately; style the next
     -- visible state on the same bounded queue as native add events.
+    if not friendlyHere then waiting,waitingWork={},{} end
     if not friendlyHere or not enemyHere then
         for u,style in pairs(current) do
             if style=="friend" and not friendlyHere or style=="enemy" and not enemyHere then clear(u) end
@@ -626,32 +682,65 @@ function AT.RefreshFriendlyDisplay()
     refreshStyle=style
     work()
 end
+local function censusOwner(c,p,u)
+    local f=visual[u]
+    if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f) end
+end
 local function scanCensus(c)
     if not c.plates then
         local plates=safe(nameplate.GetNamePlates)
         c.plates=type(plates)=="table" and plates or {}
     end
-    local p=c.plates[c.index]
-    if p then
-        c.index=c.index+1
-        local u=plateToken(p)
-        if u then
-            local f=visual[u]
-            if not f or f.plate~=p or f.generation~=c.id then enqueue(u,true,not f) end
-        elseif available(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
-    elseif c.unknown>0 and (c.fallback or 1)<=60 then
-        -- Preserve the verified native fallback for older stock frame
-        -- implementations. Higher tokens come from native events/fields.
+    if not c.enumerated then
+        -- This API returns a table (Blizzard itself uses pairs), not an
+        -- array contract. Take bounded steps without copying it per event.
+        local ok,k,p=pcall(next,c.plates,c.cursor)
+        if not ok then census=nil;return end
+        c.cursor=k
+        if k~=nil then
+            c.total=c.total+1
+            local u=plateToken(p)
+            if u then censusOwner(c,p,u)
+            elseif modifiable(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
+            return
+        end
+        c.enumerated=true
+        c.limit=math.min(1024,math.max(c.total,observedTokenLimit))
+    end
+    if c.unknown>0 and (c.fallback or 1)<=c.limit then
+        -- An exact round-trip to one of the enumerated physical frames is
+        -- still required. Observed tokens and snapshot size bound probing.
         local i=c.fallback or 1
         c.fallback=i+1
         local u="nameplate"..i
-        p=safe(nameplate.GetNamePlateForUnit,u)
+        local p=safe(nameplate.GetNamePlateForUnit,u)
         if p and c.seen[p] then
-            local f=visual[u]
-            if not f or f.plate~=p or f.generation~=c.id then enqueue(u,true,not f) end
+            censusOwner(c,p,u)
             c.seen[p]=nil;c.unknown=c.unknown-1
         end
     else census=nil end
+end
+local function checkWaiting(now)
+    local stop=waitingWork.last
+    for _=1,12 do
+        local row=waitingWork.first
+        if not row then break end
+        detach(waitingWork,row);append(waitingWork,row)
+        local u=row.u
+        if row.due<=now then
+            local p=safe(nameplate.GetNamePlateForUnit,u)
+            if p~=row.plate or current[u] or not maybeLateFriendly(u,p) then forgetWaiting(u)
+            else
+                -- Continue only for its actual accessible native frame.
+                -- A stationary town unit can receive class/visibility
+                -- later than the first two retry waves, without an event.
+                row.delay=math.min(3,row.delay*1.5)
+                row.due=now+row.delay
+                if available(p) then enqueue(u,true) end
+            end
+        end
+        if row==stop then break end
+    end
 end
 maintain=function()
     local now=safe(GetTime)
@@ -678,6 +767,7 @@ maintain=function()
             end
         end
     end
+    if finite(now) then checkWaiting(now) end
     -- Secure SetAlpha hooks already keep known regions masked. A small
     -- rotating sample covers genuinely late stock/Plater attachments;
     -- no frame-by-frame or half-second global maintenance sweep.
@@ -720,50 +810,148 @@ pump=function()
             discard(row.u)
             if q==priority then
                 local style=update(row.u)
+                if style then forgetWaiting(row.u) end
                 if style=="friend" then forgetRetry(row.u)
-                elseif row.initial then retryUnit(row.u,style) end
+                elseif row.initial then
+                    retryUnit(row.u,style)
+                    if not style then rememberWaiting(row.u) end
+                end
             else updateHealth(row.u) end
         else break end
         if spent() then break end
     end
     work()
 end
+local function wakePlate(u,p)
+    if not token(u) or not p or not modifiable(p) then return end
+    if not (friendOn() and outdoor() or enemyOn() and enemyArea()) then return end
+    local f=visual[u]
+    local guid=f and safe(UnitGUID,u)
+    if f and f.plate==p and f.guid==guid then return end
+    if f then clear(u) end
+    local old=pools[p] and pools[p].owner
+    if old and old~=u then
+        forgetRetry(old);forgetWaiting(old);discard(old);clear(old)
+    end
+    enqueue(u,true,true)
+end
+local function discoverUnbound(p)
+    -- At most one bounded discovery for the same unresolved frame in a
+    -- short window. Neither hover nor frame creation restyles a crowd.
+    if not modifiable(p) or census then return end
+    local now=safe(GetTime)
+    if not finite(now) or sampledUnbound[p] and now-sampledUnbound[p]<3 then return end
+    sampledUnbound[p]=now
+    beginCensus(true);work()
+end
+local function attachStockWitness()
+    local f=NamePlateDriverFrame
+    if stockHooked or not plain(f) or type(f)~="table"
+        or type(f.OnNamePlateAdded)~="function" or type(hooksecurefunc)~="function" then return end
+    -- The stock driver calls this after acquiring/reassigning its frame.
+    -- Do not hook forbidden events, change driver behavior or mutate an
+    -- anchor. This merely wakes our existing coalesced exact-unit path.
+    stockHooked=pcall(hooksecurefunc,f,"OnNamePlateAdded",function(_,u)
+        if not token(u) then return end
+        learnTokenBound(u)
+        wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
+    end)
+end
 function AT.InitFriendlyDisplay()
     if eventFrame or not nameplate or not CreateFrame then return end
     eventFrame=CreateFrame("Frame")
+    attachStockWitness()
     eventFrame:SetScript("OnEvent",function(_,e,u)
         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" or e=="GROUP_ROSTER_UPDATE" then
-            if e=="PLAYER_ENTERING_WORLD" then census=nil end
+            if e=="PLAYER_ENTERING_WORLD" then
+                census=nil;observedTokenLimit=60
+                attachStockWitness()
+            end
             AT.RefreshFriendlyDisplay();return
         end
-        if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
-            local proxy=e=="PLAYER_TARGET_CHANGED" and "target" or "mouseover"
-            if enemyOn() and enemyArea() and enemyPlayer(proxy) then
-                local p=safe(nameplate.GetNamePlateForUnit,proxy)
-                local unit=plateToken(p)
-                if unit then enqueue(unit,true)
-                elseif available(p) and not census then beginCensus();work() end
+        if e=="NAME_PLATE_CREATED" then
+            local p=u
+            if modifiable(p) then
+                local known=plateToken(p)
+                if known then wakePlate(known,p)
+                else discoverUnbound(p) end
             end
             return
         end
+        if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
+            local proxy=e=="PLAYER_TARGET_CHANGED" and "target" or "mouseover"
+            local enemy=enemyOn() and enemyArea() and enemyPlayer(proxy)
+            local friend=friendOn() and outdoor() and eligiblePlayer(proxy)
+                and safe(UnitIsFriend,"player",proxy)==true and safe(UnitCanAttack,"player",proxy)~=true
+            if not enemy and not friend then return end
+            local p=safe(nameplate.GetNamePlateForUnit,proxy)
+            local unit=plateToken(p)
+            if enemy and unit then enqueue(unit,true,true)
+            elseif friend and unit then wakePlate(unit,p)
+            elseif modifiable(p) then discoverUnbound(p) end
+            return
+        end
         if not token(u) then return end
+        learnTokenBound(u)
         if e=="NAME_PLATE_UNIT_REMOVED" then
-            forgetRetry(u);discard(u);clear(u);work();return
+            forgetRetry(u);forgetWaiting(u);discard(u);clear(u);work();return
         end
         if e=="NAME_PLATE_UNIT_ADDED" then
-            forgetRetry(u);discard(u);clear(u)
+            forgetRetry(u);forgetWaiting(u);discard(u);clear(u)
             local p=safe(nameplate.GetNamePlateForUnit,u)
-            local prior=available(p) and pools[p]
+            local prior=modifiable(p) and pools[p]
             if prior and prior.owner and prior.owner~=u then
                 local old=prior.owner
-                forgetRetry(old);discard(old);clear(old)
+                forgetRetry(old);forgetWaiting(old);discard(old);clear(old)
             end
             enqueue(u,true,true)
         elseif e=="UNIT_HEALTH" or e=="UNIT_MAXHEALTH" then
             if current[u]=="friend" then enqueue(u,false) end
-        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then enqueue(u,true) end
+        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then
+            enqueue(u,true,not current[u])
+        end
     end)
     if type(SlashCmdList)=="table" then
+        SLASH_NQTFRIENDLY1="/nqtfriendly"
+        SlashCmdList.NQTFRIENDLY=function()
+            -- An explicit read-only snapshot, never a normal render cost.
+            local plates=safe(nameplate.GetNamePlates)
+            local listed,drawn,eligible,unbound=0,0,0,0
+            if type(plates)=="table" then
+                for _,p in pairs(plates) do
+                    if modifiable(p) then
+                        listed=listed+1
+                        local u=plateToken(p,true)
+                        if not u then unbound=unbound+1
+                        elseif friendly(u) then
+                            eligible=eligible+1
+                            local f=visual[u]
+                            if f and f.plate==p and current[u]=="friend" and safe(f.IsVisible,f)==true then drawn=drawn+1 end
+                        end
+                    end
+                end
+            end
+            local hint
+            if not friendOn() then hint="Friendly styling disabled"
+            elseif not outdoor() then hint="This area uses Blizzard's native rules"
+            else hint="Only accessible native nameplates can use the NQT style" end
+            print(("NQT Friendly: %s. Client frames %d; identified friendly players %d; NQT styled %d; unresolved frame bindings %d."):format(
+                hint,listed,eligible,drawn,unbound))
+            local proxy=safe(UnitExists,"target")==true and "target" or "mouseover"
+            local p=safe(nameplate.GetNamePlateForUnit,proxy)
+            local u=plateToken(p,true)
+            local f=u and visual[u]
+            local state=not eligiblePlayer(proxy) and "no other player selected"
+                or not modifiable(p) and "no accessible nameplate from WoW"
+                or not available(p) and "native nameplate not visible"
+                or not u and "native nameplate exists, unit binding unresolved"
+                or not friendly(u) and "not a verified friendly player"
+                or f and f.plate==p and current[u]=="friend" and safe(f.IsVisible,f)==true and "styled"
+                or waiting[u] and "native nameplate pending display data"
+                or "native friendly nameplate not styled"
+            print(("NQT Friendly %s: %s. WoW friendly nameplates %s, player plates %s, player distance %s."):format(
+                proxy,state,setting(key) or "?",setting(friendlyPlayerKey) or "?",setting(rangeKey) or "?"))
+        end
         SLASH_NQTENEMY1="/nqtenemy"
         SlashCmdList.NQTENEMY=function()
             local plate=safe(nameplate.GetNamePlateForUnit,"target")
