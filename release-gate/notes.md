@@ -1,8 +1,8 @@
 ### Level Guide
-- Leveling and Top 10 now refresh when WoW confirms your new level, even if the level-up notification arrived early. Newly eligible quests appear, gray quests drop out, and valid manually selected plans stay selected.
+- Open Leveling and Top 10 views update available quests and XP after WoW confirms a quest was accepted or abandoned. The guide confirms the individual quest before changing its recommendations, including when the quest was below the top results.
 
-### Routing
-- Restores verified coastal walking routes for OpenMap continent pins in Durotar and Teldrassil. Tested across 61 existing origin–destination pairs. Routes respect floor boundaries and leave pins unchanged.
+### OpenMap
+- Restores the Skycutter travel instructions for two verified Skyborne quest hand-ins. Tested from 64 starting positions; walking and boarding paths are still unverified.
 
 ### Rank Quest
-- Clicking a loot source no longer overwrites Auto Macro after the item's required count is met, even if WoW hasn't marked that objective complete yet. Still-incomplete objectives remain selectable.
+- Quest-tool tiles use the exact quest item's cooldown instead of falling back to an unrelated bag timer. Genuine native and bag-only timers keep working, and item-use controls are unchanged.
