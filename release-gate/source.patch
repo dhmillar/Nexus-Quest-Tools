@@ -1,175 +1,180 @@
---- a/NQT/MacroMobTooltip.lua
-+++ b/NQT/MacroMobTooltip.lua
-@@ -179,8 +179,10 @@
-         for i=1,n do
-             local q=read(Q.GetInfo,i)
-             local id=type(q)=="table" and readable(q.questID) and q.questID
-+            local signed=native and native[id] and native[id][5]~=nil
-             if type(id)=="number" and (catalog and catalog[id] or native and native[id] or corpse and corpse[id]) and readable(q.isHeader)
-                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
-+                and (not signed or readable(q.isHidden) and q.isHidden==false)
-                 and (not Q.IsOnQuest or read(Q.IsOnQuest,id)==true)
-                 and read(Q.IsFailed,id)~=true and read(Q.IsQuestDisabledForSession,id)~=true then
-                 local ready=read(Q.ReadyForTurnIn,id)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -15017,29 +15017,35 @@
+     end
+ end
+ -- Optional current-instance work, never a source of new quests, XP or
+--- automatic travel. The same party/floor evidence is checked again on Use.
+-function AT.GetLevelGuideCurrentPartyWork(result)
++-- automatic travel. The exact personal floor is independent of roster proof.
++function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
+     local placeID,currentFloor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+     local who=safe(UnitGUID,"player")
+     local faction=safe(UnitFactionGroup,"player")
+     if not (placeID and positive(currentFloor) and raid==false and validName(who)
+-        and safe(IsInGroup)==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4
+         and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+-    local roster,seen={},{}
+-    for i=1,4 do
+-        local unit="party"..i
+-        local guid=safe(UnitGUID,unit)
+-        if not (validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid~=who and not seen[guid]
+-            and safe(UnitInParty,unit)==true and safe(UnitIsPlayer,unit)==true and safe(UnitInPartyIsAI,unit)==false
+-            and safe(UnitIsConnected,unit)==true and safe(UnitIsDeadOrGhost,unit)==false and safe(UnitIsAFK,unit)==false
+-            and safe(UnitCanAssist,"player",unit)==true and safe(UnitOnTaxi,unit)==false
+-            and safe(UnitFactionGroup,unit)==faction and safe(M and M.GetBestMapForUnit,unit)==currentFloor) then return end
+-        local ok,reason=pcall(UnitPhaseReason,unit)
+-        local near,checked=safe(UnitInRange,unit)
+-        if not (ok and plain(reason) and reason==nil and near==true and checked==true) then return end
+-        roster[i],seen[guid]=guid,true
+-    end
+-    table.sort(roster)
++    local rosterKey
++    if safe(IsInGroup)==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4 then
++        local roster,seen={},{}
++        for i=1,4 do
++            local unit="party"..i
++            local guid=safe(UnitGUID,unit)
++            if not (validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid~=who and not seen[guid]
++                and safe(UnitInParty,unit)==true and safe(UnitIsPlayer,unit)==true and safe(UnitInPartyIsAI,unit)==false
++                and safe(UnitIsConnected,unit)==true and safe(UnitIsDeadOrGhost,unit)==false and safe(UnitIsAFK,unit)==false
++                and safe(UnitCanAssist,"player",unit)==true and safe(UnitOnTaxi,unit)==false
++                and safe(UnitFactionGroup,unit)==faction and safe(M and M.GetBestMapForUnit,unit)==currentFloor) then break end
++            local ok,reason=pcall(UnitPhaseReason,unit)
++            local near,checked=safe(UnitInRange,unit)
++            if not (ok and plain(reason) and reason==nil and near==true and checked==true) then break end
++            roster[i],seen[guid]=guid,true
++        end
++        if #roster==4 then
++            table.sort(roster)
++            rosterKey=table.concat(roster,"/")
++        end
++    end
++    if not rosterKey and allowPersonal~=true then return end
+     for _,place in ipairs(result.places or {}) do
+         if place.id==placeID and place.kind=="dungeon" then
+             local text,q=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,AT.GetDungeonGuideQuestList(place,false))
+@@ -15047,7 +15053,23 @@
+                 and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
+                 and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
+                     or field(field(result,"retiredPending"),q.id) or characterAcceptances()[q.id]==false) then
+-                return {place=place,quest=q,label=text,mapID=currentFloor,roster=table.concat(roster,"/"),
++                local detail
++                if not rosterKey then
++                    local objectives=safe(Q and Q.GetQuestObjectives,q.id)
++                    if type(objectives)=="table" and #objectives<=24 then
++                        for _,row in ipairs(objectives) do
++                            local label=field(row,"text")
++                            local have,need=field(row,"numFulfilled"),field(row,"numRequired")
++                            if field(row,"finished")==false and number(have) and have==floor(have) and have>=0
++                                and positive(need) and need==floor(need) and have<need and validName(label)
++                                and #label<=120 and not label:find("[|$%c]") then
++                                detail=label;break
++                            end
++                        end
++                    end
++                end
++                return {place=place,quest=q,label=text,mapID=currentFloor,roster=rosterKey,
++                    personal=not rosterKey or nil,detail=detail,
+                     owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
+             end
+             break
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6744,6 +6744,7 @@
+         return type(a)=="table" and type(b)=="table" and a.owner==b.owner and a.guid==b.guid
+             and a.level==b.level and a.faction==b.faction and a.mapID==b.mapID
+             and a.place.id==b.place.id and a.questID==b.questID and a.label==b.label and a.roster==b.roster
++            and a.personal==b.personal and a.detail==b.detail
+             and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
+     end
+     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
+@@ -6836,12 +6837,14 @@
+         self.dungeonReview=work
+         self.tag:SetText("HERE / "..work.place.name)
+         self.title:SetText("Your current dungeon")
+-        self.summary:SetText(work.label)
++        self.summary:SetText(work.personal and work.detail and (work.quest.name.."\n"..work.detail) or work.label)
+         local handin,pickup=work.stage=="turn_in",work.stage=="pickup"
+         self.next:SetText(handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
+             or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
++            or work.personal and "Review your objectives on this floor. Party readiness and routes aren't verified."
+             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
+-        self.dungeonWork.caption:SetText(handin and "Review hand-in" or pickup and "Review current pickup" or "Review current quest")
++        self.dungeonWork.caption:SetText(handin and "Review hand-in" or pickup and "Review current pickup"
++            or work.personal and "Review your quest" or "Review current quest")
+         self.action:Hide()
+         place(self.dungeonWork,self,15,154,160,28)
+         self.dungeonWork:Show()
+@@ -10263,7 +10266,7 @@
+             local handin,fees
+             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
+             emptyPane.dungeonFees=fees
+-            local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result)
++            local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
+             local outdoorWork=planner and knownLevel and knownLocation and not capped
+                 and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork)
+                 and emptyPane:ReadCurrentWork()
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1801
-+## Version: 1.5.1802
+-## Version: 1.5.1802
++## Version: 1.5.1803
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -1361,14 +1361,20 @@
- -- and have an on-use spell. Collection items and quest starters do not count
- -- from a matching name, a generic quest flag or an item-source backlink.
- local function liveQuestBagActions()
-+    -- A native bag/item read can synchronously deliver an invalidating event.
-+    -- Do not expose a half-built index to a nested refresh or revive it after invalidation.
-+    if lifecycle.bagActionScan then return end
-     if questBagActions then return questBagActions end
--    questBagActions={}
-+    local snapshot={}
-+    questBagActions=snapshot
-     local bags=C_Container
--    if not (bags and bags.GetContainerItemQuestInfo and bags.GetContainerItemID and bags.GetContainerNumSlots) then return questBagActions end
-+    if not (bags and bags.GetContainerItemQuestInfo and bags.GetContainerItemID and bags.GetContainerNumSlots) then return snapshot end
-+    lifecycle.bagActionScan=true
-     for bag=0,NUM_BAG_SLOTS or 4 do
-         local slots=call(bags.GetContainerNumSlots,bag)
-         if id(slots) and slots<=200 then
-             for slot=1,slots do
-+                if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
-                 local info=call(bags.GetContainerItemQuestInfo,bag,slot)
-                 local quest=field(info,"questID")
-                 if id(quest) and field(info,"isQuestItem")==true and field(info,"isActive")==true then
-@@ -1376,8 +1382,8 @@
-                     if id(item) then
-                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                         if id(spell) then
--                            local list=questBagActions[quest] or {}
--                            questBagActions[quest]=list
-+                            local list=snapshot[quest] or {}
-+                            snapshot[quest]=list
-                             if not list[item] then
-                                 list[item]=call(bags.GetContainerItemLink,bag,slot) or ("item:"..item)
-                             end
-@@ -1389,6 +1395,7 @@
-             end
-         end
-     end
-+    lifecycle.bagActionScan=nil
-     return questBagActions
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -1066,7 +1066,10 @@
  end
  
-@@ -1486,7 +1493,8 @@
-         for _,item in ipairs(assemblyState and assemblyState.tiles or {}) do add("item:"..item,nil,1) end
-         for _,item in ipairs(assemblyState and assemblyState.requests or {}) do requestRankQuestItemData(item) end
-     end
--    local held=liveQuestBagActions()[qid]
-+    local bagActions=liveQuestBagActions()
-+    local held=bagActions and bagActions[qid]
-     if held then
-         local ids={}
-         for item in pairs(held) do ids[#ids+1]=item end
-@@ -5590,22 +5598,25 @@
+ function AT.GetGromgolUndercityStageWitness(origin,goal)
+-    return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol)
++    -- Path 301 has its own two signed dry approaches. Require the
++    -- same exact active OpenMap owner/epoch proof as path 302, never
++    -- an overview coordinate, competing stock pin, or boarding path.
++    return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol,true)
  end
- 
- local function questHasBagItem(row)
--    if row.partyOnly or not Q then return false end
-+    if row.partyOnly or not Q or lifecycle.bagScopeScan then return false end
-     if not bagQuestItems then
--        bagQuestItems={held={},linked={}}
-+        local snapshot={held={},linked={}}
-+        bagQuestItems=snapshot
-+        lifecycle.bagScopeScan=true
-         local c=C_Container
-         if c then
-             local function scan(bag)
-                 local n=call(c.GetContainerNumSlots,bag)
-                 if not id(n) or n>200 then return end
-                 for slot=1,n do
-+                    if bagQuestItems~=snapshot then return end
-                     local item=call(c.GetContainerItemID,bag,slot)
-                     if id(item) then
--                        bagQuestItems.held[item]=true
-+                        snapshot.held[item]=true
-                         local info=call(c.GetContainerItemQuestInfo,bag,slot)
-                         local q=field(info,"questID")
-                         if id(q) and field(info,"isQuestItem")==true and field(info,"isActive")==true then
--                            bagQuestItems.linked[q]=true
-+                            snapshot.linked[q]=true
-                         end
-                     end
-                 end
-@@ -5615,8 +5626,10 @@
-             local reagent=Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
-             if id(reagent) and reagent>last then scan(reagent) end
+ function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
+     return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar,true)
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1179,8 +1179,17 @@
          end
-+        lifecycle.bagScopeScan=nil
      end
-     local q,bag=row.id,bagQuestItems
-+    if not bag then return false end
-     if bag.linked[q] then return true end
-     if not next(bag.held) then return false end
-     local index=call(Q.GetLogIndexForQuestID,q) or row.logIndex
---- a/NQT/QuestMobData.lua
-+++ b/NQT/QuestMobData.lua
-@@ -11567,6 +11567,35 @@
- -- Efficient Games WoW Forever 71139/71309/71346 (CC BY 4.0; see README).
- -- No coordinate, loot, time, source estimate or macro is authored here.
- AT.VerifiedNativeWorldKills={
-+ -- Observed outdoor objective gains and typed quest records at c1bf99bc;
-+ -- exact latest English b71346 objective identities at d74e9243 (both
-+ -- Efficient Games CC BY 4.0). All excerpts are facts, not loot data.
-+ -- Faction/hour/route are not inferred from quest text.
-+ [25]={"Stonetalon Standstill",1440,"ffffffffffffffff",{{381548,"monster",3917,12,1440,"",{[3917]=71346},"befouled water elemental"}},"Horde",331},
-+ [52]={"Protect the Frontier",1429,"ffffffffffffffff",{{379963,"monster",118,8,1429,"",{[118]=71346},"prowler"},{379964,"monster",822,5,1429,"",{[822]=71346},"young forest bear"}},"Alliance",12},
-+ [203]={"The Second Rebellion",1434,"ffffffffffffffff",{{380035,"monster",937,15,1434,"",{[937]=71346},"kurzen jungle fighter"}},"Alliance",33},
-+ [246]={"Assessing the Threat",1433,"ffffffffffffffff",{{380202,"monster",423,10,1433,"",{[423]=71346},"redridge mongrel"},{380203,"monster",424,6,1433,"",{[424]=71346},"redridge poacher"}},"Alliance",44},
-+ [289]={"The Cursed Crew",1437,"ffffffffffffffff",{{379935,"monster",1157,13,1437,"",{[1157]=71346},"cursed sailor"},{379936,"monster",1158,5,1437,"",{[1158]=71346},"cursed marine"}},"Alliance",11},
-+ [456]={"The Balance of Nature",1438,"ffffffffffffffff",{{380160,"monster",2031,7,1438,"",{[2031]=71346},"young nightsaber"},{380161,"monster",1984,4,1438,"",{[1984]=71346},"young thistle boar"}},"Alliance",188},
-+ [487]={"The Road to Darnassus",1438,"ffffffffffffffff",{{380210,"monster",2152,6,1438,"",{[2152]=71346},"gnarlpine ambusher"}},"Alliance",141},
-+ [505]={"Syndicate Assassins",1416,"ffffffffffffffff",{{381196,"monster",2240,12,1416,"",{[2240]=71346},"syndicate footpad"},{381197,"monster",2241,8,1416,"",{[2241]=71346},"syndicate thief"}},"Alliance",36},
-+ [518]={"The Crown of Will",1416,"ffffffffffffffff",{{380277,"monster",2254,14,1416,"",{[2254]=71346},"crushridge mauler"}},"Horde",267},
-+ [528]={"Battle of Hillsbrad",1424,"ffffffffffffffff",{{380543,"monster",2267,15,1424,"",{[2267]=71346},"hillsbrad peasant"}},"Horde",267},
-+ [532]={"Battle of Hillsbrad",1424,"ffffffffffffffff",{{380562,"monster",2387,5,1424,"",{[2387]=71346},"hillsbrad councilman"}},"Horde",267},
-+ [539]={"Battle of Hillsbrad",1424,"ffffffffffffffff",{{380311,"monster",2269,10,1424,"",{[2269]=71346},"hillsbrad miner"}},"Horde",267},
-+ [569]={"The Defense of Grom'gol",1434,"ffffffffffffffff",{{380425,"monster",1142,10,1434,"",{[1142]=71346},"mosh'ogg brute"},{380426,"monster",1144,5,1434,"",{[1144]=71346},"mosh'ogg witch doctor"}},"Horde",33},
-+ [678]={"Call to Arms",1417,"ffffffffffffffff",{{380586,"monster",2566,10,1417,"",{[2566]=71346},"boulderfist brute"},{380587,"monster",2567,4,1417,"",{[2567]=71346},"boulderfist magus"}},"Horde",45},
-+ [745]={"Sharing the Land",1412,"ffffffffffffffff",{{380813,"monster",2949,10,1412,"",{[2949]=71346},"palemane tanner"},{380814,"monster",2950,8,1412,"",{[2950]=71346},"palemane skinner"},{380815,"monster",2951,5,1412,"",{[2951]=71346},"palemane poacher"}},"Horde",215},
-+ [843]={"Gann's Reclamation",1413,"ffffffffffffffff",{{380798,"monster",3374,15,1413,"",{[3374]=71346},"bael'dun excavator"},{380799,"monster",3375,5,1413,"",{[3375]=71346},"bael'dun foreman"}},"Horde",17},
-+ [871]={"Disrupt the Attacks",1413,"ffffffffffffffff",{{381074,"monster",3265,3,1413,"",{[3265]=71346},"razormane hunter"}},"Horde",17},
-+ [1062]={"Goblin Invaders",1442,"ffffffffffffffff",{{381167,"monster",3989,15,1442,"",{[3989]=71346},"venture co. logger"}},"Horde",406},
-+ [1175]={"A Bump in the Road",1441,"ffffffffffffffff",{{380710,"monster",4150,6,1441,"",{[4150]=71346},"saltstone gazer"}},"",400},
-+ [1201]={"Theramore Spies",1445,"ffffffffffffffff",{{381124,"monster",4834,9,1445,"",{[4834]=71346},"theramore infiltrator"}},"Horde",15},
-+ [2138]={"Cleansing of the Infected",1439,"ffffffffffffffff",{{381795,"monster",2164,20,1439,"",{[2164]=71346},"rabid thistle bear"}},"Alliance",148},
-+ [6143]={"Other Fish to Fry",1443,"ffffffffffffffff",{{383535,"monster",4712,5,1443,"",{[4712]=71346},"slitherblade sorceress"}},"Horde",405},
-+ [6548]={"Avenge My Village",1442,"ffffffffffffffff",{{383734,"monster",11910,8,1442,"",{[11910]=71346},"grimtotem ruffian"},{383735,"monster",11911,6,1442,"",{[11911]=71346},"grimtotem mercenary"}},"Horde",406},
-+ [6629]={"Kill Grundig Darkcloud",1442,"ffffffffffffffff",{{382128,"monster",11912,6,1442,"",{[11912]=71346},"grimtotem brute"}},"Horde",406},
-+ [99080]={"Drive Them Out",1412,"aa2aaaaa4e0ab3b2",{{479335,"monster",2968,4,1412,"",{[2968]=71346},"galak outrunner"}},"Horde",215},
-  [7]={"Kobold Camp Cleanup",1429,"ffffffffffffffff",{{380079,"monster",6,10,1429,"",{[6]=71139},"kobold vermin"}}},
-  [9]={"The Killing Fields",1436,"ffffffffffffffff",{{381068,"monster",114,20,1436,"",{[114]=71139},"harvest watcher"}}},
-  [14]={"The People's Militia",1436,"ffffffffffffffff",{{379979,"monster",121,5,1436,"",{[121]=71139},"defias pathstalker"},{379980,"monster",449,5,1436,"",{[449]=71139},"defias knuckleduster"}}},
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -6192,6 +6192,15 @@
-     if not def or def[9]~=p[1] then return end
-     local side=value(UnitFactionGroup,"player")
-     if side~="Alliance" and side~="Horde" then return end
-+    if p[5]~=nil then
-+        -- Signed current outdoor additions carry their own faction and
-+        -- exact data category; a readable current outdoor scene is necessary.
-+        if p[5]~="" and p[5]~=side or def[3]~=p[6] or def[5]~=p[3]
-+            or value(IsInInstance)~=false then return end
-+        for _,k in ipairs({"typeID","typeId"}) do
-+            if not public(o[k],"nil") and (not public(o[k],"number") or o[k]~=0) then return end
+ 
++    -- The only short approach the controller can display is the same
++    -- audited path-301/OpenMap dry route the ordinary map already has.
++    -- Its actual waypoint remains the layered far berth, never a stop
++    -- that this painter (or these routes) can claim to reach.
++    local stage=pad and walk and snapshot.path.gromgolApproach
++    local stagePin=clean(stage) and type(stage)=="table" and stage.goal
++    local padStage=clean(stagePin) and type(stagePin)=="table" and clean(stagePin.stageOpenOwner)
++        and type(stagePin.stageOpenOwner)=="table" and finite(stagePin.stageOpenEpoch)
++        and (stage.source==1434 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1434)
+     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
+-        or snapshot.path.freewindApproach or snapshot.path.gromgolApproach or snapshot.path.measuredFloorOrigin
++        or snapshot.path.freewindApproach or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
+         or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc
+         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
+         or call(AT.GetWalkingTravelSuspension)~=nil) then
+@@ -1535,6 +1544,16 @@
+         suspendWorldProjection("OpenMap boundary witness changed")
+         return
+     end
++    if padStage then
++        -- Resolve the same authored floor and owner again after all
++        -- projected vertices; a view/pin/phase change may not paint it.
++        local pos=call(C_Map.GetPlayerMapPosition,stage.source,"player")
++        local x,y=travelXY(pos)
++        if not fraction(x,y) or call(AT.IsGromgolWalkStageCurrent,snapshot.path,{map=stage.source,x=x,y=y})~=true then
++            suspendWorldProjection("OpenMap controller transfer approach changed")
++            return
 +        end
 +    end
-     if p[3]~="ffffffffffffffff" then
-         if type(UnitRace)~="function" then return end
-         local ok,_,_,race=pcall(UnitRace,"player")
+     if pad then
+         -- Both the shown provider and exact target can change inside a
+         -- getter during resize/close/repin. Never leave stale pixels behind.
