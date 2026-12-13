@@ -2,7 +2,7 @@ local _, AT = ...
 local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local playerILVLOpen
-local homeTabButton,homeCategoryButton,companionStatus,ammoPreviewButton
+local homeTabButton,homeCategoryButton,ammoPreviewButton
 local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
 local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
 local function finderChoice(choices,key)
@@ -37,7 +37,6 @@ local function refreshPanel()
         checks.playerILVLFloating:SetEnabled(not not active)
         playerILVLOpen:SetEnabled(not not active)
     end
-    if companionStatus and AT.GetCompanionStatus then companionStatus:SetText(AT.GetCompanionStatus()) end
     if homeTabButton then
         local show=AT.db.enabled and AT.db.dungeonFinderTools and AT.db.dungeonFinderHomeEnabled
         checks.dungeonFinderHomeEnabled:SetEnabled(not not (AT.db.enabled and AT.db.dungeonFinderTools))
@@ -90,6 +89,8 @@ local function updateState()
     -- Honor the global enable/pause immediately, even if a later unrelated
     -- settings refresh reports a client error.
     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
+    if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+    if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
@@ -117,7 +118,6 @@ local function updateState()
     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
-    if AT.RefreshCompanion then AT.RefreshCompanion() end
     refreshPanel()
     if minimapButton then
         minimapButton.icon:SetDesaturated(not AT.db.enabled)
@@ -341,10 +341,10 @@ local function buildPanel()
     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
     surface(rail,.063,.056,.044)
     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
-    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Companion"}
-    local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
+    local names={"General","Character","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
+    local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Read-only world map and quest log on a second screen."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
     local pages,tabs={},{}
     local function showPage(which)
         for i,page in ipairs(pages) do
@@ -359,11 +359,11 @@ local function buildPanel()
         page:SetPoint("TOPLEFT",198,-86);page:SetPoint("BOTTOMRIGHT",-16,16)
         surface(page,.072,.064,.051)
         shellText(page,name,18,-15,20)
-        if i~=5 then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
+        if name~="Classes" then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
         pages[i]=page
         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
     end
-    local general, macro, rank, dungeon, classes, nameplates, bags, finder, companion = unpack(pages)
+    local general, character, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
     local function option(page, key, label, y, hint, x, width)
         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
         check:SetPoint("TOPLEFT", x or 14, controlY(y))
@@ -384,15 +384,17 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
-            if key=="companionEnabled" then
-                AT.db[key]=self:GetChecked() and true or false
-                local ok,why=AT.RefreshCompanion()
-                if not ok and why then AT.Say(why) end
+            local was=AT.db[key]
+            AT.db[key] = self:GetChecked() and true or false
+            if key == "characterGearILVL" or key == "characterShowEnchants" then
+                if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+                refreshPanel()
+                return
+            elseif key == "characterStatsEdit" then
+                if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
                 refreshPanel()
                 return
             end
-            local was=AT.db[key]
-            AT.db[key] = self:GetChecked() and true or false
             if key == "flightTimerEnabled" then
                 AT.RefreshFlightTimer(true)
                 refreshPanel()
@@ -417,11 +419,26 @@ local function buildPanel()
         AT.AttachSettingsTooltip(check, label, hint)
         checks[key] = check
     end
-    option(companion,"companionEnabled","Enable Companion",-2,
-        "Broadcast your current map position and active quest log to NQT Companion on this PC. This adds a small grayscale signal at the bottom-left of WoW and never sends commands back. Off by default.")
-    companionStatus=shellText(companion,"",19,-120,14,{.84,.76,.59})
-    shellText(companion,"Requires the NQT Companion desktop app and snapshot exporter.",19,-149,13,{.78,.72,.61})
-    shellText(companion,"You can browse the desktop map without enabling live sync.",19,-172,13,{.78,.72,.61})
+    local function characterCard(top,bottom,label)
+        local card=CreateFrame("Frame",nil,character,"BackdropTemplate")
+        card:SetPoint("TOPLEFT",14,top);card:SetPoint("TOPRIGHT",-14,top)
+        card:SetHeight(top-bottom)
+        surface(card,.091,.078,.057)
+        shellText(card,label,13,-12,14,{.95,.75,.42})
+        return card
+    end
+    characterCard(-66,-223,"EQUIPPED GEAR")
+    characterCard(-237,-358,"STATS & LAYOUT")
+    option(character,"characterGearILVL","Enable Ilvl on Gear",-22,
+        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
+    shellText(character,"Item level on each equipped icon.",61,-129,13,{.78,.72,.61})
+    option(character,"characterShowEnchants","Enable Show Enchants",-69,
+        "Show enchant names beside equipped gear. Flag missing enchants or gems only when the item's eligibility or open socket is known.",26,500)
+    shellText(character,"Enchant names and verified missing enhancements.",61,-184,13,{.78,.72,.61})
+    option(character,"characterStatsEdit","Enable Stats Edit",-164,
+        "Replace the Character stats pane with NQT's customizable view. Use Edit Stats in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
+    shellText(character,"Turn off to return to WoW's default stats panel.",61,-296,13,{.78,.72,.61})
+    shellText(character,"These options affect your Character window, not the group item-level list.",20,-378,13,{.78,.72,.61})
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
     local classHelp={

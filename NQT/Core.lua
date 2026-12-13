@@ -13,7 +13,9 @@ function AT.SetFlightMasterIcon(texture, flight)
 end
 local defaults = {
     enabled = true,
-    companionEnabled = false,
+    characterGearILVL = false,
+    characterShowEnchants = false,
+    characterStatsEdit = false,
     playerILVLEnabled = false,
     playerILVLFloating = false,
     flightTimerEnabled = true,
@@ -132,39 +134,6 @@ function AT.PerfCommand(command)
     else AT.Say("Use /nqt perf start or /nqt perf stop.") end
 end
 
--- Optional desktop exporter. Never load it on a fresh/default-off profile.
-function AT.RefreshCompanion()
-    local want=AT.db and AT.db.enabled==true and AT.db.companionEnabled==true
-    local bridge=NQTCompanionBridge
-    if want and (not bridge or bridge.version~=2) then
-        local load=C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-        if type(load)=="function" then pcall(load,"NQTCompanionExport") end
-        bridge=NQTCompanionBridge
-    end
-    if not bridge or bridge.version~=2 or type(bridge.SetManagedEnabled)~="function" then
-        return not want, "Install or enable NQT Companion Snapshot Export, then reload WoW."
-    end
-    bridge.GetReadyTurnIn=want and AT.GetReadyQuestTurnInPoint or nil
-    if want and AT.GetObservedQuestObjectiveSpots then
-        bridge.GetObjectiveLocations=AT.GetObservedQuestObjectiveSpots
-    else
-        bridge.GetObjectiveLocations=nil
-    end
-    local ok,result=pcall(bridge.SetManagedEnabled,want)
-    if not ok or result~=true then return false,"The Companion signal could not start. Reload WoW and check AddOns." end
-    return true
-end
-
-function AT.GetCompanionStatus()
-    if not AT.db.companionEnabled then return "Live sync is off." end
-    if not AT.db.enabled then return "Live sync is paused with Nexus Quest Tools." end
-    local bridge=NQTCompanionBridge
-    if bridge and bridge.version==2 and type(bridge.IsEnabled)=="function" and bridge.IsEnabled() then
-        return "Signal on. Open NQT Companion from your desktop."
-    end
-    return "Exporter not available. Enable NQT Companion Snapshot Export in AddOns."
-end
-
 local function safeInit(label, fn)
     if not fn then return end
     local ok, err = pcall(fn)
@@ -182,6 +151,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
         AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
         AT.db.questHUDCompact = nil
+        AT.db.companionEnabled = nil -- Retire the old optional desktop integration setting.
         local oldBarScale = AT.db.friendlyBarScale
         if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then
             if type(AT.db.friendlyBarWidth)~="number" then AT.db.friendlyBarWidth=math.floor(64*oldBarScale/100+.5) end
@@ -221,7 +191,8 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
         safeInit("Smart Buff", AT.InitSmartBuff)
-        safeInit("Companion", AT.RefreshCompanion)
+        safeInit("Character gear", AT.RefreshCharacterGear)
+        safeInit("Character stats", AT.RefreshCharacterStats)
         safeInit("Player ILVL", AT.RefreshPlayerILVL)
         safeInit("Flight timer", AT.RefreshFlightTimer)
         safeInit("Settings", AT.InitOptions)
