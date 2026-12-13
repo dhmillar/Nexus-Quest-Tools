@@ -628,7 +628,13 @@ local function routingPin(point,source,arrival)
             info=maps.GetMapInfo,get=maps.GetUserWaypoint,nativeOwner=source=="native" and nativeRoutingOwner or nil,
             openOwner=source=="openmap" and openMapOwner or nil,openReader=source=="openmap" and openMapReader or nil,
             openAPI=source=="openmap" and openMapAPISeen or nil,openAddon=source=="openmap" and openMapAddonSeen or nil,
-            openResolver=source=="openmap" and openMapResolverSeen or nil}
+            openResolver=source=="openmap" and openMapResolverSeen or nil,
+            openNativeHas=source=="openmap" and maps.HasUserWaypoint or nil,
+            openSettings=source=="openmap" and AT.db or nil,
+            openBest=source=="openmap" and maps.GetBestMapForUnit or nil,
+            openPose=source=="openmap" and maps.GetPlayerMapPosition or nil,
+            openBody=source=="openmap" and UnitPosition or nil,
+            openBuild=source=="openmap" and select(2,safe(GetBuildInfo)) or nil}
         return {map=child.map,x=child.x,y=child.y}
     end
     return child
@@ -669,7 +675,7 @@ function AT.GetSelectedUserWaypoint(zeppelinArrival)
     local own,_,owns=openMapWaypoint()
     if owns then
         local resolved,gapTarget=routingPin(own,"openmap")
-        return resolved,own and openMapWalkOwner or nil,nil,gapTarget
+        return resolved,own and openMapWalkOwner or nil,nil,gapTarget,own
     end
     return townWaypoint()
 end
@@ -2951,11 +2957,15 @@ currentTargets = function(quest, map, force, warm)
         -- publishes geometry for the previous pin or reuses quest POIs.
         local p,openOwner,rawChart,gapTarget,rawPin=AT.GetSelectedUserWaypoint()
         local projection=rawPin and lastRoutingPin
-        -- Only a readable stock pin and its own verified zone transform
-        -- bind a warm path. Neither a hidden waypoint nor an addon holder
-        -- supplies the same immutable placement evidence.
-        if not (projection and projection.source=="native" and projection.nativeOwner==nativeRoutingOwner
-            and projection.map==rawPin.map and projection.x==rawPin.x and projection.y==rawPin.y
+        -- A warm path may only carry the same exact physical placement.
+        -- The separately verified OpenMap branch never promotes a read
+        -- gap, a non-owned pin, or a projected stock substitute.
+        local ownProjection=projection and (projection.source=="native" and projection.nativeOwner==nativeRoutingOwner
+            or projection.source=="openmap" and openOwner and rawequal(openOwner,openMapWalkOwner)
+                and rawequal(projection.openOwner,openMapOwner) and rawequal(projection.openReader,openMapReader)
+                and rawequal(projection.openAPI,openMapAPISeen) and rawequal(projection.openAddon,openMapAddonSeen)
+                and rawequal(projection.openResolver,openMapResolverSeen))
+        if not (ownProjection and projection.map==rawPin.map and projection.x==rawPin.x and projection.y==rawPin.y
             and p and p.map==projection.child.map and p.x==projection.child.x and p.y==projection.child.y) then
             rawPin,projection=nil,nil
         end
@@ -3240,19 +3250,23 @@ local function includesTarget(cache,target)
     return inList(cache.points) or inList(cache.backups)
 end
 
--- The route already exists; normalize only the unchanged stock pin's
--- active zone representation. No new chart can create a path, change a
--- floor, inherit a moved pin, or authorize clearing the raw placement.
+-- Normalize the active zone representation of an unchanged manual pin.
+-- OpenMap can reuse only a complete existing ordinary walk; the stock
+-- path also has a separate provisional in-flight search contract.
+-- No new chart can create a path, change a floor, inherit a moved pin,
+-- or authorize clearing the raw placement.
 canCarryNativeGoalChart = function(s,from,cache,finished,pending)
     local job=finished~=nil or pending==true
     local old,goal=job and s.best or s.target,cache.points[1]
     local path=finished or s.path
     local raw,original=cache.rawPin,s.rawPin
     local prior,current=s.nativeProjection,cache.nativeProjection
+    local open=not job and s.openOwner and not s.nativeOwner and not cache.nativeOwner
+        and prior and current and prior.source=="openmap" and current.source=="openmap"
     if not (s.quest==WAYPOINT_ID and s.road==false and (job and s.from.map or s.map)==from.map
         and (pending or type(path)=="table" and type(path.waypoints)=="table"
             and path.roadAware==false and not path.measuredFloorOrigin)
-        and prior and current and raw and original and s.nativeOwner
+        and prior and current and raw and original and (s.nativeOwner or open)
         and old and goal and old.map~=goal.map and #cache.points==1
         and s.nativeRawChart==cache.nativeRawChart and sameWaypointOwner(s,cache)
         and raw.map==original.map and raw.x==original.x and raw.y==original.y
@@ -3329,6 +3343,90 @@ canCarryNativeGoalChart = function(s,from,cache,finished,pending)
         and safe(AT.IsRecoveredWaypointOriginGround,from,w,X,Y,z)==true
         and safe(AT.IsBundledColdOutdoorPin,goal,w)==true
         and safe(AT.IsBundledColdOutdoorPin,old,w)==true) then return false end
+    if open then
+        local character,settings=AT.char,AT.db
+        local has,get,best,pose,body=maps.HasUserWaypoint,maps.GetUserWaypoint,maps.GetBestMapForUnit,
+            maps.GetPlayerMapPosition,UnitPosition
+        local faction=safe(UnitFactionGroup,"player")
+        local _,build=safe(GetBuildInfo)
+        local types=Enum and Enum.UIMapType
+        local cont,zone=types and types.Continent or 2,types and types.Zone or 3
+        local function typed(id,kind,parent)
+            local row=safe(maps.GetMapInfo,id)
+            if not clean(row) or type(row)~="table" then return false end
+            local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(a) and finite(b) and finite(c) and a==id and b==kind and c==parent
+        end
+        local function off(fn,...)
+            local value=safe(fn,...)
+            return clean(value) and value==false
+        end
+        local function absent()
+            if nativeRoutingOwner or not clean(has) or type(has)~="function"
+                or not clean(get) or type(get)~="function" then return false end
+            local ok,value=pcall(has)
+            if not ok or not clean(value) or value~=false then return false end
+            local readable,point=pcall(get)
+            return readable and clean(point) and point==nil and not nativeRoutingOwner
+        end
+        local function currentPhase()
+            local _,stamp=safe(GetBuildInfo)
+            local side=safe(UnitFactionGroup,"player")
+            local active=safe(best,"player")
+            return rawequal(C_Map,maps) and rawequal(character,AT.char) and rawequal(settings,AT.db)
+                and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
+                and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,pose)
+                and rawequal(UnitPosition,body) and rawequal(maps.GetMapInfo,prior.info)
+                and rawequal(maps.GetWorldPosFromMapPos,prior.forward)
+                and rawequal(maps.GetMapPosFromWorldPos,prior.inverse) and rawequal(maps.GetMapInfoAtPosition,prior.hit)
+                and settings and settings.enabled~=false and settings.showQuestRoute~=false
+                and clean(stamp) and stamp==build and clean(side) and side==faction
+                and finite(active) and active==from.map and verifiedOutdoors()
+                and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+                and off(IsFalling) and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+        end
+        if raw.map~=parent or prior.rawType~=cont or current.rawType~=cont
+            or not clean(build) or build~="71139" and build~="71309" and build~="71346"
+            or not clean(faction) or (faction=="Alliance" and s.faction~=1 or faction=="Horde" and s.faction~=2
+                or faction~="Alliance" and faction~="Horde")
+            or not rawequal(prior.character,character) or not rawequal(current.character,character)
+            or not rawequal(prior.openSettings,settings) or not rawequal(current.openSettings,settings)
+            or not rawequal(prior.openNativeHas,has) or not rawequal(current.openNativeHas,has)
+            or not rawequal(prior.openBest,best) or not rawequal(current.openBest,best)
+            or not rawequal(prior.openPose,pose) or not rawequal(current.openPose,pose)
+            or not rawequal(prior.openBody,body) or not rawequal(current.openBody,body)
+            or not clean(prior.openBuild) or prior.openBuild~=build
+            or not clean(current.openBuild) or current.openBuild~=build
+            or path.freewindApproach or path.gromgolApproach or path.nearbyApproach or path.observedApproach
+            or path.verifiedTurnInApproach or path.signedAlternative or path.surveyedNarrowOrigin
+            or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc or path.verifiedDryFeeder
+            or not currentPhase() or not absent() then return false end
+        if not typed(parent,cont,947) or not typed(from.map,zone,parent)
+            or not off(maps.IsCityMap,from.map) or not off(maps.IsCityMap,old.map) or not off(maps.IsCityMap,goal.map)
+            or safe(AT.GetBundledWalkingAPI,from,true)~=s.api or walkingFaction(s.api)~=s.faction
+            or safe(AT.IsActiveTownServiceWaypoint,raw)==true then return false end
+        local v=safe(pose,from.map,"player")
+        local u,b
+        if clean(v) and v then u,b=safe(v.GetXY,v) end
+        if not (finite(u) and finite(b) and math.abs(u-from.x)<=1e-7 and math.abs(b-from.y)<=1e-7) then return false end
+        local pid,round=safe(prior.inverse,w,safe(CreateVector2D,X,Y),from.map)
+        local U,V
+        if clean(round) and round then U,V=safe(round.GetXY,round) end
+        if not (finite(pid) and pid==from.map and finite(U) and finite(V)
+            and math.abs(U-u)<=1e-7 and math.abs(V-b)<=1e-7) then return false end
+        local rawOpen,provider,owns=openMapWaypoint()
+        if owns~=true or not goodPlace(rawOpen) or rawOpen.map~=raw.map
+            or rawOpen.x~=raw.x or rawOpen.y~=raw.y or not rawequal(s.openOwner,openMapWalkOwner)
+            or not rawequal(provider,openMapOwner) then return false end
+        for _,p in ipairs({prior,current}) do
+            if not rawequal(p.openOwner,provider) or not rawequal(p.openReader,openMapReader)
+                or not rawequal(p.openAPI,openMapAPISeen) or not rawequal(p.openAddon,openMapAddonSeen)
+                or not rawequal(p.openResolver,openMapResolverSeen) then return false end
+        end
+        local h,world,P,Q=currentFloorSample()
+        return finite(h) and world==w and (P-X)^2+(Q-Y)^2<=.03^2 and math.abs(z-h)<=.20
+            and currentPhase() and absent() and rawequal(s.openOwner,openMapWalkOwner)
+    end
     if job then
         if not (s.originWorld==w and finite(s.originZ) and finite(s.originWorldX) and finite(s.originWorldY)
             and math.abs(z-s.originZ)<=2 and (X-s.originWorldX)^2+(Y-s.originWorldY)^2<=24^2
