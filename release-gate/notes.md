@@ -1,8 +1,8 @@
 ### Level Guide
-- Compare Plans rechecks local quest starts when you open it, so a confirmed pickup that just appeared can be considered before it recommends a longer trip. Verified for nine outdoor and nine dungeon preparation pickups. Existing manually selected plans are not replaced.
+- Keeps 19 outdoor follow-up quests out of Leveling and Top 10 until their required quests are turned in. A ready-to-turn-in prerequisite no longer inflates the zone's offer count. Includes six areas, with late Mount Hyjal and Riverglades chains.
 
 ### OpenMap
-- Displays the existing verified Auto Focus hand-in path when the native map marker appears before the waypoint readers have loaded. Restores display in 40 tested timing cases without changing terrain, routing or manual pins.
+- Restores existing boat and zeppelin transfer instructions for cross-continent pins on the OpenMap controller. Verified in 68 pin scenarios on 28 charts. Right-click to dismiss. These are travel instructions, not new walking paths or verified boarding times.
 
 ### Rank Quest
-- Shows the current XP from the matching open WoW hand-in panel when the game confirms it. Closing that panel restores the normal display. Verified across 14 quests without estimating rewards or changing quest actions.
+- Adds exact delivery recipients and current bag status for 54 active quest objectives across 18 areas. Existing pickup sources and ready-to-turn-in cards stay unchanged.

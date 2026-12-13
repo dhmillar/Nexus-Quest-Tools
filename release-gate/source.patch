@@ -1,276 +1,277 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -3680,7 +3680,8 @@
-             or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
-             or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
-             or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
--            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
-+            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput()
-+            or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput(true) then
-             if not w:RefreshJourneyEvidence() then return end
-             frame:Update()
-         elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
-@@ -10295,13 +10296,38 @@
-     end
-     -- Explicit Leveling-tab entry can precede QUEST_* notifications.
-     -- A bad/empty chart response does not revoke a confirmed old offer.
--    function w:HasFreshLevelingProspectInput()
-+    function w:HasFreshLevelingProspectInput(compareNewOnly)
-         local s,Q=autoProspectSnapshot(self)
-         if not s then return false end
-+        -- Compare is a foreground read, not consent to replace a pinned
-+        -- itinerary or to rescan distant zones just because the Board opens.
-+        if compareNewOnly and (prospectCensus~=s or desk.census~=s or not desk:IsVisible()
-+            or desk.focus or desk.reading or desk.pickupHandoff or areaChoice or nextAreaPreviewRecord
-+            or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent()
-+            or not id(questlogSlots(Q,s))) then return false end
-         local function gainedLocalOffer(chart,previous)
-             if type(previous)~="string" or #previous>32768 then return false end
-             local list=read(Q.GetQuestsOnMap,chart)
-             if type(list)~="table" or #list==0 or #list>128 then return false end
-+            local earlier
-+            if compareNewOnly then
-+                earlier={}
-+                for number in previous:gmatch("(%d+):[^\n]*") do earlier[tonumber(number)]=true end
-+            end
-+            local function compareCandidate(p)
-+                if not compareNewOnly then return true end
-+                local q=p.questID
-+                -- Only a new, explicit, current-chart pickup can wake the
-+                -- single normal census. Neither this marker nor a cold
-+                -- native result grants eligibility, XP, or a route.
-+                return not earlier[q] and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
-+                    and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
-+                    and ordinary(p.childDepth) and (p.childDepth==nil or p.childDepth==0)
-+                    and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
-+                    and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1
-+                    and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
-+                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true
-+            end
-             local usable={}
-             for _,p in ipairs(list) do
-                 if ordinary(p) and type(p)=="table" and id(p.questID)
-@@ -10314,8 +10340,8 @@
-                     and ordinary(p.inProgress) and (p.inProgress==nil or p.inProgress==false)
-                     and ordinary(p.isHidden) and (p.isHidden==nil or p.isHidden==false)
-                     and ordinary(p.isOnQuest) and (p.isOnQuest==nil or p.isOnQuest==false)
--                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false) then
--                    usable[#usable+1]=p
-+                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false)
-+                    and compareCandidate(p) then usable[#usable+1]=p
-                 end
-             end
-             local nextKey=read(AT.LevelingOfferKey,usable)
-@@ -10327,7 +10353,7 @@
-         end
-         if gainedLocalOffer(s.currentMap,s.offerKey) or s.rawPlayerMap~=s.currentMap
-             and gainedLocalOffer(s.rawPlayerMap,s.microKey) then return true end
--        return self:HasFreshLevelingPickupPhaseInput(s,Q)
-+        return not compareNewOnly and self:HasFreshLevelingPickupPhaseInput(s,Q) or false
-     end
-     -- Compare reuses Leveling's exact, bounded acceptance/redemption
-     -- checks. It need not re-query a map to drop a stale offer from its
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1005,6 +1005,27 @@
+ -- charts, and coordinates are rechecked against NQT's exact Forever data.
+ -- Facts, not reward amounts: this branch cannot create a confirmable offer.
+ local outdoorWitnessedPaid={
++    -- Additional Forever payout witnesses for outdoor elite and late-band
++    -- offers. Neither the quest tag nor quest difficulty proves eligibility.
++    [91752]={1,3,9,1,"The Big Picture",1,1429,247226,"Kelsey Fargo",91745,nil,nil,"Mining Consultant",0.4719,0.323,"ffffffffffffffff"},
++    [91775]={1,6,12,1,"Book Return",1,1429,240,"Marshal Dughan",91772,nil,nil,"Shhh! We're Hunting Kobolds",0.4216,0.6602,"ffffffffffffffff"},
++    [91777]={1,7,12,1,"Rare Books",1,1429,240,"Marshal Dughan",91775,nil,nil,"Book Return",0.4216,0.6602,"ffffffffffffffff"},
++    [92169]={54,59,616,1,"Paying Back the Pact",0,2482,40833,"Tiala Whitemane",90647,nil,nil,"The Staff of the Mountain",0.6893,0.5061,"ffffffffffffffff"},
++    [92329]={54,60,616,1,"Drum Up Trouble",0,2482,249235,"Kaylaena Springwhisper",92328,nil,nil,"Siegecraft",0.601,0.614,"ffffffffffffffff"},
++    [92833]={54,60,616,1,"Ve'han's Fall",0,2482,40833,"Tiala Whitemane",92169,nil,nil,"Paying Back the Pact",0.6893,0.5061,"ffffffffffffffff"},
++    [93547]={57,60,616,0,"A Thorny Solution",0,2482,40833,"Tiala Whitemane",93407,nil,nil,"A Thorn in the Paw",0.6893,0.5061,"ffffffffffffffff"},
++    [93848]={54,60,616,0,"Work Well Done",0,2482,40833,"Tiala Whitemane",92833,nil,nil,"Ve'han's Fall",0.6893,0.5061,"ffffffffffffffff"},
++    [94670]={36,41,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94669,nil,nil,"Pay to Play",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
++    [94739]={36,42,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94670,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
++    [94962]={36,42,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94739,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
++    [94964]={36,43,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94962,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
++    [94965]={36,44,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94737,nil,nil,"A Treat for a Friend",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
++    [95063]={36,45,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94965,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
++    [96105]={36,41,16591,1,"King of the Wild Plains",2,2548,258031,"Neza Bloodsnout",96104,nil,nil,"Song of the Strider",0.6052,0.4798,"aa2aaaaa4e0ab3b2"},
++    [96983]={56,60,616,1,"Yashiro's Windwalk",0,2482,267121,"Yashiro",96959,nil,nil,"Blademaster's Bonfires",0.4939,0.3266,"ffffffffffffffff"},
++    [98427]={5,12,215,1,"Ceasing Operations",2,1412,2988,"Morin Cloudstalker",98424,nil,nil,"Fizsprocket's Notes",0.5222,0.6369,"aa2aaaaa4e0ab3b2"},
++    [99156]={10,13,85,1,"Rear Guard Patrol",2,1420,1495,"Deathguard Linnea",356,nil,nil,"Rear Guard Patrol",0.6557,0.6022,"aa2aaaaa4e0ab3b2"},
++    [99258]={35,43,16651,1,"Mana Mania",0,2652,255486,"Historian Biraxas",99257,nil,nil,"A Heart of Crystal",0.459,0.783,"ffffffffffffffff"},
+     [91745]={1,3,9,0,"Mining Consultant",1,1429,951,"Brother Paxton",91743,nil,nil,"Rascally Rodents",0.4952,0.405,"ffffffffffffffff"},
+     [91758]={1,4,9,0,"Follow That Kobold!",1,1429,197,"Marshal McBride",91752,nil,nil,"The Big Picture",0.4886,0.4169,"ffffffffffffffff"},
+     [91772]={1,4,9,0,"Shhh! We're Hunting Kobolds",1,1429,248415,"Tordrin Sternblade",91758,nil,nil,"Follow That Kobold!",0.512,0.4092,"ffffffffffffffff"},
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1821
-+## Version: 1.5.1822
+-## Version: 1.5.1822
++## Version: 1.5.1823
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -5802,10 +5802,72 @@
-     return field(native,"r"),field(native,"g"),field(native,"b")
- end
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -4152,6 +4152,63 @@
+     [98223]={"Old Habits",11,"55155555b1354c4d",477066,1,280042,"Alliance",0,false,"tattered spellbook","Captain Stoutfist","Menethil Harbor",""},
+     [98240]={"Crimson Crate Delivery",11,"55155555b1354c4d",477099,1,280099,"Alliance",0,false,"crimson crate","Howin Kindfeather","east of Menethil Harbor, past Whelgar’s Excavation Site",""},
+     [98545]={"Leonid's Letter",85,"aa2aaaaa4e0ab3b2",478102,1,282065,"Horde",0,false,"sealed letter","Glix Xizzix","the Undercity Trade Quarter",""},
++    -- Efficient Games b71139/b71309/b71346 takes and quest templates (CC BY 4.0).
++    -- Exact b71346 authored hand-offs match the older NPC/faction/chart and
++    -- unchanged native item objective. Text only; never replace the first source.
++    [32]={"Rise of the Silithid",440,"aa2aaaaa4e0ab3b2",379958,1,8594,"Horde",0,false,"insect analysis report","Zilzibin Drumlore","Orgrimmar",""},
++    [54]={"Report to Goldshire",9,"ffffffffffffffff",379970,1,745,"Alliance",0,false,"marshal mcbride's documents","Marshal Dughan","Goldshire",""},
++    [81]={"Ripple Delivery",1637,"ffffffffffffffff",380039,1,8685,"Horde",0,false,"dran's ripple delivery","Dran Droffers","Orgrimmar",""},
++    [107]={"Note to William",12,"ffffffffffffffff",379947,1,1252,"Alliance",0,false,"gramma stonefield's note","William Pestle","the Lion's Pride Inn in Goldshire",""},
++    [159]={"Juice Delivery",10,"ffffffffffffffff",380043,1,1451,"Alliance",0,false,"bottle of zombie juice","Abercrombie","his shack in Duskwood",""},
++    [306]={"In Search of the Excavation Team",11,"ffffffffffffffff",380381,1,2639,"Alliance",0,false,"merrin's letter","Tarrel Rockweaver","the Wetlands",""},
++    [430]={"Return to Quinn",130,"ffffffffffffffff",381107,1,3165,"Horde",0,false,"minor quinn's potion","Quinn Yorick","the Ivar Patch north of the Sepulcher",""},
++    [440]={"The Engraved Ring",130,"ffffffffffffffff",380360,1,3234,"Horde",0,false,"deliah's ring","Magistrate Sevren","Brill",""},
++    [444]={"Rot Hide Origins",130,"ffffffffffffffff",381329,1,3237,"Horde",0,false,"sample ichor","Bethor Iceshard","the Undercity",""},
++    [445]={"Delivery to Silverpine Forest",85,"ffffffffffffffff",380327,1,3238,"Horde",0,false,"johaan's findings","Apothecary Renferrel","Silverpine Forest",""},
++    [449]={"The Deathstalkers' Report",130,"ffffffffffffffff",380501,1,3252,"Horde",0,false,"deathstalker report","High Executor Hadrec","the Sepulcher",""},
++    [478]={"Maps and Runes",130,"ffffffffffffffff",380358,1,3353,"Horde",0,false,"rune-inscribed pendant","Shadow Priest Allister","the Sepulcher",""},
++    [481]={"Dalar's Analysis",130,"ffffffffffffffff",380178,1,3353,"Horde",0,false,"rune-inscribed pendant","Dalar Dawnweaver","the Sepulcher",""},
++    [492]={"A New Plague",85,"ffffffffffffffff",380569,1,3460,"Horde",0,false,"johaan's special drink","Captured Mountaineer","the Gallow's End Tavern cellar",""},
++    [763]={"Rites of the Earthmother",220,"ffffffffffffffff",380941,1,4783,"Horde",0,false,"totem of hawkwind","Baine Bloodhoof","Bloodhoof Village",""},
++    [829]={"Neeru Fireblade",14,"ffffffffffffffff",380419,1,6658,"Horde",0,false,"example collar","Neeru Fireblade","Orgrimmar",""},
++    [830]={"The Admiral's Orders",14,"aa2aaaaa4e0ab3b2",380846,1,4883,"Horde",0,false,"admiral proudmoore's orders","Gar'Thok","Razor Hill",""},
++    [831]={"The Admiral's Orders",14,"ffffffffffffffff",380905,1,4883,"Horde",0,false,"admiral proudmoore's orders","Nazgrel","Thrall's chamber in Orgrimmar",""},
++    [832]={"Burning Shadows",14,"aa2aaaaa4e0ab3b2",380844,1,4903,"Horde",0,false,"eye of burning shadow","Neeru Fireblade","Orgrimmar",""},
++    [864]={"Return to Apothecary Zinge",1497,"ffffffffffffffff",380655,1,8527,"Horde",0,false,"sealed field testing kit","Apothecary Zinge","Undercity",""},
++    [885]={"Washte Pawne",17,"aa2aaaaa4e0ab3b2",380752,1,5103,"Horde",0,false,"washte pawne's feather","Jorn Skyseer","Camp Taurajo",""},
++    [906]={"Betrayal from Within",17,"ffffffffffffffff",381103,1,5072,"Horde",0,false,"lok's skull","Thork","the Crossroads",""},
++    [952]={"Grove of the Ancients",148,"ffffffffffffffff",380722,1,5390,"Alliance",0,false,"fandral's message","Onu","the Grove of the Ancients south of Auberdine",""},
++    [1052]={"Down the Scarlet Path",405,"ffffffffffffffff",381071,1,5539,"Alliance",0,false,"letter of commendation","Raleigh the Devout","Southshore",""},
++    [1238]={"The Lost Report",15,"aa2aaaaa4e0ab3b2",381294,1,5917,"Horde",0,false,"spy's report","Nazeer Bloodpike","Brackenwall Village",""},
++    [1243]={"The Missing Diplomat",1519,"ffffffffffffffff",381174,1,5960,"Alliance",0,false,"sealed note to watcher backus","Watcher Backus","Duskwood",""},
++    [1251]={"The Black Shield",15,"aa2aaaaa4e0ab3b2",381172,1,5919,"Horde",0,false,"blackened iron shield","Krog","Brackenwall Village",""},
++    [1269]={"Lieutenant Paval Reethe",15,"aa2aaaaa4e0ab3b2",381173,1,5950,"Horde",0,false,"reethe's badge","Krog","Brackenwall Village",""},
++    [1321]={"The Black Shield",15,"ffffffffffffffff",381818,1,5919,"Horde",0,false,"blackened iron shield","Do'gol","Brackenwall Village",""},
++    [1359]={"Zinge's Delivery",1497,"ffffffffffffffff",381557,1,10283,"Horde",0,false,"wolf heart samples","Apothecary Zinge","Undercity",""},
++    [1656]={"A Task Unfinished",220,"ffffffffffffffff",380743,1,7626,"Horde",0,false,"bundle of furs","Innkeeper Kauth","Bloodhoof Village",""},
++    [2938]={"Venom to the Undercity",47,"ffffffffffffffff",382288,1,9436,"Horde",0,false,"faranell's parcel","Master Apothecary Faranell","Undercity",""},
++    [2967]={"Return to Thunder Bluff",1638,"ffffffffffffffff",382088,1,6064,"Horde",0,false,"miniature platinum discs","Nara Wildmane","Thunder Bluff",""},
++    [3782]={"Morrowgrain Research",1638,"ffffffffffffffff",379942,1,11103,"Horde",0,false,"seed voucher","Bashana Runetotem","Thunder Bluff",""},
++    [4509]={"Calm Before the Storm",440,"ffffffffffffffff",383174,1,11844,"Horde",0,false,"pestlezugg's un'goro report","Zilzibin Drumlore","Orgrimmar",""},
++    [4511]={"Calm Before the Storm",1637,"ffffffffffffffff",383127,1,11843,"Horde",0,false,"bank voucher","Karus","the bank in Orgrimmar",""},
++    [4542]={"Message to Freewind Post",400,"ffffffffffffffff",383690,1,11886,"Horde",0,false,"urgent message","Cliffwatcher Longhorn","Freewind Post",""},
++    [4983]={"Bijou's Reconnaissance Report",1583,"ffffffffffffffff",382420,1,12652,"Horde",0,false,"bijou's reconnaissance report","Lexlort","Kargath",""},
++    [5232]={"Return to the Bulwark",28,"ffffffffffffffff",382535,1,13191,"Horde",0,false,"filled dalson's tears bottle","Shadow Priestess Vandis","the Bulwark",""},
++    [5234]={"Return to the Bulwark",28,"ffffffffffffffff",382649,1,13192,"Horde",0,false,"filled writhing haunt bottle","Shadow Priestess Vandis","the Bulwark",""},
++    [5724]={"Returning the Lost Satchel",2437,"ffffffffffffffff",383865,1,14381,"Horde",0,false,"grimtotem satchel","Rahauro","Thunder Bluff",""},
++    [6321]={"Supplying the Sepulcher",130,"0000000000000010",383525,1,16209,"Horde",0,false,"podrig's order","Karos Razok","Silverpine Forest",""},
++    [6322]={"Michael Garrett",130,"ffffffffffffffff",383527,1,16210,"Horde",0,false,"gordon's crate","Michael Garrett","Undercity",""},
++    [6365]={"Meats to Orgrimmar",17,"0000000000000082",382487,1,16306,"Horde",0,false,"zargh's meats","Devrak","the Crossroads",""},
++    [8978]={"Return to Mokvar",1637,"aa2aaaaa4e0ab3b2",384268,1,22115,"Horde",0,false,"extra-dimensional ghost revealer","Mokvar","Orgrimmar",""},
++    [94893]={"Delivering Closure",16591,"55155555b1354c4d",469310,1,266428,"Alliance",0,false,"marshal ryan's crest","Abigail Lawson","Cathedral Square in Stormwind",""},
++    [95330]={"Love Thy Neighbor",16591,"55155555b1354c4d",470277,1,268816,"Alliance",0,false,"surplus crops","Halligan Turner","Turner's Logging Camp",""},
++    [95809]={"Heartwoven",16732,"55155555b1354c4d",471428,1,270901,"Alliance",0,false,"reed-woven heart","Caitlin Grassman","Menethil Harbor",""},
++    [95983]={"A Feast for Buzzards",16591,"55155555b1354c4d",471751,1,271777,"Alliance",0,false,"gnawed skull","Watcher Cornelius","Terral's Watch",""},
++    [96876]={"Ukor's Lost Pack",14,"aa2aaaaa4e0ab3b2",474462,1,275722,"Horde",0,false,"ukor's lost pack","Ukor","southern Durotar",""},
++    [97249]={"Favorite Food",1637,"aa2aaaaa4e0ab3b2",475556,1,277284,"Horde",0,false,"migi's lunch","Migi","behind Grommash Hold",""},
++    [97275]={"Whuut's the Rush",1637,"aa2aaaaa4e0ab3b2",475697,1,277566,"Horde",0,false,"yelmak's potion","Whuut","Orgrimmar",""},
++    [97914]={"Expanding Horizons",1519,"55155555b1354c4d",476543,1,279045,"Alliance",0,false,"thundris' letter","Baros Alexston","Stormwind",""},
++    [98459]={"A Lack of Virtue",11,"55155555b1354c4d",477788,1,281240,"Alliance",0,false,"tom's gift","Bart Tidewater","Menethil Harbor",""},
+ }
  
-+local function rewardVisible(region)
-+    local visible=call(region and region.IsVisible,region)
-+    return is(visible,"boolean") and visible
-+end
-+
-+local function liveRewardCreature()
-+    local exists,isPlayer=call(UnitExists,"questnpc"),call(UnitIsPlayer,"questnpc")
-+    return is(exists,"boolean") and exists and is(isPlayer,"boolean") and not isPlayer
-+end
-+
-+local function readyRewardPane()
-+    local frame,panel,button=QuestFrame,QuestFrameRewardPanel,QuestFrameCompleteQuestButton
-+    local info,rewards=QuestInfoFrame,QuestInfoRewardsFrame
-+    if not rewardVisible(frame) or not rewardVisible(panel) or not rewardVisible(button)
-+        or field(info,"acceptButton")~=button or field(info,"rewardsFrame")~=rewards
-+        or not rewardVisible(rewards) then return end
-+    for _,key in ipairs({"questLog","mapView"}) do
-+        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
-+    end
-+    return rewards
-+end
-+
-+local function liveReadyRewardXP(row)
-+    if not row.complete or row.failed or not Q or type(GetRewardXP)~="function" then return end
-+    local version,build=call(GetBuildInfo)
-+    if not is(version,"string") or version~="1.60.1"
-+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
-+    local rewards=readyRewardPane()
-+    local frame=field(rewards,"XPFrame")
-+    local label=field(frame,"ValueText")
-+    if not rewardVisible(frame) or not rewardVisible(label) then return end
-+    local owner,settings,shown=AT.char,AT.db,call(label.GetText,label)
-+    local qid,title=call(GetQuestID),call(GetTitleText)
-+    if not id(qid) or qid~=row.id or not is(title,"string") or title~=row.title
-+        or not is(shown,"string") or shown=="" or #shown>40 then return end
-+    local index=readReadyLogIndex(row)
-+    if not index then return end
-+    local player,actor,level=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
-+    if not is(player,"string") or not player:match("^Player%-%d+%-%x+$")
-+        or not is(actor,"string") or not actor:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")
-+        or not id(level) or not liveRewardCreature() then return end
-+
-+    -- This is the same query the native reward panel uses, not a quest-log
-+    -- selection. Match its visibly rendered number; ignore cold or zero XP.
-+    local xp=call(GetRewardXP)
-+    local formatted=id(xp) and xp<=2147483647 and call(BreakUpLargeNumbers,xp)
-+    if not is(formatted,"string") or formatted~=shown or AT.char~=owner or AT.db~=settings
-+        or not lifecycle.wants() or settings.questHUDCollapsed or readyRewardPane()~=rewards
-+        or field(rewards,"XPFrame")~=frame or field(frame,"ValueText")~=label then return end
-+    local q,t=call(GetQuestID),call(GetTitleText)
-+    local p,g,l=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
-+    local current=call(label.GetText,label)
-+    if not id(q) or q~=qid or not is(t,"string") or t~=title
-+        or not is(p,"string") or p~=player or not is(g,"string") or g~=actor
-+        or not id(l) or l~=level or not is(current,"string") or current~=shown
-+        or not rewardVisible(frame) or not rewardVisible(label) or not liveRewardCreature()
-+        or readReadyLogIndex(row)~=index then return end
-+    lifecycle.nativeReadyRewardPainted=true
-+    return xp
-+end
-+
- local function questXPLabel(row)
-     if row.partyOnly then return end
--    -- Use the client's character-specific reward without changing the selected quest.
--    local xp=call(GetQuestLogRewardXP,row.id)
-+    -- Keep the character's normal by-ID value except while the exact live
-+    -- ready reward dialog proves a different current reward.
-+    local xp=liveReadyRewardXP(row) or call(GetQuestLogRewardXP,row.id)
-     if not is(xp,"number") then xp=call(Q and Q.GetQuestRewardXP,row.id) end
-     if not id(xp) then return end
-     if xp<1000 then return tostring(xp).." XP" end
-@@ -6720,6 +6782,7 @@
-     drawTree("completed","Completed",completed)
-     local feeView={maximum=0}
-     lifecycle.feeView=feeView
-+    lifecycle.nativeReadyRewardPainted=nil
-     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
-     lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
-     if type(AT.ReadRankCampingBaseSkill)=="function" then
-@@ -7127,6 +7190,7 @@
-         lifecycle.stopRankCombatArea()
-         lifecycle.clockStop()
-         lifecycle.feeView=nil
-+        lifecycle.nativeReadyRewardPainted=nil
-         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
-         lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
+ -- Native object templates declare these exact quest item keys. A listed
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -2044,6 +2044,7 @@
+                     or checkedPoint(pinCardStock) and pinCardStock.map==native.map
+                         and pinCardStock.x==native.x and pinCardStock.y==native.y) or nil
+             AT.HidePinnedFerryCard()
++            safe(AT.HideOpenMapCrossingNotice)
+         end
+     end)
+     local title=card:CreateFontString(nil,"ARTWORK","GameFontNormal")
+@@ -2064,6 +2065,12 @@
+         pinCardDismissedNative=nil
      end
-@@ -7651,9 +7715,18 @@
-     local watcher=CreateFrame("Frame")
-     lifecycle.watcher=watcher
-     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
-+        "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
-         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
-     watcher:SetScript("OnEvent",function(_,event,first,second)
-         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
-+        if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
-+            or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
-+            if hud:IsShown() and not AT.db.questHUDCollapsed
-+                and (lifecycle.nativeReadyRewardPainted or (event=="QUEST_ITEM_UPDATE" and readyRewardPane())) then
-+                pushRefresh()
+     return pinCardDismissed~=key
++end
++-- The controller notice shares the floating card's explicit dismissal.
++-- A read alone must not replace card ownership or clear the dismissal.
++function AT.IsPinnedTravelNoticeDismissed(goal)
++    if not checkedPoint(goal) or not rawequal(pinCardCharacter,AT.char) then return false end
++    return pinCardDismissed==("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y)
+ end
+ local function samePinPoint(a,b)
+     return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -3,7 +3,7 @@
+ local projectedPath, projectedMap, points
+ local stitch,viewBounds,mapWise,mapWiseKey
+ local surfaces={}
+-local controller
++local controller,crossingNoticeViewport
+ 
+ local function clean(v)
+     return not issecretvalue or not issecretvalue(v)
+@@ -1104,6 +1104,122 @@
+     local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered)
+     return text,isFerry,mode,stock and stock.native
+ end
++-- A controller map can show an independently verified travel option
++-- even when there is no continuous walking route to paint. Use viewport
++-- rather than the moving/zoomed world canvas, and never place a route.
++function AT.HideOpenMapCrossingNotice()
++    if crossingNoticeViewport and rawequal(canvas,crossingNoticeViewport) then
++        suspendWorldProjection("OpenMap travel notice dismissed")
++    end
++    crossingNoticeViewport=nil
++end
++
++local function renderControllerCrossing(map,status,quest)
++    if quest~=-1 or not optionStatus(status) or not controllerWalkPhase()
++        or call(InCombatLockdown)~=false then return false end
++    local pad=controllerSurface(map)
++    local maps,settings,character=C_Map,AT.db,AT.char
++    local selectPin,readRaw,readAdvice,crossings=AT.GetSelectedUserWaypoint,AT.GetNativeUserWaypoint,
++        AT.GetTravelAdvicePoints,AT.GetOverseasPinCrossings
++    if not (pad and settings and settings.enabled~=false and settings.showQuestRoute~=false
++        and settings.showQuestFlightAdvice~=false and character) then return false end
++    local _,build=call(GetBuildInfo)
++    local side=call(UnitFactionGroup,"player")
++    if (build~="71139" and build~="71309" and build~="71346") or (side~="Alliance" and side~="Horde") then return false end
++    local goal,openOwner,rawChart=call(selectPin)
++    if not (clean(goal) and type(goal)=="table" and finite(goal.map) and fraction(goal.x,goal.y)
++        and controllerPinOwner(goal,openOwner,rawChart)) then return false end
++    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
++    local raw=finite(rawChart) and call(readRaw) or nil
++    if not finite(epoch) or finite(rawChart) and not (owner and raw and sameTravelPoint(raw,goal)) then return false end
++    local read,show,resolve=pad.module.WaypointPoint,pad.api.Showing,OpenMap.GetModule
++    local get,has,best,pose,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,
++        maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
++    local body,ground,vector=UnitPosition,AT.IsRecoveredWaypointOriginGround,CreateVector2D
++    local w,h=call(pad.host.GetWidth,pad.host),call(pad.host.GetHeight,pad.host)
++    if not finite(w) or not finite(h) then return false end
++    local bounds={controllerBounds(pad,w,h)}
++    if not bounds[1] or bounds[3]<320 or bounds[4]<100 then return false end
++    local function sameScene()
++        local q,kind=call(AT.GetWalkingNavigationID)
++        local _,stamp=call(GetBuildInfo)
++        return rawequal(AT.char,character) and rawequal(AT.db,settings)
++            and settings.enabled~=false and settings.showQuestRoute~=false and settings.showQuestFlightAdvice~=false
++            and rawequal(maps,C_Map) and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
++            and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
++            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
++            and rawequal(selectPin,AT.GetSelectedUserWaypoint) and rawequal(readRaw,AT.GetNativeUserWaypoint)
++            and rawequal(readAdvice,AT.GetTravelAdvicePoints) and rawequal(crossings,AT.GetOverseasPinCrossings)
++            and rawequal(body,UnitPosition) and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(vector,CreateVector2D)
++            and rawequal(read,pad.module.WaypointPoint) and rawequal(show,pad.api.Showing)
++            and OpenMap and rawequal(resolve,OpenMap.GetModule) and rawequal(map,WorldMapFrame)
++            and finite(q) and q==quest and kind=="waypoint" and stamp==build and call(UnitFactionGroup,"player")==side
++            and controllerWalkPhase() and call(InCombatLockdown)==false
++            and call(AT.IsPinnedTravelNoticeDismissed,goal)==false
++    end
++    local function samePin()
++        local g,o,r=call(selectPin)
++        local n,e=call(AT.GetSignedOverviewPinEpoch)
++        return sameTravelPoint(g,goal) and rawequal(o,openOwner) and r==rawChart
++            and rawequal(n,owner) and e==epoch and controllerPinOwner(g,o,r)
++            and (not raw or sameTravelPoint(raw,call(readRaw)))
++    end
++    if not sameScene() then return false end
++    local origin,target,stock,recovered=call(readAdvice,quest,"waypoint",nil,crossingOriginKey)
++    if not sameScene() then return false end
++    if not sameTravelPoint(goal,target) or not origin then return false end
++    local sw,s=call(forward,origin.map,call(vector,origin.x,origin.y))
++    local gw=call(forward,target.map,call(vector,target.x,target.y))
++    local X,Y=travelXY(s)
++    local startX,startY,startZ,startWorld=call(body,"player")
++    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and sw~=gw and startWorld==sw
++        and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
++        and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
++        and call(ground,origin,sw,startX,startY,startZ)==true) then return false end
++    local options=ferryChoices(origin,target,stock,recovered)
++    local first=clean(options) and type(options)=="table" and rawget(options,1)
++    if not (clean(first) and type(first)=="table" and first.complete==false
++        and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
++        and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option")
++        and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints
++        and clean(first.instruction) and type(first.instruction)=="string" and #first.instruction>0
++        and #first.instruction<=510 and not first.instruction:find("[%c|]")) then return false end
++    local function current()
++        local latest=controllerSurface(map)
++        if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
++            or latest.zoom~=pad.zoom or latest.top~=pad.top then return false end
++        local box={controllerBounds(latest,w,h)}
++        for i=1,8 do if box[i]~=bounds[i] then return false end end
++        if not samePin() or not sameScene() or call(best,"player")~=origin.map then return false end
++        local a,b,c,d=call(body,"player")
++        if not (finite(a) and finite(b) and finite(c) and d==startWorld
++            and (a-startX)^2+(b-startY)^2<=.10^2 and math.abs(c-startZ)<=.20
++            and call(ground,origin,sw,a,b,c)==true) then return false end
++        local ok,q=pcall(pose,origin.map,"player")
++        if not ok or not clean(q) then return false end
++        local u,v=travelXY(q)
++        if (not fraction(u,v) or (u==0 and v==0)) then
++            if not recovered or not (q==nil or u==0 and v==0) then return false end
++        elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
++        return samePin() and sameScene()
++    end
++    if not current() or not setup(pad.port) then return false end
++    crossingNoticeViewport=pad.port
++    overlay:Hide()
++    legend:ClearAllPoints()
++    legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
++    legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
++    legend:SetJustifyH("CENTER")
++    legend:SetWordWrap(true)
++    legend:SetTextColor(.62,.88,1)
++    legend:SetText(first.instruction)
++    overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
++    if not current() then return false end
++    worldRouteDisplay="travel advice only (OpenMap controller)"
++    overlay:Show()
++    return true
++end
++
+ function AT.RenderWorldQuestRoute(status,quest,snapshot)
+     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
+@@ -1139,6 +1255,12 @@
+     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
+     local pad
+     if not mw and AT.IsOpenMapPadSurfaceActive() then
++        if waypoint and optionStatus(status) then
++            if not call(renderControllerCrossing,map,status,quest) then
++                suspendWorldProjection("OpenMap crossing unavailable")
 +            end
 +            return
 +        end
-         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
-         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
-         if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -1373,14 +1373,26 @@
- 
- -- A paid transition needs agreeing stock readers and one actual named
- -- same-zone receiver. The recorded NPC only corroborates, never supplies XY.
--readPaidSuccessorPoint=function(t,id,points)
-+readPaidSuccessorPoint=function(t,id,points,paintOnly)
-     local log,map=C_QuestLog,t.map
-     if log~=Q or call(log.IsOnQuest,id)~=true or call(log.ReadyForTurnIn,id)~=true
-         or call(log.IsFailed,id)~=false or call(log.IsQuestDisabledForSession,id)~=false
-         or AT.IsQuestExcluded(id) then return end
--    local x,y=call(log.GetNextWaypointForMap,id,map)
--    local native,u,v=call(log.GetNextWaypoint,id)
--    if native~=map or not xyValid(x,y) or x~=u or y~=v then return end
-+    local x,y,native,u,v
-+    local packet="paired"
-+    if paintOnly then
-+        local scoped,global
-+        scoped,x,y=pcall(log.GetNextWaypointForMap,id,map)
-+        global,native,u,v=pcall(log.GetNextWaypoint,id)
-+        if not (scoped and global and ordinary(x) and ordinary(y) and ordinary(native) and ordinary(u) and ordinary(v)) then return end
-+        if x==nil and y==nil and native==nil and u==nil and v==nil then packet="poi" end
-+    else
-+        x,y=call(log.GetNextWaypointForMap,id,map)
-+        native,u,v=call(log.GetNextWaypoint,id)
-+    end
-+    -- Paid progression still requires the original paired waypoint
-+    -- packet. Only a read-only paint can use a typed ready POI alone.
-+    if packet=="paired" and (native~=map or not xyValid(x,y) or x~=u or y~=v) then return end
-     points=points or call(log.GetQuestsOnMap,map)
-     if not isType(points,"table") or #points>256 then return end
-     local found
-@@ -1392,8 +1404,12 @@
-             if found then return end
-             local ok,px,py=readableMovingNative(row,{quest=id,map=map})
-             local hidden,indicator=rawget(row,"isHidden"),rawget(row,"isMapIndicatorQuest")
--            if not (ok and px==x and py==y and ordinary(hidden) and (hidden==nil or hidden==false)
-+            if not (ok and ordinary(hidden) and (hidden==nil or hidden==false)
-                 and ordinary(indicator) and (indicator==nil or indicator==false)) then return end
-+            if packet=="poi" then
-+                if indicator~=false or px==0 and py==0 then return end
-+                x,y=px,py
-+            elseif px~=x or py~=y then return end
-             found=true
-         end
-     end
-@@ -1415,7 +1431,7 @@
-             actor=ref[5]
-         end
-     end
--    if actor then return x,y end
-+    if actor then return x,y,packet end
- end
- 
- function AT.GetFirstNativeReadyBodyOrigin(t)
-@@ -2019,6 +2035,7 @@
-     if not (build=="71139" or build=="71309" or build=="71346") or side~="Alliance" and side~="Horde" then return end
-     local t={quest=id,map=point.map,point=a,db=AT.db,owner=AT.char,side=side,build=build}
-     local px,py=point.x,point.y
-+    local packet
-     local poi,scoped,global=Q.GetQuestsOnMap,Q.GetNextWaypointForMap,Q.GetNextWaypoint
-     local function current()
-         return rawequal(focusTurnIn,a) and ownedSuper==id and not focusFromOrder and not manualHUDQuest
-@@ -2029,10 +2046,12 @@
-     end
-     return function()
-         if not current() then return false end
--        -- This existing verifier requires paired exact native waypoints,
--        -- a sole non-hidden ready POI and one named faction-side recipient.
--        local x,y=readPaidSuccessorPoint(t,id)
--        return x==px and y==py and current()
-+        -- The exact current ready POI and named recipient are required
-+        -- in either case. Never mix two evidence forms during a draw.
-+        local x,y,source=readPaidSuccessorPoint(t,id,nil,true)
-+        if x~=px or y~=py or packet and packet~=source or not current() then return false end
-+        packet=source
-+        return true
-     end
- end
- 
+         -- The controller can display a previously solved manual walk or
+         -- the exact current nearby objective or static native hand-in. Neither supplies
+         -- a target, changes focus, or grants any route/arrival authority.
