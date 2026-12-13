@@ -5548,6 +5548,20 @@ do
         [4005]={4005,"Aquementas",490,"ffffffffffffffff","",{{382692,11522,1,0,"silver totem of aquementas","Open Eridan's Supplies in your bags for the Book of Aquor, Silvery Claws and Irontree Heart. Use the book in Tanaris."}},11617},
         [5127]={5127,"The Demon Forge",1583,"ffffffffffffffff","",{{382241,12806,1,1,"unforged rune covered breastplate","Look for the separate Unforged Runic Breastplate object in Blackrock Spire. The pike has a different source."}}},
         [92609]={92609,"Feathers in Flight",616,"aa2aaaaa4e0ab3b2","H",{{465205,253341,9,0,"hyjal owl feather","Hyjal Owl Nest is also listed as a pickup source for these feathers."}}},
+        -- Exact held interaction-item roles from the Forever b71346 briefings
+        -- (Efficient Games, CC BY 4.0). A named pickup or destination is not
+        -- evidence of a drop chance, dungeon floor, live spawn or route.
+        [4121]={4121,"Precarious Predicament",1584,"ffffffffffffffff","H",{{383438,11286,1,0,"thorium shackles","Escort Grark Lorkrub through Blackrock Mountain toward Searing Gorge. Keep your Thorium Shackles for Lexlort; the quest is not asking you to loot Grark."}},nil,0},
+        [78676]={78676,"The Eye of Bhossca",0,"ffffffffffffffff","",{{444792,210953,1,0,"eye of bhossca","Recover the Eye from Scarlet Monastery solo. The quest suggests a disguise from the grounds. Return it to C's dead drop near Pyrewood Village."}},nil,4},
+        [80411]={80411,"The Talisman of Kazdor",0,"ffffffffffffffff","",{{447907,217609,1,1,"talisman of kazdor","Recover the Talisman from Zul'Farrak solo, then take it to Fahrad at Ravenholdt Manor before approaching Caius."}},nil,4},
+        [92066]={92066,"The Twin Bears",16554,"ffffffffffffffff","",{{464116,249694,1,0,"totem of ursoc","Search inside Blackmaw Hold for the Totem of Ursoc, then bring it to Lorekeeper Nok at Ursolan."},{464117,249693,1,1,"totem of ursol","Search inside Blackmaw Hold for the separate Totem of Ursol, then bring it to Lorekeeper Nok at Ursolan."}},nil,0},
+        [93604]={93604,"Agamaggan's Blood",722,"ffffffffffffffff","",{{466969,260237,1,0,"virulent blood of agamaggan","Find the Virulent Blood in Razorfen Downs. Regular Blood of Agamaggan from Razorfen Kraul will not count."}},nil,0},
+        [76156]={76156,"Stalk With The Earthmother",215,"0000000000000020","H",{{436338,206157,5,0,"seaforium mining charge","Use the supplied disguise to get past the guards. Look in carts of blasting supplies inside the Venture Company mine southeast of Thunder Bluff."}},nil,4},
+        [65602]={65602,"What Is Love?",0,"ffffffffffffffff","A",{{423141,190309,1,0,"wooden figurine","Look in the house among the trees past Maestra's Post in western Ashenvale. Gakin in Stormwind is the hand-in, not the source."}},nil,9},
+        [93546]={93546,"Spectral Iron Ore",16651,"ffffffffffffffff","",{{466722,259226,10,0,"spectral iron ore","Vindael supplies a ghostly pickaxe. Look for Spectral Iron Deposits around Shen'dralas, not ordinary ore veins."}},nil,0},
+        [96010]={96010,"Fragments of the Pylons",16651,"ffffffffffffffff","",{{471806,255656,1,1,"pylon fragment","For the Pylon Fragment, look for the east-side Pylon Shard object in the centaur villages. The west-side object has the same name but is separate."},{471807,255657,1,2,"pylon shard","For the Pylon Shard item, look for the west-side Pylon Shard object in the centaur villages, not the same-named one on the east side."}},nil,0},
+        [96782]={96782,"Covert Extraction",0,"ffffffffffffffff","",{{474299,275635,1,1,"blade of house perenolde","Search the towers among the ruins of Alterac for the blade. The quest suggests sneaking past the ogres."},{474190,275636,1,0,"royal aegis of perenolde","Search the towers among the ruins of Alterac for the separate Royal Aegis. The quest suggests sneaking past the ogres."}},nil,4},
+        [98293]={98293,"Forced Disarmament",11,"55155555b1354c4d","A",{{477300,280369,30,0,"dragonmaw armaments","Pick up weapons from the Dragonmaw armament stockpiles at Dragonmaw Retreat. Captain Stoutfist in Menethil Keep is the hand-in."}},nil,0},
     }
     function AT.GetRankQuestAuthoredCollectionPlace(qid,item,o,list)
         local p=pos(qid) and catalog[qid]
@@ -5590,6 +5604,20 @@ do
                 if other and other:gsub("[%.!]+$","")==caption then return end
             end
         end
+        if p[8] then
+            local entries=0
+            for key,sibling in pairs(list) do
+                if not pos(key) or key>#list or not public(sibling,"table") then return end
+                entries=entries+1
+                if sibling~=o then
+                    for _,alias in ipairs(fieldRecordFields) do
+                        local rec=sibling[alias]
+                        if not public(rec,"nil") and (not pos(rec) or rec==r[1]) then return end
+                    end
+                end
+            end
+            if entries~=#list then return end
+        end
         if found~=1 then return end
         local build,version=cohortClientBuild()
         if build~=71346 or version~="1.60.1" then return end
@@ -5618,6 +5646,12 @@ do
         if not key or p[5]~="" and key~=p[5] or type(UnitRace)~="function" then return end
         local ok,_,_,race=pcall(UnitRace,"player")
         if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[4],race,key=="H" and 2 or 1)~=true then return end
+        if p[8] and p[8]>0 then
+            local reader=UnitClass
+            if type(reader)~="function" then return end
+            local known,_,_,class=pcall(reader,"player")
+            if not known or not pos(class) or class~=p[8] then return end
+        end
         if p[7] then
             local read=C_Item and C_Item.GetItemCount or GetItemCount
             local carried=value(read,p[7],false,false,false,false)

@@ -709,6 +709,101 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         end
     end
 end
+local function rewardGap(snapshot)
+    local level=read(UnitLevel,"player")
+    local xp,maximum=read(UnitXP,"player"),read(UnitXPMax,"player")
+    if id(level) and level==snapshot.level and level<60 and ordinary(xp)
+        and type(xp)=="number" and xp>=0 and xp%1==0 and id(maximum) and xp<maximum then
+        return maximum-xp
+    end
+end
+do
+    local function current(s)
+        local stamp=s and s.levelingOfferIdentity
+        return stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+            and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and stamp.faction==read(UnitFactionGroup,"player") and stamp.rawMapID==s.rawPlayerMap
+            and s.rawPlayerMap==s.currentMap and stamp.rawMapID==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and s.currentPlaceID=="zone:"..s.currentMap and read(IsInInstance)==false
+            and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
+    end
+    local function inside(witness,gap)
+        return not not (gap and gap>witness.remotePeak and gap<=witness.localXP)
+    end
+    function AT.HasLevelingNextLevelRankChange(s)
+        local window=s and s.levelingNextLevelRank
+        return window and current(s) and inside(window,rewardGap(s))~=window.applied
+    end
+    function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
+        if not snapshot then return end
+        snapshot.levelingNextLevelRank=nil
+        local first=candidates[1]
+        local far=first and first.area
+        if not (current(snapshot) and id(slots) and first and first.tier==2
+            and far.prospects and not far.here and not far.offerComparison
+            and far.preferredUnknown==0 and far.preferredEstimated==0
+            and far.preferredCount-far.preferredZero>=2
+            and far.preferredCount-far.preferredZero<=16) then return end
+        local Q=C_QuestLog
+        if not Q then return end
+        local peak,total,count=0,0,0
+        for _,r in ipairs(far.rows) do
+            if r.actionable and not r.partyDeferred and not knownNoXP(r) then
+                local source=far.sources[r.id]
+                if not (source and source.offerMap==far.map and far.map~=snapshot.currentMap
+                    and r.action=="pick_up" and r.xpConfidence=="verified" and id(r.xp)
+                    and not (r.completionWindow or r.delivery or r.crossChartWork or r.groupAdvice)) then return end
+                peak,total,count=math.max(peak,r.xp),total+r.xp,count+1
+            end
+        end
+        if total~=far.preferredVerified or count~=far.preferredCount-far.preferredZero then return end
+        for i=2,#candidates do
+            local candidate=candidates[i]
+            if candidate.tier~=2 then break end
+            local near=candidate.area
+            if near.here and near.map==snapshot.currentMap then
+                -- Do not promise a particular first quest when the regular
+                -- Atlas could validly choose another work item here.
+                if not (near.prospects and near.confirmed==1 and near.preferredCount==1
+                    and near.preferredEstimated==0 and near.preferredUnknown==0
+                    and id(near.preferredVerified) and near.preferredVerified>peak and near.preferredVerified<total) then return end
+                local row
+                for _,r in ipairs(near.rows) do if r.actionable then row=r;break end end
+                if not (row and row.action=="pick_up" and safeTitle(row.name) and id(row.id)
+                    and row.xp==near.preferredVerified and row.xpConfidence=="verified"
+                    and not (row.groupAdvice or row.materialsReady or row.completionWindow or row.delivery or row.crossChartWork)
+                    and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false
+                    and read(Q.IsQuestDisabledForSession,row.id)==false and read(Q.IsQuestTrivial,row.id)==false
+                    and read(Q.IsRepeatableQuest,row.id)==false and read(Q.GetRequiredMoney,row.id)==0) then return end
+                local proof=read(AT.GetLevelingLocalPayoutEvidence,near,snapshot,slots)
+                if not (proof and proof.count==1 and proof.reported==row.xp and not proof.carriedPreparation) then return end
+                local witness={otherId=far.id,quest=row.id,questName=row.name,localXP=row.xp,remotePeak=peak,remoteXP=total}
+                snapshot.levelingNextLevelRank=witness
+                witness.applied=inside(witness,rewardGap(snapshot))
+                if witness.applied then
+                    local function stillExact(r)
+                        local value=read(_G.GetQuestLogRewardXP,r.id)
+                        if not id(value) then value=read(Q.GetQuestRewardXP,r.id) end
+                        return value==r.xp and read(Q.IsOnQuest,r.id)==false
+                            and read(Q.IsQuestFlaggedCompleted,r.id)==false
+                            and read(Q.IsQuestDisabledForSession,r.id)==false
+                            and read(Q.IsQuestTrivial,r.id)==false
+                    end
+                    if not stillExact(row) then snapshot.levelingNextLevelRank=nil;return end
+                    for _,r in ipairs(far.rows) do
+                        if r.actionable and not r.partyDeferred and not knownNoXP(r) and not stillExact(r) then
+                            snapshot.levelingNextLevelRank=nil;return
+                        end
+                    end
+                    near.nextLevelComparison=witness
+                    table.remove(candidates,i)
+                    table.insert(candidates,1,candidate)
+                end
+                return
+            end
+        end
+    end
+end
 -- Estimated rewards are useful, but never shown as verified or as XP/hour.
 function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
     if not id(level) or level>=60 then return {} end
@@ -719,7 +814,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
         or (100+2.8*level*level)
     local workAnchor=18+level*.44
     for _,a in ipairs(areas or {}) do
-        a.offerComparison,a.payoutComparison=nil,nil
+        a.offerComparison,a.payoutComparison,a.nextLevelComparison=nil,nil,nil
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
             -- Actual offers and historical leads are different decisions.
@@ -766,7 +861,10 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
         return tostring(a.area.id)<tostring(b.area.id)
     end)
     remedyMissingRewards(candidates)
-    if preferNearby and snapshot then preferCoherentLocalPayout(candidates,snapshot,slots) end
+    if preferNearby and snapshot then
+        preferCoherentLocalPayout(candidates,snapshot,slots)
+        AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
+    end
     local out={}
     for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
     return out
@@ -1459,9 +1557,9 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     local physical=snapshot.currentPlaceID
     for _,a in ipairs(areas or ranked or {}) do if a.id==physical then here=a;break end end
     local compared,otherLocal
-    local exception,localPayout=winner.offerComparison,winner.payoutComparison
-    if exception or localPayout then
-        local other=(exception or localPayout).otherId
+    local exception,localPayout,levelChoice=winner.offerComparison,winner.payoutComparison,winner.nextLevelComparison
+    if exception or localPayout or levelChoice then
+        local other=(exception or localPayout or levelChoice).otherId
         for _,a in ipairs(ranked or {}) do if a.id==other then compared=a;break end end
         otherLocal=compared and compared.id==physical
     elseif winner.id~=physical and id(snapshot.currentMap) and physical=="zone:"..snapshot.currentMap
@@ -1484,7 +1582,8 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     end
     local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
         compared=bName and section(compared,bName,otherLocal) or nil,historyIncomplete=snapshot.historyLoaded~=true,
-        incompleteComparison=not not exception,localPayout=compared and localPayout or nil,level=snapshot.level}
+        incompleteComparison=not not exception,localPayout=compared and localPayout or nil,
+        localNextLevel=compared and levelChoice or nil,level=snapshot.level}
     -- Scope and counts used by the true common-evidence override may be
     -- smaller than total current offers (party-deferred/known-zero work).
     if exception then
@@ -1513,6 +1612,11 @@ function AT.FormatLevelingDecisionLine(receipt)
     if not receipt then return end
     local a,b=receipt.recommended,receipt.compared
     if not b then return a.name..": "..receiptScope(a).."." end
+    local advance=receipt.localNextLevel
+    if advance then
+        return ("%s: one quest can cover the next level (%s XP after hand-in). %s has more total XP.")
+            :format(a.name,rewardNumber(advance.localXP),b.name)
+    end
     local r=receipt.localPayout
     if r and r.fieldWork then
         return ("%s: %s XP here%s. %s: %s XP after field work; pick up in %s. Travel time unknown.")
@@ -1551,6 +1655,12 @@ local function showDecisionReceipt(button)
     end
     line(decision.recommended)
     if decision.compared then line(decision.compared) end
+    local advance=decision.localNextLevel
+    if advance then
+        tip:AddLine(("%s reports %s XP after hand-in, enough for your current gap. Its pickup, objectives and recipient are in this zone. %s has %s reported XP across multiple quests; no time comparison.")
+            :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name,rewardNumber(advance.remoteXP)),
+            .85,.84,.75,true)
+    end
     local r=decision.localPayout
     if r and r.fieldWork then
         tip:AddLine(("%s reported XP from verified work and hand-in here. The %s XP alternative has pickups in %s before the objectives in %s. Travel time is unknown.")
@@ -2300,14 +2410,6 @@ end
 -- Whole-camp alternatives are already part of this atlas. A different
 -- nearby contact can provide a complete two-handed-in leveling option;
 -- it is not evidence that its work takes less time or shares credit.
-local function rewardGap(snapshot)
-    local level=read(UnitLevel,"player")
-    local xp,maximum=read(UnitXP,"player"),read(UnitXPMax,"player")
-    if id(level) and level==snapshot.level and level<60 and ordinary(xp)
-        and type(xp)=="number" and xp>=0 and xp%1==0 and id(maximum) and xp<maximum then
-        return maximum-xp
-    end
-end
 local function coversCourseGap(course,gap)
     return course and gap>course.minimum and gap<=course.maximum
 end
@@ -4709,7 +4811,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         elseif rank==1 and not scope then
             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
             self.reason.receipt=r
-            if r and r.localPayout then
+            if r and r.localNextLevel then
+                comparison=fmt(r.localNextLevel.localXP).." XP after one hand-in"
+                upside=r.compared.name.." / more total XP"
+            elseif r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
                 upside=r.compared.name..(r.localPayout.fieldWork and " / pickup in another zone"
                     or r.localPayout.timed and " / timed work"
@@ -9039,8 +9144,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(UnitOnTaxi,"player")==false) then return end
         if read(AT.LevelingPayoutAffordabilityChanged,c)==true then self:UpdateAreaProgress() end
     end
-    function frame:UpdateAreaProgress()
+    function frame:UpdateAreaProgress(skipRank)
         if not areaPicker:IsShown() then return end
+        if not skipRank and self.RefreshNextLevelForecast and self:RefreshNextLevelForecast() then return self:Update() end
         local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
         if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
             and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[chapter.quest]==true
@@ -10195,6 +10301,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
+    function frame:RefreshNextLevelForecast()
+        local s=w.result
+        if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
+            and not w:HasQueuedGuideCensus() and AT.HasLevelingNextLevelRankChange(s)) then return end
+        local slots=questlogSlots(C_QuestLog,s)
+        prospectRank=AT.RankJourneyLevelingZones(prospectAreas,s.level,true,s,slots)
+        if self.activityCache then self.activityCache.outdoors=nil end
+        return true
+    end
     local localOfferWitness
     function frame:ReconcileLocalOfferRead(s,ranked)
         local stamp=s and s.levelingOfferIdentity
@@ -10693,7 +10808,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 prospectCensus=w.result
                 prospectAreas,prospectRank,frame.prospectApproachArea=AT.BuildLevelingProspects(w.result)
                 frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
-            elseif planner then frame:RefreshLocalMaterialApproaches() end
+            else
+                frame:RefreshNextLevelForecast()
+                if planner then frame:RefreshLocalMaterialApproaches() end
+            end
             areas,topZones=prospectAreas,prospectRank
         else
             areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
@@ -10771,7 +10889,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local leadMode=areaPicker.leadMode
         local showLeads=canBrowseLeads and leadMode and leadMode.choice==areaChoice and leadMode.owner==characterKey()
         if not showLeads and leadMode then areaPicker.leadMode=nil;areaPage=1 end
-        frame:UpdateAreaProgress()
+        frame:UpdateAreaProgress(true)
         if leadButton then
             leadButton:SetShown(not not canBrowseLeads)
             leadButton.caption:SetText(showLeads and "Quest steps" or "Recorded starts")

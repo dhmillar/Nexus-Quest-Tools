@@ -1466,8 +1466,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     -- normal controller must not turn another measured floor into a pin.
     local padCoast=pad and walk and (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc)
         and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)
-    local narrowChart=walk and snapshot.path.surveyedNarrowOrigin
-        and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path)
+    local narrowChart,narrowStock,narrowRead
+    if walk and snapshot.path.surveyedNarrowOrigin then
+        narrowRead=pad and pad.module.WaypointPoint
+        narrowChart,narrowStock=call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,false,pad and pad.module,narrowRead)
+    end
     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
         or snapshot.path.freewindApproach and not padLift
         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
@@ -1838,8 +1841,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             return
         end
     end
-    if narrowChart and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,true)~=narrowChart then
-        call(AT.ReplanQuestWalking,snapshot.path)
+    if narrowChart and call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,true,pad and pad.module,narrowRead)~=narrowChart then
+        if not narrowStock then call(AT.ReplanQuestWalking,snapshot.path) end
         suspendWorldProjection("OpenMap surveyed origin or pin changed")
         return
     end

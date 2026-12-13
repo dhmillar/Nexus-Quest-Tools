@@ -13084,14 +13084,107 @@ local function certifiedCoastCrossing(rule,from,to,callback,onWork)
 end
 
 local openSurveyedPaths=setmetatable({},{__mode="k"})
+local stockSurveyedPaint=setmetatable({},{__mode="k"})
+local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
+    if from.map~=to.map or (world~=0 and world~=1) then return end
+    local api,addon=OpenMapAPI,OpenMap
+    local function clean(v) return not issecretvalue or not issecretvalue(v) end
+    if not (clean(api) and type(api)=="table" and clean(addon) and type(addon)=="table"
+        and finite(api.major) and api.major==1 and finite(api.version) and api.version>=7) then return end
+    local maps,settings,character=C_Map,AT.db,AT.char
+    local buildReader,sideReader,vector=GetBuildInfo,UnitFactionGroup,CreateVector2D
+    local read,floorNow,match=AT.GetManualTaxiWalkingPin,AT.IsRecoveredSurveyedPinOrigin,AT.DoesPublishedWaypointMatch
+    local resolver=addon.GetModule
+    local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local atlas=AT.NQTDB
+    local worlds=atlas and atlas.RouteWorlds
+    local terrain=worlds and worlds[world]
+    local tiles=terrain and terrain.tiles
+    local side,build=playerSide(),select(2,call(buildReader))
+    if not terrain or not tiles or not clean(build) or not (build=="71139" or build=="71309" or build=="71346") then return end
+    local map=from.map
+    local origin,goal={map=map,x=from.x,y=from.y},{map=map,x=to.x,y=to.y}
+    local points=path.waypoints
+    if not clean(points) or type(points)~="table" or #points<2 or #points>128 then return end
+    local function same(a,b)
+        return clean(a) and type(a)=="table" and finite(a.map) and finite(a.x) and finite(a.y)
+            and a.map==b.map and a.x==b.x and a.y==b.y
+    end
+    local trace={}
+    for i,p in ipairs(points) do
+        if not clean(p) or type(p)~="table" or not finite(p.map) or p.map~=map
+            or not finite(p.x) or not finite(p.y) then return end
+        trace[i]={p,p.x,p.y}
+    end
+    local pin,owner,epoch,kind=call(read,map)
+    if not (same(pin,goal) and clean(owner) and type(owner)=="table" and finite(epoch)
+        and clean(kind) and kind=="native") then return end
+    local function rawCurrent()
+        local live,a,b,k=call(read,map)
+        return same(live,goal) and clean(a) and rawequal(owner,a) and finite(b) and b==epoch
+            and clean(k) and k=="native"
+    end
+    local function projection(p,vx,vy)
+        local w,v=call(forward,map,call(vector,p.x,p.y))
+        if not finite(w) or w~=world or not clean(v) or not v then return false end
+        local a,b=call(v.GetXY,v)
+        if not finite(a) or not finite(b) or vx and (a-vx)^2+(b-vy)^2>.02^2 then return false end
+        local id,q=call(inverse,w,v,map)
+        if not finite(id) or id~=map or not clean(q) or not q then return false end
+        local u,s=call(q.GetXY,q)
+        return finite(u) and finite(s) and abs(u-p.x)<=1e-7 and abs(s-p.y)<=1e-7
+    end
+    local function scope(currentPath)
+        local _,stamp=call(buildReader)
+        return clean(stamp) and stamp==build and side==playerSide()
+            and rawequal(GetBuildInfo,buildReader) and rawequal(UnitFactionGroup,sideReader)
+            and rawequal(CreateVector2D,vector)
+            and rawequal(C_Map,maps) and rawequal(AT.db,settings) and rawequal(AT.char,character)
+            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolver)
+            and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+            and rawequal(AT.GetManualTaxiWalkingPin,read) and rawequal(AT.IsRecoveredSurveyedPinOrigin,floorNow)
+            and rawequal(AT.DoesPublishedWaypointMatch,match) and rawequal(AT.NQTDB,atlas)
+            and rawequal(atlas.RouteWorlds,worlds) and rawequal(worlds[world],terrain) and rawequal(terrain.tiles,tiles)
+            and rawequal(currentPath.waypoints,points) and same(currentPath.surveyedNarrowOrigin,origin)
+            and same(currentPath.surveyedNarrowTarget,goal)
+    end
+    local function sameTrace()
+        if #trace~=#points then return false end
+        for i,p in ipairs(points) do
+            local original=trace[i]
+            if not original or not rawequal(p,original[1]) or not finite(p.x) or not finite(p.y)
+                or not finite(p.map) or p.map~=map or p.x~=original[2] or p.y~=original[3] then return false end
+        end
+        return true
+    end
+    -- Pass the weak-key path in. A Lua 5.1 value must not capture its own
+    -- weak key or a finished navigation path would remain reachable.
+    local function current(currentPath,module,expectedRead)
+        if not scope(currentPath) or not clean(module) or type(module)~="table"
+            or not rawequal(call(resolver,addon,"worldmap",true),module) or call(match,currentPath,nil,map)~=true then return false end
+        local readOpen=module.WaypointPoint
+        if not clean(readOpen) or type(readOpen)~="function" or not rawequal(readOpen,expectedRead) then return false end
+        local function empty()
+            local ok,m,a,b,owned=pcall(readOpen)
+            return ok and clean(m) and m==nil and clean(a) and a==nil and clean(b) and b==nil
+                and clean(owned) and (owned==nil or owned==false) and rawequal(module.WaypointPoint,readOpen)
+        end
+        return empty() and rawCurrent() and projection(origin,x,y) and projection(goal)
+            and call(floorNow,origin,world,x,y,z,goal)==true
+            and rawCurrent() and empty() and scope(currentPath) and call(match,currentPath,nil,map)==true and sameTrace()
+    end
+    stockSurveyedPaint[path]={map=map,current=current}
+end
 -- Only a solve-time direct OpenMap witness may open the controller.
 -- Held/overview placements and stock narrow-floor traces are not equivalent.
-function AT.GetPublishedOpenMapSurveyedChart(path,verify)
+function AT.GetPublishedOpenMapSurveyedChart(path,verify,module,expectedRead)
     local mark=openSurveyedPaths[path]
     if mark and path.surveyedNarrowOrigin
         and (not verify or mark.current() and call(AT.DoesPublishedWaypointMatch,path,mark.owner,nil)==true) then
         return path.surveyedNarrowOrigin.map
     end
+    local stock=module and stockSurveyedPaint[path]
+    if stock and path.surveyedNarrowOrigin and stock.current(path,module,expectedRead) then return stock.map,true end
 end
 
 function api.WalkPinnedPath(owner,from,to,callback,onWork)
@@ -13104,7 +13197,8 @@ function api.WalkPinnedPath(owner,from,to,callback,onWork)
         if not exact or call(AT.IsRecoveredSurveyedPinOrigin,from,W,X,Y,z,to)~=true
             or witness and not witness() then return nil,"projection" end
         exact.surveyedNarrowOrigin,exact.surveyedNarrowTarget=from,to
-        if witness then openSurveyedPaths[exact]={current=witness,owner=openOwner} end
+        if witness then openSurveyedPaths[exact]={current=witness,owner=openOwner}
+        else rememberStockSurveyedPaint(exact,from,to,W,X,Y,z) end
         callback(exact);return function()end
     end
     local rule=from and to and from.map==to.map and coastArcRules[from.map]
