@@ -1,2 +1,5 @@
-- Added World tooltips for 31 verified friendly quest objectives across 15 quests and eight areas. Hover over the relevant NPC to see the quest name and what you still need to do, such as talking to a named contact or inspecting a specific mount.
-- The hint disappears when you finish that objective. It does not force friendly nameplates on, add markers, interact with the NPC, or change tracking or routing.
+- Replaced the Companion tab and live-sync integration with **Character** settings.
+- **Enable Ilvl on Gear** shows the equipped item’s level at the bottom center of its icon.
+- **Enable Show Enchants** names actual enchants beside your gear and flags a missing enchant or gem on supported items only when the game data can confirm it. Unknown or unsupported items are left unmarked.
+- **Enable Stats Edit** turns on the redesigned Character stats pane. Click **Edit** there to choose which rows to display. The selection is saved per character; turn the option off to use WoW’s original stats panel.
+- All three controls are off by default. Group Player ILVL remains in General and works separately.

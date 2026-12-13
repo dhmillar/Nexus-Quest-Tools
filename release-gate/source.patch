@@ -1,395 +1,1033 @@
---- a/NQT/MacroMobTooltip.lua
-+++ b/NQT/MacroMobTooltip.lua
-@@ -124,6 +124,7 @@
- do
-     local active,frame,hooked,indexedMap
-     local byNPC,lootByNPC,lootReceiptByNPC,plates,units={},{},{},setmetatable({}, {__mode="k"}),{}
-+    local contactsByNPC={}
-     local indexedLootMode,lastGroupMode,lastReceiptPreference
-     local watchedTooltip
-     local queued,zoneGeneration,settling=false,0,false
-@@ -160,7 +161,7 @@
-         return AT.db and AT.db.rankQuestDropRates~=false
-     end
-     local function index()
--        byNPC,lootByNPC,lootReceiptByNPC,indexedLootMode={},{},{},nil
-+        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,indexedLootMode={},{},{},{},nil
-         local map=playerMap()
-         if pendingChart then
-             -- A chart notification can precede the player location data.
-@@ -169,7 +170,11 @@
-             pendingChart=nil
-         end
-         indexedMap=map
--        if not active or not C_QuestLog or not read(AT.IsExactOutdoorQuestMobMap,map) then return end
-+        if not active or not C_QuestLog then return end
-+        local hostileMap=read(AT.IsExactOutdoorQuestMobMap,map)
-+        local contacts=AT.VerifiedWorldQuestContacts
-+        local contactMap=contacts and AT.IsWorldQuestContactMap(map) and read(IsInInstance)==false
-+        if not hostileMap and not contactMap then return end
-         local Q=C_QuestLog
-         local n=read(Q.GetNumQuestLogEntries)
-         if type(n)~="number" or n<1 or n>500 then return end
-@@ -180,17 +185,35 @@
-             local q=read(Q.GetInfo,i)
-             local id=type(q)=="table" and readable(q.questID) and q.questID
-             local signed=native and native[id] and native[id][5]~=nil
--            if type(id)=="number" and (catalog and catalog[id] or native and native[id] or corpse and corpse[id]) and readable(q.isHeader)
-+            local contact=contactMap and contacts[id]
-+            local hostile=hostileMap and (catalog and catalog[id] or native and native[id] or corpse and corpse[id])
-+            if type(id)=="number" and (hostile or contact) and readable(q.isHeader)
-                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
-                 and (not signed or readable(q.isHidden) and q.isHidden==false)
--                and (not Q.IsOnQuest or read(Q.IsOnQuest,id)==true)
--                and read(Q.IsFailed,id)~=true and read(Q.IsQuestDisabledForSession,id)~=true then
--                local ready=read(Q.ReadyForTurnIn,id)
--                local complete=read(Q.IsComplete,id)
--                if ready~=true and ready~=1 and complete~=true and complete~=1 then
-+                then
-+                local held=read(Q.IsOnQuest,id)
-+                local failed=read(Q.IsFailed,id)
-+                local disabled=read(Q.IsQuestDisabledForSession,id)
-+                local contactHeld=contact and held==true and failed==false and disabled==false
-+                local hostileHeld=hostile and (not Q.IsOnQuest or held==true) and failed~=true and disabled~=true
-+                local ready=(hostileHeld or contactHeld) and read(Q.ReadyForTurnIn,id)
-+                local complete=(hostileHeld or contactHeld) and read(Q.IsComplete,id)
-+                if (hostileHeld or contactHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
-                     local list=read(Q.GetQuestObjectives,id)
-                     if type(list)=="table" then
--                        for j=1,math.min(#list,32) do
-+                        if contactHeld and readable(q.isHidden) and q.isHidden==false
-+                            and read(Q.IsQuestFlaggedCompleted,id)==false then
-+                            local rows=AT.GetVerifiedWorldQuestContacts(id,map,plain(q.title),list)
-+                            for _,r in ipairs(rows or {}) do
-+                                local e=contactsByNPC[r[3]]
-+                                if not e then e={name=r[7],lines={}};contactsByNPC[r[3]]=e end
-+                                if e.name==r[7] then
-+                                    local line="Quest contact: "..r[6].."  ·  "..q.title
-+                                    e.lines[#e.lines+1]=line
-+                                end
-+                            end
-+                        end
-+                        for j=1,hostileHeld and math.min(#list,32) or 0 do
-                             local o=list[j]
-                             if readable(o) and type(o)=="table" then
-                                 -- Keep all returns here; read() is intentionally a
-@@ -309,28 +332,6 @@
-         for i=1,#a do if a[i]~=b[i] then return false end end
-         return true
-     end
--    local function tooltip(t)
--        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC) then return end
--        local _,unit=read(t.GetUnit,t)
--        unit=plain(unit)
--        local id,guid=npc(unit)
--        if not id or type(t.AddLine)~="function" then watchedTooltip=nil;return end
--        local regular,sources=tooltipRows(id)
--        local last=watchedTooltip
--        local sameUnit=last and last.unit==unit and last.guid==guid
--        local info=(regular or sources or sameUnit) and nativeUnitInfo(t)
--        -- Observe only a real Unit tooltip to which we contributed, and
--        -- remember its native identity through a finish -> needed transition.
--        if info and (regular or sources or sameUnit and last.info==info) then
--            if sameUnit and last.info==info and sameLines(last.regular,regular) and sameLines(last.sources,sources) then
--                last.pending=nil
--            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources} end
--        else watchedTooltip=nil end
--        if not regular and not sources then return end
--        local count=whole(read(t.NumLines,t)) or 0
--        if regular then appendRows(t,regular,count) end
--        if sources then appendRows(t,sources,count) end
+--- /dev/null
++++ b/NQT/CharacterGear.lua
+@@ -0,0 +1,291 @@
++local _,AT=...
++local driver,watching,paper
++local displays,items,requested={},{},{}
++local revision,queued=0,false
++local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
++-- Names, positions and native inventory IDs are checked against the active
++-- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
++local slots={
++    {"HeadSlot","left"},{"NeckSlot","left"},{"ShoulderSlot","left"},{"BackSlot","left"},
++    {"ChestSlot","left"},{"WristSlot","left"},
++    {"HandsSlot","right"},{"WaistSlot","right"},{"LegsSlot","right"},{"FeetSlot","right"},
++    {"Finger0Slot","right"},{"Finger1Slot","right"},{"Trinket0Slot","right"},{"Trinket1Slot","right"},
++    {"MainHandSlot","bottom"},{"SecondaryHandSlot","bottom"},{"RangedSlot","bottom"},
++}
++-- Exact item equipLoc, not merely the physical slot. These ordinary armor
++-- categories have permanent Forever recipes: 7771/7748/7457/13887/7863.
++local armorTargets={
++    BackSlot={INVTYPE_CLOAK=true},
++    ChestSlot={INVTYPE_CHEST=true,INVTYPE_ROBE=true},
++    WristSlot={INVTYPE_WRIST=true}, HandsSlot={INVTYPE_HAND=true}, FeetSlot={INVTYPE_FEET=true},
++}
++-- Axes, maces, swords, polearms, staves, daggers: ordinary melee only.
++-- Prospecting/fishing, wands, thrown, shields and held-in-offhand are not
++-- assumed to use a melee enchant. Shield 13378 has its own exact target.
++local melee={ [0]=true,[1]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[10]=true,[15]=true }
++local function plain(v) return not issecretvalue or not issecretvalue(v) end
++local function own(v) if plain(v) then return v end end
++local function safe(fn,...)
++    if type(fn)~="function" then return end
++    local ok,a,b,c,d,e,f,g=pcall(fn,...)
++    if ok then return own(a),own(b),own(c),own(d),own(e),own(f),own(g) end
++end
++local function field(t,k) if plain(t) and type(t)=="table" then return own(t[k]) end end
++local function integer(v,hi) return type(v)=="number" and v>=1 and v<=hi and v%1==0 end
++local function text(v) return type(v)=="string" and v~="" and #v<=1024 end
++local function shown(f) return f and safe(f.IsVisible,f)==true end
++local function combat() return safe(InCombatLockdown)==true end
++local function toggles()
++    local d=AT.db
++    return d and d.enabled==true and d.characterGearILVL==true,
++           d and d.enabled==true and d.characterShowEnchants==true
++end
++local function knownRules()
++    local version,build=safe(GetBuildInfo)
++    return version=="1.60.1" and supportedBuilds[tonumber(build)]==true
++end
++local function itemPayload(link)
++    if not text(link) then return end
++    local payload=link:match("|Hitem:([^|]+)|h")
++    if not payload then return end
++    local id=tonumber(payload:match("^(%d+)"))
++    if not integer(id,2147483647) then return end
++    -- Require a real payload field delimiter after enchant. Bare preview
++    -- links and malformed fields are not evidence of an absent enchant.
++    local raw=payload:match("^%d+:([^:]*):")
++    local enchant=raw=="" and 0 or raw and raw:match("^%d+$") and tonumber(raw) or nil
++    return id,enchant
++end
++local function norm(s)
++    if not text(s) then return end
++    local out=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$","")
++    if out~="" then return out end
++end
++local function noteFont(parent,sz)
++    local label=parent:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++    local file=safe(label.GetFont,label)
++    if file and label.SetFont then label:SetFont(file,sz,"OUTLINE") end
++    if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
++    return label
++end
++local function make(slot)
++    local overlay=CreateFrame("Frame",nil,UIParent)
++    overlay:EnableMouse(false)
++    overlay:SetFrameStrata("DIALOG")
++    overlay:SetFrameLevel(1)
++    overlay:SetPoint("TOPLEFT",slot,"TOPLEFT",0,0)
++    overlay:SetPoint("BOTTOMRIGHT",slot,"BOTTOMRIGHT",0,0)
++    local badge=overlay:CreateTexture(nil,"ARTWORK")
++    badge:SetColorTexture(.018,.020,.026,.91)
++    badge:SetSize(28,13);badge:SetPoint("BOTTOM",overlay,"BOTTOM",0,2)
++    local value=noteFont(overlay,11)
++    value:SetPoint("CENTER",badge,"CENTER",0,.5);value:SetTextColor(1,.86,.55)
++    local detail=noteFont(overlay,10)
++    local secondary=noteFont(overlay,9)
++    detail:SetWordWrap(true);secondary:SetWordWrap(true)
++    if detail.SetMaxLines then detail:SetMaxLines(2);secondary:SetMaxLines(2) end
++    overlay:Hide()
++    return {frame=overlay,value=value,badge=badge,detail=detail,secondary=secondary,slot=slot}
++end
++local function hide()
++    for _,ui in pairs(displays) do ui.frame:Hide() end
++end
++local function visibleSlot(token)
++    local slot=_G["Character"..token]
++    if not shown(slot) then return end
++    local id=safe(slot.GetID,slot)
++    local native=safe(GetInventorySlotInfo,token)
++    if integer(id,40) and (native==nil or native==id) then return slot,id end
++end
++local function scaleFor(slot)
++    local source=safe(slot.GetEffectiveScale,slot)
++    local dest=safe(UIParent and UIParent.GetEffectiveScale,UIParent)
++    local ratio=type(source)=="number" and type(dest)=="number" and dest>0 and source/dest
++    if ratio and ratio>=.3 and ratio<=3 then return ratio end
++    return 1
++end
++local function setup(ui,side,dual)
++    local f=ui.frame
++    f:SetScale(scaleFor(ui.slot))
++    ui.detail:ClearAllPoints();ui.secondary:ClearAllPoints()
++    if side=="bottom" then
++        -- Native weapon buttons are only six pixels apart. Give each its
++        -- own above-slot two-line lane instead of crossing a neighbor.
++        local w=safe(ui.slot.GetWidth,ui.slot)
++        w=type(w)=="number" and math.max(27,math.min(52,w+3)) or 41
++        ui.detail:SetSize(w,22)
++        ui.secondary:SetSize(w,22)
++        ui.detail:SetJustifyH("CENTER");ui.secondary:SetJustifyH("CENTER")
++        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and 20 or 1)
++        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,1)
++    else
++        local left=side=="left"
++        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 5 or -5
++        local head,hand=CharacterHeadSlot,CharacterHandsSlot
++        local insideL=safe(head and head.GetRight,head)
++        local insideR=safe(hand and hand.GetLeft,hand)
++        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-6)
++        local width=available and math.max(33,math.min(99,available)) or 99
++        ui.detail:SetSize(width,22);ui.secondary:SetSize(width,13)
++        ui.detail:SetJustifyH(a);ui.secondary:SetJustifyH(a)
++        ui.detail:SetPoint(a,f,b,x,dual and 5 or 0)
++        ui.secondary:SetPoint(a,f,b,x,-8)
++    end
++end
++local function eligible(token,link,iLevel)
++    if not iLevel then return false end -- native item metadata is not ready
++    local _,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
++    local bucket=armorTargets[token]
++    if bucket and bucket[inventory] and class==4 then
++        if token=="BackSlot" then return sub==0 or sub==1 end
++        return sub==1 or sub==2 or sub==3 or sub==4
++    end
++    if token=="SecondaryHandSlot" and inventory=="INVTYPE_SHIELD" then return class==4 and sub==6 end
++    if class==2 and melee[sub] then
++        if token=="MainHandSlot" then return inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_2HWEAPON" or inventory=="INVTYPE_WEAPONMAINHAND" end
++        if token=="SecondaryHandSlot" then return inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_WEAPONOFFHAND" end
++    end
++    return false
++end
++local socketTypes={"RED","YELLOW","BLUE","META","PRISMATIC","COGWHEEL","HYDRAULIC"}
++local function emptySocket(caption)
++    for _,kind in ipairs(socketTypes) do
++        if caption==own(_G["EMPTY_SOCKET_"..kind]) then return true end
++    end
++    return false
++end
++local function enchantData(slot,id)
++    -- Pull the real equipped item's structured data; never touch a visible
++    -- or hidden GameTooltip or compare arbitrary green text.
++    local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
++    local lines,reported=field(info,"lines"),field(info,"id")
++    if type(lines)~="table" or (reported~=nil and reported~=id) then return end
++    local kinds=Enum and Enum.TooltipDataLineType
++    local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
++    local label,n
++    for i=1,math.min(#lines,64) do
++        local line=field(lines,i)
++        local kind=field(line,"type")
++        local value=norm(field(line,"leftText"))
++        if value and ench~=nil and kind==ench then
++            label=label or value
++        elseif value and gem~=nil and kind==gem and emptySocket(value) then
++            n=(n or 0)+1
++        end
++    end
++    return label,(n and n<=4) and n or nil
++end
++local function liveItemLevel(slot,link)
++    local level
++    local at=safe(ItemLocation and ItemLocation.CreateFromEquipmentSlot,ItemLocation,slot)
++    if at then level=safe(C_Item and C_Item.GetCurrentItemLevel,at) end
++    if not integer(level,9999) then level=safe(C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo,link) end
++    if integer(level,9999) then return level end
++end
++local function paint()
++    local checkLevel,checkDetail=toggles()
++    if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
++    local rules=checkDetail and knownRules()
++    local oldItems=items
++    items={}
++    for _,known in ipairs(slots) do
++        local token,side=known[1],known[2]
++        local button,slot=visibleSlot(token)
++        local ui=displays[token]
++        if ui and ui.slot~=button then ui.frame:Hide();ui=nil;displays[token]=nil end
++        local link=slot and safe(GetInventoryItemLink,"player",slot)
++        local id,enchant=itemPayload(link)
++        local iLevel,label,gems,missing
++        if id then
++            items[id]=true
++            if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
++            if checkDetail then
++                label,gems=enchantData(slot,id)
++                if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
++                if not label and enchant==0 and rules and eligible(token,link,iLevel) then
++                    label,missing="Missing Enchant",true
++                end
++            end
++            local c=C_Item
++            if not iLevel and (checkLevel or rules) and not requested[id]
++                and safe(c and c.IsItemDataCachedByID,id)==false and c and type(c.RequestLoadItemDataByID)=="function" then
++                requested[id]=true
++                safe(c.RequestLoadItemDataByID,id)
++            end
++        end
++        local badge=checkLevel and iLevel
++        if badge or label or gems then
++            if not ui then ui=make(button);displays[token]=ui end
++            local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
++            local dual=label~=nil and gemText~=nil
++            local hostWidth=safe(CharacterFrameLeftPaneHost and CharacterFrameLeftPaneHost.GetWidth,CharacterFrameLeftPaneHost)
++            local signature=(side or "")..":"..tostring(dual)..":"..tostring(scaleFor(button))..":"..tostring(hostWidth)
++            if ui.layout~=signature then setup(ui,side,dual);ui.layout=signature end
++            ui.value:SetText(badge and tostring(badge) or "")
++            ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
++            ui.detail:SetText(label or gemText or "")
++            ui.detail:SetTextColor((missing or not label) and 1 or .72,(missing or not label) and .57 or .91,(missing or not label) and .37 or .84)
++            ui.detail:SetShown(not not (label or gemText))
++            ui.secondary:SetText(dual and gemText or "")
++            ui.secondary:SetTextColor(1,.57,.37);ui.secondary:SetShown(dual)
++            ui.frame:Show()
++        elseif ui then ui.frame:Hide() end
++    end
++    for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
++end
++local function queue()
++    if not watching or not shown(paper) or queued then return end
++    if not (C_Timer and C_Timer.After) then paint();return end
++    local rev=revision
++    queued=true
++    C_Timer.After(0,function()
++        if rev~=revision then return end
++        queued=false;paint()
++    end)
++end
++local hooked=setmetatable({},{__mode="k"})
++local function attach()
++    local panel=PaperDollFrame
++    if panel~=paper then paper=panel;hide() end
++    if panel and not hooked[panel] and type(panel.HookScript)=="function" then
++        panel:HookScript("OnShow",queue)
++        panel:HookScript("OnHide",function()
++            if paper==panel and watching then
++                revision=revision+1;queued=false;hide()
++            end
++        end)
++        hooked[panel]=true
++    end
++end
++function AT.RefreshCharacterGear()
++    local checkLevel,checkDetail=toggles()
++    if not checkLevel and not checkDetail then
++        if watching then
++            watching=false;revision=revision+1;queued=false
++            driver:UnregisterAllEvents();hide();items,requested={},{}
++        end
++        return
++    end
++    if not driver then
++        driver=CreateFrame("Frame")
++        driver:SetScript("OnEvent",function(_,event,itemID,ok)
++            if event=="ADDON_LOADED" then
++                if PaperDollFrame~=paper then attach();queue() end
++                return
++            end
++            if event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED" then
++                if not (plain(itemID) and plain(ok) and items[itemID] and ok~=false) then return end
++            elseif event=="PLAYER_REGEN_DISABLED" then hide();return end
++            queue()
++        end)
++    end
++    if not watching then
++        watching=true
++        for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
++            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
++            pcall(driver.RegisterEvent,driver,event)
++        end
++    end
++    attach()
++    paint()
++end
+--- /dev/null
++++ b/NQT/CharacterStats.lua
+@@ -0,0 +1,524 @@
++-- NQT Character stats. Read the live WoW Forever paper-doll projection;
++-- never replace, hide, reparent, or write to a Blizzard frame or set.
++local _, AT = ...
++local UI = {}
++local MAX_STATS = 128
++local min, max, floor, abs = math.min, math.max, math.floor, math.abs
++local noop = function() end
++
++local bronze = {1,.78,.43}
++local light = {.95,.91,.83}
++local soft = {.76,.73,.66}
++local muted = {.55,.55,.52}
++local teal = {.38,.78,.70}
++local black = {.078,.077,.072,1}
++local card = {.122,.113,.090,1}
++local active = {.200,.166,.108,1}
++local outline = {.300,.256,.182,1}
++local header = {.111,.106,.087,1}
++
++local function plain(x) return not issecretvalue or not issecretvalue(x) end
++local function field(t,k)
++    if plain(t) and type(t)=="table" then
++        local p=t[k];if plain(p) then return p end
++    end
++end
++local function call(f,...)
++    if type(f)~="function" then return end
++    local ok,a,b=pcall(f,...)
++    if ok and plain(a) then return a,plain(b) and b or nil end
++end
++local function number(n)
++    return plain(n) and type(n)=="number" and n==n and abs(n)<1e12 and n
++end
++local function text(v,limit)
++    if not plain(v) then return end
++    if type(v)=="number" and number(v) then v=tostring(v) end
++    if type(v)=="string" and #v>0 and #v<=(limit or 240) then return v end
++end
++local function visible(frame)
++    return frame and call(frame.IsVisible,frame)==true
++end
++local function owner()
++    local guid=call(UnitGUID,"player")
++    if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") and type(AT.char)=="table" then
++        return AT.char,guid
++    end
++end
++local function isEnabled()
++    return AT.db and AT.db.characterStatsEdit==true
++end
++local function stockPane()
++    local character=_G.CharacterFrame
++    local pane=character and call(character.GetStatsPane,character)
++    if pane and pane==_G.CharacterStatsPaneScrollBox and pane.ScrollBox and type(pane.UpdateStats)=="function" then
++        return character,pane
++    end
++end
++local function hasVisibleOwner()
++    local char,pane=stockPane()
++    return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
++        and call(pane.GetUnit,pane)=="player"
++end
++local function canOverlay()
++    return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
++        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
++end
++local function hideTip(frame)
++    if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,frame)==true then GameTooltip:Hide() end
++end
++local function tip(frame,title,detail,more)
++    if not GameTooltip then return end
++    GameTooltip:SetOwner(frame,"ANCHOR_RIGHT")
++    GameTooltip:SetText(title)
++    if detail then GameTooltip:AddLine(detail,.83,.80,.73,true) end
++    if more then GameTooltip:AddLine(more,.83,.80,.73,true) end
++    GameTooltip:Show()
++end
++
++-- Known definitions that may be temporarily absent from the stock output.
++-- These are preferences in Edit only; no zero or unavailable stat is invented.
++local labels = {
++    HEALTH={"HEALTH","Maximum health"},POWER={"POWER_TYPE_POWER","Primary resource"},
++    ALTERNATEMANA={"MANA","Mana"},ITEMLEVEL={"STAT_AVERAGE_ITEM_LEVEL","Item level"},
++    MOVESPEED={"STAT_MOVEMENT_SPEED","Movement speed"},
++    STRENGTH={"SPELL_STAT1_NAME","Strength"},AGILITY={"SPELL_STAT2_NAME","Agility"},
++    STAMINA={"SPELL_STAT3_NAME","Stamina"},INTELLECT={"SPELL_STAT4_NAME","Intellect"},
++    SPIRIT={"SPELL_STAT5_NAME","Spirit"},MAINHAND_DAMAGE={"INVTYPE_WEAPONMAINHAND","Main hand"},
++    OFFHAND_DAMAGE={"INVTYPE_WEAPONOFFHAND","Off hand"},RANGED_DAMAGE={"INVTYPE_RANGED","Ranged"},
++    ATTACK_AP={"ATTACK_POWER","Attack power"},RANGED_ATTACK_AP={"RANGED_ATTACK_POWER","Ranged attack power"},
++    HITCHANCE={"STAT_HIT_CHANCE","Hit chance"},CRITCHANCE={"STAT_CRITICAL_STRIKE","Critical strike"},
++    HASTE={"STAT_HASTE","Haste"},EXPERTISE={"STAT_EXPERTISE","Expertise"},
++    ARMORPEN={"STAT_ARMOR_PENETRATION","Armor penetration"},SPELLPOWER={"STAT_SPELLPOWER","Spell power"},
++    SPELLHEALING={"STAT_SPELLHEALING","Bonus healing"},SPELLPENETRATION={"STAT_SPELLPENETRATION","Spell penetration"},
++    DEFENSE={"DEFENSE","Defense"},DODGE={"STAT_DODGE","Dodge"},PARRY={"STAT_PARRY","Parry"},
++    BLOCK={"STAT_BLOCK","Block"},ARMOR={"ARMOR","Armor"},MANAREGEN={"MANA_REGEN","Mana regeneration"},
++    WEAPON_SKILL={nil,"Weapon skill"},
++}
++local function fallbackLabel(key,id)
++    local p=labels[key]
++    if key=="WEAPON_SKILL" and id then
++        local skill=call(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,id)
++        local n=text(field(skill,"name"))
++        if n then return n end
++    end
++    return p and (p[1] and text(_G[p[1]]) or p[2]) or (key:gsub("_"," "))
++end
++
++local function nativeKey(raw)
++    local key=text(field(raw,"name"),64)
++    local detail=number(field(raw,"id"))
++    if key and key:match("^[A-Z][A-Z0-9_]*$") then
++        if detail and detail>0 and detail%1==0 then return key..":"..detail,key,detail end
++        return key,key
++    end
++    local atlas=text(field(raw,"atlas"),80)
++    if atlas and atlas:match("^[%w_-]+$") then return "atlas:"..atlas end
++    local label=text(field(raw,"labelText"),160)
++    if label then return "native:"..label end
++end
++
++local function layerText()
++    return {SetText=function(self,v) self.value=v end,SetTextColor=noop}
++end
++local function materialize(raw,identifier,id)
++    local name=text(field(raw,"labelText"))
++    local value=text(field(raw,"valueText"))
++    if value then
++        return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200)
++    end
++    local info=field(_G.PAPERDOLL_STATINFO,identifier)
++    local update=field(info,"updateFunc")
++    if type(update)~="function" then return end
++    -- Native stat formatters set text and local tooltip fields on this
++    -- disposable sink. It has no access to the original frames or scripts.
++    local sink={Label=layerText(),Value=layerText(),Show=noop,Hide=noop}
++    local ok=pcall(update,sink,"player",id)
++    if not ok then return end
++    name=text(sink.Label.value) or name
++    value=text(sink.Value.value)
++    if not (name and value) then return end
++    return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200)
++end
++-- Native UpdateStats has applied official class/form/rating visibility. Build
++-- a display-only list from its rows and leave its ScrollBox data provider alone.
++local function readNative(pane)
++    local rows=field(pane,"elementData")
++    if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
++    local groups,index,activeGroup,found={},{},nil,0
++    local function group(name)
++        local g={name=name,rows={}}
++        groups[#groups+1]=g
++        return g
++    end
++    for _,raw in ipairs(rows) do
++        local isHeader=field(raw,"isHeader")
++        if isHeader==true then
++            local label=text(field(raw,"name"))
++            if not label then return end
++            activeGroup=group(label)
++        elseif isHeader==false then
++            local key,identifier,id=nativeKey(raw)
++            local unit=field(raw,"unit")
++            if not key or index[key] or unit~=nil and unit~="player" then return end
++            local label,value,detail,more=materialize(raw,identifier,id)
++            if not label or value==nil then return end -- exact stock fallback on unhandled fields
++            activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
++            local row={key=key,label=label,value=value,detail=detail,more=more,available=true}
++            activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
++        else
++            return
++        end
++    end
++    if found==0 then return end
++    local catalog=_G.PAPERDOLL_STATCATEGORIES
++    if type(catalog)=="table" then
++        local waiting,indexCount=nil,found
++        for _,category in ipairs(catalog) do
++            local side,list=field(category,"unit"),field(category,"stats")
++            if (side==nil or side=="player") and type(list)=="table" then
++                for _,schema in ipairs(list) do
++                    local identifier=field(schema,"stat")
++                    local key,_,id=nativeKey({name=identifier,id=field(schema,"id")})
++                    if key and not index[key] and indexCount<MAX_STATS then
++                        local row={key=key,label=fallbackLabel(identifier,id),available=false}
++                        waiting=waiting or group("Not currently shown")
++                        index[key]=row;waiting.rows[#waiting.rows+1]=row;indexCount=indexCount+1
++                    end
++                end
++            end
++        end
++    end
++    return groups,index,found
++end
++
++local function rect(parent,layer,color)
++    local r=parent:CreateTexture(nil,layer)
++    r:SetColorTexture(unpack(color))
++    return r
++end
++local function font(parent,template,color)
++    local f=parent:CreateFontString(nil,"OVERLAY",template or "GameFontHighlightSmall")
++    f:SetTextColor(unpack(color or light));f:SetJustifyH("LEFT");f:SetJustifyV("MIDDLE")
++    if f.SetMaxLines then f:SetMaxLines(1) end
++    f:SetWordWrap(false)
++    return f
++end
++local function place(f,p,x,y,w,h)
++    f:ClearAllPoints();f:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y);f:SetSize(max(1,w),max(1,h))
++end
++local function labelAt(f,p,x,y,w,h,message)
++    place(f,p,x,y,w,h);if message~=nil then f:SetText(message) end
++end
++local function fill(r,color) r:SetColorTexture(unpack(color)) end
++local function button(parent,caption,callback,highlight)
++    local b=CreateFrame("Button",nil,parent)
++    b.bg=rect(b,"BACKGROUND",highlight and active or card);b.bg:SetAllPoints()
++    b.border=rect(b,"BORDER",outline);b.border:SetPoint("BOTTOMLEFT");b.border:SetPoint("BOTTOMRIGHT");b.border:SetHeight(1)
++    b.text=font(b,"GameFontHighlightSmall",highlight and bronze or light)
++    b.text:SetPoint("LEFT",4,0);b.text:SetPoint("RIGHT",-4,0);b.text:SetJustifyH("CENTER")
++    b.text:SetText(caption)
++    b:SetScript("OnClick",callback)
++    b:SetScript("OnEnter",function(self) fill(self.bg,active) end)
++    b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
++    return b
++end
++local function release()
++    local p=UI.panel
++    if p then
++        for _,f in ipairs(p.cards) do
++            hideTip(f);hideTip(f.check)
++            f.data=nil;f:Hide()
++        end
++        p:Hide()
++    end
++    if UI.returnTo then UI.returnTo:Hide();hideTip(UI.returnTo) end
++    UI.groups,UI.index,UI.view,UI.live=nil,nil,nil,nil
++end
++
++local refresh, repaint, resetScroll
++local function settings()
++    return UI.owner and field(UI.owner,"characterStatsHidden") or nil
++end
++local function toggleHidden(key)
++    if not canOverlay() or not UI.edit or UI.stockMode or not UI.panel:IsVisible() or not UI.index or not UI.index[key] then return end
++    local p,g=owner()
++    if not p or p~=UI.owner or g~=UI.guid then refresh();return end
++    local prefs=settings()
++    if type(prefs)~="table" then prefs={};p.characterStatsHidden=prefs end
++    if prefs[key]==true then prefs[key]=nil else prefs[key]=true end
++    repaint()
++end
++local function scrollBy(delta)
++    if not (UI.panel and visible(UI.panel) and UI.view) then return end
++    local nextOffset=max(0,min(UI.limit or 0,UI.offset+delta))
++    if nextOffset~=UI.offset then UI.offset=nextOffset;repaint() end
++end
++
++local function makeCard(p)
++    local b=CreateFrame("Button",nil,p)
++    b.bg=rect(b,"BACKGROUND",card);b.bg:SetAllPoints()
++    b.mark=rect(b,"ARTWORK",teal);b.mark:SetWidth(2)
++    b.heading=font(b,"GameFontNormalSmall",bronze)
++    b.label=font(b)
++    b.value=font(b,"GameFontNormalSmall",light)
++    b.value:SetJustifyH("RIGHT")
++    local check=CreateFrame("CheckButton",nil,b)
++    check.box=rect(check,"BACKGROUND",black);check.box:SetAllPoints()
++    check.frame=rect(check,"BORDER",outline);check.frame:SetPoint("BOTTOMLEFT");check.frame:SetPoint("BOTTOMRIGHT");check.frame:SetHeight(1)
++    local tick=check:CreateTexture(nil,"ARTWORK")
++    tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check");tick:SetAllPoints()
++    check:SetCheckedTexture(tick)
++    b.check=check
++    b:SetScript("OnClick",function(self)
++        if self.data and self.data.key then toggleHidden(self.data.key) end
++    end)
++    check:SetScript("OnClick",function()
++        if b.data and b.data.key then toggleHidden(b.data.key) end
++    end)
++    local function hover(frame)
++        local data=b.data
++        if not data or not data.key then return end
++        fill(b.bg,active)
++        local detail=data.detail or (data.available and "Current value from the game." or "This stat does not currently appear in the game's character panel.")
++        tip(frame,data.label..(data.value and "  "..data.value or ""),detail,data.more)
++    end
++    local function leave(frame) hideTip(frame);if b.color then fill(b.bg,b.color) end end
++    b:SetScript("OnEnter",hover);b:SetScript("OnLeave",leave)
++    check:SetScript("OnEnter",hover);check:SetScript("OnLeave",leave)
++    return b
++end
++
++resetScroll=function()
++    UI.offset=0
++end
++local function create(pane)
++    local p=CreateFrame("Frame","NQTCharacterStatsPanel",pane)
++    p:Hide()
++    p:SetAllPoints(pane)
++    p:SetFrameLevel(pane:GetFrameLevel()+12)
++    p:EnableMouse(true)
++    p:EnableMouseWheel(true)
++    p.bg=rect(p,"BACKGROUND",black);p.bg:SetAllPoints()
++    p.cards={}
++    p.header=rect(p,"BORDER",header)
++    p.accent=rect(p,"ARTWORK",bronze);p.accent:SetPoint("TOPLEFT");p.accent:SetPoint("TOPRIGHT");p.accent:SetHeight(2)
++    p.kicker=font(p,"GameFontNormalSmall",bronze)
++    p.title=font(p,"GameFontNormalLarge",light)
++    p.description=font(p,"GameFontHighlightSmall",soft)
++    p.footer=font(p,"GameFontHighlightSmall",soft)
++    p.footerDot=rect(p,"ARTWORK",teal);p.footerDot:SetSize(4,4)
++    p.empty=font(p,"GameFontHighlight",light)
++    local edit=button(p,"Edit",function()
++        if not canOverlay() or not visible(p) then return end
++        UI.edit=not UI.edit;resetScroll();repaint()
++    end,true)
++    local normal=button(p,"Blizzard",function()
++        if not canOverlay() or not visible(p) then return end
++        UI.stockMode=true;UI.edit=false;resetScroll();refresh()
++    end)
++    local restore=button(p,"Reset",function()
++        if not (canOverlay() and visible(p) and UI.edit) then return end
++        local o,g=owner()
++        if o and o==UI.owner and g==UI.guid then
++            o.characterStatsHidden=nil;resetScroll();repaint()
++        end
++    end)
++    p.edit,p.normal,p.restore=edit,normal,restore
++    p:SetScript("OnMouseWheel",function(_,d) if number(d) then scrollBy(d>0 and -3 or 3) end end)
++    p:SetScript("OnSizeChanged",function(_,w,h)
++        if UI.groups and canOverlay() and number(w) and number(h) and w>=158 and h>=177 then
++            p:Show();repaint()
++        end
++    end)
++
++    local slider=CreateFrame("Slider",nil,p)
++    slider:SetOrientation("VERTICAL");slider:SetValueStep(1)
++    slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
++    local thumb=slider:GetThumbTexture()
++    if thumb then thumb:SetSize(10,22) end
++    slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
++    slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
++    slider:SetScript("OnValueChanged",function(_,v)
++        if UI.settingScroll or not number(v) or not visible(slider) then return end
++        local off=max(0,min(UI.limit or 0,(UI.limit or 0)-floor(v+.5)))
++        if off~=UI.offset then UI.offset=off;repaint() end
++    end)
++    p.slider=slider
++    UI.panel=p
++    local returnTo=button(pane,"NQT stats",function()
++        if not canOverlay() then return end
++        UI.stockMode=false;resetScroll();refresh()
++    end,true)
++    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,5);returnTo:SetSize(82,21)
++    returnTo:SetFrameLevel(pane:GetFrameLevel()+13)
++    returnTo:Hide()
++    UI.returnTo=returnTo
++end
++
++repaint=function()
++    local p=UI.panel
++    if not (p and UI.groups) then return end
++    local w,h=call(p.GetWidth,p),call(p.GetHeight,p)
++    if not (number(w) and number(h) and w>=158 and h>=177) then p:Hide();return end
++    place(p.header,p,0,2,w,68)
++    labelAt(p.kicker,p,10,5,w-20,14,"NQT / CHARACTER")
++    labelAt(p.title,p,10,20,w-65,24,UI.edit and "Choose stats" or "Attributes")
++    labelAt(p.description,p,10,47,w-84,16,UI.edit and "Check what to show" or "Character sheet")
++    place(p.edit,p,w-49,20,40,23);p.edit.text:SetText(UI.edit and "Done" or "Edit")
++    local side=p[UI.edit and "restore" or "normal"]
++    p.restore:SetShown(UI.edit);p.normal:SetShown(not UI.edit)
++    place(side,p,w-73,45,64,20)
++    local list,enabled,hidden={},0,0
++    local prefs=settings()
++    for _,g in ipairs(UI.groups) do
++        local began=false
++        for _,r in ipairs(g.rows) do
++            local off=field(prefs,r.key)==true
++            if r.available then
++                if off then hidden=hidden+1 else enabled=enabled+1 end
++            end
++            if UI.edit or r.available and not off then
++                if not began then list[#list+1]={category=g.name};began=true end
++                list[#list+1]=r
++            end
++        end
++    end
++    local rowH=(w<220 or UI.edit) and 30 or 24
++    local count=max(1,min(32,floor((h-101)/rowH)))
++    UI.view,UI.limit=list,max(0,#list-count)
++    UI.offset=max(0,min(UI.limit,UI.offset))
++    local scrollbar=UI.limit>0
++    UI.settingScroll=true
++    p.slider:SetMinMaxValues(0,max(1,UI.limit));p.slider:SetValue(UI.limit-UI.offset)
++    p.slider:SetShown(scrollbar)
++    UI.settingScroll=nil
++    if scrollbar then place(p.slider,p,w-15,75,11,max(22,h-106)) end
++    p.footerDot:ClearAllPoints();p.footerDot:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",11,13)
++    labelAt(p.footer,p,20,h-25,w-27,19,UI.edit and ("%d shown  /  %d hidden"):format(enabled,hidden)
++        or ("WoW values  ·  %d stats"):format(enabled))
++    p.empty:SetShown(#list==0)
++    if #list==0 then labelAt(p.empty,p,12,94,w-24,23,"No active stats selected") end
++    local countNow=min(count,#list-UI.offset)
++    for i=1,countNow do
++        local f=p.cards[i]
++        if not f then f=makeCard(p);p.cards[i]=f end
++        local r=list[UI.offset+i]
++        local cardW=w-(scrollbar and 28 or 18)
++        local y=74+(i-1)*rowH
++        place(f,p,9,y,cardW,rowH-2)
++        f.data=r
++        f:Show()
++        f.heading:SetShown(r.category~=nil)
++        f.label:SetShown(r.key~=nil);f.value:SetShown(r.key~=nil)
++        f.mark:SetShown(r.category~=nil)
++        f.check:SetShown(UI.edit and r.key~=nil)
++        f:EnableMouse(r.key~=nil)
++        if r.category then
++            f.color=header
++            place(f.mark,f,0,4,2,13)
++            labelAt(f.heading,f,8,1,cardW-14,rowH-4,r.category)
++        else
++            local off=field(prefs,r.key)==true
++            f.color=off and black or (i%2==0 and card or header)
++            local checkPad=UI.edit and 22 or 0
++            if UI.edit then place(f.check,f,3,3,15,15);f.check:SetChecked(not off) end
++            local value=r.value or "—"
++            f.value:SetText(value)
++            local measured=number(call(f.value.GetUnboundedStringWidth,f.value)) or #value*5.3
++            local valueW=min(floor(cardW*.49),max(32,measured+5))
++            local left=7+checkPad
++            f.label:SetText(r.label)
++            local labelW=number(call(f.label.GetUnboundedStringWidth,f.label)) or #r.label*5.3
++            if rowH>=30 and labelW>cardW-17-checkPad-valueW then
++                labelAt(f.label,f,left,1,cardW-left-6,14)
++                labelAt(f.value,f,left,14,cardW-left-6,13)
++            else
++                labelAt(f.label,f,left,1,cardW-17-checkPad-valueW,rowH-4)
++                labelAt(f.value,f,cardW-valueW-7,1,valueW,rowH-4)
++            end
++            f.label:SetTextColor(unpack((off or not r.available) and muted or light))
++            f.value:SetTextColor(unpack((off or not r.available) and muted or bronze))
++        end
++        fill(f.bg,f.color)
++    end
++    for i=countNow+1,#p.cards do
++        local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
++    end
++end
++
++refresh=function()
++    if UI.refreshing then return end
++    local o,g=owner()
++    if not (canOverlay() and o) then release();return end
++    if UI.owner~=o or UI.guid~=g then
++        UI.owner,UI.guid=o,g
++        UI.stockMode,UI.edit=false,false;resetScroll();release()
++    end
++    if UI.stockMode then
++        release()
++        if UI.returnTo then UI.returnTo:Show() end
++        return
++    end
++    UI.refreshing=true
++    local groups,index,live=readNative(UI.stock)
++    if groups then
++        if not UI.panel then create(UI.stock) end
++        UI.groups,UI.index,UI.live=groups,index,live
++        UI.returnTo:Hide()
++        UI.panel:Show()
++        repaint()
++    else
++        release()
++    end
++    UI.refreshing=nil
++end
++
++local function attach()
++    local character,pane=stockPane()
++    if not pane or UI.stock and UI.stock~=pane then return end
++    if UI.stock then return true end
++    if call(InCombatLockdown)==true or type(hooksecurefunc)~="function" then return end
++    -- Native post-update is the authoritative point; no OnUpdate, timer,
++    -- native reinitialization, equipment interactions, or parallel stat polling.
++    local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
++        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh() end
++    end)
++    if not ok then return end
++    UI.stock=pane
++    pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
++    pane:HookScript("OnHide",function() if isEnabled() then release() end end)
++    character:HookScript("OnHide",function()
++        if isEnabled() then
++            UI.stockMode,UI.edit=false,false;resetScroll();release()
++        end
++    end)
++    return true
++end
++
++local eventFrame
++local function event(_,ev,name)
++    if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
++    if ev=="PLAYER_REGEN_DISABLED" then release();return end
++    AT.RefreshCharacterStats()
++end
++
++function AT.RefreshCharacterStats()
++    if not isEnabled() then
++        if eventFrame then eventFrame:UnregisterAllEvents() end
++        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
++        resetScroll();release()
++        return
++    end
++    if not eventFrame then
++        eventFrame=CreateFrame("Frame")
++        eventFrame:SetScript("OnEvent",event)
++    end
++    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
++    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
++    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
++    eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
++    if attach() then eventFrame:UnregisterEvent("ADDON_LOADED")
++    else eventFrame:RegisterEvent("ADDON_LOADED") end
++    refresh()
++end
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -13,7 +13,9 @@
+ end
+ local defaults = {
+     enabled = true,
+-    companionEnabled = false,
++    characterGearILVL = false,
++    characterShowEnchants = false,
++    characterStatsEdit = false,
+     playerILVLEnabled = false,
+     playerILVLFloating = false,
+     flightTimerEnabled = true,
+@@ -132,39 +134,6 @@
+     else AT.Say("Use /nqt perf start or /nqt perf stop.") end
+ end
+ 
+--- Optional desktop exporter. Never load it on a fresh/default-off profile.
+-function AT.RefreshCompanion()
+-    local want=AT.db and AT.db.enabled==true and AT.db.companionEnabled==true
+-    local bridge=NQTCompanionBridge
+-    if want and (not bridge or bridge.version~=2) then
+-        local load=C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
+-        if type(load)=="function" then pcall(load,"NQTCompanionExport") end
+-        bridge=NQTCompanionBridge
 -    end
-     local function worldCursorOwner(t,info,unit,guid)
-         local data=info.tooltipData
-         -- Native GetUnit resolves a unit token from this GUID. Recheck it
-@@ -343,28 +344,97 @@
-         local plate=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
-         if plate and owner==plate then return owner end
-     end
-+    local function contactIdentity(t,unit)
-+        if not unit or not next(contactsByNPC) or read(UnitIsPlayer,unit)~=false
-+            or read(UnitCanAttack,"player",unit)~=false or read(UnitCanAssist,"player",unit)~=true
-+            or read(UnitIsDeadOrGhost,unit)~=false then return end
-+        local guid=plain(read(UnitGUID,unit))
-+        local id=guid and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%da-fA-F]+$"))
-+        local entry=id and contactsByNPC[id]
-+        if not entry or entry.name~=plain(read(UnitName,unit)) then return end
-+        local info=nativeUnitInfo(t)
-+        local owner=info and worldCursorOwner(t,info,unit,guid)
-+        if owner then return id,guid,info,owner end
-+    end
-+    local function contactRows(id)
-+        if not active or indexedMap~=playerMap() or read(IsInInstance)~=false then return end
-+        local entry=contactsByNPC[id]
-+        return entry and entry.lines
-+    end
-+    local function tooltip(t)
-+        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC) then return end
-+        local _,unit=read(t.GetUnit,t)
-+        unit=plain(unit)
-+        local id,guid=npc(unit)
-+        local regular,sources,contact,info,owner
-+        if id then
-+            regular,sources=tooltipRows(id)
-+        else
-+            id,guid,info,owner=contactIdentity(t,unit)
-+            if id then contact=contactRows(id) end
-+        end
-+        local last=watchedTooltip
-+        if not id and last and last.contactOwner and last.unit==unit and last.guid==plain(read(UnitGUID,unit)) then
-+            -- A native rebuild can occur just after a contact completes or
-+            -- is withdrawn. Keep watching that same tooltip for reopening.
-+            local current=nativeUnitInfo(t)
-+            if current==last.info and worldCursorOwner(t,current,unit,last.guid)==last.contactOwner then
-+                info,owner,guid=current,last.contactOwner,last.guid
-+            end
-+        end
-+        if not guid or type(t.AddLine)~="function" then watchedTooltip=nil;return end
-+        local sameUnit=last and last.unit==unit and last.guid==guid
-+        info=info or (regular or sources or sameUnit) and nativeUnitInfo(t)
-+        -- Observe only a real Unit tooltip to which we contributed, and
-+        -- remember its native identity through a finish -> needed transition.
-+        if info and (regular or sources or contact or sameUnit and last.info==info) then
-+            if sameUnit and last.info==info and sameLines(last.regular,regular) and sameLines(last.sources,sources)
-+                and sameLines(last.contact,contact) and last.contactOwner==owner then
-+                last.pending=nil
-+            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources,contact=contact,contactOwner=owner} end
-+        else watchedTooltip=nil end
-+        if not regular and not sources and not contact then return end
-+        local count=whole(read(t.NumLines,t)) or 0
-+        if regular then appendRows(t,regular,count) end
-+        if sources then appendRows(t,sources,count) end
-+        if contact then
-+            for _,line in ipairs(contact) do
-+                if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,.39,.86,.81,true) end
-+            end
-+        end
-+    end
-     local function refreshVisibleTooltip()
-         local old,t=watchedTooltip,GameTooltip
--        if not old and (not active or not next(byNPC) and not next(lootByNPC)) then return end
-+        if not old and (not active or not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC)) then return end
-         if not t or read(t.IsShown,t)~=true then watchedTooltip=nil;return end
-         local info=nativeUnitInfo(t)
-         if not info or old and (info~=old.info
--                or old.firstOwner and read(t.GetOwner,t)~=old.firstOwner) then watchedTooltip=nil;return end
-+                or old.firstOwner and read(t.GetOwner,t)~=old.firstOwner
-+                or old.contactOwner and read(t.GetOwner,t)~=old.contactOwner) then watchedTooltip=nil;return end
-         local _,unit=read(t.GetUnit,t)
-         unit=plain(unit)
-         local id,guid=npc(unit)
--        if not id or old and (unit~=old.unit or guid~=old.guid) then watchedTooltip=nil;return end
--        local regular,sources=tooltipRows(id)
-+        local regular,sources,contact,owner
-+        if id then
-+            regular,sources=tooltipRows(id)
-+        else
-+            local _
-+            id,guid,_,owner=contactIdentity(t,unit)
-+            if id then contact=contactRows(id) end
-+        end
-+        if not guid and old and old.contactOwner and unit==old.unit and old.guid==plain(read(UnitGUID,unit))
-+            and worldCursorOwner(t,info,unit,old.guid)==old.contactOwner then guid=old.guid end
-+        if not guid or old and (unit~=old.unit or guid~=old.guid) then watchedTooltip=nil;return end
-         if not old then
-             -- The tooltip may have opened before this exact creature became
-             -- needed. Only adopt a currently shown native Unit tooltip when
-             -- the freshly indexed objective actually adds an eligible line.
--            if not regular and not sources then return end
--            local owner=worldCursorOwner(t,info,unit,guid)
-+            if not regular and not sources and not contact then return end
-+            owner=owner or worldCursorOwner(t,info,unit,guid)
-             if not owner then return end
--            old={info=info,unit=unit,guid=guid,firstOwner=owner}
-+            old={info=info,unit=unit,guid=guid,firstOwner=owner,contactOwner=contact and owner}
-             watchedTooltip=old
--        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) then
-+        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) and sameLines(old.contact,contact) then
-             return
-         end
-         -- Let Blizzard do its ordinary next-update rebuild. It keeps native
-@@ -396,7 +466,7 @@
-         settling=true
-         -- Invalidate the old chart immediately, even when the client still
-         -- returns it during the zone event. Re-read at bounded arrival points.
--        byNPC,lootByNPC,lootReceiptByNPC,indexedLootMode={},{},{},nil
-+        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,indexedLootMode={},{},{},{},nil
-         refreshPlates();refreshVisibleTooltip()
-         if C_Timer and type(C_Timer.After)=="function" then
-             for _,delay in ipairs({.15,.65}) do
-@@ -482,7 +552,7 @@
-             if active then
-                 active=false;zoneGeneration=zoneGeneration+1;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
-                 frame:UnregisterAllEvents()
--                byNPC,lootByNPC,lootReceiptByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},nil,nil,nil,nil
-+                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},nil,nil,nil,nil
-                 for _,m in pairs(plates) do read(m.Hide,m) end
-                 refreshVisibleTooltip()
-                 watchedTooltip=nil
+-    if not bridge or bridge.version~=2 or type(bridge.SetManagedEnabled)~="function" then
+-        return not want, "Install or enable NQT Companion Snapshot Export, then reload WoW."
+-    end
+-    bridge.GetReadyTurnIn=want and AT.GetReadyQuestTurnInPoint or nil
+-    if want and AT.GetObservedQuestObjectiveSpots then
+-        bridge.GetObjectiveLocations=AT.GetObservedQuestObjectiveSpots
+-    else
+-        bridge.GetObjectiveLocations=nil
+-    end
+-    local ok,result=pcall(bridge.SetManagedEnabled,want)
+-    if not ok or result~=true then return false,"The Companion signal could not start. Reload WoW and check AddOns." end
+-    return true
+-end
+-
+-function AT.GetCompanionStatus()
+-    if not AT.db.companionEnabled then return "Live sync is off." end
+-    if not AT.db.enabled then return "Live sync is paused with Nexus Quest Tools." end
+-    local bridge=NQTCompanionBridge
+-    if bridge and bridge.version==2 and type(bridge.IsEnabled)=="function" and bridge.IsEnabled() then
+-        return "Signal on. Open NQT Companion from your desktop."
+-    end
+-    return "Exporter not available. Enable NQT Companion Snapshot Export in AddOns."
+-end
+-
+ local function safeInit(label, fn)
+     if not fn then return end
+     local ok, err = pcall(fn)
+@@ -182,6 +151,7 @@
+         safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
+         AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
+         AT.db.questHUDCompact = nil
++        AT.db.companionEnabled = nil -- Retire the old optional desktop integration setting.
+         local oldBarScale = AT.db.friendlyBarScale
+         if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then
+             if type(AT.db.friendlyBarWidth)~="number" then AT.db.friendlyBarWidth=math.floor(64*oldBarScale/100+.5) end
+@@ -221,7 +191,8 @@
+         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
+         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
+         safeInit("Smart Buff", AT.InitSmartBuff)
+-        safeInit("Companion", AT.RefreshCompanion)
++        safeInit("Character gear", AT.RefreshCharacterGear)
++        safeInit("Character stats", AT.RefreshCharacterStats)
+         safeInit("Player ILVL", AT.RefreshPlayerILVL)
+         safeInit("Flight timer", AT.RefreshFlightTimer)
+         safeInit("Settings", AT.InitOptions)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1803
-+## Version: 1.5.1804
+-## Version: 1.5.1804
++## Version: 1.5.1805
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -6177,6 +6177,142 @@
- local nativeWorldRecordFields={"objectiveID","objectiveId"}
- local nativeWorldOtherFields={"itemID","itemId","gameObjectID","gameObjectId","worldObjectID","worldObjectId",
-     "areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId","criteriaTreeID","criteriaTreeId","spellID","spellId"}
-+-- Passive Unit-tooltip guidance for the current native TalkTo record and an
-+-- independently witnessed outdoor chart. No spawn position, action or target.
-+-- Efficient Games (CC BY 4.0); current native objectives and prior/current
-+-- creature sightings are joined by exact ID, not by localized name.
-+AT.VerifiedWorldQuestContacts={
-+  [91209]={"Continue Your Training","0000000000000010","Horde",
-+    {1420,462329,246152,0,"report to shari stilwell in brill","Report to Shari Stilwell","Shari Stilwell"},
-+  },
-+  [91294]={"Touring the Grounds","0000000000000010","Horde",
-+    {1420,462436,246389,0,"speak with hilda the breaker","Speak with Hilda the Breaker","Hilda the Breaker"},
-+    {1420,462437,246393,1,"speak with jorin croge","Speak with Jorin Croge","Jorin Croge"},
-+    {1420,462438,246394,2,"speak with ander solliden","Speak with Ander Solliden","Ander Solliden"},
-+    {1420,462439,246378,3,"speak with danitha morr","Speak with Danitha Morr","Danitha Morr"},
-+  },
-+  [91697]={"Meet the Elders","ffffffffffffffff","",
-+    {2482,463240,256650,1,"elder pinespeaker met","Speak with Elder Pinespeaker","Elder Pinespeaker"},
-+    {2482,470295,256627,0,"elder mistpaw met","Speak with Elder Mistpaw","Elder Mistpaw"},
-+  },
-+  [92514]={"Welcome to Shen'dar Village","aa2aaaaa4e0ab3b2","Horde",
-+    {2521,464991,251902,4,"speak with illaya amberwind","Speak with Illaya Amberwind","Illaya Amberwind"},
-+    {2521,468024,254089,0,"speak with the innkeeper","Speak with Coriella Calmbreeze","Coriella Calmbreeze"},
-+  },
-+  [92679]={"Blood Tithe","ffffffffffffffff","",
-+    {2521,465404,252800,2,"find aamelia windfield","Find Aamelia Windfield","Aamelia Windfield"},
-+  },
-+  [92947]={"Making Our Move","ffffffffffffffff","",
-+    {2521,465935,253576,3,"report to hyusaa quickbreeze","Report to Hyusaa Quickbreeze","Hyusaa Quickbreeze"},
-+  },
-+  [93065]={"Prepare for Battle","ffffffffffffffff","",
-+    {2521,466031,253844,2,"find valennia on the road","Find Valennia Stormfist","Valennia Stormfist"},
-+  },
-+  [93739]={"Exploring the Horde","0000000200000000","Horde",
-+    {1454,479025,10540,1,"speak with vol'jin","Speak with Vol'jin","Vol'jin"},
-+    {1456,479026,3057,2,"speak with cairne bloodhoof","Speak with Cairne Bloodhoof","Cairne Bloodhoof"},
-+  },
-+  [93836]={"The Fate of Zephras","aa2aaaaa4e0ab3b2","Horde",
-+    {2521,467567,252476,3,"speak with talaanis shadowsong","Speak with Talaanis Shadowsong","Talaanis Shadowsong"},
-+  },
-+  [93926]={"The Western Watch","ffffffffffffffff","",
-+    {2521,467938,252155,0,"check in on the western watchtower in the shen'dar highlands","Check in with Peacekeeper Vaaniel","Peacekeeper Vaaniel"},
-+  },
-+  [93963]={"Exploring the Alliance","0000000100000000","Alliance",
-+    {1455,479019,2784,2,"speak with king magni bronzebeard","Speak with King Magni Bronzebeard","King Magni Bronzebeard"},
-+    {1457,479020,7999,3,"speak with tyrande whisperwind","Speak with Tyrande Whisperwind","Tyrande Whisperwind"},
-+  },
-+  [96989]={"Your First Riding Raptor","0000000000000080","Horde",
-+    {1411,474663,267291,4,"emerald riding raptor","Inspect Emerald Riding Raptor","Emerald Riding Raptor"},
-+    {1411,474664,267297,5,"turquoise riding raptor","Inspect Turquoise Riding Raptor","Turquoise Riding Raptor"},
-+    {1411,474665,267298,6,"violet riding raptor","Inspect Violet Riding Raptor","Violet Riding Raptor"},
-+  },
-+  [96996]={"Your First Riding Galestrider","0000000300000000","",
-+    {2521,474683,267304,4,"empyrean galestrider","Inspect Empyrean Galestrider","Empyrean Galestrider"},
-+    {2521,474684,267305,5,"stormy galestrider","Inspect Stormy Galestrider","Stormy Galestrider"},
-+    {2521,474685,267306,6,"umber galestrider","Inspect Umber Galestrider","Umber Galestrider"},
-+  },
-+  [96997]={"A Steed in Death as They Were in Life","0000000000000010","Horde",
-+    {1420,474689,267357,4,"red skeletal horse","Inspect Red Skeletal Horse","Red Skeletal Horse"},
-+    {1420,474690,267364,5,"brown skeletal horse","Inspect Brown Skeletal Horse","Brown Skeletal Horse"},
-+    {1420,474691,267358,6,"blue skeletal horse","Inspect Blue Skeletal Horse","Blue Skeletal Horse"},
-+    {1420,474740,267354,0,"black skeletal horse","Inspect Black Skeletal Horse","Black Skeletal Horse"},
-+  },
-+  [99216]={"An Epic Ride","0000000300000000","",
-+    {2521,479647,265762,0,"swift empyrean galestrider","Inspect Swift Empyrean Galestrider","Swift Empyrean Galestrider"},
-+    {2521,479648,265761,1,"swift stormy galestrider","Inspect Swift Stormy Galestrider","Swift Stormy Galestrider"},
-+    {2521,479649,265760,2,"swift umber galestrider","Inspect Swift Umber Galestrider","Swift Umber Galestrider"},
-+  },
-+}
-+local worldContactMaps={}
-+for _,q in pairs(AT.VerifiedWorldQuestContacts) do
-+    for i=4,#q do worldContactMaps[q[i][1]]=true end
-+end
-+function AT.IsWorldQuestContactMap(map)
-+    return pos(map) and worldContactMaps[map]==true
-+end
-+local worldContactQuestFields={"questID","questId"}
-+local worldContactTypeFields={"objectiveType","typeId","typeID"}
-+local function worldContactCounter(o,qid,r)
-+    if not public(o,"table") or not public(o.text,"string") or #o.text>190
-+        or not public(o.type,"string") or not public(o.finished,"boolean")
-+        or not nativeActionIdentity(o,worldContactQuestFields,qid)
-+        or not nativeActionIdentity(o,worldContactTypeFields,3)
-+        or not nativeActionIdentity(o,nativeWorldRecordFields,r[2])
-+        or not nativeActionIdentity(o,nativeWorldNPCFields,r[3]) then return end
-+    local kind=o.type
-+    if kind~="talk" and kind~="talkTo" and not (kind=="monster" and public(o.objectiveType,"number") and o.objectiveType==3) then return end
-+    local slot=o.storageIndex
-+    if not public(slot,"nil") and (not public(slot,"number") or slot~=r[4]) then return end
-+    local got,need=o.numFulfilled,o.numRequired
-+    if not public(got,"number") or not public(need,"number") or need~=1 or got~=(o.finished and 1 or 0) then return end
-+    for _,key in ipairs(nativeWorldOtherFields) do
-+        if not public(o[key],"nil") then return end
-+    end
-+    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
-+        local x=o[key]
-+        if not public(x,"nil") and (not public(x,"boolean") or x==(key~="isAvailable")) then return end
-+    end
-+    local caption=o.text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-+    if caption:find("[|%c]") then return end
-+    local n,d=caption:match("(%d+)%s*/%s*(%d+)")
-+    if n and (tonumber(n)~=got or tonumber(d)~=need) then return end
-+    caption=cleanObjective(caption)
-+    return caption and caption:gsub("[%.!]+$","")==r[5]
-+end
-+function AT.GetVerifiedWorldQuestContacts(qid,map,title,list)
-+    local q=AT.VerifiedWorldQuestContacts[qid]
-+    if not q or title~=q[1] or not public(list,"table") or #list>32 or not english() then return end
-+    local b,v=cohortClientBuild()
-+    if b~=71346 or not public(v,"string") or v~="1.60.1" then return end
-+    local side=value(UnitFactionGroup,"player")
-+    if side~="Alliance" and side~="Horde" or q[3]~="" and side~=q[3] then return end
-+    if q[2]~="ffffffffffffffff" then
-+        local ok,_,_,race=pcall(UnitRace,"player")
-+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-+            or value(AT.QuestCatalogRaceAllows,q[2],race,side=="Horde" and 2 or 1)~=true then return end
-+    end
-+    local rows
-+    for i=4,#q do
-+        local r=q[i]
-+        if map==r[1] then
-+            local found
-+            for j=1,#list do
-+                local o=list[j]
-+                if worldContactCounter(o,qid,r) then
-+                    if found then found=nil;break end
-+                    found=o
-+                end
+@@ -107,6 +107,8 @@
+ SmartBuff.lua
+ PlayerXPBar.lua
+ PlayerILVL.lua
++CharacterGear.lua
++CharacterStats.lua
+ Options.lua
+ 
+ 
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -2,7 +2,7 @@
+ local panel, minimapButton, checks, status, targetStatus, primaryChoice, markerStatus
+ local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
+ local playerILVLOpen
+-local homeTabButton,homeCategoryButton,companionStatus,ammoPreviewButton
++local homeTabButton,homeCategoryButton,ammoPreviewButton
+ local finderTabs={{"browser","Group Browser"},{"listing","Create Listing"},{"who","Who List"}}
+ local finderCategories={{"dungeons","Dungeons"},{"quests","Quests & Zones"},{"battlegrounds","Battlegrounds"},{"custom","Custom"}}
+ local function finderChoice(choices,key)
+@@ -37,7 +37,6 @@
+         checks.playerILVLFloating:SetEnabled(not not active)
+         playerILVLOpen:SetEnabled(not not active)
+     end
+-    if companionStatus and AT.GetCompanionStatus then companionStatus:SetText(AT.GetCompanionStatus()) end
+     if homeTabButton then
+         local show=AT.db.enabled and AT.db.dungeonFinderTools and AT.db.dungeonFinderHomeEnabled
+         checks.dungeonFinderHomeEnabled:SetEnabled(not not (AT.db.enabled and AT.db.dungeonFinderTools))
+@@ -90,6 +89,8 @@
+     -- Honor the global enable/pause immediately, even if a later unrelated
+     -- settings refresh reports a client error.
+     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
++    if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
++    if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
+     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
+     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
+     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
+@@ -117,7 +118,6 @@
+     if (AT.db.enabled==false or not AT.db.questHUDEnabled) and AT.CloseGrayQuestAbandon then AT.CloseGrayQuestAbandon() end
+     if AT.RefreshFriendlyDisplay then AT.RefreshFriendlyDisplay() end
+     if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
+-    if AT.RefreshCompanion then AT.RefreshCompanion() end
+     refreshPanel()
+     if minimapButton then
+         minimapButton.icon:SetDesaturated(not AT.db.enabled)
+@@ -341,10 +341,10 @@
+     rail:SetPoint("TOPLEFT",16,-86);rail:SetPoint("BOTTOMLEFT",16,16);rail:SetWidth(170)
+     surface(rail,.063,.056,.044)
+     shellText(rail,"CATEGORIES",14,-14,12,{.82,.69,.48})
+-    local names={"General","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Companion"}
+-    local subtitles={"Core behavior and navigation.","Targeting, pings, and action-bar shortcuts.",
++    local names={"General","Character","Auto Macro","Rank Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder"}
++    local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
+         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
+-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Read-only world map and quest log on a second screen."}
++        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder."}
+     local pages,tabs={},{}
+     local function showPage(which)
+         for i,page in ipairs(pages) do
+@@ -359,11 +359,11 @@
+         page:SetPoint("TOPLEFT",198,-86);page:SetPoint("BOTTOMRIGHT",-16,16)
+         surface(page,.072,.064,.051)
+         shellText(page,name,18,-15,20)
+-        if i~=5 then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
++        if name~="Classes" then shellText(page,subtitles[i],19,-42,13,{.78,.72,.61}) end
+         pages[i]=page
+         tabs[i]=setupButton(rail,name,146,12,-38-(i-1)*49,function()showPage(index)end,true,subtitles[i])
+     end
+-    local general, macro, rank, dungeon, classes, nameplates, bags, finder, companion = unpack(pages)
++    local general, character, macro, rank, dungeon, classes, nameplates, bags, finder = unpack(pages)
+     local function option(page, key, label, y, hint, x, width)
+         local check = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+         check:SetPoint("TOPLEFT", x or 14, controlY(y))
+@@ -384,15 +384,17 @@
+                 refreshPanel()
+                 return
+             end
+-            if key=="companionEnabled" then
+-                AT.db[key]=self:GetChecked() and true or false
+-                local ok,why=AT.RefreshCompanion()
+-                if not ok and why then AT.Say(why) end
++            local was=AT.db[key]
++            AT.db[key] = self:GetChecked() and true or false
++            if key == "characterGearILVL" or key == "characterShowEnchants" then
++                if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+                 refreshPanel()
+                 return
+-            end
+-            local was=AT.db[key]
+-            AT.db[key] = self:GetChecked() and true or false
++            elseif key == "characterStatsEdit" then
++                if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
++                refreshPanel()
++                return
 +            end
-+            if found and not found.finished then
-+                rows=rows or {}
-+                rows[#rows+1]=r
-+            end
-+        end
+             if key == "flightTimerEnabled" then
+                 AT.RefreshFlightTimer(true)
+                 refreshPanel()
+@@ -417,11 +419,26 @@
+         AT.AttachSettingsTooltip(check, label, hint)
+         checks[key] = check
+     end
+-    option(companion,"companionEnabled","Enable Companion",-2,
+-        "Broadcast your current map position and active quest log to NQT Companion on this PC. This adds a small grayscale signal at the bottom-left of WoW and never sends commands back. Off by default.")
+-    companionStatus=shellText(companion,"",19,-120,14,{.84,.76,.59})
+-    shellText(companion,"Requires the NQT Companion desktop app and snapshot exporter.",19,-149,13,{.78,.72,.61})
+-    shellText(companion,"You can browse the desktop map without enabling live sync.",19,-172,13,{.78,.72,.61})
++    local function characterCard(top,bottom,label)
++        local card=CreateFrame("Frame",nil,character,"BackdropTemplate")
++        card:SetPoint("TOPLEFT",14,top);card:SetPoint("TOPRIGHT",-14,top)
++        card:SetHeight(top-bottom)
++        surface(card,.091,.078,.057)
++        shellText(card,label,13,-12,14,{.95,.75,.42})
++        return card
 +    end
-+    return rows
-+end
-+
- function AT.GetVerifiedNativeWorldKillRows(qid,o,label,map,title)
-     local p=pos(qid) and AT.VerifiedNativeWorldKills and AT.VerifiedNativeWorldKills[qid]
-     if not p or not pos(map) or map~=p[2] or not public(title,"string") or title~=p[1] or not english()
---- a/NQT/README.md
-+++ b/NQT/README.md
-@@ -593,6 +593,8 @@
- 
- For this added cohort, exact English quest and creature identities plus same-chart corpse and death observations come from [Efficient Games' pinned Forever 71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Area wording paraphrases the native quest text; observations do not establish loot odds.
- 
-+World unit hover now labels verified next conversations and mount inspections for certain unfinished Forever b71346 quests, including the Elders, Bandarion Keep, Shen'dar Village, and faction capital contacts. The teal line appears for the specific live friendly creature in the observed outdoor chart, not on friendly nameplates or attackable targets. It disappears when you finish that objective. No automatic interaction, route or loot estimate. Uses [Efficient Games' current native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346) and [exact current/older Forever creature sightings](https://github.com/JIVESCORP/eg-link-output-wowf/tree/c1bf99bc2835bbe1b2dad82fb99f994c0cfffe33/data/wowf), both [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-+
- For selected active **Forever b71346** quests, Rank Quest explains how to use a supplied tool to finish the exact pending objective. This includes wards, water samples, required reagents, and golem activation. Each instruction disappears when its objective completes; the note does not check bag possession, press the item, target enemies, or draw a route. The data adapts [Efficient Games’ pinned native quest export](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
- 
- Rank Quest shows the exact recipient for selected single-item deliveries before the client marks the quest ready. Readable bag-only counts distinguish a carried item from one not in your bags; no inventory claim is made when that count is unavailable. Existing Ready to Turn In behavior, objectives, and tracking are unchanged. Recipient and item matches use [Efficient Games’ pinned native Forever b71346 exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++    characterCard(-66,-223,"EQUIPPED GEAR")
++    characterCard(-237,-358,"STATS & LAYOUT")
++    option(character,"characterGearILVL","Enable Ilvl on Gear",-22,
++        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
++    shellText(character,"Item level on each equipped icon.",61,-129,13,{.78,.72,.61})
++    option(character,"characterShowEnchants","Enable Show Enchants",-69,
++        "Show enchant names beside equipped gear. Flag missing enchants or gems only when the item's eligibility or open socket is known.",26,500)
++    shellText(character,"Enchant names and verified missing enhancements.",61,-184,13,{.78,.72,.61})
++    option(character,"characterStatsEdit","Enable Stats Edit",-164,
++        "Replace the Character stats pane with NQT's customizable view. Use Edit Stats in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
++    shellText(character,"Turn off to return to WoW's default stats panel.",61,-296,13,{.78,.72,.61})
++    shellText(character,"These options affect your Character window, not the group item-level list.",20,-378,13,{.78,.72,.61})
+     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
+     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
+     local classHelp={
