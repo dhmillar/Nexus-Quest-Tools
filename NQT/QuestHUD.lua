@@ -4788,7 +4788,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 local objectWork=not row.partyOnly and not done and call(AT.GetRankQuestExactObjectWork,row.id,o)
                 local objectItem=not row.partyOnly and not done and not item and not objectWork
                     and call(AT.GetRankQuestObjectItemState,row.id,o)
-                local acquisition=not done and (objectWork or objectItem or call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o))
+                local acquisition,unused,campingSkill
+                if not done then
+                    acquisition=objectWork or objectItem
+                    if not acquisition then
+                        acquisition,unused,campingSkill=call(AT.GetQuestObjectiveAcquisitionHint,row.id,item,o,
+                            not row.partyOnly and lifecycle.campingView or nil)
+                    end
+                end
                 local fieldHint=not row.partyOnly and not done and not acquisition
                     and (call(AT.GetRankQuestNativeFieldHint,row.id,o)
                         or call(AT.GetRankQuestExplorationHint,row.id,o,list))
@@ -4873,6 +4880,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         acquisition,fusedToolMethod,knownToolMethods=lifecycle.mergeShownRankTool(row.id,item,acquisition,list,toolMerge)
                     end
                     add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
+                    if id(campingSkill) and lifecycle.campingView then lifecycle.campingView.shown[campingSkill]=true end
                 elseif names and #names>0 then
                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
                     if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
@@ -5681,6 +5689,28 @@ function lifecycle.standingChanged()
     end
 end
 
+function lifecycle.campingSet(wanted)
+    if not lifecycle.watcher or lifecycle.campingActive==wanted then return end
+    local fn=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
+    if type(fn)=="function" and pcall(fn,lifecycle.watcher,"SKILL_LINES_CHANGED") then
+        lifecycle.campingActive=wanted
+    end
+end
+function lifecycle.campingStop()
+    lifecycle.campingView=nil
+    lifecycle.campingSet(false)
+end
+function lifecycle.campingChanged()
+    if not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
+        or hud.IsVisible and not hud:IsVisible() then return end
+    local batch=lifecycle.campingView
+    if not batch then return end
+    for skill in pairs(batch.shown) do
+        local now=call(AT.ReadRankCampingBaseSkill,skill) or false
+        if now~=batch.ranks[skill] then pushRefresh();return end
+    end
+end
+
 local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
@@ -5940,6 +5970,13 @@ local function arrange()
     local feeView={maximum=0}
     lifecycle.feeView=feeView
     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
+    if type(AT.ReadRankCampingBaseSkill)=="function" then
+        local view=lifecycle.campingView
+        if view then
+            for skill in pairs(view.ranks) do view.ranks[skill]=nil end
+            for skill in pairs(view.shown) do view.shown[skill]=nil end
+        else lifecycle.campingView={ranks={},shown={}} end
+    else lifecycle.campingStop() end
     for _,e in ipairs(visual) do
         if e.group then
             shownGroups=shownGroups+1
@@ -6103,6 +6140,7 @@ local function arrange()
     end
     lifecycle.bankCountPass=nil
     lifecycle.standingSet(lifecycle.standingView and next(lifecycle.standingView.pointGoals)~=nil or false)
+    lifecycle.campingSet(lifecycle.campingView and next(lifecycle.campingView.shown)~=nil or false)
     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
     for n=shownRows+1,#hud.rows do
         local row=hud.rows[n]
@@ -6321,7 +6359,7 @@ function AT.RefreshQuestHUD()
         lifecycle.clockStop()
         lifecycle.feeView=nil
         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
-        lifecycle.standingStop()
+        lifecycle.standingStop();lifecycle.campingStop()
     end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
@@ -6818,7 +6856,7 @@ function AT.InitQuestHUD()
     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
     hud:SetScript("OnShow",lifecycle.clockViewport)
     hud:SetScript("OnHide",function()
-        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop()
+        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop();lifecycle.campingStop()
     end)
     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
@@ -6849,6 +6887,7 @@ function AT.InitQuestHUD()
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
+        if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
         if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
             if event~="PLAYERBANKSLOTS_CHANGED" then lifecycle.bankOpen=event=="BANKFRAME_OPENED" end
             if lifecycle.bankInterest and hud:IsShown() and not AT.db.questHUDCollapsed then pushRefresh() end

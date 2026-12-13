@@ -54,10 +54,10 @@ local function samePreview(a,b)
     local p,q=a.token,b.token
     if p or q then
         if type(p)~="table" or type(q)~="table" then return false end
-        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID"}) do
+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
             if p[k]~=q[k] then return false end
         end
-        if (p.prepContactCompare or p.inPerson) and p.exactPickupXP~=q.exactPickupXP then return false end
+        if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
     end
     if (a.dungeonRewardCourse or b.dungeonRewardCourse)
         and not AT.SameLevelingDungeonRewardCourse(a.dungeonRewardCourse,b.dungeonRewardCourse) then return false end
@@ -612,7 +612,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 c.otherPickup:SetShown(c.prepSibling~=nil)
                 box(c.use,c,width-124,actionY,112,24)
                 c.preview:SetShown(not not p and not preview and (not bag or p.disposition=="actionable"))
-                local openedOffer=p and dungeon and p.token and p.token.inPerson
+                local openedOffer=p and dungeon and p.token and (p.token.inPerson or p.token.earlyMenu)
                 c.use.caption:SetText(chapterVisible and "Follow chapter" or openedOffer and "Review in guide"
                     or dungeon and "Use prep plan" or short and "Use next level"
                     or oneSlot and "Use one-slot plan" or steady and "Use zone plan" or "Use this plan")

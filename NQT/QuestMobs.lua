@@ -466,10 +466,10 @@ local function worldObjectAcquisitionHint(qid,item,objective)
     end
     return action[3]
 end
-function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective)
+function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective,campingView)
     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
-    local training=AT.GetRankQuestNativeTrainingHint(qid,item,objective)
-    if training then return training end
+    local training,skill=AT.GetRankQuestNativeTrainingHint(qid,item,objective,campingView)
+    if training then return training,nil,skill end
     local objectAction=worldObjectAcquisitionHint(qid,item,objective)
     if objectAction then return objectAction end
     -- Native Ley of the Land: this collection is performed with the supplied wand.
@@ -2001,7 +2001,53 @@ local function nativeTrainingProgress(o,group,wantDone)
     if left and (tonumber(left)~=(wantDone and 1 or 0) or tonumber(right)~=1) then return false end
     return true
 end
-function AT.GetRankQuestNativeTrainingHint(qid,item,o)
+-- Use current unmodified skill ranks, not temporary bonuses or another
+-- profession's similarly named line. No learned/ready state is inferred.
+local campingSkillLines={
+    Alchemy=171,Blacksmithing=164,Enchanting=333,Engineering=202,["First Aid"]=129,Fishing=356,
+    Herbalism=182,Leatherworking=165,Mining=186,Skinning=393,Tailoring=197,
+}
+function AT.ReadRankCampingBaseSkill(skill)
+    if not pos(skill) then return end
+    local api=C_SkillInfo
+    local data=value(api and api.GetSkillLineInfoByID,skill)
+    if not public(data,"table") or not pos(data.skillID) or data.skillID~=skill
+        or not public(data.isHeader,"boolean") or data.isHeader then return end
+    local rank=data.rank
+    if public(rank,"number") and rank>=0 and rank<=1000 and rank%1==0 then return rank end
+end
+local function exactCampingSkillCard(qid,o,view,p)
+    if not public(view,"table") or not public(view.ranks,"table")
+        or not nativeActionIdentity(o,{"questID","questId"},qid)
+        or not nativeActionIdentity(o,{"objectiveType","typeId","typeID"},14) then return end
+    local name=p[4]:match("^Camping 101: (.+)$")
+    local line=campingSkillLines[name]
+    if not line or p[1][3]~="raise your "..name:lower().." skill to 20" then return end
+    local Q=C_QuestLog
+    local ix=value(Q and Q.GetLogIndexForQuestID,qid)
+    local info=pos(ix) and value(Q and Q.GetInfo,ix)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[4]
+        or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden) then return end
+    local function clear(status)
+        return public(status,"nil") or public(status,"boolean") and not status or public(status,"number") and status==0
+    end
+    if not clear(info.isComplete) then return end
+    for _,flag in ipairs({"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
+        local fn=Q and Q[flag]
+        if public(fn,"function") then
+            local ok,state=pcall(fn,qid)
+            if not ok or not clear(state) or flag=="ReadyForTurnIn" and public(state,"nil") then return end
+        elseif flag=="ReadyForTurnIn" or not public(fn,"nil") then return end
+    end
+    local rank=view.ranks[line]
+    if rank==nil then
+        rank=AT.ReadRankCampingBaseSkill(line)
+        view.ranks[line]=rank or false
+    end
+    return line,rank
+end
+function AT.GetRankQuestNativeTrainingHint(qid,item,o,campingView)
     local p=pos(qid) and nativeTrainingObjectives[qid]
     if not p or not public(item,"nil") or not english() then return end
     local sit=nativeTrainingProgress(o,p[1],false)
@@ -2050,7 +2096,16 @@ function AT.GetRankQuestNativeTrainingHint(qid,item,o)
     end
     -- The native criterion is profession skill, not purchased training or
     -- readiness for the recipe. It does not have to be trained at this NPC.
-    return "At skill 20, speak with "..(p[6]=="Strange Hermit" and "the " or "")..p[6]..place.." for the camping recipe"
+    local trainer=(p[6]=="Strange Hermit" and "the " or "")..p[6]..place
+    local line,rank=exactCampingSkillCard(qid,o,campingView,p)
+    if public(rank,"number") then
+        if rank<20 then
+            return ("Base skill %d/20. Then speak with %s for the camping recipe"):format(rank,trainer),line
+        end
+        -- The objective is still pending. Only WoW can mark it complete.
+        return ("Base skill %d (needs 20). Speak with %s for the camping recipe"):format(rank,trainer),line
+    end
+    return "At skill 20, speak with "..trainer.." for the camping recipe",line
 end
 
 -- One read-only next step for exact, active tool quests. Match live identities,

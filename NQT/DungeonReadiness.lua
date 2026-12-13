@@ -429,20 +429,104 @@ local function questOnlyCandidate(q,place)
     local memberships=safe(AT.ForeverDungeonsForQuest,id)
     return usable(memberships,"table") and #memberships==1 and memberships[1]==place.name
 end
-local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld)
+-- The same signed below-band pickup can be available in an opened
+-- native NPC menu before its detail is selected. No menu entry proves
+-- instance access or a reward beyond this one quest.
+local function readEarlyBandMenu(map,method,memo)
+    if memo[method]~=nil then return memo[method] or nil end
+    memo[method]=false
+    local locale=safe(GetLocale)
+    local v,b=safe(GetBuildInfo)
+    b=(type(b)=="string" or type(b)=="number") and tonumber(b)
+    if not ((locale=="enUS" or locale=="enGB") and v=="1.60.1"
+        and (b==71139 or b==71309 or b==71346) and chart(map)
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and safe(IsInRaid)==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    local gossip,greeter,detail=_G.GossipFrame,_G.QuestFrameGreetingPanel,_G.QuestFrameDetailPanel
+    local api=C_GossipInfo
+    local isGossip=method=="gossip"
+    local pane,unit,count
+    if isGossip then pane,unit,count=gossip,"npc",field(api,"GetNumAvailableQuests")
+    else pane,unit,count=greeter,"questnpc",_G.GetNumAvailableQuests end
+    local function visible()
+        return safe(field(pane,"IsVisible"),pane)==true
+            and (not isGossip or safe(field(pane,"IsShown"),pane)==true)
+            and safe(field(detail,"IsVisible"),detail)~=true
+            and (isGossip and safe(field(greeter,"IsVisible"),greeter)~=true
+                or not isGossip and safe(field(gossip,"IsVisible"),gossip)~=true)
+    end
+    if not visible() or safe(UnitExists,unit)~=true or safe(UnitIsPlayer,unit)~=false then return end
+    local guid,actor=safe(UnitGUID,unit),safe(UnitName,unit)
+    local npc=title(guid) and #guid<=128 and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+    local n=safe(count)
+    if not (title(actor) and positive(npc) and positive(n) and n<=128) then return end
+    local byID,seen={},0
+    if isGossip then
+        local list=safe(field(api,"GetAvailableQuests"))
+        if not usable(list,"table") then return end
+        for i,r in pairs(list) do
+            local id,name,level=field(r,"questID"),field(r,"title"),field(r,"questLevel")
+            local ignored,trivial=field(r,"isIgnored"),field(r,"isTrivial")
+            if not (positive(i) and i<=n and positive(id) and not byID[id] and title(name)
+                and (ignored==true or ignored==false) and (trivial==true or trivial==false)) then return end
+            byID[id]={title=name,level=level,available=ignored==false and trivial==false}
+            seen=seen+1
+            if seen>n then return end
+        end
+    else
+        for i=1,n do
+            local trivial,_,_,_,id=safe(_G.GetAvailableQuestInfo,i)
+            local name=safe(_G.GetAvailableTitle,i)
+            if not (positive(id) and not byID[id] and title(name)
+                and (trivial==0 or trivial==1 or trivial==true or trivial==false)) then return end
+            byID[id]={title=name,available=trivial==false or trivial==0}
+            seen=seen+1
+        end
+    end
+    if seen~=n or safe(count)~=n or not visible() or safe(UnitGUID,unit)~=guid
+        or safe(UnitName,unit)~=actor or safe(UnitExists,unit)~=true or safe(UnitIsPlayer,unit)~=false
+        or safe(C_Map and C_Map.GetBestMapForUnit,"player")~=map then return end
+    local menu={guid=guid,npc=npc,actor=actor,offers=byID}
+    memo[method]=menu
+    return menu
+end
+
+local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld,menuMemo)
     if not (state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
         and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor) and xy(p.x,p.y)) then return end
     local id=q.id
     if below then
-        -- Below the normal run range, only the current exact native
-        -- detail, with the individual quest's own minimum met, qualifies.
+        -- Below the normal run range, require the individual minimum
+        -- and an exact current native offer, not just a map marker.
         local def=field(AT.ForeverLevelGuideQuests,id)
         local minimum,live=field(def,1),safe(UnitLevel,"player")
         if not (positive(minimum) and field(q,"min")==minimum and positive(live)
             and live>=minimum and live<place.lo and result.rawPlayerMap==map
             and field(result.completed,id)==false
             and safe(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,id)==false
-            and p.method=="detail" and field(q,"journeyLiveOfferEntity")==p.entity) then return end
+            and field(q,"journeyLiveOfferEntity")==p.entity) then return end
+        if p.method~="detail" then
+            if not (p.method=="gossip" or p.method=="greeting") then return end
+            local Q=C_QuestLog
+            local here=field(result,"pickupDialogue")
+            local faction=safe(UnitFactionGroup,"player")
+            local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+            if not (side and here and here.owner==owner and here.guid==guid and here.faction==faction
+                and field(q,"journeyLiveOfferActor")==p.actor and title(field(def,9)) and field(def,9)==q.name
+                and field(q,"verifiedLevel")==true and field(q,"eligible")==true
+                and field(q,"journeyOffers") and q.journeyOffers[result.currentPlaceID]==p.method
+                and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+                and safe(Q and Q.IsRepeatableQuest,id)==false) then return end
+            local menu=readEarlyBandMenu(map,p.method,menuMemo)
+            local offer=menu and menu.offers[id]
+            local difficulty=offer and safe(Q and Q.GetQuestDifficultyLevel,id)
+            if not (positive(difficulty) and difficulty==q.level and offer and menu.npc==p.entity and menu.actor==p.actor and offer.available
+                and offer.title==q.name and (p.method~="gossip" or offer.level==q.level)
+                and positive(q.exactXP) and safe(_G.GetQuestLogRewardXP,id)==q.exactXP) then return end
+            local who,entity=safe(AT.MatchLevelGuideMapOfferContact,id,map,p.x,p.y,side)
+            if who~=p.actor or entity~=p.entity then return end
+            return true,menu.guid,difficulty
+        end
     end
     return true
 end
@@ -493,13 +577,14 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
     local questOnly=inspectScene and scope and (plan.belowBand or plan.aboveBand)
         and inside==false and safe(UnitOnTaxi,"player")==false and positive(result.currentMap)
         and positive(safe(AT.GetLevelGuideFreeSlots,C_QuestLog,result))
+    local earlyMenus=questOnly and {}
     local function add(q,lockedTable)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
         local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
         local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID,selectedBand)
         if selectedBand and state=="pickup" then
-            if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld) then
+            if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld,earlyMenus) then
                 state="quest_only_pickup"
             else state,proof="out_of_band",nil end
         end
@@ -1013,15 +1098,15 @@ end
 -- Instance bands are recommendations for the run, not proof that an
 -- individual quest is unavailable. The cross-activity provider can
 -- recover an exact pickup outside that band, not entry or a run's XP.
-local function outsideBandPickup(result,place,owner,guid,map,below)
+local function outsideBandPickup(result,place,owner,guid,map,below,earlyMenus)
     local best,step
     for _,q in ipairs(place.quests) do
         local id=field(q,"id")
         if questOnlyCandidate(q,place) then
             local state,p,stillUnheld=assess(q,result,place,{},false,true)
-            if exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld)
-                and (not best or q.exactXP>best.quest.exactXP or q.exactXP==best.quest.exactXP and id<best.quest.id) then
-                best={proof=p,quest=q,stillUnheld=true}
+            local valid,menuGUID,menuLevel=exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld,earlyMenus)
+            if valid and (not best or q.exactXP>best.quest.exactXP or q.exactXP==best.quest.exactXP and id<best.quest.id) then
+                best={proof=p,quest=q,stillUnheld=true,earlyMenuGUID=menuGUID,earlyMenuLevel=menuLevel}
                 step={kind="pick_up",questID=id,label="Pick up "..(title(q.name) and q.name or ("Quest #"..id)).." from "..p.actor..".",
                     mapID=map,x=p.x,y=p.y,actor=p.actor,evidenceKind="verified_pickup_point"}
             end
@@ -1142,7 +1227,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         or not positive(map) or snapshot.currentMap~=map
         or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
-    local courses={}
+    local courses,earlyMenus={},{}
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
@@ -1152,7 +1237,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
             if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true
                 and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
                 and number(context.slots) and context.slots>=1 then
-                step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand)
+                step,verifiedRow=outsideBandPickup(snapshot,place,owner,guid,map,plan.belowBand,earlyMenus)
                 above=verifiedRow~=nil and plan.aboveBand
                 below=verifiedRow~=nil and plan.belowBand
             end
@@ -1198,7 +1283,9 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                         rawMapID=(above or below or inPerson) and snapshot.rawPlayerMap or nil,
                         prepAboveBand=above or nil,prepBelowBand=below or nil,
                         minPickupLevel=below and quest.min or nil,inPerson=inPerson and true or nil,
-                        actorGUID=inPerson and openDetailActor or nil,
+                        actorGUID=inPerson and openDetailActor or verifiedRow and verifiedRow.earlyMenuGUID or nil,
+                        earlyMenu=below and verifiedRow.earlyMenuGUID~=nil or nil,
+                        earlyMenuLevel=below and verifiedRow.earlyMenuLevel or nil,
                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
                 local primary=list[#list]
                 if checked and not (above or below or inPerson or plan.openPickup) then

@@ -149,7 +149,9 @@ local function normalize(context,p)
                 and e.reportedXP==t.exactPickupXP and e.estimatedXP==0 and e.unknownRewards==0
                 and (not ready.prepBelowBand or id(t.minPickupLevel) and context.level>=t.minPickupLevel
                     and t.mapID==t.rawMapID
-                    and t.method=="detail")) then return end
+                    and (t.method=="detail" or t.earlyMenu==true and context.raid==false
+                        and (t.method=="gossip" or t.method=="greeting") and text(t.actorGUID) and id(t.earlyMenuLevel)
+                        and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity))) then return end
             -- Early preparation may pay later. It is not a way to earn
             -- a level now without independent proof of dungeon readiness.
             if ready.prepBelowBand then e.coversNextLevel=nil end
@@ -1743,7 +1745,7 @@ function AT.SameLevelingActivityChoice(before,after)
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID"}) do
+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
         if a[key]~=b[key] then return false end
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]
