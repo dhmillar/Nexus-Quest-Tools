@@ -5490,6 +5490,132 @@ do
     end
 end
 
+-- Exact item collection places named in the native b71346 quest briefing
+-- (Efficient Games, CC BY 4.0). No creature ID, map point, chance, or action.
+do
+    local catalog={
+        [559]={559,"Farren's Proof",267,"ffffffffffffffff","A",{{381400,3716,10,0,"murloc head","Collect these from the murlocs on the Western Strand. Southshore is the hand-in."}}},
+        [645]={645,"Trol'kalar",45,"aa2aaaaa4e0ab3b2","H",{{380934,4467,1,0,"sigil of ignaeus","The Sigil breaks the wards on Trollbane’s tomb in the Sanctum behind Stromgarde’s chapel."}}},
+        [662]={662,"Deep Sea Salvage",45,"ffffffffffffffff","",{{380613,4487,1,0,"maiden's folly charts","Search the sunken Maiden’s Folly in the reef for its charts, not the Spirit of Silverpine."},{380614,4489,1,1,"maiden's folly log","Search the sunken Maiden’s Folly in the reef for its log, not the Spirit of Silverpine."},{380615,4488,1,2,"spirit of silverpine charts","Search the sunken Spirit of Silverpine in the reef for its charts, not the Maiden’s Folly."},{380616,4490,1,3,"spirit of silverpine log","Search the sunken Spirit of Silverpine in the reef for its log, not the Maiden’s Folly."}}},
+        [959]={959,"Trouble at the Docks",718,"ffffffffffffffff","",{{380999,5334,1,0,"99-year-old port","Look for Mad Magglish in the Wailing Caverns; Bigglefuzz is back at Ratchet."}}},
+        [978]={978,"Moontouched Wildkin",702,"ffffffffffffffff","A",{{380964,12383,10,0,"moontouched feather","Pick up fallen feathers on the ground in Winterspring. Erelas Ambersky is the Rut’theran Village hand-in."}}},
+        [1003]={1003,"Buzzbox 525",148,"ffffffffffffffff","A",{{380986,5414,4,0,"grizzled scalp","Look for Grizzled Thistle Bears south of Auberdine, then put their scalps into Buzzbox 525."}}},
+        [1049]={1049,"Compendium of the Fallen",796,"00000002000000a2","H",{{381129,5535,1,0,"compendium of the fallen","Search inside Scarlet Monastery in Tirisfal Glades for the book; Sage Truthseeker is in Thunder Bluff."}}},
+        [1050]={1050,"Mythology of the Titans",796,"ffffffffffffffff","A",{{381122,5536,1,0,"mythology of the titans","Look in the Scarlet Monastery library for the book. Ironforge is the hand-in."}}},
+        [1080]={1080,"Covert Ops - Beta",406,"ffffffffffffffff","A",{{380924,5717,1,0,"venture co. letters","Find the letters in Windshear Mine at the east end of Windshear Crag; use the supplied instructions to set the distraction."}}},
+        [1360]={1360,"Reclaimed Treasures",1517,"ffffffffffffffff","A",{{381404,8027,1,0,"krom stoutarm's treasure","Open Krom Stoutarm’s labeled chest at the end of the North Common Hall in Uldaman."}}},
+        [2040]={2040,"Underground Assault",1581,"ffffffffffffffff","A",{{381849,7365,1,0,"gnoam sprecklesprocket","Recover the power supply from the working goblin shredder in the Deadmines; it is needed later in Gnomeregan."}}},
+        [2204]={2204,"Restoring the Necklace",1517,"55155555b1354c4d","A",{{381621,7672,1,0,"shattered necklace power source","Recover the power source from the strongest construct in Uldaman, then take it to Talvash del Kissel in Ironforge."}}},
+        [3822]={3822,"Krom'Grul",46,"ffffffffffffffff","H",{{381499,11058,1,0,"sha'ni's nose-ring","Search the caves and mines of Dreadmaul Rock for Krom’Grul, who has the nose ring."}}},
+        [4063]={4063,"The Rise of the Machines",1584,"ffffffffffffffff","",{{383356,11268,1,0,"head of argelmach","Recover the head from Golem Lord Argelmach in Blackrock Depths."},{383357,11269,10,1,"intact elemental core","Collect the cores from the Ragereaver Golems and Warbringer Constructs guarding Argelmach in Blackrock Depths."}}},
+        [4293]={4293,"A Sample of Slime...",1497,"ffffffffffffffff","H",{{383584,12234,5,0,"corrupted felwood sample","Collect slime samples in Felwood, then test them beside Chemist Fuely in the Undercity for the required corrupted samples."}}},
+        [4294]={4294,"... and a Batch of Ooze",1497,"ffffffffffffffff","H",{{383227,12236,5,0,"pure un'goro sample","Collect slime samples in Un’Goro Crater, then test them beside Chemist Fuely in the Undercity for the required pure samples."}}},
+        [5212]={5212,"The Flesh Does Not Lie",2017,"ffffffffffffffff","",{{382779,13174,20,0,"plagued flesh sample","Collect the flesh samples inside Stratholme. Betina Bigglezink is not where the samples come from."}}},
+        [5381]={5381,"Hand of Iruxos",405,"ffffffffffffffff","H",{{383299,13542,1,0,"demon box","Use the Demon Pick on the red crystal in Thunder Axe Fortress to reach the Demon Box."},{383300,14523,1,1,"demon pick","Keep the Demon Pick for the red crystal and return it with the Demon Box to Taiga Wisemane."}}},
+        [6135]={6135,"Duskwing, Oh How I Hate Thee...",139,"ffffffffffffffff","H",{{383449,15850,1,0,"patch of duskwing's fur","Look for Duskwing roaming north of Marris Stead. Recover the fur after defeating him."}}},
+        [6502]={6502,"Drakefire Amulet",1583,"ffffffffffffffff","H",{{383849,16663,1,0,"blood of the black dragon champion","Find General Drakkisath in his throne room beyond the Halls of Ascension in Blackrock Spire."}}},
+        [7068]={7068,"Shadowshard Fragments",2100,"ffffffffffffffff","H",{{384055,17756,10,0,"shadowshard fragment","Look for the purple rock creatures inside Maraudon. Uthel’nay is the Orgrimmar hand-in."}}},
+        [7070]={7070,"Shadowshard Fragments",2100,"ffffffffffffffff","A",{{384275,17756,10,0,"shadowshard fragment","Look for the purple rock creatures inside Maraudon. Archmage Tervosh is the Theramore hand-in."}}},
+        [7721]={7721,"Fuel for the Zapping",357,"ffffffffffffffff","",{{384151,18958,10,0,"water elemental core","Collect the cores from Sea Elementals and Sea Sprays along the Forgotten Coast of Feralas."}}},
+        [8949]={8949,"Falrin's Vendetta",2557,"ffffffffffffffff","",{{381816,21982,25,0,"ogre warbeads","Either Dire Maul or Blackrock Spire ogres can supply these beads. Take them to Falrin in the Dire Maul Athenaeum."}}},
+        [8970]={8970,"I See Alcaz Island In Your Future...",2079,"ffffffffffffffff","",{{384689,22094,20,0,"bloodkelp","Collect Bloodkelp from the Strashaz naga on Alcaz Island off Dustwallow Marsh. Blackrock Mountain is the hand-in."}}},
+        [89037]={89037,"Murloc Thieves",16,"55155555b1354c4d","A",{{459545,238385,1,0,"memory crystal","Razorgill has the Memory Crystal. Look near the Tower of Eldara on the coast of Azshara’s northern peninsula."}}},
+        [91725]={91725,"Stolen Enchanting Supplies",12,"ffffffffffffffff","A",{{463308,247805,5,2,"stolen enchanting supplies","Search the gnoll camps around Stone Cairn Lake. Blixie near the Tower of Azora is the hand-in."}}},
+        [91732]={91732,"Good Steel",12,"ffffffffffffffff","A",{{463347,247816,4,0,"mining tools","Look deeper inside Jasperlode Mine for the picks. Return them to Eastvale Logging Camp."}}},
+        [92834]={92834,"Avenged Tenfold",16593,"55155555b1354c4d","A",{{465649,255658,10,1,"al'aketh windstone charm","Look for Al’Aketh cultists north of Valanaar, at Gustberry Fields or the Shrine of Akir."}}},
+        [93831]={93831,"Sweetpaw Jam",616,"ffffffffffffffff","",{{470335,262818,30,0,"bear berries","Look for reddish Bear Berries near the shade of trees in Mount Hyjal."}}},
+        [94975]={94975,"A Token of Vengeance",16842,"aa2aaaaa4e0ab3b2","H",{{469490,267091,15,0,"cultist ear","Collect the ears from Twilight’s Hammer cultists inside Krol’dok Stronghold."}}},
+        [94983]={94983,"Twilight Mementos",16842,"55155555b1354c4d","A",{{469528,267234,8,0,"twilight bangle","Collect the bangles from Twilight’s Hammer cultists inside Krol’dok Stronghold."}}},
+        [95041]={95041,"Data Hoarders",1,"ffffffffffffffff","",{{469660,267413,7,0,"gnomeregan archival data","Search the snow outside Gnomeregan for the missing punch cards; this collection does not send you into the dungeon."}}},
+        [95216]={95216,"The New Plague",16611,"aa2aaaaa4e0ab3b2","H",{{474185,275443,1,0,"highly toxic strain","Witherfang is in the Ruins of Lordaeron above Undercity. Theodore Griffs in Undercity is the hand-in."}}},
+        [95425]={95425,"Unworthy Champion",16591,"aa2aaaaa4e0ab3b2","H",{{470558,269257,1,0,"skullbasher","Find Klunk in the cave east toward the water, according to Clugfist. Recover his weapon from Klunk."}}},
+        [95773]={95773,"Enemies in the Water",33,"aa2aaaaa4e0ab3b2","H",{{471244,270305,10,4,"brinescale trident","Search the offshore troll ruins near the ocean floor for Brinescale Skirmishers."}}},
+        [95788]={95788,"Magics of the Drowned City",16550,"55155555b1354c4d","A",{{471385,270343,5,4,"i'lalai fetish","Look for troll fetishes inside the Drowned City of I’lalai."}}},
+        [95789]={95789,"Shady Saltseers",16550,"ffffffffffffffff","",{{471326,270333,10,4,"voodoo-infused artifact","Recover the artifacts from Saltseer pirates inside the Drowned City."}}},
+        [96403]={96403,"Important Heirlooms",16919,"ffffffffffffffff","",{{473157,274289,8,0,"dwarven heirloom","Search the vaults of the Hall of Thanes for the lost dwarven heirlooms."}}},
+        [96772]={96772,"The Dragon's Journal",16620,"55155555b1354c4d","A",{{475392,276890,1,0,"recover the journal","Look deep inside the prison beneath Alcaz Island for the journal in draconic script."}}},
+        [96773]={96773,"The Coldbringer's Eye",722,"55155555b1354c4d","A",{{475419,276916,1,0,"the coldbringer's eye","Recover the scrying orb from deep inside the quilboar lair in Razorfen Downs."}}},
+        [96774]={96774,"Ancient Gurubashi Idol",16550,"aa2aaaaa4e0ab3b2","H",{{475468,276894,1,0,"ancient gurubashi idol","Mazu’kon points to the priests inside the Drowned City."}}},
+        [96776]={96776,"An'she's Radiance",2100,"aa2aaaaa4e0ab3b2","H",{{475473,277140,1,0,"an'she's radiance","In Maraudon, go past Earth Song Falls and look high in the giant-guarded chamber filled with white crystals."}}},
+        [97130]={97130,"Ancient Gurubashi Secrets",16550,"55155555b1354c4d","A",{{475166,276894,1,0,"ancient gurubashi idol","Search the Drowned City for the ritual idol used by the Gurubashi witch doctors."}}},
+        [97173]={97173,"Blackmaw Magic",16554,"55155555b1354c4d","A",{{475393,276893,1,0,"blackmaw ritual totem","Look for powerful Blackmaw shamans in Blackmaw Hold in the mountains overlooking Azshara."}}},
+        [97196]={97196,"The Coldbringer's Eye",722,"aa2aaaaa4e0ab3b2","H",{{475472,276916,1,0,"the coldbringer's eye","Recover the orb from the lair of Amnennar the Coldbringer in Razorfen Downs."}}},
+        [97198]={97198,"Blackmaw Magic",16554,"aa2aaaaa4e0ab3b2","H",{{475461,276893,1,0,"blackmaw ritual totem","Look for powerful Blackmaw shamans in Blackmaw Hold in the mountains overlooking Azshara."}}},
+    }
+    function AT.GetRankQuestAuthoredCollectionPlace(qid,item,o,list)
+        local p=pos(qid) and catalog[qid]
+        if not p or not pos(item) or not english() or not public(o,"table") or not public(list,"table")
+            or #list<1 or #list>25 or not public(o.finished,"boolean") or o.finished
+            or not public(o.text,"string") or #o.text>190 then return end
+        local caption=cleanObjective(o.text)
+        if not caption then return end
+        caption=caption:gsub("[%.!]+$","")
+        local r
+        for _,rule in ipairs(p[6]) do
+            if item==rule[2] and caption==rule[5] then if r then return end;r=rule end
+        end
+        if not r or not public(o.type,"string") or o.type~="item"
+            or not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldGenericSubject,item)
+            or not nativeActionIdentity(o,fieldItemSubject,item) or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+        for _,key in ipairs({"objectiveType","typeId","typeID"}) do
+            local v=o[key]
+            if not public(v,"nil") and (not public(v,"number") or v~=1) then return end
+        end
+        for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+            local v=o[key]
+            if not public(v,"nil") and (not public(v,"number") or v~=r[4]) then return end
+        end
+        for _,fields in ipairs(fieldTypedSubjects) do
+            if fields~=fieldItemSubject then
+                for _,key in ipairs(fields) do if not public(o[key],"nil") then return end end
+            end
+        end
+        for linked in o.text:gmatch("|Hitem:(%d+)") do if tonumber(linked)~=item then return end end
+        local need,done=o.numRequired,o.numFulfilled
+        if not public(need,"number") or need~=r[3] or not public(done,"number") or done%1~=0 or done<0 or done>=need then return end
+        local a,b=o.text:match("(%d+)%s*/%s*(%d+)")
+        if a and (tonumber(a)~=done or tonumber(b)~=need) then return end
+        local found=0
+        for _,sibling in ipairs(list) do
+            if not public(sibling,"table") or not (public(sibling.text,"nil") or public(sibling.text,"string")) then return end
+            if sibling==o then found=found+1 else
+                local other=cleanObjective(sibling.text)
+                if other and other:gsub("[%.!]+$","")==caption then return end
+            end
+        end
+        if found~=1 then return end
+        local build,version=cohortClientBuild()
+        if build~=71346 or version~="1.60.1" then return end
+        local Q=C_QuestLog
+        if value(Q and Q.IsOnQuest,qid)~=true or value(Q.ReadyForTurnIn,qid)~=false then return end
+        local title=value(Q.GetTitleForQuestID,qid)
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        if not public(title,"string") or title~=p[2] or not def or def[9]~=p[2] or def[3]~=p[3] or def[5]~=p[4] then return end
+        local index=value(Q.GetLogIndexForQuestID,qid)
+        local info=pos(index) and value(Q.GetInfo,index)
+        if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+            or not public(info.title,"string") or info.title~=title then return end
+        for _,key in ipairs({"isHidden","isHeader","isComplete"}) do
+            local v=info[key]
+            if not public(v,"nil") and (not public(v,"boolean") or v) then return end
+        end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
+            local reader=Q[key]
+            if type(reader)=="function" then
+                local ok,v=pcall(reader,qid)
+                if not ok or not public(v,"nil") and not (public(v,"boolean") and not v or public(v,"number") and v==0) then return end
+            end
+        end
+        local side=value(UnitFactionGroup,"player")
+        local key=side=="Alliance" and "A" or side=="Horde" and "H"
+        if not key or p[5]~="" and key~=p[5] or type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[4],race,key=="H" and 2 or 1)~=true then return end
+        return r[6]
+    end
+end
+
+
 -- Native b71346 objective instructions cross-checked against actual
 -- progress observations. This is a passive note, never an actor or GPS pin.
 do

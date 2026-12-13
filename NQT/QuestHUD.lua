@@ -5692,6 +5692,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         add(action,16,.56,.86,.83)
                     end
                 end
+                if not ready and not done and not row.partyOnly and item
+                    and not acquisition and not creditHint and not fieldHint and not delivery and not omitLoot then
+                    local place=call(AT.GetRankQuestAuthoredCollectionPlace,row.id,item,o,list)
+                    if is(place,"string") then add(place,16,.56,.86,.83) end
+                end
                 if not ready and not done and not row.partyOnly and not shownWitnessedField
                     and not acquisition and not creditHint and not fieldHint and not delivery
                     and not captureNames and not vendor and not findNpc and not omitLoot then

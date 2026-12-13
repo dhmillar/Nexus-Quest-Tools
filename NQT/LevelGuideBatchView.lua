@@ -648,7 +648,7 @@ local function verifiedTimedPickup(row,source,area,snapshot)
 end
 -- This first-action preference is not a new forecast or XP/hour rate.
 -- Prefer comparable exact work here when the competing payout requires
--- either a documented extra chart or only documented timed work. Mixed,
+-- a documented extra chart after pickup or only documented timed work. Mixed,
 -- ordinary, unknown or estimated alternatives keep their original rank.
 local function preferCoherentLocalPayout(candidates,snapshot,slots)
     local first=candidates[1]
@@ -657,19 +657,30 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
         and a.map~=snapshot.currentMap and id(slots) and id(a.preferredVerified)
         and a.preferredUnknown==0 and a.preferredEstimated==0
         and type(AT.GetLevelingLocalPayoutEvidence)=="function") then return end
-    local reported,count,destination,multiple,hasReport,kind=0,0
+    local reported,count,destination,multiple,hasReport,kind,departure=0,0
     for _,row in ipairs(a.rows) do
         if row.actionable and not row.partyDeferred and not knownNoXP(row) then
             local source=a.sources[row.id]
             local d=row.delivery
-            if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp)
-                and source and source.offerMap==a.map) then return end
-            if d and id(d.map) and d.map~=a.map and safeTitle(d.area) and (not kind or kind=="delivery") then
+            if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp) and source) then return end
+            if not d and not row.completionWindow and row.crossChartWork==a.name and safeTitle(row.crossChartWork)
+                and id(source.offerMap) and source.offerMap~=a.map and source.offerMap~=snapshot.currentMap
+                and source.offerPlaceID=="zone:"..source.offerMap and safeTitle(row.offerPlaceName)
+                and (not kind or kind=="field") then
+                -- The exact signed field assignment already proved a
+                -- different work chart. Compare that hurdle without adding an
+                -- ETA or making a pickup along the current path less useful.
+                kind,destination="field",a.name
+                if departure and departure~=row.offerPlaceName then multiple=true end
+                departure=row.offerPlaceName
+            elseif source.offerMap==a.map and d and id(d.map) and d.map~=a.map and safeTitle(d.area)
+                and (not kind or kind=="delivery") then
                 kind="delivery"
                 if destination and destination~=d.area then multiple=true end
                 destination=d.area
                 hasReport=hasReport or d.report
-            elseif not d and (not kind or kind=="timed") and verifiedTimedPickup(row,source,a,snapshot) then
+            elseif source.offerMap==a.map and not d and (not kind or kind=="timed")
+                and verifiedTimedPickup(row,source,a,snapshot) then
                 kind="timed"
             else return end
             reported,count=reported+row.xp,count+1
@@ -690,6 +701,7 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
                     table.insert(candidates,1,pick)
                     pick.area.payoutComparison={otherId=a.id,reported=xp,comparedReported=reported,
                         count=proof.count,comparedCount=count,destination=not multiple and destination or nil,report=hasReport or nil,
+                        fieldWork=kind=="field" or nil,pickupChart=kind=="field" and not multiple and departure or nil,
                         timed=kind=="timed" or nil,carriedPreparation=proof.carriedPreparation or nil}
                 end
             end
@@ -1502,7 +1514,11 @@ function AT.FormatLevelingDecisionLine(receipt)
     local a,b=receipt.recommended,receipt.compared
     if not b then return a.name..": "..receiptScope(a).."." end
     local r=receipt.localPayout
-    if r and r.carriedPreparation then
+    if r and r.fieldWork then
+        return ("%s: %s XP here%s. %s: %s XP after field work; pick up in %s. Travel time unknown.")
+            :format(a.name,rewardNumber(r.reported),r.carriedPreparation and " with materials in bags" or "",
+                b.name,rewardNumber(r.comparedReported),r.pickupChart or "other zones")
+    elseif r and r.carriedPreparation then
         return ("%s: %s XP reported; materials already in bags. %s: %s XP; %s unverified.")
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),r.timed and "timed work" or "onward travel")
     elseif r and r.timed then
@@ -1536,7 +1552,11 @@ local function showDecisionReceipt(button)
     line(decision.recommended)
     if decision.compared then line(decision.compared) end
     local r=decision.localPayout
-    if r and r.timed then
+    if r and r.fieldWork then
+        tip:AddLine(("%s reported XP from verified work and hand-in here. The %s XP alternative has pickups in %s before the objectives in %s. Travel time is unknown.")
+            :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),r.pickupChart or "other zones",decision.compared.name),
+            .85,.84,.75,true)
+    elseif r and r.timed then
         tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP from timed quests elsewhere. Finishing within those limits is not verified.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported)),.85,.84,.75,true)
     elseif r then
@@ -4691,7 +4711,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.reason.receipt=r
             if r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
-                upside=r.compared.name..(r.localPayout.timed and " / timed work"
+                upside=r.compared.name..(r.localPayout.fieldWork and " / pickup in another zone"
+                    or r.localPayout.timed and " / timed work"
                     or r.localPayout.report and " / off-chart hand-in" or " / onward delivery")
             elseif r and r.compared and not r.incompleteComparison then
                 local here=r.compared

@@ -10609,7 +10609,7 @@ local function exactDryPinFeeder(rows,from,to)
     -- target. Independent current hit, two scoped inverses and the default
     -- inverse must agree; do not grant a new chart/floor or arrival proof.
     local continent=world==0 and 1415 or 1414
-    local overview,overviewStarted,overviewStillOwns
+    local overview,overviewStarted,overviewStillOwns,overviewUsedScoped
     local function overviewProof(raw)
         if from.map==to.map or witness.follow or witness.reentry or witness.requiresReentry then return end
         -- Only a pre-existing, independently surveyed reverse row may
@@ -10628,6 +10628,8 @@ local function exactDryPinFeeder(rows,from,to)
         local signed=AT.NQTDB
         local tiles,components=D.tiles,signed.DryComponents
         local service=AT.IsActiveTownServiceWaypoint
+        local scopedPin,cell=apiMap.GetUserWaypointPositionForMap,AT.IsBundledRawStockWaypointCell
+        local usedScoped=false
         local types=Enum and Enum.UIMapType
         local zone,root=types and types.Zone or 3,types and types.Continent or 2
         local function typed(row,id,kind,parent)
@@ -10671,22 +10673,62 @@ local function exactDryPinFeeder(rows,from,to)
                 and clean(kind) and kind=="waypoint" and same(source,call(native))
                 and present() and live()
         end
-        return function(actual)
+        -- Only a clean missing position from the *unscoped* inverse can
+        -- use the dedicated stock placement read. Keep both positive
+        -- scoped inverses and the independently typed child hit.
+        local function dedicatedStock(a,b,wx,wy,child)
+            if not (typed(child,goal.map,zone,continent) and clean(scopedPin) and type(scopedPin)=="function"
+                and clean(cell) and type(cell)=="function" and rawequal(scopedPin,apiMap.GetUserWaypointPositionForMap)
+                and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+                and (a-wx)^2+(b-wy)^2<=1e-10) then return false end
+            local v=call(scopedPin,goal.map)
+            if not matches(goal,goal.map,v) then return false end
+            local w,p=call(forward,goal.map,v)
+            if not (finite(w) and w==world and clean(p) and p) then return false end
+            local x,y=call(p.GetXY,p)
+            return finite(x) and finite(y) and (a-x)^2+(b-y)^2<=1e-10
+                and call(cell,goal,world,a,b)==true and rawequal(scopedPin,apiMap.GetUserWaypointPositionForMap)
+                and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+        end
+        local function defaultProjection(V)
+            if not clean(inverse) or type(inverse)~="function" then return end
+            local ok,id,p=pcall(inverse,world,V)
+            if not ok or not clean(id) or not clean(p) then return end
+            if matches(goal,id,p) then return "exact" end
+            if p==nil and (id==nil or finite(id) and id==goal.map) then return "missing" end
+        end
+        local function verify(actual)
             if not same(actual,source) or not live() or not outside(InCombatLockdown)
                 or not outside(city,continent) or not outside(city,goal.map) or not outside(city,origin.map)
                 or not present() or not typed(call(info,continent),continent,root,947)
                 or not typed(call(info,goal.map),goal.map,zone,continent)
-                or not typed(call(info,origin.map),origin.map,zone,continent)
-                or not typed(call(hit,continent,source.x,source.y),goal.map,zone) then return false end
+                or not typed(call(info,origin.map),origin.map,zone,continent) then return false end
+            local child=call(hit,continent,source.x,source.y)
+            if not typed(child,goal.map,zone) then return false end
             local w,a,b=project(source)
             local W,u,v=project(goal)
             if w~=world or W~=world or not exact(a,b,u,v) then return false end
             local V=call(vector,a,b)
-            if not clean(V) or not V or not matches(goal,call(inverse,world,V))
-                or not matches(goal,call(inverse,world,V,goal.map))
+            if not clean(V) or not V then return false end
+            local default=defaultProjection(V)
+            if not default then return false end
+            if default=="missing" then usedScoped=true end
+            if not matches(goal,call(inverse,world,V,goal.map))
                 or not matches(source,call(inverse,world,V,continent)) then return false end
-            return owns()
-        end,owns
+            if usedScoped and (not dedicatedStock(a,b,u,v,child)
+                -- The stock read can race a populated but contradictory
+                -- inverse/hit. Reconfirm before using any geometry.
+                or not defaultProjection(V)
+                or not typed(call(hit,continent,source.x,source.y),goal.map,zone,continent)) then return false end
+            local owned=owns()
+            return owned and (not usedScoped or rawequal(scopedPin,apiMap.GetUserWaypointPositionForMap)
+                and rawequal(cell,AT.IsBundledRawStockWaypointCell))
+        end
+        local function stillOwns()
+            if not usedScoped then return owns() end
+            return verify(source)
+        end
+        return verify,stillOwns,function() return usedScoped end
     end
     local restartEpoch,restoreOwner,restoreRevision
     if witness.restart==true then
@@ -10725,7 +10767,7 @@ local function exactDryPinFeeder(rows,from,to)
                 and same(native,rawPoint) and native.map==continent then
                 if not overview then
                     overviewStarted=call(debugprofilestop)
-                    overview,overviewStillOwns=overviewProof(native)
+                    overview,overviewStillOwns,overviewUsedScoped=overviewProof(native)
                 end
                 if not overview or not overview(native) then return end
             else return end
@@ -10943,6 +10985,8 @@ local function exactDryPinFeeder(rows,from,to)
             or domain.rows[witness.row]~=bridge or bridge[5]~=rows
             or not matchesDryContinuationHash(rows,reverse~=nil,meta[8])
             or not inBudget() or not overviewStillOwns() then return end
+        if overviewUsedScoped() and (not unblocked() or not liveGround(h)
+            or not outside(InCombatLockdown) or not inBudget()) then return end
         -- Native owner readers also run here. The old forward scope is
         -- unchanged; for reverse keep its direction and exact ordered
         -- source trace certified through the final synchronous read.
