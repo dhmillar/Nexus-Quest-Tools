@@ -1,5 +1,5 @@
 ### Rank Quest
-- Show when you are wearing a piece of armor needed for a Dungeon Set hand-in. Covers 70 quests and does not unequip gear or change quest readiness.
+- Show Failed when WoW reports a timed quest failed, and hide that quest's stale objective and target prompts. Other quests, current tracking, and macros are unchanged. Verified across 30 existing timed quests.
 
 ### Level Guide
-- Keep the exact quest fee in the recommendation when you open the giver's quest list or Accept panel. If you cannot pay it, the Guide no longer treats that quest's reward as available now.
+- Recognize an open outdoor hand-in whose displayed XP can finish your current level, even when WoW doesn't supply a map marker or your position. Use the actual reward from the verified recipient; the Guide does not complete the quest for you.
