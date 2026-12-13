@@ -4976,7 +4976,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     if is(list,"table") then
         local shownFieldHint,shownCreditHints
         local vendorQuestActive,shownRubbing,shownHuntLandmarks
-        local shownNativeObjects
+        local shownNativeObjects,shownAccess
         for objectiveIndex,o in ipairs(list) do
             local label=field(o,"text")
             if is(label,"nil") or is(label,"string") and label=="" then
@@ -5187,6 +5187,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not done and not ready and not row.partyOnly then
                     local setup=call(AT.GetRankQuestRecordedEncounterSetup,row.id,o,list,item)
                     if is(setup,"string") then add("Encounter setup: "..setup,16,.56,.86,.83) end
+                    if not shownAccess then
+                        local access=call(AT.GetRankQuestRecordedAccessHint,row.id,o,list,item)
+                        if is(access,"string") then
+                            add("Access clue: "..access,16,.56,.86,.83)
+                            shownAccess=true
+                        end
+                    end
                     local bankNote=lifecycle.bankTurnInHint(row,o,item)
                     if bankNote then add(bankNote,0,.72,.86,1) end
                     local landmark=lifecycle.incursionItemLandmark(row,o,item,list)

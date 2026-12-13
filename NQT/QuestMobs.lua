@@ -5318,6 +5318,152 @@ do
     end
 end
 
+-- Current native key/lock and landmark relationships. Readable only for
+-- an admitted live objective; no location coordinates or secure actions.
+do
+    local accessHints={
+        [289]={"The Cursed Crew","ffffffffffffffff","",0,
+            {"snellig's snuffbox",379937,3619,"item",1,1,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+            {"cursed sailor slain",379935,1157,"monster",0,13,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+            {"cursed sailor",379935,1157,"monster",0,13,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+            {"slay cursed sailor",379935,1157,"monster",0,13,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+            {"cursed marine slain",379936,1158,"monster",0,5,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+            {"cursed marine",379936,1158,"monster",0,5,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+            {"slay cursed marine",379936,1158,"monster",0,5,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
+        },
+        [290]={"Lifting the Curse","ffffffffffffffff","",0,
+            {"intrepid strongbox key",380011,2629,"item",1,1,71346,"Find Captain Halyndor on the wrecked Intrepid. Use his key on the Intrepid's locked strongbox.",{[71346]=true}},
+        },
+        [324]={"The Lost Ingots","ffffffffffffffff","",0,
+            {"lightforge ingot",380252,2702,"item",1,5,71346,"Look for the murloc raiders around the Flying Osprey wreck for the remaining Lightforge Ingots.",{[71346]=true}},
+            {"lightforge ingots",380252,2702,"item",1,5,71346,"Look for the murloc raiders around the Flying Osprey wreck for the remaining Lightforge Ingots.",{[71346]=true}},
+        },
+        [526]={"Lightforge Ingots","ffffffffffffffff","",0,
+            {"lightforge ingot",380631,2702,"item",1,5,71346,"Return to the wreck where the first ingot was found and look for the murlocs around it.",{[71346]=true}},
+            {"lightforge ingots",380631,2702,"item",1,5,71346,"Return to the wreck where the first ingot was found and look for the murlocs around it.",{[71346]=true}},
+        },
+        [630]={"Message in a Bottle","ffffffffffffffff","",0,
+            {"shackle key",380491,4103,"item",1,1,71346,"Look for King Mukla on the island's southeast side, then bring his shackle key back to Princess Poobah.",{[71346]=true}},
+        },
+        [644]={"Sigil of Trollbane","aa2aaaaa4e0ab3b2","H",0,
+            {"sigil of trollbane",380693,4466,"item",1,1,71346,"Look for Prince Galen Trollbane in the chapel deep in the militia-held part of Stromgarde.",{[71346]=true}},
+        },
+        [652]={"Breaking the Keystone","ffffffffffffffff","",0,
+            {"rod of order",380489,4469,"item",1,1,71346,"Get the Rod of Order from Fozruk, then use it at the Keystone in Myzrael's circle of stones in Arathi Highlands.",{[71346]=true}},
+        },
+        [857]={"The Tear of the Moons","ffffffffffffffff","",0,
+            {"tear of the moons",380768,5038,"item",1,1,71346,"Look for General Twinbraid's strongbox inside the keep at Bael Modan.",{[71346]=true}},
+        },
+        [858]={"Ignition","ffffffffffffffff","",0,
+            {"ignition key",380702,5050,"item",1,1,71346,"Go to the control room at the top of the derrick for the supervisor's key. It unlocks Wizzlecrank's shredder.",{[71346]=true}},
+        },
+        [1007]={"The Ancient Statuette","ffffffffffffffff","",0,
+            {"ancient statuette",381030,5424,"item",1,1,71346,"Search the Zoram coast north of Talen's camp near the site of his naga ambush for the statuette.",{[71346]=true}},
+        },
+        [1143]={"The Tower of Althalaxx","ffffffffffffffff","",0,
+            {"athrikus narassin's head",381007,5383,"item",1,1,71346,"The quest points to the top of the Tower of Althalaxx for Athrikus Narassin.",{[71346]=true}},
+        },
+        [1182]={"Goblin Sponsorship","ffffffffffffffff","",0,
+            {"fuel regulator blueprints",381520,5852,"item",1,1,71346,"Search Cozzle's house at the Venture Company operation on Lake Nazferiti for his footlocker.",{[71346]=true}},
+        },
+        [2342]={"Reclaimed Treasures","ffffffffffffffff","",0,
+            {"garrett family treasure",381865,8026,"item",1,1,71346,"Look for the Garrett Family Chest in Uldaman's South Common Hall.",{[71346]=true}},
+        },
+        [2841]={"Rig Wars","ffffffffffffffff","",0,
+            {"rig blueprints",381898,9153,"item",1,1,71346,"Get the combination from Mekgineer Thermaplugg, then open the safe near him in Gnomeregan for the plans.",{[71346]=true}},
+            {"thermaplugg's safe combination",381899,9299,"item",1,1,71346,"Get the combination from Mekgineer Thermaplugg, then open the safe near him in Gnomeregan for the plans.",{[71346]=true}},
+        },
+        [3802]={"Dark Iron Legacy","ffffffffffffffff","",0,
+            {"ironfel",382146,10999,"item",1,1,71346,"Find Fineous Darkvire in the Hall of Crafting beyond the Ring of Law. Bring Ironfel to Franclorn's statue at the Shrine of Thaurissan to open the key compartment.",{[71346]=true}},
+        },
+        [4123]={"The Heart of the Mountain","ffffffffffffffff","",0,
+            {"the heart of the mountain",383232,11309,"item",1,1,71346,"Open all relic coffers in the Lower Vault of Blackrock Depths to bring out Watchman Doomgrip. Defeat him, then open the secret safe.",{[71346]=true}},
+        },
+        [5222]={"Target: Writhing Haunt","ffffffffffffffff","",0,
+            {"writhing haunt cauldron key",382767,13197,"item",1,1,71346,"Find the Writhing Haunt cauldron east of Andorhal near the ruined city walls. Defeat its Cauldron Lord for the key, and bring the matching empty bottle for the sample.",{[71346]=true}},
+            {"empty writhing haunt bottle",382768,13188,"item",1,1,71346,"Find the Writhing Haunt cauldron east of Andorhal near the ruined city walls. Defeat its Cauldron Lord for the key, and bring the matching empty bottle for the sample.",{[71346]=true}},
+        },
+        [5225]={"Target: Gahrron's Withering","ffffffffffffffff","",0,
+            {"gahrron's withering cauldron key",382633,13196,"item",1,1,71346,"Find the cauldron at Gahrron's Withering near the Eastern Plaguelands border. Defeat its Cauldron Lord for the key, and bring the farm's empty sample bottle.",{[71346]=true}},
+            {"empty gahrron's withering bottle",382634,13189,"item",1,1,71346,"Find the cauldron at Gahrron's Withering near the Eastern Plaguelands border. Defeat its Cauldron Lord for the key, and bring the farm's empty sample bottle.",{[71346]=true}},
+        },
+        [6142]={"Clam Bait","ffffffffffffffff","",0,
+            {"soft-shelled clam meat",381907,15924,"item",1,10,71346,"Look for soft-shelled clams around the shipwreck off the coast north of Shadowprey Village.",{[71346]=true}},
+        },
+        [6161]={"Claim Rackmore's Treasure!","ffffffffffffffff","",0,
+            {"rackmore's silver key",383684,15878,"item",1,1,71346,"Bring both the silver and golden keys to Rackmore's Chest on Ranazjar Isle.",{[71346]=true}},
+            {"rackmore's golden key",383685,15881,"item",1,1,71346,"Bring both the silver and golden keys to Rackmore's Chest on Ranazjar Isle.",{[71346]=true}},
+        },
+        [91752]={"The Big Picture","ffffffffffffffff","",0,
+            {"sack of \"picture\" books",463373,247886,"item",1,1,71346,"The quest points toward the back of the kobold mine for Shinyfinder Narf, who has the books.",{[71346]=true}},
+        },
+        [91862]={"Lumina Windsinger","0000000000000010","H",2,
+            {"fenris isle key",469661,267412,"item",1,1,71346,"Get the Fenris Isle Key from the nearby Rot Hide gnolls, then take it to Lumina's cage.",{[71346]=true}},
+        },
+        [96335]={"The Man in the Iron Chains","ffffffffffffffff","",0,
+            {"ornate shackle key",472871,274029,"item",1,1,71346,"Bring The Questioner's key back to the prisoner in chains inside Alcaz Prison.",{[71346]=true}},
+        },
+        [97329]={"Where's the Key?","ffffffffffffffff","",0,
+            {"primitive key",475819,277957,"item",1,1,71346,"Search the Bloodscalp at the Ruins of Zul'kunda, then bring the key to Zimmix at his cage so he can free himself.",{[71346]=true}},
+        },
+    }
+
+    function AT.GetRankQuestRecordedAccessHint(qid,objective,list,item)
+        local p=pos(qid) and accessHints[qid]
+        if not p or not public(objective,"table") or not public(list,"table") or #list>32
+            or not public(objective.type,"string") or not public(objective.text,"string")
+            or #objective.text>190 then return end
+        local caption=cleanObjective(objective.text)
+        if not caption or caption=="" then return end
+        caption=caption:gsub("[%.!]+$","")
+        local selected
+        for i=5,#p do
+            local row=p[i]
+            if nativeFieldMatch(objective,row,caption) then
+                if selected then return end
+                selected=row
+            end
+        end
+        if not selected or not public(item,"nil")
+            and (not pos(item) or selected[4]~="item" or item~=selected[3]) then return end
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+        if not def or def[9]~=p[1] or def[5]~=p[2] then return end
+        for _,key in ipairs({"typeId","typeID"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not public(v,"number") or v~=selected[5]) then return end
+        end
+        for _,key in ipairs({"questID","questId"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not pos(v) or v~=qid) then return end
+        end
+        for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+            local v=objective[key]
+            if not public(v,"nil") and (not public(v,"boolean") or v==(key~="isAvailable")) then return end
+        end
+        local note=rankExactManualSceneHint(qid,objective,p)
+        if not note then return end
+        local matches,contains=0,false
+        for _,o in ipairs(list) do
+            if not public(o,"table") or not public(o.type,"string") or not public(o.text,"string")
+                or #o.text>190 then return end
+            if o.type==selected[4] then
+                local label=cleanObjective(o.text)
+                if not label then return end
+                label=label:gsub("[%.!]+$","")
+                for i=5,#p do
+                    local r=p[i]
+                    if r[1]==label and r[2]==selected[2] and r[3]==selected[3] then
+                        matches=matches+1
+                        break
+                    end
+                end
+            end
+            if o==objective then contains=true end
+        end
+        if contains and matches==1 then return note end
+    end
+end
+
 function AT.GetRankQuestCreditActionHint(qid,o)
     local p=pos(qid) and fieldCreditActions[qid]
     if not p then return AT.GetRankQuestManualSceneHint(qid,o) end

@@ -2420,7 +2420,7 @@ function AT.GetManualTaxiWalkingPin(map)
             or not rawequal(maps.HasUserWaypoint,presence) or not rawequal(maps.GetUserWaypoint,reader)
             or now~=nativePinPlacementRevision then return end
     end
-    return pin,native or open,now
+    return pin,native or open,now,native and "native" or "openmap"
 end
 
 function AT.RevokeStationaryNativePinHold()

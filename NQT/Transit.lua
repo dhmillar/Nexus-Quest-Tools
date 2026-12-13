@@ -1989,18 +1989,49 @@ local function vehicleCardFlag(fn,want,...)
     local value=safe(fn,...)
     return ordinary(value) and value==want
 end
+-- OpenMap-only pins cannot borrow a native ownership gap. A direct raw
+-- OpenMap point can retain the SAME previously visible voyage notice, but
+-- only while Blizzard positively has no competing pin and the previously
+-- verified read-only owner is unchanged. Nothing infers which craft was
+-- boarded, where it will land, or any walking terrain.
+local function openVehiclePin(key,expected)
+    local selected,prior=expected,nil
+    if not selected then
+        local chart
+        selected,prior,chart=safe(AT.GetSelectedUserWaypoint)
+        if not (checkedPoint(selected) and ordinary(prior) and type(prior)=="table"
+            and ordinary(chart) and chart==nil and exactCardKey(selected)==key) then return end
+    end
+    -- This direct-reader source tag itself positively checks both stock
+    -- readers, before and after reading the exact live OpenMap point.
+    local raw,owner,epoch,source=safe(AT.GetManualTaxiWalkingPin,selected.map)
+    if ordinary(source) and source=="openmap" and ordinary(owner) and type(owner)=="table"
+        and (not prior or rawequal(prior,owner)) and num(epoch)
+        and samePinPoint(raw,selected) and exactCardKey(raw)==key then return raw,owner,epoch end
+end
 local function holdCurrentVehicleCard(quest)
     local proof,maps=pinCardVehicleProof,C_Map
     local function current()
         local side=safe(UnitFactionGroup,"player")
-        return proof and maps and pinCardVisible and proof.status and proof.key==pinCardKey and pinCardDismissed~=proof.key
+        if not (proof and maps and pinCardVisible and proof.status and proof.key==pinCardKey and pinCardDismissed~=proof.key
             and rawequal(proof.character,AT.char) and rawequal(proof.maps,maps) and rawequal(C_Map,maps)
             and rawequal(proof.reader,maps.GetUserWaypoint) and rawequal(proof.has,maps.HasUserWaypoint)
-            and vehicleCardFlag(maps.HasUserWaypoint,true) and vehicleCardFlag(InCombatLockdown,false)
-            and vehicleCardFlag(UnitOnTaxi,false,"player") and vehicleCardFlag(IsFlying,false)
-            and vehicleCardFlag(IsSwimming,false) and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
-            and ordinary(side) and side==proof.side and buildEpoch()==proof.build
-            and samePinPoint(safe(AT.GetNativeUserWaypoint),proof.raw)
+            and vehicleCardFlag(InCombatLockdown,false) and vehicleCardFlag(UnitOnTaxi,false,"player")
+            and vehicleCardFlag(IsFlying,false) and vehicleCardFlag(IsSwimming,false)
+            and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true) and ordinary(side) and side==proof.side
+            and buildEpoch()==proof.build) then return false end
+        if proof.openOwner then
+            if not (rawequal(AT.db,proof.settings) and transitEnabled()
+                and rawequal(AT.GetSelectedUserWaypoint,proof.selected)
+                and rawequal(AT.GetManualTaxiWalkingPin,proof.direct)
+                and rawequal(AT.GetPinnedTravelCardDecision,proof.bookend)) then return false end
+            local raw,owner,epoch=openVehiclePin(proof.key,proof.raw)
+            return rawequal(owner,proof.openOwner) and epoch==proof.epoch and samePinPoint(raw,proof.raw)
+                and rawequal(AT.char,proof.character) and rawequal(AT.db,proof.settings)
+                and rawequal(C_Map,maps) and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
+                and vehicleCardFlag(UnitOnTaxi,false,"player") and vehicleCardFlag(InCombatLockdown,false)
+        end
+        return vehicleCardFlag(maps.HasUserWaypoint,true) and samePinPoint(safe(AT.GetNativeUserWaypoint),proof.raw)
             and safe(AT.IsActiveTownServiceWaypoint,proof.raw)~=true
     end
     if not current() then return false end
@@ -2018,8 +2049,20 @@ local function captureVehicleCard(status,mode,stock)
     local maps=C_Map
     local side=safe(UnitFactionGroup,"player")
     local build=buildEpoch()
-    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not build
-        or not vehicleCardFlag(maps.HasUserWaypoint,true) then return end
+    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not build then return end
+    if not vehicleCardFlag(maps.HasUserWaypoint,true) then
+        if not verifiedTransportBuild() or not AT.char or type(AT.GetPinnedTravelCardDecision)~="function" then return end
+        local character,settings=AT.char,AT.db
+        local selected,direct,decision=AT.GetSelectedUserWaypoint,AT.GetManualTaxiWalkingPin,AT.GetPinnedTravelCardDecision
+        local raw,owner,epoch=openVehiclePin(pinCardKey)
+        if not (raw and rawequal(character,AT.char) and rawequal(settings,AT.db)
+            and rawequal(maps,C_Map) and rawequal(selected,AT.GetSelectedUserWaypoint)
+            and rawequal(direct,AT.GetManualTaxiWalkingPin)
+            and rawequal(decision,AT.GetPinnedTravelCardDecision)) then return end
+        return {status=status,mode=mode,key=pinCardKey,raw={map=raw.map,x=raw.x,y=raw.y},side=side,
+            build=build,maps=maps,character=character,reader=maps.GetUserWaypoint,has=maps.HasUserWaypoint,
+            bookend=decision,settings=settings,openOwner=owner,epoch=epoch,selected=selected,direct=direct}
+    end
     local raw=safe(AT.GetNativeUserWaypoint)
     if not checkedPoint(raw) or safe(AT.IsActiveTownServiceWaypoint,raw)==true then return end
     if not samePinPoint(raw,stock) then
