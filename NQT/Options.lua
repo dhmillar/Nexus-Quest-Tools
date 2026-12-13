@@ -386,11 +386,11 @@ local function buildPanel()
             end
             local was=AT.db[key]
             AT.db[key] = self:GetChecked() and true or false
-            if key == "characterGearILVL" or key == "characterShowEnchants" or key == "characterWeaponSkill" then
+            if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
                 refreshPanel()
                 return
-            elseif key == "characterStatsEdit" or key == "characterStatsWide" then
+            elseif key == "characterStatsEdit" or key == "characterStatsWide" or key == "characterWeaponSkill" then
                 if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
                 refreshPanel()
                 return
@@ -430,14 +430,14 @@ local function buildPanel()
     local gearCard=characterCard(-66,-241,"EQUIPPED GEAR")
     local statsCard=characterCard(-251,-434,"STATS & LAYOUT")
     option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
-        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,254)
-    option(character,"characterWeaponSkill","Show Weapon Skill",-20,
-        "Show the current weapon skill below equipped weapon icons when WoW reports it for that weapon type.",305,224)
+        "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
     option(character,"characterShowEnchants","Enable Show Enchants",-55,
         "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500)
     shellText(character,"Green: applied enchant. Red: missing enchant or gem.",61,-169,13,{.78,.72,.61})
     option(character,"characterStatsEdit","Enable Stats Edit",-176,
-        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
+        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,254)
+    option(character,"characterWeaponSkill","Show Weapon Skill",-176,
+        "Show a Weapon Skill section below Weapons in NQT Stats when WoW reports the equipped weapon's current skill. Requires Enable Stats Edit.",305,224)
     option(character,"characterStatsWide","Enable Drop Down Stats",-207,
         "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500)
     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})

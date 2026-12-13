@@ -5193,6 +5193,33 @@ end
 -- progress observations. This is a passive note, never an actor or GPS pin.
 do
     local authoredFieldAreas={
+        -- Exact earlier outdoor object/item and chart observations plus current
+        -- native pickup instructions. Efficient Games c1bf99bc / d74e9243,
+        -- CC BY 4.0. No inferred live spawn, drop rate, pin or waypoint.
+        [77]={"A Sticky Situation","ffffffffffffffff","H",47,{"hinterlands honey ripple",380096,8684,"item",1,10,71346,"Open the Horde supply crates around the abandoned base at Skulk Rock in the Hinterlands.",false,0,false}},
+        [204]={"Bad Medicine","ffffffffffffffff","A",33,{"venom fern extract",381029,2634,"item",1,1,71346,"Search supply boxes in the Kurzen Compound for extract. The Medicine Men supply the separate remedies.",false,1,false}},
+        [705]={"Pearl Diving","ffffffffffffffff","",3,{"blue pearl",380219,4611,"item",1,9,71346,"Open Giant Clams at the Vile Reef in Stranglethorn. The Badlands is the hand-in.",false,0,false}},
+        [1187]={"Razzeric's Tweaking","ffffffffffffffff","",400,{"seaforium booster",381500,5862,"item",1,1,71346,"Look for the Gizmorium crate at the crashed zeppelin in Dustwallow Marsh, before returning to the Flats.",false,0,false}},
+        [1501]={"Creature of the Void","ffffffffffffffff","H",0,{"tablet of verga",381642,6535,"item",1,1,71346,"Search the Burning Blade stash in Skull Rock, east of Orgrimmar.",false,0,false},class=9},
+        [2746]={"Items of Some Consequence","ffffffffffffffff","A",1519,{"clara's fresh apple",381800,8683,"item",1,2,71346,"Look for Clara's Fresh Apples at her farm outside Stormwind. Silk Cloth is a separate requirement.",false,1,false}},
+        [2987]={"Gordunni Cobalt","ffffffffffffffff","H",357,{"gordunni cobalt",382175,9463,"item",1,12,71346,"Look for blue-glowing mounds at the Gordunni Outpost north of Camp Mojache. Use Orwin's shovel to uncover the cobalt.",false,0,false}},
+        [3161]={"Gahz'ridian","ffffffffffffffff","",440,{"gahz'ridian ornament",382197,8443,"item",1,30,71346,"Equip Marvon's detector to help locate the buried Gahz'ridian ornaments in Tanaris.",false,0,false}},
+        [3444]={"The Stone Circle","ffffffffffffffff","",440,{"stone circle",382202,10556,"item",1,1,71346,"Open Marvon's Chest in his Ratchet workshop. Do not look for this pickup in the Sunken Temple.",false,0,false}},
+        [4021]={"Counterattack!","ffffffffffffffff","H",17,{"piece of krom'zar's banner",383087,11227,"item",1,1,71346,"After defeating Warlord Krom'zar west of the Crossroads, look for his banner to take the required piece.",false,0,false}},
+        [4767]={"Wind Rider","ffffffffffffffff","H",400,{"highperch wyvern egg",383544,12356,"item",1,10,71346,"Follow the canyon wall northwest from Freewind Post to the ramp into Highperch. Collect eggs there.",false,0,false}},
+        [6621]={"King of the Foulweald","ffffffffffffffff","H",331,{"murgut's totem",382592,16976,"item",1,1,71346,"After the defense at the Foulweald village southeast of Astranaar, check Murgut's Totem Basket for the totem.",false,0,false}},
+        [7839]={"Vilebranch Hooligans","ffffffffffffffff","H",47,{"slagtree's lost tools",384324,19033,"item",1,1,71346,"Search near Agol'watha and Shaol'watha in the northeastern Hinterlands; Skulk Rock is also listed.",false,0,false}},
+        [7849]={"Separation Anxiety","ffffffffffffffff","H",47,{"huntsman malkhor's skull",383844,19069,"item",1,1,71346,"Find the Pile of Skulls near the refuse pit and wolf den at the top of Jintha'alor. The bones count separately.",false,0,false},{"huntsman malkhor's bones",383845,19070,"item",1,1,71346,"Find the Pile of Bones near the refuse pit and wolf den at the top of Jintha'alor. The skull counts separately.",false,1,false}},
+        [87492]={"Uncanny Crystal","ffffffffffffffff","",490,{"damaged blue crystal",477374,280417,"item",1,1,71346,"Look for the damaged blue crystal among the unusual crystal growths in Un'Goro.",false,0,false}},
+        [91733]={"Downstream","ffffffffffffffff","A",12,{"waterlogged axe",463348,247817,"item",1,1,71346,"Search downstream from Eastvale Logging Camp for the waterlogged tools washed into the river.",false,1,false},{"waterlogged saw",463349,247813,"item",1,1,71346,"Search downstream from Eastvale Logging Camp for the waterlogged tools washed into the river.",false,2,false}},
+        [92519]={"Ward Restocking","aa2aaaaa4e0ab3b2","H",45,{"packaged tonics",464921,278462,"item",1,1,71346,"Pick up the packed tonics inside Jorell's lab at Go'shek Farm. Hammerfall is the hand-in.",false,0,false}},
+        [93407]={"A Thorn in the Paw","ffffffffffffffff","",616,{"thorn seed",470404,263227,"item",1,18,71346,"Look for thorn bushes in the forests on Hyjal Summit to collect their seeds.",false,0,false}},
+        [96825]={"This Fruit Could Bite Back","aa2aaaaa4e0ab3b2","H",14,{"prickly pear fruit",474461,275718,"item",1,8,71346,"Collect fruit from the cacti in the Razormane Grounds west of Razor Hill.",false,0,false}},
+        [97047]={"The Cook in the Cage","ffffffffffffffff","A",33,{"kurzen fighter's uniform",474895,216617,"item",1,1,71346,"Search Kurzen Supply Crates in the compound for Wendel's disguise. The cage key is separate.",false,1,false}},
+        [97225]={"Forgotten Loa Idols","ffffffffffffffff","H",14,{"forgotten loa idol",475463,277135,"item",1,8,71346,"Look for the scattered Loa Idols on the largest of the Echo Isles.",false,0,false}},
+        [97253]={"Parts and Pieces","ffffffffffffffff","H",17,{"handful of complicated parts",475641,277331,"item",1,5,71346,"Recover the scattered machine parts in the upper pirate camp south of Ratchet. Wrenix is the return contact.",false,0,false}},
+        [98404]={"The Great Windborne Cat Spirit","0000000300000000","",0,{"relic of the fang",477555,280502,"item",1,1,71346,"Find the relics inside Stormrage Barrow Den. The statue at the entrance offers temporary stealth.",false,0,false},{"relic of the claw",477556,280679,"item",1,1,71346,"Find the relics inside Stormrage Barrow Den. The statue at the entrance offers temporary stealth.",false,1,false},{"relic of the silent shadow",477557,280680,"item",1,1,71346,"Find the relics inside Stormrage Barrow Den. The statue at the entrance offers temporary stealth.",false,2,false},class=11},
+        [99049]={"Threat from Below","aa2aaaaa4e0ab3b2","H",14,{"orcish dagger",479284,286012,"item",1,1,71346,"Search the wreckage around Heglan's skirmish for the Abandoned Dagger.",false,0,false},{"banner scrap",479285,286011,"item",1,1,71346,"Search the wreckage around Heglan's skirmish for the Strange Debris with the banner scrap.",false,1,false},{"broken bone trident",479286,286010,"item",1,1,71346,"Search the wreckage around Heglan's skirmish for the weapon piece, not the dagger or banner.",false,2,false}},
         -- Authored acquisition actions, corroborated by exact held item progress on
         -- the matching Forever chart. Historical witnesses are same typed quest/
         -- item/count/slot only; no drop rates, coordinates, or spawn guarantees.
@@ -5346,6 +5373,11 @@ do
         local ok,_,_,race=pcall(UnitRace,"player")
         if not ok or not pos(race) or race>64 and race~=95 and race~=96
             or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
+        if p.class then
+            if type(UnitClass)~="function" then return end
+            local known,_,_,class=pcall(UnitClass,"player")
+            if not known or not pos(class) or class~=p.class then return end
+        end
         local Q=C_QuestLog
         if value(Q and Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
         local index=value(Q.GetLogIndexForQuestID,qid)

@@ -46,8 +46,7 @@ local function combat() return safe(InCombatLockdown)==true end
 local function toggles()
     local d=AT.db
     return d and d.enabled==true and d.characterGearILVL==true,
-           d and d.enabled==true and d.characterShowEnchants==true,
-           d and d.enabled==true and d.characterWeaponSkill==true
+           d and d.enabled==true and d.characterShowEnchants==true
 end
 local function knownRules()
     local version,build=safe(GetBuildInfo)
@@ -122,8 +121,14 @@ local function warningCaption(caption)
     if caption:match("^Missing ") then return (caption:gsub("^Missing ","Missing\n",1)) end
     return caption
 end
+local function lineHeight(font,size)
+    local measured=safe(font.GetStringHeight,font)
+    if type(measured)~="number" or measured<=0 or measured>size*2 then measured=size end
+    return math.max(size+4,math.ceil(measured)+3)
+end
 local function make(slot)
     local overlay=CreateFrame("Frame",nil,UIParent)
+    if overlay.SetClipsChildren then overlay:SetClipsChildren(false) end
     overlay:EnableMouse(false)
     overlay:SetFrameStrata("DIALOG")
     overlay:SetFrameLevel(1)
@@ -137,12 +142,9 @@ local function make(slot)
     local detail=noteFont(overlay)
     local secondary=noteFont(overlay)
     detail:SetWordWrap(true);secondary:SetWordWrap(true)
-    local skill=noteFont(overlay)
-    skill:SetJustifyH("CENTER");skill:SetWordWrap(false);skill:SetTextColor(.70,.85,1)
-    skill:SetPoint("TOP",overlay,"BOTTOM",0,-4)
-    skill:Hide()
     overlay:Hide()
-    return {frame=overlay,value=value,badge=badge,detail=detail,secondary=secondary,skill=skill,slot=slot}
+    return {frame=overlay,value=value,badge=badge,detail=detail,secondary=secondary,slot=slot,
+        detailRows={detail},gemRows={secondary}}
 end
 local function hide()
     for _,ui in pairs(displays) do ui.frame:Hide() end
@@ -161,55 +163,34 @@ local function scaleFor(slot)
     if ratio and ratio>=.3 and ratio<=3 then return ratio end
     return 1
 end
+local wrapNote,drawTrack
 local function setup(ui,side,levelText,primary,gemText,missing,ilvlSize,noteSize)
     local f=ui.frame
     f:SetScale(scaleFor(ui.slot))
-    ui.detail:ClearAllPoints();ui.secondary:ClearAllPoints()
-    ui.detail:SetWordWrap(true);ui.secondary:SetWordWrap(true)
     local slotWidth=safe(ui.slot.GetWidth,ui.slot)
     if type(slotWidth)~="number" or slotWidth<26 or slotWidth>70 then slotWidth=40 end
     local badgeWidth=math.min(slotWidth-2,math.max(23,math.ceil(ilvlSize*2.30)))
     local badgeFont=fit(ui.value,levelText,ilvlSize,badgeWidth-4,1)
     ui.badge:SetSize(badgeWidth,badgeFont+3)
 
-    local dual=primary~="" and gemText~=""
-    if side=="bottom" then
-        -- Stay within each button's individual lane. The first seven units
-        -- above the button belong to Blizzard's native socket display.
-        local width=math.min(73,slotWidth+3)
-        local caption=primary~="" and primary or gemText
-        if missing or primary=="" then caption=warningCaption(caption) end
-        local rows=(missing or primary=="") and 2 or 3
-        local mainFont=fit(ui.detail,caption,noteSize,width,rows)
-        local gemFont=fit(ui.secondary,dual and warningCaption(gemText) or "",noteSize,width,2)
-        local bottom=9
-        local gemHeight=2*(gemFont+2)
-        ui.detail:SetSize(width,rows*(mainFont+2))
-        ui.secondary:SetSize(width,gemHeight)
-        ui.detail:SetJustifyH("CENTER");ui.secondary:SetJustifyH("CENTER")
-        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and (bottom+gemHeight+2) or bottom)
-        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,bottom)
-    else
-        local left=side=="left"
-        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 15 or -15
-        local head,hand=CharacterHeadSlot,CharacterHandsSlot
-        local insideL=safe(head and head.GetRight,head)
-        local insideR=safe(hand and hand.GetLeft,hand)
-        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-17)
-        local width=available and math.max(25,math.min(125,available)) or 105
-        local caption=primary~="" and primary or gemText
-        -- In dual alerts keep each full phrase on its own line whenever
-        -- possible. Trimming the font to fit keeps neighboring slots clear.
-        local mainRows=dual and 1 or 2
-        local aSize=fit(ui.detail,caption,noteSize,width,mainRows)
-        local bSize=fit(ui.secondary,dual and gemText or "",noteSize,width,1)
-        local mainHeight=mainRows*(aSize+2)
-        local gemHeight=bSize+2
-        ui.detail:SetSize(width,mainHeight);ui.secondary:SetSize(width,gemHeight)
-        ui.detail:SetJustifyH(a);ui.secondary:SetJustifyH(a)
-        ui.detail:SetPoint(a,f,b,x,dual and (gemHeight/2+1) or 0)
-        ui.secondary:SetPoint(a,f,b,x,-mainHeight/2-1)
-    end
+    -- A frame can be visible while coordinates are unreadable. Its
+    -- fallback also uses one font region per line, not native multiline.
+    local bottom,left=side=="bottom",side=="left"
+    local limit=bottom and math.max(64,slotWidth+22) or 116
+    local caption=primary~="" and primary or gemText
+    local gem=primary~="" and gemText~="" and gemText or ""
+    if bottom and (missing or primary=="") then caption=warningCaption(caption) end
+    if bottom then gem=warningCaption(gem) end
+    local a=wrapNote(ui.detail,caption,limit,noteSize)
+    local g=wrapNote(ui.secondary,gem,limit,noteSize)
+    local gh=g.height>0 and g.height+2 or 0
+    local width=math.max(a.width,g.width,1)
+    local y=bottom and 9 or -(a.height+gh)*.5
+    local point=bottom and "BOTTOM" or left and "LEFT" or "RIGHT"
+    local target=bottom and "TOP" or left and "RIGHT" or "LEFT"
+    local dx=bottom and 0 or left and 15 or -15
+    drawTrack(ui,ui.detailRows,a,noteSize,width,point,target,dx,y+gh,missing or primary=="")
+    drawTrack(ui,ui.gemRows,g,noteSize,width,point,target,dx,y,true)
 end
 
 -- Character frames can have different effective scales. Pack the notes
@@ -224,14 +205,18 @@ local function bounds(frame)
         return {l=l*s,r=r*s,b=b*s,t=t*s,s=s}
     end
 end
-local function wrapNote(font,caption,width,size)
+wrapNote=function(font,caption,width,size)
     sizeFont(font,size)
-    local lines,used={},0
+    local lines,used,height={},0,size+4
     local function measure(line)
-        return math.ceil(widthOf(font,line))+4 -- native outline and a 1px gutter on each edge
+        return math.ceil(widthOf(font,line))+6 -- outline and fractional scale rounding
     end
     local function emit(line)
-        if line~="" then lines[#lines+1]=line;used=math.max(used,measure(line)) end
+        if line~="" then
+            lines[#lines+1]=line
+            used=math.max(used,measure(line))
+            height=math.max(height,lineHeight(font,size))
+        end
     end
     for para in (caption.."\n"):gmatch("(.-)\n") do
         local line=""
@@ -254,7 +239,27 @@ local function wrapNote(font,caption,width,size)
         end
         emit(line)
     end
-    return {caption=table.concat(lines,"\n"),width=used,height=#lines*(size+3),lines=#lines}
+    return {width=used,height=#lines*height,rows=lines,lineHeight=height}
+end
+drawTrack=function(ui,fonts,layout,size,width,point,target,dx,base,isRed)
+    fonts.count=#layout.rows
+    for i,line in ipairs(layout.rows) do
+        local font=fonts[i]
+        if not font then font=noteFont(ui.frame);fonts[i]=font end
+        local y=base+(#layout.rows-i)*layout.lineHeight
+        if point~="BOTTOM" then y=y+layout.lineHeight*.5 end
+        font:ClearAllPoints()
+        font:SetSize(width,layout.lineHeight)
+        font:SetWordWrap(false)
+        if font.SetMaxLines then font:SetMaxLines(1) end
+        if font.SetJustifyV then font:SetJustifyV("MIDDLE") end
+        font:SetJustifyH(point=="BOTTOM" and "CENTER" or point)
+        sizeFont(font,size)
+        font:SetText(line)
+        if isRed then font:SetTextColor(1,.39,.44) else font:SetTextColor(.50,.96,.58) end
+        font:SetPoint(point,ui.frame,target,dx,y)
+    end
+    for i,font in ipairs(fonts) do font:SetShown(i<=fonts.count) end
 end
 local function blockIntersects(left,right,bottom,top,r)
     return left<r.r+2 and right>r.l-2 and bottom<r.t+2 and top>r.b-2
@@ -364,25 +369,13 @@ local function packNotes(notes,native,wall,size)
                 end
             end
             blocked[#blocked+1]={l=x,r=x+w,b=y,t=y+h}
-            local function draw(font,layout,base)
-                font:ClearAllPoints()
-                font:SetSize(w/s,layout.height)
-                font:SetWordWrap(false)
-                if font.SetMaxLines then font:SetMaxLines(layout.lines) end
-                font:SetText(layout.caption)
-                if bottom then
-                    font:SetJustifyH("CENTER")
-                    font:SetPoint("BOTTOM",ui.frame,"TOP",(x+w/2-mid)/s,(base-r.t)/s)
-                else
-                    font:SetJustifyH(leftSide and "LEFT" or "RIGHT")
-                    local sideAnchor=leftSide and "LEFT" or "RIGHT"
-                    local slotAnchor=leftSide and "RIGHT" or "LEFT"
-                    font:SetPoint(sideAnchor,ui.frame,slotAnchor,
-                        (leftSide and x-r.r or x+w-r.l)/s,(base+layout.height*s/2-(r.b+r.t)/2)/s)
-                end
-            end
-            if g then draw(ui.secondary,g,y) end
-            draw(ui.detail,a,y+(g and (g.height+2)*s or 0))
+            local point=bottom and "BOTTOM" or leftSide and "LEFT" or "RIGHT"
+            local target=bottom and "TOP" or leftSide and "RIGHT" or "LEFT"
+            local dx=(bottom and x+w*.5-mid or leftSide and x-r.r or x+w-r.l)/s
+            local dy=(y-(bottom and r.t or (r.b+r.t)*.5))/s
+            if g then drawTrack(ui,ui.gemRows,g,size,w/s,point,target,dx,dy,true) end
+            drawTrack(ui,ui.detailRows,a,size,w/s,point,target,dx,dy+(g and g.height+2 or 0),
+                e.missing or e.primary=="")
     end
 end
 local function eligible(token,link,iLevel)
@@ -414,32 +407,29 @@ local function weaponSkill(token,link,id,memo)
     if memo[line]~=nil then return memo[line] or nil end
     memo[line]=false
     local skill=safe(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,line)
-    local rank,cap,modifier=field(skill,"rank"),field(skill,"maxRank"),field(skill,"modifier")
-    if field(skill,"skillID")~=line or field(skill,"isHeader")~=false or not norm(field(skill,"name"))
+    local rank,cap=field(skill,"rank"),field(skill,"maxRank")
+    local name=norm(field(skill,"name"))
+    if field(skill,"skillID")~=line or field(skill,"isHeader")~=false or not name
         or not integer(cap,9999) or type(rank)~="number" or rank<0 or rank>cap or rank%1~=0 then return end
-    local sign=type(modifier)=="number" and modifier~=0 and math.abs(modifier)<1000 and modifier%1==0
-        and (" %+d"):format(modifier) or ""
-    local value=("Skill%s\n%d/%d"):format(sign,rank,cap)
+    local value={label=name,rank=rank}
     memo[line]=value
     return value
 end
-local function setupSkill(ui,caption)
-    if not caption then return end
-    local font=ui.skill
-    local w=safe(ui.slot.GetWidth,ui.slot)
-    w=type(w)=="number" and w>=26 and w<=70 and (w-1) or 38
-    local size=10
-    for i=10,7,-1 do
-        sizeFont(font,i);size=i
-        local yes=true
-        for line in caption:gmatch("[^\n]+") do
-            if widthOf(font,line)>w-2 then yes=false;break end
+local equippedWeaponSlots={{16,"MainHandSlot"},{17,"SecondaryHandSlot"},{18,"RangedSlot"}}
+function AT.GetCharacterEquippedWeaponSkills()
+    local out={}
+    if not knownRules() then return out end
+    local memo={}
+    for _,slot in ipairs(equippedWeaponSlots) do
+        local native=safe(GetInventorySlotInfo,slot[2])
+        if native==nil or native==slot[1] then
+            local link=safe(GetInventoryItemLink,"player",slot[1])
+            local id=itemPayload(link)
+            local known=id and weaponSkill(slot[2],link,id,memo)
+            if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank} end
         end
-        if yes then break end
     end
-    font:SetSize(w,2*(size+3))
-    if font.SetMaxLines then font:SetMaxLines(2) end
-    font:SetText(caption)
+    return out
 end
 local function scopeTarget(link,id,iLevel)
     if not iLevel then return false end
@@ -494,11 +484,9 @@ local function liveItemLevel(slot,link)
     if integer(level,9999) then return level end
 end
 local function paint()
-    local checkLevel,checkDetail,checkSkill=toggles()
-    if not (checkLevel or checkDetail or checkSkill) or not shown(paper) or combat() then hide();return end
-    local supported=(checkDetail or checkSkill) and knownRules()
-    local rules=checkDetail and supported
-    local skills=checkSkill and supported and {}
+    local checkLevel,checkDetail=toggles()
+    if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
+    local rules=checkDetail and knownRules()
     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
     local noteSize=points("characterEnhancementTextSize",11,9,15)
     local oldItems=items
@@ -506,8 +494,7 @@ local function paint()
     local wall
     local native,geometry,notes,visible={},{},{},{}
     if checkDetail then
-        local l,r,b,t,complete
-        complete=true
+        local l,r,b,t
         for _,known in ipairs(slots) do
             local name,side=known[1],known[2]
             local button,slot=visibleSlot(name)
@@ -518,13 +505,13 @@ local function paint()
                     rect.side=side;native[#native+1]=rect;geometry[name]=rect
                     l,r,b,t=math.min(l or rect.l,rect.l),math.max(r or rect.r,rect.r),
                         math.min(b or rect.b,rect.b),math.max(t or rect.t,rect.t)
-                else complete=false end
+                end
             end
         end
         local function holds(a)
             return a and a.l<=l+5 and a.r>=r-5 and a.b<=b+5 and a.t>=t-5
         end
-        if complete and l then
+        if l then
             local host,body=bounds(CharacterFrameLeftPaneHost),bounds(paper)
             -- The left host can omit the ranged row on a replacement
             -- Character frame. Retain measured slots, not its stale width.
@@ -544,9 +531,8 @@ local function paint()
         if ui and ui.slot~=button then ui.frame:Hide();ui=nil;displays[token]=nil end
         local link=slot and safe(GetInventoryItemLink,"player",slot)
         local id,enchant=itemPayload(link)
-        local iLevel,label,gems,missing,skillText
+        local iLevel,label,gems,missing
         if id then
-            if skills then skillText=weaponSkill(token,link,id,skills) end
             items[id]=true
             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
             if checkDetail then
@@ -569,18 +555,16 @@ local function paint()
             end
         end
         local badge=checkLevel and iLevel
-        if badge or label or gems or skillText then
+        if badge or label or gems then
             if not ui then ui=make(button);displays[token]=ui end
             local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
-            local dual=label~=nil and gemText~=nil
             local levelText=badge and tostring(badge) or ""
             local hostWidth=safe(CharacterFrameLeftPaneHost and CharacterFrameLeftPaneHost.GetWidth,CharacterFrameLeftPaneHost)
             local signature=table.concat({side,tostring(scaleFor(button)),tostring(hostWidth),ilvlSize,noteSize,
-                levelText,label or "",gemText or "",skillText or "",
-                missing and "missing" or "known",wall and "packed" or "local"},"\031")
+                levelText,label or "",gemText or "",
+                missing and "missing" or "known",geometry[token] and "packed" or "local"},"\031")
             if ui.layout~=signature then
                 setup(ui,side,levelText,label or "",gemText or "",missing,ilvlSize,noteSize)
-                setupSkill(ui,skillText)
                 ui.layout=signature
                 lastNoteLayout=nil
             end
@@ -588,11 +572,6 @@ local function paint()
                 notes[#notes+1]={ui=ui,token=token,rect=geometry[token],primary=label or "",gems=gemText or "",missing=missing}
             end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-            ui.skill:SetShown(skillText~=nil)
-            if missing or not label then ui.detail:SetTextColor(1,.39,.44)
-            else ui.detail:SetTextColor(.50,.96,.58) end
-            ui.detail:SetShown(not not (label or gemText))
-            ui.secondary:SetTextColor(1,.39,.44);ui.secondary:SetShown(dual)
             ui.frame:Show()
         elseif ui then ui.frame:Hide() end
     end
@@ -610,31 +589,25 @@ local function queue()
     end)
 end
 local hooked=setmetatable({},{__mode="k"})
-local function watchSkills()
-    if not driver then return end
-    local _,_,skill=toggles()
-    if skill and watching and shown(paper) then safe(driver.RegisterEvent,driver,"SKILL_LINES_CHANGED")
-    else safe(driver.UnregisterEvent,driver,"SKILL_LINES_CHANGED") end
-end
 local function attach()
     local panel=PaperDollFrame
     if panel~=paper then paper=panel;lastNoteLayout=nil;hide() end
     if panel and not hooked[panel] and type(panel.HookScript)=="function" then
         panel:HookScript("OnShow",function()
-            if paper==panel then watchSkills();queue() end
+            if paper==panel then queue() end
         end)
         panel:HookScript("OnSizeChanged",queue)
         panel:HookScript("OnHide",function()
             if paper==panel and watching then
-                watchSkills();revision=revision+1;queued=false;hide()
+                revision=revision+1;queued=false;hide()
             end
         end)
         hooked[panel]=true
     end
 end
 function AT.RefreshCharacterGear()
-    local checkLevel,checkDetail,checkSkill=toggles()
-    if not checkLevel and not checkDetail and not checkSkill then
+    local checkLevel,checkDetail=toggles()
+    if not checkLevel and not checkDetail then
         if watching then
             watching=false;revision=revision+1;queued=false
             driver:UnregisterAllEvents();hide();items,requested={},{}
@@ -645,7 +618,7 @@ function AT.RefreshCharacterGear()
         driver=CreateFrame("Frame")
         driver:SetScript("OnEvent",function(_,event,itemID,ok)
             if event=="ADDON_LOADED" then
-                if PaperDollFrame~=paper then attach();watchSkills();queue() end
+                if PaperDollFrame~=paper then attach();queue() end
                 return
             end
             if event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED" then
@@ -667,6 +640,5 @@ function AT.RefreshCharacterGear()
         end
     end
     attach()
-    watchSkills()
     paint()
 end
