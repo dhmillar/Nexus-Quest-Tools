@@ -1,4 +1,7 @@
-## Nexus Quest Tools 1.5.1860 · WoW Forever
+## Nexus Quest Tools 1.5.1861 · WoW Forever
 
-- **Friendly Nameplates in crowded towns:** Replaces repeated whole-crowd scans with small update batches. Health changes no longer repaint names and artwork, and plates whose details arrive late get retried rather than staying in their old style.
-- Tested with 210, 360, and 500 simulated friendly plates on the three supported Forever builds. Also checked recycled frames, attached Plater artwork, dungeon safeguards, and restoring stock plates when disabled. No live FPS measurement.
+- **OpenMap transit directions:** Restored verified directions for Grom'gol to Undercity, Undercity to Grom'gol, and Menethil to Southshore. Checked 90 dry starting positions. No change to walking paths or pins; boarding and landings remain unverified.
+- **Level Guide:** Keeps verified work in your current dungeon ahead of previews elsewhere, even when you have no outdoor plan. Tested 24 objectives across 21 dungeons.
+- **Rank Quest:** Removed misleading use-item shortcuts on 33 quests that require carrying or handing over the item instead, or where the item belongs to another quest. Valid use actions and Blizzard's own item slot are unchanged.
+
+Offline checks cover three Forever builds. The full Dungeon Browse catalog and pickup map are separate work.
