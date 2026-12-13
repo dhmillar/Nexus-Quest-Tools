@@ -877,6 +877,51 @@ function AT.CaptureOpenMapNativeSelectedScope(id)
     return current() and current or nil
 end
 
+-- A single manually watched native quest can already drive the ordinary
+-- local walk with Auto Focus off, even without a supertracked quest.
+-- This receipt observes the watch only. Selection/route ownership never changes.
+function AT.CaptureOpenMapNativeWatchedScope(id)
+    local db,char,log,maps,stock=AT.db,AT.char,C_QuestLog,C_Map,C_SuperTrack
+    local types=field(Enum,"QuestWatchType")
+    local manual=field(types,"Manual")
+    if not (validID(id) and db and char and log and maps and stock
+        and finite(manual) and db.autoFocus==false) then return end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    local map=call(maps.GetBestMapForUnit,"player")
+    if not (build=="71139" or build=="71309" or build=="71346")
+        or (side~="Alliance" and side~="Horde") or not validID(map) then return end
+    local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
+    local tracked,tracking,anything,priority=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,
+        stock.IsSuperTrackingAnything,stock.GetHighestPrioritySuperTrackingType
+    local best,held,ready=maps.GetBestMapForUnit,log.IsOnQuest,log.ReadyForTurnIn
+    local function current()
+        local _,b=call(GetBuildInfo)
+        if b~=build or not (rawequal(db,AT.db) and rawequal(char,AT.char)
+            and db.enabled==true and db.autoFocus==false and db.showQuestRoute~=false
+            and rawequal(log,C_QuestLog) and rawequal(log,Q) and rawequal(maps,C_Map) and rawequal(maps,M)
+            and rawequal(stock,C_SuperTrack) and rawequal(stock,S) and rawequal(types,field(Enum,"QuestWatchType"))
+            and field(types,"Manual")==manual
+            and rawequal(count,log.GetNumQuestWatches) and rawequal(index,log.GetQuestIDForQuestWatchIndex)
+            and rawequal(watch,log.GetQuestWatchType)
+            and rawequal(tracked,stock.GetSuperTrackedQuestID) and rawequal(tracking,stock.IsSuperTrackingQuest)
+            and rawequal(anything,stock.IsSuperTrackingAnything) and rawequal(priority,stock.GetHighestPrioritySuperTrackingType)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(held,log.IsOnQuest) and rawequal(ready,log.ReadyForTurnIn)
+            and ordinary(tracked) and type(tracked)=="function" and ordinary(priority) and type(priority)=="function"
+            and not manualHUDQuest and not ownedWatch and not ownedSuper
+            and call(UnitFactionGroup,"player")==side and call(best,"player")==map
+            and call(count)==1 and call(index,1)==id and call(watch,id)==manual
+            and call(held,id)==true and call(ready,id)==false
+            and call(tracking)==false and call(anything)==false) then return false end
+        -- A protected/throwing supertrack read is not an empty result.
+        local ok,active=pcall(tracked)
+        local read,kind=pcall(priority)
+        return ok and ordinary(active) and (active==nil or active==0)
+            and read and ordinary(kind) and kind==nil
+    end
+    return current() and current or nil
+end
+
 local function rejectsCensusFocus(ids)
     return focus and (AT.IsQuestExcluded(focus) or (completed(focus) and focus~=manualHUDQuest and not focusTurnIn)
         or not activeQuest(focus,ids))

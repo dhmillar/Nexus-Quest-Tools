@@ -9408,8 +9408,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.activityContextForBoard=c
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
         self.activityDecision.heldDungeons=cached.dungeon.heldReviews
-        local payout,nearbyFinish=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources)
+        local payout,nearbyFinish,readyReview=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources,
+            areaPicker.planBoard and areaPicker.planBoard:IsShown() and not areaPicker.planBoard.bagOnly)
         self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
+        self.activityDecision.readyReview=readyReview
         local field=areaPicker.fieldGuide
         if field and field.compare then field.compare.caption:SetText(payout and "Level up here" or "Compare plans") end
         return self.activityDecision
@@ -10002,7 +10004,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local owner,character=AT.char,characterKey()
                 if not character or not refreshEvidence() or owner~=AT.char or character~=characterKey() then return end
                 local decision=frame:RefreshLevelingActivity(true)
-                if decision and read(AT.SameLevelingPayout,before,decision.payout)==true then return decision.payout end
+                local ready=decision and (decision.payout or decision.readyReview)
+                if ready and read(AT.SameLevelingPayout,before,ready)==true then return ready end
             end,
             refreshBag=function()
                 local starts=w.result and w.result.carriedStarts
@@ -10465,6 +10468,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- routes/entry or extra XP. The recommended card does not move.
         d.otherDungeonPlans=otherDungeonPlans(activity,dungeonPlan)
         d.payout=activity and activity.payout
+        d.readyReview=activity and activity.readyReview
         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
         d.bagPlans=activity and activity.bags
         local bag=d.bagPlans and d.bagPlans[1]

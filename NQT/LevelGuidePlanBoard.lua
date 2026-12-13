@@ -50,7 +50,8 @@ local function samePreview(a,b)
     if (a.stopOrder or b.stopOrder) and not AT.SameLevelingRewardStop(a.stopOrder,b.stopOrder) then return false end
     if (a.fieldPair or b.fieldPair) and not AT.SameLevelingFieldPair(a.fieldPair,b.fieldPair) then return false end
     if (a.heldField or b.heldField) and not AT.SameLevelingHeldFieldPair(a.heldField,b.heldField) then return false end
-    if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
+    if a.kind=="payout" and (a.evidence.reportedXP~=b.evidence.reportedXP
+        or a.evidence.coversNextLevel~=b.evidence.coversNextLevel or a.evidence.xpToLevel~=b.evidence.xpToLevel) then return false end
     if a.horizon and a.horizon.kind=="quick_level" and (not b.horizon or b.horizon.kind~="quick_level") then return false end
     local p,q=a.token,b.token
     if p or q then
@@ -413,7 +414,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             choices={bagPlans[self.bagOffset],bagPlans[self.bagOffset+1]}
         end
         local preview
-        self.payout=decision.payout
+        self.payout=decision.payout or decision.readyReview
         if receipt then
             if self.payout and not withinPayoutReview(review,self.payout) then self.payout=nil end
             -- A just-paid quest may briefly remain in a native marker or
@@ -485,8 +486,12 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             if receipt then
                 self.handIn.caption:SetText("Next hand-in")
             elseif not context.notice then
-                hint=multi and ("Level up nearby: %d hand-ins with %s."):format(self.payout.evidence.available,self.payout.steps[1].actor)
-                    or ("Level up nearby: hand in %s to %s."):format(self.payout.title,self.payout.steps[1].actor)
+                if self.payout.evidence.coversNextLevel then
+                    hint=multi and ("Level up nearby: %d hand-ins with %s."):format(self.payout.evidence.available,self.payout.steps[1].actor)
+                        or ("Level up nearby: hand in %s to %s."):format(self.payout.title,self.payout.steps[1].actor)
+                else
+                    hint="Ready dungeon hand-in: "..self.payout.title.."."
+                end
             end
         end
         if receipt and not preview then hint=payoutReceiptText(receipt) end
@@ -600,7 +605,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 if oneSlot then risk=("%s reported XP after two hand-ins"):format(numbers(stop.xp)) end
                 if payout then
                     avail="Ready to hand in"
-                    risk=("%s XP needed to level"):format(numbers(p.evidence.xpToLevel))
+                    risk=p.evidence.coversNextLevel and ("%s XP needed to level"):format(numbers(p.evidence.xpToLevel))
+                        or "Objectives complete. No new quest slot needed."
                 elseif bag then
                     avail=p.disposition=="actionable" and "Verified in your bags" or "Waiting for quest-log space"
                     risk=p.provenance and p.provenance.reward=="gated" and "Reputation required for payout"

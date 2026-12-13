@@ -1400,13 +1400,13 @@ end
 -- concurrent Ready flags can consume the same cloth, money or quest item.
 -- The full, unchanged stock objective shape and carried quantity must
 -- agree; we deliberately do not add same-item quests or any fee here.
-local function circuitRequirements(v)
-    if not v.outdoor then return end
+local function circuitRequirements(v,dungeon)
+    if v.outdoor~=(not dungeon) then return end
     local Q=C_QuestLog
     local q=v.questID
     local plan=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
     local expected=plan and plan[10]
-    if not (plan and plan[4]==0 and plan[9]==v.title and type(expected)=="table"
+    if not (plan and plan[4]==(dungeon and 81 or 0) and plan[9]==v.title and type(expected)=="table"
         and #expected>=1 and #expected<=8 and get(Q and Q.IsRepeatableQuest,q)==false
         and get(Q and Q.GetRequiredMoney,q)==0
         and not (AT.ForeverLevelingCompletionWindows and AT.ForeverLevelingCompletionWindows[q])) then return end
@@ -1807,7 +1807,53 @@ local function nearbyOutdoorFinish(s,c,sources,eligible)
     end
     return chosen
 end
-function AT.ChooseLevelingPayout(s,c,sources)
+-- Compare only: present one nearby, already-earned dungeon reward as
+-- its own optional action. This does not rank a new pickup, promote a
+-- dungeon run, or replace an outdoor plan or a genuine level-up hand-in.
+local function readyDungeonReview(s,c,sources,eligible,gap,unread)
+    local Q=C_QuestLog
+    if get(IsIndoors)~=false or get(IsInRaid)~=false or get(UnitIsDeadOrGhost,"player")~=false then return end
+    local function closed(f) return not f or get(payoutField(f,"IsVisible"),f)==false end
+    if not (closed(_G.QuestFrame) and closed(_G.GossipFrame)) then return end
+    local winner
+    for _,e in ipairs(eligible) do
+        local v=e.proof
+        if not v.outdoor and e.distance<=150 and e.xp<gap then
+            local q=v.questID
+            local rec=sources.byQuest[q]
+            local place=rec and rec.place
+            local instance=get(AT.ForeverDungeonsForQuest,q)
+            local index=get(Q and Q.GetLogIndexForQuestID,q)
+            local row=id(index) and index<=512 and get(Q.GetInfo,index)
+            if place and place.kind=="dungeon" and text(place.name)
+                and type(instance)=="table" and #instance==1 and instance[1]==place.name
+                and s.listedQuestIDs and s.listedQuestIDs[q] and s.completed and s.completed[q]==false
+                and payoutField(row,"questID")==q and payoutField(row,"title")==v.title
+                and payoutField(row,"isHeader")==false and payoutField(row,"isHidden")==false
+                and payoutField(row,"isTask")==false
+                and (payoutField(row,"isComplete")==1 or payoutField(row,"isComplete")==true)
+                and get(Q.IsFailed,q)==false and circuitRequirements(v,true) then
+                if unread and math.sqrt(unread.d)-e.distance<=5 then return end
+                if winner and math.abs(e.distance-winner.distance)<=5
+                    and (v.entity~=winner.proof.entity or v.x~=winner.proof.x or v.y~=winner.proof.y) then return end
+                if not winner or e.distance<winner.distance or e.distance==winner.distance
+                    and (e.xp>winner.xp or e.xp==winner.xp and q<winner.proof.questID) then winner=e end
+            end
+        end
+    end
+    if not winner then return end
+    local v=winner.proof
+    return {id="payout:"..v.questID..":"..v.entity,kind="payout",stage="ready_turnin",
+        title=v.title,mapID=v.mapID,disposition="actionable",
+        evidence={available=1,reportedXP=winner.xp,estimatedXP=0,unknownRewards=0,scouts=0,
+            rewardScope="observed_ready_turnin",coversNextLevel=false},
+        steps={{kind="turnin",title=v.title,
+            detail=("Hand in to %s · %d yd direct"):format(v.actor,math.floor(winner.distance+.5)),
+            questID=v.questID,mapID=v.mapID,x=v.x,y=v.y,actor=v.actor,routeEvidence="scene",
+            actionable=true,reportedXP=winner.xp}},
+        blockers={"Ready to hand in outdoors. Hand in manually; no route is verified."},token=v}
+end
+function AT.ChooseLevelingPayout(s,c,sources,compareReady)
     if type(c)=="table" then c.payoutFees=nil end
     if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax) then return end
     local direct=openLevelingPayout(s,c,c.xpMax-c.xp)
@@ -1896,7 +1942,10 @@ function AT.ChooseLevelingPayout(s,c,sources)
         bundle=readyCircuit(eligible,gap)
         best=bundle and bundle.members[1]
     end
-    if not best then return nil,nearbyOutdoorFinish(s,c,sources,eligible) end
+    if not best then
+        return nil,nearbyOutdoorFinish(s,c,sources,eligible),
+            compareReady and readyDungeonReview(s,c,sources,eligible,gap,nearby[9]) or nil
+    end
     local t=best.proof
     local exact=bundle and bundle.members or {best}
     local steps,ids={},{}
@@ -1918,6 +1967,7 @@ end
 function AT.SameLevelingPayout(before,after,sameOffer)
     if not (AT.SameLevelingActivityChoice(before,after) and before.kind=="payout"
         and before.evidence.reportedXP==after.evidence.reportedXP
+        and before.evidence.coversNextLevel==after.evidence.coversNextLevel
         and (sameOffer==true or before.evidence.xpToLevel==after.evidence.xpToLevel)
         and #before.steps==#after.steps) then return false end
     for i,a in ipairs(before.steps) do

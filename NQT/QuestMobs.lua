@@ -4920,15 +4920,16 @@ function AT.GetRankQuestWorldListedMulti(qid,list,map)
         or not public(list,"table") or #list~=p[2] then return end
     return p[2]
 end
-function AT.GetRankQuestWorldListedMultiActors(qid,o,list,map)
-    if not AT.GetRankQuestWorldListedMulti(qid,list,map) or not public(o,"table")
+local function rankMixedListedActors(qid,o,list)
+    local ref=pos(qid) and listedOutdoorMixed[qid]
+    if not ref or not public(list,"table") or #list~=ref[2] or not public(o,"table")
         or not public(o.type,"string") or o.type~="item" or not public(o.text,"string") or #o.text>190 then return end
     for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
         local flag=o[key]
         if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return end
     end
     local caption=cleanObjective(o.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1"))
-    for _,p in ipairs(listedOutdoorMixed[qid][3]) do
+    for _,p in ipairs(ref[3]) do
         if caption==p[10] then
             for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
                 local slot=o[key]
@@ -4938,10 +4939,16 @@ function AT.GetRankQuestWorldListedMultiActors(qid,o,list,map)
             local item=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[6]]
             if not public(item,"string") or normalize(item)~=caption then return end
             local names,ids=rankItemActorNames(p)
-            if names then return names,ids,item,o.numFulfilled,p[5] end
+            if names then return names,ids,item,o.numFulfilled,p[5],p[6] end
             return
         end
     end
+end
+function AT.GetRankQuestWorldListedMultiActors(qid,o,list,map)
+    if not AT.GetRankQuestWorldListedMulti(qid,list,map) then return end
+    -- The Rank portrait can browse a region; the cursor always requires it.
+    local names,ids,item,have,need=rankMixedListedActors(qid,o,list)
+    return names,ids,item,have,need
 end
 function AT.GetRankQuestWorldListedActors(qid,o,list,map)
     local ref=pos(qid) and listedOutdoorQuests[qid]
@@ -4992,16 +4999,37 @@ local rankSourceDungeons={
 local rankSourceOutdoorAreas={
     [1411]="Durotar",[1418]="Badlands",[1419]="Blasted Lands",[1421]="Silverpine Forest",
     [1433]="Redridge Mountains",[1437]="Wetlands",[1447]="Azshara",[2482]="Mount Hyjal",
+    [1416]="Alterac Mountains",[1417]="Arathi Highlands",[1420]="Tirisfal Glades",
+    [1424]="Hillsbrad Foothills",[1434]="Stranglethorn Vale",[1435]="Swamp of Sorrows",
+    [1440]="Ashenvale",[1443]="Desolace",[1451]="Silithus",
+    [2521]="Zephras Isle",[2548]="Riverglades",
 }
 function AT.HasRankQuestSourceProvenance(qid,item)
     if not pos(qid) or not pos(item) then return end
     local p=rankSourceDungeons[qid] and rankDungeonItemActors[qid]
         or listedOutdoorQuests[qid] and rankOutdoorItemActors[qid]
-    return p and p[6]==item
+    if p and p[6]==item then return true end
+    local mixed=listedOutdoorMixed[qid]
+    for _,entry in ipairs(mixed and mixed[3] or {}) do
+        if entry[6]==item then return true end
+    end
 end
 function AT.GetRankQuestSourceProvenance(qid,item,o,list,npc,name)
     if not AT.HasRankQuestSourceProvenance(qid,item) or not pos(npc)
         or not public(name,"string") then return end
+    local mixed=listedOutdoorMixed[qid]
+    if mixed then
+        local Q=C_QuestLog
+        if value(Q and Q.IsQuestFlaggedCompleted,qid)~=false then return end
+        local _,ids,label,_,_,sourceItem=rankMixedListedActors(qid,o,list)
+        local area=rankSourceOutdoorAreas[mixed[1]]
+        if area and sourceItem==item and public(ids,"table") and ids[name]==npc
+            and public(label,"string") and label~="" and #label<=110 and not label:find("[%c|]") then
+            return "Forever-listed source: "..label.."\nOutdoor quest source: "..area
+                .."\nListed in this build's quest data. Not a measured drop rate."
+        end
+        return
+    end
     local dungeon=rankSourceDungeons[qid]
     local readers=dungeon and AT.GetRankQuestDungeonLootActors or AT.GetRankQuestOutdoorLootActors
     local _,ids=readers(qid,item,o,list)
