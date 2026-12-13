@@ -1,2 +1,4 @@
+### Level Guide
+- Factor a verified extra zone trip to the hand-in NPC into the comparison with a similarly rewarding local plan. Keep all known XP visible and do not infer travel time or objective locations.
 ### Quest routing
-- Refresh the path when WoW moves the objective marker for a single manually watched quest, even with Auto Focus off. Keep the current quest selected and preserve manual pins and unrelated watches.
+- Restore the OpenMap path for a single manually watched quest ready to turn in, when its named recipient is verified and no competing destination owns the route.
