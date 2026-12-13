@@ -3286,7 +3286,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         self.localPickup,self.localPickupNotice=nil,nil
         self.reading=nil
         self.active,self.companion,self.alternate=nil,nil,nil
-        self.pickupHandoff,self.contactGroup,self.roadbook=nil,nil,nil
+        self.pickupHandoff,self.contactGroup,self.roadbook,self.stockContactGroup,self.stockNext=nil,nil,nil,nil,nil
         self.pickupContacts,self.pickupSlots=nil,nil
         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
     end
@@ -3314,18 +3314,66 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             frame:Update()
         end
     end
+    -- A stock marker can suggest another nearby available quest at the
+    -- same independently matched NPC. It is not a route, Follow/Track
+    -- permission, or authority to change a deliberately selected plan.
+    function desk:IsNearStockContact(s,contact)
+        local stamp=s and s.levelingOfferIdentity
+        if not (stamp and contact and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
+            and stamp.level==s.level and stamp.level==read(AT.GetLiveLevelGuideLevel)
+            and stamp.faction==contact.faction and stamp.faction==read(UnitFactionGroup,"player")
+            and stamp.rawMapID==contact.map and s.rawPlayerMap==contact.map and s.currentMap==contact.map
+            and read(C_Map and C_Map.GetBestMapForUnit,"player")==contact.map
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false) then return false end
+        local p=currentRankingPosition(contact.map)
+        return p and ((p.x-contact.x)*p.w)^2+((p.y-contact.y)*p.h)^2<=100^2 or false
+    end
+    function desk:AllowsStockContactHandoff()
+        local follow=picker.expeditionFollow
+        return not (self.preview or self.followHere or self.focusStamp or self.reading or self.roadbook
+            or self.chosen or self.chapterRun or follow and (follow:HasAcceptedIntent() or follow.sheet:IsShown())
+            or picker.planBoard and picker.planBoard:IsShown())
+    end
+    function desk:RememberStockContact(a,e,group,contact)
+        local before=self.stockContactGroup
+        self.stockContactGroup=nil
+        if not self:AllowsStockContactHandoff() then return end
+        if not e.contact and group and contact and self:IsNearStockContact(w.result,contact) then
+            self.stockContactGroup={contact=contact,members=group,area=a.id,id=e.item.id,title=e.item.name}
+        elseif before and before.area==a.id and before.id==e.item.id and before.title==e.item.name
+            and self:IsNearStockContact(w.result,before.contact) then
+            -- Opening the real detail replaces the stock POI method.
+            -- Keep only this pending suggestion at that exact creature.
+            local pane,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
+            local guid=read(UnitGUID,"questnpc")
+            local entity=type(guid)=="string" and #guid<=96
+                and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))
+            if read(pane and pane.IsVisible,pane)==true and read(accept and accept.IsVisible,accept)==true
+                and read(GetQuestID)==e.item.id and read(GetTitleText)==before.title
+                and read(UnitExists,"questnpc")==true and read(UnitIsPlayer,"questnpc")==false
+                and read(UnitName,"questnpc")==before.contact.actor and entity==before.contact.npc then
+                self.stockContactGroup=before
+            end
+        end
+    end
     -- Only a matching native acceptance can advance this companion.
     -- It remembers nothing after the next verified result or a new view.
     function desk:NoteContactAcceptance(qid,liveMap)
         local e=self.active
         if not (self:IsShown() and w:IsShown() and frame:IsShown() and picker:IsShown()
-            and frame.areaMode=="leveling" and self.census==w.result and self.contactGroup
+            and frame.areaMode=="leveling" and self.census==w.result
             and not (picker.expeditionFollow and picker.expeditionFollow.sheet:IsShown())
             and self.mapOwner==AT.char and self.mapCharacter==characterKey()
-            and e and e.item.id==qid and e.contact and e.contact.map==read(liveMap)
-            and e.contact.faction==read(UnitFactionGroup,"player")) then return end
-        self.pickupHandoff={source=self.census,area=self.area.id,accepted=qid,contact=e.contact,
-            owner=AT.char,character=self.mapCharacter,members=self.contactGroup}
+            and e and e.item.id==qid) then return end
+        local contact,members,stock=e.contact,self.contactGroup,self.stockContactGroup
+        if not (contact and members) then
+            if not (stock and stock.area==self.area.id and stock.id==qid and stock.title==e.item.name
+                and self:AllowsStockContactHandoff() and self:IsNearStockContact(w.result,stock.contact)) then return end
+            contact,members=stock.contact,stock.members
+        else stock=nil end
+        if contact.map~=read(liveMap) or contact.faction~=read(UnitFactionGroup,"player") then return end
+        self.pickupHandoff={source=self.census,area=self.area.id,accepted=qid,contact=contact,
+            owner=AT.char,character=self.mapCharacter,members=members,stock=stock~=nil}
     end
     local function chapterLegStamp(area,item)
         return {areaID=area.id,id=item.id,name=item.name}
@@ -3721,15 +3769,23 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             local slots=questlogSlots(C_QuestLog,w.result)
             if pending.owner==AT.char and pending.character==characterKey() and now==pending.contact.map
                 and w.result.level==pending.source.level and slots and slots>0
-                and read(C_QuestLog and C_QuestLog.IsOnQuest,pending.accepted)==true then
+                and read(C_QuestLog and C_QuestLog.IsOnQuest,pending.accepted)==true
+                and (not pending.stock or self:AllowsStockContactHandoff()
+                    and self:IsNearStockContact(w.result,pending.contact)
+                    and w.result.listedQuestIDs and w.result.listedQuestIDs[pending.accepted]
+                    and w.result.completed and w.result.completed[pending.accepted]==false) then
                 for _,a in ipairs(areas) do
                     if a.id==pending.area and a.here then
                         local available={}
                         for _,item in ipairs(a.rows) do available[item.id]=item end
                         for _,e in ipairs(pending.members) do
                             local item=available[e.item.id]
-                            if sameContact(pending.contact,pickupContact(a,item,now)) then
+                            local contact=pickupContact(a,item,now)
+                            if pending.stock and item and knownNoXP(item) then contact=nil
+                            elseif pending.stock and not contact and item then contact=stockPreviewContact(a,item,w.result) end
+                            if sameContact(pending.contact,contact) then
                                 self.focus=item.id
+                                if pending.stock then self.stockNext={quest=item.id,contact=contact} end
                                 for i,zone in ipairs(zones) do if zone.id==a.id then return a,i end end
                                 return a,0
                             end
@@ -4846,8 +4902,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             ..(group and ("  /  "..group) or sole and ("  /  "..fmt(sole.payout).." XP after hand-in") or xp))
         local line=headline+(short and 99 or 109)
         box(rule,self,x,line,r,1)
+        local nextStock=self.stockNext
+        if nextStock and not (nextStock.quest==item.id and self:AllowsStockContactHandoff()
+            and sameContact(nextStock.contact,e.previewContact) and self:IsNearStockContact(w.result,nextStock.contact)) then
+            self.stockNext,nextStock=nil,nil
+        end
         local noticeText=self.localPickupNotice and self.localPickupNotice.text
-            or self.legNotice or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+            or self.legNotice or nextStock and ("Another offer at "..nextStock.contact.actor..".") or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
         local goal=item.fee and AT.LevelingForecastFeeText(item.fee) or item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
@@ -4866,6 +4927,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.contactGroup=contactCompanions(plan,e,cap)
             groupHere,totalHere,previewContact=contactCompanions(plan,e,cap,true)
         else self.contactGroup=nil end
+        self:RememberStockContact(a,e,not sole and groupHere,not sole and previewContact)
         local heldPair=not (sole or shared or groupHere) and AT.GetLevelingHeldFieldPair(a,e,w.result,cap)
         if heldPair and not unlock then
             label(self.goalLabel,self,x,line+(short and 5 or 10),r,16,goalLabel.."  /  SHARED FIELD")

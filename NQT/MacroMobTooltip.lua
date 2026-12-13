@@ -290,9 +290,15 @@ do
     local function paint(plate,unit,validMap)
         if not plate or not readable(plate) then return end
         local mark=plates[plate]
-        local id=active and validMap and (next(byNPC) or next(lootByNPC)) and npc(unit)
+        local id=active and validMap and (next(byNPC) or next(lootByNPC) or next(listedByNPC)) and npc(unit)
+        local listed=id and listedByNPC[id]
+        -- This uses the same exact current item evidence as the world hover,
+        -- not a sample or probability. Require the actual hostile creature's
+        -- readable identity; never color the stock nameplate or health bar.
+        local exactListed=listed and read(UnitIsPlayer,unit)==false
+            and plain(read(UnitName,unit))==listed.name
         local shouldShow=id and (byNPC[id]~=nil or
-            lootByNPC[id]~=nil and indexedLootMode==lootMode())
+            lootByNPC[id]~=nil and indexedLootMode==lootMode() or exactListed)
         if shouldShow and not mark then
             local ok,badge=pcall(function()
                 local hint=plate:CreateFontString(nil,"OVERLAY","GameFontNormal")
@@ -562,6 +568,14 @@ do
                     units[unit]=p;paint(p,unit,indexedMap~=nil and indexedMap==playerMap())
                 end
             end
+        elseif event=="UNIT_NAME_UPDATE" or event=="UNIT_FACTION" then
+            -- A stock plate may be assigned before its name/faction is
+            -- readable. Recheck only that already-bound frame, never the
+            -- whole log or all visible nameplates on a per-unit event.
+            local p=plain(unit) and units[unit]
+            if p and next(listedByNPC) and C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)==p then
+                paint(p,unit,not settling and not pendingChart and indexedMap~=nil and indexedMap==playerMap())
+            end
         elseif event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
             local observed,stamp=lastChart,lastChartTime
             lastChart,lastChartTime=nil,nil
@@ -623,7 +637,7 @@ do
         end
         active=true
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
-                "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","GROUP_ROSTER_UPDATE"}) do
+                "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_NAME_UPDATE","UNIT_FACTION","GROUP_ROSTER_UPDATE"}) do
             pcall(frame.RegisterEvent,frame,event)
         end
         rebuild()

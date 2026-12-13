@@ -1236,13 +1236,54 @@ local function renderControllerCrossing(map,status,quest)
     -- components of one chart. Neither point proves a pier walk.
     local canonical,opposite,dry=AT.GetFeathermoonCanonicalPinOption,AT.GetFeathermoonFerryOption,AT.GetFeathermoonDryShore
     local suspension=AT.GetWalkingTravelSuspension
+    local skycutter=origin.map==2521 and sw==2991 and (gw==0 or gw==1)
+        and not alias and not stock and not recovered
     local feralas=build=="71346" and side=="Alliance" and sw==1 and gw==1
         and origin.map==1444 and goal.map==1444 and not alias and not stock and not recovered
         and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
-    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas) and startWorld==sw
-        and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
+    local skyOption,skyGround,exactFerry=AT.GetZephrasSkycutterOption,AT.IsZephrasSkycutterGround,AT.GetPinnedFerryRouteAdvice
+    local function signedGround(x,y,z)
+        if skycutter then
+            return rawequal(skyGround,AT.IsZephrasSkycutterGround) and call(skyGround,origin,x,y,z)==true
+        end
+        return call(ground,origin,sw,x,y,z)==true
+    end
+    if not ((skycutter or (sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas))
+        and startWorld==sw and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
-        and call(ground,origin,sw,startX,startY,startZ)==true) then return false end
+        and signedGround(startX,startY,startZ)) then return false end
+    -- Keep the already verified manual Zephras departure visible on the
+    -- controller. A journey quest, inferred chart or exact platform cue
+    -- is not this option. Neither a route nor a boarding stage is added.
+    local function skyOwns()
+        if not (clean(read) and type(read)=="function"
+            and rawequal(suspension,AT.GetWalkingTravelSuspension) and call(suspension)==nil) then return false end
+        local ok,id,x,y,owns=pcall(read)
+        if not (ok and clean(id) and clean(x) and clean(y) and clean(owns)) then return false end
+        if raw then
+            return sameTravelPoint(raw,goal) and rawChart==goal.map and owner~=nil and not openOwner
+                and id==nil and x==nil and y==nil and (owns==false or owns==nil)
+        end
+        return not owner and rawChart==nil and openOwner~=nil and id==goal.map
+            and fraction(x,y) and x==goal.x and y==goal.y and owns==true
+    end
+    local function skyChoice()
+        if not (clean(skyOption) and type(skyOption)=="function" and rawequal(skyOption,AT.GetZephrasSkycutterOption)
+            and clean(exactFerry) and type(exactFerry)=="function" and rawequal(exactFerry,AT.GetPinnedFerryRouteAdvice)
+            and skyOwns() and samePin() and sameScene()) then return end
+        -- Honor a more specific instruction that already wins on stock.
+        local readable,direct=pcall(exactFerry,origin,goal)
+        if not readable or not clean(direct) or direct~=nil then return end
+        local option=call(skyOption,origin,goal)
+        if not (clean(option) and type(option)=="table" and clean(option.mode) and option.mode=="skycutter_option"
+            and clean(option.stage) and option.stage=="verified_skycutter_option" and option.complete==false
+            and clean(option.board) and type(option.board)=="table" and option.board.map==2521
+            and fraction(option.board.x,option.board.y)
+            and clean(option.land) and type(option.land)=="table"
+            and option.land.map==(side=="Alliance" and 1416 or 1412) and fraction(option.land.x,option.land.y)
+            and sameTravelPoint(option.goal,goal) and not option.eta and not option.waypoints and not option.transfer) then return end
+        return option
+    end
     local feralasChoice
     if feralas then feralasChoice=function()
         if not (rawequal(canonical,AT.GetFeathermoonCanonicalPinOption)
@@ -1291,8 +1332,9 @@ local function renderControllerCrossing(map,status,quest)
         end
     end
     end
-    local options=not feralas and ferryChoices(origin,target,stock,recovered)
-    local first=feralas and feralasChoice() or clean(options) and type(options)=="table" and rawget(options,1)
+    local options=not (feralas or skycutter) and ferryChoices(origin,target,stock,recovered)
+    local first=skycutter and skyChoice() or feralas and feralasChoice()
+        or clean(options) and type(options)=="table" and rawget(options,1)
     local readCard=AT.GetPinnedTravelCardInstruction
     local function islandOption(v)
         return clean(v) and type(v)=="table" and clean(v.board) and type(v.board)=="table"
@@ -1305,7 +1347,7 @@ local function renderControllerCrossing(map,status,quest)
     if not (clean(first) and type(first)=="table" and clean(first.instruction)
         and type(first.instruction)=="string" and #first.instruction>0
         and #first.instruction<=510 and not first.instruction:find("[%c|]")
-        and (feralas or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+        and (skycutter or feralas or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
@@ -1345,7 +1387,7 @@ local function renderControllerCrossing(map,status,quest)
         local a,b,c,d=call(body,"player")
         if not (finite(a) and finite(b) and finite(c) and d==startWorld
             and (a-startX)^2+(b-startY)^2<=.10^2 and math.abs(c-startZ)<=.20
-            and call(ground,origin,sw,a,b,c)==true) then return false end
+            and signedGround(a,b,c)) then return false end
         local ok,q=pcall(pose,origin.map,"player")
         if not ok or not clean(q) then return false end
         local u,v=travelXY(q)
@@ -1353,7 +1395,12 @@ local function renderControllerCrossing(map,status,quest)
             if not recovered or not (q==nil or u==0 and v==0) then return false end
         elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
         if confirmOption then
-            if feralas then
+            if skycutter then
+                local fresh=skyChoice()
+                return fresh~=nil and fresh.instruction==first.instruction
+                    and sameTravelPoint(fresh.board,first.board) and sameTravelPoint(fresh.land,first.land)
+                    and current(false) and skyOwns() and samePin()
+            elseif feralas then
                 local fresh=feralasChoice()
                 return fresh~=nil and fresh.instruction==first.instruction and fresh.stage==first.stage and current(false)
             elseif first.menethilThrough==true then
