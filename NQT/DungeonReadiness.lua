@@ -710,7 +710,8 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
     -- or a confirmed pickup must not be eclipsed by the review.
     local supplemental=field(barrier,"scope")=="scholomance_door" and field(barrier,"priority")==false
         and (step=="check_key" or step=="check_contact" or step=="check_door")
-    if not (scope and (step=="scout" or supplemental) and plan.readyPickupCount==0
+    local verifiedPickup=step=="pick_up" and plan.readyPickupCount>0
+    if not (scope and (step=="scout" or supplemental or verifiedPickup)
         and plan.pending==0 and plan.accessStatus=="not_verified" and not (plan.aboveBand or plan.belowBand)
         and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false) then return end
     local version,build=safe(GetBuildInfo)
@@ -737,11 +738,36 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         end
     end
     if #candidates==0 then return end
+    local otherHeld=false
     for _,r in ipairs(plan.rows) do
         if (r.state=="held" or r.state=="ready" or r.state=="reward_deferred" or r.state=="leg_done")
-            and not predecessorSet[r.questID] then return end
+            and not predecessorSet[r.questID] then otherHeld=true;break end
     end
+    -- A confirmed pickup or separate held dungeon quest stays in charge.
+    -- Show the signed gates beside it, never as a competing first action.
+    plan.prerequisiteInHeadline=step=="scout" and not otherHeld
     local owner=scope.owner
+    local function verifiedRecipient(prior,name)
+        local map,actor
+        for _,out in ipairs(field(result,"places") or {}) do
+            if field(out,"kind")=="zone" then
+                for _,q in ipairs(field(out,"quests") or {}) do
+                    if field(q,"id")==prior and field(q,"name")==name and field(q,"held")==true
+                        and field(q,"confirmed")==true and field(q,"status")=="Turn in"
+                        and not (field(q,"journeyUnavailable") or field(q,"journeyFailed")
+                            or field(q,"journeyLiveIncomplete") or field(q,"levelingPayoutDelay")
+                            or field(q,"levelingReputationDelay") or field(q,"journeyActiveRepeat")) then
+                        local destination,contact=safe(AT.GetLevelGuideReadyHandoff,q,result.currentMap,result,true)
+                        if chart(destination) and title(contact) then
+                            if map and (map~=destination or actor~=contact) then return end
+                            map,actor=destination,contact
+                        end
+                    end
+                end
+            end
+        end
+        if map then return actor,chart(map) end
+    end
     local function corroboratedReady(prior,record)
         local definitions=field(record,10)
         local objectives=safe(Q.GetQuestObjectives,prior)
@@ -801,9 +827,11 @@ local function dungeonPrerequisiteRecoveries(result,place,plan,scope)
         else
             label="Check whether you completed "..phrase.."."
         end
+        local actor,area
+        if qualified and found.phase=="ready" then actor,area=verifiedRecipient(found.id,found.name) end
         return {owner=owner,guid=scope.guid,faction=scope.faction,level=scope.level,raw=scope.rawMapID,place=place.id,
             blockedID=candidate.id,blockedName=candidate.name,priorID=qualified and found.id or nil,phase=qualified and found.phase or nil,
-            priorName=qualified and found.name or nil,label=label}
+            priorName=qualified and found.name or nil,label=label,actor=actor,area=area}
     end
     local reviews={}
     for _,candidate in ipairs(candidates) do
@@ -838,8 +866,13 @@ function AT.ReadDungeonPrerequisiteReviewText(recovery)
             if title(text) and done==false then lines[#lines+1]=text end
         end
     end
-    local opening=recovery.phase=="ready" and "Ready in your quest log. Hand it in before returning to this dungeon plan."
-        or "This quest is already in your log."
+    local opening="This quest is already in your log."
+    if recovery.phase=="ready" then
+        opening="Ready in your quest log. "
+            ..(title(recovery.actor) and title(recovery.area) and ("Turn it in to %s in %s. "):format(recovery.actor,recovery.area)
+                or "Check its recipient in your quest log. ")
+            .."Then recheck the dungeon follow-up."
+    end
     if recovery.phase~="ready" then
         opening=opening.."\n\n"..(#lines>0 and table.concat(lines,"\n") or "Check its remaining steps in WoW's quest log.")
     end

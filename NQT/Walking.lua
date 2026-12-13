@@ -4619,7 +4619,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         -- decline, can use the already-signed local alternative. Dense lists
         -- preserve only the authoritative typed location, not a bigger scan
         -- of unsigned alternatives. Cache refusals for the same sample.
-        if not why and not cache.turnIn and not cache.stale and #cache.points>=2 and #cache.points<=8
+        if not why and not cache.turnIn and not cache.stale and #cache.points>=2 and #cache.points<=256
             and AT.GetBundledSignedObjectiveAlternative then
             local _,source=AT.GetWalkingNavigationID()
             local attempted=lastSignedRefusal
@@ -4639,7 +4639,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             if quest>0 and source~="guide" and source~="waypoint" and clean(onQuest) and onQuest==true
                 and not repeatRefusal then
                 lastSignedRefusal=nil
-                local path,point=AT.GetBundledSignedObjectiveAlternative(from,cache.points)
+                local path,point
+                if #cache.points<=8 then path,point=AT.GetBundledSignedObjectiveAlternative(from,cache.points)
+                elseif AT.GetBundledPairedSignedObjectiveAlternative then
+                    path,point=AT.GetBundledPairedSignedObjectiveAlternative(quest,from,cache.points)
+                end
                 if path then
                     lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
                     return path,point,"routed"

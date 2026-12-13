@@ -1810,8 +1810,22 @@ function AT.IsQuestSurveyPhaseCurrent(path)
             and exactItemPending(quest,spec[1],spec[2],spec[3],true,spec[6])) then return false end
         local goal=path.questSurveyNativeGoal
         if goal then
-            local x,y=call(C_QuestLog.GetNextWaypointForMap,quest,goal.map)
-            return finite(x) and finite(y) and abs(x-goal.x)<1e-7 and abs(y-goal.y)<1e-7
+            local log=C_QuestLog
+            local pair=goal.paired
+            if pair and (not rawequal(log,pair.log) or not rawequal(log.GetNextWaypointForMap,pair.scoped)
+                or not rawequal(log.GetNextWaypoint,pair.global) or not rawequal(log.IsOnQuest,pair.held)
+                or not rawequal(log.ReadyForTurnIn,pair.ready) or not rawequal(AT.char,pair.character)
+                or not rawequal(AT.db,pair.settings) or not rawequal(C_Map,pair.maps)
+                or call(pair.best,"player")~=goal.map or not rawequal(pair.maps.GetBestMapForUnit,pair.best)) then return false end
+            local x,y=call(log.GetNextWaypointForMap,quest,goal.map)
+            if not (finite(x) and finite(y) and abs(x-goal.x)<1e-7 and abs(y-goal.y)<1e-7) then return false end
+            if pair then
+                local held,ready=call(pair.held,quest),call(pair.ready,quest)
+                if issecretvalue and (issecretvalue(held) or issecretvalue(ready)) or held~=true or ready~=false then return false end
+                local map,a,b=call(pair.global,quest)
+                return x==goal.x and y==goal.y and finite(map) and map==goal.map and finite(a) and finite(b) and a==x and b==y
+            end
+            return true
         end
         return true
     end
@@ -13185,8 +13199,8 @@ end
 -- Compare only a real selected quest's one exact native zone waypoint
 -- against ordinary alternatives. The signed arc must have its own phase,
 -- build, faction and occupied-floor proof; no generic pin/turn-in reuse.
-local function typedNativeAlternative(origin,targets,shorterThan)
-    if #targets<2 or #targets>8 then return end
+local function typedNativeAlternative(origin,targets,shorterThan,paired)
+    if paired and #targets~=1 or not paired and (#targets<2 or #targets>8) then return end
     local quest,source=call(AT.GetWalkingNavigationID)
     if not finite(quest) or quest<=0 or issecretvalue and issecretvalue(source)
         or (source~="selected" and source~="hud" and source~="watched" and source~="order" and source~="nearby")
@@ -13885,6 +13899,98 @@ function AT.GetBundledSignedObjectiveAlternative(origin,targets)
         best.signedAlternative={side=playerSide(),map=origin.map,world=world,worldX=x,worldY=y,z=z}
         return best,targets[index]
     end
+end
+
+-- Dense lists never get a larger survey search. Probe only the independently
+-- agreeing native primary after the ordinary providers declined. The scoped
+-- and global native points must agree. Resolve that one key in the sorted
+-- current target list without walking or assessing any other candidate.
+function AT.GetBundledPairedSignedObjectiveAlternative(quest,from,targets)
+    if #targets<=8 or #targets>256 or not (exactItemSurveySpecs[quest] or exactSurveyVariants[quest]) then return end
+    local maps,log,character,settings=C_Map,C_QuestLog,AT.char,AT.db
+    if not (maps and log and character and settings and settings.enabled~=false and settings.showQuestRoute~=false) then return end
+    local scoped,global,held,ready=log.GetNextWaypointForMap,log.GetNextWaypoint,log.IsOnQuest,log.ReadyForTurnIn
+    local best,info,pose,forward,inverse=maps.GetBestMapForUnit,maps.GetMapInfo,maps.GetPlayerMapPosition,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local body,vec,atlas=UnitPosition,CreateVector2D,AT.NQTDB
+    local worlds=atlas and atlas.RouteWorlds
+    local header,legs=AT.GetPackedNativeSurveyHeader,AT.GetPackedNativeSurveyLegs
+    local side,build=playerSide(),select(2,call(GetBuildInfo))
+    local map,vx,vy=from.map,from.x,from.y
+    local world,X,Y=project(from)
+    if (world~=0 and world~=1) or side~=1 and side~=2
+        or (not finite(X) or not finite(Y))
+        or (issecretvalue and issecretvalue(build)) or (build~="71139" and build~="71309" and build~="71346") then return end
+    local terrain=worlds and worlds[world]
+    local tiles=terrain and terrain.tiles
+    local function off(fn,...)
+        local v=call(fn,...)
+        return (not issecretvalue or not issecretvalue(v)) and v==false
+    end
+    local function current()
+        local active,mode=call(AT.GetWalkingNavigationID)
+        local liveBuild=select(2,call(GetBuildInfo))
+        if not (finite(active) and active==quest
+            and (not issecretvalue or not issecretvalue(mode) and not issecretvalue(liveBuild))
+            and (mode=="selected" or mode=="hud" or mode=="watched" or mode=="order" or mode=="nearby")
+            and rawequal(C_Map,maps) and rawequal(C_QuestLog,log) and rawequal(AT.char,character) and rawequal(AT.db,settings)
+            and settings.enabled~=false and settings.showQuestRoute~=false and build==liveBuild and playerSide()==side
+            and rawequal(log.GetNextWaypointForMap,scoped) and rawequal(log.GetNextWaypoint,global)
+            and rawequal(log.IsOnQuest,held) and rawequal(log.ReadyForTurnIn,ready)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetMapInfo,info)
+            and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,forward)
+            and rawequal(maps.GetMapPosFromWorldPos,inverse) and rawequal(UnitPosition,body)
+            and rawequal(CreateVector2D,vec) and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
+            and worlds and rawequal(worlds[world],terrain) and rawequal(terrain.tiles,tiles)
+            and rawequal(AT.GetPackedNativeSurveyHeader,header) and rawequal(AT.GetPackedNativeSurveyLegs,legs)
+            and call(held,quest)==true and off(ready,quest)
+            and call(best,"player")==map and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying)
+            and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(IsFalling)
+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)) then return end
+        local row=call(info,map)
+        if not row or issecretvalue and issecretvalue(row) or type(row)~="table" then return end
+        local id,kind,root=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        if not (finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+            and finite(root) and root==(world==0 and 1415 or 1414)) then return end
+        local x,y=call(scoped,quest,map)
+        local m,u,v=call(global,quest)
+        if not (finite(m) and m==map and finite(x) and finite(y) and finite(u) and finite(v)
+            and x==u and y==v and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)) then return end
+        local a,b,c,d=call(body,"player")
+        if not (finite(a) and finite(b) and finite(c) and finite(d) and d==world
+            and (a-X)^2+(b-Y)^2<=.03^2) then return end
+        local p=call(pose,map,"player")
+        if not p or issecretvalue and issecretvalue(p) then return end
+        local px,py=call(p.GetXY,p)
+        if not (finite(px) and finite(py) and abs(px-vx)<=1e-7 and abs(py-vy)<=1e-7) then return end
+        local location=projectOut(world,a,b,map,true)
+        if not (location and abs(location.x-vx)<=1e-7 and abs(location.y-vy)<=1e-7) then return end
+        return x,y,c
+    end
+    if not terrain or not tiles then return end
+    local x,y,z=current()
+    if not x then return end
+    local target,index
+    local lo,hi=1,#targets
+    for _=1,9 do
+        if lo>hi then break end
+        local i=floor((lo+hi)/2)
+        local p=targets[i]
+        if p.map~=map or p.x>x or p.x==x and p.y>y then hi=i-1
+        elseif p.x==x and p.y==y then target,index=p,i;break
+        else lo=i+1 end
+    end
+    if not target then return end
+    local path=typedNativeAlternative(from,{target},nil,true)
+    if not path or not path.questSurveyNativeGoal then return end
+    local a,b,c=current()
+    if not a or a~=x or b~=y or abs(c-z)>.20 then return end
+    local goal=path.questSurveyNativeGoal
+    goal.paired={log=log,scoped=scoped,global=global,held=held,ready=ready,
+        character=character,settings=settings,maps=maps,best=best}
+    if not AT.IsQuestSurveyPhaseCurrent(path) then return end
+    path.targetIndex=index
+    return path,target
 end
 
 function AT.IsBundledSignedObjectiveAlternativeCurrent(path,from)

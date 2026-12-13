@@ -5541,6 +5541,13 @@ do
         [97173]={97173,"Blackmaw Magic",16554,"55155555b1354c4d","A",{{475393,276893,1,0,"blackmaw ritual totem","Look for powerful Blackmaw shamans in Blackmaw Hold in the mountains overlooking Azshara."}}},
         [97196]={97196,"The Coldbringer's Eye",722,"aa2aaaaa4e0ab3b2","H",{{475472,276916,1,0,"the coldbringer's eye","Recover the orb from the lair of Amnennar the Coldbringer in Razorfen Downs."}}},
         [97198]={97198,"Blackmaw Magic",16554,"aa2aaaaa4e0ab3b2","H",{{475461,276893,1,0,"blackmaw ritual totem","Look for powerful Blackmaw shamans in Blackmaw Hold in the mountains overlooking Azshara."}}},
+        -- Native container witnesses, Efficient Games CC BY 4.0.
+        -- The optional final field is a verified carried container item.
+        [540]={540,"Preserving Knowledge",267,"ffffffffffffffff","",{{381244,3659,1,1,"worn leather book","Look for a Weathered Bookcase for the Worn Leather Book."}}},
+        [1089]={1089,"The Den",406,"ffffffffffffffff","H",{{380726,5689,1,0,"sleepers' key","Use the Gatekeeper's Key at the Sleepers' Cache inside Talon Den to find the Sleepers' Key."}}},
+        [4005]={4005,"Aquementas",490,"ffffffffffffffff","",{{382692,11522,1,0,"silver totem of aquementas","Open Eridan's Supplies in your bags for the Book of Aquor, Silvery Claws and Irontree Heart. Use the book in Tanaris."}},11617},
+        [5127]={5127,"The Demon Forge",1583,"ffffffffffffffff","",{{382241,12806,1,1,"unforged rune covered breastplate","Look for the separate Unforged Runic Breastplate object in Blackrock Spire. The pike has a different source."}}},
+        [92609]={92609,"Feathers in Flight",616,"aa2aaaaa4e0ab3b2","H",{{465205,253341,9,0,"hyjal owl feather","Hyjal Owl Nest is also listed as a pickup source for these feathers."}}},
     }
     function AT.GetRankQuestAuthoredCollectionPlace(qid,item,o,list)
         local p=pos(qid) and catalog[qid]
@@ -5611,6 +5618,20 @@ do
         if not key or p[5]~="" and key~=p[5] or type(UnitRace)~="function" then return end
         local ok,_,_,race=pcall(UnitRace,"player")
         if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[4],race,key=="H" and 2 or 1)~=true then return end
+        if p[7] then
+            local read=C_Item and C_Item.GetItemCount or GetItemCount
+            local carried=value(read,p[7],false,false,false,false)
+            if not pos(carried) then return end
+            if qid==4005 then
+                local missing=false
+                for _,ingredient in ipairs({11169,11172,11173}) do
+                    local count=value(read,ingredient,false,false,false,false)
+                    if not public(count,"number") or count<0 or count>=math.huge or count%1~=0 then return end
+                    if count==0 then missing=true end
+                end
+                if not missing then return end
+            end
+        end
         return r[6]
     end
 end
@@ -6609,6 +6630,21 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
                 if not ok or not (public(state,"nil") or public(state,"boolean") and state==false
                     or public(state,"number") and state==0) then return end
             end
+        end
+    end
+    if qid==3845 and build==71346 and title==p[1] and ready==false then
+        local slot=o.storageIndex
+        if not public(slot,"nil") and (not public(slot,"number") or slot~=rule[3]-11104) then return rule[8] end
+        for _,key in ipairs({"typeId","typeID"}) do
+            local typ=o[key]
+            if not public(typ,"nil") and (not public(typ,"number") or typ~=1) then return rule[8] end
+        end
+        local read=C_Item and C_Item.GetItemCount or GetItemCount
+        local carried=value(read,11107,false,false,false,false)
+        if pos(carried) then
+            return "Open the Small Pack you are carrying for the remaining items. Their owner is at Marshal's Refuge."
+        elseif public(carried,"number") and carried==0 then
+            return "The remaining items come from the Small Pack from the pond. The pack is not in your bags. Their owner is at Marshal's Refuge."
         end
     end
     return rule[8]

@@ -5541,7 +5541,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     if is(list,"table") then
         local shownFieldHint,shownCreditHints,shownWitnessedField
-        local vendorQuestActive,shownRubbing,shownHuntLandmarks,shownActionNote
+        local vendorQuestActive,shownRubbing,shownHuntLandmarks,shownActionNote,shownCollectionPlace
         local shownNativeObjects,shownAccess
         if not ready and not row.partyOnly and lifecycle.campingView then
             local training,ranks,skills=call(AT.GetRankQuestSkillIssue,row.id,list,lifecycle.campingView)
@@ -5726,10 +5726,14 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                         add(action,16,.56,.86,.83)
                     end
                 end
-                if not ready and not done and not row.partyOnly and item
-                    and not acquisition and not creditHint and not fieldHint and not delivery and not omitLoot then
+                if not ready and not done and not row.partyOnly and item and not acquisition and not fieldHint
+                    and (not creditHint or row.id==540 or row.id==1089) and not delivery and not omitLoot then
                     local place=call(AT.GetRankQuestAuthoredCollectionPlace,row.id,item,o,list)
-                    if is(place,"string") then add(place,16,.56,.86,.83) end
+                    if is(place,"string") and not (shownCollectionPlace and shownCollectionPlace[place]) then
+                        shownCollectionPlace=shownCollectionPlace or {}
+                        shownCollectionPlace[place]=true
+                        add(place,16,.56,.86,.83)
+                    end
                 end
                 if not ready and not done and not row.partyOnly and not shownWitnessedField
                     and not acquisition and not creditHint and not fieldHint and not delivery

@@ -15800,7 +15800,7 @@ render=function()
         w.heroAction:SetText(missingLevel and "Zone and dungeon checks resume when the game reports your level."
             or hereAction
             or accessAction or entryPrep and entryPrep.action
-            or prior and dungeonPlan and dungeonPlan.next.kind=="scout" and prior.label
+            or prior and dungeonPlan and dungeonPlan.prerequisiteInHeadline and prior.label
             or dungeonPlan and dungeonPlan.next.label or browseChoice and browseChoice.pending and chosen and chosen.id==browseChoice.place
             and "Waiting for the quest log to update." or browseOnly and (w.hideHeld and "Uncheck In Quest Log to show your objectives and turn-ins." or "Quest offers appear as the game confirms them.") or not chosen and suggestion(chosen) or turnIns>0 and ("Turn in %d first, then pick up the next batch."):format(turnIns)
             or offers>0 and ("Start with %d ready to pick up."):format(offers)
@@ -15863,7 +15863,7 @@ render=function()
         detail.scroll:ClearAllPoints()
         detail.scroll:SetPoint("TOPLEFT",9,-26);detail.scroll:SetPoint("BOTTOMRIGHT",-9,29)
         for _,row in ipairs(detail.rows) do row:Hide() end
-        local context=reviews and #reviews>1 and ("Unlocks: "..prior.blockedName.." (#"..prior.blockedID..")\n\n") or ""
+        local context="Required for: "..prior.blockedName.." (#"..prior.blockedID..")\n\n"
         detail.text:SetText(context..(AT.ReadDungeonPrerequisiteReviewText(prior) or ""))
         w.objectivesContent:SetHeight(max(2,(safe(detail.text.GetStringHeight,detail.text) or 24)+2))
         fitLine(detail.title,w.questWidth-18)
@@ -15873,7 +15873,7 @@ render=function()
             or multiple and ("Blocked dungeon quests (%d)"):format(#reviews) or prior and "Blocked dungeon quest" or "Quest Details")
         w.objectives.empty:SetText(accessAction or entryPrep and (entryPrep.explain or entryPrep.action)
             or prior and (prior.blockedName..(multiple and (" (#%d)"):format(prior.blockedID) or "")
-                ..(dungeonPlan and dungeonPlan.next.kind~="scout" and ("\n"..prior.label) or ""))
+                ..(dungeonPlan and not dungeonPlan.prerequisiteInHeadline and ("\n"..prior.label) or ""))
             or "Select a quest to see its starting point and objectives.")
         fitLine(w.objectives.title,w.questWidth-18)
     end
