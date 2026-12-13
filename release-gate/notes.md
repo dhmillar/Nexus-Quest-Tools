@@ -1,5 +1,5 @@
-### Enemy Threat %
-- If Plater is still setting up an enemy nameplate when NQT gets the event, recheck that same plate once after Plater finishes its event. Show the percentage WoW reports, including a real 100%. No polling, estimated values, or changes to your Plater settings.
+### Level Guide
+- Review an already available dungeon quest from its open NPC menu even when WoW doesn't provide a map pin. The guide shows the pickup and reported quest reward without inventing a location or assuming you can enter the dungeon. Tested 22 quests across 11 dungeons.
 
-### World Map
-- When you backtrack around a verified walking bend, redraw from your current position without replacing the pin or changing the planned route.
+### Enemy Threat %
+- Handle the case where Plater switches to the Blizzard enemy health bar and finishes placing it after the first refresh. Verify the exact live nameplate before showing only the percentage WoW reports.
