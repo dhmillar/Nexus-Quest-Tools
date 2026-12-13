@@ -1220,6 +1220,137 @@ local function renderControllerCrossing(map,status,quest)
     return true
 end
 
+-- A tracked Skyborne hand-in owns two directed, previously verified
+-- voyages. Keep that advice visible on the OpenMap controller without
+-- letting a guessed floor, a stale focus or a port become a route target.
+local function renderControllerSkycutterQuest(map,status,quest,kind)
+    if quest~=94946 and quest~=95349 or not optionStatus(status)
+        or kind~="turn-in" and kind~="hud" and kind~="nearby-turn-in"
+        or not controllerWalkPhase() or call(InCombatLockdown)~=false then return false end
+    local pad=controllerSurface(map)
+    local maps,log,db,char=C_Map,C_QuestLog,AT.db,AT.char
+    if not (pad and log and db and char and db.enabled~=false and db.showQuestRoute~=false
+        and db.showQuestFlightAdvice~=false) then return false end
+    local _,build=call(GetBuildInfo)
+    if build~="71139" and build~="71309" and build~="71346" then return false end
+    local side,race,zone,world,parent
+    if quest==94946 then side,race,zone,world,parent="Alliance",95,1416,0,1415
+    else side,race,zone,world,parent="Horde",96,1412,1,1414 end
+    local openRead=pad.module.WaypointPoint
+    local ready,held,nextPoint=log.ReadyForTurnIn,log.IsOnQuest,log.GetNextWaypoint
+    local best,info,pose,fwd,inv=maps.GetBestMapForUnit,maps.GetMapInfo,maps.GetPlayerMapPosition,
+        maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local has,native,body,ground,vector=maps.HasUserWaypoint,maps.GetUserWaypoint,
+        UnitPosition,AT.IsZephrasSkycutterGround,CreateVector2D
+    local nav,turn,read,advice=AT.GetWalkingNavigationID,AT.IsQuestTurnInNavigation,
+        AT.GetTravelAdvicePoints,AT.GetFerryRouteAdvice
+    local function current()
+        if not (rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(db,AT.db) and rawequal(char,AT.char)
+            and db.enabled~=false and db.showQuestRoute~=false and db.showQuestFlightAdvice~=false
+            and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.IsOnQuest,held)
+            and rawequal(log.GetNextWaypoint,nextPoint)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetMapInfo,info)
+            and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,fwd)
+            and rawequal(maps.GetMapPosFromWorldPos,inv) and rawequal(maps.HasUserWaypoint,has)
+            and rawequal(maps.GetUserWaypoint,native) and rawequal(UnitPosition,body)
+            and rawequal(AT.IsZephrasSkycutterGround,ground) and rawequal(CreateVector2D,vector)
+            and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.IsQuestTurnInNavigation,turn)
+            and rawequal(AT.GetTravelAdvicePoints,read) and rawequal(AT.GetFerryRouteAdvice,advice)
+            and type(native)=="function" and type(openRead)=="function" and rawequal(openRead,pad.module.WaypointPoint)) then return false end
+        local active,source=call(nav)
+        local _,_,r=call(UnitRace,"player")
+        local _,b=call(GetBuildInfo)
+        if not (finite(active) and active==quest and clean(source) and source==kind
+            and clean(b) and b==build and finite(r) and r==race and call(UnitFactionGroup,"player")==side
+            and call(ready,quest)==true and call(held,quest)==true and call(turn,quest)==true
+            and call(best,"player")==2521 and controllerWalkPhase() and call(InCombatLockdown)==false
+            and call(has)==false) then return false end
+        local ok,p=pcall(native)
+        if not ok or not clean(p) or p~=nil then return false end
+        local good,m,x,y,owner=pcall(openRead)
+        return good and clean(m) and m==nil and clean(x) and x==nil and clean(y) and y==nil
+            and clean(owner) and (owner==nil or owner==false)
+    end
+    local function chart(id,ancestor)
+        local row=call(info,id)
+        return clean(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==id
+            and finite(rawget(row,"mapType")) and rawget(row,"mapType")== (Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+            and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==ancestor
+    end
+    local function exactPoint(p,m,w)
+        if not (clean(p) and type(p)=="table" and finite(p.map) and p.map==m and fraction(p.x,p.y)
+            and (p.x~=0 or p.y~=0)) then return end
+        local W,v=call(fwd,m,call(vector,p.x,p.y))
+        if not finite(W) or W~=w then return end
+        local a,b=travelXY(v)
+        if not finite(a) or not finite(b) or (a==0 and b==0) then return end
+        local id,q=call(inv,W,v,m)
+        local x,y=travelXY(q)
+        if finite(id) and id==m and fraction(x,y) and math.abs(x-p.x)<=1e-7 and math.abs(y-p.y)<=1e-7 then return a,b end
+    end
+    local w,h=call(pad.host.GetWidth,pad.host),call(pad.host.GetHeight,pad.host)
+    if not finite(w) or not finite(h) then return false end
+    local bounds={controllerBounds(pad,w,h)}
+    if not bounds[1] or bounds[3]<320 or bounds[4]<100 or not current() then return false end
+    local origin,goal=call(read,quest,kind)
+    local X,Y=exactPoint(origin,2521,2991)
+    if not X or not exactPoint(goal,zone,world) then return false end
+    local function goalStillMatches()
+        -- An entirely absent native marker is this voyage's expected
+        -- loading state. A partial, opaque or different point is not.
+        if type(nextPoint)~="function" then return false end
+        local ok,m,x,y=pcall(nextPoint,quest)
+        if not (ok and clean(m) and clean(x) and clean(y)) then return false end
+        if m==nil and x==nil and y==nil then return true end
+        return finite(m) and m==goal.map and fraction(x,y)
+            and math.abs(x-goal.x)<=.001 and math.abs(y-goal.y)<=.001
+    end
+    local function grounded()
+        if not chart(2521,947) or not chart(zone,parent) then return false end
+        local x,y=travelXY(call(pose,2521,"player"))
+        local a,b,z,W=call(body,"player")
+        return fraction(x,y) and math.abs(x-origin.x)<=1e-7 and math.abs(y-origin.y)<=1e-7
+            and finite(a) and finite(b) and finite(z) and finite(W) and W==2991
+            and (a-X)^2+(b-Y)^2<=.10^2 and call(ground,origin,a,b,z)==true
+    end
+    if not grounded() or not goalStillMatches() then return false end
+    local option=call(advice,origin,goal,quest)
+    if not (clean(option) and type(option)=="table" and option.mode=="skycutter"
+        and exactPoint(option.board,2521,2991)
+        and exactPoint(option.land,zone,world)
+        and clean(option.instruction) and type(option.instruction)=="string" and #option.instruction>0
+        and #option.instruction<=400 and not option.instruction:find("[%c|]")) then return false end
+    local function sameDecision(final)
+        local latest=controllerSurface(map)
+        if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
+            or latest.zoom~=pad.zoom or latest.top~=pad.top then return false end
+        local box={controllerBounds(latest,w,h)}
+        for i=1,9 do if box[i]~=bounds[i] then return false end end
+        if not current() or not grounded() or not goalStillMatches() then return false end
+        if not final then return true end
+        local o,g=call(read,quest,kind)
+        if not sameTravelPoint(o,origin) or not sameTravelPoint(g,goal) then return false end
+        local new=call(advice,o,g,quest)
+        return type(new)=="table" and clean(new) and new.mode=="skycutter" and clean(new.instruction)
+            and new.instruction==option.instruction and sameTravelPoint(new.board,option.board)
+            and sameTravelPoint(new.land,option.land) and current() and goalStillMatches() and grounded()
+    end
+    if not sameDecision(false) or not setup(pad.port) then return false end
+    overlay:Hide()
+    legend:ClearAllPoints()
+    legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
+    legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
+    legend:SetJustifyH("CENTER")
+    legend:SetWordWrap(true)
+    legend:SetTextColor(.62,.88,1)
+    legend:SetText(option.instruction..". Walking and boarding paths are unverified.")
+    overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
+    if not sameDecision(true) then return false end
+    worldRouteDisplay="quest transport advice only (OpenMap controller)"
+    overlay:Show()
+    return true
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
@@ -1261,6 +1392,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             end
             return
         end
+        if not waypoint and finite(nav) and nav==quest and (quest==94946 or quest==95349)
+            and optionStatus(status) and call(renderControllerSkycutterQuest,map,status,quest,kind) then return end
         -- The controller can display a previously solved manual walk or
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.

@@ -10438,6 +10438,92 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return false
     end
+    -- A log event can arrive before its indexed rows settle. Check the
+    -- ordinary native quest count on the existing visible cadence, then
+    -- only wake the normal producer after an exact relevant phase changes.
+    -- A changed count alone does not prove a pickup, loss, or completion.
+    local rosterWitness
+    local function changedLowerForecastRow(s,Q,entries)
+        -- Taking an offer in a lower-ranked zone must also change its XP
+        -- and counts. Examine only the bounded, real live log on a count
+        -- edge, looking up its exact new IDs in the already-built cards.
+        for i=1,entries do
+            local row=read(Q.GetInfo,i)
+            local q=type(row)=="table" and ordinary(row) and row.questID
+            if id(q) and not s.listedQuestIDs[q] and ordinary(row.isHeader) and row.isHeader~=true
+                and ordinary(row.isHidden) and row.isHidden~=true and ordinary(row.isTask) and row.isTask~=true then
+                local title=safeTitle(row.title)
+                for _,a in ipairs(prospectRank or {}) do
+                    local source=a.sources[q]
+                    local p=source and source.quest
+                    if title and p and not p.held and p.confirmed and p.status=="Pick up" and title==p.name
+                        and source.offerPlaceID and p.journeyOffers and p.journeyOffers[source.offerPlaceID]
+                        and read(Q.GetLogIndexForQuestID,q)==i and read(Q.IsOnQuest,q)==true
+                        and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestDisabledForSession,q)==false then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+    local function settledLocalRosterDeparture(s,Q)
+        local localHeld=s.levelingLocalHeldPhases or {}
+        local useful=false
+        for q in pairs(s.listedQuestIDs) do
+            if id(q) and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q]) and exactHeldDeparture(Q,q) then
+                local paid=read(Q.IsQuestFlaggedCompleted,q)
+                -- A disappearing row is neither a turn-in receipt nor
+                -- permission to count an old marker as a fresh pickup.
+                if not ordinary(paid) or type(paid)~="boolean" then return nil end
+                useful=useful or localHeld[q]~=nil
+            end
+        end
+        return useful
+    end
+    function frame:RefreshSettledLevelingRoster()
+        local scope=self:GetLevelingColdScope()
+        if not scope or w:HasQueuedGuideCensus() then return end
+        local s,Q=w.result,C_QuestLog
+        local seen=s and s.listedQuestCount
+        if not (Q and s and prospectCensus==s and logCount(seen) and seen<=50
+            and type(s.listedQuestIDs)=="table") then return end
+        local entries,count=read(Q.GetNumQuestLogEntries)
+        if not (logCount(entries) and logCount(count) and entries<=128 and count<=50 and count<=entries) then return end
+        if count==seen then rosterWitness=nil;return end
+        local watch=rosterWitness
+        if watch and watch.stamp==s.levelingOfferIdentity and watch.scope==scope and watch.count==count
+            and watch.left<=0 then return end
+        local current=autoProspectSnapshot(w)
+        local stamp=current and current.levelingOfferIdentity
+        if not stamp then return end
+        if not watch or watch.stamp~=stamp or watch.scope~=scope or watch.count~=count then
+            watch={stamp=stamp,scope=scope,count=count,left=3};rosterWitness=watch
+        end
+        if watch.left<=0 then return end
+        if watch.delay then
+            watch.delay=watch.delay-1
+            if watch.delay>0 then return end
+            watch.delay=nil
+        end
+        watch.left=watch.left-1
+        if watch.left==1 then watch.delay=3 end
+        local changed
+        if count<seen then
+            local departure=settledLocalRosterDeparture(s,Q)
+            changed=departure==true or departure==false and w:HasJourneyCapacityOpened()
+        else
+            changed=w:HasFreshLevelingPickupPhaseInput(s,Q) or changedLowerForecastRow(s,Q,entries)
+                or not (prospectRank and prospectRank[1] and prospectRank[1].preferredCount>0)
+                    and w:HasJourneyNewHeldEvidence()
+        end
+        if not changed then return end
+        if w:RefreshJourneyEvidence(s.level,stamp) then
+            rosterWitness=nil
+            w.OnJourneyViewChanged()
+            return true
+        end
+    end
     -- BAG_UPDATE_DELAYED may be queued behind an explicit Leveling or
     -- Compare click. Reuse the current scoped offer census and re-sort
     -- only the already-watched carried quantities, not the quest log.
@@ -11008,7 +11094,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             locationElapsed=locationElapsed+delta
             if locationElapsed>=1 then
                 locationElapsed=0
-                if AT.FollowLevelingLocation(w) then fieldElapsed=0;return end
+                if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster() then fieldElapsed=0;return end
             end
         else locationElapsed=0 end
         if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then

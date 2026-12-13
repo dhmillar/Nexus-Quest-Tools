@@ -1438,7 +1438,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         info=id(liveIndex) and call(Q.GetInfo,liveIndex)
     end
     if field(info,"questID")~=qid then info=nil end
-    local function add(link,icon,count)
+    local function add(link,icon,count,native)
         local item=questItemID(link)
         if not id(item) or seen[item] then return end
         if not is(icon,"number") and not is(icon,"string") then
@@ -1446,9 +1446,12 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         end
         if not is(icon,"number") and not is(icon,"string") then icon=134400 end
         seen[item]=true
-        results[#results+1]={link=link,icon=icon,count=count,token="item:"..item}
+        results[#results+1]={link=link,icon=icon,count=count,token="item:"..item,native=native}
     end
-    if info then add(call(GetQuestLogSpecialItemInfo,liveIndex)) end
+    if info then
+        local link,icon,count=call(GetQuestLogSpecialItemInfo,liveIndex)
+        add(link,icon,count,true)
+    end
     -- Blizzard's explicit item slot is authoritative and can remain useful at
     -- hand-in. Filter only our optional item candidates, including at PreClick.
     if not lifecycle.supplementalToolStillActive(qid,info) then return results end
@@ -7013,7 +7016,7 @@ local function arrange()
                 local tile=b.itemTiles[i] or makeQuestItemTile(b,i)
                 b.itemTiles[i]=tile
                 local selected=items[i]
-                tile.link,tile.rankQuestIndex=selected and selected.link,q.logIndex
+                tile.link,tile.rankQuestIndex,tile.rankQuestNative=selected and selected.link,q.logIndex,selected and selected.native
                 tile:SetShown(selected~=nil)
                 if selected then
                     tile.icon:SetTexture(selected.icon)

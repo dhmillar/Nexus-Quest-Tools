@@ -138,10 +138,14 @@ local function cooldownFor(b,now)
         local info=call(q.GetInfo,index)
         local id=readable(info,"table") and info.questID
         if finite(id) and id==b.qid and itemToken(call(GetQuestLogSpecialItemInfo,index))==b.token then
-            local left=remainingCooldown(now,call(GetQuestLogSpecialItemCooldown,index))
-            if left then return left end
+            -- Blizzard's indexed quest timer is authoritative for this tool.
+            -- Ready, expired, disabled and unavailable are not bag fallbacks.
+            return remainingCooldown(now,call(GetQuestLogSpecialItemCooldown,index))
         end
     end
+    -- Keep a recycled or temporarily unreadable quest slot from inheriting a
+    -- generic carried-item cooldown before the next native item paint.
+    if b.native then return end
     local item=tonumber(b.token:match("^item:(%d+)$"))
     local fn=C_Item and C_Item.GetItemCooldown or GetItemCooldown
     return remainingCooldown(now,call(fn,item))
@@ -338,7 +342,8 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
             for _,tile in ipairs(row.itemTiles or {row.item}) do
                 if tile.link then
                     local token=itemToken(tile.link)
-                    if token then targets[#targets+1]={row=row,tile=tile,token=token,link=tile.link,qid=row.qid,index=tile.rankQuestIndex} end
+                    if token then targets[#targets+1]={row=row,tile=tile,token=token,link=tile.link,qid=row.qid,
+                        index=tile.rankQuestIndex,native=tile.rankQuestNative==true} end
                 end
             end
         end
