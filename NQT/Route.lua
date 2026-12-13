@@ -13,7 +13,7 @@ local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
-local taxiManual,manualTaxiWake,indoorManual
+local taxiManual,manualTaxiWake,indoorManual,delayedTaxiChart
 local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,false
 local worldRetread
 
@@ -807,7 +807,7 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi,advance)
 end
 
 
-local function manualTaxiPhase(t,onTaxi,inside)
+local function manualTaxiPhase(t,onTaxi,inside,awaitChart)
     local m=t.maps
     if t.indoor and not rawequal(t.indoorReader,IsIndoors) then return false end
     local function indoorMatches()
@@ -830,11 +830,15 @@ local function manualTaxiPhase(t,onTaxi,inside)
     local _,build=call(GetBuildInfo)
     local side,taxi=call(UnitFactionGroup,"player"),call(t.taxi,"player")
     if not (ordinary(side) and side==t.side and ordinary(build) and build==t.build
-        and ordinary(taxi) and taxi==onTaxi and call(t.best,"player")==t.map
-        and off(t.city,t.map) and indoorMatches()
+        and ordinary(taxi) and taxi==onTaxi and indoorMatches()
         and off(IsInInstance) and off(IsSwimming)
         and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
         and (onTaxi or off(IsFlying) and off(IsFalling))) then return false end
+    if awaitChart then
+        local ok,chart=pcall(t.best,"player")
+        return ok and ordinary(chart) and chart==nil
+    end
+    if call(t.best,"player")~=t.map or not off(t.city,t.map) then return false end
     local row=call(t.info,t.map)
     if not ordinary(row) or type(row)~="table" then return false end
     local id,kind,parent=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
@@ -1005,6 +1009,18 @@ local function currentManualTaxiGround(t)
     if t.taxiPinProvider and manualPinProviderCurrent(t) then ground.changedTaxiChart=true end
     -- Existing exact-terminal continuation retains its normal path.
     if manualTaxiPose(ground,true) then return ground end
+end
+
+-- A serviced control event may precede the first readable exterior
+-- chart. Preserve its original, short-lived authority, never its pose.
+-- A secret, zero, contradictory or errored chart is not a loading nil.
+local function awaitingManualTaxiChart(t)
+    local now=call(GetTime)
+    local nav,source=call(AT.GetWalkingNavigationID)
+    return finite(now) and now>=t.at and now-t.at<=.8 and t.taxiPinProvider
+        and finite(nav) and nav==-1 and ordinary(source) and source=="waypoint"
+        and manualTaxiPhase(t,false,false,true) and manualPinProviderCurrent(t)
+        and sameTaxiPin(t,call(t.pin,t.map)) and manualTaxiPhase(t,false,false,true)
 end
 
 local function setTaxiRouteReceipts(a,b)
@@ -2952,8 +2968,12 @@ end
 
 local function draw()
     travelDetail,mapRoute=nil,nil
+    if delayedTaxiChart then
+        local now=call(GetTime)
+        if not finite(now) or now<delayedTaxiChart.at or now-delayedTaxiChart.at>.8 then delayedTaxiChart=nil end
+    end
     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
-        worldRetread=nil
+        worldRetread,delayedTaxiChart=nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
         lastWalkAt,lastWalkMap=nil,nil
@@ -2973,7 +2993,7 @@ local function draw()
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
     if quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
-        newFocusPose,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
+        newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
         -- One quest ID can transition from its Guide pickup to a different
         -- held objective. Never reuse the previous role's route or yards.
         metadata=nil
@@ -3026,6 +3046,7 @@ local function draw()
         end
         routeStatus=reason or "position"
         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
+            delayedTaxiChart=nil
             if waypoint and quest==-1 then setTaxiRouteReceipts(nil,notePausedManualPin(pausedChart,taxiManual))
             else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
         else setTaxiRouteReceipts(nil) end
@@ -3267,7 +3288,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
-    autoPaintPending,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
+    autoPaintPending,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart=nil,nil,nil,nil,nil
     setTaxiRouteReceipts(nil)
     setIndoorPinReceipt(nil)
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
@@ -3680,8 +3701,12 @@ function AT.InitQuestRoute()
             normalEvent=true
             if (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA")
                 and ordinary(questID) and questID==nil then
-                if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual end
-            else otherNormalEvent=true end
+                if taxiManual and routeStatus=="not_walking" then manualChartWake=taxiManual
+                elseif delayedTaxiChart then manualChartWake=delayedTaxiChart end
+            else
+                otherNormalEvent=true
+                delayedTaxiChart=nil
+            end
             if event=="SUPER_TRACKING_CHANGED" and call(AT.HasColdAutomaticNativeQuestRoute,true,false)==true then
                 nativeChanged=true
             end
@@ -3693,6 +3718,7 @@ function AT.InitQuestRoute()
             if painted then painted.turn,painted.turnBasis=nil,nil end
         end
         if event=="USER_WAYPOINT_UPDATED" then
+            delayedTaxiChart=nil
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             if indoorManual then setIndoorPinReceipt(nil) end
             call(AT.RevokeStationaryNativePinHold)
@@ -3711,6 +3737,8 @@ function AT.InitQuestRoute()
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
+            local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
+                and not otherNormalEvent and delayedTaxiChart
             interiorWake,manualWake,selectedEndpointWake,indoorPinWake=nil,nil,nil,nil
             manualChartWake,otherNormalEvent=nil,nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
@@ -3755,8 +3783,8 @@ function AT.InitQuestRoute()
                 end
                 local wakingManual
                 if manual and taxiManual==manual and routeStatus=="not_walking" then
-                    -- The first positively off-taxi control signal consumes
-                    -- this receipt even if the dry state is still unreadable.
+                    -- Consume the observed taxi. Only a clean missing
+                    -- chart can defer the same authority to a later event.
                     setTaxiRouteReceipts(taxiAuto,nil)
                     -- Zone notifications often share this control signal.
                     -- They may wake the usual route poll, but only this
@@ -3766,7 +3794,23 @@ function AT.InitQuestRoute()
                         wakingManual=currentManualTaxiGround(manual)
                         if normal and wakingManual and not wakingManual.changedTaxiChart then wakingManual=nil end
                     end
-                    if wakingManual then manualTaxiWake=wakingManual end
+                    if wakingManual then manualTaxiWake=wakingManual
+                    elseif not normal and awaitingManualTaxiChart(manual) then delayedTaxiChart=manual end
+                elseif laterChart and (routeStatus=="not_walking" or routeStatus=="position") then
+                    -- The first settled chart has to prove a new ordinary
+                    -- dry pose, unchanged pin and original world on its own.
+                    -- Do not consume a second still-clean loading sample
+                    -- or schedule a retry while awaiting native settlement.
+                    local ok,chart=pcall(laterChart.best,"player")
+                    if not (ok and ordinary(chart) and chart==nil and awaitingManualTaxiChart(laterChart)) then
+                        delayedTaxiChart=nil
+                        local land=ok and finite(chart) and chart>0 and chart%1==0 and chart~=laterChart.map
+                            and currentManualTaxiGround(laterChart)
+                        if land and land.map==chart and land.changedTaxiChart then
+                            wakingManual,manualTaxiWake=land,land
+                        end
+                    end
+                elseif laterChart then delayedTaxiChart=nil
                 elseif leftInterior and indoorManual==leftInterior and routeStatus=="interior" then
                     -- Consume this one observation. The event alone does
                     -- not identify a cave mouth or supply any coordinate.

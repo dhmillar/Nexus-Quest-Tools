@@ -98,6 +98,14 @@ end
 local function labels(e,dungeon)
     local a,r,s,u,l=int(e.available),int(e.reportedXP),int(e.estimatedXP),int(e.unknownRewards),int(e.scouts)
     local z=int(e.reportedZeroRewards)
+    if dungeon and e.dungeonOffers and e.dungeonOffers>=a then
+        local scope=("%d at this stop"):format(a)
+        if e.dungeonOffers>a then scope=scope..(" / %d dungeon-wide"):format(e.dungeonOffers) end
+        local picked=r>0 or z>0
+        local xp=picked and ("This quest: %s XP reported"):format(numbers(r))
+            or s>0 and ("This quest: ~%s XP"):format(numbers(s)) or "This quest: XP unknown"
+        return scope,xp,"Payout after quest completion"
+    end
     return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
         or (a==1 and "1 available quest" or a.." available quests"),
         ("Reported %s  /  Est. %s XP"):format((r>0 or z>0) and numbers(r) or "—",s>0 and numbers(s) or "—"),
@@ -572,8 +580,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         local first=own or group[1]
                         if preview then
                             local function sibling(i)
-                                avail=(contacts and "Same chart / pickup %d of %d" or
-                                    "Same contact / pickup %d of %d"):format(i,size)
+                                avail=p.evidence.dungeonOffers and avail or
+                                    (contacts and "Same chart / pickup %d of %d" or
+                                        "Same contact / pickup %d of %d"):format(i,size)
                                 local following=i%size+1
                                 c.prepSibling=own and following==1 and own or group[following-(own and 1 or 0)]
                             end
@@ -583,7 +592,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                                     if samePlan(p,localPick) then sibling(j+(own and 1 or 0));break end
                                 end
                             end
-                        elseif samePlan(p,first) then
+                        elseif samePlan(p,first) and not p.evidence.dungeonOffers then
                             avail=(contacts and "Compare %d pickups on this map" or
                                 "Compare %d pickups at this contact"):format(size)
                         end

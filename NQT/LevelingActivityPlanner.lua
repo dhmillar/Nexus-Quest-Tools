@@ -34,6 +34,7 @@ local function publishedPayout(step)
 end
 local function reward(c,e)
     local r={available=n(e.available) and e.available or 0,
+        dungeonOffers=n(e.dungeonOffers) and e.dungeonOffers or nil,
         reportedXP=n(e.reportedXP) and e.reportedXP or 0,estimatedXP=n(e.estimatedXP) and e.estimatedXP or 0,
         unknownRewards=n(e.unknownRewards) and e.unknownRewards or 0,scouts=n(e.scouts) and e.scouts or 0,
         reportedZeroRewards=id(e.reportedZeroRewards) and id(e.available) and min(e.reportedZeroRewards,e.available) or 0,

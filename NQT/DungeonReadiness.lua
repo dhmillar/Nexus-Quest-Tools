@@ -2042,6 +2042,33 @@ function AT.SameLevelingHeldDungeonReview(a,b)
     return true
 end
 
+-- Take the selected pickup's stop, not the dungeon's availability count.
+-- Only exact independently assessed points at this same actor/position
+-- share the stop count. This does not sum their rewards or assure slots
+-- for the whole group. The selected action and every sibling stay separate.
+local function dungeonPrepStopCounts(plan,place,owner,guid,map)
+    local counts={}
+    local function key(p)
+        if comparePrepContact(p,owner,guid,map) then
+            return ("%d:%s:%.17g:%.17g"):format(p.entity,p.actor,p.x,p.y)
+        end
+    end
+    for _,row in ipairs(plan.rows) do
+        if row.state=="pickup" and row.stillUnheld and field(row.quest,"eligible")==true
+            and not AT.IsLevelingUpperBlackrockPrep(row.questID,place.id)
+            and safe(AT.IsLevelingRazorfenExteriorQuest,row.questID,place.id)~=true then
+            local k=key(row.proof)
+            if k then
+                local memberships=safe(AT.ForeverDungeonsForQuest,row.questID)
+                if usable(memberships,"table") and #memberships==1 and memberships[1]==place.name then
+                    counts[k]=(counts[k] or 0)+1
+                end
+            end
+        end
+    end
+    return function(proof) return counts[key(proof)] or 1 end
+end
+
 function AT.CollectLevelingDungeonActivities(snapshot,context)
     local list={}
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
@@ -2098,9 +2125,13 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 local mixed=usable(memberships,"table") and #memberships>1
                 local exact=not mixed and field(quest,"exactXP")
                 local estimate=not mixed and field(quest,"estimatedXP")
+                local scoped=not (above or below or inPerson)
+                local countAtStop=checked and scoped and not mixed and dungeonPrepStopCounts(plan,place,owner,guid,map)
+                local primaryCount=checked and (countAtStop and countAtStop(p) or 1) or 0
+                local wide=scoped and plan.readyPickupCount or nil
                 list[#list+1]={kind="dungeon",stage="prep",id=place.id..":"..step.questID,title=place.name,mapID=step.mapID,
                     disposition=checked and "actionable" or "preview",
-                    evidence={available=(above or below or inPerson) and 1 or plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                    evidence={available=primaryCount,dungeonOffers=wide,rewardScope="after_dungeon_quest",
                         reportedZeroRewards=inPerson and exact==0 and quest.levelingNoPayout==true and 1 or nil,
                         reportedXP=number(exact) and exact or 0,estimatedXP=not number(exact) and number(estimate) and estimate or 0,
                         unknownRewards=not (number(exact) or number(estimate)) and 1 or 0,
@@ -2189,7 +2220,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                         primary.otherContacts=primary.otherContacts or {}
                         primary.otherContacts[j]={kind="dungeon",stage="prep",id=place.id..":"..r.qid,
                             title=place.name,mapID=map,disposition="actionable",readiness=primary.readiness,
-                            evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                            evidence={available=countAtStop and countAtStop(q) or 1,dungeonOffers=wide,rewardScope="after_dungeon_quest",
                                 reportedXP=number(r.xp) and r.xp or 0,estimatedXP=not number(r.xp) and number(r.est) and r.est or 0,
                                 unknownRewards=not (number(r.xp) or number(r.est)) and 1 or 0,scouts=plan.scouts},
                             steps={{kind="pickup",actionable=true,title="Pick up "..r.name.." from "..q.actor..".",
@@ -2219,7 +2250,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                                 local options=primary.sameContact
                                 options[#options+1]={kind="dungeon",stage="prep",id=place.id..":"..row.questID,
                                     title=place.name,mapID=step.mapID,disposition="actionable",readiness=primary.readiness,
-                                    evidence={available=plan.readyPickupCount,rewardScope="after_dungeon_quest",
+                                    evidence={available=countAtStop and countAtStop(q) or 1,dungeonOffers=wide,rewardScope="after_dungeon_quest",
                                         reportedXP=number(xp) and xp or 0,estimatedXP=not number(xp) and number(est) and est or 0,
                                         unknownRewards=not (number(xp) or number(est)) and 1 or 0,scouts=plan.scouts},
                                     steps={{kind="pickup",actionable=true,title="Pick up "..row.name.." from "..q.actor..".",
