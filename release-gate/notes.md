@@ -1,3 +1,3 @@
-- **OpenMap:** Keeps 54 verified same-zone manual pin routes visible through brief missing player-map reads while standing still. Covers both Blizzard pins and directly owned OpenMap pins; paths and distances stay unchanged.
-- **Level Guide:** Names the next character to check for 24 quest follow-ups across 14 areas, even with an empty log. It marks availability unconfirmed until WoW supplies the pickup.
-- **Quest tooltips:** Added world-hover source hints for 30 verified quest–creature pairs across 15 quests. The hint names a listed source, not a confirmed drop chance.
+- **OpenMap:** Shows the existing verified Feathermoon–Forgotten Coast ferry advisory in both directions on the supported map build, without inventing walking, boarding, or travel times.
+- **Level Guide:** Keeps 16 follow-up quests out of recommendations while a one-time prerequisite is still in your quest log, even when an old completion flag says otherwise. Confirmed offers return after the prerequisite is handed in.
+- **Rank Quest:** Portrait and More Sources tooltips now name verified item sources and areas for 56 quest–item–creature links across 22 quests. Existing loot samples and actions are unchanged.

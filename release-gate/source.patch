@@ -1,501 +1,271 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index 9e9fdb8..a169c95 100644
+index a169c95..733ab5d 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1571,6 +1571,39 @@ end
- function AT.ReadLevelGuideQuestSearchFlag(q)
-     return completionFlag(q)
+@@ -3169,6 +3169,30 @@ function AT.LevelGuidePartyPreference(w)
+     w.partyAuto=not manual
+     w.size=manual and choice or 1
  end
-+-- A paid outdoor prerequisite and a signed starter can identify the
-+-- next contact to check. It does NOT verify an offer, quest reward or
-+-- traversable route. Recheck exact live history on this character; the
-+-- retained cold-history helper is suitable for withholding, not this cue.
-+function AT.GetLevelGuidePaidContactCheck(q,d,place,g,side,held,owner,guid,faction,level)
-+    local rule=AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
-+    if not (rule and not rule[12] and rule[7]==place.map and d[4]==0
-+        and (rule[6]==0 or rule[6]==side) and g.map==rule[7] and g.npc==rule[8] and g.name==rule[9]
-+        and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,g,side)
-+        and safe(Q and Q.IsQuestFlaggedCompleted,q)==false and safe(Q and Q.IsOnQuest,q)==false
-+        and safe(Q and Q.IsQuestDisabledForSession,q)==false and safe(Q and Q.IsRepeatableQuest,q)==false
-+        and safe(Q and Q.IsQuestReplayable,q)~=true and safe(Q and Q.IsQuestTrivial,q)~=true
-+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false and safe(IsInRaid)==false
-+        and owner==AT.char and guid==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
-+        and level==AT.GetLiveLevelGuideLevel() and place.map==safe(M and M.GetBestMapForUnit,"player")) then return end
-+    local first,count
-+    local ledger=owner.levelGuideTurnIns
-+    local function paid(id)
-+        if not (AT.ForeverLevelGuideQuests[id] and safe(Q and Q.IsQuestReplayable,id)~=true
-+            and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.IsQuestDisabledForSession,id)~=true) then return end
-+        if completionFlag(id)==true or ledger and ledger[id]==true then
-+            first,count=first or id,(count or 0)+1
-+            return true
++-- A required payout cannot already have happened while its exact
++-- prerequisite is live in this character's quest log. Restrict this
++-- veto to authored hard requirements; display-order chains and an
++-- unreadable log answer cannot veto an independent NPC offer.
++function AT.LevelGuideHasActiveRequiredPrior(id,authored,nativeHeld,listed)
++    local exact=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
++    local function held(list)
++        for _,q in ipairs(type(list)=="table" and list or {}) do
++            if positive(q) and q~=id and safe(Q and Q.IsRepeatableQuest,q)~=true
++                and safe(Q and Q.IsQuestReplayable,q)~=true then
++                if nativeHeld[q] or safe(Q and Q.IsOnQuest,q)==true then return true end
++                if listed[q] then
++                    -- By-ID status can lag the entry. Require the exact
++                    -- readable native row; do not count a header or task.
++                    local index=safe(Q and Q.GetLogIndexForQuestID,q)
++                    local row=positive(index) and safe(Q and Q.GetInfo,index)
++                    if field(row,"questID")==q and field(row,"isHeader")==false
++                        and field(row,"isHidden")==false and field(row,"isTask")==false then return true end
++                end
++            end
 +        end
 +    end
-+    if AT.GetLevelGuideOutdoorPriorState(rule,paid,held,side)==true and first then
-+        local title=AT.ForeverLevelGuideQuests[first][9]
-+        if validName(title) then
-+            return {prior=first,priorTitle=title,priorCount=count,actor=g.name,map=place.map,rawMap=place.map,
-+                owner=owner,guid=guid,faction=faction,level=level,contactOnly=true,paidGate=true}
-+        end
-+    end
++    return held(exact and exact[id]) or held(authored)
 +end
- local function rememberTurnIn(q)
-     if not AT.char then return end
-     AT.char.levelGuideTurnIns=AT.char.levelGuideTurnIns or {}
-@@ -4615,6 +4648,12 @@ function AT.BuildLevelGuide(playerLevel,size)
-                             end
+ function AT.BuildLevelGuide(playerLevel,size)
+     local function knownLevel(v)
+         if positive(v) and v==floor(v) then return v end
+@@ -4519,6 +4543,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                          end
                      end
-+                    if not score.levelingProjected and projectedOwner and recordedGiver and isDone==false
-+                        and not xpTooLow and positive(score.potential) and currentArea==p and rawCurrent==p.map
-+                        and plain(currentPOIs) and type(currentPOIs)=="table" and not (gossipOffer or carried) then
-+                        score.levelingProjected=AT.GetLevelGuidePaidContactCheck(q,d,p,recordedGiver,side,held,
-+                            pickupOwner,pickupGUID,faction,level)
-+                    end
-                     score.held=h~=nil
-                     score.journeyLiveIncomplete=liveIncomplete and true or nil
-                     score.journeyOutdoorCounterConflict=liveIncomplete=="outdoor_combat" or nil
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index ca68796..682ef7f 100644
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -1440,7 +1440,7 @@ function AT.BuildLevelingProspects(snapshot)
-                                 -- a live action. No reported XP until an actual offer.
-                                 local estimate=not projected.contactOnly and id(forecastEstimate) and forecastEstimate or nil
-                                 row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
--                                    actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate}
-+                                    actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate,paidGate=projected.paidGate}
-                                 a.projectedCount=a.projectedCount+1
-                                 a.projectedEstimatedXP=a.projectedEstimatedXP+(estimate or 0)
-                                 a.projectedUnknown=a.projectedUnknown+(estimate and 0 or 1)
-@@ -1652,11 +1652,12 @@ function AT.GetLevelingTop10CatalogQuest(area,row)
-     end
- end
- function AT.GetLevelingCatalogComparison(area,level)
--    local c={starts=0,followups=0,near=0,estimated=0,unknown=0}
-+    local c={starts=0,followups=0,near=0,estimated=0,unknown=0,paidChecks=0}
-     for _,row in ipairs(area.rows) do
-         local q=AT.GetLevelingTop10CatalogQuest(area,row)
-         if q then
-             c.starts=c.starts+1
-+            if row.projected and row.projected.paidGate then c.paidChecks=c.paidChecks+1 end
-             if row.chain then c.followups=c.followups+1 end
-             if id(q.level) and q.level>=level-4 and q.level<=level+4 then c.near=c.near+1 end
-             local xp=q.levelingEstimatedXP
-@@ -11171,6 +11172,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-                 local x,y=catalogByArea[a.id],catalogByArea[b.id]
-                 -- Compare level-fit and depth before XP. A missing reward
-                 -- is never a zero, and partial estimates are not full totals.
-+                if (x.paidChecks>0)~=(y.paidChecks>0) then return x.paidChecks>0 end
-                 if x.near~=y.near then return x.near>y.near end
-                 if x.starts~=y.starts then return x.starts>y.starts end
-                 if x.unknown==y.unknown and x.estimated~=y.estimated then return x.estimated>y.estimated end
-@@ -11232,7 +11234,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-         areaHint:SetText(contextHint or areaNotice or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
-             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
-                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
--                or next(catalogRanks) and "# = live offers  /  ~ = catalog ranked by level-fit and remaining starts. Confirm at the quest giver."
-+                or next(catalogRanks) and "# = live plans  /  ~ = catalog checks. Paid chapter contacts first, then level fit."
-                 or not next(comparisonRanks) and groupComparisons
-                     and "Confirmed group offers are shown without a rank for this party choice."
-                 or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
-diff --git a/NQT/MacroMobTooltip.lua b/NQT/MacroMobTooltip.lua
-index 87c7fb5..4882b5a 100644
---- a/NQT/MacroMobTooltip.lua
-+++ b/NQT/MacroMobTooltip.lua
-@@ -124,7 +124,7 @@ end
- do
-     local active,frame,hooked,indexedMap
-     local byNPC,lootByNPC,lootReceiptByNPC,plates,units={},{},{},setmetatable({}, {__mode="k"}),{}
--    local contactsByNPC={}
-+    local contactsByNPC,listedByNPC={},{}
-     local indexedLootMode,lastGroupMode,lastReceiptPreference
-     local watchedTooltip
-     local queued,zoneGeneration,settling=false,0,false
-@@ -161,7 +161,7 @@ do
-         return AT.db and AT.db.rankQuestDropRates~=false
-     end
-     local function index()
--        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,indexedLootMode={},{},{},{},nil
-+        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedLootMode={},{},{},{},{},nil
-         local map=playerMap()
-         if pendingChart then
-             -- A chart notification can precede the player location data.
-@@ -174,7 +174,8 @@ do
-         local hostileMap=read(AT.IsExactOutdoorQuestMobMap,map)
-         local contacts=AT.VerifiedWorldQuestContacts
-         local contactMap=contacts and AT.IsWorldQuestContactMap(map) and read(IsInInstance)==false
--        if not hostileMap and not contactMap then return end
-+        local listedMap=read(AT.IsRankQuestListedOutdoorChart,map)==true and read(IsInInstance)==false
-+        if not hostileMap and not contactMap and not listedMap then return end
-         local Q=C_QuestLog
-         local n=read(Q.GetNumQuestLogEntries)
-         if type(n)~="number" or n<1 or n>500 then return end
-@@ -186,8 +187,9 @@ do
-             local id=type(q)=="table" and readable(q.questID) and q.questID
-             local signed=native and native[id] and native[id][5]~=nil
-             local contact=contactMap and contacts[id]
-+            local listed=listedMap and read(AT.GetRankQuestWorldListedSource,id)==true
-             local hostile=hostileMap and (catalog and catalog[id] or native and native[id] or corpse and corpse[id])
--            if type(id)=="number" and (hostile or contact) and readable(q.isHeader)
-+            if type(id)=="number" and (hostile or contact or listed) and readable(q.isHeader)
-                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
-                 and (not signed or readable(q.isHidden) and q.isHidden==false)
-                 then
-@@ -196,11 +198,26 @@ do
-                 local disabled=read(Q.IsQuestDisabledForSession,id)
-                 local contactHeld=contact and held==true and failed==false and disabled==false
-                 local hostileHeld=hostile and (not Q.IsOnQuest or held==true) and failed~=true and disabled~=true
--                local ready=(hostileHeld or contactHeld) and read(Q.ReadyForTurnIn,id)
--                local complete=(hostileHeld or contactHeld) and read(Q.IsComplete,id)
--                if (hostileHeld or contactHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
-+                local listedHeld=listed and held==true and failed==false and disabled==false
-+                    and readable(q.isHidden) and q.isHidden==false
-+                local ready=(hostileHeld or contactHeld or listedHeld) and read(Q.ReadyForTurnIn,id)
-+                local complete=(hostileHeld or contactHeld or listedHeld) and read(Q.IsComplete,id)
-+                if (hostileHeld or contactHeld or listedHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
-                     local list=read(Q.GetQuestObjectives,id)
-                     if type(list)=="table" then
-+                        if listedHeld and ready==false and read(Q.IsQuestFlaggedCompleted,id)==false then
-+                            local names,ids,item,have,need=AT.GetRankQuestWorldListedActors(id,list[1],list,map)
-+                            local title,label=plain(q.title),plain(item)
-+                            if title and label then
-+                                local line=("Listed quest source: %s · %s: %d/%d"):format(title,label,have,need)
-+                                for _,name in ipairs(names) do
-+                                    local actor=ids[name]
-+                                    local entry=listedByNPC[actor]
-+                                    if not entry then entry={name=name};listedByNPC[actor]=entry end
-+                                    if entry.name==name then addLine(entry,"lines",line) end
-+                                end
-+                            end
-+                        end
-                         if contactHeld and readable(q.isHidden) and q.isHidden==false
-                             and read(Q.IsQuestFlaggedCompleted,id)==false then
-                             local rows=AT.GetVerifiedWorldQuestContacts(id,map,plain(q.title),list)
-@@ -344,6 +361,15 @@ do
-         local plate=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
-         if plate and owner==plate then return owner end
-     end
-+    local function listedIdentity(t,id,unit,guid,info)
-+        if not active or not id or indexedMap~=playerMap() or read(IsInInstance)~=false
-+            or read(UnitIsPlayer,unit)~=false then return end
-+        local entry=listedByNPC[id]
-+        if not entry or entry.name~=plain(read(UnitName,unit)) then return end
-+        info=info or nativeUnitInfo(t)
-+        local owner=info and worldCursorOwner(t,info,unit,guid)
-+        if owner then return entry.lines,info,owner end
-+    end
-     local function contactIdentity(t,unit)
-         if not unit or not next(contactsByNPC) or read(UnitIsPlayer,unit)~=false
-             or read(UnitCanAttack,"player",unit)~=false or read(UnitCanAssist,"player",unit)~=true
-@@ -362,13 +388,15 @@ do
-         return entry and entry.lines
-     end
-     local function tooltip(t)
--        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC) then return end
-+        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC)
-+            and not next(contactsByNPC) and not next(listedByNPC) then return end
-         local _,unit=read(t.GetUnit,t)
-         unit=plain(unit)
-         local id,guid=npc(unit)
--        local regular,sources,contact,info,owner
-+        local regular,sources,contact,info,owner,listed,listedOwner
-         if id then
-             regular,sources=tooltipRows(id)
-+            listed,info,listedOwner=listedIdentity(t,id,unit,guid)
-         else
-             id,guid,info,owner=contactIdentity(t,unit)
-             if id then contact=contactRows(id) end
-@@ -387,16 +415,18 @@ do
-         info=info or (regular or sources or sameUnit) and nativeUnitInfo(t)
-         -- Observe only a real Unit tooltip to which we contributed, and
-         -- remember its native identity through a finish -> needed transition.
--        if info and (regular or sources or contact or sameUnit and last.info==info) then
-+        if info and (regular or sources or contact or listed or sameUnit and last.info==info) then
-             if sameUnit and last.info==info and sameLines(last.regular,regular) and sameLines(last.sources,sources)
--                and sameLines(last.contact,contact) and last.contactOwner==owner then
-+                and sameLines(last.contact,contact) and last.contactOwner==owner
-+                and sameLines(last.listed,listed) and last.listedOwner==listedOwner then
-                 last.pending=nil
--            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources,contact=contact,contactOwner=owner} end
-+            else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources,contact=contact,contactOwner=owner,listed=listed,listedOwner=listedOwner} end
-         else watchedTooltip=nil end
--        if not regular and not sources and not contact then return end
-+        if not regular and not sources and not contact and not listed then return end
-         local count=whole(read(t.NumLines,t)) or 0
-         if regular then appendRows(t,regular,count) end
-         if sources then appendRows(t,sources,count) end
-+        if listed then appendRows(t,listed,count) end
-         if contact then
-             for _,line in ipairs(contact) do
-                 if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,.39,.86,.81,true) end
-@@ -405,18 +435,22 @@ do
-     end
-     local function refreshVisibleTooltip()
-         local old,t=watchedTooltip,GameTooltip
--        if not old and (not active or not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC)) then return end
-+        if not old and (not active or not next(byNPC) and not next(lootByNPC) and not next(contactsByNPC)
-+            and not next(listedByNPC)) then return end
-         if not t or read(t.IsShown,t)~=true then watchedTooltip=nil;return end
-         local info=nativeUnitInfo(t)
-         if not info or old and (info~=old.info
-                 or old.firstOwner and read(t.GetOwner,t)~=old.firstOwner
--                or old.contactOwner and read(t.GetOwner,t)~=old.contactOwner) then watchedTooltip=nil;return end
-+                or old.contactOwner and read(t.GetOwner,t)~=old.contactOwner
-+                or old.listedOwner and read(t.GetOwner,t)~=old.listedOwner) then watchedTooltip=nil;return end
-         local _,unit=read(t.GetUnit,t)
-         unit=plain(unit)
-         local id,guid=npc(unit)
--        local regular,sources,contact,owner
-+        local regular,sources,contact,owner,listed,listedOwner
-         if id then
-             regular,sources=tooltipRows(id)
-+            local ignored
-+            listed,ignored,listedOwner=listedIdentity(t,id,unit,guid,info)
-         else
-             local _
-             id,guid,_,owner=contactIdentity(t,unit)
-@@ -429,12 +463,13 @@ do
-             -- The tooltip may have opened before this exact creature became
-             -- needed. Only adopt a currently shown native Unit tooltip when
-             -- the freshly indexed objective actually adds an eligible line.
--            if not regular and not sources and not contact then return end
--            owner=owner or worldCursorOwner(t,info,unit,guid)
-+            if not regular and not sources and not contact and not listed then return end
-+            owner=owner or listedOwner or worldCursorOwner(t,info,unit,guid)
-             if not owner then return end
-             old={info=info,unit=unit,guid=guid,firstOwner=owner,contactOwner=contact and owner}
-             watchedTooltip=old
--        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) and sameLines(old.contact,contact) then
-+        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) and sameLines(old.contact,contact)
-+            and sameLines(old.listed,listed) and old.listedOwner==listedOwner then
-             return
-         end
-         -- Let Blizzard do its ordinary next-update rebuild. It keeps native
-@@ -466,7 +501,7 @@ do
-         settling=true
-         -- Invalidate the old chart immediately, even when the client still
-         -- returns it during the zone event. Re-read at bounded arrival points.
--        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,indexedLootMode={},{},{},{},nil
-+        byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedLootMode={},{},{},{},{},nil
-         refreshPlates();refreshVisibleTooltip()
-         if C_Timer and type(C_Timer.After)=="function" then
-             for _,delay in ipairs({.15,.65}) do
-@@ -552,7 +587,7 @@ do
-             if active then
-                 active=false;zoneGeneration=zoneGeneration+1;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
-                 frame:UnregisterAllEvents()
--                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},nil,nil,nil,nil
-+                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},{},nil,nil,nil,nil
-                 for _,m in pairs(plates) do read(m.Hide,m) end
-                 refreshVisibleTooltip()
-                 watchedTooltip=nil
+                 end
++                if not h and isDone~=true and canConsider and (liveOffer or canOffer)
++                    and (all or strictChains[q]) and AT.LevelGuideHasActiveRequiredPrior(q,all,nativeHeld,listedQuestIDs) then
++                    -- An older paid flag or ledger cannot overrule an
++                    -- exact live held row. The known conflict is not the
++                    -- unknown-history case where a real NPC offer helps.
++                    pendingChain,strictReady,canOffer,liveOffer="held_required_prior",false,false,false
++                end
+                 local recordedGiver
+                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
+                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index e01bf1f..aeecb3e 100644
+index aeecb3e..d4b7555 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1841
-+## Version: 1.5.1842
+-## Version: 1.5.1842
++## Version: 1.5.1843
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+index 2f9f6e5..26fed5c 100644
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3434,7 +3434,15 @@ local function showObjectiveMobTip(owner,liveCombat)
+     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
+     tip.combatAreaReceipt=combatArea~=nil
+     local context=itemContext or combatArea
+-    if loot or combatArea then labelWidth=math.max(labelWidth,193) end
++    local provenance
++    if id(npc) and not owner.sharedDropPortrait and not owner.vendorItem and not owner.npcObjective
++        and call(AT.HasRankQuestSourceProvenance,qid,item) then
++        local current,live,list=lifecycle.lootClickCurrent(owner)
++        if current then provenance=call(AT.GetRankQuestSourceProvenance,qid,item,live,list,npc,name) end
++    end
++    tip.nativeSourceProof=is(provenance,"string")
++    if tip.nativeSourceProof then context=context and (context.."\n"..provenance) or provenance end
++    if loot or combatArea or tip.nativeSourceProof then labelWidth=math.max(labelWidth,193) end
+     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
+     tip.objective:SetWidth(labelWidth)
+     tip.objective:SetText(context or "")
+@@ -4444,7 +4452,7 @@ function lifecycle.lootClickCurrent(owner,choice)
+             for name,npc in pairs(authored) do if allowed[name]~=npc then return end end
+         end
+     end
+-    return true
++    return true,o,list
+ end
+ 
+ function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
+@@ -4963,6 +4971,13 @@ function lifecycle.openOverflow(owner,row)
+                             tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true)
+                         end
+                         if inspected then tip:AddLine(inspected,.88,.82,.66,true) end
++                        local selected=ids and ids[name]
++                        local source=id(selected) and call(AT.GetRankQuestSourceProvenance,qid,item,objective,list,selected,name)
++                        local anchor=is(source,"string") and call(tip.GetOwner,tip)
++                        if anchor and type(tip.Hide)=="function" then
++                            lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
++                            tip:AddLine(source,.88,.82,.66,true)
++                        end
+                     end
+                     tip:AddLine("Click to set Auto Macro",.55,.89,.80,true)
+                 end)
+@@ -7961,7 +7976,7 @@ function AT.InitQuestHUD()
+                 or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then
+             hideObjectiveMobTip(tip.owner)
+         end
+-        if tip and tip.combatAreaReceipt and tip.owner and
++        if tip and (tip.combatAreaReceipt or tip.nativeSourceProof) and tip.owner and
+             (event=="QUEST_LOG_UPDATE" or event=="QUEST_COMPLETE"
+                 or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player"
+                 or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then
 diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index 9c379e3..88d37e7 100644
+index 88d37e7..4990682 100644
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -4787,6 +4787,36 @@ function AT.GetRankQuestOutdoorLootActors(qid,item,o,list)
+@@ -4844,6 +4844,39 @@ function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
      return rankItemActorNames(p)
  end
  
-+-- Make the same already-qualified Rank sources visible in a real world
-+-- cursor tooltip on the authored outdoor chart. Creature loot metadata
-+-- is not a witnessed kill, drop chance, dungeon floor, or spawn point.
-+local listedOutdoorCharts={
-+    [1411]=true,[1418]=true,[1419]=true,[1421]=true,[1433]=true,[1437]=true,[1447]=true,[2482]=true,
++-- These labels are read-only context for the Rank portraits already built
++-- from the current native source records, not placement or loot samples.
++local rankSourceDungeons={
++    [1113]="Scarlet Monastery",[1486]="Wailing Caverns",
++    [3911]="Blackrock Depths",[4286]="Blackrock Depths",
++    [5212]="Stratholme",[96087]="Stratholme",[97197]="Blackrock Depths",
 +}
-+local listedOutdoorQuests={
-+    [20]={1433,0},[91]={1433,0},[277]={1437,0},[429]={1421,0},
-+    [464]={1437,0},[733]={1418,0},[827]={1411,0},[81917]={1419,0},
-+    [86925]={1447,0},[89001]={1447,0},[91488]={1447,0},[92014]={2482,0},
-+    [92147]={2482,3},[93833]={2482,0},[98072]={1437,1},
++local rankSourceOutdoorAreas={
++    [1411]="Durotar",[1418]="Badlands",[1419]="Blasted Lands",[1421]="Silverpine Forest",
++    [1433]="Redridge Mountains",[1437]="Wetlands",[1447]="Azshara",[2482]="Mount Hyjal",
 +}
-+function AT.IsRankQuestListedOutdoorChart(map)
-+    return pos(map) and listedOutdoorCharts[map]==true
++function AT.HasRankQuestSourceProvenance(qid,item)
++    if not pos(qid) or not pos(item) then return end
++    local p=rankSourceDungeons[qid] and rankDungeonItemActors[qid]
++        or listedOutdoorQuests[qid] and rankOutdoorItemActors[qid]
++    return p and p[6]==item
 +end
-+function AT.GetRankQuestWorldListedSource(qid)
-+    return pos(qid) and listedOutdoorQuests[qid]~=nil
-+end
-+function AT.GetRankQuestWorldListedActors(qid,o,list,map)
-+    local ref=pos(qid) and listedOutdoorQuests[qid]
-+    local p=ref and rankOutdoorItemActors[qid]
-+    if not p or not pos(map) or map~=ref[1] or value(IsInInstance)~=false
-+        or not public(o,"table") then return end
-+    local slot=o.storageIndex
-+    if not (public(slot,"nil") or public(slot,"number") and slot==ref[2]) then return end
-+    local names,ids=AT.GetRankQuestOutdoorLootActors(qid,p[6],o,list)
-+    local item=names and AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[6]]
-+    if public(item,"string") then return names,ids,item,o.numFulfilled,p[5] end
++function AT.GetRankQuestSourceProvenance(qid,item,o,list,npc,name)
++    if not AT.HasRankQuestSourceProvenance(qid,item) or not pos(npc)
++        or not public(name,"string") then return end
++    local dungeon=rankSourceDungeons[qid]
++    local readers=dungeon and AT.GetRankQuestDungeonLootActors or AT.GetRankQuestOutdoorLootActors
++    local _,ids=readers(qid,item,o,list)
++    if not public(ids,"table") or ids[name]~=npc then return end
++    local label=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
++    if not public(label,"string") or label=="" or #label>110 or label:find("[%c|]") then return end
++    local area=dungeon or rankSourceOutdoorAreas[listedOutdoorQuests[qid][1]]
++    if area then
++        return "Forever-listed source: "..label.."\n"..(dungeon and "Dungeon: " or "Outdoor quest source: ")..area
++            .."\nListed in this build's quest data. Not a measured drop rate."
++    end
 +end
 +
- function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
-     local p=pos(qid) and rankDungeonItemActors[qid]
-     if not p or not pos(item) or item~=p[6] or not exactNativeLootItem(qid,item,o,list,p,p[10]) then return end
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 77fbaa1..29ba211 100644
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -3205,12 +3205,42 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
-         and (saved.floorWorld==0 or saved.floorWorld==1)) then return false end
-     local points=path.waypoints
-     local last=type(points)=="table" and points[#points]
--    if not (goodPlace(last) and last.map==goal.map and math.abs(last.x-goal.x)<=.000001
--        and math.abs(last.y-goal.y)<=.000001) then return false end
-+    if not (clean(last) and goodPlace(last) and last.map==goal.map) then return false end
-+    -- The ordinary graph often ends at the signed cell center rather
-+    -- than the original pin's exact XY. This is not an approximate
-+    -- arrival: both exact points must still name the same dry cell.
-+    local costs=path.cumulativeYards
-+    local coincident=math.abs(last.x-goal.x)<=.000001 and math.abs(last.y-goal.y)<=.000001
-+    local proof=not coincident and token.cellTail or nil
-+    if not coincident and not proof then return false end
-+    local function traceCurrent()
-+        if not proof then return true end
-+        if not clean(costs) or type(costs)~="table" or #points~=#proof.trace or #costs~=#points or not rawequal(path.waypoints,points)
-+            or not rawequal(path.cumulativeYards,costs) or not rawequal(proof.points,points)
-+            or not rawequal(proof.costs,costs) or path.yards~=proof.yards or path.roadAware~=false
-+            or path.verifiedDryFeeder or path.coldForwardWaypoint or path.continentProjectionCarrier
-+            or path.openMapCrossZoneProjection or path.questSurveyPhase or path.caveStaging then return false end
-+        for i=1,#points do
-+            local p,r=points[i],proof.trace[i]
-+            if not (clean(p) and rawequal(p,r[1]) and goodPlace(p) and p.map==r[2] and p.x==r[3]
-+                and p.y==r[4] and finite(costs[i]) and costs[i]==r[5]) then return false end
+ function AT.GetRankQuestAuthoredItemPortrait(qid,item,npc,key)
+     local p=pos(qid) and (rankDungeonItemActors[qid] or rankOutdoorItemActors[qid])
+     if not p or not pos(item) or item~=p[6] then return end
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+index bac49d9..1b07fda 100644
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -1232,12 +1232,67 @@ local function renderControllerCrossing(map,status,quest)
+     if alias and (stock or recovered or sw==gw or islandOrigin or call(maps.IsCityMap,origin.map)~=false) then return false end
+     local sameIslandCrossing=sw==1 and gw==1 and side=="Alliance"
+         and islandOrigin~=(call(islandChart,goal.map)==true)
+-    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing) and startWorld==sw
++    -- Mainland Feralas and Feathermoon are different verified dry
++    -- components of one chart. Neither point proves a pier walk.
++    local canonical,opposite,dry=AT.GetFeathermoonCanonicalPinOption,AT.GetFeathermoonFerryOption,AT.GetFeathermoonDryShore
++    local suspension=AT.GetWalkingTravelSuspension
++    local feralas=build=="71346" and side=="Alliance" and sw==1 and gw==1
++        and origin.map==1444 and goal.map==1444 and not alias and not stock and not recovered
++        and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
++    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas) and startWorld==sw
+         and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
+         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
+         and call(ground,origin,sw,startX,startY,startZ)==true) then return false end
+-    local options=ferryChoices(origin,target,stock,recovered)
+-    local first=clean(options) and type(options)=="table" and rawget(options,1)
++    local feralasChoice
++    if feralas then feralasChoice=function()
++        if not (rawequal(canonical,AT.GetFeathermoonCanonicalPinOption)
++            and rawequal(opposite,AT.GetFeathermoonFerryOption) and rawequal(dry,AT.GetFeathermoonDryShore)
++            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap)
++            and type(read)=="function" and clean(read) and call(city,1444)==false
++            and rawequal(suspension,AT.GetWalkingTravelSuspension) and call(suspension)==nil) then return end
++        local t=Enum and Enum.UIMapType
++        local meta=call(info,1444)
++        if not (clean(meta) and type(meta)=="table") then return end
++        local f,k,b=rawget(meta,"mapID"),rawget(meta,"mapType"),rawget(meta,"parentMapID")
++        if not (finite(f) and f==1444 and finite(k) and k==(t and t.Zone or 3) and finite(b) and b==1414) then return end
++        local ok,id,x,y,owns=pcall(read)
++        if not (ok and clean(id) and clean(x) and clean(y) and clean(owns)) then return end
++        if rawChart==1444 then
++            if not (owner and not openOwner and sameTravelPoint(raw,goal)
++                and id==nil and x==nil and y==nil and (owns==nil or owns==false)) then return end
++        elseif not (rawChart==nil and not owner and openOwner and id==1444 and fraction(x,y)
++            and x==goal.x and y==goal.y and owns==true) then return end
++        local source=call(dry,origin,true)
++        if source~=5422 and source~=6651 then return end
++        local function exact(p)
++            local w,v=call(forward,1444,call(vector,p.x,p.y))
++            if not finite(w) or w~=1 or not clean(v) or not v then return false end
++            local id,r=call(inverse,w,v,1444)
++            local u,k=travelXY(r)
++            return finite(id) and id==1444 and fraction(u,k)
++                and math.abs(u-p.x)<=1e-7 and math.abs(k-p.y)<=1e-7
 +        end
-+        return true
-+    end
-+    local function atlasCurrent()
-+        return not proof or rawequal(AT.NQTDB,proof.atlas)
-+            and rawequal(proof.atlas.RouteWorlds,proof.worlds)
-+            and rawequal(proof.worlds[saved.floorWorld],proof.terrain)
-+            and rawequal(proof.terrain.tiles,proof.tiles)
-+            and rawequal(proof.ground,AT.IsRecoveredWaypointOriginGround)
-+            and rawequal(proof.endpoint,AT.IsBundledColdOutdoorPin)
-+            and rawequal(proof.cell,AT.IsBundledRawStockWaypointCell)
-+            and rawequal(proof.city,maps.IsCityMap) and rawequal(proof.epoch,nativePinPlacementRevision)
-+    end
-     local side=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
-     if not side then return false end
-     local function providerCurrent()
--        return lastPublished==saved and rawequal(token.maps,C_Map)
-+        return lastPublished==saved and atlasCurrent() and rawequal(token.maps,C_Map)
-             and (open and saved.stationaryOpen==token and token.epoch==nativePinPlacementRevision
-                 and rawequal(token.open,openMapWalkOwner) and rawequal(token.module,openMapOwner)
-                 and rawequal(token.reader,openMapReader) and rawequal(token.api,OpenMapAPI)
-@@ -3259,6 +3289,21 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
-             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
-     end
-     local openCheck
-+    local function noOpenCompetitor()
-+        local api,add=OpenMapAPI,OpenMap
-+        if api==nil and add==nil then return true end
-+        if not (clean(api) and type(api)=="table" and api.major==1 and finite(api.version) and api.version>=5
-+            and clean(add) and type(add)=="table" and clean(add.GetModule) and type(add.GetModule)=="function") then return false end
-+        local resolve=add.GetModule
-+        local mod=safe(resolve,add,"worldmap",true)
-+        if not (clean(mod) and type(mod)=="table" and clean(mod.WaypointPoint)
-+            and type(mod.WaypointPoint)=="function") then return false end
-+        local read=mod.WaypointPoint
-+        local ok,id,x,y,owned=pcall(read)
-+        return ok and clean(id) and id==nil and clean(x) and x==nil and clean(y) and y==nil
-+            and clean(owned) and (owned==nil or owned==false) and rawequal(OpenMapAPI,api)
-+            and rawequal(OpenMap,add) and rawequal(add.GetModule,resolve) and rawequal(mod.WaypointPoint,read)
-+    end
-     local function pinCurrent()
-         if open then
-             openCheck=openCheck or safe(token.pinProof,goal)
-@@ -3268,7 +3313,8 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
-         local service=safe(AT.IsActiveTownServiceWaypoint,goal)
-         if not clean(exists) or exists~=true or not clean(service) or service==true then return false end
-         local raw=rawNativeWaypoint()
--        return goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
-+        if proof and not noOpenCompetitor() then return false end
-+        return clean(raw) and goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
-     end
-     if not (context() and bestAbsent() and onGround() and pinCurrent()) then return false end
-     local world=saved.floorWorld
-@@ -3291,6 +3337,20 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
-             or safe(token.city,origin.map)~=false or safe(token.city,goal.map)~=false
-             or safe(token.endpoint,goal,world)~=true then return false end
-     end
-+    if proof then
-+        local function projected(p)
-+            local W,v=safe(token.forward,p.map,safe(token.vector,p.x,p.y))
-+            if not clean(v) or not v or not finite(W) or W~=world
-+                or not isExactWorldOrigin(maps,W,v,p.map,p.x,p.y) then return end
-+            local X,Y=safe(function() return v:GetXY()end)
-+            if finite(X) and finite(Y) then return X,Y end
++        if not exact(origin) or not exact(goal) then return end
++        local option=rawChart and call(canonical,origin,goal,status)
++        if not option and status~="provider_missing" then
++            local shore=call(dry,goal,false)
++            if source==5422 and shore==6651 or source==6651 and shore==5422 then
++                option=call(opposite,origin,goal)
++            end
 +        end
-+        local X,Y=projected(goal)
-+        if not (finite(X) and finite(Y) and projected(last)
-+            and atlasCurrent() and traceCurrent() and safe(proof.city,origin.map)==false
-+            and safe(proof.city,goal.map)==false and safe(proof.endpoint,goal,world)==true
-+            and safe(proof.cell,last,world,X,Y)==true and atlasCurrent()) then return false end
++        if not (clean(option) and type(option)=="table" and clean(option.mode) and option.mode=="ferry_option"
++            and clean(option.instruction) and type(option.instruction)=="string"
++            and not option.eta and not option.waypoints and not option.complete) then return end
++        -- An already preferred live taxi or a different current cue must
++        -- not be overridden by this rendering-only branch.
++        local text,_,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal)
++        if clean(text) and text==option.instruction and clean(mode) and mode=="ferry_option" then
++            return option
++        end
 +    end
-     local z,w,x,y=currentFloorSample()
-     if not (finite(z) and w==world and (x-saved.floorX)^2+(y-saved.floorY)^2<=.03^2
-         and math.abs(z-saved.floorZ)<=.10) then return false end
-@@ -3315,7 +3375,7 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
-     local zz,ww,xx,yy=currentFloorSample()
-     return finite(zz) and ww==world and math.abs(zz-z)<=.01
-         and (xx-x)^2+(yy-y)^2<=.01^2 and onGround() and bestAbsent()
--        and context() and pinCurrent() and providerCurrent()
-+        and context() and pinCurrent() and providerCurrent() and traceCurrent()
- end
- 
- -- A held paint can outlive map coordinates briefly, but not positive
-@@ -5174,6 +5234,42 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-                         best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
-                         forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
-                         body=UnitPosition,vector=CreateVector2D,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
-+                    -- Keep immutable geometry for this one prospective
-+                    -- stationary best-map gap. No additional solve or cast.
-+                    local points,costs=state.path.waypoints,state.path.cumulativeYards
-+                    local n=type(points)=="table" and #points or 0
-+                    local last=n>=2 and points[n]
-+                    if state.from.map==state.best.map and safe(AT.IsActiveTownServiceWaypoint,state.best)==false
-+                        and n>=2 and n<=128 and clean(last) and goodPlace(last) and last.map==state.best.map
-+                        and (math.abs(last.x-state.best.x)>.000001 or math.abs(last.y-state.best.y)>.000001)
-+                        and clean(costs) and type(costs)=="table" and #costs==n
-+                        and finite(state.path.yards) and costs[n]==state.path.yards
-+                        and not (state.path.verifiedDryFeeder or state.path.coldForwardWaypoint
-+                            or state.path.continentProjectionCarrier or state.path.openMapCrossZoneProjection
-+                            or state.path.measuredFloorOrigin or state.path.surveyedNarrowOrigin
-+                            or state.path.questSurveyPhase or state.path.signedAlternative or state.path.caveStaging
-+                            or state.path.nearbyApproach or state.path.observedApproach or state.path.verifiedTurnInApproach
-+                            or state.path.durotarFloorArc or state.path.teldrassilFloorArc
-+                            or state.path.gromgolApproach or state.path.freewindApproach) then
-+                        local a=AT.NQTDB
-+                        local worlds=a and a.RouteWorlds
-+                        local w=state.originWorld
-+                        local terrain=worlds and (w==0 or w==1) and worlds[w]
-+                        if terrain and terrain.tiles then
-+                            local trace={}
-+                            for i=1,n do
-+                                local p,d=points[i],costs[i]
-+                                if not (clean(p) and goodPlace(p) and (p.map==state.from.map or p.map==state.best.map)
-+                                    and finite(d) and d>=0 and (i==1 or d>=costs[i-1])) then break end
-+                                trace[i]={p,p.map,p.x,p.y,d}
-+                            end
-+                            if #trace==n then
-+                                token.cellTail={atlas=a,worlds=worlds,terrain=terrain,tiles=terrain.tiles,city=maps.IsCityMap,
-+                                    endpoint=AT.IsBundledColdOutdoorPin,cell=AT.IsBundledRawStockWaypointCell,ground=AT.IsRecoveredWaypointOriginGround,
-+                                    points=points,costs=costs,yards=state.path.yards,trace=trace,epoch=nativePinPlacementRevision}
-+                            end
-+                        end
-+                    end
-                     if stock then
-                         lastPublished.stationaryStock=token
-                         local service=safe(AT.GetConfirmedTownServiceNativeWaypoint)
++    end
++    local options=not feralas and ferryChoices(origin,target,stock,recovered)
++    local first=feralas and feralasChoice() or clean(options) and type(options)=="table" and rawget(options,1)
+     local readCard=AT.GetPinnedTravelCardInstruction
+     local function islandOption(v)
+         return clean(v) and type(v)=="table" and clean(v.board) and type(v.board)=="table"
+@@ -1247,13 +1302,13 @@ local function renderControllerCrossing(map,status,quest)
+             and finite(v.land.map) and v.land.map==(islandOrigin and 1439 or 1438)
+             and v.transfer==nil and v.via==nil
+     end
+-    if not (clean(first) and type(first)=="table" and first.complete==false
+-        and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+-        and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
+-            and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
+-        and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints
+-        and clean(first.instruction) and type(first.instruction)=="string" and #first.instruction>0
+-        and #first.instruction<=510 and not first.instruction:find("[%c|]")) then return false end
++    if not (clean(first) and type(first)=="table" and clean(first.instruction)
++        and type(first.instruction)=="string" and #first.instruction>0
++        and #first.instruction<=510 and not first.instruction:find("[%c|]")
++        and (feralas or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
++            and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
++                and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
++            and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
+     local function islandStillCurrent()
+         if not sameIslandCrossing then return true end
+         -- Do not tell the player to board when the actual route card
+@@ -1297,8 +1352,13 @@ local function renderControllerCrossing(map,status,quest)
+         if (not fraction(u,v) or (u==0 and v==0)) then
+             if not recovered or not (q==nil or u==0 and v==0) then return false end
+         elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
+-        return (not confirmOption or islandStillCurrent() and overviewOptionStillCurrent() and overviewSame())
+-            and samePin() and sameScene()
++        if confirmOption then
++            if feralas then
++                local fresh=feralasChoice()
++                return fresh~=nil and fresh.instruction==first.instruction and fresh.stage==first.stage and current(false)
++            elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false end
++        end
++        return samePin() and sameScene()
+     end
+     if not current() or not setup(pad.port) then return false end
+     crossingNoticeViewport=pad.port
