@@ -1074,8 +1074,13 @@ local function nativeArt(dst,art)
 end
 
 local function attachLowerArt(p)
-    p.join=rect(p,"BACKGROUND",extensionBody);p.join:SetDrawLayer("BACKGROUND",1)
-    p.joinSide=rect(p,"BACKGROUND",black);p.joinSide:SetDrawLayer("BACKGROUND",2)
+    p.skinJoin,p.skinCurve={},{}
+    for i=1,11 do
+        p.skinJoin[i]=rect(p,"BACKGROUND",extensionBody)
+        p.skinJoin[i]:SetDrawLayer("BACKGROUND",1);p.skinJoin[i]:Hide()
+    end
+    p.join=p.skinJoin[1]
+    for i=1,8 do p.skinCurve[i]=rect(p,"BACKGROUND",extensionBody);p.skinCurve[i]:Hide() end
     p.innerFoot=rect(p,"BACKGROUND",extensionBody)
     p.lowerTrim={}
     for i=1,5 do
@@ -1133,15 +1138,26 @@ local function positionLowerArt(p)
         for _,v in ipairs(art.uv or {}) do key[#key+1]=v end
         for _,v in ipairs(art.rgba or {}) do key[#key+1]=v end
     end
-    local seam=exact and min(26,max(2,b.t+1)) or 0
-    -- Keep the join mask off known equipment buttons, regardless of UI scale.
-    for _,name in ipairs({"CharacterMainHandSlot","CharacterSecondaryHandSlot","CharacterRangedSlot","CharacterAmmoSlot"}) do
-        local box=projectionBounds(_G[name],ch)
-        if root and box and box.b>=root.b then seam=min(seam,max(0,box.b-root.b-1)) end
+
+    local scale=number(call(ch.GetEffectiveScale,ch)) or 1
+    local pixel=max(.55,min(1.4,1/scale))
+    local seam=exact and max(.5,b.t+pixel) or 0
+    local seamBottom=exact and min(-pixel,b.b-pixel) or 0
+    key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
+    local obstacles={}
+    -- A low weapon button in the middle of the model may not erase the
+    -- mask on the far left/right. Only its own horizontal span is clipped.
+    if root and exact then
+        for _,f in ipairs({_G.CharacterMainHandSlot or false,_G.CharacterSecondaryHandSlot or false,
+            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,UI.panel and UI.panel.collapse or false}) do
+            local a=projectionBounds(f or nil,ch)
+            if a and a.b-root.b<seam and a.t-root.b>seamBottom then
+                a={l=a.l-root.l-pixel,r=a.r-root.l+pixel,b=a.b-root.b-pixel}
+                obstacles[#obstacles+1]=a
+                for _,n in ipairs({a.l,a.r,a.b}) do key[#key+1]=n end
+            end
+        end
     end
-    local ft=projectionBounds(ch.RightPaneHost,ch) or projectionBounds(UI.stock,ch)
-    local split=root and ft and ft.l-root.l or w*.63
-    key[#key+1]=seam;key[#key+1]=split
     key=table.concat(key,":")
     if p.artKey==key then return end
     p.artKey=key;p.layout=nil;p.rimOrigin=exact and origin or nil
@@ -1165,7 +1181,9 @@ local function positionLowerArt(p)
         -- paint synthetic borders or mask native artwork on guesses.
         p.trimFloor,p.trimPad=6,10
         box(p.bg,8,w-8,tl,0,br,3)
-        p.join:Hide();p.joinSide:Hide();p.innerFoot:Hide()
+        for _,t in ipairs(p.skinJoin) do t:Hide() end
+        for _,t in ipairs(p.skinCurve) do t:Hide() end
+        p.innerFoot:Hide()
         for _,t in ipairs(p.lowerTrim) do t:Hide() end
         return
     end
@@ -1181,22 +1199,58 @@ local function positionLowerArt(p)
     rim(p.lowerTrim[4],le.l,le.r,tl,seam,le.b)
     rim(p.lowerTrim[5],re.l,re.r,tl,seam,re.b)
 
-    -- The body fill stops BEFORE the corner footprints. Its narrower
-    -- bottom continuation sits strictly between them. No flat rim or
-    -- square background remains showing through transparent corners.
-    -- Keep the fill inside the native geometry and away from stock atlas
-    -- transparent outer padding, regardless of the raw frame's nominal x.
-    local il,ir=max(1,le.r-1),min(w-1,re.l+1)
-    box(p.bg,il,ir,tl,0,br,max(l.t,r.t))
-    box(p.innerFoot,l.r,r.l,bl,max(l.t,r.t)+1,br,max(b.b+2,min(b.t,b.b+4)))
+    -- Opaque inset runs just under the visible bevel, rather than starting
+    -- at the far edge of the texture's transparent/overlaid padding.
+    local marginL=max(1.5,min(5,(le.r-le.l)*.22))
+    local marginR=max(1.5,min(5,(re.r-re.l)*.22))
+    local il,ir=le.l+marginL,re.r-marginR
+    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
+    local radiusL=min(12,max(4,min(l.r-l.l,l.t-l.b)*.28))
+    local radiusR=min(12,max(4,min(r.r-r.l,r.t-r.b)*.28))
+    local roundedH=max(radiusL,radiusR)
+    box(p.bg,il,ir,tl,0,br,floorY+roundedH-pixel*.4)
+    box(p.innerFoot,il+radiusL-pixel*.25,ir-radiusR+pixel*.25,bl,floorY+roundedH+pixel*.5,br,floorY)
     p.innerFoot:Show()
-    -- Narrow mask crosses only the old footer rule and meets the same
-    -- inner rails. The alpha outside the native art is untouched.
-    local ml,mr=min(il,b.l),max(ir,b.r)
-    box(p.join,ml,mr,tl,seam,tr,-2)
-    local inside=max(ml,min(mr-1,split))
-    box(p.joinSide,inside,mr,tl,seam,tr,0)
-    p.join:SetShown(seam>0);p.joinSide:SetShown(seam>0)
+    local function inward(radius,y)
+        local drop=max(0,radius-y)
+        return radius-math.sqrt(max(0,radius*radius-drop*drop))
+    end
+    -- These rows are only the background inside the native alpha contour.
+    -- They depopulate just the small, rounded foot, not a whole atlas corner.
+    for i,t in ipairs(p.skinCurve) do
+        local low=(i-1)*roundedH/#p.skinCurve
+        local high=i*roundedH/#p.skinCurve+pixel*.35
+        box(t,il+inward(radiusL,low),ir-inward(radiusR,low),bl,floorY+high,br,floorY+low)
+        t:Show()
+    end
+
+    -- The old horizontal edge runs through both corner interiors; bridge
+    -- the entire inset on that one measured y plane. Never add a separate
+    -- darker rectangle over the stock character or stats area.
+    local cuts={il,ir}
+    for _,o in ipairs(obstacles) do
+        if o.r>il and o.l<ir then
+            cuts[#cuts+1]=max(il,o.l);cuts[#cuts+1]=min(ir,o.r)
+        end
+    end
+    table.sort(cuts)
+    local used=0
+    for i=1,#cuts-1 do
+        local x0,x1=cuts[i],cuts[i+1]
+        if x1>x0 then
+            local highest=seam
+            for _,o in ipairs(obstacles) do
+                if x0<o.r and x1>o.l then highest=min(highest,o.b) end
+            end
+            if highest>seamBottom then
+                used=used+1
+                local t=p.skinJoin[used]
+                box(t,x0,x1,tl,highest,tr,seamBottom)
+                t:Show()
+            end
+        end
+    end
+    for i=used+1,#p.skinJoin do p.skinJoin[i]:Hide() end
 end
 local function create(pane,area)
     local below=area=="below"

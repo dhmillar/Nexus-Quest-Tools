@@ -6580,7 +6580,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     -- A live quest's own map may be known while the game has no
     -- actionable POI. Allow a short, text-only next action for that exact
     -- held objective, not a destination, new offer, or XP forecast.
-    local function maplessObjective(q,a,s,map)
+    local function maplessObjective(q,a,s,map,list)
         local Q=C_QuestLog
         local quest=q.id
         if not (q.eligible==true and q.status=="In log" and a.map==map
@@ -6605,7 +6605,6 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local advice=read(AT.ReadLevelGuideGroupAdvice,quest)
         local team=advice==true and "Group recommended. "
             or id(advice) and advice>(s.size or 1) and ("Group of %d suggested. "):format(advice) or nil
-        local list=read(Q and Q.GetQuestObjectives,quest)
         if type(list)~="table" or #list==0 or #list>24 then return end
         local first,detail,detailObjective
         for i,o in ipairs(list) do
@@ -6670,6 +6669,62 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             or q.journeyTurnInActor and actor~=q.journeyTurnInActor then return end
         return {map=map,actor=actor,textOnly=true,faction=faction,neighborhood=neighborhood}
     end
+    -- Reached the end of the visible ordinary kill/collect work, not the
+    -- end of the quest. A surviving native waypoint cannot prove there
+    -- is an objective left. This state never supplies a map or XP.
+    local function localObjectivesSettled(q,a,s,map,data,rows)
+        local Q=C_QuestLog
+        local stamp=s.levelingOfferIdentity
+        local faction=read(UnitFactionGroup,"player")
+        if not (stamp and stamp.owner==AT.char and stamp.guid==characterKey()
+            and (faction=="Alliance" or faction=="Horde") and stamp.faction==faction
+            and stamp.level==s.level and stamp.rawMapID==s.rawPlayerMap
+            and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+            and a.map==map and a.id==s.currentPlaceID and q.journeyNativeMap==map
+            and (not data or data.map==map) and read(IsIndoors)==false
+            and not (q.journeyWingMap or q.journeyBrowseMap or q.journeySplitDungeonProgress
+                or s.retiredPending and s.retiredPending[q.id])
+            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,q.id,true))==map
+            and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+            and read(Q and Q.IsFailed,q.id)~=true and read(Q and Q.IsQuestDisabledForSession,q.id)~=true
+            and type(Q and Q.ReadyForTurnIn)=="function") then return end
+        local ok,ready=pcall(Q.ReadyForTurnIn,q.id)
+        if not ok or not ordinary(ready) or (ready~=nil and ready~=false and ready~=0) then return end
+        local index=read(Q.GetLogIndexForQuestID,q.id)
+        local live=id(index) and read(Q.GetInfo,index)
+        if not (type(live)=="table" and ordinary(live) and id(live.questID) and live.questID==q.id
+            and ordinary(live.isHeader) and live.isHeader~=true and ordinary(live.isHidden) and live.isHidden~=true
+            and ordinary(live.isTask) and live.isTask~=true and safeTitle(live.title)==q.name
+            and ordinary(live.isComplete) and (live.isComplete==nil or live.isComplete==false or live.isComplete==0)) then return end
+        if type(rows)~="table" or #rows<1 or #rows>12 then return end
+        -- Full native counters must agree with the complete ordinary
+        -- template. Some updates expose a dense partial objective list.
+        local definition=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+        local template=definition and definition[9]==q.name and definition[10]
+        if type(template)~="table" or #template~=#rows then return end
+        local expected,seen={},{}
+        for _,o in ipairs(template) do
+            local kind=o[1]==1 and "monster" or o[1]==2 and "item"
+            if not kind or not id(o[3]) then return end
+            local token=kind..":"..o[3]
+            expected[token]=(expected[token] or 0)+1
+        end
+        local n=0
+        for i,o in pairs(rows) do
+            n=n+1
+            if not id(i) or i>#rows or n>#rows or not ordinary(o) or type(o)~="table"
+                or not ordinary(o.type) or (o.type~="item" and o.type~="monster")
+                or not id(o.numRequired) or not id(o.numFulfilled) or o.numFulfilled~=o.numRequired
+                or not ordinary(o.finished) or o.finished~=true then return end
+            local title=safeTitle(o.text)
+            local token=o.type..":"..o.numRequired
+            if not title or seen[title] or not expected[token] or expected[token]<1
+                or read(AT.IsScriptedQuestObjective,q.id,o,title)~=false then return end
+            expected[token]=expected[token]-1;seen[title]=true
+        end
+        if n==#rows then return n end
+    end
+    local localWorkOrder={awaiting_hand_in=1,objectives=2,turn_in=3}
     function pane:ReadCurrentWork()
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
@@ -6693,21 +6748,26 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                         local data=read(AT.GetLevelGuideFollowHeldMapProof,q,phase,s)
                         -- An exact conflicting chart wins over a native
                         -- quest's associated area, even without local POIs.
+                        local objectives=phase=="objectives" and (not data or data.map==map)
+                            and read(Q and Q.GetQuestObjectives,q.id)
+                        if phase=="objectives" and type(objectives)=="table" then
+                            local settled=localObjectivesSettled(q,a,s,map,data,objectives)
+                            if settled then phase,data="awaiting_hand_in",{map=map,textOnly=true,settled=settled} end
+                        end
                         if not data then
-                            if phase=="objectives" then data=maplessObjective(q,a,s,map)
+                            if phase=="objectives" then data=maplessObjective(q,a,s,map,objectives)
                             elseif phase=="turn_in" then data=maplessReady(q,a,s,map) end
                         end
                         local actor=data and safeTitle(data.actor)
                         if data and data.map==map and (phase~="turn_in" or actor) then
-                            local xp=id(q.exactXP) and q.exactXP or 0
-                            if not best or (phase~=best.phase and phase=="turn_in")
+                            local xp=phase~="awaiting_hand_in" and id(q.exactXP) and q.exactXP or 0
+                            if not best or localWorkOrder[phase]>localWorkOrder[best.phase]
                                 or phase==best.phase and (best.textOnly and not data.textOnly
                                     or (not best.textOnly)==(not data.textOnly) and
                                         (xp>best.xp or xp==best.xp and q.id<best.id)) then
                                 local objective=data.objective
                                 if phase=="objectives" and not objective then
-                                    local list=read(Q and Q.GetQuestObjectives,q.id)
-                                    for _,o in ipairs(type(list)=="table" and list or {}) do
+                                    for _,o in ipairs(type(objectives)=="table" and objectives or {}) do
                                         if type(o)=="table" and ordinary(o) and ordinary(o.finished) and o.finished==false then
                                             objective=safeTitle(o.text)
                                             if objective then break end
@@ -6717,7 +6777,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                                 best={id=q.id,phase=phase,actor=actor,map=map,raw=raw,level=s.level,
                                     name=q.name,owner=AT.char,guid=guid,objective=objective,x=data.x,y=data.y,
                                     hint=data.hint,textOnly=data.textOnly,faction=data.faction,team=data.team,
-                                    neighborhood=data.neighborhood,xp=xp,quest=q,place=a}
+                                    neighborhood=data.neighborhood,xp=xp,quest=q,place=a,settled=data.settled}
                             end
                         end
                     end
@@ -6899,7 +6959,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             end
         end
         self.tag:SetText(here and ("HERE / "..here) or "LEVELING WORKSPACE")
-        if self.work then
+        if self.work and self.work.phase=="awaiting_hand_in" then
+            self.tag:SetText("ALREADY IN YOUR LOG / HAND-IN PENDING")
+            self.title:SetText("Objectives complete")
+            local total=self.work.settled
+            self.summary:SetText(("%s\n%d of %d reported objectives complete."):format(self.work.name,total,total))
+            self.next:SetText("Wait for WoW to confirm that this quest can be turned in.")
+        elseif self.work then
             local q=self.work
             self.title:SetText(q.phase=="turn_in" and "Turn in a quest here"
                 or q.textOnly and "Continue your current quest" or "Continue a quest here")

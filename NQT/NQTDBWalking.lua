@@ -12740,6 +12740,17 @@ function AT.IsCertifiedCoastArcCurrent(path,point)
     end
     return call(AT.IsRecoveredWaypointOriginGround,p,1,x,y,z)==true
 end
+-- Presentation only. A path flag is not authority for the layered
+-- trace; the privately issued direct-OpenMap receipt must still prove
+-- the current player height, signed route and original raw placement.
+function AT.GetCertifiedOpenMapCoastChart(path)
+    local mark=coastArcPaths[path]
+    local chart=mark and mark.rule.chart
+    if (chart==1411 or chart==1438) and rawequal(mark.rule,coastArcRules[chart])
+        and mark.openGoal and not mark.overviewGoal and AT.IsCertifiedCoastArcCurrent(path)==true then
+        return chart
+    end
+end
 local function certifiedCoastCrossing(rule,from,to,callback,onWork)
     if playerSide()~=rule.side or geometryEvidenceBuild()~="71139" then return end
     local D=data(from)

@@ -1198,10 +1198,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local padLift=clean(liftPin) and type(liftPin)=="table" and liftPin.map==1441
         and (lift.stage==1 or lift.stage==2) and clean(liftPin.openOwner)
         and type(liftPin.openOwner)=="table" and finite(liftPin.openEpoch)
+    -- The two exact layered coastal walks have their own proof. The
+    -- normal controller must not turn another measured floor into a pin.
+    local padCoast=pad and walk and (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc)
+        and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)
     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
         or snapshot.path.freewindApproach and not padLift
         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
-        or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc
+        or snapshot.path.surveyedNarrowOrigin
+        or (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc) and not padCoast
         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
         or call(AT.GetWalkingTravelSuspension)~=nil) then
         suspendWorldProjection("OpenMap controller walk unavailable")
@@ -1566,6 +1571,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             suspendWorldProjection("OpenMap controller transfer approach changed")
             return
         end
+    end
+    if padCoast and call(AT.GetCertifiedOpenMapCoastChart,snapshot.path)~=padCoast then
+        suspendWorldProjection("OpenMap controller coastal floor or pin changed")
+        return
     end
     if pad then
         -- Both the shown provider and exact target can change inside a
