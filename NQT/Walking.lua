@@ -4039,13 +4039,28 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 local taxi=job.from.manualTaxiPaint
                 job.from.manualTaxiPaint=nil
                 local last=path.waypoints[#path.waypoints]
+                local endpoint=last.map==taxi.goal.map and math.abs(last.x-taxi.goal.x)<=1e-10
+                    and math.abs(last.y-taxi.goal.y)<=1e-10
+                if taxi.strict and not endpoint and last.map==taxi.goal.map then
+                    -- A plain signed walker publishes its final cell
+                    -- center, not necessarily the exact clicked fraction.
+                    -- Keep the pin exact; the same certified dry cell is
+                    -- evidence for paint, not authority to clear a pin.
+                    local map=C_Map
+                    local world,point
+                    if map then
+                        world,point=safe(map.GetWorldPosFromMapPos,last.map,safe(CreateVector2D,last.x,last.y))
+                    end
+                    local x,y=safe(function()return point:GetXY()end)
+                    endpoint=finite(world) and world==job.originWorld and finite(x) and finite(y)
+                        and safe(AT.IsBundledRawStockWaypointCell,taxi.goal,world,x,y)==true
+                end
                 if not path.roadAware and not path.nearbyApproach and not path.observedApproach
                     and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
                     and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
-                    and (not taxi.crossChart or not (path.verifiedDryFeeder or path.questSurveyPhase
+                    and (not (taxi.crossChart or taxi.strict) or not (path.verifiedDryFeeder or path.questSurveyPhase
                         or path.signedAlternative or path.verifiedTurnInApproach or path.caveStaging))
-                    and exactDryRetryGoal(job.best,taxi.goal) and last.map==taxi.goal.map
-                    and math.abs(last.x-taxi.goal.x)<=1e-10 and math.abs(last.y-taxi.goal.y)<=1e-10 then
+                    and exactDryRetryGoal(job.best,taxi.goal) and endpoint then
                     AT.QueueCurrentAutoQuestPaint(path,function()
                         return state==job and job.path==path and safe(taxi.current)==true
                     end)

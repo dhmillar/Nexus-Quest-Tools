@@ -396,8 +396,11 @@ do
             and (usable(field(q,"journeyOffers"),"table") and next(q.journeyOffers)
                 or positive(field(q,"journeyCarriedStartItem"))) then
             local w=field(q,"waitingForSpace")
-            if w then
-                return "waiting",w=="batch" and "Later pickup" or w=="unknown" and "Check quest-log space" or "Quest log full"
+            -- A batch orders suggestions to fit the log; it never makes
+            -- another live, eligible offer impossible to choose instead.
+            -- Keep the actual journey batching/Track flags on the copy.
+            if w and w~="batch" then
+                return "waiting",w=="unknown" and "Check quest-log space" or "Quest log full"
             end
             return "available",q.lowXP and "Available · low XP" or nil
         end

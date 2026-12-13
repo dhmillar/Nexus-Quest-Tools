@@ -132,10 +132,21 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
         cache.places,cache.reason=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil)
     end
     local status=stateText[node.status]
-    if node.id==quest and (node.status=="unknown" or node.status=="not_completed") then
-        status=text(get(q,"dungeonCatalogText")) or (q.journeyFailed and "Failed") or (q.status=="Turn in" and q.held and "Ready to turn in") or (q.status=="In log" and q.held and "Accepted · In progress")
-            or (get(live,"kind")=="point" and "Pickup shown by the game") or status
+    if node.id==quest then
+        -- Quest Search knows character completion, not dungeon-specific
+        -- reward gates, scope restrictions and party preparation status.
+        -- The selected row and detail must report the same dungeon phase;
+        -- other chain nodes continue to show their own generic progress.
+        local scoped=text(get(q,"dungeonCatalogText"))
+        if scoped then status=scoped=="In progress" and get(q,"held")==true and "Accepted · In progress" or scoped
+        elseif node.status=="unknown" or node.status=="not_completed" then
+            status=(q.journeyFailed and "Failed") or (q.status=="Turn in" and q.held and "Ready to turn in")
+                or (q.status=="In log" and q.held and "Accepted · In progress")
+                or (get(live,"kind")=="point" and "Pickup shown by the game") or status
+        end
     end
+    -- Keep the root's chain caption aligned even when inspecting a peer.
+    root.dungeonScopeStatus=text(get(q,"dungeonCatalogText"))
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,
         status=status,xp=AT.GetDungeonDossierXP(node,cache)}
 end
@@ -154,5 +165,5 @@ function AT.GetDungeonDossierChainText(chain,node)
     for k in pairs(alternative) do keys[#keys+1]=k end
     table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
     for _,k in ipairs(keys) do context[#context+1]="One of these: "..table.concat(alternative[k]," / ") end
-    return stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
+    return node.dungeonScopeStatus or stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
 end

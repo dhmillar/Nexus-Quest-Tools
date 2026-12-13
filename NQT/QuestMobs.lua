@@ -437,6 +437,46 @@ local observedObjectActions={
         ["burn the highvale report"]={382533,144073,"Burn the Highvale Report at Quel'Danil Lodge in the Hinterlands"},
     },
 }
+-- Static object proof identifies the counter, not whether the quest is still
+-- actionable while the visible log/UI catches up after a phase change.
+local objectQuestStatuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
+local function currentRankObjectState(qid,o)
+    local Q=C_QuestLog
+    if value(Q and Q.IsOnQuest,qid)~=true then return false end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    local title=value(Q.GetTitleForQuestID,qid)
+    if not public(info,"table") or not public(info.questID,"number") or info.questID~=qid
+        or not public(title,"string") or title=="" or not public(info.title,"string")
+        or info.title~=title or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden)
+        or not (public(info.isComplete,"nil") or public(info.isComplete,"boolean") and not info.isComplete
+            or public(info.isComplete,"number") and info.isComplete==0) then return false end
+    for _,key in ipairs(objectQuestStatuses) do
+        local reader=Q[key]
+        if reader~=nil then
+            if type(reader)~="function" then return false end
+            local ok,state=pcall(reader,qid)
+            if not ok or not (public(state,"nil") or public(state,"boolean") and not state
+                or public(state,"number") and state==0) then return false end
+        end
+    end
+    -- A lifetime flag can be true on a newly held repeatable.
+    if value(Q.IsRepeatableQuest,qid)==false and value(Q.IsQuestFlaggedCompleted,qid)==true then return false end
+    for _,key in ipairs({"questID","questId"}) do
+        if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=qid) then return false end
+    end
+    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local flag=o[key]
+        if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return false end
+    end
+    if o.type=="gameObject" or o.type=="object" then
+        for _,key in ipairs({"objectiveType","typeId","typeID"}) do
+            if not public(o[key],"nil") and (not public(o[key],"number") or o[key]~=2) then return false end
+        end
+    end
+    return true
+end
+
 local function worldObjectAcquisitionHint(qid,item,objective)
     local actions=pos(qid) and observedObjectActions[qid]
     if not actions or not english() or not public(item,"nil") or not public(objective,"table")
@@ -464,7 +504,7 @@ local function worldObjectAcquisitionHint(qid,item,objective)
     for _,k in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
         if not public(objective[k],"nil") then return end
     end
-    return action[3]
+    if currentRankObjectState(qid,objective) then return action[3] end
 end
 function AT.GetQuestObjectiveAcquisitionHint(qid,item,objective,campingView)
     if qid==3528 or qid==272 or qid==94888 or qid==94748 then return witnessedEncounterHint(qid,item,objective) end
@@ -1874,7 +1914,7 @@ local function exactRankObjectWork(lookup,qid,o)
             end
         end
     end
-    return match,p
+    if match and currentRankObjectState(qid,o) then return match,p end
 end
 
 function AT.GetRankQuestExactObjectWork(qid,o)
@@ -1992,7 +2032,7 @@ function AT.GetRankQuestHeldObjectName(qid,o,list)
     local ok,_,_,race=pcall(UnitRace,"player")
     if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
         or value(AT.QuestCatalogRaceAllows,p[2],race,side=="H" and 2 or 1)~=true then return end
-    return found[5],have,need
+    if currentRankObjectState(qid,o) then return found[5],have,need end
 end
 
 function AT.GetRankQuestObjectItemState(qid,o)
@@ -8953,7 +8993,7 @@ function AT.GetNativeQuestObjectAction(qid,item,o)
             end
         end
     end
-    return result
+    if result and currentRankObjectState(qid,o) then return result end
 end
 
 local function cohortObjectiveMatches(need,item,objective)
