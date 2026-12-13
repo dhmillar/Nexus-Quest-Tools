@@ -1,496 +1,204 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index 5d6e000..852b430 100644
+index 852b430..4534214 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -3285,7 +3285,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         if self.herePress then self.herePress=false end
-         self.localPickup,self.localPickupNotice=nil,nil
-         self.reading=nil
--        self.active,self.companion,self.alternate=nil,nil,nil
-+        self.active,self.companion,self.alternate,self.chapterVisit=nil,nil,nil,nil
-         self.pickupHandoff,self.contactGroup,self.roadbook,self.stockContactGroup,self.stockNext=nil,nil,nil,nil,nil
-         self.pickupContacts,self.pickupSlots=nil,nil
-         for _,b in ipairs(self.chartFrame and self.chartFrame.badges or {}) do b.entry=nil;b:Hide() end
-@@ -3303,7 +3303,18 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-     function desk:Moved()
-         if not self:IsShown() or not self.plan or self.census~=w.result or not self.area then return end
-         local map=self.census.currentMap
--        if not id(map) or self.active.map~=map or self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then return end
-+        if not id(map) or self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then return end
-+        local watch=self.chapterVisit
-+        if watch and watch.snapshot==self.census and self:AllowsStockContactHandoff() then
-+            local position=read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+                and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
-+                and read(C_Map and C_Map.GetBestMapForUnit,"player")==map and currentRankingPosition(map) or nil
-+            local nextStop=self:ClosestPaidChapter(watch.candidates,position)
-+            if (nextStop and nextStop.quest)~=(self.localPickup and self.localPickup.quest) then
-+                frame:Update();return
+@@ -11286,6 +11286,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+             and not (desk.focusStamp or desk.reading)
+             and read(IsInInstance)==true and read(AT.GetLevelGuideCurrentDungeonVisit,w.result) then
+             visitWork,visitFees=read(AT.GetLevelGuideCurrentDungeonOpenHandIn,w.result)
++            -- The player has already opened an exact Accept dialog on
++            -- this floor. Keep that action ahead of a separate active
++            -- objective, without losing the objective after the dialog.
++            -- A directly open hand-in still takes priority; a saved
++            -- opt-out or an owned outdoor view is never replaced.
++            if not visitWork and frame.activityContextForBoard
++                and frame.activityContextForBoard.aboveBandDungeonPrep~=false then
++                visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result)
 +            end
-+        end
-+        if self.active.map~=map then return end
-         local from=currentRankingPosition(map)
-         local p=self.plan.origin
-         if from and (not p or ((p.x-from.x)*from.w)^2+((p.y-from.y)*from.h)^2>=60^2) then
-@@ -3745,12 +3756,72 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-             end
-         end
-     end
-+    -- This is a different action from starting the top-ranked zone. A
-+    -- completed prerequisite and exact in-range current pickup justify a
-+    -- brief optional stop, never a different XP rank or a hard route.
-+    function desk:ClosestPaidChapter(candidates,pos)
-+        if not pos then return end
-+        local best,distance
-+        for _,entry in ipairs(candidates) do
-+            local p=entry.contact
-+            local sq=((p.x-pos.x)*pos.w)^2+((p.y-pos.y)*pos.h)^2
-+            if sq<=75^2 and (not distance or sq<distance or sq==distance and entry.quest<best.quest) then
-+                best,distance=entry,sq
-+            end
-+        end
-+        return best
-+    end
-+    function desk:NearbyPaidChapter(best,here,s)
-+        local now=s.currentMap
-+        if not (best and best.map~=now and not best.here and best.preferredCount>(best.preferredZero or 0)
-+            and here and here.here and here.map==now and s.currentPlaceID==here.id
-+            and s.rawPlayerMap==now and id(questlogSlots(C_QuestLog,s)) and id(s.level) and s.level<60
-+            and type(s.completed)=="table"
-+            and AT.db and AT.db.enabled and read(IsInRaid)==false and read(UnitIsDeadOrGhost,"player")==false
-+            and self:AllowsStockContactHandoff()) then return end
-+        local faction=read(UnitFactionGroup,"player")
-+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
-+        if not side then return end
-+        local Q=C_QuestLog
-+        local held=s.listedQuestIDs or {}
-+        local function paid(q)
-+            return s.completed and s.completed[q]==true and read(Q.IsQuestFlaggedCompleted,q)==true
-+                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true
-+        end
-+        local candidates={}
-+        for i,item in ipairs(here.rows) do
-+            if i>16 or #candidates>=8 then break end
-+            if item.actionable and item.action=="pick_up" and item.chain and not item.partyDeferred
-+                and item.xpConfidence=="verified" and id(item.xp)
-+                and not (item.groupAdvice or item.fee or item.completionWindow or item.crossChartWork or item.delivery)
-+                and s.completed[item.id]==false and read(Q.IsQuestFlaggedCompleted,item.id)==false
-+                and read(Q.IsQuestDisabledForSession,item.id)==false and read(Q.IsQuestTrivial,item.id)==false
-+                and read(Q.IsRepeatableQuest,item.id)==false and read(Q.IsQuestReplayable,item.id)~=true then
-+                local src=here.sources[item.id]
-+                local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[item.id]
-+                local rule=src and src.offerMap==now and src.offerPlaceID==here.id
-+                    and read(AT.GetLevelGuideOutdoorPaidPrior,item.id,def,here)
-+                if rule and rule[7]==now and (rule[6]==0 or rule[6]==side)
-+                    and read(AT.GetLevelGuideOutdoorPriorState,rule,paid,held,side)==true then
-+                    local contact=stockPreviewContact(here,item,s)
-+                    if contact and contact.npc==rule[8] and contact.actor==rule[9] then
-+                        candidates[#candidates+1]={areaID=here.id,quest=item.id,title=item.name,zone=here.name,
-+                            contact=contact,character=characterKey(),owner=AT.char,level=s.level,reason="paid_chapter"}
-+                    end
-+                end
-+            end
-+        end
-+        if #candidates==0 then return end
-+        self.chapterVisit={snapshot=s,candidates=candidates}
-+        return self:ClosestPaidChapter(candidates,currentRankingPosition(now))
-+    end
-     local function sameLocalPickup(a,b)
-         return a and b and a.areaID==b.areaID and a.quest==b.quest and a.title==b.title and a.zone==b.zone
--            and a.character==b.character and a.owner==b.owner and a.level==b.level and sameContact(a.contact,b.contact)
-+            and a.character==b.character and a.owner==b.owner and a.level==b.level and a.reason==b.reason
-+            and sameContact(a.contact,b.contact)
-     end
-     function desk:Choice(zones,areas)
--        self.autoOpenPickup=nil
-+        self.autoOpenPickup,self.chapterVisit=nil,nil
-         if not w.result then self:Reset();return end
-         if self.mapOwner~=AT.char or self.mapCharacter~=characterKey() then self:Reset() end
-         self.localArea=nil
-@@ -3880,6 +3951,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-                 for i,zone in ipairs(zones) do if zone.id==immediate.area.id then return immediate.area,i end end
-                 return immediate.area,0
-             end
-+            if not self.localPickup then self.localPickup=self:NearbyPaidChapter(best,self.localArea,w.result) end
-         end
-         if frame.localOffersPending and best and not best.here and not self.localPickup
-             and not (self.localArea and self.localArea.preferredCount>(self.localArea.preferredZero or 0)) then
-@@ -4020,7 +4092,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         if not (q and GameTooltip and desk.census==w.result and not desk.reading) then return end
-         GameTooltip:SetOwner(b,"ANCHOR_BOTTOM")
-         GameTooltip:SetText(q.title)
--        GameTooltip:AddLine(("Pick up from %s. Do the objectives in %s."):format(q.contact.actor,q.zone),1,.92,.79,true)
-+        GameTooltip:AddLine(q.reason=="paid_chapter" and ("Prerequisites completed. %s has this pickup nearby."):format(q.contact.actor)
-+            or ("Pick up from %s. Do the objectives in %s."):format(q.contact.actor,q.zone),1,.92,.79,true)
-         GameTooltip:AddLine("Preview only. Your current pins and tracking stay put.",.73,.88,.84,true)
-         GameTooltip:Show()
-     end)
-@@ -4811,14 +4884,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
-         local atPickup=pickup and pickup.areaID==a.id and pickup.quest==item.id
-         local canSwitch=not self.reading and (pickup and not atPickup or not pickup and self.localArea and not self.followHere)
-         local location=here and ("Here: "..here) or "Locating player..."
--        local suffix=pickup and (atPickup and "  /  Pickup here" or "  /  Review local pickup >")
-+        local chapterPickup=pickup and pickup.reason=="paid_chapter"
-+        local suffix=pickup and (atPickup and "  /  Pickup here"
-+                or chapterPickup and "  /  Review nearby chapter >" or "  /  Review local pickup >")
-             or not here and "" or not self.localArea and "  /  No starts"
-             or canSwitch and "  /  View >" or "  /  Following"
-         box(self.here,self,120,bodyTop,left-126,20)
-         self.here.caption:SetWidth(left-136)
-         self.here.caption:SetText(location..suffix)
-         if (read(self.here.caption.GetUnboundedStringWidth,self.here.caption) or 0)>left-136 then
--            self.here.caption:SetText(pickup and (atPickup and "Here: Pickup confirmed" or "Here: Review local pickup >") or location)
-+            self.here.caption:SetText(pickup and (atPickup and "Here: Pickup confirmed"
-+                or chapterPickup and "Here: Nearby chapter >" or "Here: Review local pickup >") or location)
-         end
-         if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.here)==true then GameTooltip:Hide() end
-         self.here:EnableMouse(not not canSwitch)
+             if selected and not visitWork then
+                 local ready,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
+                 visitWork=ready or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
+@@ -11295,10 +11304,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                 end
+                 if not visitWork then
+                     local nextWork,exitFees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
+-                    -- A real Accept panel on this floor is useful even
+-                    -- when there is no other after-run hand-in. Do not
+-                    -- require an unrelated held quest to notice the offer.
+-                    visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork
++                    visitWork=nextWork
+                     if exitFees then
+                         visitFees=visitFees or {}
+                         for cost,affordable in pairs(exitFees) do visitFees[cost]=affordable end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 267f576..30a7ddd 100644
+index 30a7ddd..3a11d68 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1849
-+## Version: 1.5.1850
+-## Version: 1.5.1850
++## Version: 1.5.1851
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+index 0517bec..3d0706c 100644
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -5512,6 +5512,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
+         if is(objectAction,"string") then add(objectAction,0,.56,.86,.83) end
+         if not row.partyOnly and (not is(npc,"string") or npc=="") then
+             local recipient,recordedArea,landmark=call(AT.GetRankQuestRecordedReadyRecipient,row.id,map,area)
++            if is(recipient,"nil") and not coords and is(npc,"nil") and is(npcOnly,"nil")
++                and is(entity,"nil") and is(objectAction,"nil") and not row.failed and readReadyLogIndex(row) then
++                recipient,recordedArea,landmark=call(AT.GetRankQuestLandmarkReference,row.id,map,area)
++            end
+             if is(recipient,"string") and recipient~="" then
+                 local where=not area and is(recordedArea,"string") and (" · "..recordedArea) or ""
+                 if not coords and is(landmark,"string") then where=" · "..landmark..where end
 diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index 2019b5a..076676b 100644
+index 076676b..1695b08 100644
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -4988,22 +4988,105 @@ local listedOutdoorMixed={
-         {"Cut Off the Heads",16591,"55155555b1354c4d",477662,1,265751,"Alliance",0,false,"zac's head",{{256899,"Chogg'Zac"}},1},
-     }},
+@@ -2996,10 +2996,8 @@ local rankReadyLandmarks={
+     [98575]={1411,3156,"Nartok","Tainted Tablet","Durotar","Inside the Den in the Valley of Trials",2,"0000000000000080",9},
+     [99123]={1411,3304,"Master Vornal","Lost in the Shadows","Durotar","Sen'jin Village",2,"aa2aaaaa4e0ab3b2",0},
  }
-+-- More exact outdoor world associations for b71346. The authored quest
-+-- explicitly names the source and disambiguates its outdoor chart, and the
-+-- creature template independently lists this exact item. Efficient Games,
-+-- CC BY 4.0 (quest 6870e125d9e7f0b19f3a300e18d5bc9f1edea639;
-+-- creature 55f4e1a4783898322e18dfaab4ef1c847e7b40d4, see README).
-+-- Only the existing cursor tooltip and orange ! use this data. This is
-+-- not a spawn point, a new Rank click, an observation, or a drop chance.
-+local listedOutdoorAdditional={
-+    [98]={1431,1,{{"The Legend of Stalvan",10,"ffffffffffffffff",380114,1,3629,"Alliance",0,false,"mistmantle family ring",{{315,"Stalvan Mistmantle",1562}},0}}},
-+    [169]={1433,1,{{"WANTED: Gath'Ilzogg",44,"ffffffffffffffff",380104,1,3633,"Alliance",0,false,"head of gath'ilzogg",{{334,"Gath'Ilzogg",6050}},0}}},
-+    [176]={1429,1,{{"WANTED: \"Hogger\"",12,"55155555b1354c4d",380006,1,1931,"Alliance",0,false,"huge gnoll claw",{{448,"Hogger",384}},0}}},
-+    [180]={1433,1,{{"WANTED: Lieutenant Fangore",44,"ffffffffffffffff",379966,1,3632,"Alliance",0,false,"fangore's paw",{{703,"Lieutenant Fangore",492}},0}}},
-+    [188]={1434,1,{{"Tiger Mastery",33,"ffffffffffffffff",380309,1,3879,"",0,false,"paw of sin'dall",{{729,"Sin'Dall",471}},0}}},
-+    [197]={1434,1,{{"Raptor Mastery",33,"ffffffffffffffff",379992,1,3877,"",0,false,"talon of tethis",{{730,"Tethis",8472}},0}}},
-+    [208]={1434,1,{{"Big Game Hunter",33,"ffffffffffffffff",379965,1,3880,"",0,false,"head of bangalash",{{731,"King Bangalash",616}},0}}},
-+    [228]={1431,1,{{"Mor'Ladim",10,"ffffffffffffffff",380038,1,3514,"Alliance",0,false,"mor'ladim's skull",{{522,"Mor'Ladim",612}},0}}},
-+    [249]={1433,1,{{"Morganth",44,"ffffffffffffffff",380994,1,3617,"Alliance",0,false,"pendant of shadow",{{397,"Morganth",3383}},0}}},
-+    [296]={1437,1,{{"Ormer's Revenge",11,"ffffffffffffffff",380034,1,3638,"Alliance",0,false,"sarltooth's talon",{{1353,"Sarltooth",755}},0}}},
-+    [304]={1437,1,{{"A Grim Task",11,"ffffffffffffffff",380264,1,3639,"Alliance",0,false,"ear of balgaras",{{1364,"Balgaras the Foul",1398}},0}}},
-+    [314]={1426,1,{{"Protecting the Herd",1,"ffffffffffffffff",380248,1,3627,"Alliance",0,false,"fang of vagash",{{1388,"Vagash",1050}},0}}},
-+    [398]={1420,1,{{"WANTED: Maggot Eye",85,"ffffffffffffffff",380308,1,3635,"Horde",0,false,"maggot eye's paw",{{1753,"Maggot Eye",848}},0}}},
-+    [424]={1421,1,{{"Arugal's Folly",130,"ffffffffffffffff",380536,1,3634,"Horde",0,false,"head of grimson",{{1972,"Grimson the Pale",564}},0}}},
-+    [425]={1421,1,{{"Ivar the Foul",130,"ffffffffffffffff",380270,1,3621,"Horde",0,false,"ivar's head",{{1971,"Ivar the Foul",1065}},0}}},
-+    [442]={1421,1,{{"Assault on Fenris Isle",130,"ffffffffffffffff",380147,1,3623,"Horde",0,false,"thule's head",{{1947,"Thule Ravenclaw",4430}},0}}},
-+    [501]={1424,1,{{"Elixir of Pain",267,"ffffffffffffffff",380622,10,3496,"Horde",0,false,"mountain lion blood",{{2406,"Mountain Lion",1058}},0}}},
-+    [530]={1421,1,{{"A Husband's Revenge",130,"ffffffffffffffff",381401,1,3613,"Horde",0,false,"valdred's hands",{{2332,"Valdred Moray",3555}},0}}},
-+    [566]={1416,1,{{"WANTED: Baron Vardus",267,"ffffffffffffffff",380819,1,3626,"Horde",0,false,"head of baron vardus",{{2306,"Baron Vardus",1827}},0}}},
-+    [571]={1434,1,{{"Mok'thardin's Enchantment",33,"ffffffffffffffff",381284,1,3862,"Horde",0,false,"aged gorilla sinew",{{1557,"Elder Mistvale Gorilla",838}},0}}},
-+    [572]={1434,1,{{"Mok'thardin's Enchantment",33,"ffffffffffffffff",380458,10,3863,"Horde",0,false,"jungle stalker feather",{{687,"Jungle Stalker",11317}},0}}},
-+    [575]={1434,1,{{"Supply and Demand",33,"ffffffffffffffff",380490,2,4053,"",0,false,"large river crocolisk skin",{{1150,"River Crocolisk",1039}},0}}},
-+    [643]={1417,1,{{"Sigil of Arathor",45,"aa2aaaaa4e0ab3b2",380418,1,4458,"Horde",0,false,"sigil of arathor",{{2612,"Lieutenant Valorcall",4141}},0}}},
-+    [644]={1417,1,{{"Sigil of Trollbane",45,"aa2aaaaa4e0ab3b2",380693,1,4466,"Horde",0,false,"sigil of trollbane",{{2607,"Prince Galen Trollbane",1364}},0}}},
-+    [652]={1417,1,{{"Breaking the Keystone",45,"ffffffffffffffff",380489,1,4469,"",0,false,"rod of order",{{2611,"Fozruk",1918}},0}}},
-+    [656]={1417,1,{{"Summoning the Princess",45,"ffffffffffffffff",380463,1,4473,"",0,false,"eldritch shackles",{{2755,"Myzrael",1165}},0}}},
-+    [680]={1417,1,{{"The Real Threat",45,"ffffffffffffffff",380493,1,4551,"Horde",0,false,"or'kalar's head",{{2773,"Or'Kalar",11568}},0}}},
-+    [684]={1417,1,{{"WANTED: Marez Cowl",45,"ffffffffffffffff",380607,1,4515,"Alliance",0,false,"marez's head",{{2783,"Marez Cowl",4031}},0}}},
-+    [762]={1418,1,{{"An Ambassador of Evil",3,"ffffffffffffffff",380975,1,4621,"Alliance",0,false,"ambassador infernus' bracer",{{2745,"Ambassador Infernus",5488}},0}}},
-+    [782]={1418,1,{{"Broken Alliances",3,"ffffffffffffffff",380706,1,4640,"Horde",0,false,"sign of the earth",{{2944,"Boss Tho'grun",10170}},0}}},
-+    [806]={1411,1,{{"Dark Storms",14,"ffffffffffffffff",380972,1,4869,"Horde",0,false,"fizzle's claw",{{3203,"Fizzle Darkstorm",7128}},0}}},
-+    [843]={1413,3,{{"Gann's Reclamation",17,"ffffffffffffffff",380800,1,5006,"Horde",0,false,"khazgorm's journal",{{3392,"Prospector Khazgorm",1400}},2}}},
-+    [850]={1413,1,{{"Kolkar Leaders",17,"ffffffffffffffff",381010,1,5022,"Horde",0,false,"kodobane's head",{{3394,"Barak Kodobane",4874}},0}}},
-+    [851]={1413,1,{{"Verog the Dervish",17,"ffffffffffffffff",380795,1,5023,"Horde",0,false,"verog's head",{{3395,"Verog the Dervish",9446}},0}}},
-+    [852]={1413,1,{{"Hezrul Bloodmark",17,"ffffffffffffffff",380808,1,5025,"Horde",0,false,"hezrul's head",{{3396,"Hezrul Bloodmark",9448}},0}}},
-+    [861]={1412,1,{{"The Hunter's Way",215,"ffffffffffffffff",380970,4,5203,"Horde",0,false,"flatland prowler claw",{{3566,"Flatland Prowler",1056}},0}}},
-+    [872]={1413,3,{{"The Disruption Ends",17,"ffffffffffffffff",380878,1,5063,"Horde",0,false,"kreenig snarlsnout's tusk",{{3438,"Kreenig Snarlsnout",6115}},2}}},
-+    [891]={1413,4,{{"The Guns of Northwatch",17,"aa2aaaaa4e0ab3b2",380867,10,5078,"Horde",0,false,"theramore medal",{{3393,"Captain Fairmount",1855},{3454,"Cannoneer Smythe",1863},{3455,"Cannoneer Whessan",1864}},3}}},
-+    [901]={1413,1,{{"Samophlange",17,"ffffffffffffffff",380854,1,5089,"Horde",0,false,"console key",{{3471,"Tinkerer Sniggles",7048}},0}}},
-+    [1035]={1440,1,{{"Fallen Sky Lake",331,"ffffffffffffffff",381097,1,5508,"Alliance",0,false,"fallen moonstone",{{3931,"Shadethicket Oracle",1549}},0}}},
-+    [3783]={1452,1,{{"Are We There, Yeti?",618,"ffffffffffffffff",380368,10,12366,"",0,false,"thick yeti fur",{{7458,"Ice Thistle Yeti",10579}},0}}},
-+    [3822]={1428,1,{{"Krom'Grul",46,"ffffffffffffffff",381499,1,11058,"Horde",0,false,"sha'ni's nose-ring",{{8977,"Krom'Grul",11543}},0}}},
-+    [4809]={1452,1,{{"Chillwind Horns",618,"ffffffffffffffff",382761,8,12444,"",0,false,"uncracked chillwind horn",{{7448,"Chillwind Chimaera",10810}},0}}},
-+    [5086]={1448,1,{{"Toxic Horrors",618,"ffffffffffffffff",382929,3,12822,"",0,false,"toxic horror droplet",{{7132,"Toxic Horror",5498}},0}}},
-+    [5147]={1441,1,{{"WANTED: Arnak Grimtotem",400,"aa2aaaaa4e0ab3b2",382278,1,12884,"Horde",0,false,"arnak's hoof",{{10896,"Arnak Grimtotem",10243}},0}}},
-+    [5741]={1443,1,{{"Sceptre of Light",405,"ffffffffffffffff",382814,1,15750,"",0,false,"sceptre of light",{{13019,"Burning Blade Seer",4707}},0}}},
-+    [6135]={1423,1,{{"Duskwing, Oh How I Hate Thee...",139,"ffffffffffffffff",383449,1,15850,"Horde",0,false,"patch of duskwing's fur",{{11897,"Duskwing",11829}},0}}},
-+    [6284]={1442,1,{{"Arachnophobia",406,"aa2aaaaa4e0ab3b2",383862,1,16192,"Horde",0,false,"besseleth's fang",{{11921,"Besseleth",11348}},0}}},
-+    [6582]={1452,1,{{"The Test of Skulls, Scryer",15,"ffffffffffffffff",382560,1,16869,"Horde",0,false,"the skull of scryer",{{10664,"Scryer",6373}},0}}},
-+    [6583]={1435,1,{{"The Test of Skulls, Somnus",15,"ffffffffffffffff",382353,1,16870,"Horde",0,false,"the skull of somnus",{{12900,"Somnus",7553}},0}}},
-+    [6584]={1446,1,{{"The Test of Skulls, Chronalis",15,"ffffffffffffffff",382437,1,16871,"Horde",0,false,"the skull of chronalis",{{8197,"Chronalis",6370}},0}}},
-+    [6585]={1437,1,{{"The Test of Skulls, Axtroz",15,"ffffffffffffffff",383082,1,16872,"Horde",0,false,"the skull of axtroz",{{12899,"Axtroz",12821}},0}}},
-+    [7816]={1425,1,{{"Gammerita, Mon!",47,"ffffffffffffffff",384271,1,19023,"Horde",0,false,"katoom's best lure",{{7977,"Gammerita",7114}},0}}},
-+    [8925]={1428,1,{{"A Portable Power Source",440,"ffffffffffffffff",383880,1,21938,"",0,false,"magma core",{{16043,"Magma Lord Bokk",16021}},0}}},
-+    [86777]={1447,1,{{"Master Feardred",16,"ffffffffffffffff",457386,1,235334,"",0,false,"feardred's amulet",{{236496,"Master Feardred",2011}},0}}},
-+    [91883]={2482,1,{{"Spear of the Skylord",616,"ffffffffffffffff",470471,1,268998,"",0,false,"omnuron's spear",{{260826,"Zarrat Wormwing",3218}},0}}},
-+    [91923]={2482,1,{{"Celastrus the Bitter",616,"ffffffffffffffff",463696,1,282028,"",0,false,"broken frond of celastrus",{{249051,"Celastrus the Bitter",131805}},1}}},
-+    [92850]={2521,1,{{"The Missing Scholar",16593,"55155555b1354c4d",465692,1,257107,"Alliance",0,false,"shriekling matriarch's head",{{253283,"Shriekling Matriarch",139493}},0}}},
-+    [92859]={1452,2,{{"Shroud of the Winter Wilds",618,"ffffffffffffffff",477790,5,281242,"",0,false,"winterspring owl feather",{{7455,"Winterspring Owl",6212}},1}}},
-+    [93430]={1435,1,{{"Taking the Bait Back",8,"ffffffffffffffff",466557,1,258530,"",0,false,"lucky lure",{{757,"Lost One Fisherman",152}},0}}},
-+    [94533]={2548,1,{{"Snargl's Snout",16591,"aa2aaaaa4e0ab3b2",468852,1,265357,"Horde",0,false,"snargl's snout",{{255906,"Snargl",376}},3}}},
-+    [94679]={2548,1,{{"Snargl's Snout",16591,"55155555b1354c4d",469083,1,265357,"Alliance",0,false,"snargl's snout",{{255906,"Snargl",376}},3}}},
-+    [94768]={2548,1,{{"Bring Me His Head",16591,"aa2aaaaa4e0ab3b2",469122,1,265837,"Horde",0,false,"kilgar's head",{{256881,"Overlord Kilgar",139857}},2}}},
-+    [94890]={2548,1,{{"Bring Me His Head",16591,"55155555b1354c4d",469305,1,265837,"Alliance",0,false,"kilgar's head",{{256881,"Overlord Kilgar",139857}},2}}},
-+    [95433]={2548,1,{{"Death to the Executioner",16591,"aa2aaaaa4e0ab3b2",470582,1,269351,"Horde",0,false,"executioner's mace",{{256891,"Executioner Morg",145171}},1}}},
-+    [96108]={2548,1,{{"Poison Tips",16591,"aa2aaaaa4e0ab3b2",472324,4,271776,"Horde",0,false,"glade viper venom",{{263307,"Glade Viper",14557}},0}}},
-+    [97003]={1413,1,{{"Chol'aruk the Ravener",17,"aa2aaaaa4e0ab3b2",474697,1,276070,"Horde",0,false,"chol'aruk's head",{{267307,"Chol'aruk",145023}},0}}},
-+    [97005]={1413,1,{{"Chol'aruk the Ravener",17,"55155555b1354c4d",474706,1,276070,"Alliance",0,false,"chol'aruk's head",{{267307,"Chol'aruk",145023}},0}}},
-+    [97490]={1452,1,{{"Halt the Hail",616,"ffffffffffffffff",476017,1,278091,"",0,false,"hailspite frostmoss",{{269213,"Hailspite",10317}},2}}},
-+    [98042]={1439,1,{{"It's All Fun and Games Until...",148,"ffffffffffffffff",476778,1,279279,"",0,false,"peerless eye",{{2338,"Twilight Disciple",2873}},0}}},
-+}
-+local function listedWorldMixed(qid)
-+    return listedOutdoorMixed[qid] or listedOutdoorAdditional[qid]
+-function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
+-    local r=pos(qid) and rankReadyLandmarks[qid]
+-    if not r or not english() or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
+-        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
++local function eligibleRankReadyLandmark(qid,r)
++    if not english() then return end
+     local build,version=cohortClientBuild()
+     if version~="1.60.1" or build~=71346 or value(IsInInstance)~=false then return end
+     local Q=C_QuestLog
+@@ -3030,7 +3028,25 @@ function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
+         local ok,_,_,class=pcall(UnitClass,"player")
+         if not ok or not pos(class) or class~=r[9] then return end
+     end
+-    return r[6]
++    return true
 +end
- local listedMixedCharts={}
- for _,p in pairs(listedOutdoorMixed) do listedMixedCharts[p[1]]=true end
-+for _,p in pairs(listedOutdoorAdditional) do listedMixedCharts[p[1]]=true end
- function AT.IsRankQuestListedOutdoorChart(map)
-     return pos(map) and (listedOutdoorCharts[map] or listedMixedCharts[map])==true
- end
- function AT.GetRankQuestWorldListedSource(qid)
--    return pos(qid) and (listedOutdoorQuests[qid]~=nil or listedOutdoorMixed[qid]~=nil)
-+    return pos(qid) and (listedOutdoorQuests[qid]~=nil or listedWorldMixed(qid)~=nil)
- end
- function AT.GetRankQuestWorldListedMulti(qid,list,map)
--    local p=pos(qid) and listedOutdoorMixed[qid]
-+    local p=pos(qid) and listedWorldMixed(qid)
-     if not p or not pos(map) or map~=p[1] or value(IsInInstance)~=false
-         or not public(list,"table") or #list~=p[2] then return end
-     return p[2]
- end
--local function rankMixedListedActors(qid,o,list)
--    local ref=pos(qid) and listedOutdoorMixed[qid]
-+local function rankMixedListedActors(qid,o,list,worldRef)
-+    local ref=worldRef or pos(qid) and listedOutdoorMixed[qid]
-     if not ref or not public(list,"table") or #list~=ref[2] or not public(o,"table")
-         or not public(o.type,"string") or o.type~="item" or not public(o.text,"string") or #o.text>190 then return end
-     for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
-@@ -5029,7 +5112,12 @@ end
- function AT.GetRankQuestWorldListedMultiActors(qid,o,list,map)
-     if not AT.GetRankQuestWorldListedMulti(qid,list,map) then return end
-     -- The Rank portrait can browse a region; the cursor always requires it.
--    local names,ids,item,have,need=rankMixedListedActors(qid,o,list)
-+    local extra=listedOutdoorAdditional[qid]
-+    if extra then
-+        local Q=C_QuestLog
-+        if value(Q and Q.IsComplete,qid)~=false then return end
-+    end
-+    local names,ids,item,have,need=rankMixedListedActors(qid,o,list,extra)
-     return names,ids,item,have,need
- end
- function AT.GetRankQuestWorldListedActors(qid,o,list,map)
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index 27a93e7..1a3106b 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -781,7 +781,7 @@ local function data(quest)
-         local ok,inside=pcall(C_Minimap.IsInsideQuestBlob,quest)
-         if ok and ordinary(inside) and inside==true then return {insideTaskArea=true} end
-     end
--    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody
-+    local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody,bodyCurrent
-     local exactExit,ex,ey
-     local exit=exteriorWake
-     local manualExit=manualTaxiWake
-@@ -799,7 +799,7 @@ local function data(quest)
-         end
-     end
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
--        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
-+        px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(playerMap,true,nil,true)
-         if originReason then return nil,originReason end
-     else
-         px,py,coldGoal,gap,originReason,readyBody=nearbyQuestPosition(maps,playerMap,quest,selectionSource)
-@@ -871,7 +871,7 @@ local function data(quest)
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
-         path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
-         readyBody=readyBody,
--        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,
-+        coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
-         rawPlayerChart=rawChart}
++
++function AT.GetRankQuestReadyLandmark(qid,map,area,name,npc)
++    local r=pos(qid) and rankReadyLandmarks[qid]
++    if not r or not pos(map) or not pos(npc) or npc~=r[2] or map~=r[1]
++        or not public(name,"string") or name~=r[3] or not public(area,"string") or area~=r[5] then return end
++    if eligibleRankReadyLandmark(qid,r) then return r[6] end
++end
++
++-- A read-only display fallback, never a resolved point or live NPC lookup.
++-- The signed quest completion-pane witness identifies the recipient even
++-- if its POI is absent. It cannot supersede any existing chart or object.
++function AT.GetRankQuestLandmarkReference(qid,chart,area)
++    local row=pos(qid) and rankReadyLandmarks[qid]
++    if not row or not public(chart,"nil")
++        or not (public(area,"nil") or public(area,"string") and area==row[5])
++        or not eligibleRankReadyLandmark(qid,row) then return end
++    return row[3],row[5],row[6]
  end
  
-@@ -1445,6 +1445,8 @@ end
- -- route trim/high-water stays exactly what the walking renderer found.
- local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
-     d.bodyPainted=nil
-+    local bodyCurrent=d.bodyCurrent
-+    d.bodyCurrent=nil
-     if not (scopeWaypoint and finite(d.bodyX) and finite(d.bodyY) and not d.recoveredOrigin
-          and not d.minimapRecovering and not d.caveStaging) then
-         return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-@@ -1471,13 +1473,13 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
-             return f,a*a+b*b
-         end
-     end
--    local _,oldFit=edge(segment,origin.x,origin.y)
-+    local oldT,oldFit=edge(segment,origin.x,origin.y)
-     local a,b=cost[segment],cost[segment+1]
-     if not oldFit or oldFit>.10^2 or not finite(a) or not finite(b) or b<=a then
-         return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-     end
-     local cursor=a+(b-a)*fraction
--    local best,progress
-+    local best,progress,trailing
-     -- Query only the prior, active and contiguous following edge. If a
-     -- second physical interpretation fits, leave the normal paint alone.
-     for i=math.max(1,segment-1),math.min(#points-1,segment+1) do
-@@ -1488,12 +1490,34 @@ local function paintMinimapFromBody(d,scale,xLimit,yLimit,segment,fraction,mask)
-             end
-             local walked=cost[i]+(cost[i+1]-cost[i])*t-cursor
-             if walked<.15 or walked>2.5 then
--                return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+                -- A readable stock XY can also lead the verified body.
-+                -- Restore only the missing head of the very same edge.
-+                -- Do not unwind a true trim, a corner, a floor or an owner.
-+                if walked>-.15 or walked < -1.75 or i~=segment
-+                    or math.abs(oldT-fraction)*(b-a)>.10
-+                    or type(bodyCurrent)~="function" or path.surveyedNarrowOrigin
-+                    or path.questSurveyPhase or path.durotarFloorArc or path.teldrassilFloorArc
-+                    or path.observedApproach or path.verifiedTurnInApproach or path.verifiedDryFeeder then
-+                    return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+                end
-+                trailing=true
-             end
-             best,progress=i,t
-         end
-     end
-     if not best then return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask) end
-+    if trailing then
-+        local nav,source=call(AT.GetWalkingNavigationID)
-+        local target,owner,raw=call(AT.GetSelectedUserWaypoint)
-+        local exact=d.selected
-+        if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint"
-+            or not ordinary(target) or type(target)~="table" or not exact or target.map~=exact.map
-+            or target.x~=exact.x or target.y~=exact.y
-+            or call(AT.DoesPublishedWaypointMatch,path,owner,raw)~=true
-+            or call(bodyCurrent)~=true then
-+            return paintMinimap(d,scale,xLimit,yLimit,segment,fraction,mask)
-+        end
-+    end
-     d.origin={map=origin.map,x=x,y=y}
-     local shown=paintMinimap(d,scale,xLimit,yLimit,best,progress,mask)
-     d.origin=origin
-@@ -2767,9 +2791,10 @@ local function fastMinimap()
-     -- A fast minimap paint can precede the next full refresh. Share the
-     -- published pin's floor sampler, including when map XY is unreadable.
-     if scopeWaypoint and call(AT.IsPublishedWaypointFloorCurrent,cached.path,map)==false then return false end
--    local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal
-+    local x,y,originReason,recovered,coldGround,bodyX,bodyY,coldGoal,bodyCurrent
-     if scopeWaypoint and AT.GetWaypointPlayerCoordinates then
--        x,y,originReason,recovered,coldGround,bodyX,bodyY=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
-+        local capital,narrow
-+        x,y,originReason,recovered,coldGround,bodyX,bodyY,capital,narrow,bodyCurrent=AT.GetWaypointPlayerCoordinates(map,true,nil,true)
-         if originReason then return false end
-     else
-         local ignored,readyBody
-@@ -2811,7 +2836,7 @@ local function fastMinimap()
-     if not scale then return false end
-     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
-         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
--    d.bodyX,d.bodyY=bodyX,bodyY
-+    d.bodyX,d.bodyY,d.bodyCurrent,d.selected=bodyX,bodyY,bodyCurrent,p.snapshot.selected
-     local visualSegment,visualFraction=p.minimapSegment or trimSegment,p.minimapFraction or trimFraction
-     local segment,pct,best=visualSegment,visualFraction
-     local initialFraction,initialDistance
+ -- Exact physical hand-ins, not NPCs to target. Directions adapt native open
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index f5a2b06..8df709e 100644
+index 8df709e..f2af70f 100644
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -1189,7 +1189,9 @@ end
- -- The existing stock map vector stays authoritative for route planning,
- -- world progress and pin arrival. Return a separate, tightly corroborated
- -- pose only when two ordinary ground observations narrowly disagree.
--local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
-+local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy,body,pose)
-+    local best,forward,inverse=maps.GetBestMapForUnit,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
-+    local character,db=AT.char,AT.db
-     if (world~=0 and world~=1) or not verifiedOutdoors() or not C_Map or not rawequal(C_Map,maps)
-         or safe(maps.GetBestMapForUnit,"player")~=map or safe(AT.IsKnownCrossingCapital,map)==true then return end
-     local info=safe(maps.GetMapInfo,map)
-@@ -1204,9 +1206,12 @@ local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
-         local v=safe(fn,...)
-         return clean(v) and v==false
-     end
--    if not off(IsFalling) or not off(IsFlying) or not off(IsSwimming) or not off(UnitOnTaxi,"player")
--        or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown)
--        or type(UnitInVehicle)=="function" and not off(UnitInVehicle,"player") then return end
-+    local function phase()
-+        return off(IsFalling) and off(IsFlying) and off(IsSwimming) and off(UnitOnTaxi,"player")
-+            and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
-+            and (type(UnitInVehicle)~="function" or off(UnitInVehicle,"player"))
+@@ -126,6 +126,7 @@ end
+ -- A transient interruption of both native waypoint reads must not hand
+ -- navigation to a quest or service. This cache keeps priority only.
+ local nativeRoutingOwner
++local nativePinPlacementRevision=0
+ local function nativeForRouting()
+     local pin,chart,getterFault=rawNativeWaypoint()
+     local maps=C_Map
+@@ -1565,11 +1566,25 @@ local function publishedPinChangedFloor(saved,quest,map)
+     local liveScope=open and goal and saved.road==false and not saved.nativeOwner
+         and saved.nativeRawChart==nil and saved.map==map and goal.map~=map
+         and (open.map==goal.map and open.x==goal.x and open.y==goal.y or overviewOpenSeamReceipt(saved))
+-    local body,ownerMaps=liveScope and UnitPosition,liveScope and C_Map
++    local nativeScope=not open and goal and saved.road==false and saved.nativeOwner
++        and rawequal(saved.nativeOwner,nativeRoutingOwner) and saved.nativeRawChart==goal.map
++        and saved.map==map and goal.map~=map
++    local body,ownerMaps=(liveScope or nativeScope) and UnitPosition,(liveScope or nativeScope) and C_Map
++    local pose,get,has
++    if nativeScope and ownerMaps then pose,get,has=ownerMaps.GetPlayerMapPosition,ownerMaps.GetUserWaypoint,ownerMaps.HasUserWaypoint end
++    local epoch,character,settings=nativeScope and nativePinPlacementRevision,AT.char,AT.db
+     local z,world,px,py=currentFloorSample()
+     -- The small-pocket anchor below intentionally keeps an older XY to
+     -- detect vertical motion. Do not mistake it for this paint's body.
+     saved.openPaintAt=nil
++    saved.nativeSeamPaint=nil
++    if nativeScope and z~=nil and rawequal(C_Map,ownerMaps) and rawequal(UnitPosition,body)
++        and rawequal(saved.nativeOwner,nativeRoutingOwner) and epoch==nativePinPlacementRevision then
++        -- Keep the current body sample separate from the small-pocket
++        -- floor anchor below. Only the same direct native pin may use it.
++        saved.nativeSeamPaint={at=now,x=px,y=py,z=z,world=world,map=map,maps=ownerMaps,body=body,
++            pose=pose,get=get,has=has,epoch=epoch,owner=saved.nativeOwner,char=character,db=settings}
 +    end
-+    if not phase() then return end
-     local vector=safe(CreateVector2D,wx,wy)
-     if not clean(vector) or not vector then return end
-     local chart,p=safe(maps.GetMapPosFromWorldPos,world,vector,map)
-@@ -1221,7 +1226,25 @@ local function waypointMinimapBody(maps,map,wx,wy,z,world,x,y,sx,sy)
-         and safe(AT.IsRecoveredWaypointOriginGround,actual,world,wx,wy,z)==true) then return end
-     if rawequal(C_Map,maps)
-         and safe(AT.IsRecoveredWaypointOriginGround,{map=map,x=x,y=y},world,sx,sy,z)==true
--        and safe(maps.GetBestMapForUnit,"player")==map and safe(UnitFactionGroup,"player")==side then return u,v end
-+        and safe(maps.GetBestMapForUnit,"player")==map and safe(UnitFactionGroup,"player")==side then
-+        -- A trailing pose is useful only on this paint, after the
-+        -- renderer has confirmed the unchanged route/pin authority.
-+        return u,v,function()
-+            if not rawequal(maps,C_Map) or not rawequal(body,UnitPosition) or not rawequal(best,maps.GetBestMapForUnit)
-+                or not rawequal(pose,maps.GetPlayerMapPosition) or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
-+                or not rawequal(character,AT.char) or not rawequal(db,AT.db) or not db
-+                or db.enabled==false or db.showQuestRoute==false or not verifiedOutdoors() or not phase()
-+                or not off(UnitInVehicle,"player") or safe(best,"player")~=map
-+                or safe(UnitFactionGroup,"player")~=side then return false end
-+            local p=safe(pose,map,"player")
-+            local U,V
-+            if clean(p) and p then U,V=safe(function()return p:GetXY()end) end
-+            if not finite(U) or not finite(V) or U~=x or V~=y then return false end
-+            local X,Y,Z,W=safe(body,"player")
-+            return finite(X) and finite(Y) and finite(Z) and finite(W) and W==world and math.abs(Z-z)<=.10
-+                and (X-wx)^2+(Y-wy)^2<=.03^2 and rawequal(C_Map,maps) and rawequal(UnitPosition,body)
-+        end
-+    end
+     if liveScope and z~=nil and rawequal(body,UnitPosition) and rawequal(ownerMaps,C_Map) then
+         saved.openPaintAt,saved.openPaintBody,saved.openPaintMaps=now,body,ownerMaps
+         saved.openPaintX,saved.openPaintY,saved.openPaintZ,saved.openPaintWorld=px,py,z,world
+@@ -2371,7 +2386,6 @@ function AT.BeginQuestWalkingScope(quest,automatic)
+     switchedNativeGap=stamp
  end
  
- -- Shared by map-pin progress and near-pin arrival. A healthy map sample
-@@ -1234,20 +1257,22 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
-         if clean(v) and v then return safe(function() return v:GetXY() end) end
+-local nativePinPlacementRevision=0
+ 
+ -- A continent-scoped native pin can keep an already-authenticated
+ -- reciprocal walking crossing only if its exact raw placement and live
+@@ -2415,6 +2429,12 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
+             local r=lastRouteProgress
+             r.floorX,r.floorY,r.floorZ,r.floorWorld=lastPublished.floorX,lastPublished.floorY,lastPublished.floorZ,lastPublished.floorWorld
+             r.stockOverview=lastPublished.stockOverview
++            local body=lastPublished.nativeSeamPaint
++            if body and finite(r.at) and r.at>=body.at and r.at-body.at<.25 and body.map==from.map
++                and rawequal(body.maps,C_Map) and rawequal(body.body,UnitPosition)
++                and rawequal(body.owner,lastPublished.nativeOwner) and body.epoch==nativePinPlacementRevision then
++                r.nativeSeamPaint=body
++            end
+             if directOpen then
+                 r.openOwner,r.openEpoch=open,nativePinPlacementRevision
+                 r.openMap,r.openReader=openMapOwner,openMapReader
+@@ -4479,6 +4499,19 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+     local h,w,p,q=currentFloorSample()
+     local u,v=xy(safe(pose,id,"player"))
+     local floorX,floorY,floorZ=r.floorX,r.floorY,r.floorZ
++    local latest=r.nativeSeamPaint
++    local function sameNativeSample()
++        return latest and not open and not stockOverview and r.from.map==latest.map
++            and finite(now-latest.at) and now>=latest.at and now-latest.at<=2.25
++            and finite(latest.x) and finite(latest.y) and finite(latest.z) and latest.world==world
++            and rawequal(latest.maps,maps) and rawequal(latest.body,body) and rawequal(latest.pose,pose)
++            and rawequal(latest.get,get) and rawequal(latest.has,has)
++            and rawequal(latest.owner,saved.nativeOwner) and rawequal(latest.owner,nativeRoutingOwner)
++            and rawequal(latest.char,character) and rawequal(latest.db,settings)
++            and latest.epoch==nativePinPlacementRevision and saved.nativeRawChart==id
++    end
++    local usedNativeSample=x and (floorX-x)^2+(floorY-y)^2>.15^2 and sameNativeSample()
++    if usedNativeSample then floorX,floorY,floorZ=latest.x,latest.y,latest.z end
+     if open and x and (floorX-x)^2+(floorY-y)^2>.15^2 and r.openPaintWorld==world
+         and finite(r.openPaintAt) and now-r.openPaintAt<=2.25
+         and finite(r.openPaintX) and finite(r.openPaintY) and finite(r.openPaintZ)
+@@ -4541,7 +4574,18 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+                 and rawequal(stockOverview.feeder,safe(stockOverview.feederReader,saved.path))
+                 and safe(stockOverview.feeder,saved.path,false)==true)
      end
-     local pos,stockOK=rawSample,true
-+    local pose=maps.GetPlayerMapPosition
-     local knownCity=map>=1453 and map<=1458
-     if (map==2521 or knownCity or minimapVisual==true) and allowRecovery then
-         if not clean(pos) then return end
-         if not pos then
--            stockOK,pos=pcall(maps.GetPlayerMapPosition,map,"player")
-+            stockOK,pos=pcall(pose,map,"player")
-             if not stockOK then pos=nil end
-         end
--    else pos=rawSample or safe(maps.GetPlayerMapPosition,map,"player") end
-+    else pos=rawSample or safe(pose,map,"player") end
-     local x,y=vectorXY(pos)
-     local posx,posy=x,y
-     local blankStock=(map==2521 or knownCity) and stockOK and clean(pos)
-         and (pos==nil or finite(x) and finite(y) and x==0 and y==0)
-     local readable=finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
--    local wx,wy,z,world=safe(UnitPosition,"player")
-+    local body=UnitPosition
-+    local wx,wy,z,world=safe(body,"player")
-     local hasWorld=finite(wx) and finite(wy) and finite(z) and finite(world) and (wx~=0 or wy~=0)
-     if readable then
-         if hasWorld then
-@@ -1261,8 +1286,8 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
-             if minimapVisual and allowRecovery and finite(area) and area==world and finite(u) and finite(v) then
-                 local d=(u-wx)^2+(v-wy)^2
-                 if d>.20^2 and d<=1.75^2 then
--                    local a,b=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v)
--                    if a then return x,y,nil,nil,nil,a,b end
-+                    local a,b,current=waypointMinimapBody(maps,map,wx,wy,z,world,x,y,u,v,body,pose)
-+                    if a then return x,y,nil,nil,nil,a,b,nil,nil,current end
-                 end
-             end
-         end
+-    if not open then return true end
++    if not open then
++        if not usedNativeSample then return true end
++        -- No extra solve or inherited map authority. Recheck the actual
++        -- direct placement and fresh body after the ordinary seam proof.
++        if not providers() or not sameNativeSample() or not samePin()
++            or safe(AT.IsActiveTownServiceWaypoint,saved.target)~=false
++            or AT.IsLevelGuideNativeWaypoint and safe(AT.IsLevelGuideNativeWaypoint,saved.target)~=false
++            or not current() then return false end
++        local Z,J,X,Y=currentFloorSample()
++        return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
++            and providers() and sameNativeSample()
++    end
+     if aliasMatches and (not aliasMatches() or not providers()) then return false end
+     -- The addon reader is a separate provider. A late change while it is
+     -- answering must not authorize painting the old ground segment.
