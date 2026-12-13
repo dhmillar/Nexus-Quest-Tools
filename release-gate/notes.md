@@ -1,4 +1,3 @@
-### Quest Search: connected, numbered chains
-- The right panel shows the entire recorded quest chain, including quests after your selection. Your selected path is highlighted, but other branches stay visible.
-- Continuous lines connect the numbered steps. Explicit labels distinguish required quests, choices such as **Any of**, recorded order, and optional branches. Parallel steps share a number with letter suffixes; the numbering is not itself a requirement.
-- Search and Map remain separate tabs. Your character's progress and quest-giver markers remain visible without changing your waypoint.
+### Dungeon Guide and OpenMap
+- Browse can show more than one locked dungeon quest. Review the earlier steps that are already in your log without losing higher-priority access advice or counting locked quests as available. Covers 15 verified quest gates across 10 dungeons.
+- Keeps an existing verified OpenMap route visible through more late zone-map handoffs without moving the pin or guessing a path. In offline testing, 101 more distinct route pairs retained their original paths and distances.
