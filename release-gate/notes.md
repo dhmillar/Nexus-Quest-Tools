@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1863 · WoW Forever
+## Nexus Quest Tools 1.5.1864 · WoW Forever
 
-- **Continent-map pins:** Restores existing two-link walking routes when the same destination is pinned from the stock continent map. Verified 42 origin-and-destination pairs without moving pins or changing route costs.
-- **Level Guide:** When you have three or four quest-log slots left, Main and Top 10 compare verified XP you can pick up now, not just the larger long-term zone total. It still shows the longer-term forecast.
-- **Rank Quest:** Added verified next-action hints for 24 outdoor and dungeon quests with scripted objectives and no native progress counter. No automatic targeting, quest progress changes, or map pin writes.
+- **Walking after a taxi:** Resumes a verified walking route to a quest you explicitly selected in Blizzard’s tracker after control returns, even if you land in a neighboring zone. The player’s location and current quest must both be confirmed. No change to taxi routes or flight times.
+- **Level Guide:** Auto and Top 10 can recommend two verified nearby quests whose combined XP takes you to the next level. The larger long-term XP forecast remains visible for comparison.
+- **Quest objective markers:** Added 28 missing orange marks and 10 missing item-specific hover details on existing marks. Covers 38 verified outdoor item sources across 26 quests and eight zones. No new drop percentages.
 
-Verified offline on the three supported Forever builds.
+Offline checks cover the three supported Forever builds. The separate mixed-friendly-name follow-up is not included.
