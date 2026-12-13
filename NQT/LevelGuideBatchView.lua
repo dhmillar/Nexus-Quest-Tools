@@ -6744,6 +6744,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         return type(a)=="table" and type(b)=="table" and a.owner==b.owner and a.guid==b.guid
             and a.level==b.level and a.faction==b.faction and a.mapID==b.mapID
             and a.place.id==b.place.id and a.questID==b.questID and a.label==b.label and a.roster==b.roster
+            and a.personal==b.personal and a.detail==b.detail
             and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
     end
     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
@@ -6836,12 +6837,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.dungeonReview=work
         self.tag:SetText("HERE / "..work.place.name)
         self.title:SetText("Your current dungeon")
-        self.summary:SetText(work.label)
+        self.summary:SetText(work.personal and work.detail and (work.quest.name.."\n"..work.detail) or work.label)
         local handin,pickup=work.stage=="turn_in",work.stage=="pickup"
         self.next:SetText(handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
             or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
+            or work.personal and "Review your objectives on this floor. Party readiness and routes aren't verified."
             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
-        self.dungeonWork.caption:SetText(handin and "Review hand-in" or pickup and "Review current pickup" or "Review current quest")
+        self.dungeonWork.caption:SetText(handin and "Review hand-in" or pickup and "Review current pickup"
+            or work.personal and "Review your quest" or "Review current quest")
         self.action:Hide()
         place(self.dungeonWork,self,15,154,160,28)
         self.dungeonWork:Show()
@@ -10263,7 +10266,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local handin,fees
             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
             emptyPane.dungeonFees=fees
-            local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result)
+            local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
             local outdoorWork=planner and knownLevel and knownLocation and not capped
                 and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork)
                 and emptyPane:ReadCurrentWork()

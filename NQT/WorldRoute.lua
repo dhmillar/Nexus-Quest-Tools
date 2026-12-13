@@ -1179,8 +1179,17 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         end
     end
 
+    -- The only short approach the controller can display is the same
+    -- audited path-301/OpenMap dry route the ordinary map already has.
+    -- Its actual waypoint remains the layered far berth, never a stop
+    -- that this painter (or these routes) can claim to reach.
+    local stage=pad and walk and snapshot.path.gromgolApproach
+    local stagePin=clean(stage) and type(stage)=="table" and stage.goal
+    local padStage=clean(stagePin) and type(stagePin)=="table" and clean(stagePin.stageOpenOwner)
+        and type(stagePin.stageOpenOwner)=="table" and finite(stagePin.stageOpenEpoch)
+        and (stage.source==1434 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1434)
     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
-        or snapshot.path.freewindApproach or snapshot.path.gromgolApproach or snapshot.path.measuredFloorOrigin
+        or snapshot.path.freewindApproach or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
         or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc
         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
         or call(AT.GetWalkingTravelSuspension)~=nil) then
@@ -1534,6 +1543,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if edgeScope and edgeScope.used and not edgeScope.finish() then
         suspendWorldProjection("OpenMap boundary witness changed")
         return
+    end
+    if padStage then
+        -- Resolve the same authored floor and owner again after all
+        -- projected vertices; a view/pin/phase change may not paint it.
+        local pos=call(C_Map.GetPlayerMapPosition,stage.source,"player")
+        local x,y=travelXY(pos)
+        if not fraction(x,y) or call(AT.IsGromgolWalkStageCurrent,snapshot.path,{map=stage.source,x=x,y=y})~=true then
+            suspendWorldProjection("OpenMap controller transfer approach changed")
+            return
+        end
     end
     if pad then
         -- Both the shown provider and exact target can change inside a

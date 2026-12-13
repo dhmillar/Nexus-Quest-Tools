@@ -1066,7 +1066,10 @@ local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed)
 end
 
 function AT.GetGromgolUndercityStageWitness(origin,goal)
-    return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol)
+    -- Path 301 has its own two signed dry approaches. Require the
+    -- same exact active OpenMap owner/epoch proof as path 302, never
+    -- an overview coordinate, competing stock pin, or boarding path.
+    return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol,true)
 end
 function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
     return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar,true)

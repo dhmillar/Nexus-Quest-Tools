@@ -15017,29 +15017,35 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
     end
 end
 -- Optional current-instance work, never a source of new quests, XP or
--- automatic travel. The same party/floor evidence is checked again on Use.
-function AT.GetLevelGuideCurrentPartyWork(result)
+-- automatic travel. The exact personal floor is independent of roster proof.
+function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
     local placeID,currentFloor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
     local who=safe(UnitGUID,"player")
     local faction=safe(UnitFactionGroup,"player")
     if not (placeID and positive(currentFloor) and raid==false and validName(who)
-        and safe(IsInGroup)==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4
         and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
-    local roster,seen={},{}
-    for i=1,4 do
-        local unit="party"..i
-        local guid=safe(UnitGUID,unit)
-        if not (validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid~=who and not seen[guid]
-            and safe(UnitInParty,unit)==true and safe(UnitIsPlayer,unit)==true and safe(UnitInPartyIsAI,unit)==false
-            and safe(UnitIsConnected,unit)==true and safe(UnitIsDeadOrGhost,unit)==false and safe(UnitIsAFK,unit)==false
-            and safe(UnitCanAssist,"player",unit)==true and safe(UnitOnTaxi,unit)==false
-            and safe(UnitFactionGroup,unit)==faction and safe(M and M.GetBestMapForUnit,unit)==currentFloor) then return end
-        local ok,reason=pcall(UnitPhaseReason,unit)
-        local near,checked=safe(UnitInRange,unit)
-        if not (ok and plain(reason) and reason==nil and near==true and checked==true) then return end
-        roster[i],seen[guid]=guid,true
+    local rosterKey
+    if safe(IsInGroup)==true and safe(GetNumGroupMembers)==5 and safe(GetNumSubgroupMembers)==4 then
+        local roster,seen={},{}
+        for i=1,4 do
+            local unit="party"..i
+            local guid=safe(UnitGUID,unit)
+            if not (validName(guid) and guid:match("^Player%-%d+%-%x+$") and guid~=who and not seen[guid]
+                and safe(UnitInParty,unit)==true and safe(UnitIsPlayer,unit)==true and safe(UnitInPartyIsAI,unit)==false
+                and safe(UnitIsConnected,unit)==true and safe(UnitIsDeadOrGhost,unit)==false and safe(UnitIsAFK,unit)==false
+                and safe(UnitCanAssist,"player",unit)==true and safe(UnitOnTaxi,unit)==false
+                and safe(UnitFactionGroup,unit)==faction and safe(M and M.GetBestMapForUnit,unit)==currentFloor) then break end
+            local ok,reason=pcall(UnitPhaseReason,unit)
+            local near,checked=safe(UnitInRange,unit)
+            if not (ok and plain(reason) and reason==nil and near==true and checked==true) then break end
+            roster[i],seen[guid]=guid,true
+        end
+        if #roster==4 then
+            table.sort(roster)
+            rosterKey=table.concat(roster,"/")
+        end
     end
-    table.sort(roster)
+    if not rosterKey and allowPersonal~=true then return end
     for _,place in ipairs(result.places or {}) do
         if place.id==placeID and place.kind=="dungeon" then
             local text,q=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,AT.GetDungeonGuideQuestList(place,false))
@@ -15047,7 +15053,23 @@ function AT.GetLevelGuideCurrentPartyWork(result)
                 and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
                 and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
                     or field(field(result,"retiredPending"),q.id) or characterAcceptances()[q.id]==false) then
-                return {place=place,quest=q,label=text,mapID=currentFloor,roster=table.concat(roster,"/"),
+                local detail
+                if not rosterKey then
+                    local objectives=safe(Q and Q.GetQuestObjectives,q.id)
+                    if type(objectives)=="table" and #objectives<=24 then
+                        for _,row in ipairs(objectives) do
+                            local label=field(row,"text")
+                            local have,need=field(row,"numFulfilled"),field(row,"numRequired")
+                            if field(row,"finished")==false and number(have) and have==floor(have) and have>=0
+                                and positive(need) and need==floor(need) and have<need and validName(label)
+                                and #label<=120 and not label:find("[|$%c]") then
+                                detail=label;break
+                            end
+                        end
+                    end
+                end
+                return {place=place,quest=q,label=text,mapID=currentFloor,roster=rosterKey,
+                    personal=not rosterKey or nil,detail=detail,
                     owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
             end
             break
