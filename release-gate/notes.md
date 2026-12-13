@@ -1,3 +1,4 @@
-### Dungeon Guide and Quest Search
-- Corrects premature **Ready to turn in** on 50 dungeon quests across 18 dungeons. If the game reports a verified collection objective unfinished, the guide keeps that objective visible instead of directing you to hand in.
-- Restores both three-quest Shipping Label → You're Hired → Special Deliveries chains in Quest Search. Horde now shows Dokimi in The Barrens, Alliance keeps Marcy Baker in Redridge, and the Shipping Labels remain item starts.
+### Quest Search: Search and Map tabs, with a focused quest path
+- The left pane opens to the full quest catalog. Search and Map are separate tabs; switching keeps the query and filters without covering the map.
+- Selecting a quest shows the path through it: earlier steps and its own continuations. Unrelated branches stay out of the list, and additional prerequisites are still labeled.
+- **To Outfox a Demon** shows its 10-step path from **The Dying God** through **A Clever Creature**, without unrelated Hyjal branches.
