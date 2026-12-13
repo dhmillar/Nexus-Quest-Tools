@@ -1,2 +1,2 @@
-- The Level Guide can recommend a nearby pickup ahead of a farther plan when you already carry all its required items and the confirmed reward covers your next level. Top 10 and manual choices remain available.
-- OpenMap keeps the next zeppelin instruction visible after the verified dry walking approach ends. The walking line still stops at the approach endpoint.
+- The Level Guide updates Main and Top 10 as later quest offers load after you finish a shared prerequisite, rather than stopping at the first marker.
+- At the verified lower Freewind lift stop, navigation switches from the walking line to the existing lift instruction. No route is drawn onto the moving platform.
