@@ -1,142 +1,396 @@
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -16,6 +16,7 @@
-     companionEnabled = false,
-     playerILVLEnabled = false,
-     playerILVLFloating = false,
-+    flightTimerEnabled = true,
-     writCompletion = false,
-     playerXPPercent = false,
-     playerXPPercentSize = 12,
-@@ -222,6 +223,7 @@
-         safeInit("Smart Buff", AT.InitSmartBuff)
-         safeInit("Companion", AT.RefreshCompanion)
-         safeInit("Player ILVL", AT.RefreshPlayerILVL)
-+        safeInit("Flight timer", AT.RefreshFlightTimer)
-         safeInit("Settings", AT.InitOptions)
-     end
- end)
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -45,7 +45,11 @@
- local widgets = {}
- local current, pending, trip, dormant
- local lastHook, earlyHook, hookedMap
--local function enabled() return not NQT.db or NQT.db.enabled ~= false end
-+local listening = false
-+local function enabled()
-+    local settings = NQT.db
-+    return settings and settings.enabled ~= false and settings.flightTimerEnabled ~= false
-+end
- local progress = 0
- local function textTime(n)
-     n = math.max(0, math.ceil(n))
-@@ -206,7 +210,7 @@
-     if not status:IsShown() then status:Show() end
-     local elapsed=math.max(0,t-trip.since)
-     local value,seconds=0,elapsed
--    local unit=trip.partial and "SINCE RELOAD" or "ELAPSED"
-+    local unit=trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
-     local note
-     if trip.early then
-         note="Landing early"
-@@ -505,8 +509,16 @@
-     end
- end
- 
-+local function resumePartial(resumed)
-+    if onTaxi() ~= true or trip or pending then return end
-+    -- Reloading or enabling mid-flight cannot recover a proven departure.
-+    local t = clock()
-+    if t then trip = { since=t, cancelled=true, partial=true, resumed=resumed }; armTicks() end
-+end
-+
- frame:SetScript("OnEvent", function(_, event)
--    if event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
-+    if not listening or not enabled() then return end
-+    if event == "ADDON_LOADED" then
-         getHooks()
-     elseif event == "TAXIMAP_OPENED" then
-         getHooks()
-@@ -535,18 +547,27 @@
-             tick(frame, 0.15)
-         end
-     elseif event == "PLAYER_ENTERING_WORLD" then
--        if enabled() and onTaxi() == true and not trip and not pending then
--            -- Mid-flight reload: no proven departure, so don't learn or fabricate.
--            local t = clock()
--            if t then trip = { since=t, cancelled=true, partial=true }; armTicks() end
--        end
-+        resumePartial()
-     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
-         current = nil
-         endTrip()
-     end
- end)
--for _, event in ipairs({"PLAYER_LOGIN","ADDON_LOADED","TAXIMAP_OPENED",
--    "TAXIMAP_CLOSED","TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
--    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}) do
--    pcall(frame.RegisterEvent, frame, event)
--end
-+local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
-+    "TAXI_NODE_STATUS_CHANGED","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
-+    "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
-+
-+function NQT.RefreshFlightTimer(resumed)
-+    local want = not not enabled()
-+    if want == listening then return end
-+    listening = want
-+    if not listening then
-+        current = nil
-+        endTrip()
-+        for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
-+        return
-+    end
-+    for _, event in ipairs(events) do pcall(frame.RegisterEvent, frame, event) end
-+    getHooks()
-+    resumePartial(resumed)
-+end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -2735,6 +2735,42 @@
+     -- Renalard offer (CC BY 4.0). A local contact to check, not a live
+     -- offer, a required edge, or evidence of availability.
+     [92335]={96964,2482,259695,"Renalard",0,54,59,"Ashes of the Legion Ascent","A Clever Creature",.6000,.4922,nil,71346},
++    -- b71346 exact NextQuestID plus independent recorded NPC offers. These are
++    -- unconfirmed local contacts after known payment, not new quest gates.
++    [92317]={96939,2482,267113,"Marrosis",0,54,58,"Stolen Life","The Balance of Life and Death",0.2705,0.5011,nil,71346,true},
++    [92461]={92460,2521,251361,"Rorian the Dayseeker",0,1,1,"Harmony in Balance","Coming of Age",0.4208,0.2353,nil,71346,true},
++    [92472]={92470,2521,251366,"Aetheen of the Gales",0,3,5,"The Next Step","Foul Matriarch",0.4273,0.2371,nil,71346,true},
++    [93065]={92640,2521,252383,"Valennia Stormfist",0,7,12,"Prepare for Battle","Desperate Times",0.6621,0.7661,nil,71346,true},
++    [94568]={92644,2521,252476,"Talaanis Shadowsong",0,6,11,"The Cult's True Plans","Unfortunate News",0.662,0.7656,nil,71346,true},
++    [92682]={92679,2521,252800,"Aamelia Windfield",0,5,9,"Make Yourself Useful","Blood Tithe",0.4662,0.8197,nil,71346,true},
++    [92703]={92693,2521,252800,"Aamelia Windfield",0,5,9,"Deliver the News","Standing Our Ground",0.4662,0.8197,nil,71346,true},
++    [92834]={92840,2521,252475,"Elaadrin Evengale",1,6,11,"Avenged Tenfold","Catching Wind",0.6657,0.7994,nil,71346,true},
++    [92643]={92881,2521,252476,"Talaanis Shadowsong",0,6,11,"The Turncoat","The High Elder's Request",0.6621,0.7653,nil,71346,true},
++    [92529]={93036,2521,251904,"Sania Silverstream",0,5,8,"Falaath Village","Infiltrating the Cult",0.4487,0.4544,nil,71346,true},
++    [92947]={93065,2521,253844,"Valennia Stormfist",0,7,12,"Making Our Move","Prepare for Battle",0.6119,0.7097,nil,71346,true},
++    [95349]={93090,2521,251968,"Ayessa Dawnsinger",2,7,13,"The Earthen Ring","What Comes Next",0.5912,0.7975,nil,71346,true},
++    [93738]={93737,2521,256083,"Riaani Nightwind",2,4,9,"The Broken Construct","The Broken Construct",0.5914,0.7306,nil,71346,true},
++    [92640]={94568,2521,252476,"Talaanis Shadowsong",0,6,11,"Desperate Times","The Cult's True Plans",0.662,0.7656,nil,71346,true},
++    [94617]={94615,2548,258317,"Benjy Wheeler",1,36,38,"Coyote Huntin'","Foal Play",0.5487,0.7312,nil,71346,true},
++    [94963]={94961,2548,259158,"Fuzzle",0,36,40,"Biting the Hand","Biting the Hand",0.4729,0.5136,nil,71346,true},
++    [96109]={96108,2548,258031,"Neza Bloodsnout",2,36,40,"A Hunter's Quiver","Poison Tips",0.6052,0.4798,nil,71346,true},
++    [5082]={6603,1452,9298,"Donova Snowden",0,52,56,"Threat of the Winterfall","Trouble in Winterspring!",0.3117,0.4546,nil,71346,true},
++    [980]={974,1449,10302,"Krakle",0,51,55,"The New Springs","Finding the Source",0.3088,0.506,nil,71346,true},
++    [4147]={4145,1449,9118,"Larion",2,47,52,"Marvon's Workshop","Larion and Muigin",0.4556,0.0863,nil,71346,true},
++    [4291]={4290,1449,9619,"Torwa Pathfinder",0,48,53,"The Scent of Lar'korwi","The Fare of Lar'korwi",0.7156,0.7609,nil,71346,true},
++    [4741]={4521,1448,10306,"Trull Failbane",2,52,58,"Wild Guardians","Wild Guardians",0.3472,0.5274,nil,71346,true},
++    [2863]={2862,1444,7875,"Hadoken Swiftstrider",2,39,43,"Alpha Strike","War on the Woodpaw",0.7489,0.4259,nil,71346,true},
++    [2980]={2975,1444,7777,"Rok Orhan",2,38,44,"The Ogres of Feralas","The Ogres of Feralas",0.741,0.4496,nil,71346,true},
++    [2979]={2978,1444,7777,"Rok Orhan",2,38,46,"Dark Ceremony","The Gordunni Scroll",0.741,0.4496,nil,71346,true},
++    [2641]={2606,1446,7583,"Sprinkle",0,44,49,"Sprinkle's Secret Ingredient","In Good Taste",0.511,0.2691,nil,71346,true},
++    [852]={851,1413,3389,"Regthar Deathgate",2,11,19,"Hezrul Bloodmark","Verog the Dervish",0.4539,0.2845,nil,71346,true},
++    [875]={867,1413,3449,"Darsok Swiftdagger",2,12,16,"Harpy Lieutenants","Harpy Raiders",0.5165,0.3094,nil,71346,true},
++    [876]={875,1413,3449,"Darsok Swiftdagger",2,12,20,"Serena Bloodfeather","Harpy Lieutenants",0.5165,0.3093,nil,71346,true},
++    [880]={877,1413,3448,"Tonga Runetotem",2,10,16,"Altered Beings","The Stagnant Oasis",0.5222,0.3195,nil,71346,true},
++    [846]={843,1413,3341,"Gann Stonespire",2,17,26,"Revenge of Gann","Gann's Reclamation",0.4604,0.7919,nil,71346,true},
++    [95621]={95495,1413,261366,"Walton",2,14,18,"Trouble in the Valley","The Hermit Tanner",0.4199,0.1148,nil,71346,true},
++    [91920]={430,1421,1951,"Quinn Yorick",2,10,11,"Wild Eyes","Return to Quinn",0.5342,0.1271,nil,71346,true},
++    [323]={268,1431,311,"Sven Yorgen",1,20,28,"Proving Your Worth","Return to Sven",0.0775,0.3425,nil,71346,true},
+     -- Explicitly authenticated local story checkpoints even when the
+     -- historical QuestInfo AreaTable category points elsewhere [12].
+     -- No data from these chart exceptions authorizes a route or offer.
+@@ -4325,7 +4361,8 @@
+                             if paidCount==(authored and 1 or #all) and validName(data[prior][9]) then
+                                 score.levelingProjected={prior=prior,priorTitle=data[prior][9],priorCount=paidCount,
+                                     actor=recordedGiver.name,map=anchor.map,rawMap=rawCurrent,
+-                                    owner=pickupOwner,guid=pickupGUID,faction=faction,level=level}
++                                    owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,
++                                    contactOnly=authored and check[14] or nil}
+                                 -- Only this proven passive recorded row may
+                                 -- leave its legacy category; a real held or
+                                 -- available quest never takes this branch.
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -1163,7 +1163,7 @@
+                                 and read(IsInInstance)==false then
+                                 -- Do not retain the character table or make this
+                                 -- a live action. No reported XP until an actual offer.
+-                                local estimate=id(forecastEstimate) and forecastEstimate or nil
++                                local estimate=not projected.contactOnly and id(forecastEstimate) and forecastEstimate or nil
+                                 row.projected={prior=projected.prior,priorTitle=projected.priorTitle,
+                                     actor=projected.actor,priorCount=projected.priorCount,estimatedXP=estimate}
+                                 a.projectedCount=a.projectedCount+1
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1799
-+## Version: 1.5.1800
+-## Version: 1.5.1800
++## Version: 1.5.1801
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -89,6 +89,7 @@
- local function updateState()
-     -- Honor the global enable/pause immediately, even if a later unrelated
-     -- settings refresh reports a client error.
-+    if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
-     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
-     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
-     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
-@@ -392,6 +393,11 @@
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -1262,8 +1262,7 @@
+         -- once this actual ordinary projection fallback is necessary.
+         if allowOpen and not coastOpen and not decidedOpen and has==false then
+             decidedOpen=true
+-            -- Cross-Zone chart-edge rendering is separately qualified.
+-            if from.map~=to.map or from.coldCapitalSource or from.surveyedNarrowOrigin or from.manualTaxiPaint then return false end
++            if from.coldCapitalSource or from.surveyedNarrowOrigin or from.manualTaxiPaint then return false end
+             openReader=AT.GetDirectOpenMapWalkProjectionOwner
+             local receipt,stable=call(openReader,to)
+             if type(receipt)~="function" or type(stable)~="function" then return false end
+@@ -1363,7 +1362,10 @@
+         return typed(root,types and types.Continent or 2,947)
+             and parentAnchor(from) and parentAnchor(to) and still()
+     end
+-    return verify,verifyParent,root
++    -- The cross-chart OpenMap path and its optional display clipping both
++    -- depend on these positive native continent anchors at the true ends.
++    if open and not verifyParent() then return end
++    return verify,verifyParent,root,open and {from.map,to.map,D.world} or nil
+ end
+ 
+ local function beginPath(D,sx,sy,tx,ty,from,targets,callback,goals,onWork,verifiedContours,compress,witnessOrigin,visitCap,ordinaryOnly,allowRegional,coldWaypoint,directPin)
+@@ -1387,7 +1389,7 @@
+         local projectionWorld=D.world
+         local coldCaches=coldWaypoint and {} or nil
+         local directCache,decision,originalProjectionOwner
+-        local parentProof,parentChart,parentDecision,usedParent
++        local parentProof,parentChart,parentDecision,usedParent,crossOpen
+         local directAllowed=directPin and not coldWaypoint
+         local cityPin=directAllowed and from.coldCapitalSource==true
+             and from.map==to.map and from.map>=1453 and from.map<=1458
+@@ -1473,7 +1475,7 @@
+                         local authority=type(directPin)=="table" and directPin or nil
+                         -- A reverse search uses swapped computational
+                         -- endpoints, not swapped native pin ownership.
+-                        decision,parentProof,parentChart=directProjectionOwner(D,
++                        decision,parentProof,parentChart,crossOpen=directProjectionOwner(D,
+                             authority and authority.origin or from,authority and authority.goal or to,nil,true)
+                         decision=decision or false
+                     end
+@@ -1504,7 +1506,7 @@
+         local function projectBatch()
+             if stopped then return end
+             if originalProjectionOwner and not originalProjectionOwner()
+-                or usedParent and not parentProof() then
++                or (usedParent or crossOpen) and not parentProof() then
+                 callback(nil,"projection",winner);return
              end
-             local was=AT.db[key]
-             AT.db[key] = self:GetChecked() and true or false
-+            if key == "flightTimerEnabled" then
-+                AT.RefreshFlightTimer(true)
-+                refreshPanel()
-+                return
+             decision=originalProjectionOwner
+@@ -1537,7 +1539,7 @@
+                         points,cumulativeYards,yards=prefix,distances,yards+offset
+                     end
+                     if originalProjectionOwner and not originalProjectionOwner()
+-                        or usedParent and not parentProof() then
++                        or (usedParent or crossOpen) and not parentProof() then
+                         callback(nil,"projection",winner);return
+                     end
+                     if originalProjectionOwner and type(directPin)=="table" then
+@@ -1545,10 +1547,10 @@
+                         -- so the same original evidence must still hold
+                         -- after projection, not just when A* finished.
+                         directPin.stillCurrent=function()
+-                            return originalProjectionOwner() and (not usedParent or parentProof())
++                            return originalProjectionOwner() and (not (usedParent or crossOpen) or parentProof())
+                         end
+                     end
+-                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
++                    callback({waypoints=points,yards=yards,cumulativeYards=cumulativeYards,navVersion=api.NavVersion(),roadAware=false,targetIndex=winner,coldForwardWaypoint=(coldWaypoint or originalProjectionOwner) and true or nil,continentProjectionCarrier=usedParent or nil,openMapCrossZoneProjection=originalProjectionOwner and crossOpen or nil,measuredFloorOrigin=rc and rc[8]=="measured-floor" and rc or nil})
+                     return
+                 end
+                 local k=keys[i]
+@@ -1584,7 +1586,7 @@
+                         local recordedHint=lastHint
+                         local function projectionReady()
+                             if originalProjectionOwner and not originalProjectionOwner()
+-                                or usedParent and not parentProof() then return false end
++                                or (usedParent or crossOpen) and not parentProof() then return false end
+                             decision=originalProjectionOwner
+                             parentDecision=usedParent and true or nil
+                             return projectVertex(x,y,recordedHint)~=nil
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -298,6 +298,13 @@
+             chart.coldAxes=chart.coldAxes or {}
+             local exact=call(AT.ProjectExactColdWalkChart,world,vec,dst,chart.coldAxes,dstKind==2)
+             if exact then return exact.x,exact.y end
++            -- These out-of-chart coordinates are screen parameters only.
++            -- The corresponding signed edge still needs a native check
++            -- at its visible clip points, not an extrapolated route vertex.
++            if chart.crossOpen and dstVec==nil and dstKind==3 and AT.ProjectRouteZoneBoundary then
++                local p,q=call(AT.ProjectRouteZoneBoundary,world,vec,dst,chart.coldAxes)
++                if finite(p) and finite(q) and not fraction(p,q) then return p,q,true end
 +            end
-             if key == "enemyThreatPercent" then
-                 if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
-                 refreshPanel()
-@@ -703,6 +709,10 @@
-     setupButton(general,"Open Level Guide",196,314,-151,openLevelGuide,false,
-         "Open Leveling, Top 10 Zones or Dungeons. Rank Quest and the Routing Engine can stay off. Shortcut: /nqt guide.")
-     shellText(general,"Shortcut: /nqt guide",318,controlY(-181),13,{.78,.72,.61})
-+    if AT.RefreshFlightTimer then
-+        option(general,"flightTimerEnabled","Enable Flight Timer",-219,
-+            "Show the NQT countdown on flight paths. Turn off to stop the timer and let other addons show theirs. On by default.",310,220)
+         end
+         if not finite(a) or not finite(b) or a==0 and b==0 then return end
+         -- No cold-route fallback may hide a finite contrary location.
+@@ -355,6 +362,44 @@
+     end
+     if lo<hi then return ax+dx*lo,ay+dy*lo,ax+dx*hi,ay+dy*hi end
+ end
++-- Local screen clipping for a cold cross-Zone OpenMap path only. Clip
++-- parameters must coincide with the already-solved physical segment, and
++-- both visible endpoints must be independently verified by native forward.
++local function checkedOpenMapEdge(scope,A,B,a,b,u,v,startX,startY)
++    if not scope or scope.work>=24 then return false end
++    local ax,ay,bx,by=clip(startX,startY,u,v)
++    if not finite(ax) or not finite(ay) or not finite(bx) or not finite(by) then return false end
++    scope.work=scope.work+1
++    -- Pay for current owner, camera and floor only if this new edge could
++    -- draw on-screen. The prior exact points do not need another witness.
++    if scope.ready==nil then scope.ready=scope.prepare()==true end
++    if not scope.ready then return false end
++    local function point(map,x,y)
++        if not finite(map) or not fraction(x,y) then return end
++        local w,p=call(scope.forward,map,call(scope.vector,x,y))
++        local X,Y
++        if clean(p) and p then X,Y=call(p.GetXY,p) end
++        if finite(w) and w==scope.world and finite(X) and finite(Y) then return X,Y end
 +    end
-     option(general,"playerXPPercent","Show XP Bar Percentage",-219,
-         "Replace the player's default XP numbers with the current level's percentage. Turning this off restores the original text behavior. Off by default.")
-     sizeSlider("playerXPPercentSize","XP percentage text size",-257,8,28,1,12," pt",
++    local X,Y=point(A.map,A.x,A.y)
++    local U,V=point(B.map,B.x,B.y)
++    if not X or not U then return false end
++    local dx,dy=u-a,v-b
++    local function measured(x,y)
++        local f
++        if math.abs(dx)>=math.abs(dy) and dx~=0 then f=(x-a)/dx
++        elseif dy~=0 then f=(y-b)/dy end
++        if not finite(f) or f<-.0000001 or f>1.0000001
++            or x<-.0000001 or x>1.0000001 or y<-.0000001 or y>1.0000001 then return false end
++        local px,py=point(scope.map,math.max(0,math.min(1,x)),math.max(0,math.min(1,y)))
++        local tx,ty=X+(U-X)*f,Y+(V-Y)*f
++        return px~=nil and (px-tx)^2+(py-ty)^2<=.10^2
++    end
++    local good=measured(ax,ay) and measured(bx,by)
++    if good then scope.used=true end
++    return good
++end
++
+ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint)
+     local x,y,u,v=clip(ax,ay,bx,by)
+     if not x or (controller and x==u and y==v)
+@@ -1288,18 +1333,118 @@
+     legend:ClearAllPoints()
+     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
+     local used,x,y,text=0
++    local edgeScope
+     if walk then
+         local path=snapshot.path
+-        if path~=projectedPath or id~=projectedMap then
+-            projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true}
++        local mark=path.openMapCrossZoneProjection
++        if waypoint and not (pad or stitch or mapWise or ownCanvas)
++            and port and mark and (id==mark[1] or id==mark[2]) then
++            local maps=C_Map
++            local fwd,inv,info,vec=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfo,CreateVector2D
++            edgeScope={work=0,forward=fwd,inverse=inv,info=info,vector=vec,map=id,world=mark[3],maps=maps}
++            edgeScope.prepare=function()
++                local side=call(UnitFactionGroup,"player")
++                local c=call(maps.GetBestMapForUnit,"player")
++                local root=mark[3]==0 and 1415 or 1414
++                local read=AT.GetManualTaxiWalkingPin
++                local p,token,epoch,source=call(read,mark[2])
++                if not ((side=="Alliance" or side=="Horde") and clean(source) and source=="openmap" and p
++                    and snapshot.selected and p.map==snapshot.selected.map and p.x==snapshot.selected.x and p.y==snapshot.selected.y
++                    and finite(epoch) and call(AT.DoesPublishedWaypointMatch,path,token,nil)==true) then return false end
++                local owner,settings,body,sourcePose=AT.char,AT.db,UnitPosition,maps.GetPlayerMapPosition
++                local nativeBest,worldMapMeta,canvasRead=maps.GetBestMapForUnit,map.GetMapID,map.GetCanvas
++                local api,addon=OpenMapAPI,OpenMap
++                if not clean(api) or type(api)~="table" or not clean(addon) or type(addon)~="table" then return false end
++                local resolve=addon.GetModule
++                local provider=call(resolve,addon,"worldmap",true)
++                if not clean(provider) or type(provider)~="table" then return false end
++                local reader=provider.WaypointPoint
++                local ground,city=AT.IsRecoveredWaypointOriginGround,maps.IsCityMap
++                local _,build=call(GetBuildInfo)
++                if not clean(build) or build~="71139" and build~="71309" and build~="71346" then return false end
++                local function typed(map,kind,parent)
++                    local row=call(info,map)
++                    if not clean(row) or type(row)~="table" then return false end
++                    local a,b,d=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++                    return finite(a) and a==map and finite(b) and b==kind and finite(d) and d==parent
++                end
++                local function grounded()
++                    local zone=kinds and kinds.Zone or 3
++                    if not finite(c) or c~=mark[1] and c~=mark[2] or not controllerWalkPhase()
++                        or call(InCombatLockdown)~=false or call(city,mark[1])~=false
++                        or call(city,mark[2])~=false or not typed(mark[1],zone,root)
++                        or not typed(mark[2],zone,root) or not typed(root,kinds and kinds.Continent or 2,947) then return false end
++                    local pos=call(sourcePose,c,"player")
++                    local u,v
++                    if clean(pos) and pos then u,v=call(pos.GetXY,pos) end
++                    if not fraction(u,v) or u==0 and v==0 then return false end
++                    local w,point=call(fwd,c,call(vec,u,v))
++                    local X,Y
++                    if clean(point) and point then X,Y=call(point.GetXY,point) end
++                    local x,y,z,area=call(body,"player")
++                    return finite(w) and w==mark[3] and finite(area) and area==w and finite(X) and finite(Y)
++                        and finite(x) and finite(y) and finite(z) and (x-X)^2+(y-Y)^2<=.10^2
++                        and call(ground,{map=c,x=u,y=v},w,x,y,z)==true
++                end
++                local function stable()
++                    return rawequal(C_Map,maps) and rawequal(maps.GetWorldPosFromMapPos,fwd)
++                        and rawequal(maps.GetMapPosFromWorldPos,inv) and rawequal(maps.GetMapInfo,info)
++                        and rawequal(AT.char,owner) and rawequal(AT.db,settings) and settings.enabled~=false
++                        and settings.showQuestRoute~=false and rawequal(maps.GetPlayerMapPosition,sourcePose)
++                        and rawequal(CreateVector2D,vec) and rawequal(UnitPosition,body) and rawequal(maps.GetBestMapForUnit,nativeBest)
++                        and rawequal(AT.GetManualTaxiWalkingPin,read) and rawequal(map.GetMapID,worldMapMeta)
++                        and rawequal(map.GetCanvas,canvasRead) and rawequal(WorldMapFrame,map)
++                        and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(maps.IsCityMap,city)
++                        and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
++                        and rawequal(provider.WaypointPoint,reader)
++                end
++                local function viewport()
++                    if not (measurable(map) and measurable(port) and measurable(canvas)
++                        and call(map.IsVisible,map)==true and call(worldMapMeta,map)==id
++                        and rawequal(call(canvasRead,map),canvas) and rawequal(map.ScrollContainer,port)
++                        and call(canvas.GetWidth,canvas)==w and call(canvas.GetHeight,canvas)==h
++                        and call(AT.IsOpenMapDungeonSurfaceActive)==false and call(AT.IsOpenMapPadSurfaceActive)==false) then return false end
++                    local l,b,pw,ph=call(port.GetRect,port)
++                    local cl,cb,_,ch=call(canvas.GetRect,canvas)
++                    local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
++                    return finite(l) and finite(b) and finite(pw) and pw>0 and finite(ph) and ph>0
++                        and finite(cl) and finite(cb) and finite(ch) and finite(ps) and ps>0 and finite(cs) and cs>0
++                        and math.max(0,(l*ps-cl*cs)/(w*cs))==viewBounds[1]
++                        and math.min(1,((l+pw)*ps-cl*cs)/(w*cs))==viewBounds[2]
++                        and math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs))==viewBounds[3]
++                        and math.min(1,((cb+ch)*cs-b*ps)/(h*cs))==viewBounds[4]
++                end
++                if not (stable() and grounded() and viewport() and stable()) then return false end
++                edgeScope.finish=function()
++                    if not stable() then return false end
++                    local a,b,e,k=call(read,mark[2])
++                    local _,freshBuild=call(GetBuildInfo)
++                    local who=call(UnitFactionGroup,"player")
++                    return a and a.map==p.map and a.x==p.x and a.y==p.y and clean(k) and k=="openmap"
++                        and rawequal(b,token) and finite(e) and e==epoch and call(AT.DoesPublishedWaypointMatch,path,b,nil)==true
++                        and call(nativeBest,"player")==c and clean(who) and who==side and clean(freshBuild) and freshBuild==build
++                        and grounded() and viewport() and rawequal(call(resolve,addon,"worldmap",true),provider) and stable()
++                end
++                return true
++            end
++        end
++        local prior=points and points.edgeBasis
++        local changed=edgeScope and (not prior or not rawequal(prior.maps,edgeScope.maps)
++            or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
++            or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
++            or prior and not edgeScope
++        if path~=projectedPath or id~=projectedMap or changed then
++            projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
++                crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
++                    forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
+         end
+         local first,last=snapshot.segment,#path.waypoints
+         local now=GetTime and GetTime() or 0
+         local function attempt(i)
+             local pt=path.waypoints[i]
+             if not clean(pt) or type(pt)~="table" then return end
+-            local u,v=project(pt.map,pt.x,pt.y,id,true,points)
+-            if u then points[i]={u,v}; return points[i] end
++            local u,v,outside=project(pt.map,pt.x,pt.y,id,true,points)
++            if u then points[i]={u,v,outside}; return points[i] end
+             points[i]=false
+             local q=points.retry
+             if not q then q={head=1,tail=0}; points.retry=q end
+@@ -1324,16 +1469,16 @@
+         local function at(i)
+             local p=points[i]
+             if p==nil then p=attempt(i) end
+-            if p then return p[1],p[2] end
+-        end
+-        local a,b=at(first)
++            if p then return p[1],p[2],p[3] end
++        end
++        local a,b,edge=at(first)
+         local headX,headY,tailX,tailY
+         local function flush()
+             if headX and line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then used=used+1 end
+             headX,headY,tailX,tailY=nil,nil,nil,nil
+         end
+         for i=first,last-1 do
+-            local u,v=at(i+1)
++            local u,v,outside=at(i+1)
+             if a and u then
+                 local startX,startY=a,b
+                 if i==first then
+@@ -1343,7 +1488,10 @@
+                 -- Consecutive vertices on the same straight segment are one
+                 -- stroke. This changes only rendering, not route geometry or
+                 -- distance. Never join a reversal, corner or unmapped vertex.
+-                if u~=startX or v~=startY then
++                if (edge or outside) and not checkedOpenMapEdge(edgeScope,path.waypoints[i],path.waypoints[i+1],
++                    a,b,u,v,startX,startY) then
++                    flush()
++                elseif u~=startX or v~=startY then
+                     local extends=false
+                     if headX and tailX==startX and tailY==startY then
+                         local dx,dy=tailX-headX,tailY-headY
+@@ -1357,7 +1505,7 @@
+             else
+                 flush()
+             end
+-            a,b=u,v
++            a,b,edge=u,v,outside
+         end
+         flush()
+         if used>0 then
+@@ -1382,6 +1530,10 @@
+         if x then
+             text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
+         end
++    end
++    if edgeScope and edgeScope.used and not edgeScope.finish() then
++        suspendWorldProjection("OpenMap boundary witness changed")
++        return
+     end
+     if pad then
+         -- Both the shown provider and exact target can change inside a
