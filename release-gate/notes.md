@@ -1,8 +1,10 @@
 ### Enemy Threat %
-- Retry previously refused nameplate attachments when entering or leaving combat. Successful attachments remain in place. NQT still only displays the threat percentage supplied by WoW, including 100%.
+- Show the native percentage beside Blizzard's visible health bar when Plater has deliberately switched that enemy to the stock bar. A hidden, recycled, or ambiguous plate never borrows another enemy's number. No Plater settings change.
 
-### OpenMap routes
-- Keep 79 tested OpenMap walking routes visible if local coordinates briefly go missing, including 25 cross-zone routes. Recovery is limited to verified ground paths and does not change pin ownership.
+### Level Guide
+- Consider nearby verified turn-ins before applying the eight-quest checking limit.
+- Compare Plans now names the verified future turn-in NPC and zone for 26 quests, including four cross-zone hand-ins. A preview doesn't mark the quest ready or create a route.
 
-### Rank Quest
-- Name missing recorded boss loot sources for 22 quests, including Wildheart Cowl and Lightforge Spaulders. The notes identify observed group loot, not drop rates.
+### Quest routing and Rank Quest
+- Stop routing to a historical objective that already shows a verified full counter while its completion flag catches up. In 30 replays across six quests, routing selected the exact still-unfinished objective.
+- Added 43 missing creature-source references for 34 item objectives across 32 quests. These are client-listed sources, not drop rates or live spawns.
