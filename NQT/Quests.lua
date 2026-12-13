@@ -2167,6 +2167,31 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
     local ready,held,failed,disabled=Q.ReadyForTurnIn,Q.IsOnQuest,Q.IsFailed,Q.IsQuestDisabledForSession
     local track,super=S.GetSuperTrackedQuestID,S.IsSuperTrackingQuest
     local priority=S.GetHighestPrioritySuperTrackingType
+    local count,index,watch=Q.GetNumQuestWatches,Q.GetQuestIDForQuestWatchIndex,Q.GetQuestWatchType
+    local anything=S.IsSuperTrackingAnything
+    local watchTypes=field(Enum,"QuestWatchType")
+    local manual=field(watchTypes,"Manual")
+    local function noSupertrack()
+        if not ordinary(track) or type(track)~="function" then return false end
+        local ok,selected=pcall(track)
+        return ok and ordinary(selected) and (selected==nil or selected==0)
+            and call(super)==false and call(anything)==false
+    end
+    -- Keep the origin of the ready role fixed. A manual watch is not a
+    -- supertrack and cannot borrow its priority or acquire a new watch.
+    local watchOnly=native and noSupertrack()
+    local function soleManualWatch()
+        return finite(manual) and rawequal(watchTypes,field(Enum,"QuestWatchType"))
+            and field(watchTypes,"Manual")==manual and not ownedWatch and not ownedSuper
+            and rawequal(Q.GetNumQuestWatches,count) and rawequal(Q.GetQuestIDForQuestWatchIndex,index)
+            and rawequal(Q.GetQuestWatchType,watch) and rawequal(S.IsSuperTrackingAnything,anything)
+            and call(count)==1 and call(index,1)==id and call(watch,id)==manual and noSupertrack()
+    end
+    local function priorityMatches()
+        if not ordinary(priority) or type(priority)~="function" then return false end
+        local ok,highest=pcall(priority)
+        return ok and ordinary(highest) and highest==nil
+    end
     local function current()
         local nav,source=AT.GetQuestNavigationID()
         local _,stamp=call(GetBuildInfo)
@@ -2175,7 +2200,7 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
             exactSource=source=="turn-in" and not manualHUDQuest and ownedSuper~=id
                 and rawequal(owner,AT.char) and rawequal(settings,AT.db)
                 and settings.enabled==true and settings.autoFocus==false and settings.showQuestRoute~=false
-                and call(track)==id and call(super)==true
+                and (watchOnly and soleManualWatch() or not watchOnly and call(track)==id and call(super)==true)
         else
             exactSource=source=="hud" and manualHUDQuest==id and manualFromMap=="openmap" and manualWasReady==true
                 and rawequal(runtime.openMapObjectiveChoice,choice) and rawequal(choice.char,AT.char) and rawequal(choice.db,AT.db)
@@ -2193,10 +2218,13 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
     local function scene()
         if not current() then return false end
         local watched,tracking=call(track),call(super)
-        if not (watched==id and tracking==true or not native and watched==0 and tracking==false) then return false end
+        if not (ordinary(watched) and ordinary(tracking) and (watchOnly and (watched==nil or watched==0) and tracking==false
+            or not watchOnly and (watched==id and tracking==true or not native and watched==0 and tracking==false))) then return false end
         local types=Enum and Enum.SuperTrackingType
         if not ordinary(priority) then return false end
-        if native then
+        if watchOnly then
+            if not priorityMatches() then return false end
+        elseif native then
             if not types or not ordinary(types.Quest) or type(types.Quest)~="number" or call(priority)~=types.Quest then return false end
         elseif type(priority)=="function" then
             local ok,highest=pcall(priority)
@@ -2209,8 +2237,9 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
         local u,v,mode,actor=readPaidSuccessorPoint(t,id,nil,true)
         if u~=x or v~=y or not validID(actor) or packet and (packet~=mode or receiver~=actor) or not current() then return false end
         local nextWatch,nextTracking=call(track),call(super)
-        if nextWatch~=watched or nextTracking~=tracking
-            or native and (not types or call(priority)~=types.Quest) then return false end
+        if not ordinary(nextWatch) or not ordinary(nextTracking) or nextWatch~=watched or nextTracking~=tracking
+            or watchOnly and not priorityMatches()
+            or native and not watchOnly and (not types or call(priority)~=types.Quest) then return false end
         packet,receiver=mode,actor
         return true
     end

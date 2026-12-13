@@ -663,8 +663,8 @@ local function preferCoherentLocalPayout(candidates,snapshot,slots)
     for _,row in ipairs(a.rows) do
         if row.actionable and not row.partyDeferred and not knownNoXP(row) then
             local source=a.sources[row.id]
-            local d=row.delivery
             if not (row.action=="pick_up" and row.xpConfidence=="verified" and id(row.xp) and source) then return end
+            local d=row.delivery or read(AT.GetLevelingExternalHandIn,a,row,source,snapshot)
             if not d and not row.completionWindow and row.crossChartWork==a.name and safeTitle(row.crossChartWork)
                 and id(source.offerMap) and source.offerMap~=a.map and source.offerMap~=snapshot.currentMap
                 and source.offerPlaceID=="zone:"..source.offerMap and safeTitle(row.offerPlaceName)

@@ -948,6 +948,56 @@ function AT.GetLevelingCrossChartDelivery(q,offer,s)
     return {map=f.map,actor=f.actor,area=chart.name,item=id(r[12]) and r[12] or nil,
         report=r[17]=="report" or nil}
 end
+-- Generic (non-courier) confirmed outdoor offers can have a signed
+-- future hand-in on another chart. This proves neither where to do
+-- their objectives, a ready reward, nor the route there.
+function AT.GetLevelingExternalHandIn(area,row,source,s)
+    local q=source and source.quest
+    local chart=source and source.offerMap
+    local place=source and source.offerPlaceID
+    local idq=row and row.id
+    if not (id(idq) and q and q.id==idq and row.actionable and row.action=="pick_up"
+        and not (row.delivery or row.completionWindow or row.crossChartWork or row.fee
+            or row.partyDeferred or row.objectStarter or row.reputationGoal)
+        and area.kind=="zone" and id(chart) and chart==area.map and place==area.id
+        and q.eligible==true and q.confirmed==true and q.status=="Pick up"
+        and not (q.held or q.locked or q.journeyUnavailable or q.journeyCarriedStartItem
+            or q.levelingReputationDelay or q.levelingNoPayout)
+        and q.journeyOffers and q.journeyOffers[place]=="map_offer"
+        and s.completed and s.completed[idq]==false) then return end
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[idq]
+    local db=AT.NQTDB or {}
+    local function listed(refs) return type(refs)=="table" and type(refs[idq])=="table" end
+    if not (d and d[9]==q.name and id(d[1]) and id(d[2]) and d[1]<=s.level and d[2]==q.level
+        and (d[4]==0 or d[4]==1) and type(d[10])=="table" and #d[10]>=1
+        and not (db.RoamingTurnInIdentities and db.RoamingTurnInIdentities[idq])
+        and not get(AT.ForeverDungeonsForQuest,idq)
+        and (listed(AT.ObservedQuestTurnIns) or listed(AT.ForeverVerifiedEndpointReferences)
+            or listed(db.VerifiedCompletionTurnIns) or listed(db.TurnIns))) then return end
+    local point=q.levelingOfferPoints and q.levelingOfferPoints[place]
+    if not (type(point)=="table" and point.map==chart and coordinate(point.x) and coordinate(point.y)) then return end
+    local faction=courierSide(s)
+    local locale=get(GetLocale)
+    local Q=C_QuestLog
+    if not (faction and foreverBagSchema() and (locale=="enUS" or locale=="enGB")
+        and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false
+        and get(UnitIsDeadOrGhost,"player")==false
+        and get(Q and Q.IsOnQuest,idq)==false and get(Q.IsQuestFlaggedCompleted,idq)==false
+        and get(Q.IsQuestDisabledForSession,idq)==false and get(Q.IsQuestTrivial,idq)==false
+        and get(Q.IsRepeatableQuest,idq)==false and get(Q.IsQuestReplayable,idq)==false
+        and get(Q.GetQuestDifficultyLevel,idq)==q.level
+        and get(Q.GetRequiredMoney,idq)==0) then return end
+    local actor=get(AT.MatchLevelGuideMapOfferContact,idq,chart,point.x,point.y,faction)
+    if not (text(actor) and (row.giver==nil or row.giver==actor)) then return end
+    local receipt=futureRecipient(idq,faction,false)
+    if not (receipt and receipt.map~=chart) then return end
+    local map=get(C_Map and C_Map.GetMapInfo,receipt.map)
+    if not (type(map)=="table" and text(map.name)
+        and ordinary(map.mapID) and map.mapID==receipt.map
+        and ordinary(map.mapType) and map.mapType==3) then return end
+    receipt.area,receipt.report=map.name,true
+    return receipt
+end
 function AT.FormatLevelingCourierLeg(delivery)
     if delivery.report then return "Report to "..delivery.actor.." in "..delivery.area end
     return "Deliver the supplied item in "..delivery.area
@@ -1183,7 +1233,7 @@ function AT.LevelingPreparedApproachChanged(c,decision)
     return false
 end
 
-local function outdoorActivity(c,a,item,sourceRank)
+local function outdoorActivity(c,a,item,sourceRank,snapshot)
     if type(a)~="table" or a.kind~="zone" or not a.prospects or #a.rows<1 then return end
     if item then
         local shown
@@ -1212,6 +1262,10 @@ local function outdoorActivity(c,a,item,sourceRank)
     local delivery=observed and item.delivery
     if delivery then blockers[#blockers+1]=(delivery.report and "The XP pays after reporting in "
         or "The XP pays after delivery in ")..delivery.area.."; that trip is not verified." end
+    local external=action and not (delivery or material) and snapshot
+        and AT.GetLevelingExternalHandIn(a,item,src,snapshot)
+    if external then blockers[#blockers+1]="After objectives, the recorded hand-in is in "..external.area
+        ..". No route is verified." end
     local verifiedPrepared=action and preparedPoint(c,a,item,material,chart,point) or nil
     local confidence=observed and item.xpConfidence
     -- The short comparison uses the same party-appropriate working set
@@ -1237,8 +1291,8 @@ local function outdoorActivity(c,a,item,sourceRank)
         disposition=action and "actionable" or "preview",evidence=e,sourceRank=sourceRank or 1,
         horizon={confirmed=a.preferredCount and a.preferredCount-(a.preferredZero or 0),
             reported=a.preferredVerified,workload=a.preferredWork,
-            completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area,
-            deliveryReport=delivery and delivery.report,
+            completionWindow=item.completionWindow,deliveryArea=delivery and delivery.area or external and external.area,
+            deliveryReport=delivery and delivery.report or external and true,
             preparedPoint=verifiedPrepared,
             preparedHere=verifiedPrepared and preparedInRange(verifiedPrepared,preparedOrigin(c)) or nil,
             fullyReported=fullyReported},
@@ -1257,10 +1311,12 @@ local function outdoorActivity(c,a,item,sourceRank)
                     or material and ("You already carry "..material.list..". Check credit after accepting.") or goal,
                 mapID=delivery and delivery.map or workZone and a.map or nil,routeEvidence="unknown"},
             {kind="turnin",title=delivery and ("Turn in to "..delivery.actor)
-                    or material and ("Return to "..material.actor) or "Turn it in for the quest reward",
-                detail=material and "Once the quest confirms the materials, hand it in. Not ready yet." or nil,
-                actor=delivery and delivery.actor or material and material.actor,questID=item.id,
-                mapID=delivery and delivery.map or material and material.map,routeEvidence="unknown"}},
+                    or material and ("Return to "..material.actor)
+                    or external and (external.actor.." in "..external.area) or "Turn it in for the quest reward",
+                detail=material and "Once the quest confirms the materials, hand it in. Not ready yet."
+                    or external and "Recorded hand-in after objectives. No route verified." or nil,
+                actor=delivery and delivery.actor or material and material.actor or external and external.actor,questID=item.id,
+                mapID=delivery and delivery.map or material and material.map or external and external.map,routeEvidence="unknown"}},
         blockers=blockers,token={owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,mapID=chart,
             placeID=a.id,questID=item.id,actor=item.giver,method=observed}}
 end
@@ -2085,12 +2141,12 @@ function AT.BuildLevelingActivityDecision(snapshot,outdoor,activeStep,context,du
         for i=1,min(4,#c.outdoorOptions) do
             local entry=c.outdoorOptions[i]
             if type(entry)=="table" then
-                p=outdoorActivity(c,entry.area,entry.step,i)
+                p=outdoorActivity(c,entry.area,entry.step,i,snapshot)
                 if p then candidates[#candidates+1]=p end
             end
         end
     else
-        p=outdoorActivity(c,outdoor,activeStep)
+        p=outdoorActivity(c,outdoor,activeStep,nil,snapshot)
         if p then candidates[1]=p end
     end
     if dungeonCandidates==nil and type(AT.CollectLevelingDungeonActivities)=="function" then
