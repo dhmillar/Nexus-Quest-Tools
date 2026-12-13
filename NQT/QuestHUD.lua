@@ -5510,9 +5510,13 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             local counts=member.counts or member.lastCounts
             local current,total=0,0
             for _,o in ipairs(counts or {}) do current,total=current+o.current,total+o.total end
-            if total>current and not missingGUIDs[member.guid] then
-                local qualifier=member.lastCounts and " (last reported)" or member.countsPartial and " (reported objectives)" or ""
-                partyLine(member.name.."  "..current.."/"..total..qualifier,0)
+            if not missingGUIDs[member.guid] then
+                if member.countedFullPending and total>0 then
+                    partyLine(member.name.."  "..current.."/"..total.." reported; more quest progress pending",0)
+                elseif total>current then
+                    local qualifier=member.lastCounts and " (last reported)" or member.countsPartial and " (reported objectives)" or ""
+                    partyLine(member.name.."  "..current.."/"..total..qualifier,0)
+                end
             end
         end
     end

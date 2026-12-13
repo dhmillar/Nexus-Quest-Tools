@@ -11755,6 +11755,32 @@ function AT.GetLevelingFieldHandoff(qid,finisher,finishMap)
     return caption,map
 end
 
+-- Share the exact supported Forever field directions with the Guide.
+-- Don't skip a missing/contradictory earlier objective or promote a
+-- direction into a new target, waypoint, payout, or possible pickup.
+function AT.GetLevelGuideNextFieldDirection(q,rows,selected)
+    if not (type(q)=="table" and positive(q.id) and q.held and q.confirmed
+        and q.status=="In log" and not (q.journeyFailed or q.journeyUnavailable)
+        and plain(rows) and type(rows)=="table" and #rows>0 and #rows<=12
+        and type(AT.GetRankQuestWitnessedFieldDirections)=="function") then return end
+    local n=0
+    for key in pairs(rows) do
+        n=n+1
+        if not positive(key) or key~=floor(key) or key>#rows or n>#rows then return end
+    end
+    if n~=#rows then return end
+    for i=1,n do
+        local o=rows[i]
+        local done=field(o,"finished")
+        if done==false then
+            if selected and selected~=o then return end
+            return safe(AT.GetRankQuestWitnessedFieldDirections,q.id,o,rows)
+        end
+        local have,need=field(o,"numFulfilled"),field(o,"numRequired")
+        if done~=true or not positive(need) or need~=floor(need) or have~=need then return end
+    end
+end
+
 function AT.GetLevelGuideActionText(q)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
@@ -14707,6 +14733,8 @@ function AT.GetLevelGuideActionText(q)
                 if unfinished then
                     local _,objectAction=AT.GetLevelGuideVerifiedObjectCounter(q.id,objective)
                     if objectAction then return objectAction end
+                    local direction=AT.GetLevelGuideNextFieldDirection(q,list,objective)
+                    if validName(direction) then return direction end
                 end
                 if unfinished and validName(text) then
                     return "Next objective: "..text

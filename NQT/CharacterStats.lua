@@ -581,23 +581,31 @@ local function gearSpot(character)
     end
 end
 
+local strataRank={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
 local function stockSpot(ch)
     local frame=projectionBounds(ch,ch)
     if not frame then return end
     local modes,system,side=ch.ModeTabs,ch.TabSystem,_G.PaperDollSidebarTabs
     local seen,others,top={},{},{}
-    local chosen
-    local function tab(f,witness,isTab)
+    local gear=UI.gear and visible(UI.gear) and UI.gear
+    local g=projectionBounds(gear,ch)
+    local right=projectionBounds(ch.RightPaneHost or UI.stock,ch)
+    local gy=g and (g.t+g.b)*.5
+    local function tab(f,witness,isTab,unknown)
         if not f or seen[f] then return end
         local a=projectionBounds(f,ch)
         if not a then return end
+        local w,h=a.r-a.l,a.t-a.b
+        local cy=(a.t+a.b)*.5
+        if unknown and not (w>=14 and w<=40 and h>=14 and h<=40
+            and w/h>=.66 and w/h<=1.55 and gy and abs(gy-cy)<=9
+            and right and a.l>=right.l-42 and a.r<frame.r+2) then return end
         seen[f]=true;others[#others+1]=a
-        if not isTab or a.t>frame.t or a.b<frame.t-112 or a.l<frame.l or a.l>frame.r+12 then return end
-        top[#top+1]={frame=f,a=a}
+        if not isTab or a.t>frame.t or a.b<frame.t-145 or a.l<frame.l or a.l>frame.r+12 then return end
         local caption=text(call(f.GetText,f)) or text(f.tooltipText)
-        if not chosen and (witness or caption and (caption==_G.CHARACTER_FRAME_TAB_CHARACTER or caption==_G.CHARACTER)) then
-            chosen=top[#top]
-        end
+        local exact=witness or caption and (caption==_G.CHARACTER_FRAME_TAB_CHARACTER or caption==_G.CHARACTER)
+        top[#top+1]={frame=f,a=a,row=not gy or abs(gy-cy)<=12,exact=exact,
+            inside=a.r<=frame.r+2,cy=cy}
     end
     tab(modes and modes.CharacterTab,true,true)
     tab(ch.CharacterTab,true,true)
@@ -605,7 +613,7 @@ local function stockSpot(ch)
     tab(_G.CharacterFrameModeTab1,true,true)
     tab(_G.CharacterFrameTabCharacter,true,true)
     tab(ch.PetTab,false,true)
-    tab(UI.gear,false,false)
+    tab(gear,false,false)
     tab(ch.CloseButton or _G.CharacterFrameCloseButton,false,false)
     tab(ch.RightPaneToggleButton or _G.CharacterFrameRightPaneToggleButton,false,false)
     for _,list in ipairs({modes and modes.Tabs or {},system and system.Tabs or {},side and side.Tabs or {}}) do
@@ -615,16 +623,42 @@ local function stockSpot(ch)
         tab(_G["CharacterFrameTab"..i],false,true)
         tab(_G["PaperDollSidebarTab"..i],false,true)
     end
-    table.sort(top,function(a,b) return a.a.l<b.a.l end)
-    local anchor=chosen or top[1]
-    -- Prefer immediately left of the real tab, slightly further left on
-    -- the same strip only if another live button occupies that gap.
-    for _,space in ipairs({3,7,25,30,47,52}) do
-        for size=20,16,-2 do
-            local y=anchor and (anchor.a.t+anchor.a.b)*.5 or frame.t-38
-            local xr=(anchor and anchor.a.l or frame.r-92)-space
+    local hasCompactIdentity
+    for _,a in ipairs(top) do if a.row and a.inside and a.exact then hasCompactIdentity=true;break end end
+    if gy and not hasCompactIdentity then
+        local counted,visited=0,{}
+        local function children(container)
+            if not container or visited[container] or counted>=40 or type(container.GetChildren)~="function" then return end
+            visited[container]=true
+            local t={pcall(container.GetChildren,container)}
+            if not t[1] then return end
+            for i=2,min(#t,25,41-counted) do
+                local f=t[i]
+                if f~=UI.stockButton then tab(f,false,true,true) end
+                counted=counted+1
+            end
+        end
+        -- Some Forever layouts build their compact tabs at runtime. The
+        -- working gear already identifies the visible strip's row and Pet
+        -- container; use that measured geometry, not fixed global indices.
+        local pet=ch.PetTab
+        if not pet and gear then local ok,_,a=pcall(gear.GetPoint,gear,1);if ok and a~=ch then pet=a end end
+        children(pet and call(pet.GetParent,pet))
+        children(system);children(modes);children(side);children(ch.RightPaneHost);children(ch)
+    end
+    table.sort(top,function(a,b)
+        if a.row~=b.row then return a.row end
+        if a.inside~=b.inside then return a.inside end
+        if not not a.exact~=not not b.exact then return not not a.exact end
+        return a.a.l<b.a.l
+    end)
+    for _,space in ipairs({3,5,8,24,29,46,53,70}) do
+        local anchor=top[1]
+        for size=20,14,-2 do
+            local y=anchor and anchor.cy or gy or frame.t-44
+            local xr=(anchor and anchor.a.l or right and right.l+18 or frame.r-111)-space
             local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
-            local free=a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-7 and a.b>frame.t-108
+            local free=a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156
             if free then
                 for _,used in ipairs(others) do if intersects(a,used) then free=false;break end end
             end
@@ -641,6 +675,16 @@ local function showStockButton()
     local target,p,rp,x,y,size=stockSpot(ch)
     if not target then b:Hide();hideTip(b);return end
     b:ClearAllPoints();b:SetPoint(p,target,rp,x,y);b:SetSize(size,size)
+    -- A native high-strata inner pane can otherwise occlude a correctly
+    -- positioned Character sibling even with a high relative frame level.
+    local z,level="HIGH",b:GetFrameLevel()
+    for _,f in ipairs({ch,target,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
+        local s=call(f.GetFrameStrata,f)
+        if strataRank[s] and strataRank[s]>strataRank[z] and strataRank[s]<=strataRank.DIALOG then z=s end
+        level=max(level,(number(call(f.GetFrameLevel,f)) or 0)+9)
+    end
+    if call(b.GetFrameStrata,b)~=z then b:SetFrameStrata(z) end
+    if b:GetFrameLevel()~=level then b:SetFrameLevel(level) end
     local u=size/20
     local run={{0,0,2,12},{2,0,5,2},{7,1,2,4},{2,5,5,2},{8,6,2,4},{2,10,6,2},{7,8,2,2}}
     for i,t in ipairs(b.mark) do
@@ -924,7 +968,53 @@ end
 
 local pieceNames={"BottomEdge","BottomLeftCorner","BottomRightCorner","LeftEdge","RightEdge"}
 local otherNames={"Bottom","BottomLeft","BottomRight","Left","Right"}
-local stockArt={"_UI-Frame-Bot","UI-Frame-BotCornerLeft","UI-Frame-BotCornerRight","!UI-Frame-LeftTile","!UI-Frame-RightTile"}
+-- Stock Camelot CharacterFrame inherits PortraitFrameBaseTemplate.
+-- Use the actual metal NineSlice, not legacy similarly named UI-Frame assets.
+local stockArt={"_UI-Frame-Metal-EdgeBottom","UI-Frame-Metal-CornerBottomLeft","UI-Frame-Metal-CornerBottomRight",
+    "!UI-Frame-Metal-EdgeLeft","!UI-Frame-Metal-EdgeRight"}
+local function artLayoutProxy(p,ch,outer)
+    local util=_G.NineSliceUtil
+    if not util or type(util.ApplyLayout)~="function" then return end
+    local kind=outer and text(call(outer.GetFrameLayoutType,outer)) or text(ch.layoutType) or "PortraitFrameTemplate"
+    local kit=outer and text(call(outer.GetFrameLayoutTextureKit,outer)) or text(ch.layoutTextureKit)
+    local layout=call(util.GetLayout,kind) or field(_G.NineSliceLayouts,kind)
+    if type(layout)~="table" then return end
+    local proxy=p.rimProbe
+    if not proxy then
+        proxy=CreateFrame("Frame",nil,ch);proxy:EnableMouse(false);proxy:SetAlpha(0)
+        p.rimProbe=proxy
+    end
+    local shown=outer and projectionBounds(outer,ch)
+    local root=projectionBounds(ch,ch)
+    local target=shown and root and math.abs(shown.l-root.l)<=18 and math.abs(shown.r-root.r)<=18
+        and math.abs(shown.b-root.b)<=18 and outer or ch
+    if proxy.rimTarget~=target then
+        proxy:ClearAllPoints();proxy:SetAllPoints(target);proxy.rimTarget=target
+    end
+    if proxy.applied~=layout or proxy.rimKit~=kit then
+        proxy.applied,proxy.rimKit=nil,kit
+        proxy.layoutType=kind
+        if not pcall(util.ApplyLayout,proxy,layout,kit) then return end
+        proxy.applied=layout
+    end
+    return proxy
+end
+local function stockPortraitSlices(w)
+    local d,style={},{}
+    for i,name in ipairs(stockArt) do
+        local a=call(C_Texture and C_Texture.GetAtlasInfo,name)
+        if not (number(field(a,"width")) and number(field(a,"height")) and a.width>0 and a.height>0) then return end
+        d[i]=a
+        style[i]={atlas=name,alpha=1,horiz=a.tilesHorizontally==true,vert=a.tilesVertically==true}
+    end
+    -- Exact offsets/endpoints from Blizzard's PortraitFrameTemplate and
+    -- SetupEdge rules, with dimensions coming from the current atlas.
+    local l={l=-13,r=-13+d[2].width,b=-3,t=-3+d[2].height}
+    local r={l=w+4-d[3].width,r=w+4,b=-3,t=-3+d[3].height}
+    local bottom={l=l.r,r=r.l,b=-3,t=-3+d[1].height}
+    return {bottom,l,r,{l=l.l,r=l.l+d[4].width,b=l.t},
+        {l=r.r-d[5].width,r=r.r,b=r.t}},style
+end
 local function artSource(outer,index)
     local name=pieceNames[index]
     local src=outer and (call(outer.GetNineSlicePiece,outer,name) or outer[name] or outer[otherNames[index]])
@@ -977,6 +1067,8 @@ local function nativeArt(dst,art)
     if dst.SetVertTile then dst:SetVertTile(art.vert) end
     if dst.SetBlendMode then dst:SetBlendMode(art.blend or "BLEND") end
     if dst.SetAlpha then dst:SetAlpha(art.alpha) end
+    if dst.SetTexelSnappingBias then dst:SetTexelSnappingBias(0) end
+    if dst.SetSnapToPixelGrid then dst:SetSnapToPixelGrid(false) end
     dst:SetVertexColor(unpack(art.rgba or {1,1,1,1}))
     dst:Show()
 end
@@ -998,31 +1090,50 @@ local function positionLowerArt(p)
     local level=max(parentLevel+507,(outerLevel or 0)+7)
     if p:GetFrameLevel()~=level then p:SetFrameLevel(level) end
     local strata=outer and call(outer.GetFrameStrata,outer) or call(ch.GetFrameStrata,ch)
-    if type(strata)=="string" and strata~="PARENT" and call(p.GetFrameStrata,p)~=strata then p:SetFrameStrata(strata) end
+    if not strataRank[strata] or strataRank[strata]<strataRank.HIGH then strata="HIGH" end
+    if call(p.GetFrameStrata,p)~=strata then p:SetFrameStrata(strata) end
+
 
     local w=p.anchorW
     local root=projectionBounds(ch,ch)
-    local slices,style={},{}
-    local key={tostring(outer),w}
-    for i=1,5 do
-        local art,region=artSource(outer,i)
-        style[i]=art
-        local a=artBox(region,ch)
-        if root and a and a.l>=root.l-36 and a.r<=root.r+36 then
+    local function projected(source)
+        if not (source and root) then return end
+        local slices,style={},{}
+        for i=1,5 do
+            local art,region=artSource(source,i)
+            local a=artBox(region,ch)
+            if not (art and a and a.l>=root.l-40 and a.r<=root.r+40) then return end
+            style[i]=art
             slices[i]={l=a.l-root.l,r=a.r-root.l,b=a.b-root.b,t=a.t-root.b}
-            for _,offset in ipairs({slices[i].l,slices[i].r,slices[i].b,slices[i].t}) do key[#key+1]=offset end
-        else key[#key+1]="unmeasured" end
-        if art then
-            for _,v in ipairs({art.atlas or "",art.file or "",art.blend or "",art.alpha,tostring(art.horiz),tostring(art.vert)}) do key[#key+1]=v end
-            for _,v in ipairs(art.uv or {}) do key[#key+1]=v end
-            for _,v in ipairs(art.rgba or {}) do key[#key+1]=v end
-        else key[#key+1]="untextured" end
+        end
+        local b,l,r,le,re=unpack(slices)
+        if l.r<r.l and le.r<re.l and min(b.b,l.b,r.b)>-32 and max(b.t,l.t,r.t)<78 then return slices,style end
     end
-    local b,l,r,le,re=unpack(slices,1,5)
-    local exact=b and l and r and le and re and style[1] and style[2] and style[3] and style[4] and style[5]
-        and l.r<r.l and le.r<re.l
-        and min(b.b,l.b,r.b)>-28 and max(b.t,l.t,r.t)<34
-    local seam=exact and min(26,max(1,b.t+1,l.t+1,r.t+1)) or 0
+    local slices,style=projected(outer)
+    local origin="live"
+    if not slices then
+        slices,style=projected(artLayoutProxy(p,ch,outer))
+        origin="layout"
+    end
+    if not slices then
+        local kind=outer and text(call(outer.GetFrameLayoutType,outer)) or text(ch.layoutType)
+        if not kind or kind=="PortraitFrameTemplate" then
+            slices,style=stockPortraitSlices(w)
+            origin="stock"
+        end
+    end
+    local exact=slices~=nil
+    local b,l,r,le,re
+    if exact then b,l,r,le,re=unpack(slices) end
+    local key={origin,tostring(outer),w}
+    for i=1,exact and 5 or 0 do
+        local a,art=slices[i],style[i]
+        for _,v in ipairs({a.l,a.r,a.b,a.t or 0,art.atlas or "",art.file or "",art.blend or "",art.alpha,
+            tostring(art.horiz),tostring(art.vert)}) do key[#key+1]=v end
+        for _,v in ipairs(art.uv or {}) do key[#key+1]=v end
+        for _,v in ipairs(art.rgba or {}) do key[#key+1]=v end
+    end
+    local seam=exact and min(26,max(2,b.t+1)) or 0
     -- Keep the join mask off known equipment buttons, regardless of UI scale.
     for _,name in ipairs({"CharacterMainHandSlot","CharacterSecondaryHandSlot","CharacterRangedSlot","CharacterAmmoSlot"}) do
         local box=projectionBounds(_G[name],ch)
@@ -1033,7 +1144,7 @@ local function positionLowerArt(p)
     key[#key+1]=seam;key[#key+1]=split
     key=table.concat(key,":")
     if p.artKey==key then return end
-    p.artKey=key;p.layout=nil
+    p.artKey=key;p.layout=nil;p.rimOrigin=exact and origin or nil
 
     local function box(t,a,c,top,topY,floor,floorY)
         t:ClearAllPoints()
@@ -1058,7 +1169,7 @@ local function positionLowerArt(p)
         for _,t in ipairs(p.lowerTrim) do t:Hide() end
         return
     end
-    p.trimFloor=max(6,max(b.t,l.t,r.t)+2)
+    p.trimFloor=min(52,max(6,max(b.t,l.t,r.t)+2))
     p.trimPad=max(6,min(40,max(le.r,w-re.l)+2))
 
     for i,t in ipairs(p.lowerTrim) do nativeArt(t,style[i]) end
@@ -1073,7 +1184,9 @@ local function positionLowerArt(p)
     -- The body fill stops BEFORE the corner footprints. Its narrower
     -- bottom continuation sits strictly between them. No flat rim or
     -- square background remains showing through transparent corners.
-    local il,ir=le.r-1,re.l+1
+    -- Keep the fill inside the native geometry and away from stock atlas
+    -- transparent outer padding, regardless of the raw frame's nominal x.
+    local il,ir=max(1,le.r-1),min(w-1,re.l+1)
     box(p.bg,il,ir,tl,0,br,max(l.t,r.t))
     box(p.innerFoot,l.r,r.l,bl,max(l.t,r.t)+1,br,max(b.b+2,min(b.t,b.b+4)))
     p.innerFoot:Show()
@@ -1153,6 +1266,7 @@ local function create(pane,area)
         end)
         c:Hide()
         local b=CreateFrame("Button","NQTCharacterStatsStockToggle",UI.character)
+        b:EnableMouse(true);b:RegisterForClicks("LeftButtonUp")
         b:SetFrameLevel(UI.character:GetFrameLevel()+520)
         b.bg=rect(b,"BACKGROUND",{.023,.069,.129,1});b.bg:SetAllPoints()
         b.edge=rect(b,"BORDER",{.24,.56,.85,1})

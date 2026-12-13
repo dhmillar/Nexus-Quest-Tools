@@ -490,8 +490,9 @@ function AT.GetQuestPartySnapshot(qid,force)
                 if localObjectives==nil then
                     localObjectives=(C_QuestLog and call(C_QuestLog.GetQuestObjectives,qid)) or false
                 end
-                local counts={}
+                local counts,countedFull={},true
                 for i,o in ipairs(data.counts) do
+                    if o.current<o.total then countedFull=false end
                     local entry=field(localObjectives,o.index)
                     local _,total,desc=objective(entry)
                     if desc then
@@ -504,6 +505,13 @@ function AT.GetQuestPartySnapshot(qid,force)
                         desc=total==o.total and desc or "Objective "..o.index}
                 end
                 data={counts=counts,hasUnknown=data.hasUnknown}
+                -- The sender positively reports an unfinished objective. It
+                -- can be uncounted, or its counter can fill before credit.
+                -- Native descriptions alone are not this proof.
+                if countedFull then
+                    member.countedFullPending=true
+                    member.status="More quest progress pending"
+                end
             end
             member.counts=data.counts
             member.countsPartial=data.hasUnknown

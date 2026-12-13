@@ -22,7 +22,11 @@ local armorTargets={
 -- Axes, maces, swords, polearms, staves, daggers: ordinary melee only.
 -- Prospecting/fishing, wands, thrown, shields and held-in-offhand are not
 -- assumed to use a melee enchant. Shield 13378 has its own exact target.
-local melee={ [0]=true,[1]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[10]=true,[15]=true }
+local melee={ [0]=true,[1]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[10]=true,[13]=true,[15]=true }
+-- Recipe 20034 is a permanent weapon enchant and supports Fists as
+-- well as one-handed axes/maces/swords/daggers. Exclude inconsistent
+-- two-hand subclass/equip-location responses from shared ownership.
+local oneHandMelee={ [0]=true,[4]=true,[7]=true,[13]=true,[15]=true }
 -- Blizzard ItemWeaponSubclass: Bows, Guns, Crossbow. Ranged inventory
 -- positions alone also include wands and cannot prove scope eligibility.
 local scopeSubclasses={ [2]=true,[3]=true,[18]=true }
@@ -129,11 +133,12 @@ end
 
 local hover
 local function stopHover(only)
-    if not hover or only and hover.hit~=only and hover.ui~=only then return end
-    local ui=hover.ui
+    if not hover or only and hover.hit~=only and hover.ui~=only and hover.peer~=only then return end
+    local ui,peer=hover.ui,hover.peer
     hover=nil
     if driver then driver:SetScript("OnUpdate",nil) end
     if ui.glow then ui.glow:Hide() end
+    if peer and peer.glow then peer.glow:Hide() end
     if ui.bridge then ui.bridge:SetAlpha(1) end
 end
 local function focused(hit)
@@ -150,30 +155,31 @@ local function focused(hit)
     local first=safe(GetMouseFocus)
     return first==nil or first==hit
 end
-local function hoverValid(ui,hit)
+local function sameEquipped(ui)
+    return _G["Character"..ui.token]==ui.slot and shown(ui.frame) and shown(ui.slot) and ui.link and ui.slotID
+        and safe(ui.slot.GetID,ui.slot)==ui.slotID
+        and safe(GetInventoryItemLink,"player",ui.slotID)==ui.link
+end
+local function hoverValid(ui,hit,peer)
     local _,detail=toggles()
     return watching and detail and not combat() and shown(paper) and paper==PaperDollFrame
-        and shown(hit) and shown(ui.frame) and shown(ui.slot) and ui.link and ui.slotID
-        and safe(ui.slot.GetID,ui.slot)==ui.slotID and focused(hit)
-        and safe(GetInventoryItemLink,"player",ui.slotID)==ui.link
+        and shown(hit) and sameEquipped(ui) and hit.peer==peer and focused(hit)
+        and (not peer or sameEquipped(peer))
 end
 local function advanceHover(_,elapsed)
     local active=hover
     if not active then return end
     active.dt=active.dt+(plain(elapsed) and type(elapsed)=="number" and math.min(.4,math.max(0,elapsed)) or 0)
     if active.dt<.08 then return end
-    if not hoverValid(active.ui,active.hit) then stopHover();return end
+    if not hoverValid(active.ui,active.hit,active.peer) then stopHover();return end
     active.phase=(active.phase+active.dt)%1.15
     active.dt=0
     local wave=.22+.70*(.5+.5*math.cos(active.phase*2*math.pi/1.15))
     active.ui.glow:SetAlpha(wave)
+    if active.peer then active.peer.glow:SetAlpha(wave) end
     if active.ui.bridge then active.ui.bridge:SetAlpha(.65+wave*.35) end
 end
-local function startHover(ui,hit)
-    if not driver or not hoverValid(ui,hit) then return end
-    if hover and hover.hit==hit then return end
-    if hover and hover.ui==ui then hover.hit=hit;return end
-    stopHover()
+local function showGlow(ui)
     if not ui.glow then
         local t=ui.frame:CreateTexture(nil,"OVERLAY")
         t:SetAllPoints(ui.frame)
@@ -181,12 +187,21 @@ local function startHover(ui,hit)
         if t.SetBlendMode then t:SetBlendMode("ADD") end
         ui.glow=t
     end
-    hover={ui=ui,hit=hit,phase=0,dt=0}
     ui.glow:SetAlpha(.92)
     ui.glow:Show()
+end
+local function startHover(ui,hit)
+    local peer=hit.peer
+    if not driver or not hoverValid(ui,hit,peer) then return end
+    if hover and hover.hit==hit and hover.peer==peer then return end
+    if hover and hover.ui==ui and hover.peer==peer then hover.hit=hit;return end
+    stopHover()
+    showGlow(ui)
+    if peer then showGlow(peer) end
+    hover={ui=ui,peer=peer,hit=hit,phase=0,dt=0}
     driver:SetScript("OnUpdate",advanceHover)
 end
-local function noteHit(ui,font,point,width,height)
+local function noteHit(ui,font,point,width,height,peer)
     ui.hits=ui.hits or {}
     local hit=ui.hits[font]
     if hit==false then return end
@@ -208,6 +223,7 @@ local function noteHit(ui,font,point,width,height)
         hit:SetScript("OnHide",stopHover)
         ui.hits[font]=hit
     end
+    if hit.peer~=peer then stopHover(hit);hit.peer=peer end
     hit:ClearAllPoints()
     local anchor=point=="BOTTOM" and "CENTER" or point
     hit:SetPoint(anchor,font,anchor,0,0)
@@ -216,7 +232,7 @@ local function noteHit(ui,font,point,width,height)
 end
 local function hideHit(ui,font)
     local hit=ui.hits and ui.hits[font]
-    if hit then hit:Hide() end
+    if hit then stopHover(hit);hit.peer=nil;hit:Hide() end
 end
 local function make(slot)
     local overlay=CreateFrame("Frame",nil,UIParent)
@@ -257,7 +273,7 @@ local function scaleFor(slot)
     return 1
 end
 local wrapNote,drawTrack
-local function setup(ui,side,levelText,primary,gemText,missing,ilvlSize,noteSize)
+local function setup(ui,side,levelText,primary,gemText,missing,ilvlSize,noteSize,peer)
     local f=ui.frame
     stopHover(ui)
     if ui.bridge then ui.bridge:Hide() end
@@ -285,7 +301,7 @@ local function setup(ui,side,levelText,primary,gemText,missing,ilvlSize,noteSize
     local target=bottom and "TOP" or left and "RIGHT" or "LEFT"
     local dx=bottom and 0 or left and 15 or -15
     local closest=bottom and missing and gh>0
-    drawTrack(ui,ui.detailRows,a,noteSize,width,point,target,dx,y+(closest and 0 or gh),missing or primary=="")
+    drawTrack(ui,ui.detailRows,a,noteSize,width,point,target,dx,y+(closest and 0 or gh),missing or primary=="",peer)
     drawTrack(ui,ui.gemRows,g,noteSize,width,point,target,dx,y+(closest and a.height+2 or 0),true)
 end
 
@@ -338,7 +354,7 @@ wrapNote=function(font,caption,width,size)
     end
     return {width=used,height=#lines*height,rows=lines,lineHeight=height,fractured=fractured}
 end
-drawTrack=function(ui,fonts,layout,size,width,point,target,dx,base,isRed)
+drawTrack=function(ui,fonts,layout,size,width,point,target,dx,base,isRed,peer)
     fonts.count=#layout.rows
     for i,line in ipairs(layout.rows) do
         local font=fonts[i]
@@ -356,7 +372,7 @@ drawTrack=function(ui,fonts,layout,size,width,point,target,dx,base,isRed)
         if isRed then font:SetTextColor(1,.39,.44) else font:SetTextColor(.50,.96,.58) end
         font:SetPoint(point,ui.frame,target,dx,y)
         local glyphWidth=math.ceil(widthOf(font,line))+4
-        noteHit(ui,font,point,math.min(width,glyphWidth),layout.lineHeight)
+        noteHit(ui,font,point,math.min(width,glyphWidth),layout.lineHeight,peer)
     end
     for i,font in ipairs(fonts) do
         font:SetShown(i<=fonts.count)
@@ -385,7 +401,7 @@ local function notesY(left,right,height,ideal,wall,blocked,upOnly)
     end
     return best
 end
-local function notesPlace(x,w,h,natural,wall,blocked,bottom,scale)
+local function notesPlace(x,w,h,natural,wall,blocked,bottom,scale,allowDistant)
     local bestX,bestY,score
     local preferred=math.max(wall.l+3,math.min(x,wall.r-3-w))
     local function try(x)
@@ -393,7 +409,7 @@ local function notesPlace(x,w,h,natural,wall,blocked,bottom,scale)
         local drift=math.abs(x-preferred)
         -- A label can move sideways to use a real gap, but never so far
         -- that it appears to belong to another set of gear slots.
-        if drift>(bottom and 35 or 34)*scale then return end
+        if not allowDistant and drift>(bottom and 35 or 34)*scale then return end
         local y=notesY(x,x+w,h,natural,wall,blocked,bottom)
         local cost=y and (math.abs(y-natural)*(bottom and 1.4 or 1)+drift*(bottom and .65 or 2.1))
         if cost and (not score or cost<score) then bestX,bestY,score=x,y,cost end
@@ -444,7 +460,7 @@ local function packNotes(notes,native,wall,size)
         key[#key+1]=("%s:%.2f:%.2f:%.2f:%.2f:%.4f"):format(r.side,r.l-wall.l,r.r-wall.l,r.b-wall.b,r.t-wall.b,r.s)
     end
     for _,e in ipairs(notes) do
-        key[#key+1]=table.concat({e.token,e.primary,e.gems,e.missing and "1" or "0"},"\030")
+        key[#key+1]=table.concat({e.token,e.primary,e.gems,e.missing and "1" or "0",e.peer and "pair" or ""},"\030")
     end
     key[#key+1]=("%.2f:%.2f"):format(wall.r-wall.l,wall.t-wall.b)
     key=table.concat(key,"\031")
@@ -483,6 +499,10 @@ local function packNotes(notes,native,wall,size)
             return x.l<y.l
         end
         if x.t~=y.t then return x.t>y.t end
+        -- At the same height reserve space for the more constrained
+        -- multi-line note before a one-line warning can split its gap.
+        local aw,bw=#a.primary+#a.gems,#b.primary+#b.gems
+        if aw~=bw then return aw>bw end
         return a.token<b.token
     end)
     for _,e in ipairs(order) do
@@ -498,6 +518,7 @@ local function packNotes(notes,native,wall,size)
             -- Independent rows already handle wraps. Let short warnings
             -- fit one line when that keeps the label closer to its item.
             local mid=(r.l+r.r)/2
+            local center=e.peerRect and (mid+(e.peerRect.l+e.peerRect.r)/2)/2 or mid
             local x,y,w,h,a,g
             local score,seen
             seen={}
@@ -505,25 +526,35 @@ local function packNotes(notes,native,wall,size)
             -- changes between candidates; prefer fewer lines near the slot.
             local lane=bottom and spacing and spacing*1.75 or nil
             local compact=lane and math.max(64,math.floor(lane/s)) or 62
-            for _,b in ipairs({limit,math.min(limit,111),math.min(limit,85),math.min(limit,compact+7),math.min(limit,compact)}) do
-                if not seen[b] then
-                    seen[b]=true
+            local longWeapon=bottom and not e.missing and #e.primary>40
+            local wideLimit=math.max(limit,math.min(bottom and 188 or 205,span))
+            for i,b in ipairs({limit,math.min(limit,111),math.min(limit,85),math.min(limit,compact+7),
+                math.min(limit,compact),wideLimit,math.min(wideLimit,177),wideLimit,limit,math.min(limit,111),
+                math.min(limit,85)}) do
+                -- Reflow broader only if no ordinary local track fits.
+                -- Last resort: an in-window nearby gap beats drawing
+                -- above the character panel; retain its ownership cue.
+                if (i==6 and not longWeapon or i==8 and not longWeapon) and score and score<10000 then break end
+                local allowDistant=i>=8
+                local widthKey=allowDistant and -b or b
+                if not seen[widthKey] then
+                    seen[widthKey]=true
                     local pa=wrapNote(ui.detail,primary,b,size)
                     local pg=gem and wrapNote(ui.secondary,gem,b,size)
                     local pw=math.max(pa.width,pg and pg.width or 0)*s
                     local ph=(pa.height+(pg and pg.height+2 or 0))*s
-                    local px=bottom and mid-pw/2 or leftSide and r.r+gap or r.l-pw-gap
+                    local px=bottom and center-pw/2 or leftSide and r.r+gap or r.l-pw-gap
                     local ny=bottom and r.t+gap or (r.b+r.t-ph)/2
-                    local bx,by,overflow=notesPlace(px,pw,ph,ny,wall,blocked,bottom,s)
+                    local bx,by,overflow=notesPlace(px,pw,ph,ny,wall,blocked,bottom,s,allowDistant)
                     local broken=(pa.fractured or pg and pg.fractured) and 27*s or 0
                     -- A compact two-line note leaves room for its two
                     -- neighboring weapon labels, rather than forcing all
                     -- of them onto vertically remote shelf positions.
                     local wide=lane and math.max(0,pw-lane)*.35 or 0
                     local cost=(overflow and 10000 or 0)+math.abs(by-ny)*(bottom and 1.4 or 1)
-                        +math.abs(bx-px)*(bottom and .65 or 2.1)+ph*.65+broken+wide
+                        +math.abs(bx-px)*(bottom and .65 or 2.1)+ph*.65+broken+wide+(allowDistant and (longWeapon and 12 or 150) or 0)
                     if not score or cost<score then score,x,y,w,h,a,g=cost,bx,by,pw,ph,pa,pg end
-                    if not overflow and by==ny and bx==px and broken==0 and wide==0 then break end
+                    if not longWeapon and not overflow and by==ny and bx==px and broken==0 and wide==0 then break end
                 end
             end
             blocked[#blocked+1]={l=x,r=x+w,b=y,t=y+h}
@@ -537,21 +568,27 @@ local function packNotes(notes,native,wall,size)
             local closest=bottom and e.missing and g
             if g then drawTrack(ui,ui.gemRows,g,size,w/s,point,target,dx,dy+(closest and a.height+2 or 0),true) end
             drawTrack(ui,ui.detailRows,a,size,w/s,point,target,dx,dy+(not closest and g and g.height+2 or 0),
-                e.missing or e.primary=="")
+                e.missing or e.primary=="",e.peer)
     end
 end
-local function eligible(token,link,iLevel)
+local function eligible(token,link,iLevel,id)
     if not iLevel then return false end -- native item metadata is not ready
-    local _,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+    local reported,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
     local bucket=armorTargets[token]
     if bucket and bucket[inventory] and class==4 then
         if token=="BackSlot" then return sub==0 or sub==1 end
         return sub==1 or sub==2 or sub==3 or sub==4
     end
     if token=="SecondaryHandSlot" and inventory=="INVTYPE_SHIELD" then return class==4 and sub==6 end
-    if class==2 and melee[sub] then
-        if token=="MainHandSlot" then return inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_2HWEAPON" or inventory=="INVTYPE_WEAPONMAINHAND" end
-        if token=="SecondaryHandSlot" then return inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_WEAPONOFFHAND" end
+    if reported==id and class==2 and melee[sub] then
+        if token=="MainHandSlot" then
+            local one=oneHandMelee[sub]==true and (inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_WEAPONMAINHAND")
+            return one or (inventory=="INVTYPE_2HWEAPON" and not oneHandMelee[sub]),one
+        end
+        if token=="SecondaryHandSlot" then
+            local one=oneHandMelee[sub]==true and (inventory=="INVTYPE_WEAPON" or inventory=="INVTYPE_WEAPONOFFHAND")
+            return one,one
+        end
     end
     return false
 end
@@ -659,6 +696,7 @@ local function paint()
     items={}
     local wall
     local native,geometry,notes,visible={},{},{},{}
+    local entries,hands={},{}
     if checkDetail then
         local l,r,b,t
         for _,known in ipairs(slots) do
@@ -697,7 +735,7 @@ local function paint()
         if ui and ui.slot~=button then stopHover(ui);ui.frame:Hide();ui=nil;displays[token]=nil end
         local link=slot and safe(GetInventoryItemLink,"player",slot)
         local id,enchant=itemPayload(link)
-        local iLevel,label,gems,missing
+        local iLevel,label,gems,missing,oneHand
         if id then
             items[id]=true
             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
@@ -709,7 +747,13 @@ local function paint()
                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
                 if not label and enchant==0 and rules then
                     if scope and not tooltipUncertain then label,missing="Missing Scope",true
-                    elseif not ranged and eligible(token,link,iLevel) then label,missing="Missing Enchant",true end
+                    elseif not ranged then
+                        local valid,one=eligible(token,link,iLevel,id)
+                        local weapon=token=="MainHandSlot" or token=="SecondaryHandSlot"
+                        if valid and (not weapon or not tooltipUncertain) then
+                            label,missing,oneHand="Missing Enchant",true,one
+                        end
+                    end
                 end
             end
             local c=C_Item
@@ -723,24 +767,41 @@ local function paint()
         if badge or label or gems then
             if not ui then ui=make(button);displays[token]=ui end
             if ui.link~=link or ui.slotID~=slot then stopHover(ui) end
-            ui.link,ui.slotID=link,slot
+            ui.token,ui.link,ui.slotID=token,link,slot
+            local entry={token=token,side=side,button=button,ui=ui,badge=badge,
+                primary=label,gems=gems,missing=missing}
+            entries[#entries+1]=entry
+            if oneHand then hands[token]=entry end
+        elseif ui then stopHover(ui);ui.link,ui.slotID=nil,nil;ui.frame:Hide() end
+    end
+    -- Verify both hands independently before consolidating presentation.
+    -- A blank/unknown offhand, two-hander, shield or ranged item never
+    -- becomes a member of the dual-wield warning. Keep gems separate.
+    local main,off=hands.MainHandSlot,hands.SecondaryHandSlot
+    if main and off and main.ui.slotID~=off.ui.slotID then
+        main.peer=off.ui
+        off.primary,off.missing=nil,nil
+    end
+    for _,entry in ipairs(entries) do
+            local token,side,button,ui=entry.token,entry.side,entry.button,entry.ui
+            local badge,label,gems,missing,peer=entry.badge,entry.primary,entry.gems,entry.missing,entry.peer
             local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
             local levelText=badge and tostring(badge) or ""
             local hostWidth=safe(CharacterFrameLeftPaneHost and CharacterFrameLeftPaneHost.GetWidth,CharacterFrameLeftPaneHost)
             local signature=table.concat({side,tostring(scaleFor(button)),tostring(hostWidth),ilvlSize,noteSize,
                 levelText,label or "",gemText or "",
-                missing and "missing" or "known",geometry[token] and "packed" or "local"},"\031")
-            if ui.layout~=signature then
-                setup(ui,side,levelText,label or "",gemText or "",missing,ilvlSize,noteSize)
-                ui.layout=signature
+                missing and "missing" or "known",peer and "pair" or "",geometry[token] and "packed" or "local"},"\031")
+            if ui.layout~=signature or ui.peer~=peer then
+                setup(ui,side,levelText,label or "",gemText or "",missing,ilvlSize,noteSize,peer)
+                ui.layout,ui.peer=signature,peer
                 lastNoteLayout=nil
             end
             if wall and (label or gemText) and geometry[token] then
-                notes[#notes+1]={ui=ui,token=token,rect=geometry[token],primary=label or "",gems=gemText or "",missing=missing}
+                notes[#notes+1]={ui=ui,token=token,rect=geometry[token],primary=label or "",gems=gemText or "",
+                    missing=missing,peer=peer,peerRect=peer and geometry.SecondaryHandSlot}
             end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
             ui.frame:Show()
-        elseif ui then stopHover(ui);ui.link,ui.slotID=nil,nil;ui.frame:Hide() end
     end
     if wall then packNotes(notes,native,wall,noteSize) end
     for id in pairs(oldItems) do if not items[id] then requested[id]=nil end end
@@ -797,7 +858,7 @@ function AT.RefreshCharacterGear()
                 -- replacing the equipment. Only active player notes need it.
                 local _,detail=toggles()
                 if not plain(itemID) or itemID~="player" or not detail then return end
-                if hover and safe(GetInventoryItemLink,"player",hover.ui.slotID)~=hover.ui.link then stopHover() end
+                if hover and (not sameEquipped(hover.ui) or hover.peer and not sameEquipped(hover.peer)) then stopHover() end
             elseif event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LEAVING_WORLD" then hide();return
             elseif event=="PLAYER_EQUIPMENT_CHANGED" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
                 stopHover()

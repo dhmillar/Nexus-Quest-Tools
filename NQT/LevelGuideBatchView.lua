@@ -5199,9 +5199,17 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return "Objectives complete",("%d of %d reported objectives complete. Waiting for the game to confirm the hand-in.\n\n%s")
                 :format(n,n,table.concat(doneRows,"\n")),"objectives_settled",q,true,nil,table.concat(doneRows,"\n")
         end
+        local direction=q.status=="In log" and (ready==false or ready==0)
+            and safeTitle(read(AT.GetLevelGuideNextFieldDirection,q,rows))
+        local heading=direction and "Next field action" or "In progress"
+        local introduction=direction and direction.."\n\n" or ""
         if exactSet and #remaining>0 and #doneRows>0 then
-            return "In progress","Still to do\n"..table.concat(remaining,"\n").."\n\nCompleted objectives\n"
-                ..table.concat(doneRows,"\n"),"objectives",q,true
+            return heading,introduction.."Still to do\n"..table.concat(remaining,"\n")
+                .."\n\nCompleted objectives\n"..table.concat(doneRows,"\n"),"objectives",q,true
+        end
+        if direction then
+            local detail=#lines>0 and ("Current progress\n"..table.concat(lines,"\n")) or ""
+            return heading,detail~="" and introduction..detail or direction,"objectives",q,true
         end
         if #lines==0 and q.status=="In log" and ready~=true and ready~=1 then
             local brief=safeTitle(read(AT.GetLevelGuideHeldRecordedBrief,q))

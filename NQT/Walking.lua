@@ -1498,6 +1498,24 @@ local function pinChangedFloor(job)
 end
 -- Track only the active map pin. Both renderers share the quarter-second
 -- floor sample; position-gap refreshes do not restart the clock.
+-- A published ordinary walk can have a raw OpenMap continent
+-- placement only when it already resolved to a precise outdoor target.
+-- This is observation of ownership, not an arrival or route permit.
+local function overviewOpenSeamReceipt(s)
+    local raw,r,goal,open=s.rawPin,s.nativeProjection,s.target,s.openOwner
+    if s.road~=false or s.nativeOwner or s.nativeRawChart~=nil
+        or not goodPlace(raw) or (raw.map~=1414 and raw.map~=1415)
+        or not goodPlace(goal) or not goodPlace(open) or open.map~=raw.map or open.x~=raw.x or open.y~=raw.y
+        or not r or r.source~="openmap" or r.rawType~=(Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2)
+        or r.map~=raw.map or r.x~=raw.x or r.y~=raw.y
+        or not goodPlace(r.child) or r.child.map~=goal.map or r.child.x~=goal.x or r.child.y~=goal.y
+        or not rawequal(r.maps,C_Map)
+        or not rawequal(r.character,AT.char) or not rawequal(r.openSettings,AT.db)
+        or not rawequal(r.openOwner,openMapOwner) or not rawequal(r.openReader,openMapReader)
+        or not rawequal(r.openAPI,openMapAPISeen) or not rawequal(r.openAddon,openMapAddonSeen)
+        or not rawequal(r.openResolver,openMapResolverSeen) then return end
+    return raw,r
+end
 local function publishedPinChangedFloor(saved,quest,map)
     if quest~=WAYPOINT_ID or saved.quest~=quest then return false end
     local now=time()
@@ -1509,7 +1527,7 @@ local function publishedPinChangedFloor(saved,quest,map)
     local open,goal=saved.openOwner,saved.target
     local liveScope=open and goal and saved.road==false and not saved.nativeOwner
         and saved.nativeRawChart==nil and saved.map==map and goal.map~=map
-        and open.map==goal.map and open.x==goal.x and open.y==goal.y
+        and (open.map==goal.map and open.x==goal.x and open.y==goal.y or overviewOpenSeamReceipt(saved))
     local body,ownerMaps=liveScope and UnitPosition,liveScope and C_Map
     local z,world,px,py=currentFloorSample()
     -- The small-pocket anchor below intentionally keeps an older XY to
@@ -2322,7 +2340,8 @@ function AT.NoteQuestWalkingProgress(path, from, yards, segment)
         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
         local open=lastPublished.openOwner
         local directOpen=open and not lastPublished.nativeOwner and lastPublished.nativeRawChart==nil
-            and lastPublished.road==false and exactDryRetryGoal(open,lastPublished.target)
+            and lastPublished.road==false
+            and (exactDryRetryGoal(open,lastPublished.target) or overviewOpenSeamReceipt(lastPublished))
         if lastPublished.quest==WAYPOINT_ID and lastPublished.target and lastPublished.target.map~=from.map
             and (not open and lastPublished.nativeRawChart==lastPublished.target.map or directOpen)
             and finite(lastPublished.floorZ) then
@@ -3404,19 +3423,32 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         or saved.path.signedAlternative or saved.path.nearbyApproach then return false end
     local open,openRead=saved.openOwner,AT.GetManualTaxiWalkingPin
     local aliasEnd
+    local overview,scope
     if open then
-        -- A direct raw OpenMap location, not a normalized overview or
-        -- unloaded placeholder, must own the same complete route.
+        -- A direct placement still uses the original proof. An exact
+        -- continent placement needs its own fresh positive native child
+        -- and full route endpoint evidence below; no cached blank.
         local raw=cache.directManualRaw
+        if not raw then
+            overview,scope=overviewOpenSeamReceipt(saved)
+            raw=overview
+            local c=cache.nativeProjection
+            if not overview or not exactDryRetryGoal(cache.rawPin,overview) or not c or c.source~="openmap"
+                or not exactDryRetryGoal(c.child,saved.target) or not rawequal(c.maps,scope.maps)
+                or not rawequal(c.openOwner,scope.openOwner) or not rawequal(c.openReader,scope.openReader)
+                or not rawequal(c.openAPI,scope.openAPI) or not rawequal(c.openAddon,scope.openAddon)
+                or not rawequal(c.openResolver,scope.openResolver) then return false end
+        end
         if saved.nativeOwner or saved.nativeRawChart~=nil or nativeRoutingOwner
             or saved.road~=false or saved.path.roadAware~=false or saved.path.observedApproach
             or saved.path.verifiedTurnInApproach or not finite(r.openEpoch) or r.openEpoch~=nativePinPlacementRevision
             or not rawequal(r.openOwner,open) or not exactDryRetryGoal(open,raw)
-            or not exactDryRetryGoal(raw,saved.target) or raw.map~=from.map
+            or (not overview and not exactDryRetryGoal(raw,saved.target)) or saved.target.map~=from.map
             or not clean(openRead) or type(openRead)~="function" then return false end
         local terminal=saved.path.waypoints[#saved.path.waypoints]
-        if not sameExactSurvey(raw,terminal) then
-            if not goodPlace(terminal) or terminal.map==raw.map then return false end
+        local goal=overview and saved.target or raw
+        if not sameExactSurvey(goal,terminal) then
+            if overview or not goodPlace(terminal) or terminal.map==raw.map then return false end
             aliasEnd=terminal
         end
     elseif not saved.nativeOwner or saved.nativeRawChart~=from.map then return false end
@@ -3471,12 +3503,45 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local get,has,best,pose,forward,back,hit=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,
         maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetMapInfoAtPosition
     local info,city,body=maps.GetMapInfo,maps.IsCityMap,UnitPosition
+    local function liveOverview()
+        if not overview then return true end
+        local c=cache.nativeProjection
+        local goal=saved.target
+        local cell=AT.IsBundledRawStockWaypointCell
+        local function providers()
+            return rawequal(back,maps.GetMapPosFromWorldPos) and rawequal(forward,maps.GetWorldPosFromMapPos)
+                and rawequal(hit,maps.GetMapInfoAtPosition) and rawequal(info,maps.GetMapInfo)
+                and rawequal(city,maps.IsCityMap) and rawequal(cell,AT.IsBundledRawStockWaypointCell)
+        end
+        if overview.map~=root or not zoneChart(goal.map) or not providers()
+            or not rawequal(scope.forward,forward) or not rawequal(scope.inverse,back)
+            or not rawequal(scope.hit,hit) or not rawequal(scope.info,info)
+            or not rawequal(c.forward,forward) or not rawequal(c.inverse,back)
+            or not rawequal(c.hit,hit) or not rawequal(c.info,info)
+            or scope.world~=world or c.world~=world or scope.openBuild~=build or c.openBuild~=build
+            or not rawequal(scope.get,get) or not rawequal(c.get,get)
+            or not rawequal(scope.openNativeHas,has) or not rawequal(c.openNativeHas,has)
+            or not rawequal(scope.openBest,best) or not rawequal(c.openBest,best)
+            or not rawequal(scope.openPose,pose) or not rawequal(c.openPose,pose)
+            or not rawequal(scope.openBody,body) or not rawequal(c.openBody,body) then return false end
+        local x,y=toWorld(overview)
+        local X,Y=toWorld(goal)
+        if not x or not X or (x-X)^2+(y-Y)^2>1e-10 then return false end
+        local u,v=inverse(root,x,y)
+        local U,V=inverse(goal.map,x,y)
+        return u and U and math.abs(u-overview.x)<=1e-10 and math.abs(v-overview.y)<=1e-10
+            and math.abs(U-goal.x)<=1e-10 and math.abs(V-goal.y)<=1e-10
+            and typed(safe(hit,root,u,v),goal.map,zone,root) and safe(cell,goal,world,x,y)==true
+            and typed(safe(info,root),root,kind and kind.Continent or 2,947) and zoneChart(goal.map)
+            and providers()
+    end
     local function samePin()
         local q,source=safe(AT.GetWalkingNavigationID)
         if open then
             if not (finite(q) and q==WAYPOINT_ID and clean(source) and source=="waypoint") then return false end
-            local p,owner,epoch,kind=safe(openRead,id)
-            return clean(p) and goodPlace(p) and exactDryRetryGoal(p,saved.target)
+            local p,owner,epoch,kind=safe(openRead,overview and root or id)
+            return clean(p) and goodPlace(p) and exactDryRetryGoal(p,overview or saved.target)
+                and liveOverview()
                 and clean(kind) and kind=="openmap" and rawequal(owner,open) and rawequal(openMapWalkOwner,open)
                 and finite(epoch) and epoch==r.openEpoch and epoch==nativePinPlacementRevision
                 and not nativeRoutingOwner and rawequal(openRead,AT.GetManualTaxiWalkingPin)
@@ -3576,6 +3641,15 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     -- answering must not authorize painting the old ground segment.
     local readable,native=pcall(get)
     if not readable or not clean(native) or native~=nil then return false end
+    if overview then
+        -- The final metadata checks above run after a provider read.
+        -- Reconfirm the exact raw point after them, not just the same
+        -- reader function, before permitting the old suffix to paint.
+        local latest,owner,epoch,mode=safe(openRead,root)
+        if not goodPlace(latest) or not exactDryRetryGoal(latest,overview)
+            or not rawequal(owner,open) or not finite(epoch) or epoch~=r.openEpoch
+            or not clean(mode) or mode~="openmap" then return false end
+    end
     local Z,J,X,Y=currentFloorSample()
     return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
         and current() and providers() and r.openEpoch==nativePinPlacementRevision
