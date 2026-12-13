@@ -8656,9 +8656,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local fresh=self:RefreshLevelingActivity()
         for _,activity in ipairs(fresh and fresh.ranked or {}) do
             if activity.kind=="dungeon" then
-                if AT.SameLevelingActivityChoice(before,activity) then return activity end
+                if AT.SameLevelingActivityChoice(before,activity)
+                    and (not before.dungeonRewardCourse or AT.SameLevelingDungeonRewardCourse(before.dungeonRewardCourse,activity.dungeonRewardCourse)) then
+                    return activity
+                end
                 for _,alt in ipairs(fresh.prepOptions and fresh.prepOptions[activity.id] or {}) do
-                    if AT.SameLevelingActivityChoice(before,alt) then return alt end
+                    if not before.dungeonRewardCourse and AT.SameLevelingActivityChoice(before,alt) then return alt end
                 end
             end
         end
@@ -8894,17 +8897,28 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local actor,place=read(AT.GetLevelingFieldFinish,first.questID)
         actor,place=safeTitle(actor),safeTitle(place)
         local upper=picked.readiness and picked.readiness.upperAccessCheck
-        local steps={first,
-            {kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
-                detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
-                routeEvidence="unknown"},
-            {kind="objectives",title="Review objectives",detail=goal or "Check the quest log after accepting.",routeEvidence="unknown"},
-            {kind="turnin",title=actor and place and (actor.." in "..place) or "Check the quest log",
-                detail=actor and place and "Recorded recipient only." or "Verify the recipient after objectives.",routeEvidence="unknown"}}
+        local steps={first}
+        local course=picked.dungeonRewardCourse
+        if course then
+            for _,q in ipairs(course.own.members) do
+                if q.questID~=first.questID then
+                    steps[#steps+1]={kind="pickup",title=q.name,questID=q.questID,
+                        detail="Also pick up from "..q.actor..". No checked route.",routeEvidence="unknown"}
+                end
+            end
+        end
+        steps[#steps+1]={kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
+            detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
+            routeEvidence="unknown"}
+        steps[#steps+1]={kind="objectives",title="Review objectives",detail=course and "Complete the listed dungeon quests. One run is not verified."
+            or goal or "Check the quest log after accepting.",routeEvidence="unknown"}
+        steps[#steps+1]={kind="turnin",title=course and "Hand in the listed quests" or actor and place and (actor.." in "..place) or "Check the quest log",
+            detail=course and "XP is paid separately when each quest is handed in." or actor and place and "Recorded recipient only."
+                or "Verify the recipient after objectives.",routeEvidence="unknown"}
         return {kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
-            blockers=picked.blockers,token=picked.token}
+            dungeonRewardCourse=picked.dungeonRewardCourse,blockers=picked.blockers,token=picked.token}
     end
     local function nextDungeonAlternatives(activity)
         for _,p in ipairs(activity and activity.ranked or {}) do

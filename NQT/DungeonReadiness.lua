@@ -1045,6 +1045,94 @@ local function comparePrepContact(p,owner,guid,map)
         and xy(field(p,"x"),field(p,"y")) and (method=="gossip" or method=="greeting" or method=="detail" or method=="map_offer")
 end
 
+
+-- Compare only a complete small set of distinct current map offers.
+-- A cache of reported quest rewards is not a cleared instance, route,
+-- or proof that these quests finish together in one visit.
+local splitOrGatedRuns={[189]=true,[229]=true,[429]=true,[329]=true,[2959]=true}
+local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map)
+    local arrival,entry=plan.arrival,plan.entry
+    local slots=field(context,"slots")
+    if not (positive(slots) and slots>=2 and context.rawMapID==map and context.raid==false
+        and context.inInstance==false and context.onTaxi==false and title(place.name)
+        and plan.accessStatus=="not_verified" and not splitOrGatedRuns[arrival.instanceID]
+        and not entry.territoryWarning and positive(entry.mapID)
+        and positive(plan.readyPickupCount) and plan.readyPickupCount<=math.min(3,slots)
+        and plan.openPickup==nil and not (plan.aboveBand or plan.belowBand)) then return end
+    local known=AT.ForeverLevelGuideQuests
+    local Q=C_QuestLog
+    local db=AT.NQTDB or {}
+    local members,ids,variants,items={},{},{},{}
+    local function hasDependency(from,to)
+        local left,seen={from},{}
+        for i=1,32 do
+            if #left==0 then return false end
+            local q=table.remove(left)
+            if q==to then return true end
+            if not seen[q] then
+                seen[q]=true
+                local direct=safe(AT.GetLevelGuideDungeonPrerequisite,q,field(known,q),place)
+                local a=field(field(db,"RecordedStartPrerequisites"),q) or {}
+                local b=field(field(db,"GuideChainPredecessors"),q) or {}
+                local c=field(direct,9) or {}
+                for _,t in ipairs({a,b,c}) do
+                    for _,prior in ipairs(t) do
+                        if not positive(prior) or #left>=32 then return true end
+                        left[#left+1]=prior
+                    end
+                end
+            end
+        end
+        return #left>0
+    end
+    for _,r in ipairs(plan.rows) do
+        -- The base census marks later offers `batch` before this comparison.
+        -- Do not call its in-slot subset the full set of confirmed pickups.
+        if r.state=="pending" and field(r.quest,"waitingForSpace")=="batch" then return end
+        if r.state=="pickup" then
+            local q,p,id=r.quest,r.proof,r.questID
+            local def=field(known,id)
+            local names=safe(AT.ForeverDungeonsForQuest,id)
+            local objectives=field(def,10)
+            if not (r.stillUnheld and comparePrepContact(p,owner,guid,map) and p.method=="map_offer"
+                and field(q,"confirmed")==true and field(q,"held")==false and field(q,"fits")==true
+                and field(q,"verifiedLevel")==true and positive(field(q,"min")) and field(def,1)==q.min
+                and context.level>=q.min and field(def,4)==81 and field(def,9)==q.name
+                and title(q.name) and positive(field(q,"exactXP")) and field(snapshot.completed,id)==false
+                and not (q.lowXP or q.journeyFailed or q.journeyUnavailable or q.waitingForSpace
+                    or q.journeyActiveRepeat or q.journeyCarriedStartItem or q.levelingPayoutDelay
+                    or q.levelingReputationDelay or q.levelingStandingGoal or q.dungeonNeedsPrior
+                    or q.waitingForWool or q.waitingForSilk
+                    or field(AT.ForeverLevelingCompletionWindows,id) or field(field(owner,"levelGuideTurnIns"),id))
+                and not AT.IsLevelingUpperBlackrockPrep(id,place.id)
+                and safe(AT.IsLevelingRazorfenExteriorQuest,id,place.id)~=true
+                and usable(names,"table") and #names==1 and names[1]==place.name and usable(objectives,"table")
+                and #objectives<=8 and not ids[id] and not variants[q.name]
+                and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+                and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsQuestTrivial,id)==false
+                and safe(Q and Q.IsRepeatableQuest,id)==false and safe(Q and Q.GetRequiredMoney,id)==0) then return end
+            for _,m in ipairs(members) do
+                if hasDependency(id,m.questID) or hasDependency(m.questID,id) then return end
+            end
+            -- Quest items for two payouts cannot be treated as separate
+            -- just because the two pickups appear at different contacts.
+            for _,o in ipairs(objectives) do
+                if field(o,1)==2 then
+                    local item=field(o,2)
+                    if not positive(item) or items[item] and items[item]~=id then return end
+                    items[item]=id
+                elseif field(o,1)~=1 then return end
+            end
+            ids[id],variants[q.name]=true,true
+            members[#members+1]={questID=id,name=q.name,xp=q.exactXP,actor=p.actor,entity=p.entity,x=p.x,y=p.y}
+        end
+    end
+    if #members~=plan.readyPickupCount then return end
+    table.sort(members,function(a,b)return a.questID<b.questID end)
+    return {owner=owner,guid=guid,faction=context.faction,level=context.level,mapID=map,
+        placeID=place.id,instanceID=arrival.instanceID,entryMap=entry.mapID,members=members}
+end
+
 function AT.CollectLevelingDungeonActivities(snapshot,context)
     local list={}
     local owner,guid,map=field(context,"owner"),field(context,"guid"),field(context,"mapID")
@@ -1054,6 +1142,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
         or not positive(map) or snapshot.currentMap~=map
         or field(context,"level")~=snapshot.level or not number(snapshot.level) or snapshot.level>=60
         or field(context,"faction")~=safe(UnitFactionGroup,"player") then return list end
+    local courses={}
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
@@ -1112,6 +1201,9 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                         actorGUID=inPerson and openDetailActor or nil,
                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
                 local primary=list[#list]
+                if checked and not (above or below or inPerson or plan.openPickup) then
+                    courses[#courses+1]={primary=primary,plan=plan,place=place}
+                end
                 local shown=plan.openPickup
                 if checked and not (above or below or inPerson) and not mixed and shown and shown.questID~=step.questID
                     and context.rawMapID==map and comparePrepContact(p,owner,guid,map)
@@ -1218,6 +1310,13 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                     end
                 end
             end
+        end
+    end
+    -- Do not perform quest-by-ID comparisons for an unpaired pickup
+    -- or an overlarge cohort. These reuse the existing offer census.
+    if context.aboveBandDungeonPrep~=false and #courses>=2 and #courses<=4 then
+        for _,c in ipairs(courses) do
+            c.primary.dungeonXP=dungeonPickupsForLevel(c.plan,c.place,snapshot,context,owner,guid,map)
         end
     end
     table.sort(list,function(a,b) return a.id<b.id end)

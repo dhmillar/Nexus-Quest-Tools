@@ -4951,6 +4951,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
+        local methods=call(AT.GetRankQuestSuppliedToolMethods,row.id,list)
+        for _,method in ipairs(is(methods,"table") and methods or {}) do
+            add("Tool method: "..method,0,.56,.86,.83)
+        end
         local missingTool=call(AT.GetRankQuestMissingToolHint,row.id,list)
         if is(missingTool,"string") then add(missingTool,0,1,.68,.40) end
         local nextAction=call(AT.GetRankQuestHeldItemStep,row.id,list) or landmarkHint

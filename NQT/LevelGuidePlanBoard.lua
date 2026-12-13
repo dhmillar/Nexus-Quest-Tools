@@ -58,6 +58,8 @@ local function samePreview(a,b)
         end
         if (p.prepContactCompare or p.inPerson) and p.exactPickupXP~=q.exactPickupXP then return false end
     end
+    if (a.dungeonRewardCourse or b.dungeonRewardCourse)
+        and not AT.SameLevelingDungeonRewardCourse(a.dungeonRewardCourse,b.dungeonRewardCourse) then return false end
     -- Match all four displayed steps, including grouped pickup labels.
     -- A new member or later contact is a new preview even if the first
     -- quest and its verified point have not changed.
@@ -457,6 +459,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 box(c.accent,c,9,4,33,2)
                 local fieldW=width-24
                 local dungeon=p and p.kind=="dungeon"
+                local dungeonXP=dungeon and p.dungeonRewardCourse
                 local aboveBand=dungeon and p.readiness and p.readiness.prepAboveBand
                 local belowBand=dungeon and p.readiness and p.readiness.prepBelowBand
                 local bag=p and p.kind=="bag"
@@ -516,6 +519,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     risk=p.provenance and p.provenance.reward=="gated" and "Reputation required for payout"
                         or "Payout only after completing the quest"
                 end
+                if dungeonXP then
+                    avail=("%d verified quest pickups"):format(#dungeonXP.own.members)
+                    xp=("First quest: %s XP after hand-in"):format(numbers(int(p.evidence.reportedXP)))
+                    risk=("%s XP after all hand-ins / %s needed"):format(numbers(dungeonXP.amount),numbers(dungeonXP.gap))
+                end
                 if chapter then avail=avail..("  /  %d conditional follow-up%s"):format(#chapter,#chapter==1 and "" or "s") end
                 fieldText(c.available,c,12,53,fieldW,16,p and avail or "")
                 fieldText(c.xp,c,12,71,fieldW,16,p and xp or "")
@@ -535,6 +543,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         or belowBand and "Below the normal run range. Pick up only; entry not verified."
                         or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
                         or party..". Entry and travel not verified."
+                end
+                if dungeonXP then
+                    note=("%s: %s XP. Entry, travel and one run unverified.")
+                        :format(dungeonXP.comparedTitle,numbers(dungeonXP.comparedXP))
                 end
                 if bag and p.disposition=="actionable" then note="No route needed to open the item. Use it in your bags." end
                 if short then note="Returns to Auto after the quest closes or you level." end

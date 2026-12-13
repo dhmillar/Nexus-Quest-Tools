@@ -364,6 +364,80 @@ local function comparePrepContacts(context,base,raw,options)
     return chosen,true,chosen~=base and chosen.token.method=="map_offer" or nil
 end
 
+
+local function preparedDungeonXP(c,p,witness)
+    local t=p.token
+    if not (type(witness)=="table" and type(t)=="table" and t.method=="map_offer"
+        and t.inPerson~=true and not (p.readiness.prepAboveBand or p.readiness.prepBelowBand
+            or p.readiness.upperAccessCheck or p.readiness.entry=="blocked")
+        and witness.owner==c.owner and witness.guid==c.guid and witness.faction==c.faction
+        and witness.level==c.level and witness.mapID==c.mapID and witness.mapID==c.rawMapID
+        and witness.placeID==t.placeID and id(witness.instanceID) and id(witness.entryMap)
+        and type(witness.members)=="table" and #witness.members>=1 and #witness.members<=min(3,c.slots)) then return end
+    local found,total,prior=false,0,0
+    for _,m in ipairs(witness.members) do
+        if not (id(m.questID) and m.questID>prior and id(m.xp) and text(m.name) and text(m.actor)
+            and id(m.entity) and coordinate(m.x) and coordinate(m.y)) then return end
+        if m.questID==t.questID then
+            if m.actor~=t.actor or m.entity~=t.entity or m.x~=t.x or m.y~=t.y or m.xp~=p.evidence.reportedXP then return end
+            found=true
+        end
+        prior=m.questID;total=total+m.xp
+    end
+    if found and id(total) then return total end
+end
+
+local function promoteDungeonXP(c,admitted,prepared,open)
+    if not (c.aboveBandDungeonPrep~=false and id(c.slots) and c.slots>=2 and n(c.xp) and id(c.xpMax) and c.xp<c.xpMax
+        and c.rawMapID==c.mapID and c.inInstance==false and c.onTaxi==false and c.raid==false) then return end
+    local gap=c.xpMax-c.xp
+    local first,possible
+    for i,p in ipairs(admitted) do
+        if p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable" then
+            -- An exact current dialogue retains its established review
+            -- behavior, even when it is an alternative to a mapped stop.
+            if p.token and p.token.inPerson or open[p.id] then return end
+            local proof=prepared[p.id]
+            local total=preparedDungeonXP(c,p,proof)
+            if not first then
+                if not total or total>=gap then return end
+                first={index=i,plan=p,total=total,proof=proof}
+            elseif total and total>=gap and #proof.members>=2 then
+                if possible then return end -- no tie-break based on trip or run length
+                possible={index=i,plan=p,total=total,proof=proof}
+            end
+        end
+    end
+    if possible and first then
+        possible.plan.dungeonRewardCourse={amount=possible.total,gap=gap,own=possible.proof,
+            compared=first.proof,comparedXP=first.total,comparedTitle=first.plan.title}
+        -- Only exchange the two dungeon prep positions; never outrank
+        -- an independently chosen outdoor expedition or another kind.
+        admitted[first.index],admitted[possible.index]=possible.plan,first.plan
+    end
+end
+
+function AT.SameLevelingDungeonRewardCourse(a,b)
+    if a==b then return true end
+    if not (type(a)=="table" and type(b)=="table") then return false end
+    for _,k in ipairs({"amount","gap","comparedXP","comparedTitle"}) do
+        if a[k]~=b[k] then return false end
+    end
+    for _,part in ipairs({"own","compared"}) do
+        local x,y=a[part],b[part]
+        if type(x)~="table" or type(y)~="table" or type(x.members)~="table" or type(y.members)~="table" or #x.members~=#y.members then return false end
+        for _,k in ipairs({"owner","guid","faction","level","mapID","placeID","instanceID","entryMap"}) do
+            if x[k]~=y[k] then return false end
+        end
+        for i,m in ipairs(x.members) do
+            for _,k in ipairs({"questID","name","actor","entity","xp","x","y"}) do
+                if m[k]~=y.members[i][k] then return false end
+            end
+        end
+    end
+    return true
+end
+
 -- Input is observation, not a capability. Decisions are stateless: the
 -- same inputs return the same reason and ordering without a saved plan.
 function AT.DecideLevelingActivity(context,candidates)
@@ -373,6 +447,7 @@ function AT.DecideLevelingActivity(context,candidates)
         return out
     end
     local admitted,unique,comparedPrep={},{},{}
+    local dungeonXP,dungeonOpen={},{}
     for _,p in ipairs(type(candidates)=="table" and candidates or {}) do
         local nextPlan=normalize(context,p)
         if nextPlan and (nextPlan.kind~="dungeon" or context.dungeons==true) and not unique[nextPlan.id] then
@@ -405,7 +480,9 @@ function AT.DecideLevelingActivity(context,candidates)
                     -- input to the mapped recommendation or party ranking.
                     table.insert(options,1,open)
                     different=true -- same proven chart, not necessarily the same exact stop
+                    dungeonOpen[chosen.id]=true
                 end
+                dungeonXP[chosen.id]=p.dungeonXP
                 if #options>0 then out.prepOptions[chosen.id]=options end
                 if different then out.prepDifferentContacts[chosen.id]=true end
                 nextPlan=chosen
@@ -424,6 +501,7 @@ function AT.DecideLevelingActivity(context,candidates)
         if a.steps[1].questID~=b.steps[1].questID then return (a.steps[1].questID or 0)<(b.steps[1].questID or 0) end
         return a.id<b.id
     end)
+    promoteDungeonXP(context,admitted,dungeonXP,dungeonOpen)
     -- Read the normal leading courier before next-action comparisons
     -- reorder it. Bound this to already-admitted outdoor alternatives.
     local leading=admitted[1]
@@ -476,7 +554,10 @@ function AT.DecideLevelingActivity(context,candidates)
     elseif first.stage=="bag_start" then
         out.reasonCode,out.reason="bag_start","Open the verified quest-starting item in your bags. No travel is needed to start."
     elseif first.stage=="prep" then
-        if first.readiness.prepAboveBand then
+        if first.dungeonRewardCourse then
+            out.reasonCode,out.reason="dungeon_quest_xp",
+                "Confirmed dungeon quests could cover your next level after hand-ins. Check entry, party and travel."
+        elseif first.readiness.prepAboveBand then
             out.reasonCode,out.reason="local_prep_above_band","This quest still pays XP. The dungeon run is outside your recommended level range."
         elseif first.readiness.prepBelowBand then
             out.reasonCode,out.reason="local_prep_below_band","Pick up the quest now if you want it for later. Dungeon entry and party readiness are not verified."

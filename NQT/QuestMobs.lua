@@ -6096,3 +6096,142 @@ function AT.GetQuestMobProfile(name)
 end
 
 
+-- Passive methods for an exact active Forever quest and its supplied tool.
+-- Efficient Games b71346 English native quest templates, CC BY 4.0. See README.
+do
+local methods={
+    [55]={"Morbent Fel",10,"ffffffffffffffff","",0,7297,{{381322,1200,0,1,"Morbent Fel slain","Use Morbent's Bane on Morbent Fel to strip his protection before fighting him."},{381323,7297,1,1,"Morbent's Bane",""}}},
+    [717]={"Tremors of the Earth",3,"ffffffffffffffff","",0,4640,{{380449,4615,1,1,"Blacklash's Bindings","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380450,4645,1,1,"Chains of Hematus","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380451,4640,1,1,"Sign of the Earth",""}}},
+    [793]={"Broken Alliances",3,"ffffffffffffffff","",0,4640,{{380736,4615,1,1,"Blacklash's Bindings","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380737,4645,1,1,"Chains of Hematus","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380738,4640,1,1,"Sign of the Earth",""}}},
+    [992]={"Gadgetzan Water Survey",440,"ffffffffffffffff","",0,8584,{{381299,8585,1,1,"Tapped Dowsing Widget","Use the Untapped Dowsing Widget beside the pool at Sandsorrow Watch."}}},
+    [1016]={"Elemental Bracers",331,"ffffffffffffffff","",0,5456,{{381063,5455,1,1,"Divined Scroll","Collect 5 Intact Elemental Bracers, then use the Divining Scroll to make the Divined Scroll."}}},
+    [1858]={"The Shattered Hand",0,"0000000000000082","Horde",4,7209,{{381209,7295,1,1,"Tazan's Logbook","Get Tazan's Key from Gamon at the tavern, then use it on Tazan's Satchel to retrieve the logbook."}}},
+    [2926]={"Gnogaine",133,"ffffffffffffffff","",0,9283,{{382266,9284,1,1,"Full Leaden Collection Phial","Use the Empty Leaden Collection Phial on an Irradiated Invader or Irradiated Pillager in Gnomeregan."}}},
+    [3785]={"Morrowgrain Research",1657,"ffffffffffffffff","",0,11020,{{381627,11040,1,10,"Morrowgrain","Use the Evergreen Pouch with a packet of Tharlendis Seeds and 2 Un'Goro Soil to try to grow Morrowgrain."}}},
+    [3786]={"Morrowgrain Research",1638,"ffffffffffffffff","",0,11020,{{381819,11040,1,10,"Morrowgrain","Use the Evergreen Pouch with a packet of Tharlendis Seeds and 2 Un'Goro Soil to try to grow Morrowgrain."}}},
+    [4441]={"Felbound Ancients",361,"55155555b1354c4d","Alliance",0,11682,{{381937,5646,1,1,"Vial of Blessed Water","Use Eridan's Vial at the Temple of the Moon in Darnassus to collect blessed water."}}},
+    [4962]={"Shard of a Felhound",0,"ffffffffffffffff","",9,12647,{{381911,12647,1,1,"Felhas Ruby",""},{381912,12648,1,1,"Imprisoned Felhound Spirit","In Desolace, weaken a felhound until it is nearly dead, then use the Felhas Ruby to capture its spirit."}}},
+    [4963]={"Shard of an Infernal",0,"ffffffffffffffff","",9,12646,{{382302,12646,1,1,"Infus Emerald",""},{382303,12649,1,1,"Imprisoned Infernal Spirit","In Desolace, weaken an infernal until it is nearly dead, then use the Infus Emerald to capture its spirit."}}},
+    [5801]={"Fire Plume Forged",440,"ffffffffffffffff","",0,14644,{{383766,14645,1,1,"Unfinished Skeleton Key","Bring 2 Thorium Bars to the lava lake atop Fire Plume Ridge. Use the Skeleton Key Mold there."}}},
+    [5802]={"Fire Plume Forged",440,"ffffffffffffffff","",0,14644,{{383718,14645,1,1,"Unfinished Skeleton Key","Bring 2 Thorium Bars to the lava lake atop Fire Plume Ridge. Use the Skeleton Key Mold there."}}},
+    [6022]={"To Kill With Purpose",139,"ffffffffffffffff","",0,15454,{{383927,15448,1,1,"Coagulated Rot","Collect 7 fresh Living Rot from the Scourge in Corin's Crossing within 10 minutes, then grind it with the Mortar and Pestle."}}},
+    [6127]={"The Principal Source",0,"aa2aaaaa4e0ab3b2","Horde",11,15842,{{380443,15843,1,1,"Filled Dreadmist Peak Sampler","Use the Empty Dreadmist Peak Sampler at the pool on top of Dreadmist Peak, northwest of the Crossroads."}}},
+    [6621]={"King of the Foulweald",331,"ffffffffffffffff","",0,16972,{{382592,16976,1,1,"Murgut's Totem","Plant Karang's Banner on the Foulweald Totem Mound and defend the banner. Defeat Chief Murgut when he appears."}}},
+    [7603]={"Kroshius' Infernal Core",0,"ffffffffffffffff","",9,18626,{{383611,18625,1,1,"Kroshius' Infernal Core","Use Fel Fire on Kroshius' remains in Shatter Scar Vale, then defeat the reanimated infernal."}}},
+    [7640]={"Exorcising Terrordale",0,"ffffffffffffffff","",2,18752,{{383786,14564,0,25,"Terrordale Spirit slain","Use the Exorcism Censer over green disturbances in Terrordale to bring out the spirits."},{383787,18752,1,1,"Exorcism Censer",""}}},
+    [91548]={"Vek'zol",4,"aa2aaaaa4e0ab3b2","Horde",0,246778,{{462963,246780,1,1,"Heart of Vek'zol","Use the Sin'dorei Tome of Summoning at the Altar of Storms in the Blasted Lands to summon Vek'zol."}}},
+    [91685]={"Ley of the Land",16,"aa2aaaaa4e0ab3b2","Horde",0,247238,{{463174,246938,1,1,"Tear of Mennar","Use the Mana-Siphoning Wand on the rift above Lake Mennar."}}},
+    [92591]={"Final Death",616,"55155555b1354c4d","Alliance",0,274411,{{465179,268573,1,1,"Reanimator's Amulet","Use the Survivor's Torch on the Bone Pile in the ruins to draw out the Scourge Reanimator."}}},
+    [92592]={"Final Death",616,"aa2aaaaa4e0ab3b2","Horde",0,274411,{{465180,268573,1,1,"Reanimator's Amulet","Use the Survivor's Torch on the Bone Pile in the ruins to draw out the Scourge Reanimator."}}},
+    [92742]={"Testing the Wells",40,"55155555b1354c4d","Alliance",0,254545,{{465707,254546,1,1,"Jansen Stead Water Sample","Use the Well Water Sample Kit at the well on the Jansen Stead."},{465708,254547,1,1,"Molsen Farm Water Sample","Use the Well Water Sample Kit at the well on the Molsen Farm."},{465709,254545,1,1,"Well Water Sample Kit",""}}},
+    [96105]={"King of the Wild Plains",16591,"aa2aaaaa4e0ab3b2","Horde",0,271779,{{477630,281052,1,1,"Ombassa's Hide","Use the Tallstrider Call on the hill south, where the lions dwell. Defeat Ombassa to collect the hide."},{472314,271779,1,1,"Tallstrider Call",""}}},
+    [98216]={"Understanding Our Present",11,"55155555b1354c4d","Alliance",0,279996,{{477035,279993,1,1,"Titanic Keystone","Use the Goaz Stone near the Warder in the excavation to activate it before fighting for the Titanic Keystone."}}},
+    [98310]={"Gleaning Our Future",11,"55155555b1354c4d","Alliance",0,280394,{{477338,280395,1,1,"Heart of Ados","Use the Goaz Stone near Ados at the Dragonmaw Gates by Grim Batol."},{477339,280396,1,1,"Heart of Modr","Use the Goaz Stone near Modr just outside Dun Modr."},{477340,280397,1,1,"Heart of Golm","Use the Goaz Stone near Golm beneath Grim Batol, east of Dun Algaz."},{477341,280398,1,1,"Heart of Neru","Use the Goaz Stone near Neru behind Direforge Hill, to the northeast."}}},
+    [99258]={"Mana Mania",16651,"ffffffffffffffff","",0,286648,{{479767,276401,0,1,"Nascent Pylon Protector slain","Throw the Depleted Crystal Heart into an Unstable Mana Rift in Shen'dralas. Fight the resulting protector if one appears."}}},
+}
+local statuses={"ReadyForTurnIn","IsComplete","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}
+local function clear(v)
+    return public(v,"nil") or public(v,"boolean") and not v or public(v,"number") and v==0
+end
+local function caption(text,r)
+    if not public(text,"string") or #text>200 then return end
+    local bad
+    local s=text:gsub("|Hitem:(%d+)[^|]*|h%[([^]]+)%]|h",function(link,name)
+        if r[3]~=1 or tonumber(link)~=r[2] then bad=true end
+        return name
+    end)
+        :gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    if bad or s:find("[|%c]") then return end
+    return cleanObjective(s),s
+end
+local function fits(o,r)
+    if not public(o,"table") or not public(o.type,"string")
+        or o.type~=(r[3]==1 and "item" or "monster") or not public(o.finished,"boolean") then return end
+    for _,k in ipairs({"objectiveType","typeID","typeId"}) do
+        if not public(o[k],"nil") and (not public(o[k],"number") or o[k]~=r[3]) then return end
+    end
+    if not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldGenericSubject,r[2]) then return end
+    local fam=r[3]==1 and fieldItemSubject or fieldNPCSubject
+    if not nativeActionIdentity(o,fam,r[2]) then return end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fam then for _,k in ipairs(family) do if not public(o[k],"nil") then return end end end
+    end
+    local cap,visible=caption(o.text,r)
+    if not cap then return end
+    local wanted=r[5]:lower()
+    if cap~=wanted then
+        local npc=r[3]==0 and killSubject(wanted)
+        local seen=npc and (killSubject(cap) or cap)
+        if not npc or seen~=npc and seen~=npc.."s" then return end
+    end
+    local have,need=o.numFulfilled,o.numRequired
+    if not public(have,"number") or not public(need,"number")
+        or need~=r[4] or have%1~=0 or have<0 or have>need or o.finished~=(have==need) then return end
+    local a,b=visible:match("^%s*(%d+)%s*/%s*(%d+)[%s:]+")
+    if not a then a,b=visible:match("(%d+)%s*/%s*(%d+)%)?%s*$") end
+    if a and (tonumber(a)~=have or tonumber(b)~=need) then return end
+    return true
+end
+function AT.GetRankQuestSuppliedToolMethods(qid,list)
+    local p=pos(qid) and methods[qid]
+    if not p or not english() or not public(list,"table") or #list~=#p[7] then return end
+    local build,v=cohortClientBuild()
+    if build~=71346 or v~="1.60.1" then return end
+    local q=C_QuestLog
+    if not q or value(q.IsOnQuest,qid)~=true then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] then return end
+    local ix=value(q.GetLogIndexForQuestID,qid)
+    local info=pos(ix) and value(q.GetInfo,ix)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] or not clear(info.isComplete) or not clear(info.isFailed) or not clear(info.isDisabled) then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[4]~="" and p[4]~=side then return end
+    if p[3]~="ffffffffffffffff" then
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Horde" and 2 or 1)~=true then return end
+    end
+    if p[5]>0 then
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[5] then return end
+    end
+    for _,k in ipairs(statuses) do
+        if not public(q[k],"nil") then
+            if not public(q[k],"function") then return end
+            local ok,flag=pcall(q[k],qid)
+            if not ok or not clear(flag) then return end
+        end
+    end
+    -- Some quests provide no native quick-use slot. The signed starter item
+    -- and exact active counter still identify the recipe; this does not
+    -- assert possession. If the slot reports a different item, withdraw.
+    if type(GetQuestLogSpecialItemInfo)=="function" then
+        local ok,link=pcall(GetQuestLogSpecialItemInfo,ix)
+        if not ok then return end
+        if not public(link,"nil") then
+            if not public(link,"string") then return end
+            local live=tonumber(link:match("^item:(%d+)$") or link:match("|Hitem:(%d+)[:|]"))
+            if live~=p[6] then return end
+        end
+    end
+    local hits,seen,lines={},{},{}
+    for _,o in ipairs(list) do
+        if not public(o,"table") or not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+        local found
+        for i,r in ipairs(p[7]) do
+            if fits(o,r) then
+                if found or hits[i] then return end
+                found=i
+            end
+        end
+        if not found then return end
+        hits[found]=true
+        local method=p[7][found][6]
+        if not o.finished and method~="" and not seen[method] then
+            seen[method]=true;lines[#lines+1]=method
+        end
+    end
+    for i=1,#p[7] do if not hits[i] then return end end
+    if #lines>0 then return lines end
+end
+end
