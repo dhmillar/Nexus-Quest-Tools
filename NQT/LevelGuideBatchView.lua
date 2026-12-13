@@ -3639,6 +3639,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.compare=click("Compare plans",function()
         if not picker.planBoard then return end
         if w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
+            or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
             or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
             or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
             or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
@@ -10027,6 +10028,38 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         end
                     end
                 end
+            end
+        end
+        return false
+    end
+    -- A paid gate can become readable without changing the already
+    -- captured marker. Recheck only the signed local hints on an explicit
+    -- visit. Payment wakes an ordinary census; it cannot admit a pickup.
+    function w:HasFreshLevelingPaidPrerequisiteInput()
+        local s,Q=autoProspectSnapshot(self)
+        if not (s and self:IsShown() and prospectCensus==s and s.rawPlayerMap==s.currentMap
+            and type(s.levelingGatedStockStarts)=="table" and #s.levelingGatedStockStarts<=12) then return false end
+        local side=s.levelingOfferIdentity.faction=="Alliance" and 1 or s.levelingOfferIdentity.faction=="Horde" and 2
+        if not side then return false end
+        local cache={}
+        for _,entry in ipairs(s.levelingGatedStockStarts) do
+            local q=entry.quest
+            if read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsOnQuest,q)==false
+                and read(Q.IsQuestDisabledForSession,q)~=true then
+                local changed=false
+                local function paid(prior)
+                    local proof=cache[prior]
+                    if not proof then
+                        local yes=exactHeldDeparture(Q,prior) and read(Q.IsRepeatableQuest,prior)==false
+                            and read(Q.IsQuestReplayable,prior)~=true and read(Q.IsQuestFlaggedCompleted,prior)==true
+                        proof={paid=not not yes,changed=yes and
+                            (not (s.completed and s.completed[prior]==true) or s.listedQuestIDs and s.listedQuestIDs[prior])}
+                        cache[prior]=proof
+                    end
+                    changed=changed or proof.changed
+                    if proof.paid then return true end
+                end
+                if read(AT.GetLevelGuideOutdoorPriorState,entry.rule,paid,{},side)==true and changed then return true end
             end
         end
         return false

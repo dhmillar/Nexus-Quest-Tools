@@ -4350,6 +4350,21 @@ function AT.BuildLevelGuide(playerLevel,size)
                             else
                                 outdoorHard=paid==false and "unpaid_outdoor_prior" or "unknown_outdoor_prior"
                                 pendingChain,strictReady,canOffer,liveOffer=outdoorHard,false,false,false
+                                -- An unchanged verified stock marker may
+                                -- have been visible while its prior's
+                                -- completion was still cold. Store only a
+                                -- bounded wake hint, never an offer or XP.
+                                local point=fieldPoints[q] and fieldPoints[q][p.id]
+                                local pending=p.levelingGatedStockStarts
+                                if p==currentArea and rawCurrent==currentMap and p.map==rule[7] and not rule[12]
+                                    and level==reported and not blockedStarts[q] and not hiddenQuestIDs[q]
+                                    and liveStart and liveStart[p.id] and offerEvidence[q] and offerEvidence[q][p.id]=="map_offer"
+                                    and (not observedStart or not validName(observedStart.name) or observedStart.name==rule[9])
+                                    and (not pending or #pending<12)
+                                    and AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side) then
+                                    if not pending then pending={};p.levelingGatedStockStarts=pending end
+                                    pending[#pending+1]={quest=q,rule=rule}
+                                end
                             end
                         end
                     end
@@ -4895,6 +4910,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         rawPlayerMap=rawCurrent,currentPlaceName=currentArea and currentArea.name,
         levelingLocalExclusions=currentArea and currentArea.levelingLocalExclusions,
         disabledLevelingStarts=currentArea and currentArea.disabledLevelingStarts,
+        levelingGatedStockStarts=currentArea and currentArea.levelingGatedStockStarts,
         levelingOfferIdentity=type(pickupOwner)=="table" and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$")
             and {owner=pickupOwner,guid=pickupGUID,faction=faction,level=level,rawMapID=rawCurrent} or nil,
         -- The native API may return nothing. A readable empty list and
@@ -16743,6 +16759,7 @@ local function buildWindow()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
                     or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
+                    or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
                     and not w:RefreshJourneyEvidence() then return end

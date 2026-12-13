@@ -13429,7 +13429,7 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
         local v=call(fn,...)
         return (not issecretvalue or not issecretvalue(v)) and v==false
     end
-    local function status()
+    local function status(readPlaced)
         return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,settings)
             and settings.enabled~=false and settings.showQuestRoute~=false
             and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
@@ -13461,8 +13461,7 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
             local selected,owner,chart=call(AT.GetSelectedUserWaypoint)
             if not clean(selected) or type(selected)~="table"
                 or not clean(owner) or type(owner)~="table" or not clean(chart) or chart~=nil
-                or not (finite(selected.map) and selected.map==origin.map
-                    and finite(selected.x) and finite(selected.y)) then return end
+                or not (finite(selected.map) and finite(selected.x) and finite(selected.y)) then return end
             return selected,owner
         end
         local raw=call(AT.GetNativeUserWaypoint)
@@ -13516,17 +13515,25 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
         local index,vector,buildReader=maps.GetMapInfoAtPosition,CreateVector2D,GetBuildInfo
         local _,build=call(buildReader)
         if not clean(build) or (build~="71139" and build~="71309" and build~="71346") then return end
-        local function currentOrigin()
-            local point=call(vector,x,y)
+        local crossing=goal.map~=origin.map
+        local gx,gy
+        if crossing then
+            local area
+            area,gx,gy=project(goal)
+            if not (finite(area) and area==world and finite(gx) and finite(gy)
+                and q==floor(gx/TILE*67)-D.tx*67 and p==floor(gy/TILE*67)-D.ty*67) then return end
+        end
+        local function chartWitness(chart,X,Y,endpoint)
+            local point=call(vector,X,Y)
             local function xy(v)
                 if clean(v) and v then return call(v.GetXY,v) end
             end
             if not clean(point) or not point then return end
             local function exact(map,v)
                 local area,p=call(forward,map,v)
-                local X,Y=xy(p)
-                return finite(area) and area==world and finite(X) and finite(Y)
-                    and (X-x)^2+(Y-y)^2<=.03^2
+                local a,b=xy(p)
+                return finite(area) and area==world and finite(a) and finite(b)
+                    and (a-X)^2+(b-Y)^2<=.03^2
             end
             local function inverseAt(map)
                 local ok,id,v=pcall(inverse,world,point,map)
@@ -13537,15 +13544,26 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
                 if u==0 and vcoord==0 then return "blank" end
                 if exact(map,v) then return "verified",u,vcoord end
             end
-            local scoped=inverseAt(origin.map)
-            if scoped=="verified" then return true end
-            if scoped~="blank" then return end
+            local scoped,a,b=inverseAt(chart)
+            if endpoint then
+                if scoped~="verified" or abs(a-endpoint.x)>1e-7 or abs(b-endpoint.y)>1e-7 then return end
+            elseif scoped=="verified" then return true
+            elseif scoped~="blank" then return end
             local verified,u,v=inverseAt(root)
             if verified~="verified" then return end
             local hit=call(index,root,u,v)
             if not clean(hit) or type(hit)~="table" then return end
             local id,kind,parent=rawget(hit,"mapID"),rawget(hit,"mapType"),rawget(hit,"parentMapID")
-            return finite(id) and id==origin.map and finite(kind) and kind==zone and finite(parent) and parent==root
+            return finite(id) and id==chart and finite(kind) and kind==zone and finite(parent) and parent==root
+        end
+        local function currentGoal()
+            if not crossing then return true end
+            -- Another chart must positively resolve the exact raw destination
+            -- independently of the OpenMap owner and the original signed
+            -- crossing. Neither a missing inverse nor a snapped cell is proof.
+            local mask,_,layer,narrow=bits(D,q,p)
+            return mask and not layer and not narrow and typed(goal.map,zone,root) and off(city,goal.map)
+                and chartWitness(goal.map,gx,gy,goal) and approachSafe(D,guards,goal,q,p)
         end
         local function current()
             local function ledgerStill()
@@ -13558,7 +13576,7 @@ function AT.IsRecoveredSurveyedPinOrigin(origin,world,x,y,z,target)
                     and rawequal(index,maps.GetMapInfoAtPosition) and rawequal(vector,CreateVector2D)
             end
             if not ledgerStill() or not status() or not sameReaders() or not exactBody()
-                or not stockBlank() or not currentOrigin()
+                or not stockBlank() or not chartWitness(origin.map,x,y) or not currentGoal()
                 or not typed(root,kind and kind.Continent or 2,947)
                 or not typed(origin.map,zone,root) or not off(city,origin.map) then return false end
             local pin,owner=currentPin()

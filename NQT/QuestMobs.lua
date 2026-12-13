@@ -3407,6 +3407,45 @@ local exactHuntLandmarks={
     [96821]={"Legging It",14,"aa2aaaaa4e0ab3b2",2,0,{{474459,266850,"Ridgeshade Creeper",6,"Look for Ridgeshade nests along the road in southern Durotar."},{474460,266849,"Ridgeshade Lurker",6,"Look for Ridgeshade nests along the road in southern Durotar."}}},
     [98512]={"Al'Aketh Assassins",16593,"ffffffffffffffff",0,0,{{477937,254626,"Al'Aketh Assassin",10,"Check the house uphill to the north of the patrol near the Shen’dar Highlands border."}}},
     [99128]={"Slimy Menace",12,"55155555b1354c4d",1,0,{{479405,285,"Murloc",7,"Search the far shore of Crystal Lake from where Jason Mathers sent you."},{479404,735,"Murloc Streamrunner",4,"Search the far shore of Crystal Lake from where Jason Mathers sent you."}}},
+    -- Current Forever b71346 native quest journal and exact creature records.
+    -- Efficient Games (CC BY 4.0): quests 6870e125d9e7f0b19f3a300e18d5bc9f1edea639,
+    -- creatures 55f4e1a4783898322e18dfaab4ef1c847e7b40d4. These are ways to
+    -- identify a written landmark, not spawn/rate/route/coordinate evidence.
+    [15]={"Investigate Echo Ridge",9,"ffffffffffffffff",1,0,{{380062,257,"Kobold Worker",10,"Look for the workers near Echo Ridge Mine, north of Northshire Abbey.",0}},1429},
+    [21]={"Skirmish at Echo Ridge",9,"ffffffffffffffff",1,0,{{380028,80,"Kobold Laborer",12,"Look for the laborers inside Echo Ridge Mine.",0}},1429},
+    [25]={"Stonetalon Standstill",331,"ffffffffffffffff",2,0,{{381548,3917,"Befouled Water Elemental",12,"Look for the Befouled Water Elementals at Mystral Lake, east of Talondeep Path. The gazebo is a separate objective.",0}},1440},
+    [216]={"Between a Rock and a Thistlefur",331,"ffffffffffffffff",2,0,{{380072,3925,"Thistlefur Avenger",12,"Look for both Thistlefur groups in Thistlefur Village, east of Zoram Strand.",0},{380073,3924,"Thistlefur Shaman",12,"Look for both Thistlefur groups in Thistlefur Village, east of Zoram Strand.",1}},1440},
+    [237]={"In Defense of the King's Lands",38,"ffffffffffffffff",1,0,{{381225,1163,"Stonesplinter Skullthumper",10,"Search the southern hills of Loch Modan for the Skullthumpers and Seers.",0},{381226,1166,"Stonesplinter Seer",10,"Search the southern hills of Loch Modan for the Skullthumpers and Seers.",1}},1432},
+    [246]={"Assessing the Threat",44,"ffffffffffffffff",1,0,{{380202,423,"Redridge Mongrel",10,"Look for the gnoll camps along the southern road in Redridge.",0},{380203,424,"Redridge Poacher",6,"Look for the gnoll camps along the southern road in Redridge.",1}},1433},
+    [275]={"Blisters on the Land",11,"ffffffffffffffff",1,0,{{381205,1040,"Fen Creeper",12,"Look for the Fen Creepers along the Wetlands waterways.",0}},1437},
+    [287]={"Frostmane Hold",1,"ffffffffffffffff",1,0,{{379985,1123,"Frostmane Headhunter",5,"Look for the Frostmane Headhunters inside the hold, southwest of Brewnall Village by Iceflow Lake.",0}},1426},
+    [294]={"Ormer's Revenge",11,"ffffffffffffffff",1,0,{{379954,1020,"Mottled Raptor",10,"Look just west of the bluff at Whelgar Excavation Site for both raptor groups.",0},{379955,1021,"Mottled Screecher",10,"Look just west of the bluff at Whelgar Excavation Site for both raptor groups.",1}},1437},
+    [358]={"Graverobbers",85,"ffffffffffffffff",2,0,{{380273,1941,"Rot Hide Graverobber",8,"Look for Rot Hides at the Mass Graves and Garren's Haunt.",0},{380274,1675,"Rot Hide Mongrel",5,"Look for Rot Hides at the Mass Graves and Garren's Haunt.",1}},1420},
+    [370]={"At War With The Scarlet Crusade",85,"ffffffffffffffff",2,0,{{381100,1662,"Captain Perrine",1,"Find Perrine's group at the ruined tower southwest of Brill.",0},{381101,1537,"Scarlet Zealot",3,"Find Perrine's group at the ruined tower southwest of Brill.",1},{381102,1536,"Scarlet Missionary",3,"Find Perrine's group at the ruined tower southwest of Brill.",2}},1420},
+    [371]={"At War With The Scarlet Crusade",85,"ffffffffffffffff",2,0,{{380300,1664,"Captain Vachon",1,"Find Vachon and the friars at the southeastern ruined tower near Balnir Farmstead.",0},{380301,1538,"Scarlet Friar",5,"Find Vachon and the friars at the southeastern ruined tower near Balnir Farmstead.",1}},1420},
+    [504]={"Crushridge Warmongers",36,"ffffffffffffffff",1,0,{{380499,2287,"Crushridge Warmonger",15,"Hunt the Warmongers inside the Ruins of Alterac.",0}},1416},
+    [516]={"Beren's Peril",130,"ffffffffffffffff",2,0,{{381238,1974,"Ravenclaw Drudger",6,"Look for both Ravenclaw groups inside Beren's Peril, a cave in the hills near the Dalaran wizards.",0},{381239,1973,"Ravenclaw Guardian",6,"Look for both Ravenclaw groups inside Beren's Peril, a cave in the hills near the Dalaran wizards.",1}},1421},
+    [527]={"Battle of Hillsbrad",267,"ffffffffffffffff",2,0,{{381335,2266,"Hillsbrad Farmer",6,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",0},{381336,2360,"Hillsbrad Farmhand",6,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",1},{381337,232,"Farmer Ray",1,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",2},{381338,2403,"Farmer Getz",1,"Search the northernmost farms of Hillsbrad Fields for the farm workers and both landowners.",3}},1424},
+    [528]={"Battle of Hillsbrad",267,"ffffffffffffffff",2,0,{{380543,2267,"Hillsbrad Peasant",15,"Look for the fleeing peasants around the southern orchards of Hillsbrad Fields.",0}},1424},
+    [536]={"Down the Coast",267,"ffffffffffffffff",1,0,{{381161,2377,"Torn Fin Tidehunter",10,"Look for the Torn Fin murlocs along the Western Strand.",0},{381162,2376,"Torn Fin Oracle",10,"Look for the Torn Fin murlocs along the Western Strand.",1}},1424},
+    [539]={"Battle of Hillsbrad",267,"ffffffffffffffff",2,0,{{380310,2305,"Foreman Bonds",1,"Find the foreman and miners at Azureload Mine, south of Hillsbrad.",0},{380311,2269,"Hillsbrad Miner",10,"Find the foreman and miners at Azureload Mine, south of Hillsbrad.",1}},1424},
+    [549]={"WANTED: Syndicate Personnel",267,"ffffffffffffffff",2,0,{{380164,2260,"Syndicate Rogue",10,"Look for Syndicate members in the ruins of Durnholde Keep, southeast of Tarren Mill.",0},{380165,2261,"Syndicate Watchman",10,"Look for Syndicate members in the ruins of Durnholde Keep, southeast of Tarren Mill.",1}},1424},
+    [6503]={"Ashenvale Outrunners",331,"ffffffffffffffff",2,0,{{383934,12856,"Ashenvale Outrunner",9,"Look for the outrunners in the forest south of Splintertree Post and east of Silverwing Outpost.",0}},1440},
+    [6629]={"Kill Grundig Darkcloud",406,"ffffffffffffffff",2,0,{{382127,11858,"Grundig Darkcloud",1,"Look for Grundig and his brutes in Grimtotem Post, up the path west from Makaba Flathoof.",0},{382128,11912,"Grimtotem Brute",6,"Look for Grundig and his brutes in Grimtotem Post, up the path west from Makaba Flathoof.",1}},1442},
+    [91723]={"Delicate Instruments",12,"ffffffffffffffff",0,0,{{463305,476,"Kobold Geomancer",8,"Look for the Kobold Geomancers in Jasperlode Mine. The Tower of Azora is the hand-in.",2}},1429},
+    [94483]={"Show Them How It's Done",16591,"aa2aaaaa4e0ab3b2",2,0,{{476938,270667,"Farholde Priest",8,"Look for Farholde Priests and Scouts at the training camps south of the river.",0},{468778,257926,"Farholde Scout",12,"Look for Farholde Priests and Scouts at the training camps south of the river.",1}},2548},
+    [94532]={"Gnoll Infestation",16591,"aa2aaaaa4e0ab3b2",2,0,{{468849,255770,"Redridge Mystic",8,"Look for the gnolls in the hills southwest of Rog'mar.",0},{468850,255772,"Redridge Trapper",8,"Look for the gnolls in the hills southwest of Rog'mar.",1},{468851,255769,"Redridge Brute",6,"Look for the gnolls in the hills southwest of Rog'mar.",2}},2548},
+    [94614]={"Freshwater Fiends",16591,"55155555b1354c4d",1,0,{{468989,258574,"Mudfin Warrior",8,"Look for the Mudfin murlocs along the river west of Wheeler's Grange.",0},{468990,258573,"Mudfin Oracle",8,"Look for the Mudfin murlocs along the river west of Wheeler's Grange.",1}},2548},
+    [94745]={"Carving a Path",16591,"aa2aaaaa4e0ab3b2",2,0,{{469108,256795,"Twilight Fanatic",8,"Look for all three Twilight groups inside the Twilight's Shroud fortress.",1},{469107,256797,"Twilight Corrupter",8,"Look for all three Twilight groups inside the Twilight's Shroud fortress.",0},{470758,256799,"Twilight Champion",8,"Look for all three Twilight groups inside the Twilight's Shroud fortress.",2}},2548},
+    [94877]={"Saving Sunnyglade",16591,"55155555b1354c4d",1,0,{{469290,256952,"Twilight Raider",8,"Look for the Twilight groups in Sunnyglade, northwest of Farholde Keep.",2},{469291,254560,"Twilight Shadowmancer",8,"Look for the Twilight groups in Sunnyglade, northwest of Farholde Keep.",3},{469292,256798,"Twilight Neophyte",8,"Look for the Twilight groups in Sunnyglade, northwest of Farholde Keep.",4}},2548},
+    [95118]={"Saltwater Savages",16591,"ffffffffffffffff",0,0,{{469848,256801,"Murloc Warrior",8,"Look for the murlocs along the Eastwind Shore.",2},{469849,255898,"Murloc Oracle",8,"Look for the murlocs along the Eastwind Shore.",3}},2548},
+    [95119]={"Unfriendly Competition",16591,"ffffffffffffffff",0,0,{{469850,257901,"Eastsea Buccaneer",10,"Look for the pirates along the Eastwind Shore beaches north of Powderfuse Port.",0},{469851,257910,"Eastsea Musketeer",10,"Look for the pirates along the Eastwind Shore beaches north of Powderfuse Port.",1}},2548},
+    [95643]={"Indiscriminate Purge",16591,"55155555b1354c4d",1,0,{{471123,261711,"Empowered Brute",5,"Look for the ritualists and empowered brutes in the caves underneath Sunnyglade.",1},{471124,262169,"Twilight Ritualist",5,"Look for the ritualists and empowered brutes in the caves underneath Sunnyglade.",2}},2548},
+    [95793]={"Stemming the Demon Tide",616,"ffffffffffffffff",0,0,{{471579,249229,"Felguard Sentinel",12,"Look for the Felguard Sentinels in the ruins of Dae'gun.",2}},2482},
+    [97284]={"Vahlarriel's Vengeance",405,"ffffffffffffffff",0,0,{{475729,4663,"Burning Blade Augur",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",0},{475730,4664,"Burning Blade Reaver",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",1},{475731,4665,"Burning Blade Adept",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",2},{475732,4666,"Burning Blade Felsworn",4,"Look for the four Burning Blade groups inside Thunder Axe Fortress.",3}},1443},
+    [97453]={"Weed Whacked",33,"aa2aaaaa4e0ab3b2",2,0,{{475953,269175,"Carnivorous Weed",6,"Look for the Carnivorous Weeds just outside the camp, south of Grom'gol.",0}},1434},
+    [98070]={"Stop the Screeching",400,"aa2aaaaa4e0ab3b2",2,0,{{476885,4100,"Screeching Harpy",5,"Look for the three harpy groups in Screeching Canyon.",0},{476833,4101,"Screeching Roguefeather",5,"Look for the three harpy groups in Screeching Canyon.",2},{476886,4104,"Screeching Windcaller",5,"Look for the three harpy groups in Screeching Canyon.",1}},1441},
+    [98297]={"Stopping the Cycle",11,"55155555b1354c4d",1,0,{{477301,271373,"Subdued Dragonspawn",1,"At the Dragonmaw Gates, deal with any warlocks still holding the dragonspawn before fighting it.",3}},1437},
 }
 local function uniqueHuntLandmark(o,quest)
     if not public(o,"table") or not public(o.type,"string") or (o.type~="monster" and o.type~="kill")
@@ -3482,6 +3521,23 @@ function AT.GetRankQuestVerifiedHuntLandmark(qid,o)
         if type(UnitClass)~="function" then return end
         local ok,_,_,class=pcall(UnitClass,"player")
         if not ok or not pos(class) or class~=p[5] then return end
+    end
+    if p[7] then
+        -- Exact outdoor base chart only. A selected world map, parent-chart
+        -- alias, phase/instance floor, or unreadable chart isn't proof.
+        local map=value(C_Map and C_Map.GetBestMapForUnit,"player")
+        if map~=p[7] or value(IsInInstance)~=false then return end
+        local scene=value(C_Map and C_Map.GetMapInfo,map)
+        if not public(scene,"table") or not pos(scene.mapID) or scene.mapID~=map
+            or not pos(scene.mapType) or scene.mapType~=3
+            or not nativeActionIdentity(o,{"storageIndex"},exact[6]) then return end
+        local index=value(Q.GetLogIndexForQuestID,qid)
+        local current=pos(index) and value(Q.GetInfo,index)
+        if not public(current,"table") or not pos(current.questID) or current.questID~=qid
+            or not public(current.title,"string") or current.title~=p[1]
+            or not (public(current.isHidden,"nil") or public(current.isHidden,"boolean") and not current.isHidden)
+            or not (public(current.isComplete,"nil") or public(current.isComplete,"boolean") and not current.isComplete
+                or public(current.isComplete,"number") and current.isComplete==0) then return end
     end
     return exact[5]
 end
