@@ -1,5 +1,5 @@
-### Level Guide
-- Recognize an eligible dungeon quest when its exact giver actively offers it in their menu, even if the dungeon itself is above your recommended level. That option is labeled quest pickup only, not a recommendation to enter the dungeon. Tested 22 quests across 11 dungeons.
+### Enemy Threat %
+- If Plater is still setting up an enemy nameplate when NQT gets the event, recheck that same plate once after Plater finishes its event. Show the percentage WoW reports, including a real 100%. No polling, estimated values, or changes to your Plater settings.
 
-### Rank Quest
-- Camping 101 shows your actual base profession rank and the required rank. Temporary bonuses don’t count. Trainer instructions stay visible when WoW hasn’t reported your rank. Verified across 69 quest variants and 11 professions.
+### World Map
+- When you backtrack around a verified walking bend, redraw from your current position without replacing the pin or changing the planned route.
