@@ -5068,10 +5068,50 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         if turnStill and k~=found-1 and match(k,x,y) then return false end
         if turnStill and k~=found and match(k,X,Y) then return false end
     end
-    -- A native Zone boundary can settle inside one packed ground
-    -- cell. Only the exact direct OpenMap owner above may retain
-    -- a single already-solved segment without a lattice crossing.
-    if not turnStill and safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then return false end
+    -- A Zone boundary may settle within one ordinary packed dry cell.
+    -- Keep the established crossing proof first. The stock-only fallback
+    -- requires the exact published feeder, the prior native paint's body,
+    -- and the same literal pin with no competing controller placement.
+    local stockCell,stockTrace,stockEcho,stockProof,stockStep
+    if not turnStill and safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then
+        local goal=saved.target
+        local terminal=points[#points]
+        if open or stockOverview or saved.nativeRawChart~=id or aliasEnd
+            or not sameNativeSample() or (latest.x-x)^2+(latest.y-y)^2>.15^2
+            or saved.path.verifiedDryFeeder~=true or saved.path.roadAware~=false
+            or saved.path.observedApproach or saved.path.verifiedTurnInApproach or saved.path.questSurveyPhase
+            or not sameExactSurvey(cache.directManualRaw,goal)
+            or not sameExactSurvey(terminal,goal) or not finite(costs[found+1]) or not finite(saved.path.yards)
+            or saved.path.yards-costs[found+1]<=12 then return false end
+        local gx,gy=toWorld(goal)
+        if not gx or (gx-X)^2+(gy-Y)^2<=12^2
+            or not off(AT.IsActiveTownServiceWaypoint,goal)
+            or AT.IsLevelGuideNativeWaypoint and not off(AT.IsLevelGuideNativeWaypoint,goal) then return false end
+        local api,addon=OpenMapAPI,OpenMap
+        local classifier=AT.IsNoncompetingOpenMapNativePin
+        if api==nil and addon==nil then stockEcho=function()return OpenMapAPI==nil and OpenMap==nil end
+        elseif clean(api) and type(api)=="table" and clean(api.major) and api.major==1 and finite(api.version) and api.version>=7
+            and clean(addon) and type(addon)=="table" and clean(classifier) and type(classifier)=="function" then
+            local resolve=addon.GetModule
+            local mod=safe(resolve,addon,"worldmap",true)
+            local read=clean(mod) and type(mod)=="table" and mod.WaypointPoint
+            if clean(read) and type(read)=="function" then
+                stockEcho=function()
+                    if not (rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and clean(api.major) and api.major==1
+                        and finite(api.version) and api.version>=7 and rawequal(resolve,addon.GetModule)
+                        and rawequal(mod,safe(resolve,addon,"worldmap",true)) and rawequal(read,mod.WaypointPoint)
+                        and rawequal(classifier,AT.IsNoncompetingOpenMapNativePin)) then return false end
+                    local ok,a,b,c,o=pcall(read)
+                    return safe(classifier,ok,a,b,c,o,goal)==true and rawequal(read,mod.WaypointPoint)
+                end
+            end
+        end
+        stockProof,stockStep=AT.GetVerifiedStockDryFeederSeamProof,AT.IsReciprocalWaypointSeamStep
+        stockTrace=safe(stockProof,saved.path,true)
+        if not (stockEcho and stockEcho() and safe(stockTrace,saved.path)==true
+            and safe(stockStep,from,world,x,y,latest.z,X,Y,h,"direct-stock-cell")==true) then return false end
+        stockCell=true
+    end
     local function providers()
         return rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
             and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
@@ -5121,6 +5161,25 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
                 and safe(stockOverview.feeder,saved.path,false)==true)
     end
     if not open then
+        if stockCell then
+            -- Callback reads above cannot grant inherited ownership. Drop
+            -- the old path on a late raw pin, faction, pose or floor change.
+            local a,b=inverse(root,X,Y)
+            if not (a and typed(safe(hit,root,a,b),id,zone,root) and zoneChart(r.from.map)
+                and zoneChart(id) and typed(safe(info,root),root,kind and kind.Continent or 2,947)
+                and stockEcho() and samePin() and current() and providers() and sameNativeSample()
+                and off(AT.IsActiveTownServiceWaypoint,saved.target)
+                and (not AT.IsLevelGuideNativeWaypoint or off(AT.IsLevelGuideNativeWaypoint,saved.target))) then return false end
+            local u,v=xy(safe(pose,id,"player"))
+            local z,w,X2,Y2=currentFloorSample()
+            local clock=time()
+            return finite(clock) and clock>=now and clock-r.at<=2.25 and clock-latest.at<=2.25
+                and finite(u) and u==from.x and finite(v) and v==from.y
+                and finite(z) and w==world and (X2-p)^2+(Y2-q)^2<=.03^2 and math.abs(z-h)<=.20
+                and providers() and sameNativeSample() and rawequal(stockStep,AT.IsReciprocalWaypointSeamStep)
+                and rawequal(stockProof,AT.GetVerifiedStockDryFeederSeamProof)
+                and rawequal(stockTrace,safe(stockProof,saved.path,true)) and safe(stockTrace,saved.path)==true
+        end
         if not usedNativeSample then return true end
         -- No extra solve or inherited map authority. Recheck the actual
         -- direct placement and fresh body after the ordinary seam proof.

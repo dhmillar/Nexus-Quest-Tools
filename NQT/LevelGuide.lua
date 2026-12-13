@@ -16615,7 +16615,9 @@ end
 local function update()
     if not guide or not guide:IsShown() then return end
     AT.LevelGuidePartyPreference(guide)
+    local previous=guide.result
     guide.result=AT.BuildLevelGuide(nil,guide.size)
+    if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
     if guide.partyAuto then guide.result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(guide.result) end
     render()
 end
@@ -16993,6 +16995,66 @@ local function reconsiderColdLeveling(s,probe)
     if s.awaitingClass and AT.ReadLevelGuideClassIdentity() then return true end
     return s.localStarterUnreadable and levelGuideReadableStarts(safe(Q and Q.GetQuestsOnMap,s.currentMap))
 end
+-- A stationary chart's arrival window can be long exhausted when a
+-- genuine level-up lands before the new level's native starter markers.
+-- Reuse the existing visible forecast tick; no extra timer or map scan.
+local function levelAdvanceScope(w,s,raw)
+    local stamp,view=s.levelingOfferIdentity,w.batchView
+    return positive(raw) and s.currentMap==raw and s.rawPlayerMap==raw
+        and s.currentPlaceID=="zone:"..raw and stamp and stamp.rawMapID==raw
+        and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player")
+        and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+        and stamp.faction==safe(UnitFactionGroup,"player") and stamp.level==s.level
+        and s.level==AT.GetLiveLevelGuideLevel() and s.level<60
+        and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+        and view and view.GetLevelingColdScope and view:GetLevelingColdScope()
+end
+local function sameLevelAdvanceOwner(a,b)
+    return a and b and a.owner==b.owner and a.guid==b.guid and a.faction==b.faction and a.rawMapID==b.rawMapID
+end
+function AT.WatchLevelingLevelAdvance(w,before)
+    local after,probe=w.result,w.levelingProbe
+    if not (probe and before and after and positive(before.level) and positive(after.level)
+        and before.level~=after.level) then return end
+    probe.levelAdvance=nil
+    local old,stamp=before.levelingOfferIdentity,after.levelingOfferIdentity
+    if not (sameLevelAdvanceOwner(old,stamp) and old.level==before.level and stamp.level==after.level
+        and probe.map==after.currentMap and probe.raw==after.rawPlayerMap and before.currentMap==probe.map) then return end
+    if not sameLevelAdvanceOwner(probe.levelHigh,stamp) then probe.levelHigh=old end
+    if stamp.level<=probe.levelHigh.level then return end -- duplicate or transient lower native level
+    local below=probe.levelHigh.level
+    probe.levelHigh=stamp
+    local t=levelAdvanceScope(w,after,safe(M and M.GetBestMapForUnit,"player")) and safe(GetTime)
+    if number(t) then
+        probe.levelAdvance={stamp=stamp,minimum=below,left=5,untilTime=t+7}
+    end
+end
+local function advancedLevelingOffer(rows,s,watch)
+    if not levelGuideReadableStarts(rows) or AT.LevelingOfferKey(rows)==s.offerKey then return end
+    local data,chart=AT.ForeverLevelGuideQuests,s.currentMap
+    local side=watch.stamp.faction=="Alliance" and 1 or 2
+    local race,class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
+    if not (positive(race) and positive(class)) then return end
+    for _,row in ipairs(rows) do
+        local q=field(row,"questID")
+        local d=data and data[q]
+        local minimum=d and d[1]
+        if positive(minimum) and minimum>watch.minimum and minimum<=s.level
+            and AT.QuestCatalogRaceAllows(d[5],nil,side) and AT.QuestCatalogRaceAllows(d[5],race)
+            and maskHas(AT.GetLevelingGuideClassMask(q,d),class)
+            and field(row,"isQuestStart")==true and AT.LevelGuideMapOfferOwnsChart(row,chart,chart)
+            and plain(row.inProgress) and row.inProgress==false
+            and plain(row.isHidden) and (row.isHidden==nil or row.isHidden==false)
+            and plain(row.isOnQuest) and (row.isOnQuest==nil or row.isOnQuest==false)
+            and plain(row.isAccountCompleted) and (row.isAccountCompleted==nil or row.isAccountCompleted==false)
+            and safe(Q and Q.IsOnQuest,q)==false and safe(Q and Q.IsQuestFlaggedCompleted,q)==false
+            and safe(Q and Q.IsQuestDisabledForSession,q)==false then
+            -- This only wakes the primary census; it does not verify that
+            -- phase, server eligibility, or prerequisites have been confirmed.
+            return true
+        end
+    end
+end
 -- Native level can settle after the level-up event/census. A visible
 -- forecast cannot keep offering work from the old level until a tab click.
 function AT.RefreshVisibleLevelingPlayerLevel(self)
@@ -17029,6 +17091,14 @@ function AT.FollowLevelingLocation(self)
         probe={map=snap.currentMap,raw=snap.rawPlayerMap,left=5};self.levelingProbe=probe
     end
     local changed=raw~=snap.rawPlayerMap
+    local watch,levelRefresh=probe.levelAdvance,nil
+    if watch then
+        local stamp,t=snap.levelingOfferIdentity,safe(GetTime)
+        if not (sameLevelAdvanceOwner(watch.stamp,stamp) and watch.stamp.level==snap.level
+            and number(t) and t<=watch.untilTime and levelAdvanceScope(self,snap,raw)) then
+            probe.levelAdvance,watch=nil,nil
+        end
+    end
     if changed and not positive(raw) and not probe.transient then
         probe.transient=true;return true -- tolerate one nil frame during a handoff
     end
@@ -17056,12 +17126,17 @@ function AT.FollowLevelingLocation(self)
         end
     elseif not changed and probe.unlock then
         changed=AT.PeekLevelingPaidUnlock(self,snap,probe)
+    elseif not changed and watch then
+        watch.left=watch.left-1
+        if watch.left==0 then probe.levelAdvance=nil end
+        changed=advancedLevelingOffer(safe(Q and Q.GetQuestsOnMap,snap.currentMap),snap,watch)
+        if changed then levelRefresh=watch.stamp end
     elseif not changed and positive(raw) and (not probe.cold or probe.cold.delay
         or probe.cold.stamp~=snap.levelingOfferIdentity) and levelGuideColdInput(self,snap,raw) then
         changed=reconsiderColdLeveling(snap,probe)
     end
     if changed then
-        if self:RefreshJourneyEvidence() then render() end
+        if self:RefreshJourneyEvidence(levelRefresh and levelRefresh.level,levelRefresh) then render() end
         return true
     end
 end
@@ -17499,7 +17574,9 @@ local function buildWindow()
             end
         end
         if self.partyAuto then result.levelingNearbyParty=AT.ReadLevelGuideNearbyParty(result) end
+        local previous=self.result
         self.result=result
+        AT.WatchLevelingLevelAdvance(self,previous)
         -- An explicit click just read the full census. Consume its older
         -- queued redraw; subsequent events still enqueue fresh work.
         refreshQueued=nil

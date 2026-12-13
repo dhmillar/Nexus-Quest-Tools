@@ -10566,7 +10566,9 @@ end
 
 local stockDryFeederSeamProofs=setmetatable({},{__mode="k"})
 local openDryFeederSeamProofs=setmetatable({},{__mode="k"})
-function AT.GetVerifiedStockDryFeederSeamProof(path)
+local directStockDryCellProofs=setmetatable({},{__mode="k"})
+function AT.GetVerifiedStockDryFeederSeamProof(path,directCell)
+    if directCell==true then return directStockDryCellProofs[path] end
     return stockDryFeederSeamProofs[path]
 end
 function AT.GetVerifiedOpenMapDryFeederSeamProof(path)
@@ -11137,6 +11139,56 @@ local function exactDryPinFeeder(rows,from,to)
                     local p,k,q=points[i],(i-1)*4,proof.points
                     if not (type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
                         and finite(cumulative[i]) and p.map==q[k+1] and p.x==q[k+2] and p.y==q[k+3] and cumulative[i]==q[k+4]) then return false end
+                end
+                return true
+            end
+        end
+    end
+    -- A literal Blizzard zone pin needs its own immutable route receipt
+    -- before a delayed chart change can reuse the same signed dry cell.
+    -- Ordinary solves still succeed if the bounded receipt is unavailable.
+    if native and not open and not overview and from.map~=to.map and same(native,to)
+        and not witness.restart and not reentry and not witness.requiresReentry and #points<=48
+        and #rows<=32 and inBudget() then
+        local epoch,settings=AT.GetSignedOverviewPinEpoch,AT.db
+        local token,revision=call(epoch)
+        local tiles,hazardWorld=D.tiles,hazardData and hazardData[world]
+        local startMap,goalMap=from.map,to.map
+        local bridgeRow,reverseOrder=witness.row,walkReverse~=nil and walkReverse~=false
+        local srcHash,nav=meta[8],path.navVersion
+        local immutable={}
+        for i,p in ipairs(points) do immutable[i]={p.map,p.x,p.y,cumulative[i]} end
+        local function sourceCurrent()
+            return rawequal(D.tiles,tiles) and AT.NQTDB
+                and rawequal(AT.NQTDB.FactionSettlementHazards,hazardData)
+                and hazardData and rawequal(hazardData[world],hazardWorld)
+                and rawequal(AT.NQTDB.MapPinDryLinks,all) and rawequal(all[world],domain) and domain.build=="71139"
+                and AT.NQTDB.VerifiedDryPinFeeds and rawequal(AT.NQTDB.VerifiedDryPinFeeds[startMap],bank)
+                and rawequal(bank[index],witness) and witness.side==side and witness.goal==goalMap
+                and witness.row==bridgeRow and rawequal(witness.bridge,meta) and rawequal(witness.follow,follow)
+                and not witness.reentry and not witness.requiresReentry and not witness.restart
+                and rawequal(witness.reverseScope,reverse) and rawequal(domain.rows[bridgeRow],bridge)
+                and rawequal(bridge[5],rows) and #rows==meta[7] and meta[8]==srcHash
+                and matchesDryContinuationHash(rows,reverseOrder,srcHash)
+                and (not reverse or matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta))
+                and (not follow or continuationCurrent())
+        end
+        if token and finite(revision) and hazardWorld and sourceCurrent() and inBudget() then
+            directStockDryCellProofs[path]=function(candidate)
+                local key,n=call(epoch)
+                if not (clean(candidate) and type(candidate)=="table" and rawequal(epoch,AT.GetSignedOverviewPinEpoch)
+                    and rawequal(key,token) and finite(n) and n==revision
+                    and rawequal(C_Map,apiMap) and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+                    and geometryEvidenceBuild()=="71139" and playerSide()==side
+                    and rawequal(candidate.waypoints,points) and rawequal(candidate.cumulativeYards,cumulative)
+                    and #points==#immutable and #cumulative==#immutable and candidate.yards==yards
+                    and candidate.roadAware==false and candidate.navVersion==nav and candidate.verifiedDryFeeder==true
+                    and candidate.targetIndex==1 and sourceCurrent()) then return false end
+                for i,p in ipairs(points) do
+                    local q=immutable[i]
+                    if not (clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
+                        and p.map==q[1] and p.x==q[2] and p.y==q[3]
+                        and finite(cumulative[i]) and cumulative[i]==q[4]) then return false end
                 end
                 return true
             end
@@ -13764,7 +13816,7 @@ end
 
 -- Re-check an existing short signed segment's reciprocal ordinary ground.
 -- No point, edge or fallback route is produced here.
-function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,openSameCell)
+function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,sameCellMode)
     if (world~=0 and world~=1) or geometryEvidenceBuild()~="71139"
         or not (finite(x) and finite(y) and finite(z) and finite(X) and finite(Y) and finite(H)) then return false end
     local D=eligible(origin)
@@ -13779,8 +13831,9 @@ function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,openSameCell)
     local function cell(u,v)return floor(u/step)-D.tx*D.cells,floor(v/step)-D.ty*D.cells end
     local i,j=cell(x,y)
     local I,J=cell(X,Y)
+    local stockCellOnly=sameCellMode=="direct-stock-cell"
     if i==I and j==J then
-        if openSameCell~=true or len<.50^2 then return false end
+        if (sameCellMode~=true and not stockCellOnly) or len<.50^2 then return false end
         -- The verified native body and projected coordinates may
         -- differ slightly. Both observations must stay inside
         -- this same cell even at the outer accepted sample error.
@@ -13791,6 +13844,7 @@ function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,openSameCell)
         return finite(mask) and mask>0 and finite(floorZ) and not layered and not narrow
             and component(D,i,j)~=nil and abs(z-floorZ)<=2 and abs(H-floorZ)<=2
     end
+    if stockCellOnly then return false end
     local group=component(D,i,j)
     local function surface(a,b)
         if not group or component(D,a,b)~=group then return end
