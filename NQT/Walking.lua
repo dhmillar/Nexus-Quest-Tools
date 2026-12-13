@@ -5574,7 +5574,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
         end
         if not road and #cache.points==1 and (source=="hud" or source=="turn-in") then
             if turnIn and cache.points[1].map==from.map then
+                local epoch=nativePinPlacementRevision
                 state.explicitOpenMapReady=safe(AT.CaptureExplicitOpenMapReadyScope,quest,cache.points[1],source=="turn-in")
+                if state.explicitOpenMapReady and state.explicitOpenMapReady.awaitingNative then
+                    state.explicitOpenMapReady.solveEpoch=epoch
+                end
             elseif not turnIn and source=="hud" then
                 state.explicitOpenMapObjective=safe(AT.CaptureExplicitOpenMapObjectiveScope,quest)
             end
@@ -5807,6 +5811,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             and exactDryRetryGoal(state.primaryTargets[1],state.best)
             and exactDryRetryGoal(cache.points[1],state.best) and safe(state.explicitOpenMapObjective)==true
         local explicitReady=readyProof and state.explicitOpenMapReady
+        if explicitReady and explicitReady.awaitingNative and explicitReady.solveEpoch~=nativePinPlacementRevision then
+            explicitReady=nil
+        end
         if not state.road and (objectiveProof or readyProof or explicitProof) then
             -- Only remember the original build, character and atlas of
             -- the ordinary path. This is not a native marker or new authority.
@@ -5851,7 +5858,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                                 and safe(explicitReady.current)==true then
                                 issued.current,issued.scene=explicitReady.current,explicitReady.scene
                                 if state.source=="turn-in" then
-                                    lastPublished.nativeReadyController=issued
+                                    if not explicitReady.awaitingNative then lastPublished.nativeReadyController=issued end
                                     local p=state.path
                                     local points,dist=p.waypoints,p.cumulativeYards
                                     if type(explicitReady.alternate)=="function" and clean(points) and type(points)=="table"
@@ -5868,6 +5875,14 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                                             issued.readyScope,issued.readyBinding=explicitReady,explicitReady
                                             issued.readyTrace,issued.readyPoints,issued.readyDistances=trace,points,dist
                                             issued.readyYards,issued.readyEpoch=p.yards,nativePinPlacementRevision
+                                            if explicitReady.awaitingNative
+                                                and explicitReady.solveEpoch==nativePinPlacementRevision then
+                                                -- A stale recorded pin cannot present itself
+                                                -- as a recovered controller route. The initial
+                                                -- packet must complete against this exact trace.
+                                                issued.readyRebound=true
+                                                lastPublished.nativeReadyController=issued
+                                            end
                                         end
                                     end
                                 else lastPublished.explicitReadyController=issued end

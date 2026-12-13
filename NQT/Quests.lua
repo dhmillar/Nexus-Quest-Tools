@@ -2217,6 +2217,42 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
             and not holdMovingReadyRoute(id) and call(held,id)==true and call(ready,id)==true
     end
     local packet,receiver
+    local seedRows,seedRow,seedName,seedSide
+    local function receiverRows()
+        return (AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
+            or (AT.ForeverQuestNPCReferences and AT.ForeverQuestNPCReferences[id])
+            or (AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
+            or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
+    end
+    local function sameSeed()
+        return isType(seedRows,"table") and rawequal(seedRows,receiverRows()) and #seedRows==1
+            and rawequal(seedRow,rawget(seedRows,1)) and isType(seedRow,"table")
+            and field(seedRow,1)==map and field(seedRow,2)==x and field(seedRow,3)==y and field(seedRow,4)==1
+            and field(seedRow,5)==receiver and field(seedRow,6)==seedSide and field(seedRow,7)==seedName
+    end
+    local function readyPacketAbsent()
+        local ok,a,b=pcall(scoped,id,map)
+        local read,m,u,v=pcall(global,id)
+        if not (ok and read and ordinary(a) and ordinary(b) and ordinary(m) and ordinary(u) and ordinary(v)
+            and a==nil and b==nil and m==nil and u==nil and v==nil) then return false end
+        local has,p=pcall(poi,map)
+        if not has or not isType(p,"table") or #p>256 then return false end
+        local n,len=0,#p
+        for k,row in pairs(p) do
+            n=n+1
+            if n>256 or not validID(k) or k>len or not isType(row,"table") then return false end
+            local q=field(row,"questID")
+            if not validID(q) or q==id then return false end
+        end
+        return n==len
+    end
+    local function noStockCompetitor()
+        for _,name in ipairs(movingStockOther) do
+            local read=rawget(S,name)
+            if not ordinary(read) or type(read)=="function" and call(read)~=false then return false end
+        end
+        return true
+    end
     local function scene(forWatch,rebound)
         if not current(forWatch,rebound) then return false end
         local watched,tracking=call(track),call(super)
@@ -2232,13 +2268,10 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
             local ok,highest=pcall(priority)
             if not ok or not ordinary(highest) or highest~=nil and (not types or highest~=types.Quest) then return false end
         end
-        for _,name in ipairs(movingStockOther) do
-            local read=rawget(S,name)
-            if not ordinary(read) or type(read)=="function" and call(read)~=false then return false end
-        end
+        if not noStockCompetitor() or seedRows and not sameSeed() then return false end
         local u,v,mode,actor=readPaidSuccessorPoint(t,id,nil,true)
-        if u~=x or v~=y or not validID(actor) or packet and (packet~=mode or receiver~=actor)
-            or not current(forWatch,rebound) then return false end
+        if u~=x or v~=y or not validID(actor) or packet and packet~=mode or receiver and receiver~=actor
+            or not current(forWatch,rebound) or seedRows and not sameSeed() then return false end
         local nextWatch,nextTracking=call(track),call(super)
         if not ordinary(nextWatch) or not ordinary(nextTracking) or nextWatch~=watched or nextTracking~=tracking
             or forWatch and not priorityMatches()
@@ -2251,12 +2284,29 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
             scene=function() return scene(forWatch,rebound) end}
     end
     local initial=bind(watchOnly,false)
-    if not initial.scene() then return end
+    if not initial.scene() then
+        -- A recorded receiver can seed identity, never paint. Retain
+        -- an unresolved receipt only for a genuinely empty native packet.
+        local types=field(Enum,"SuperTrackingType")
+        local selected=field(types,"Quest")
+        if not (native and initial.current() and noStockCompetitor()
+            and (watchOnly and priorityMatches() or not watchOnly and finite(selected)
+                and call(priority)==selected and call(anything)==true)
+            and call(failed,id)==false and call(disabled,id)==false and not AT.IsQuestExcluded(id)
+            and readyPacketAbsent()) then return end
+        seedRows=receiverRows()
+        seedRow=isType(seedRows,"table") and rawget(seedRows,1)
+        receiver,seedSide,seedName=field(seedRow,5),field(seedRow,6),field(seedRow,7)
+        if not (validID(receiver) and (seedSide==0 or seedSide==(side=="Alliance" and 1 or 2))
+            and isType(seedName,"string") and seedName~="" and sameSeed()
+            and readyPacketAbsent() and initial.current() and sameSeed()) then return end
+        initial.awaitingNative=true
+    end
     if native then
         -- An opposite role must prove the same prior packet and named
         -- recipient under the original readers. Never change a paint in flight.
         initial.alternate=function(wasWatch)
-            if type(wasWatch)~="boolean" then return end
+            if not packet or type(wasWatch)~="boolean" then return end
             local forWatch=not wasWatch
             if forWatch and not noSupertrack()
                 or not forWatch and (call(track)~=id or call(super)~=true) then return end

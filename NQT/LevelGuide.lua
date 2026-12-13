@@ -15989,6 +15989,9 @@ render=function()
             views[p.id]=relevant
         else views[p.id]=all end
         summaries[p.id]=AT.SummarizeLevelGuideArea(p,views[p.id],w.mode,w.questKind)
+        if w.mode=="dungeons" then
+            summaries[p.id].dungeonView=AT.SummarizeDungeonBrowseView(p,views[p.id])
+        end
         originalOrder[p.id]=i
         local score=p.score
         if w.hideHeld or w.questKind then
@@ -16195,10 +16198,9 @@ render=function()
             or accessStep and accessStep.questID==access.terminalQuestID and "Attunement quest"
             or entryPrep and entryPrep.fact
             or (shown.belowBand or shown.aboveBand) and "Outside level band"
-        local roster=field(field(chosen,"dungeonBrowseCatalog"),"total")
-        if roster then
-            counts=("%d known  |  %d available  |  %d in log  |  %d completed"):format(
-                roster.total,roster.available,roster.inProgress+roster.ready,roster.completed)
+        if field(summaries[chosen.id],"dungeonView") and state then
+            local context=w.heroBand:GetText()
+            w.heroBand:SetText((context~="" and context.."  |  " or "")..state)
         end
         fact=state and (state.."  |  "..counts) or counts
         w.dungeonPlan=shown
@@ -16206,6 +16208,16 @@ render=function()
         fact=entryPrep.fact.."  |  "..(fact:match("^.-  |  (.*)$") or fact)
         w.dungeonPlan=nil
     else w.dungeonPlan=nil end
+    local summary=chosen and summaries[chosen.id]
+    local shownView=summary and summary.dungeonView
+    if shownView then
+        if starterSlotUnverified and selectedQuest or next(browsePaymentWaits) then
+            shownView=AT.SummarizeDungeonBrowseView(chosen,list,starterSlotUnverified and selectedQuest,browsePaymentWaits)
+            summary.dungeonView=shownView
+        end
+        fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
+            shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
+    end
     local hiddenHeld=false
     if chosen and w.hideHeld and total==0 then
         for _,q in ipairs(chosen.quests) do
@@ -16478,17 +16490,11 @@ render=function()
             local sum=summaries[p.id]
             row.summary=sum
             if w.mode=="dungeons" then
-                -- The visible quest list alone neither describes the catalog
-                -- nor proves that a quest can be picked up on this character.
-                local catalog=field(p,"dungeonBrowseCatalog")
-                row.dungeonCatalogSummary=field(catalog,w.hideHeld and "withoutHeld" or "total")
-                row.dungeonVisibleCount=#views[p.id]
-                local ready=0
-                for _,q in ipairs(views[p.id]) do
-                    if q.dungeonCatalogState=="available" then ready=ready+1 end
-                end
-                row.total:SetText(("%d available"):format(ready))
-                row.chain:SetText(("%d known"):format(p.catalogCount or 0))
+                local counts=sum and sum.dungeonView
+                row.dungeonCatalogSummary=counts
+                row.total:SetText(("%d available"):format(counts and counts.available or 0))
+                row.chain:SetText(counts and counts.visible~=counts.total and ("%d showing"):format(counts.visible)
+                    or ("%d known"):format(p.catalogCount or 0))
             else
                 row.dungeonCatalogSummary=nil
                 row.total:SetText(sum and ("%d start%s"):format(sum.starts,sum.starts==1 and "" or "s") or "")
@@ -16504,9 +16510,14 @@ render=function()
     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
     if w.mode=="dungeons" and chosen then
         w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
-            or "Quests  ·  0 shown")
+            or "Quests  ·  0 showing")
     else w.questTitle:SetText("Quests") end
-    w.questEmpty:SetText(w.mode=="dungeons" and "No cataloged quests match the current filters."
+    w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
+            or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
+            or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
+            or w.questKind and "No quests match this type. Select the same filter again to show all quests."
+            or w.hideHeld and "No quests are showing. Uncheck Hide In-Log Quests to include active quests."
+            or "No quests match the current filters.")
         or missingLevel and "Quest eligibility needs your character level."
         or browseOnly and "No confirmed quests to list here." or w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
     w.questEmpty:SetShown(#list==0)
@@ -16570,9 +16581,10 @@ render=function()
             fitLine(row.detail,width)
             local status=picked and starterSlotUnverified and "Recorded start" or q.status
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
-            row.status:SetText(showHeld and (picked and starterSlotUnverified and "Recorded lead"
-                or q.dungeonCatalogState=="ready" and browsePaymentWaits[q.id] and "In progress · reward gated"
-                or q.dungeonCatalogText or AT.GetDungeonBrowseStatusText(q,browsePaymentWaits[q.id])) or status)
+            if showHeld then
+                local _,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
+                row.status:SetText(caption)
+            else row.status:SetText(status) end
             row.status:SetShown(showHeld)
             if showHeld then
                 row.status:ClearAllPoints();row.status:SetPoint("TOPRIGHT",canTrack and -68 or -8,-4)
@@ -18098,7 +18110,10 @@ local function buildWindow()
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
             local catalog=self.dungeonCatalogSummary
             if catalog then
-                GameTooltip:AddLine(("%d cataloged · %d match the current filters"):format(catalog.total,self.dungeonVisibleCount or catalog.visible),.8,.9,.9)
+                GameTooltip:AddLine(("%d known · %d showing"):format(catalog.total,catalog.visible),.8,.9,.9)
+                if catalog.extra>0 then
+                    GameTooltip:AddLine(("%d explicitly reviewed quest%s not in the catalog"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
+                end
                 GameTooltip:AddLine(("%d available · %d active · %d ready to turn in"):format(catalog.available,catalog.inProgress,catalog.ready),.8,.9,.9)
                 GameTooltip:AddLine(("%d completed · %d prerequisite blocked · %d unknown"):format(catalog.completed,catalog.locked,catalog.unknown),.74,.72,.67)
                 if catalog.restricted+catalog.ineligible+catalog.waiting>0 then

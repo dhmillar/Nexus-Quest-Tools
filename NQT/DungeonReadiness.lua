@@ -496,6 +496,29 @@ do
         local c=getCatalog(place)
         return c and c.byID[id]
     end
+    -- Use the same displayed state for the row, header and tooltip.
+    -- This does not alter membership, availability or objective facts.
+    function AT.GetDungeonBrowseViewState(q,unconfirmedStarter,waitingForReward)
+        if unconfirmedStarter then return "unknown","Recorded lead" end
+        local state=field(q,"dungeonCatalogState")
+        if state=="ready" and waitingForReward then return "inProgress","In progress · reward gated" end
+        if stages[state] then return state,field(q,"dungeonCatalogText") or stages[state][2] end
+        local fallback,caption=catalogState(q,nil,waitingForReward)
+        return fallback,caption or stages[fallback][2]
+    end
+    function AT.SummarizeDungeonBrowseView(place,rows,review,waits)
+        local catalog=getCatalog(place)
+        if not catalog then return end
+        local counts={total=catalog.total.total,visible=0,extra=0}
+        for _,k in ipairs(keys) do counts[k]=0 end
+        for _,q in ipairs(rows or {}) do
+            local k=AT.GetDungeonBrowseViewState(q,review and review==q,waits and waits[q.id])
+            counts[k]=counts[k]+1
+            counts.visible=counts.visible+1
+            if not catalog.byID[q.id] then counts.extra=counts.extra+1 end
+        end
+        return counts
+    end
     function AT.GetDungeonBrowseCatalog(place,hideHeld)
         local c=getCatalog(place)
         if not c then return nil end
