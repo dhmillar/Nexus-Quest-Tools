@@ -1,2 +1,2 @@
-- Dungeon Browse separates known quests from the results shown by the current filters. Headers, rows, and tooltips agree, and an empty result explains what to change.
-- OpenMap restores 31 verified turn-in routes when WoW finishes loading the exact quest marker, without touching the path, distance, tracker, or waypoint.
+- OpenMap keeps 32 verified routes for directly placed pins visible during a temporary blank map response when WoW's current chart still verifies the same pin. Path and destination stay unchanged.
+- Dungeon Browse no longer points to the starting NPC by default when a quest is ready to turn in but the hand-in map is unknown. The original pickup remains available through the Pickup map button.

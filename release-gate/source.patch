@@ -1,304 +1,278 @@
-diff --git a/NQT/DungeonReadiness.lua b/NQT/DungeonReadiness.lua
-index 7d4232f..40e1aed 100644
---- a/NQT/DungeonReadiness.lua
-+++ b/NQT/DungeonReadiness.lua
-@@ -496,6 +496,29 @@ do
-         local c=getCatalog(place)
-         return c and c.byID[id]
-     end
-+    -- Use the same displayed state for the row, header and tooltip.
-+    -- This does not alter membership, availability or objective facts.
-+    function AT.GetDungeonBrowseViewState(q,unconfirmedStarter,waitingForReward)
-+        if unconfirmedStarter then return "unknown","Recorded lead" end
-+        local state=field(q,"dungeonCatalogState")
-+        if state=="ready" and waitingForReward then return "inProgress","In progress · reward gated" end
-+        if stages[state] then return state,field(q,"dungeonCatalogText") or stages[state][2] end
-+        local fallback,caption=catalogState(q,nil,waitingForReward)
-+        return fallback,caption or stages[fallback][2]
-+    end
-+    function AT.SummarizeDungeonBrowseView(place,rows,review,waits)
-+        local catalog=getCatalog(place)
-+        if not catalog then return end
-+        local counts={total=catalog.total.total,visible=0,extra=0}
-+        for _,k in ipairs(keys) do counts[k]=0 end
-+        for _,q in ipairs(rows or {}) do
-+            local k=AT.GetDungeonBrowseViewState(q,review and review==q,waits and waits[q.id])
-+            counts[k]=counts[k]+1
-+            counts.visible=counts.visible+1
-+            if not catalog.byID[q.id] then counts.extra=counts.extra+1 end
-+        end
-+        return counts
-+    end
-     function AT.GetDungeonBrowseCatalog(place,hideHeld)
-         local c=getCatalog(place)
-         if not c then return nil end
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
-index e9901ca..e7db64c 100644
+index e7db64c..9c2e195 100644
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -15989,6 +15989,9 @@ render=function()
-             views[p.id]=relevant
-         else views[p.id]=all end
-         summaries[p.id]=AT.SummarizeLevelGuideArea(p,views[p.id],w.mode,w.questKind)
-+        if w.mode=="dungeons" then
-+            summaries[p.id].dungeonView=AT.SummarizeDungeonBrowseView(p,views[p.id])
-+        end
-         originalOrder[p.id]=i
-         local score=p.score
-         if w.hideHeld or w.questKind then
-@@ -16195,10 +16198,9 @@ render=function()
-             or accessStep and accessStep.questID==access.terminalQuestID and "Attunement quest"
-             or entryPrep and entryPrep.fact
-             or (shown.belowBand or shown.aboveBand) and "Outside level band"
--        local roster=field(field(chosen,"dungeonBrowseCatalog"),"total")
--        if roster then
--            counts=("%d known  |  %d available  |  %d in log  |  %d completed"):format(
--                roster.total,roster.available,roster.inProgress+roster.ready,roster.completed)
-+        if field(summaries[chosen.id],"dungeonView") and state then
-+            local context=w.heroBand:GetText()
-+            w.heroBand:SetText((context~="" and context.."  |  " or "")..state)
-         end
-         fact=state and (state.."  |  "..counts) or counts
-         w.dungeonPlan=shown
-@@ -16206,6 +16208,16 @@ render=function()
-         fact=entryPrep.fact.."  |  "..(fact:match("^.-  |  (.*)$") or fact)
-         w.dungeonPlan=nil
-     else w.dungeonPlan=nil end
-+    local summary=chosen and summaries[chosen.id]
-+    local shownView=summary and summary.dungeonView
-+    if shownView then
-+        if starterSlotUnverified and selectedQuest or next(browsePaymentWaits) then
-+            shownView=AT.SummarizeDungeonBrowseView(chosen,list,starterSlotUnverified and selectedQuest,browsePaymentWaits)
-+            summary.dungeonView=shownView
-+        end
-+        fact=("%d known  |  %d showing  |  %d available  |  %d in log  |  %d completed"):format(
-+            shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
-+    end
-     local hiddenHeld=false
-     if chosen and w.hideHeld and total==0 then
-         for _,q in ipairs(chosen.quests) do
-@@ -16478,17 +16490,11 @@ render=function()
-             local sum=summaries[p.id]
-             row.summary=sum
-             if w.mode=="dungeons" then
--                -- The visible quest list alone neither describes the catalog
--                -- nor proves that a quest can be picked up on this character.
--                local catalog=field(p,"dungeonBrowseCatalog")
--                row.dungeonCatalogSummary=field(catalog,w.hideHeld and "withoutHeld" or "total")
--                row.dungeonVisibleCount=#views[p.id]
--                local ready=0
--                for _,q in ipairs(views[p.id]) do
--                    if q.dungeonCatalogState=="available" then ready=ready+1 end
--                end
--                row.total:SetText(("%d available"):format(ready))
--                row.chain:SetText(("%d known"):format(p.catalogCount or 0))
-+                local counts=sum and sum.dungeonView
-+                row.dungeonCatalogSummary=counts
-+                row.total:SetText(("%d available"):format(counts and counts.available or 0))
-+                row.chain:SetText(counts and counts.visible~=counts.total and ("%d showing"):format(counts.visible)
-+                    or ("%d known"):format(p.catalogCount or 0))
-             else
-                 row.dungeonCatalogSummary=nil
-                 row.total:SetText(sum and ("%d start%s"):format(sum.starts,sum.starts==1 and "" or "s") or "")
-@@ -16504,9 +16510,14 @@ render=function()
-     w.questOffset=max(1,min(max(1,#list-questLimit+1),w.questOffset))
-     if w.mode=="dungeons" and chosen then
-         w.questTitle:SetText(#list>0 and ("Quests  ·  %d–%d of %d"):format(w.questOffset,min(#list,w.questOffset+questLimit-1),#list)
--            or "Quests  ·  0 shown")
-+            or "Quests  ·  0 showing")
-     else w.questTitle:SetText("Quests") end
--    w.questEmpty:SetText(w.mode=="dungeons" and "No cataloged quests match the current filters."
-+    w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
-+            or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
-+            or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
-+            or w.questKind and "No quests match this type. Select the same filter again to show all quests."
-+            or w.hideHeld and "No quests are showing. Uncheck Hide In-Log Quests to include active quests."
-+            or "No quests match the current filters.")
-         or missingLevel and "Quest eligibility needs your character level."
-         or browseOnly and "No confirmed quests to list here." or w.questKind and "No quests match this type." or "No eligible quests confirmed here.")
-     w.questEmpty:SetShown(#list==0)
-@@ -16570,9 +16581,10 @@ render=function()
-             fitLine(row.detail,width)
-             local status=picked and starterSlotUnverified and "Recorded start" or q.status
-             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
--            row.status:SetText(showHeld and (picked and starterSlotUnverified and "Recorded lead"
--                or q.dungeonCatalogState=="ready" and browsePaymentWaits[q.id] and "In progress · reward gated"
--                or q.dungeonCatalogText or AT.GetDungeonBrowseStatusText(q,browsePaymentWaits[q.id])) or status)
-+            if showHeld then
-+                local _,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
-+                row.status:SetText(caption)
-+            else row.status:SetText(status) end
-             row.status:SetShown(showHeld)
-             if showHeld then
-                 row.status:ClearAllPoints();row.status:SetPoint("TOPRIGHT",canTrack and -68 or -8,-4)
-@@ -18098,7 +18110,10 @@ local function buildWindow()
-             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
-             local catalog=self.dungeonCatalogSummary
-             if catalog then
--                GameTooltip:AddLine(("%d cataloged · %d match the current filters"):format(catalog.total,self.dungeonVisibleCount or catalog.visible),.8,.9,.9)
-+                GameTooltip:AddLine(("%d known · %d showing"):format(catalog.total,catalog.visible),.8,.9,.9)
-+                if catalog.extra>0 then
-+                    GameTooltip:AddLine(("%d explicitly reviewed quest%s not in the catalog"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
+@@ -8217,9 +8217,13 @@ local function drawGuideObjectives(w,q,location,place)
+                 rows[#rows+1]={kind="description",text="Unverified links are not included."}
+             end
+         else
+-            if q.dungeonExteriorPhase and info~="" then
++            if q.held and w.dungeonDossierShowing=="quest" and info~="" then
++                -- Present the current phase, not the old pickup as the next
++                -- action. The explicit Pickup map / chain review still has it.
+                 table.insert(rows,1,{kind="description",text=info,focus=true})
+-                if #dossier.places>0 then table.insert(rows,2,{kind="description",text=pickup}) end
++                if q.dungeonReference and #dossier.places>0 then
++                    table.insert(rows,2,{kind="description",text=pickup})
 +                end
-                 GameTooltip:AddLine(("%d available · %d active · %d ready to turn in"):format(catalog.available,catalog.inProgress,catalog.ready),.8,.9,.9)
-                 GameTooltip:AddLine(("%d completed · %d prerequisite blocked · %d unknown"):format(catalog.completed,catalog.locked,catalog.unknown),.74,.72,.67)
-                 if catalog.restricted+catalog.ineligible+catalog.waiting>0 then
+             else
+                 table.insert(rows,1,{kind="description",text=pickup,focus=true})
+                 if info~="" and info~=pickup and (q.held or not q.dungeonReference and not dossier.itemStarter) then
+@@ -16272,10 +16276,15 @@ render=function()
+         heldPreview,dest,pinKey=nil,nil,nil
+         location=dungeonPlan.next.label
+     end
++    if selectedHeld and w.mode=="dungeons" and not positive(heldPreview) and not validName(location) then
++        location=selectedQuest.journeyFailed and "This quest failed. Check your quest log."
++            or selectedQuest.status=="Turn in" and "Turn-in location not verified."
++            or "Objective location not verified."
++    end
+     -- Resolve the view only after the current objective / recipient or
+     -- its explicit no-map guard has been decided independently.
+     if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
+-        selectedQuest,chosen,result,pickupProof,heldPreview) end
++        selectedQuest,chosen,result,pickupProof) end
+     if selectedQuest then
+         local start=dungeonPrep and location or startDescription(selectedStart)
+         w.heroAction:SetText(exteriorBrowse and exteriorBrowse.text
+@@ -16419,6 +16428,14 @@ render=function()
+             dest,pinKey=nil,nil
+             dossierLabel=map and "DUNGEON OVERVIEW" or "NO VERIFIED PICKUP"
+         end
++    elseif w.dungeonDossier and selectedHeld and not positive(heldPreview) then
++        -- An already accepted quest does not return to its starter just
++        -- because the client's active objective/recipient is not located.
++        -- Do not silently display the general instance chart as that phase.
++        map,dest,pinKey=nil,nil,nil
++        if selectedQuest.dungeonReference then w.mapButton:Hide();w.nextDungeonMap:Hide() end
++        dossierLabel=selectedQuest.journeyFailed and "QUEST FAILED"
++            or selectedQuest.status=="Turn in" and "TURN-IN MAP UNKNOWN" or "OBJECTIVE MAP UNKNOWN"
+     elseif w.dungeonDossier and selectedQuest.dungeonReference then
+         w.mapButton:Hide();w.nextDungeonMap:Hide()
+     end
+@@ -17994,7 +18011,7 @@ local function buildWindow()
+         else return end
+         render()
+     end
+-    function w:UpdateDungeonDossier(wanted,q,place,result,live,heldMap)
++    function w:UpdateDungeonDossier(wanted,q,place,result,live)
+         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
+         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
+         local who=scope and safe(UnitGUID,"player")
+@@ -18017,7 +18034,7 @@ local function buildWindow()
+         -- defaults to the live held phase; an explicit choice persists
+         -- across a progress redraw of the same quest, not across roots.
+         self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
+-            or q.held and (positive(heldMap) or choices==0) and "quest" or "pickup") or nil
++            or q.held and "quest" or "pickup") or nil
+         self.dungeonDossierToggle:SetShown(not not showMap)
+         self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
+             or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index f4ed634..956a1da 100644
+index 956a1da..1b84333 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1882
-+## Version: 1.5.1883
+-## Version: 1.5.1883
++## Version: 1.5.1884
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
-index eda5516..60b0362 100644
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2217,6 +2217,42 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
-             and not holdMovingReadyRoute(id) and call(held,id)==true and call(ready,id)==true
-     end
-     local packet,receiver
-+    local seedRows,seedRow,seedName,seedSide
-+    local function receiverRows()
-+        return (AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
-+            or (AT.ForeverQuestNPCReferences and AT.ForeverQuestNPCReferences[id])
-+            or (AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
-+            or (AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
-+    end
-+    local function sameSeed()
-+        return isType(seedRows,"table") and rawequal(seedRows,receiverRows()) and #seedRows==1
-+            and rawequal(seedRow,rawget(seedRows,1)) and isType(seedRow,"table")
-+            and field(seedRow,1)==map and field(seedRow,2)==x and field(seedRow,3)==y and field(seedRow,4)==1
-+            and field(seedRow,5)==receiver and field(seedRow,6)==seedSide and field(seedRow,7)==seedName
-+    end
-+    local function readyPacketAbsent()
-+        local ok,a,b=pcall(scoped,id,map)
-+        local read,m,u,v=pcall(global,id)
-+        if not (ok and read and ordinary(a) and ordinary(b) and ordinary(m) and ordinary(u) and ordinary(v)
-+            and a==nil and b==nil and m==nil and u==nil and v==nil) then return false end
-+        local has,p=pcall(poi,map)
-+        if not has or not isType(p,"table") or #p>256 then return false end
-+        local n,len=0,#p
-+        for k,row in pairs(p) do
-+            n=n+1
-+            if n>256 or not validID(k) or k>len or not isType(row,"table") then return false end
-+            local q=field(row,"questID")
-+            if not validID(q) or q==id then return false end
-+        end
-+        return n==len
-+    end
-+    local function noStockCompetitor()
-+        for _,name in ipairs(movingStockOther) do
-+            local read=rawget(S,name)
-+            if not ordinary(read) or type(read)=="function" and call(read)~=false then return false end
-+        end
-+        return true
-+    end
-     local function scene(forWatch,rebound)
-         if not current(forWatch,rebound) then return false end
-         local watched,tracking=call(track),call(super)
-@@ -2232,13 +2268,10 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
-             local ok,highest=pcall(priority)
-             if not ok or not ordinary(highest) or highest~=nil and (not types or highest~=types.Quest) then return false end
-         end
--        for _,name in ipairs(movingStockOther) do
--            local read=rawget(S,name)
--            if not ordinary(read) or type(read)=="function" and call(read)~=false then return false end
--        end
-+        if not noStockCompetitor() or seedRows and not sameSeed() then return false end
-         local u,v,mode,actor=readPaidSuccessorPoint(t,id,nil,true)
--        if u~=x or v~=y or not validID(actor) or packet and (packet~=mode or receiver~=actor)
--            or not current(forWatch,rebound) then return false end
-+        if u~=x or v~=y or not validID(actor) or packet and packet~=mode or receiver and receiver~=actor
-+            or not current(forWatch,rebound) or seedRows and not sameSeed() then return false end
-         local nextWatch,nextTracking=call(track),call(super)
-         if not ordinary(nextWatch) or not ordinary(nextTracking) or nextWatch~=watched or nextTracking~=tracking
-             or forWatch and not priorityMatches()
-@@ -2251,12 +2284,29 @@ function AT.CaptureExplicitOpenMapReadyScope(id,point,native)
-             scene=function() return scene(forWatch,rebound) end}
-     end
-     local initial=bind(watchOnly,false)
--    if not initial.scene() then return end
-+    if not initial.scene() then
-+        -- A recorded receiver can seed identity, never paint. Retain
-+        -- an unresolved receipt only for a genuinely empty native packet.
-+        local types=field(Enum,"SuperTrackingType")
-+        local selected=field(types,"Quest")
-+        if not (native and initial.current() and noStockCompetitor()
-+            and (watchOnly and priorityMatches() or not watchOnly and finite(selected)
-+                and call(priority)==selected and call(anything)==true)
-+            and call(failed,id)==false and call(disabled,id)==false and not AT.IsQuestExcluded(id)
-+            and readyPacketAbsent()) then return end
-+        seedRows=receiverRows()
-+        seedRow=isType(seedRows,"table") and rawget(seedRows,1)
-+        receiver,seedSide,seedName=field(seedRow,5),field(seedRow,6),field(seedRow,7)
-+        if not (validID(receiver) and (seedSide==0 or seedSide==(side=="Alliance" and 1 or 2))
-+            and isType(seedName,"string") and seedName~="" and sameSeed()
-+            and readyPacketAbsent() and initial.current() and sameSeed()) then return end
-+        initial.awaitingNative=true
-+    end
-     if native then
-         -- An opposite role must prove the same prior packet and named
-         -- recipient under the original readers. Never change a paint in flight.
-         initial.alternate=function(wasWatch)
--            if type(wasWatch)~="boolean" then return end
-+            if not packet or type(wasWatch)~="boolean" then return end
-             local forWatch=not wasWatch
-             if forWatch and not noSupertrack()
-                 or not forWatch and (call(track)~=id or call(super)~=true) then return end
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
-index 2a297b6..583bce9 100644
+index 583bce9..0f51c18 100644
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -5574,7 +5574,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-         end
-         if not road and #cache.points==1 and (source=="hud" or source=="turn-in") then
-             if turnIn and cache.points[1].map==from.map then
-+                local epoch=nativePinPlacementRevision
-                 state.explicitOpenMapReady=safe(AT.CaptureExplicitOpenMapReadyScope,quest,cache.points[1],source=="turn-in")
-+                if state.explicitOpenMapReady and state.explicitOpenMapReady.awaitingNative then
-+                    state.explicitOpenMapReady.solveEpoch=epoch
-+                end
-             elseif not turnIn and source=="hud" then
-                 state.explicitOpenMapObjective=safe(AT.CaptureExplicitOpenMapObjectiveScope,quest)
-             end
-@@ -5807,6 +5811,9 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-             and exactDryRetryGoal(state.primaryTargets[1],state.best)
-             and exactDryRetryGoal(cache.points[1],state.best) and safe(state.explicitOpenMapObjective)==true
-         local explicitReady=readyProof and state.explicitOpenMapReady
-+        if explicitReady and explicitReady.awaitingNative and explicitReady.solveEpoch~=nativePinPlacementRevision then
-+            explicitReady=nil
+@@ -3415,6 +3415,140 @@ function AT.GetManualTaxiWalkingPin(map)
+     return pin,native or open,now,native and "native" or "openmap"
+ end
+ 
++-- OpenMap may paint an already solved, directly placed stock zone pin
++-- when only the raw position object is empty. The still-readable current
++-- stock chart scope must independently name the exact original pin.
++-- No pin normalization, selection, geo lookup, or arrival uses this proof.
++function AT.CaptureOpenMapScopedStockPin(path,goal,rawChart,module)
++    local saved,job=lastPublished,state
++    local token=saved and saved.stationaryStock
++    local pin,proof=token and token.scopedPin,token and token.cellTail
++    if not (pin and proof and saved.path==path and saved.quest==WAYPOINT_ID and saved.road==false
++        and job and job.quest==WAYPOINT_ID and rawequal(job.path,path) and job.key==saved.key
++        and not saved.openOwner and not job.openOwner and saved.nativeRawChart==rawChart and job.nativeRawChart==rawChart
++        and saved.map==rawChart and exactDryRetryGoal(saved.target,goal) and exactDryRetryGoal(job.best,goal)
++        and exactDryRetryGoal(pin,goal) and pin.map==rawChart and (saved.floorWorld==0 or saved.floorWorld==1)
++        and finite(saved.floorX) and finite(saved.floorY) and finite(saved.floorZ)
++        and rawequal(saved.nativeOwner,pin.owner) and rawequal(job.nativeOwner,pin.owner)
++        and clean(path) and type(path)=="table" and path.roadAware==false
++        and not (path.verifiedDryFeeder or path.openMapCrossZoneProjection or path.coldForwardWaypoint
++            or path.continentProjectionCarrier or path.measuredFloorOrigin or path.surveyedNarrowOrigin
++            or path.questSurveyPhase or path.signedAlternative or path.caveStaging or path.freewindApproach
++            or path.gromgolApproach or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
++            or path.durotarFloorArc or path.teldrassilFloorArc)) then return end
++    local maps,api,addon=C_Map,OpenMapAPI,OpenMap
++    if not (rawequal(token.maps,maps) and clean(api) and type(api)=="table"
++        and clean(addon) and type(addon)=="table" and clean(module) and type(module)=="table") then return end
++    local resolve,read=addon.GetModule,module.WaypointPoint
++    local side=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
++    local world=saved.floorWorld
++    local points,costs=proof.points,proof.costs
++    local best,pose,info,city,body,vector=token.best,token.pose,token.info,proof.city,token.body,token.vector
++    local forward,inverse,get,has=token.forward,token.inverse,token.get,token.has
++    local function stateCurrent()
++        return rawequal(lastPublished,saved) and rawequal(state,job)
++            and rawequal(saved.stationaryStock,token) and rawequal(nativeRoutingOwner,pin.owner)
++            and rawequal(C_Map,maps) and rawequal(AT.char,token.character) and rawequal(AT.db,token.db)
++            and token.db and token.db.enabled==true and token.db.showQuestRoute~=false
++            and proof.epoch==nativePinPlacementRevision and rawequal(pin.reader,maps.GetUserWaypointPositionForMap)
++            and rawequal(OpenMapAPI,api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
++            and rawequal(module.WaypointPoint,read) and rawequal(best,maps.GetBestMapForUnit)
++            and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(info,maps.GetMapInfo)
++            and rawequal(city,maps.IsCityMap) and rawequal(forward,maps.GetWorldPosFromMapPos)
++            and rawequal(inverse,maps.GetMapPosFromWorldPos) and rawequal(get,maps.GetUserWaypoint)
++            and rawequal(has,maps.HasUserWaypoint) and rawequal(body,UnitPosition) and rawequal(vector,CreateVector2D)
++            and rawequal(AT.NQTDB,proof.atlas) and rawequal(proof.atlas.RouteWorlds,proof.worlds)
++            and rawequal(proof.worlds[world],proof.terrain) and rawequal(proof.terrain.tiles,proof.tiles)
++            and rawequal(proof.ground,AT.IsRecoveredWaypointOriginGround)
++            and rawequal(proof.endpoint,AT.IsBundledColdOutdoorPin)
++            and rawequal(proof.cell,AT.IsBundledRawStockWaypointCell)
++            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,costs)
++            and #points==#proof.trace and #costs==#points and path.yards==proof.yards and path.roadAware==false
++            and exactDryRetryGoal(pin,goal) and safe(AT.IsActiveTownServiceWaypoint,goal)==false
++            and (not AT.IsLevelGuideNativeWaypoint or safe(AT.IsLevelGuideNativeWaypoint,goal)==false)
++    end
++    local function header()
++        local ok,raw=pcall(get)
++        if not ok or not clean(raw) or type(raw)~="table" then return false end
++        local id,pos=rawget(raw,"uiMapID"),rawget(raw,"position")
++        return finite(id) and id==rawChart and clean(pos) and pos==nil and safe(has)==true
++    end
++    local function xy(v)
++        if clean(v) and v then return safe(function() return v:GetXY() end) end
++    end
++    local function scope()
++        if not header() or not rawequal(safe(resolve,addon,"worldmap",true),module) then return false end
++        local ok,id,u,v,own=pcall(read)
++        if not AT.IsNoncompetingOpenMapNativePin(ok,id,u,v,own,pin) then return false end
++        local found,point=pcall(pin.reader,rawChart)
++        local x,y
++        if found then x,y=xy(point) end
++        return finite(x) and finite(y) and x==pin.x and y==pin.y and header()
++    end
++    local function roundTrip(x,y)
++        local w,p=safe(forward,rawChart,safe(vector,x,y))
++        local X,Y=xy(p)
++        if not finite(w) or w~=world or not finite(X) or not finite(Y) then return end
++        local id,result=safe(inverse,w,p,rawChart)
++        local a,b=xy(result)
++        if finite(id) and id==rawChart and finite(a) and finite(b)
++            and math.abs(a-x)<=1e-7 and math.abs(b-y)<=1e-7 then return X,Y end
++    end
++    local function typed(id,kind,parent)
++        local row=safe(info,id)
++        if not clean(row) or type(row)~="table" then return false end
++        local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++        return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==parent
++    end
++    local function phase()
++        local function off(fn,...)
++            local value=safe(fn,...)
++            return clean(value) and value==false
 +        end
-         if not state.road and (objectiveProof or readyProof or explicitProof) then
-             -- Only remember the original build, character and atlas of
-             -- the ordinary path. This is not a native marker or new authority.
-@@ -5851,7 +5858,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-                                 and safe(explicitReady.current)==true then
-                                 issued.current,issued.scene=explicitReady.current,explicitReady.scene
-                                 if state.source=="turn-in" then
--                                    lastPublished.nativeReadyController=issued
-+                                    if not explicitReady.awaitingNative then lastPublished.nativeReadyController=issued end
-                                     local p=state.path
-                                     local points,dist=p.waypoints,p.cumulativeYards
-                                     if type(explicitReady.alternate)=="function" and clean(points) and type(points)=="table"
-@@ -5868,6 +5875,14 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
-                                             issued.readyScope,issued.readyBinding=explicitReady,explicitReady
-                                             issued.readyTrace,issued.readyPoints,issued.readyDistances=trace,points,dist
-                                             issued.readyYards,issued.readyEpoch=p.yards,nativePinPlacementRevision
-+                                            if explicitReady.awaitingNative
-+                                                and explicitReady.solveEpoch==nativePinPlacementRevision then
-+                                                -- A stale recorded pin cannot present itself
-+                                                -- as a recovered controller route. The initial
-+                                                -- packet must complete against this exact trace.
-+                                                issued.readyRebound=true
-+                                                lastPublished.nativeReadyController=issued
-+                                            end
-                                         end
-                                     end
-                                 else lastPublished.explicitReadyController=issued end
++        local _,build=safe(GetBuildInfo)
++        local faction=safe(UnitFactionGroup,"player")
++        local current=safe(best,"player")
++        return clean(build) and build==token.build and side and clean(faction) and faction==side
++            and finite(current) and current==rawChart and off(city,rawChart) and verifiedOutdoors()
++            and off(IsSwimming) and off(IsFlying) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
++            and off(UnitIsDeadOrGhost,"player") and off(IsFalling) and off(InCombatLockdown)
++    end
++    local px,py,pz
++    local function current()
++        local id,source=safe(AT.GetWalkingNavigationID)
++        if not (stateCurrent() and finite(id) and id==WAYPOINT_ID and clean(source) and source=="waypoint"
++            and phase() and scope()) then return false end
++        local parent=world==0 and 1415 or 1414
++        local kinds=Enum and Enum.UIMapType
++        local zc,cont=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
++        if not typed(rawChart,zc,parent) or not typed(parent,cont,947) then return false end
++        local x,y=xy(safe(pose,rawChart,"player"))
++        if not goodPlace({map=rawChart,x=x,y=y}) or x==0 and y==0 then return false end
++        local X,Y=roundTrip(x,y)
++        local gx,gy=roundTrip(pin.x,pin.y)
++        local a,b,z,w=safe(body,"player")
++        if not (finite(a) and finite(b) and finite(z) and finite(w) and w==world and finite(X) and finite(Y)
++            and finite(gx) and finite(gy) and (X-a)^2+(Y-b)^2<=.10^2
++            and (not ((a-saved.floorX)^2+(b-saved.floorY)^2<=3^2) or math.abs(z-saved.floorZ)<RETRY_FLOOR_YARDS)
++            and (not px or (a-px)^2+(b-py)^2<=.03^2 and math.abs(z-pz)<=.20)
++            and safe(proof.ground,{map=rawChart,x=x,y=y},w,a,b,z)==true
++            and safe(proof.endpoint,goal,w)==true and safe(proof.cell,points[#points],w,gx,gy)==true) then return false end
++        if not scope() or not phase() or not typed(rawChart,zc,parent) or not typed(parent,cont,947)
++            or not stateCurrent() then return false end
++        local A,B,Z,W=safe(body,"player")
++        if not (finite(A) and finite(B) and finite(Z) and finite(W) and W==w
++            and (A-a)^2+(B-b)^2<=.03^2 and math.abs(Z-z)<=.20) then return false end
++        for i=1,#points do
++            local p,r=points[i],proof.trace[i]
++            if not (r and rawequal(p,r[1]) and goodPlace(p) and p.map==rawChart and p.map==r[2]
++                and p.x==r[3] and p.y==r[4] and finite(costs[i]) and costs[i]==r[5]) then return false end
++        end
++        px,py,pz=a,b,z
++        return true
++    end
++    if current() then return current end
++end
++
+ -- Exact manual OpenMap placement authority for an already searched
+ -- ordinary path with clean inverse gaps, never for arrival, normalizing
+ -- an overview pin, or selecting a different endpoint.
+@@ -5740,6 +5874,13 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
+                     end
+                     if stock then
+                         lastPublished.stationaryStock=token
++                        if token.cellTail and clean(maps.GetUserWaypointPositionForMap)
++                            and type(maps.GetUserWaypointPositionForMap)=="function"
++                            and exactDryRetryGoal(cache.directManualRaw,state.best)
++                            and rawequal(state.nativeOwner,cache.nativeOwner) then
++                            token.scopedPin={map=state.best.map,x=state.best.x,y=state.best.y,
++                                reader=maps.GetUserWaypointPositionForMap,owner=state.nativeOwner}
++                        end
+                         local service=safe(AT.GetConfirmedTownServiceNativeWaypoint)
+                         if clean(service) and goodPlace(service) and exactDryRetryGoal(service,state.best)
+                             and state.from.map==service.map and (state.originWorld==0 or state.originWorld==1) then
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+index 39ffb51..188063e 100644
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -2282,10 +2282,19 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
+             or not clean(current) or type(current)~="table" or not finite(current.map)
+             or not fraction(current.x,current.y)
+             or selected.map~=current.map or selected.x~=current.x or selected.y~=current.y
+-            or match==false or pad and (match~=true or not (pad.town or controllerPinOwner(current,openOwner,rawChart))) then
++            or match==false or pad and match~=true then
+             AT.HideWorldQuestRoute("waypoint changed or loading")
+             return
+         end
++        if pad and not pad.town and not controllerPinOwner(current,openOwner,rawChart) then
++            if openOwner==nil and rawChart==current.map then
++                pad.scopedStock=call(AT.CaptureOpenMapScopedStockPin,snapshot.path,current,rawChart,pad.module)
++            end
++            if type(pad.scopedStock)~="function" then
++                AT.HideWorldQuestRoute("waypoint changed or loading")
++                return
++            end
++        end
+     end
+ 
+     -- The controller can display only independently audited direct
+@@ -2822,7 +2831,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
+                 or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
+                 or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
+                 or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
+-                or not (pad.town and call(pad.town)==true or not pad.town and controllerPinOwner(p,o,rawChart))
++                or not (pad.town and call(pad.town)==true
++                    or pad.scopedStock and not o and rawChart==p.map and call(pad.scopedStock)==true
++                    or not pad.town and not pad.scopedStock and controllerPinOwner(p,o,rawChart))
+                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
+                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
+                 or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
