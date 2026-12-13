@@ -12084,6 +12084,15 @@ local function gromgolScope(from,goal)
     return D,i,j,order,raw,x,y
 end
 
+-- The same signed route is not the same user's pin. A fresh matching
+-- stock takeover may calculate its own route, but it cannot inherit this
+-- OpenMap token or publish a callback from an ended placement.
+local function sameZeppelinOpenAuthority(a,b)
+    if not a or not b then return false end
+    if not a.stageOpenOwner and not b.stageOpenOwner then return true end
+    return rawequal(a.stageOpenOwner,b.stageOpenOwner) and finite(a.stageOpenEpoch)
+        and a.stageOpenEpoch==b.stageOpenEpoch and rawequal(a.stageOpenReader,b.stageOpenReader)
+end
 local function gromgolStagePath(from,goal)
     local maps,character=C_Map,AT.char
     local D,A,B,order,raw,_,_,rule=gromgolScope(from,goal)
@@ -12119,8 +12128,8 @@ local function gromgolStagePath(from,goal)
     end
     if i+D.tx*D.cells~=(rule and rule.i or -1566) or j+D.ty*D.cells~=(rule and rule.j or 24) or dist>95
         or not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
-    local d,a,b,again=gromgolScope(from,goal)
-    if d~=D or a~=A or b~=B or again~=order then return end
+    local d,a,b,again,latest=gromgolScope(from,goal)
+    if d~=D or a~=A or b~=B or again~=order or not sameZeppelinOpenAuthority(raw,latest) then return end
     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
         gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
             atlas=rule and D or nil,tiles=rule and D.tiles or nil}}
@@ -12129,8 +12138,9 @@ end
 function AT.IsGromgolWalkStageCurrent(path,from)
     local mark=path.gromgolApproach
     if not (mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)) then return false end
-    local atlas=gromgolScope(from,mark.goal)
-    return atlas~=nil and (not mark.atlas or rawequal(atlas,mark.atlas) and rawequal(atlas.tiles,mark.tiles))
+    local atlas,_,_,_,latest=gromgolScope(from,mark.goal)
+    return atlas~=nil and sameZeppelinOpenAuthority(mark.goal,latest)
+        and (not mark.atlas or rawequal(atlas,mark.atlas) and rawequal(atlas.tiles,mark.tiles))
 end
 
 function AT.IsAtGromgolWalkStage(from,goal)

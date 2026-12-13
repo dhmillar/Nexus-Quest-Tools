@@ -3687,6 +3687,141 @@ function lifecycle.bankTurnInHint(row,o,item)
     end
 end
 
+-- Native Forever b71346 two-item Craftsman's Writs. The exact original
+-- document and the goods are separate requirements. These are not the
+-- sealed packs or historical Argent Dawn writs.
+lifecycle.writDeliveryProfiles={
+    [94004]={468047,468048,3391,1},[94212]={468131,468132,3383,1},[94213]={468133,468134,3385,1},
+    [94214]={468139,468140,6048,1},[94215]={468141,468142,5634,1},[94216]={468143,468144,3390,1},
+    [94217]={468145,468146,3388,1},[94218]={468147,468148,8951,1},[94219]={468149,468150,5996,1},
+    [94220]={468151,468152,5540,1},[94221]={468153,468154,11128,1},[94222]={468155,468156,5541,1},
+    [94223]={468157,468158,15869,1},[94224]={468159,468160,3491,1},[94225]={468161,468162,2865,1},
+    [94226]={468163,468164,3485,1},[94227]={468165,468166,3848,1},[94228]={468167,468168,3484,1},
+    [94229]={468169,468170,5507,1},[94230]={468171,468172,4384,1},[94231]={468173,468174,4383,1},
+    [94232]={468175,468176,4381,1},[94233]={468177,468178,6712,1},[94234]={468179,468180,4373,1},
+    [94235]={468181,468182,7506,1},[94236]={468183,468184,4380,1},[94237]={468185,468186,8069,200},
+    [94238]={468187,468188,18662,1},[94240]={468191,468192,7349,1},[94241]={468193,468194,2317,1},
+    [94242]={468195,468196,7358,1},[94243]={468197,468198,7371,1},[94244]={468199,468200,4252,1},
+    [94245]={468201,468202,4254,1},[94246]={468203,468204,7284,1},[94247]={468205,468206,5766,1},
+    [94248]={468207,468208,6263,1},[94249]={468209,468210,7048,1},[94250]={468211,468212,4245,1},
+    [94251]={468213,468214,4317,1},[94252]={468215,468216,4313,1},[94253]={468217,468218,10048,1},
+    [94254]={468219,468220,6264,1},[94255]={468221,468222,4321,1},[94256]={468223,468224,6050,1},
+    [94258]={468227,468228,4623,1},[94259]={468229,468230,6052,1},[94262]={468235,468236,3827,1},
+    [94263]={468237,468238,6049,1},[94264]={468239,468240,3824,1},[94265]={468241,468242,9061,1},
+    [94266]={468243,468244,8949,1},[94268]={468247,468248,7922,1},[94270]={468251,468252,6041,1},
+    [94271]={468253,468254,7928,1},[94272]={468255,468256,7942,1},[94273]={468257,468258,3853,1},
+    [94274]={468259,468260,3837,1},[94275]={468261,468262,7964,1},[94276]={468263,468264,7943,1},
+    [94278]={468267,468268,9366,1},[94280]={468271,468272,4396,1},[94281]={468273,468274,4392,1},
+    [94282]={468275,468276,4393,1},[94283]={468277,468278,4395,1},[94284]={468279,468280,10501,1},
+    [94285]={468281,468282,10560,1},[94286]={468283,468284,4852,1},[94287]={468285,468286,10500,1},
+    [94289]={468289,468290,10498,1},[94290]={468291,468292,11590,1},[94291]={468293,468294,16005,1},
+    [94292]={468295,468296,8174,1},[94293]={468297,468298,5965,1},[94294]={468299,468300,7378,1},
+    [94295]={468301,468302,8214,1},[94296]={468303,468304,8210,1},[94297]={468305,468306,8217,1},
+    [94299]={468309,468310,8192,1},[94300]={468311,468312,8201,1},[94302]={468315,468316,8189,1},
+    [94303]={468317,468318,8218,1},[94304]={468319,468320,10050,1},[94306]={468323,468324,7063,1},
+    [94307]={468325,468326,10004,1},[94309]={468329,468330,4329,1},[94310]={468331,468332,9998,1},
+    [94312]={468335,468336,10052,1},[94313]={468337,468338,10008,1},[94315]={468341,468342,7061,1},
+    [94316]={468343,468344,9224,1},[94318]={468347,468348,13457,1},[94319]={468349,468350,9233,1},
+    [94321]={468353,468354,13513,1},[94323]={468357,468358,18253,1},[94325]={468361,468362,12417,1},
+    [94326]={468363,468364,12416,1},[94327]={468365,468366,7929,1},[94328]={468367,468368,7969,1},
+    [94329]={468369,468370,12422,1},[94330]={468371,468372,20549,1},[94331]={468373,468374,12775,1},
+    [94332]={468375,468376,15872,1},[94333]={468377,468378,7947,1},[94334]={468379,468380,16023,1},
+    [94336]={468383,468384,15996,1},[94337]={468385,468386,18645,1},[94340]={468391,468392,18631,1},
+    [94341]={468393,468394,10548,1},[94342]={468395,468396,21277,1},[94343]={468397,468398,15087,1},
+    [94344]={468399,468400,18258,1},[94346]={468403,468404,15094,1},[94347]={468405,468406,15084,1},
+    [94348]={468407,468408,15075,1},[94349]={468409,468410,15080,1},[94350]={468411,468412,15092,1},
+    [94352]={468415,468416,14130,1},[94353]={468417,468418,14046,1},[94354]={468419,468420,13864,1},
+    [94355]={468421,468422,10036,1},[94356]={468423,468424,14108,1},[94357]={468425,468426,22251,1},
+    [94358]={468427,468428,10025,1},[94359]={468429,468430,14141,1},[94360]={468431,468432,21340,1},
+}
+function lifecycle.writDelivery(row,list)
+    local qid=row.id
+    local p=lifecycle.writDeliveryProfiles[qid]
+    if not p or row.partyOnly or not Q then return end
+    local version,build=call(GetBuildInfo)
+    local locale=call(GetLocale)
+    if not is(version,"string") or version~="1.60.1" or not (is(build,"string") or id(build))
+        or tonumber(build)~=71346 or not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+    local prefix="Craftsman's Writ: "
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    local title=call(Q.GetTitleForQuestID,qid)
+    local owned=call(Q.IsOnQuest,qid)
+    if not q or q[3]~=16941 or q[5]~="ffffffffffffffff" or not is(title,"string")
+        or title~=row.title or title~=q[9] or title:sub(1,#prefix)~=prefix or #title>180
+        or not is(owned,"boolean") or not owned then return end
+    local side=call(UnitFactionGroup,"player")
+    if not is(side,"string") or side~="Alliance" and side~="Horde" then return end
+    local log=call(Q.GetLogIndexForQuestID,qid)
+    local info=id(log) and call(Q.GetInfo,log)
+    if field(info,"questID")~=qid or field(info,"title")~=title then return end
+    for _,key in ipairs({"isHeader","isHidden"}) do
+        local v=info[key]
+        if not ordinary(v) or v~=nil and (not is(v,"boolean") or v) then return end
+    end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+        local reader=Q[key]
+        if type(reader)=="function" then
+            local ok,v=pcall(reader,qid)
+            if not ok or not ordinary(v) or v~=nil and v~=false and v~=0 then return end
+        elseif reader~=nil then return end
+    end
+
+    local document=qid==94004 and 264011 or qid+169800
+    local needs=q[10]
+    if not is(needs,"table") or #needs~=2 then return end
+    local seenDocument,seenGoods
+    for _,r in ipairs(needs) do
+        if not is(r,"table") or r[1]~=2 then return end
+        if r[2]==document and r[3]==1 and not seenDocument then seenDocument=true
+        elseif r[2]==p[3] and r[3]==p[4] and not seenGoods then seenGoods=true
+        else return end
+    end
+    if not seenDocument or not seenGoods then return end
+    if row.complete then list=call(Q.GetQuestObjectives,qid) end
+    if not is(list,"table") or #list~=2 then return end
+    local docHave,goodsHave
+    local goodsName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[3]] or title:sub(#prefix+1)
+    for _,o in ipairs(list) do
+        if not is(o,"table") then return end
+        for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+            local v=o[key]
+            if not ordinary(v) or v~=nil and (not is(v,"boolean") or v==(key~="isAvailable")) then return end
+        end
+        for _,key in ipairs({"typeId","typeID"}) do
+            local v=o[key]
+            if not ordinary(v) or v~=nil and v~=1 then return end
+        end
+        local exact,record,need,have=lifecycle.vendorObjectiveProof(qid,o,document,title,true)
+        if exact and need==1 and (not record or record==p[1]) and docHave==nil then docHave=have
+        else
+            exact,record,need,have=lifecycle.vendorObjectiveProof(qid,o,p[3],goodsName,true)
+            if not exact or need~=p[4] or record and record~=p[2] or goodsHave~=nil then return end
+            goodsHave=have
+        end
+    end
+    if docHave==nil or goodsHave==nil then return end
+    local raw=call(C_Item and C_Item.GetItemCount,document,false,false,false,false)
+    local bags=lifecycle.bankReadQuantity(raw)
+    local missing=docHave==0 and bags==0
+    if row.complete then
+        -- Preserve the stock Ready header and its normal turn-in marker.
+        -- The checklist adds a caution only when both live reads agree.
+        if missing then return "Writ missing from bags. Bring the matching document for normal delivery." end
+        return
+    end
+    local hint=missing and "Writ missing from bags. Bring the matching document for normal delivery."
+        or docHave>0 and bags and bags>0 and "Writ in bags. Keep it for delivery."
+        or "Bring the matching writ for normal delivery."
+    local m,x,y=call(Q.GetNextWaypoint,qid)
+    if outdoorPointInZone(m,x,y,m) then
+        local name=mapName(m)
+        if is(name,"string") and #name>0 and #name<=96 and name:find("%S") and not name:find("[|%c]") then
+            return hint,"WoW quest marker: "..name
+        end
+    end
+    return hint
+end
+
 -- Exact current quest-objective landmarks from Efficient Games Forever
 -- templates (CC BY 4.0), fixed revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
 -- Only directions from the native Nightmare Incursion text; no coords, path,
@@ -4933,6 +5068,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
         end
     end
     lifecycle.handInGear(row,list,add)
+    local writ,marker=lifecycle.writDelivery(row,list)
+    if is(marker,"string") then add(marker,0,.56,.86,.83) end
+    if is(writ,"string") then add(writ,0,.93,.78,.45) end
     local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)
     if is(correspondence,"string") then add(correspondence,0,.56,.86,.83) end
     if b.feeText then

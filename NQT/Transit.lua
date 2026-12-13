@@ -964,7 +964,7 @@ end
 -- The opposite stop must be independently proved, with each native
 -- chart on its own continent. Platforms are not interchangeable and
 -- transport anchors never become walk goals.
-local function zeppelinDryStageWitness(origin,goal,from,to)
+local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed)
     local maps,character,db=C_Map,AT.char,AT.db
     if not maps or not transitEnabled() or not verifiedTransportBuild()
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
@@ -973,6 +973,7 @@ local function zeppelinDryStageWitness(origin,goal,from,to)
     local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
         maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local direct=AT.GetManualTaxiWalkingPin
     local function current()
         if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
             or not transitEnabled() or not verifiedTransportBuild() or safe(UnitFactionGroup,"player")~="Horde"
@@ -980,14 +981,31 @@ local function zeppelinDryStageWitness(origin,goal,from,to)
             or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(info,maps.GetMapInfo)
             or not rawequal(city,maps.IsCityMap) or not rawequal(position,maps.GetPlayerMapPosition)
             or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
-            or safe(best,"player")~=from.map or safe(has)~=true then return end
+            or safe(best,"player")~=from.map then return end
+        local present=safe(has)
+        if not ordinary(present) or present~=true and (not openAllowed or present~=false) then return end
         local nav,kind=safe(AT.GetWalkingNavigationID)
-        local raw=safe(AT.GetNativeUserWaypoint)
-        if num(nav) and nav==-1 and ordinary(kind) and kind=="waypoint"
-            and checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
-            and safe(AT.IsActiveTownServiceWaypoint,raw)~=true then return raw end
+        if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
+        if present==true then
+            local raw=safe(AT.GetNativeUserWaypoint)
+            if checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
+                and safe(AT.IsActiveTownServiceWaypoint,raw)~=true then return raw end
+        elseif present==false and openAllowed and rawequal(direct,AT.GetManualTaxiWalkingPin) then
+            -- This reader checks both stock APIs before and after reading
+            -- the active OpenMap point. A coordinate-only, overview or
+            -- provider-replaced read is not authority for the signed walk.
+            local raw,owner,epoch,source=safe(direct,goal.map)
+            if ordinary(source) and source=="openmap" and ordinary(owner) and type(owner)=="table" and num(epoch)
+                and checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
+                and rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(db,AT.db)
+                and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+                and rawequal(direct,AT.GetManualTaxiWalkingPin) then
+                return {map=raw.map,x=raw.x,y=raw.y,stageOpenOwner=owner,stageOpenEpoch=epoch,stageOpenReader=direct}
+            end
+        end
     end
-    if not current() then return end
+    local initial=current()
+    if not initial then return end
     local kinds=Enum and Enum.UIMapType
     local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
     local checkedRoot
@@ -1019,14 +1037,21 @@ local function zeppelinDryStageWitness(origin,goal,from,to)
                 or field(root,"parentMapID")~=947 or safe(city,p.map)~=false then return end
         end
     end
-    return current()
+    local latest=current()
+    if not latest then return end
+    if initial.stageOpenOwner or latest.stageOpenOwner then
+        if not rawequal(initial.stageOpenOwner,latest.stageOpenOwner)
+            or initial.stageOpenEpoch~=latest.stageOpenEpoch
+            or not rawequal(initial.stageOpenReader,latest.stageOpenReader) then return end
+    end
+    return latest
 end
 
 function AT.GetGromgolUndercityStageWitness(origin,goal)
     return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol)
 end
 function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
-    return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar)
+    return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar,true)
 end
 
 -- Exact native outbound path-285 witness for the separate Grom'gol
