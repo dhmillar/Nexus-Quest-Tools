@@ -826,11 +826,33 @@ local function overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
     local faction=safe(UnitFactionGroup,"player")
     local _,build=safe(GetBuildInfo)
     local epoch=clean(build) and tostring(build)
-    local pin=rawNativeWaypoint()
-    if not owner or not goodPlace(pin) or not db or not clean(faction)
+    if not db or not clean(faction)
         or faction~="Alliance" and faction~="Horde"
-        or epoch~="71139" and epoch~="71309" and epoch~="71346"
-        or safe(AT.IsActiveTownServiceWaypoint,pin)==true then return end
+        or epoch~="71139" and epoch~="71309" and epoch~="71346" then return end
+    local pin=rawNativeWaypoint()
+    local openPoint,openModule,openToken
+    local function stockPinAbsent()
+        if not rawequal(C_Map,maps) or not rawequal(maps.GetUserWaypoint,get)
+            or not rawequal(maps.HasUserWaypoint,has) or nativeRoutingOwner~=nil
+            or not clean(get) or not clean(has) or type(get)~="function" or type(has)~="function" then return false end
+        local checked,placed=pcall(has)
+        if not checked or not clean(placed) or placed~=false then return false end
+        local readable,raw=pcall(get)
+        return readable and clean(raw) and raw==nil and rawequal(C_Map,maps)
+            and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has) and nativeRoutingOwner==nil
+    end
+    if not owner then
+        -- Route origin can be corroborated independently of the placement
+        -- provider. Strictly local active OpenMap manual pins only; a native
+        -- placement or uncertain native read must never fall through.
+        if pin or not stockPinAbsent() then return end
+        openPoint,openModule=openMapWaypoint()
+        if not goodPlace(openPoint) or not openModule then return end
+        openToken=openMapWalkOwner
+        if not openToken or not stockPinAbsent() then return end
+        pin=openPoint
+    end
+    if not goodPlace(pin) or safe(AT.IsActiveTownServiceWaypoint,pin)==true then return end
     local function off(fn,...)
         local value=safe(fn,...)
         return clean(value) and value==false
@@ -842,6 +864,16 @@ local function overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
         if not clean(row) or type(row)~="table" then return false end
         local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
         return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==parent
+    end
+    local function openOwns()
+        if not openToken or not rawequal(openMapWalkOwner,openToken)
+            or not rawequal(character,AT.char) or not rawequal(db,AT.db)
+            or not stockPinAbsent() then return false end
+        local point,mod=openMapWaypoint()
+        return goodPlace(point) and rawequal(mod,openModule) and rawequal(openToken,openMapWalkOwner)
+            and point.map==pin.map and point.x==pin.x and point.y==pin.y
+            and safe(AT.IsActiveTownServiceWaypoint,point)~=true
+            and rawequal(character,AT.char) and rawequal(db,AT.db) and stockPinAbsent()
     end
     local function owns()
         if not rawequal(C_Map,maps) or not rawequal(owner,nativeRoutingOwner)
@@ -860,6 +892,7 @@ local function overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
             or not off(IsSwimming) or not off(IsFlying) or not off(UnitOnTaxi,"player")
             or not off(UnitInVehicle,"player") or not off(IsFalling) or not off(UnitIsDeadOrGhost,"player")
             or not off(InCombatLockdown) then return false end
+        if openToken then return typed(pin.map,zone,continent) and off(city,pin.map) and openOwns() end
         local observed=safe(has)
         if not clean(observed) or observed~=true then return false end
         local id,kind=safe(AT.GetWalkingNavigationID)
@@ -902,8 +935,11 @@ local function overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
         local active=clean(here) and type(here)=="table" and rawget(here,"mapID")
         local kind=clean(here) and type(here)=="table" and rawget(here,"mapType")
         return success and finite(a) and finite(b) and math.abs(a-u)<=1e-7 and math.abs(b-vcoord)<=1e-7
-            and finite(active) and active==map and finite(kind) and kind==zone and owns() and currentBody()
-    end
+            and finite(active) and active==map and finite(kind) and kind==zone
+            and (openToken and currentBody() and owns() or not openToken and owns() and currentBody())
+    end,openToken and function()
+        return safe(AT.IsBundledColdOutdoorPin,pin,world)==true and currentBody() and owns()
+    end or nil
 end
 local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy,wz,manualVisual)
     local declared=rawget(info,"mapID")
@@ -946,7 +982,7 @@ local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy,wz,manua
     local continent=world==0 and 1415 or 1414
     local readOK,id,location=pcall(maps.GetMapPosFromWorldPos,world,point,continent)
     if not readOK or not clean(id) or not clean(location) then return end
-    local finalStockWitness
+    local finalStockWitness,openAuthority
     if manualVisual then
         local placeholder
         if finite(id) and id==continent and location then
@@ -954,7 +990,7 @@ local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy,wz,manua
             placeholder=finite(u) and finite(v) and u==0 and v==0
         end
         if id==nil and location==nil or finite(id) and id==continent and (location==nil or placeholder) then
-            location,finalStockWitness=overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
+            location,finalStockWitness,openAuthority=overviewStockWalkWitness(maps,map,continent,world,point,wx,wy,wz)
             if not finalStockWitness then return end
             id=continent
         end
@@ -976,7 +1012,7 @@ local function coldLandedOrigin(maps,map,current,info,world,point,wx,wy,wz,manua
     if hitMap~=map or hitKind~=zone then return nil,nil,"position_conflict" end
 
     local exact=safe(AT.ProjectExactColdWalkChart,world,point,map,coldPlayerAxis,false)
-    if exact and (not finalStockWitness or finalStockWitness()) then return exact.x,exact.y,nil,finalStockWitness~=nil end
+    if exact and (not finalStockWitness or finalStockWitness()) then return exact.x,exact.y,nil,finalStockWitness~=nil,openAuthority end
 end
 
 -- The signed ordinary Zephras tiles are available but world 2991 has no
@@ -1242,13 +1278,13 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
     if not ok or not clean(id) or not clean(result) then return end
     x,y=vectorXY(result)
     local blank=(id==nil and result==nil) or id==map and (result==nil or finite(x) and finite(y) and x==0 and y==0)
-    local stockOverview
+    local stockOverview,openAuthority
     if blank then
         local reason
         if capital then
             x,y,reason=capitalColdCoordinates(maps,map,info,kind,world,point,wx,wy)
         else
-            x,y,reason,stockOverview=coldLandedOrigin(maps,map,current,info,world,point,wx,wy,z,minimapVisual==true)
+            x,y,reason,stockOverview,openAuthority=coldLandedOrigin(maps,map,current,info,world,point,wx,wy,z,minimapVisual==true)
         end
         if not finite(x) or not finite(y) then return nil,nil,reason end
     else
@@ -1291,6 +1327,7 @@ function AT.GetWaypointPlayerCoordinates(map, allowRecovery,rawSample,minimapVis
         end
         return nil,nil,"position_conflict"
     end
+    if openAuthority and not openAuthority() then return nil,nil,"position_conflict" end
     return x,y,nil,true,blank,nil,nil,nil,nil,stockOverview
 end
 

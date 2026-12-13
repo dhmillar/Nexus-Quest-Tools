@@ -260,9 +260,14 @@ local function updateAlias(alias)
     updateTracked()
 end
 
+local function clearDockRefusals(widget)
+    widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil
+end
+
 local function resetDocks(widget)
     if widget then
-        widget.anchor, widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil, nil
+        widget.anchor = nil
+        clearDockRefusals(widget)
     end
 end
 
@@ -324,6 +329,11 @@ local function process(_, event, unit)
     elseif event == "PLAYER_ENTERING_WORLD" then
         clear(); seedVisible()
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+        -- A pending placement can become writable at a real combat boundary.
+        -- Preserve successful docks and never retry on each unit update.
+        for _, widget in pairs(widgets) do
+            if not widget.anchor then clearDockRefusals(widget) end
+        end
         updateTracked()
     elseif token(unit) then
         update(unit)

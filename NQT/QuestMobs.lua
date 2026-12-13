@@ -3871,6 +3871,151 @@ local witnessedTileHints={
     [96084]={"Something's in the Water",16591,"55155555b1354c4d","Alliance",0,281229,1310594,{[71139]=true,[71309]=true,[71346]=true},"Fill the empty phial at a pool in the plains north of Farholde Keep, then return the water sample to Sister Rowland.",{{472121,281228,"item",1,"filled freshwater phial"}}},
 }
 local inactiveTileQuestStates={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
+do
+-- Actual need/greed history from signed Efficient Games Forever b71346 (CC BY 4.0).
+-- Only passive acquisition advice: an encounter is not a creature target,
+-- a floor number, a guaranteed drop, or an estimate of the chance to loot.
+local profiles={
+    [5068]={"Breastplate of Bloodthirst",618,"ffffffffffffffff",382784,5,12753,"",0,true},
+    [5167]={"Legplates of the Chromatic Defier",28,"ffffffffffffffff",382617,5,12753,"",0},
+    [8942]={"Just Compensation",1637,"aa2aaaaa4e0ab3b2",384086,1,16672,"Horde",7},
+    [8950]={"The Instigator's Enchantment",2557,"ffffffffffffffff",382012,4,20520,"",0},
+    [8953]={"Anthion's Parting Words",1537,"55155555b1354c4d",384066,1,16689,"Alliance",8},
+    [8954]={"Anthion's Parting Words",1537,"55155555b1354c4d",384506,1,16729,"Alliance",2},
+    [8959]={"Anthion's Parting Words",1537,"55155555b1354c4d",384830,1,16733,"Alliance",1},
+    [8999]={"Saving the Best for Last",1537,"55155555b1354c4d",384560,1,16720,"Alliance",11},
+    [9004]={"Saving the Best for Last",1537,"55155555b1354c4d",384410,1,16721,"Alliance",4,true},
+    [9007]={"Saving the Best for Last",1637,"aa2aaaaa4e0ab3b2",384998,1,16720,"Horde",11},
+    [9010]={"Saving the Best for Last",1637,"aa2aaaaa4e0ab3b2",384906,1,16721,"Horde",4,true},
+    [9018]={"Anthion's Parting Words",1637,"aa2aaaaa4e0ab3b2",385115,1,16689,"Horde",8},
+    [9022]={"Anthion's Parting Words",1637,"aa2aaaaa4e0ab3b2",384993,1,16733,"Horde",1},
+    [84181]={"Anthion's Parting Words",1537,"55155555b1354c4d",451966,1,16689,"Alliance",8},
+    [84182]={"Anthion's Parting Words",1537,"55155555b1354c4d",451972,1,16729,"Alliance",2},
+    [84186]={"Anthion's Parting Words",1537,"55155555b1354c4d",451996,1,16733,"Alliance",1},
+    [84192]={"Anthion's Parting Words",1637,"aa2aaaaa4e0ab3b2",452032,1,16669,"Horde",7},
+    [84194]={"Anthion's Parting Words",1637,"aa2aaaaa4e0ab3b2",452044,1,16733,"Horde",1},
+    [84195]={"Saving the Best for Last",1537,"55155555b1354c4d",452047,1,16720,"Alliance",11},
+    [84200]={"Saving the Best for Last",1537,"55155555b1354c4d",452068,1,16721,"Alliance",4},
+    [84203]={"Saving the Best for Last",1637,"aa2aaaaa4e0ab3b2",452079,1,16720,"Horde",11},
+    [84207]={"Saving the Best for Last",1637,"aa2aaaaa4e0ab3b2",452096,1,16721,"Horde",4},
+    [97413]={"Anthion's Parting Words",1637,"aa2aaaaa4e0ab3b2",475889,1,16729,"Horde",2},
+    [97448]={"Just Compensation",1537,"55155555b1354c4d",475919,1,16672,"Alliance",7},
+    [97449]={"Anthion's Parting Words",1537,"55155555b1354c4d",475928,1,16669,"Alliance",7},
+}
+local gearNames={
+    [16720]="wildheart cowl",[16689]="magister's mantle",[16672]="gauntlets of elements",
+    [16669]="pauldrons of elements",[16733]="spaulders of valor",[16729]="lightforge spaulders",
+    [16721]="shadowcraft tunic",[12753]="skin of shadow",[20520]="dark rune",
+}
+local groupSources={
+    [16720]={"Scholomance","Darkmaster Gandling"},
+    [16689]={"Scholomance","Ras Frostwhisperer"},
+    [16672]={"Blackrock Spire","Pyroguard Emberseer"},
+    [16669]={"Blackrock Spire","Warchief Rend Blackhand"},
+    [16733]={"Blackrock Spire","Warchief Rend Blackhand"},
+    [16729]={"Blackrock Spire","The Beast"},
+    [16721]={"Upper Blackrock Spire","General Drakkisath"},
+    [12753]={"Scholomance","Instructor Malicia"},
+    [20520]={"Scholomance","Lady Illucia Barov, Lorekeeper Polkelt or The Ravenian"},
+}
+local typeAliases={"objectiveType","typeID","typeId"}
+local questAliases={"questID","questId"}
+local statuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}
+local function matches(o,qid,p,item)
+    if not public(o,"table") or not public(o.type,"string") or o.type~="item"
+        or not public(o.text,"string") or #o.text>190 or not public(o.finished,"boolean")
+        or not public(o.numFulfilled,"number") or o.numFulfilled%1~=0 or o.numFulfilled<0
+        or not pos(o.numRequired) or o.numRequired~=p[5]
+        or not nativeActionIdentity(o,fieldRecordFields,p[4])
+        or not nativeActionIdentity(o,fieldItemSubject,item)
+        or not nativeActionIdentity(o,fieldGenericSubject,item)
+        or not nativeActionIdentity(o,questAliases,qid)
+        or not nativeActionIdentity(o,typeAliases,1) then return end
+    for _,family in ipairs(fieldTypedSubjects) do
+        if family~=fieldItemSubject then
+            for _,key in ipairs(family) do if not public(o[key],"nil") then return end end
+        end
+    end
+    for link in o.text:gmatch("|Hitem:(%d+)") do if tonumber(link)~=item then return end end
+    local raw=o.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
+    if cleanObjective(raw)~=gearNames[item] then return end
+    local have,need=raw:match("(%d+)%s*/%s*(%d+)")
+    if have and (tonumber(have)~=o.numFulfilled or tonumber(need)~=o.numRequired) then return end
+    return true
+end
+
+function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
+    local p=pos(qid) and profiles[qid]
+    if not p or not (public(item,"nil") or pos(item) and item==p[6]) or not english()
+        or not public(list,"table") or #list<1 or #list>24 then return end
+    -- The native item counter can omit its item ID. Keep this lookup local
+    -- to a provable caption/amount on a signed quest; never widen targeting.
+    item=p[6]
+    if not matches(o,qid,p,item) or o.finished or o.numFulfilled>=p[5] then return end
+    local build,version=cohortClientBuild()
+    if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    for i,key in ipairs(statuses) do
+        local read=Q[key]
+        if type(read)=="function" then
+            local ok,state=pcall(read,qid)
+            if not ok or not (i>1 and public(state,"nil") or public(state,"boolean") and not state
+                or public(state,"number") and state==0) then return end
+        elseif i==1 or read~=nil then return end
+    end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    if not (public(info.isComplete,"nil") or public(info.isComplete,"boolean") and not info.isComplete
+        or public(info.isComplete,"number") and info.isComplete==0)
+        or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden) then return end
+    local side=value(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" or p[7]~="" and side~=p[7] then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Alliance" and 1 or 2)~=true then return end
+    end
+    if p[8]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[8] then return end
+    end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if def then
+        if def[3]~=p[2] or def[5]~=p[3] or def[9]~=p[1] then return end
+        local found
+        for _,rec in ipairs(def[10] or {}) do
+            if rec[1]==2 and rec[2]==item and rec[3]==p[5] then
+                if found then return end
+                found=true
+            end
+        end
+        if not found then return end
+    elseif not p[9] then return end  -- Only exact b71346 cold-catalogue entries.
+    local count,seen=0,false
+    for _,entry in ipairs(list) do
+        if not public(entry,"table") then return end
+        if entry==o then seen=true end
+        if not public(entry.type,"string") or not public(entry.text,"string") then return end
+        if entry~=o then
+            for _,key in ipairs(fieldRecordFields) do
+                local record=entry[key]
+                if not public(record,"nil") and (not pos(record) or record==p[4]) then return end
+            end
+        end
+        if entry.type=="item" and cleanObjective(entry.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1"))==gearNames[item] then
+            count=count+1
+        end
+    end
+    if not seen or count~=1 then return end
+    local r=groupSources[item]
+    return ("Recorded group loot (Forever b71346): %s · %s."):format(r[1],r[2])
+end
+end
+
 local function exactCurrentTileQuest(qid,p)
     local Q=C_QuestLog
     local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
