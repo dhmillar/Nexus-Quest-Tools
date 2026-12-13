@@ -1,3 +1,2 @@
-- Group iLvL: A gear between Refresh and X opens an 85–160% Text Size slider. The text and rows reflow inside the existing window; the saved size is per character.
-- Routing: OpenMap retains the correct upper or lower Freewind Post lift instructions at the end of a verified walking approach. This is guidance only, not a lift boarding route or timer.
-- Dungeon Guide: For confirmed available prerequisite quests, show the pickup NPC and zone instead of only saying to complete the prerequisite first.
+- Group iLvL: Keep the first valid click on Share with this group and explain when WoW cannot enable it. Gear stats do not require sharing.
+- Group iLvL: Use the existing bounded retry when Inspect returns iLvL but no equipment links. Distinguish waiting, partial, and unavailable data, and read additional typed hit/crit ratings without counting duplicate keys. Gear bonuses are not live totals.
