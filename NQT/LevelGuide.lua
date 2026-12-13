@@ -14884,6 +14884,15 @@ render=function()
     else w.dalaranBrowseAccess=nil end
     local dungeonPlan=w.mode=="dungeons" and chosen and safe(AT.GetLevelGuideDungeonPlan,result,chosen,
         selectedQuest and selectedQuest.id or nil,{intent=selectedQuest~=nil,entryPrep=entryPrep,accessEvidence=access})
+    local entryArea=field(dungeonPlan,"displayEntranceArea")
+    local entryName=field(entryArea,"name")
+    if validName(entryName) then
+        local faction=safe(UnitFactionGroup,"player")
+        local territory=field(entryArea,"territory")
+        local foreign=(faction=="Alliance" or faction=="Horde") and territory~=faction
+        local levelBand=band and ("LEVELS  "..band.."   /   ") or ""
+        w.heroBand:SetText(levelBand.."Entrance area: "..entryName..(foreign and (" ("..territory.." territory)") or ""))
+    end
     local accessStep=dungeonPlan and field(dungeonPlan.accessEvidence,"next")
     local starterSlotUnverified=dungeonPlan and (dungeonPlan.blackfathomQuest
         and dungeonPlan.blackfathomQuest.stage=="starter_unconfirmed"

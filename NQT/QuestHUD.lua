@@ -4183,7 +4183,7 @@ end
 
 -- The latest ordinary-material witnesses also require the active stock row,
 -- not a stale hand-in, a masked/locked counter, or a foreign quest alias.
-function lifecycle.currentMaterialReceipt(qid,o,entry)
+function lifecycle.currentMaterialReceipt(qid,o,entry,exactCaption)
     for _,key in ipairs({"typeId","typeID","questId","questID"}) do
         local v=o[key]
         local want=(key=="typeId" or key=="typeID") and 1 or qid
@@ -4193,9 +4193,44 @@ function lifecycle.currentMaterialReceipt(qid,o,entry)
         local v=o[key]
         if not ordinary(v) or v~=nil and (not is(v,"boolean") or v==(key~="isAvailable")) then return false end
     end
-    local cap=dropName(field(o,"text"))
+    local cap=exactCaption or dropName(field(o,"text"))
     if not cap or not entry.caption or cap:lower()~=entry.caption:lower() then return false end
+    if exactCaption then
+        local index=call(Q and Q.GetLogIndexForQuestID,qid)
+        local info=id(index) and call(Q.GetInfo,index)
+        if not is(info,"table") or field(info,"questID")~=qid then return false end
+        local hidden=info.isHidden
+        if not ordinary(hidden) or hidden~=nil and hidden~=false then return false end
+        return lifecycle.supplementalToolStillActive(qid,info)==true
+    end
     return lifecycle.currentVendorQuest(qid)==true
+end
+
+local function professionReceiptCaption(o)
+    local text=field(o,"text")
+    if not is(text,"string") then return end
+    -- The enclosing exact receipt check already validates this item's link ID.
+    return dropName((text:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1")))
+end
+
+function lifecycle.professionReceiptPhase(qid,o,entry,liveRows)
+    local cap=professionReceiptCaption(o)
+    if not cap or not lifecycle.currentMaterialReceipt(qid,o,entry,cap)
+        or not is(liveRows,"table") or #liveRows>32 then return end
+    if entry.class>0 then
+        local _,_,class=call(UnitClass,"player")
+        if not id(class) or class~=entry.class then return end
+    end
+    local matched=0
+    for _,other in ipairs(liveRows) do
+        local cap=professionReceiptCaption(other)
+        local record,valid=lifecycle.overflowRecord(other)
+        if record==entry.record or cap and cap:lower()==entry.caption:lower() then
+            if not valid or other~=o then return end
+            matched=matched+1
+        end
+    end
+    return matched==1
 end
 
 function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
@@ -4271,6 +4306,7 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
         end
         if not lifecycle.objectReceiptPhase(qid,entry,liveRows) then return end
     end
+    if recentKind=="profession" and not lifecycle.professionReceiptPhase(qid,o,entry,liveRows) then return end
     local mode=group and 1 or 0
     local rows=entry[mode]
     if recentKind=="material" then
@@ -4381,9 +4417,11 @@ function lifecycle.recentOpenedCount(qid,item,o,kind,liveRows)
     local bucket
     if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
     elseif kind=="material" then bucket=AT.RankQuestOrdinaryMaterialEvidence
+    elseif kind=="profession" then bucket=AT.RankQuestProfessionOpenedEvidence
     else bucket=AT.RankQuestRecentCreatureEvidence end
     local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,kind,liveRows)
-    return rows and #rows or 0,mode,build
+    local method=rows and kind=="profession" and bucket[qid][item].method
+    return rows and #rows or 0,mode,build,method
 end
 
 function lifecycle.closeOpenedReceipt(anchor)
@@ -4432,17 +4470,18 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
         a:SetScript("OnEnter",function(self)
             if self.qid~=b.qid or not GameTooltip or (self.IsVisible and not self:IsVisible()) then return end
             local kind=self.recentKind
-            if kind=="material" or kind=="creature" or kind=="object" then lifecycle.closeOpenedReceipt(self) end
+            if kind=="material" or kind=="creature" or kind=="object" or kind=="profession" then lifecycle.closeOpenedReceipt(self) end
             local live,liveRows=lifecycle.overflowObjective(self.qid,self.item,self.signature,self.record)
             if not live then return end
             local bucket
             if kind=="object" then bucket=AT.RankQuestObjectOpenedEvidence
             elseif kind=="material" then bucket=AT.RankQuestOrdinaryMaterialEvidence
             elseif kind=="creature" then bucket=AT.RankQuestRecentCreatureEvidence
+            elseif kind=="profession" then bucket=AT.RankQuestProfessionOpenedEvidence
             else bucket=AT.RankQuestHiddenOpenedEvidence end
             local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,self.qid,self.item,live,kind,liveRows)
             if not rows or not kind and lifecycle.hiddenEvidenceCount(self.qid,self.item,live)==0 then return end
-            if kind=="material" and (mode~=self.materialMode or build~=self.materialBuild) then return end
+            if (kind=="material" or kind=="profession") and (mode~=self.materialMode or build~=self.materialBuild) then return end
             stopQuestHover()
             local tip=GameTooltip
             tip:SetOwner(self,"ANCHOR_RIGHT")
@@ -4461,6 +4500,16 @@ function lifecycle.openedReceiptAnchor(b,index,qid,item,o,label,y,h,recentKind,m
                         r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s"),.69,.82,.88,true)
                 end
                 tip:AddLine("Recorded pickups only. Not a drop chance or a route.",.68,.74,.80,true)
+            elseif kind=="profession" then
+                local method=bucket[self.qid][self.item].method
+                tip:SetText("Recorded "..method.." sources")
+                tip:AddLine(("Forever b%d · %s · Dec 9–12, 2026"):format(build,mode==1 and "party" or "solo"),.69,.82,.88,true)
+                for _,r in ipairs(rows) do
+                    tip:AddLine(("%s (%s %d)"):format(r[4],method=="Mining" and "object" or "NPC",r[1]),.88,.82,.66,true)
+                    tip:AddLine(("%d item slot%s / %d opened %s loot window%s"):format(
+                        r[2],r[2]==1 and "" or "s",r[3],method:lower(),r[3]==1 and "" or "s"),.69,.82,.88,true)
+                end
+                tip:AddLine("Observed gathering only. Not a drop chance, route, or exclusive source.",.68,.74,.80,true)
             elseif kind=="material" then
                 tip:SetText("Recorded material sources")
                 local group=mode==1 and "party" or "solo"
@@ -5358,6 +5407,12 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                             local f,y,h=add(("Recorded material sources (%d)"):format(count),0,.58,.83,.87)
                             lootLinks=lootLinks+1
                             lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,"material",mode,build)
+                        end
+                        local gathered,gatherMode,gatherBuild,method=lifecycle.recentOpenedCount(row.id,item,o,"profession",list)
+                        if gathered>0 and method then
+                            local f,y,h=add(("Recorded %s sources (%d)"):format(method,gathered),0,.58,.83,.87)
+                            lootLinks=lootLinks+1
+                            lifecycle.openedReceiptAnchor(b,lootLinks,row.id,item,o,f,y,h,"profession",gatherMode,gatherBuild)
                         end
                     end
                 end
@@ -7338,7 +7393,8 @@ function AT.InitQuestHUD()
             hideObjectiveMobTip(tip.owner)
         end
         local material=lifecycle.openedReceiptOwner
-        if material and (material.recentKind=="material" or material.recentKind=="creature" or material.recentKind=="object") and (event=="GROUP_ROSTER_UPDATE"
+        if material and (material.recentKind=="material" or material.recentKind=="creature" or material.recentKind=="object"
+            or material.recentKind=="profession") and (event=="GROUP_ROSTER_UPDATE"
             or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and material.qid==first) then
             lifecycle.closeOpenedReceipt(material)
         end

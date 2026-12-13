@@ -609,6 +609,8 @@ Existing Rank Quest creature portraits and their combat objective text now show 
 
 Rank Quest can show the recorded encounter setup beside an unfinished Forever objective. Summon, bait, trap and transformation steps describe the exact native quest instructions, not an automatically targeted creature, guaranteed drop, route, or proof that a required tool is already in the player's bags. Source: [Efficient Games Forever 1.60.1.71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+Rank Quest adds passive tool directions for exact held Forever 71346 objectives: where to fill the four Crown of the Earth phials, how to collect the Xavian, Cliffspring and Eldarath samples, and when to use tools for documented dungeon and raid steps. The native quest/item templates from [Efficient Games](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json) (CC BY 4.0) drive these notes. They do not claim the tool is in your bags, create a target or waypoint, or change loot rates.
+
 Rank Quest's access clues identify what a documented key opens or where an unfinished objective's source is found, such as a particular shipwreck, chest, room or vault. They use the same exact Forever build and live quest/objective checks as encounter setup. A note does not pin a destination or claim a key is already carried or that a drop is guaranteed.
 
 For an exact observed quest-loot creature, its live unit tooltip can also show the recorded sample: item slots and the separately counted opened loot windows for that one quest, item, creature, build and mode. This is not a drop percentage or per-kill odds. Turn off Rank Quest's drop evidence setting to keep the orange marker and objective guidance without the sample line. These receipts reuse the pinned [Efficient Games Forever loot exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not broaden source or item eligibility.
@@ -618,6 +620,8 @@ The native Forever 71346 world quest marker and unit tooltip recognize additiona
 Source: [Efficient Games' newer December 9–12 Forever 71346 snapshots](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); exact matching quest/item observations scoped to the same creature and native chart.
 
 
+
+Rank Quest can show separate **Recorded Skinning sources** and **Recorded Mining sources** for an exact unfinished material objective. Hover to see the creature or ore deposit, the number of item slots, and the separately counted opened loot windows for that gathering method, Forever build, and solo or party mode. These ordinary-material observations do not count corpse loot or show a drop chance, required skill threshold, route or exclusive source. Sources: [Efficient Games Forever 71346 loot and trainer captures](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346), CC BY 4.0.
 
 ### In-flight countdown (WoW Forever)
 

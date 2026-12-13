@@ -43,6 +43,29 @@ local function chart(id,dungeon)
     local info=safe(C_Map and C_Map.GetMapInfo,id)
     if field(info,"mapType")==(dungeon and 4 or 3) and title(field(info,"name")) then return info.name end
 end
+-- In these four cases the documented approach is tied to a capital
+-- chart. Display the area only; it must not become a portal, floor,
+-- dungeon readiness input, or preferred entry coordinate.
+local capitalEntranceAreas={
+    [389]={1454,1414,"Horde"}, [34]={1453,1415,"Alliance"},
+    [3065]={1455,1415,"Alliance"}, [2999]={1458,1415,"Horde"},
+}
+local function displayCapitalEntrance(spec,place)
+    local r=capitalEntranceAreas[spec[2]]
+    if not (r and field(place,"map")==spec[3] and (r[1]==spec[3] or r[1]==spec[6])) then return end
+    local version,build=safe(GetBuildInfo)
+    build=tonumber(build)
+    if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    local info=safe(C_Map and C_Map.GetMapInfo,r[1])
+    local name=field(info,"name")
+    -- All four capitals are ordinary Type 3 in the signed Forever chart
+    -- records, but neither another chart nor a projected point qualifies.
+    if field(info,"mapID")==r[1] and field(info,"mapType")==3
+        and field(info,"parentMapID")==r[2] and title(name) then
+        return {mapID=r[1],name=name,territory=r[3],evidenceKind="recorded_capital_area"}
+    end
+end
+
 local function nativeEntrance(map,journalID)
     local api=C_EncounterJournal
     local list=safe(api and api.GetDungeonEntrancesForMap,map)
@@ -607,6 +630,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         aboveBand=number(result.level) and positive(place.hi) and result.level>place.hi or false,
         rewardKnowledge={verifiedXP=0,estimatedXP=0,unknown=0,deferred=0,readyVerifiedXP=0},
         next=nil}
+    if inspectScene and inside==false then plan.displayEntranceArea=displayCapitalEntrance(spec,place) end
     -- Optional observer from the open Browse panel. A key/quest witness
     -- cannot upgrade portal, floor, route or group evidence.
     if spec[2]==2959 and field(field(opts,"accessEvidence"),"next") then plan.accessEvidence=opts.accessEvidence end

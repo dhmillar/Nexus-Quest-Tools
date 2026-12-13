@@ -6522,10 +6522,66 @@ function AT.GetQuestMobProfile(name)
 end
 
 
+-- Ordinary transferable materials seen during the exact profession action.
+-- Efficient Games Forever b71346 (CC BY 4.0, README). No quest-conditioned,
+-- corpse, pet, bonus, or cross-mode windows are combined in these examples.
+do
+local source={
+    [2318]={method="Skinning",
+        [0]={{1017,4,9,"Highland Scytheclaw",8618},{923,1,1,"Young Black Ravager",8618},{3823,1,1,"Ghostpaw Runner",10768},{251245,1,1,"Prideclaw",8613}},
+        [1]={{251245,3,10,"Prideclaw",8613},{251284,3,5,"Hippogryph Protector",8613},{250868,1,5,"Vuldren",8613},{3823,1,1,"Ghostpaw Runner",10768},{259394,1,1,"Snapbeak the Quick",8613}},},
+    [4234]={method="Skinning",
+        [0]={{1018,2,3,"Highland Razormaw",8618},{1019,1,1,"Elder Razormaw",8618}},
+        [1]={{6170,1,4,"Gutspill",8618},{206,1,1,"Nightbane Vile Fang",8618}},},
+    [8165]={method="Skinning",
+        [0]={},
+        [1]={{10447,1,3,"Chromatic Dragonspawn",10768}},},
+    [8170]={method="Skinning",
+        [0]={},
+        [1]={{10442,3,4,"Chromatic Whelp",10768},{10447,1,3,"Chromatic Dragonspawn",10768},{9096,2,2,"Rage Talon Dragonspawn",10768},{7435,1,1,"Cobalt Wyrmkin",10768},{10366,1,1,"Rage Talon Dragon Guard",10768},{10678,1,1,"Plagued Hatchling",10768}},},
+    [11370]={method="Mining",
+        [0]={},
+        [1]={{165658,1,1,"Dark Iron Deposit",10248}},},
+}
+local requirements={
+    [768]={2318,380719,12,"Light Leather","Gathering Leather","ffffffffffffffff",2,0},
+    [5141]={8165,382224,10,"Worn Dragonscale","Dragonscale Leatherworking","ffffffffffffffff",1,0},
+    [5145]={8165,381607,10,"Worn Dragonscale","Dragonscale Leatherworking","ffffffffffffffff",2,0},
+    [5518]={8170,381691,8,"Rugged Leather","The Gordok Ogre Suit","ffffffffffffffff",0,0},
+    [7627]={11370,383721,25,"Dark Iron Ore","Wheel of the Black March","ffffffffffffffff",0,9},
+    [95818]={4234,471443,15,"Heavy Leather","A Quick Craft","ffffffffffffffff",1,0},
+    [95821]={4234,471456,30,"Heavy Leather","A Quick Craft","ffffffffffffffff",2,0},
+}
+AT.RankQuestProfessionOpenedEvidence={}
+for qid,r in pairs(requirements) do
+    local mode=source[r[1]]
+    AT.RankQuestProfessionOpenedEvidence[qid]={[r[1]]={record=r[2],count=r[3],caption=r[4],title=r[5],mask=r[6],
+        side=r[7],class=r[8],method=mode.method,[0]=mode[0],[1]=mode[1]}}
+end
+end
+
 -- Passive methods for an exact active Forever quest and its supplied tool.
 -- Efficient Games b71346 English native quest templates, CC BY 4.0. See README.
 do
 local methods={
+    -- Named collection, transformation and field-tool instructions for the exact
+    -- held result, not bag possession or ready-to-turn-in proof.
+    [921]={"Crown of the Earth",188,"ffffffffffffffff","Alliance",0,5185,{{380759,5184,1,1,"Filled Crystal Phial","Fill the Crystal Phial at the moonwell north of Aldrassil."}}},
+    [929]={"Crown of the Earth",141,"ffffffffffffffff","Alliance",0,5619,{{380692,5639,1,1,"Filled Jade Phial","Fill the Jade Phial at the moonwell east of Dolanaar, just outside Starbreeze Village."}}},
+    [933]={"Crown of the Earth",141,"ffffffffffffffff","Alliance",0,5621,{{380789,5645,1,1,"Filled Tourmaline Phial","Fill the Tourmaline Phial at the moonwell by the Pools of Arlithrien, southeast of the Darnassus entrance."}}},
+    [934]={"Crown of the Earth",141,"ffffffffffffffff","Alliance",0,5623,{{381475,5646,1,1,"Vial of Blessed Water","Fill the Amethyst Phial at the moonwell under the Oracle Tree in the Oracle Glade."}}},
+    [1944]={"Waters of Xavian",0,"ffffffffffffffff","Horde",8,7269,{{381827,7268,1,1,"Xavian Water Sample","Fill the supplied flask below Xavian’s highest waterfall in eastern Ashenvale."}}},
+    [2944]={"The Super Snapper FX",357,"ffffffffffffffff","Alliance",0,9328,{{382300,9330,1,1,"Snapshot of Gammerita","Find Gammerita in the Hinterlands and use the Super Snapper FX to take the required snapshot."},{382301,9328,1,1,"Super Snapper FX",""}}},
+    [2962]={"The Only Cure is More Green Glow",133,"ffffffffffffffff","Alliance",0,9364,{{382098,9365,1,1,"High Potency Radioactive Fallout","Use the Heavy Leaden Collection Phial on Gnomeregan’s irradiated slimes, lurkers, or horrors. The recovered sample is unstable."},{382099,9364,1,1,"Heavy Leaden Collection Phial",""}}},
+    [2987]={"Gordunni Cobalt",357,"ffffffffffffffff","Horde",0,9466,{{382175,9463,1,12,"Gordunni Cobalt","Use Orwin’s shovel where the ground glows blue at the Gordunni Outpost north of Camp Mojache."},{382176,9466,1,1,"Orwin's Shovel",""}}},
+    [3161]={"Gahz'ridian",440,"ffffffffffffffff","",0,9978,{{382197,8443,1,30,"Gahz'ridian Ornament","Equip the supplied Gahz’ridian Detector to make searching Tanaris for the buried ornaments easier."},{382198,9978,1,1,"Gahz'ridian Detector",""}}},
+    [3568]={"Seeping Corruption",1497,"ffffffffffffffff","Horde",0,10695,{{382403,10691,1,1,"Filled Vial Labeled #1","Open the supplied box and fill its four labeled vials at separate tide pools along the Ruins of Eldarath coast in Azshara."},{382404,10692,1,1,"Filled Vial Labeled #2","Open the supplied box and fill its four labeled vials at separate tide pools along the Ruins of Eldarath coast in Azshara."},{382405,10693,1,1,"Filled Vial Labeled #3","Open the supplied box and fill its four labeled vials at separate tide pools along the Ruins of Eldarath coast in Azshara."},{382406,10694,1,1,"Filled Vial Labeled #4","Open the supplied box and fill its four labeled vials at separate tide pools along the Ruins of Eldarath coast in Azshara."}}},
+    [4762]={"The Cliffspring River",148,"ffffffffffffffff","Alliance",0,12350,{{380220,12349,1,1,"Cliffspring River Sample","Fill the sampling tube at the first Cliffspring River waterfall north of Auberdine, in the pool beneath the bridge."}}},
+    [5127]={"The Demon Forge",1583,"ffffffffffffffff","",0,12848,{{382240,12847,1,1,"Soul Stained Pike","After defeating Goraluk Anvilcrack in Blackrock Spire, use the Blood Stained Pike on his corpse for the soul-stained pike."},{382241,12806,1,1,"Unforged Rune Covered Breastplate",""}}},
+    [5466]={"The Lich, Ras Frostwhisper",2057,"ffffffffffffffff","",0,13752,{{381440,13626,1,1,"Human Head of Ras Frostwhisper","Use the Soulbound Keepsake on Ras Frostwhisper in Scholomance. Wait for the ritual to make him mortal before defeating him for the human head."}}},
+    [5526]={"Shards of the Felvine",493,"ffffffffffffffff","",0,18539,{{381824,18540,1,1,"Sealed Reliquary of Purity","After Alzzin the Wildshaper falls in Dire Maul East, collect a Felvine Shard near him, then seal it in the Reliquary of Purity."}}},
+    [7041]={"Vyletongue Corruption",2100,"ffffffffffffffff","Alliance",0,17693,{{383899,13696,0,8,"Vylestem Vines healed",""},{383900,17696,1,1,"Filled Cerulean Vial","Fill the Coated Cerulean Vial at Maraudon’s orange crystal pool before using the filled vial on the Vylestem Vines."}}},
+    [7509]={"The Forging of Quel'Serrar",2159,"ffffffffffffffff","",0,18489,{{383911,18492,1,1,"Treated Ancient Blade","Plant the unfired blade where Onyxia’s breath can heat it. Pick it up once heated, then use it on her corpse after she falls."}}},
     [55]={"Morbent Fel",10,"ffffffffffffffff","",0,7297,{{381322,1200,0,1,"Morbent Fel slain","Use Morbent's Bane on Morbent Fel to strip his protection before fighting him."},{381323,7297,1,1,"Morbent's Bane",""}}},
     [717]={"Tremors of the Earth",3,"ffffffffffffffff","",0,4640,{{380449,4615,1,1,"Blacklash's Bindings","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380450,4645,1,1,"Chains of Hematus","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380451,4640,1,1,"Sign of the Earth",""}}},
     [793]={"Broken Alliances",3,"ffffffffffffffff","",0,4640,{{380736,4615,1,1,"Blacklash's Bindings","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380737,4645,1,1,"Chains of Hematus","Use the Sign of the Earth on the Amethyst, Opal, and Diamond pillars in Lethlor Ravine. Place their runestones in the Seal of the Earth to free Blacklash and Hematus."},{380738,4640,1,1,"Sign of the Earth",""}}},
