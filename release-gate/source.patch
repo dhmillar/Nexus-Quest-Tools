@@ -4,130 +4,163 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1774
-+## Version: 1.5.1775
+-## Version: 1.5.1775
++## Version: 1.5.1776
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -5185,6 +5185,8 @@
-                     if rubbing then shownRubbing=true end
-                 end
+@@ -4976,7 +4976,7 @@
+     if is(list,"table") then
+         local shownFieldHint,shownCreditHints
+         local vendorQuestActive,shownRubbing,shownHuntLandmarks
+-        local shownNativeObjects
++        local shownNativeObjects,shownAccess
+         for objectiveIndex,o in ipairs(list) do
+             local label=field(o,"text")
+             if is(label,"nil") or is(label,"string") and label=="" then
+@@ -5187,6 +5187,13 @@
                  if not done and not ready and not row.partyOnly then
-+                    local setup=call(AT.GetRankQuestRecordedEncounterSetup,row.id,o,list,item)
-+                    if is(setup,"string") then add("Encounter setup: "..setup,16,.56,.86,.83) end
+                     local setup=call(AT.GetRankQuestRecordedEncounterSetup,row.id,o,list,item)
+                     if is(setup,"string") then add("Encounter setup: "..setup,16,.56,.86,.83) end
++                    if not shownAccess then
++                        local access=call(AT.GetRankQuestRecordedAccessHint,row.id,o,list,item)
++                        if is(access,"string") then
++                            add("Access clue: "..access,16,.56,.86,.83)
++                            shownAccess=true
++                        end
++                    end
                      local bankNote=lifecycle.bankTurnInHint(row,o,item)
                      if bankNote then add(bankNote,0,.72,.86,1) end
                      local landmark=lifecycle.incursionItemLandmark(row,o,item,list)
 --- a/NQT/QuestMobs.lua
 +++ b/NQT/QuestMobs.lua
-@@ -5187,6 +5187,135 @@
-         end
-     end
-     if identical==1 and seen==1 then return note end
+@@ -5310,6 +5310,152 @@
+                 caption=caption:gsub("[%.!]+$","")
+                 for i=5,#p do
+                     if p[i][1]==caption then matches=matches+1;break end
++                end
++            end
++            if o==objective then contains=true end
++        end
++        if contains and matches==1 then return note end
++    end
 +end
 +
-+-- Native Forever quests (71346 enUS, CC BY 4.0): do not confuse the
-+-- encounter trigger with its resulting boss/item, a ready quest, or a route.
++-- Current native key/lock and landmark relationships. Readable only for
++-- an admitted live objective; no location coordinates or secure actions.
 +do
-+    local encounterSetups={
-+        [348]={"Stranglethorn Fever","ffffffffffffffff","",0,
-+            {"heart of mokk",380249,2797,"item",1,1,71346,"Ask Witch Doctor Unbagwa to summon Mokk the Savage in the hidden cave on the southern cape.",{[71346]=true}},
++    local accessHints={
++        [289]={"The Cursed Crew","ffffffffffffffff","",0,
++            {"snellig's snuffbox",379937,3619,"item",1,1,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
++            {"cursed sailor slain",379935,1157,"monster",0,13,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
++            {"cursed sailor",379935,1157,"monster",0,13,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
++            {"slay cursed sailor",379935,1157,"monster",0,13,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
++            {"cursed marine slain",379936,1158,"monster",0,5,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
++            {"cursed marine",379936,1158,"monster",0,5,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
++            {"slay cursed marine",379936,1158,"monster",0,5,71346,"Look for Snellig and the cursed crew among the wrecked Third Fleet ships off the coast north of Menethil.",{[71346]=true}},
 +        },
-+        [409]={"Proving Allegiance","ffffffffffffffff","",0,
-+            {"lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
-+            {"lillith nefara slain",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
-+            {"slay lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
-+            {"slain lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
-+            {"lillith nefara defeated",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
-+            {"defeat lillith nefara",381099,1946,"monster",0,1,71346,"Take a Candle of Beckoning from Gunther's crate. Light it at the bloody altar just off the island's south coast to call Lillith Nefara.",{[71346]=true}},
++        [290]={"Lifting the Curse","ffffffffffffffff","",0,
++            {"intrepid strongbox key",380011,2629,"item",1,1,71346,"Find Captain Halyndor on the wrecked Intrepid. Use his key on the Intrepid's locked strongbox.",{[71346]=true}},
 +        },
-+        [618]={"Facing Negolash","ffffffffffffffff","",0,
-+            {"smotts' cutlass",380471,3935,"item",1,1,71346,"Put 10 Barbecued Buzzard Wings and 5 bottles of Junglevine Wine in Smotts' lifeboat, southeast of the captain along the coast, to lure Negolash.",{[71346]=true}},
++        [324]={"The Lost Ingots","ffffffffffffffff","",0,
++            {"lightforge ingot",380252,2702,"item",1,5,71346,"Look for the murloc raiders around the Flying Osprey wreck for the remaining Lightforge Ingots.",{[71346]=true}},
++            {"lightforge ingots",380252,2702,"item",1,5,71346,"Look for the murloc raiders around the Flying Osprey wreck for the remaining Lightforge Ingots.",{[71346]=true}},
 +        },
-+        [656]={"Summoning the Princess","ffffffffffffffff","",0,
-+            {"eldritch shackles",380463,4473,"item",1,1,71346,"Summon Myzrael at the Shards of Myzrael and defeat her. The shackles go back to the same shards.",{[71346]=true}},
++        [526]={"Lightforge Ingots","ffffffffffffffff","",0,
++            {"lightforge ingot",380631,2702,"item",1,5,71346,"Return to the wreck where the first ingot was found and look for the murlocs around it.",{[71346]=true}},
++            {"lightforge ingots",380631,2702,"item",1,5,71346,"Return to the wreck where the first ingot was found and look for the murlocs around it.",{[71346]=true}},
 +        },
-+        [778]={"This Is Going to Be Hard","ffffffffffffffff","",0,
-+            {"lotwil's shackles of elemental binding",380804,4847,"item",1,1,71346,"Lotwil summons the Fam'retor Guardian for this encounter. Defeat that guardian to recover the shackles.",{[71346]=true}},
++        [630]={"Message in a Bottle","ffffffffffffffff","",0,
++            {"shackle key",380491,4103,"item",1,1,71346,"Look for King Mukla on the island's southeast side, then bring his shackle key back to Princess Poobah.",{[71346]=true}},
 +        },
-+        [4005]={"Aquementas","ffffffffffffffff","",0,
-+            {"silver totem of aquementas",382692,11522,"item",1,1,71346,"Read the Book of Aquor in the stone circle on Lost Rigger Cove's easternmost peninsula in Tanaris. Bring the Silvery Claws and Irontree Heart, and stay inside the circle for the transformation.",{[71346]=true}},
++        [644]={"Sigil of Trollbane","aa2aaaaa4e0ab3b2","H",0,
++            {"sigil of trollbane",380693,4466,"item",1,1,71346,"Look for Prince Galen Trollbane in the chapel deep in the militia-held part of Stromgarde.",{[71346]=true}},
 +        },
-+        [4292]={"The Bait for Lar'korwi","ffffffffffffffff","",0,
-+            {"lar'korwi's head",383244,11510,"item",1,1,71346,"On the bony trail north of Torwa, lay the meat from the pouch, then apply his mixture to it to lure Lar'korwi.",{[71346]=true}},
++        [652]={"Breaking the Keystone","ffffffffffffffff","",0,
++            {"rod of order",380489,4469,"item",1,1,71346,"Get the Rod of Order from Fozruk, then use it at the Keystone in Myzrael's circle of stones in Arathi Highlands.",{[71346]=true}},
 +        },
-+        [4507]={"Pawn Captures Queen","ffffffffffffffff","",0,
-+            {"gorishi queen brain",383159,11835,"item",1,1,71346,"Apply the lure to the crystal in the silithid hatcheries to summon the Gorishi Hive Queen, then defeat her.",{[71346]=true}},
-+            {"gorishi queen's brain",383159,11835,"item",1,1,71346,"Apply the lure to the crystal in the silithid hatcheries to summon the Gorishi Hive Queen, then defeat her.",{[71346]=true}},
++        [857]={"The Tear of the Moons","ffffffffffffffff","",0,
++            {"tear of the moons",380768,5038,"item",1,1,71346,"Look for General Twinbraid's strongbox inside the keep at Bael Modan.",{[71346]=true}},
 +        },
-+        [4743]={"Seal of Ascension","ffffffffffffffff","",0,
-+            {"forged seal of ascension",383672,12324,"item",1,1,71346,"In the Wyrmbog, weaken Emberstrife. Place the Unforged Seal, then use the Orb of Draconic Energy on Emberstrife and breathe fire onto the seal.",{[71346]=true}},
++        [858]={"Ignition","ffffffffffffffff","",0,
++            {"ignition key",380702,5050,"item",1,1,71346,"Go to the control room at the top of the derrick for the supervisor's key. It unlocks Wizzlecrank's shredder.",{[71346]=true}},
 +        },
-+        [5056]={"Shy-Rotam","ffffffffffffffff","",0,
-+            {"shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
-+            {"shy-rotam slain",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
-+            {"slay shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
-+            {"slain shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
-+            {"shy-rotam defeated",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
-+            {"defeat shy-rotam",383393,10737,"monster",0,1,71346,"Gather sacred meat from the frostsabers at Frostsaber Rock in northern Winterspring. Place it at Shy-Rotam's stone to call her.",{[71346]=true}},
++        [1007]={"The Ancient Statuette","ffffffffffffffff","",0,
++            {"ancient statuette",381030,5424,"item",1,1,71346,"Search the Zoram coast north of Talen's camp near the site of his naga ambush for the statuette.",{[71346]=true}},
 +        },
-+        [5088]={"Arikara","ffffffffffffffff","",0,
-+            {"arikara serpent skin",382793,12925,"item",1,1,71346,"Put the refined Incendia Powder on the sacred fire of life at Darkcloud Pinnacle's burial needle in Thousand Needles to summon Arikara.",{[71346]=true}},
++        [1143]={"The Tower of Althalaxx","ffffffffffffffff","",0,
++            {"athrikus narassin's head",381007,5383,"item",1,1,71346,"The quest points to the top of the Tower of Althalaxx for Athrikus Narassin.",{[71346]=true}},
 +        },
-+        [7583]={"Suppression","ffffffffffffffff","",9,
-+            {"imprisoned doomguard",384114,18605,"item",1,1,71346,"Use the Glowing Crystal Prison on a Doomguard Commander in the Tainted Scar and withstand its attempts to escape.",{[71346]=true}},
++        [1182]={"Goblin Sponsorship","ffffffffffffffff","",0,
++            {"fuel regulator blueprints",381520,5852,"item",1,1,71346,"Search Cozzle's house at the Venture Company operation on Lake Nazferiti for his footlocker.",{[71346]=true}},
 +        },
-+        [7647]={"Judgment and Redemption","ffffffffffffffff","",2,
-+            {"charger's redeemed soul",383857,18799,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
++        [2342]={"Reclaimed Treasures","ffffffffffffffff","",0,
++            {"garrett family treasure",381865,8026,"item",1,1,71346,"Look for the Garrett Family Chest in Uldaman's South Common Hall.",{[71346]=true}},
 +        },
-+        [7668]={"The Darkreaver Menace","ffffffffffffffff","",7,
-+            {"darkreaver's head",383936,18880,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
++        [2841]={"Rig Wars","ffffffffffffffff","",0,
++            {"rig blueprints",381898,9153,"item",1,1,71346,"Get the combination from Mekgineer Thermaplugg, then open the safe near him in Gnomeregan for the plans.",{[71346]=true}},
++            {"thermaplugg's safe combination",381899,9299,"item",1,1,71346,"Get the combination from Mekgineer Thermaplugg, then open the safe near him in Gnomeregan for the plans.",{[71346]=true}},
 +        },
-+        [8258]={"The Darkreaver Menace","ffffffffffffffff","",7,
-+            {"darkreaver's head",384008,18880,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
++        [3802]={"Dark Iron Legacy","ffffffffffffffff","",0,
++            {"ironfel",382146,10999,"item",1,1,71346,"Find Fineous Darkvire in the Hall of Crafting beyond the Ring of Law. Bring Ironfel to Franclorn's statue at the Shrine of Thaurissan to open the key compartment.",{[71346]=true}},
 +        },
-+        [8481]={"The Root of All Evil","ffffffffffffffff","",0,
-+            {"essence of xandivious",381713,21145,"item",1,1,71346,"Plant the Demon Summoning Torch at the mouth of High Chief Winterfall's cave in the Winterfall village, then defeat Xandivious.",{[71346]=true}},
++        [4123]={"The Heart of the Mountain","ffffffffffffffff","",0,
++            {"the heart of the mountain",383232,11309,"item",1,1,71346,"Open all relic coffers in the Lower Vault of Blackrock Depths to bring out Watchman Doomgrip. Defeat him, then open the secret safe.",{[71346]=true}},
 +        },
-+        [8554]={"Facing Negolash","ffffffffffffffff","",0,
-+            {"smotts' cutlass",384310,3935,"item",1,1,71346,"Put 10 Barbecued Buzzard Wings and 5 bottles of Junglevine Wine in Smotts' lifeboat, southeast of the captain along the coast, to lure Negolash.",{[71346]=true}},
++        [5222]={"Target: Writhing Haunt","ffffffffffffffff","",0,
++            {"writhing haunt cauldron key",382767,13197,"item",1,1,71346,"Find the Writhing Haunt cauldron east of Andorhal near the ruined city walls. Defeat its Cauldron Lord for the key, and bring the matching empty bottle for the sample.",{[71346]=true}},
++            {"empty writhing haunt bottle",382768,13188,"item",1,1,71346,"Find the Writhing Haunt cauldron east of Andorhal near the ruined city walls. Defeat its Cauldron Lord for the key, and bring the matching empty bottle for the sample.",{[71346]=true}},
 +        },
-+        [78830]={"Terror of the Desert Skies","ffffffffffffffff","",0,
-+            {"crimson trophy quill",445004,211293,"item",1,1,71346,"Use the supplied cage to catch small wildlife outside the Badlands for live bait. Look for Gharrik's nest northeast of Camp Cagg.",{[71346]=true}},
++        [5225]={"Target: Gahrron's Withering","ffffffffffffffff","",0,
++            {"gahrron's withering cauldron key",382633,13196,"item",1,1,71346,"Find the cauldron at Gahrron's Withering near the Eastern Plaguelands border. Defeat its Cauldron Lord for the key, and bring the farm's empty sample bottle.",{[71346]=true}},
++            {"empty gahrron's withering bottle",382634,13189,"item",1,1,71346,"Find the cauldron at Gahrron's Withering near the Eastern Plaguelands border. Defeat its Cauldron Lord for the key, and bring the farm's empty sample bottle.",{[71346]=true}},
 +        },
-+        [79366]={"Heed My Call","aa2aaaaa4e0ab3b2","H",7,
-+            {"eye of the tempest",446124,212792,"item",1,1,71346,"Use the Corrupted Totems at the steam pools to draw out the corrupted elementals. Defeat them to stop the quilboar ritual.",{[71346]=true}},
++        [6142]={"Clam Bait","ffffffffffffffff","",0,
++            {"soft-shelled clam meat",381907,15924,"item",1,10,71346,"Look for soft-shelled clams around the shipwreck off the coast north of Shadowprey Village.",{[71346]=true}},
 +        },
-+        [92446]={"Head Scratcher","aa2aaaaa4e0ab3b2","H",0,
-+            {"head scratcher's scratchers",464725,251781,"item",1,1,71346,"Take the rabbit carcass into the woods south of Zet'gan to lure out Head Scratcher. Defeat him for the Scratchers.",{[71346]=true}},
++        [6161]={"Claim Rackmore's Treasure!","ffffffffffffffff","",0,
++            {"rackmore's silver key",383684,15878,"item",1,1,71346,"Bring both the silver and golden keys to Rackmore's Chest on Ranazjar Isle.",{[71346]=true}},
++            {"rackmore's golden key",383685,15881,"item",1,1,71346,"Bring both the silver and golden keys to Rackmore's Chest on Ranazjar Isle.",{[71346]=true}},
 +        },
-+        [96135]={"Heed My Call","55155555b1354c4d","A",7,
-+            {"eye of the tempest",475235,212792,"item",1,1,71346,"Use the Corrupted Totems at the steam pools in Thousand Needles to draw out the corrupted elementals and defeat them.",{[71346]=true}},
++        [91752]={"The Big Picture","ffffffffffffffff","",0,
++            {"sack of \"picture\" books",463373,247886,"item",1,1,71346,"The quest points toward the back of the kobold mine for Shinyfinder Narf, who has the books.",{[71346]=true}},
 +        },
-+        [96222]={"Khan Hratha","ffffffffffffffff","",0,
-+            {"maraudine key fragment",472537,6077,"item",1,1,71346,"Find a war horn mouthpiece from the Maraudine in the Valley of Spears. Use it at the highest peak to challenge Khan Hratha.",{[71346]=true}},
++        [91862]={"Lumina Windsinger","0000000000000010","H",2,
++            {"fenris isle key",469661,267412,"item",1,1,71346,"Get the Fenris Isle Key from the nearby Rot Hide gnolls, then take it to Lumina's cage.",{[71346]=true}},
 +        },
-+        [97169]={"The Darkreaver Menace","ffffffffffffffff","",7,
-+            {"darkreaver's head",475264,18880,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
++        [96335]={"The Man in the Iron Chains","ffffffffffffffff","",0,
++            {"ornate shackle key",472871,274029,"item",1,1,71346,"Bring The Questioner's key back to the prisoner in chains inside Alcaz Prison.",{[71346]=true}},
 +        },
-+        [97185]={"Justice and Retribution","ffffffffffffffff","",2,
-+            {"spirit of retribution",475324,276783,"item",1,1,71346,"Use the Divination Scryer in the Great Ossuary basement in Scholomance. Defeat the spirits to summon Death Knight Darkreaver.",{[71346]=true}},
++        [97329]={"Where's the Key?","ffffffffffffffff","",0,
++            {"primitive key",475819,277957,"item",1,1,71346,"Search the Bloodscalp at the Ruins of Zul'kunda, then bring the key to Zimmix at his cage so he can free himself.",{[71346]=true}},
 +        },
 +    }
-+    function AT.GetRankQuestRecordedEncounterSetup(qid,objective,list,item)
-+        local p=pos(qid) and encounterSetups[qid]
++
++    function AT.GetRankQuestRecordedAccessHint(qid,objective,list,item)
++        local p=pos(qid) and accessHints[qid]
 +        if not p or not public(objective,"table") or not public(list,"table") or #list>32
 +            or not public(objective.type,"string") or not public(objective.text,"string")
 +            or #objective.text>190 then return end
-+        if not public(item,"nil") and (not pos(item) or objective.type~="item" or p[5][3]~=item) then return end
++        local caption=cleanObjective(objective.text)
++        if not caption or caption=="" then return end
++        caption=caption:gsub("[%.!]+$","")
++        local selected
++        for i=5,#p do
++            local row=p[i]
++            if nativeFieldMatch(objective,row,caption) then
++                if selected then return end
++                selected=row
++            end
++        end
++        if not selected or not public(item,"nil")
++            and (not pos(item) or selected[4]~="item" or item~=selected[3]) then return end
 +        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
 +        if not def or def[9]~=p[1] or def[5]~=p[2] then return end
-+        local kind=objective.type
 +        for _,key in ipairs({"typeId","typeID"}) do
 +            local v=objective[key]
-+            if not public(v,"nil") and (not public(v,"number") or v~=p[5][5]) then return end
++            if not public(v,"nil") and (not public(v,"number") or v~=selected[5]) then return end
 +        end
 +        for _,key in ipairs({"questID","questId"}) do
 +            local v=objective[key]
@@ -143,29 +176,119 @@
 +        for _,o in ipairs(list) do
 +            if not public(o,"table") or not public(o.type,"string") or not public(o.text,"string")
 +                or #o.text>190 then return end
-+            if o.type==kind then
-+                local caption=cleanObjective(o.text)
-+                if not caption then return end
-+                caption=caption:gsub("[%.!]+$","")
++            if o.type==selected[4] then
++                local label=cleanObjective(o.text)
++                if not label then return end
++                label=label:gsub("[%.!]+$","")
 +                for i=5,#p do
-+                    if p[i][1]==caption then matches=matches+1;break end
-+                end
-+            end
-+            if o==objective then contains=true end
-+        end
-+        if contains and matches==1 then return note end
-+    end
- end
- 
- function AT.GetRankQuestCreditActionHint(qid,o)
++                    local r=p[i]
++                    if r[1]==label and r[2]==selected[2] and r[3]==selected[3] then
++                        matches=matches+1
++                        break
++                    end
+                 end
+             end
+             if o==objective then contains=true end
 --- a/NQT/README.md
 +++ b/NQT/README.md
-@@ -605,6 +605,8 @@
+@@ -607,6 +607,8 @@
  
- Existing Rank Quest creature portraits and their combat objective text now show the recorded combat area on hover when the current held objective and actor match verified Forever evidence. Named landmarks are shown when that exact record has one. The area describes where the objective was witnessed, not the player's position, a live spawn, or a new waypoint. It stays separate from loot observations, and no targeting action changes. Source: existing exact archived English quest, creature and chart data from [Efficient Games Forever](https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+ Rank Quest can show the recorded encounter setup beside an unfinished Forever objective. Summon, bait, trap and transformation steps describe the exact native quest instructions, not an automatically targeted creature, guaranteed drop, route, or proof that a required tool is already in the player's bags. Source: [Efficient Games Forever 1.60.1.71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
  
-+Rank Quest can show the recorded encounter setup beside an unfinished Forever objective. Summon, bait, trap and transformation steps describe the exact native quest instructions, not an automatically targeted creature, guaranteed drop, route, or proof that a required tool is already in the player's bags. Source: [Efficient Games Forever 1.60.1.71346 native quest records](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
++Rank Quest's access clues identify what a documented key opens or where an unfinished objective's source is found, such as a particular shipwreck, chest, room or vault. They use the same exact Forever build and live quest/objective checks as encounter setup. A note does not pin a destination or claim a key is already carried or that a drop is guaranteed.
 +
  For an exact observed quest-loot creature, its live unit tooltip can also show the recorded sample: item slots and the separately counted opened loot windows for that one quest, item, creature, build and mode. This is not a drop percentage or per-kill odds. Turn off Rank Quest's drop evidence setting to keep the orange marker and objective guidance without the sample line. These receipts reuse the pinned [Efficient Games Forever loot exports](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65/data/wowf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); they do not broaden source or item eligibility.
  
  The native Forever 71346 world quest marker and unit tooltip recognize additional directly observed creature sources for exact currently needed quest items in Durotar, Tirisfal, Arathi, Ashenvale, Zephras Isle and other verified outdoor charts. Includes the separate Prison Break In relics, The Damned's paws and wings, and observed Windsong and Al'Aketh sources. The new sources reuse the existing build/mode/quest/creature proof and receipt display; no new coordinates, automatic targeting, cross-mode or per-kill rate claims.
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -1989,18 +1989,49 @@
+     local value=safe(fn,...)
+     return ordinary(value) and value==want
+ end
++-- OpenMap-only pins cannot borrow a native ownership gap. A direct raw
++-- OpenMap point can retain the SAME previously visible voyage notice, but
++-- only while Blizzard positively has no competing pin and the previously
++-- verified read-only owner is unchanged. Nothing infers which craft was
++-- boarded, where it will land, or any walking terrain.
++local function openVehiclePin(key,expected)
++    local selected,prior=expected,nil
++    if not selected then
++        local chart
++        selected,prior,chart=safe(AT.GetSelectedUserWaypoint)
++        if not (checkedPoint(selected) and ordinary(prior) and type(prior)=="table"
++            and ordinary(chart) and chart==nil and exactCardKey(selected)==key) then return end
++    end
++    -- This direct-reader source tag itself positively checks both stock
++    -- readers, before and after reading the exact live OpenMap point.
++    local raw,owner,epoch,source=safe(AT.GetManualTaxiWalkingPin,selected.map)
++    if ordinary(source) and source=="openmap" and ordinary(owner) and type(owner)=="table"
++        and (not prior or rawequal(prior,owner)) and num(epoch)
++        and samePinPoint(raw,selected) and exactCardKey(raw)==key then return raw,owner,epoch end
++end
+ local function holdCurrentVehicleCard(quest)
+     local proof,maps=pinCardVehicleProof,C_Map
+     local function current()
+         local side=safe(UnitFactionGroup,"player")
+-        return proof and maps and pinCardVisible and proof.status and proof.key==pinCardKey and pinCardDismissed~=proof.key
++        if not (proof and maps and pinCardVisible and proof.status and proof.key==pinCardKey and pinCardDismissed~=proof.key
+             and rawequal(proof.character,AT.char) and rawequal(proof.maps,maps) and rawequal(C_Map,maps)
+             and rawequal(proof.reader,maps.GetUserWaypoint) and rawequal(proof.has,maps.HasUserWaypoint)
+-            and vehicleCardFlag(maps.HasUserWaypoint,true) and vehicleCardFlag(InCombatLockdown,false)
+-            and vehicleCardFlag(UnitOnTaxi,false,"player") and vehicleCardFlag(IsFlying,false)
+-            and vehicleCardFlag(IsSwimming,false) and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
+-            and ordinary(side) and side==proof.side and buildEpoch()==proof.build
+-            and samePinPoint(safe(AT.GetNativeUserWaypoint),proof.raw)
++            and vehicleCardFlag(InCombatLockdown,false) and vehicleCardFlag(UnitOnTaxi,false,"player")
++            and vehicleCardFlag(IsFlying,false) and vehicleCardFlag(IsSwimming,false)
++            and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true) and ordinary(side) and side==proof.side
++            and buildEpoch()==proof.build) then return false end
++        if proof.openOwner then
++            if not (rawequal(AT.db,proof.settings) and transitEnabled()
++                and rawequal(AT.GetSelectedUserWaypoint,proof.selected)
++                and rawequal(AT.GetManualTaxiWalkingPin,proof.direct)
++                and rawequal(AT.GetPinnedTravelCardDecision,proof.bookend)) then return false end
++            local raw,owner,epoch=openVehiclePin(proof.key,proof.raw)
++            return rawequal(owner,proof.openOwner) and epoch==proof.epoch and samePinPoint(raw,proof.raw)
++                and rawequal(AT.char,proof.character) and rawequal(AT.db,proof.settings)
++                and rawequal(C_Map,maps) and vehicleCardFlag(AT.IsWalkingVehicleSuspended,true)
++                and vehicleCardFlag(UnitOnTaxi,false,"player") and vehicleCardFlag(InCombatLockdown,false)
++        end
++        return vehicleCardFlag(maps.HasUserWaypoint,true) and samePinPoint(safe(AT.GetNativeUserWaypoint),proof.raw)
+             and safe(AT.IsActiveTownServiceWaypoint,proof.raw)~=true
+     end
+     if not current() then return false end
+@@ -2018,8 +2049,20 @@
+     local maps=C_Map
+     local side=safe(UnitFactionGroup,"player")
+     local build=buildEpoch()
+-    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not build
+-        or not vehicleCardFlag(maps.HasUserWaypoint,true) then return end
++    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not build then return end
++    if not vehicleCardFlag(maps.HasUserWaypoint,true) then
++        if not verifiedTransportBuild() or not AT.char or type(AT.GetPinnedTravelCardDecision)~="function" then return end
++        local character,settings=AT.char,AT.db
++        local selected,direct,decision=AT.GetSelectedUserWaypoint,AT.GetManualTaxiWalkingPin,AT.GetPinnedTravelCardDecision
++        local raw,owner,epoch=openVehiclePin(pinCardKey)
++        if not (raw and rawequal(character,AT.char) and rawequal(settings,AT.db)
++            and rawequal(maps,C_Map) and rawequal(selected,AT.GetSelectedUserWaypoint)
++            and rawequal(direct,AT.GetManualTaxiWalkingPin)
++            and rawequal(decision,AT.GetPinnedTravelCardDecision)) then return end
++        return {status=status,mode=mode,key=pinCardKey,raw={map=raw.map,x=raw.x,y=raw.y},side=side,
++            build=build,maps=maps,character=character,reader=maps.GetUserWaypoint,has=maps.HasUserWaypoint,
++            bookend=decision,settings=settings,openOwner=owner,epoch=epoch,selected=selected,direct=direct}
++    end
+     local raw=safe(AT.GetNativeUserWaypoint)
+     if not checkedPoint(raw) or safe(AT.IsActiveTownServiceWaypoint,raw)==true then return end
+     if not samePinPoint(raw,stock) then
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -2420,7 +2420,7 @@
+             or not rawequal(maps.HasUserWaypoint,presence) or not rawequal(maps.GetUserWaypoint,reader)
+             or now~=nativePinPlacementRevision then return end
+     end
+-    return pin,native or open,now
++    return pin,native or open,now,native and "native" or "openmap"
+ end
+ 
+ function AT.RevokeStationaryNativePinHold()

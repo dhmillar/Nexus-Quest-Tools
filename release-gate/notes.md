@@ -1,2 +1,5 @@
+### Routing
+- Keep the current ferry, zeppelin, or skycutter instruction visible when a verified OpenMap destination continues into a non-taxi vehicle state. Covers 22 tested travel directions, including the Southshore circuit's “stay aboard” cue. No route geometry, arrival times, or map pins change.
+
 ### Rank Quest
-- Add a short setup instruction when a verified quest asks you to summon, bait, trap, or otherwise trigger the encounter. Covers 24 objectives, including summoning Mokk, baiting Negolash, and starting the Darkreaver ritual. Existing progress, targeting, and drop rates are unchanged.
+- Add precise access instructions for 30 verified objectives across 24 quests, including the Intrepid's strongbox, Rackmore's two-key chest, Thermaplugg's safe, and the Blackrock Depths Lower Vault. Existing progress, portraits, targeting, and loot rates are unchanged.
