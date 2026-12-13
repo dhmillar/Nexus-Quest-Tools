@@ -4554,6 +4554,96 @@ local function exactNativeLootItem(qid,item,o,list,p,caption,handOff)
     if seen and count==1 then return true end
 end
 
+-- Current Forever quest/objective and creature template item links, with
+-- corroborated dungeon roles, from Efficient Games b71346 (CC BY 4.0).
+-- These are named source choices, not rates, spawn points, or route data.
+local rankDungeonItemActors={
+    [1113]={"Hearts of Zeal",796,"ffffffffffffffff",381015,20,5805,"Horde",0,false,"heart of zeal",{
+        {3983,"Interrogator Vishas",2044},
+        {4284,"Scarlet Augur",2495},
+        {4288,"Scarlet Beastmaster",2497},
+        {4291,"Scarlet Diviner",2507},
+        {4293,"Scarlet Scryer",2518},
+        {4299,"Scarlet Chaplain",2501},
+        {4306,"Scarlet Torturer",2607},
+        {4540,"Scarlet Monk",2603},
+    }},
+    [1486]={"Deviate Hides",718,"ffffffffffffffff",381767,20,6443,"",0,false,"deviate hide",{
+        {3636,"Deviate Ravager",1747},
+        {5056,"Deviate Dreadfang",3006},
+        {5755,"Deviate Viper",4312},
+        {5761,"Deviate Shambler",1084},
+    }},
+    [3911]={"The Last Element",1584,"ffffffffffffffff",382934,10,11129,"Horde",0,false,"essence of the elements",{
+        {8905,"Warbringer Construct",8289},
+        {8908,"Molten War Golem",8179},
+        {8909,"Fireguard",2172},
+        {8910,"Blazing Fireguard",1070},
+        {8911,"Fireguard Destroyer",5488},
+        {8923,"Panzor the Invincible",8270},
+        {9025,"Lord Roccor",5781},
+        {9156,"Ambassador Flamelash",8329},
+    }},
+    [4286]={"The Good Stuff",1584,"ffffffffffffffff",383610,20,11468,"Alliance",0,false,"dark iron fanny pack",{
+        {222525,"Anvilrage Patrol",119500},
+    }},
+    [5212]={"The Flesh Does Not Lie",2017,"ffffffffffffffff",382779,20,13174,"",0,false,"plagued flesh sample",{
+        {10439,"Ramstein the Gorger",12818},
+        {10808,"Timmy the Cruel",571},
+        {11143,"Postmaster Malown",10669},
+    }},
+    [96087]={"In Demand - Plague Records",35,"ffffffffffffffff",472149,1,272025,"",0,false,"dathrohan's correspondence",{
+        {10813,"Balnazzar",10691},
+    }},
+    [97197]={"Fragment of the Firelands",1584,"aa2aaaaa4e0ab3b2",475467,1,277129,"Horde",0,false,"fragment of the firelands",{
+        {9938,"Magmus",12162},
+    }},
+}
+function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
+    local p=pos(qid) and rankDungeonItemActors[qid]
+    if not p or not pos(item) or item~=p[6] or not exactNativeLootItem(qid,item,o,list,p,p[10]) then return end
+    if qid==96087 then
+        -- An objective with the same item or caption isn't this three-part quest;
+        -- only the current third loot criterion can use Balnazzar.
+        if #list~=3 then return end
+        local head={p[1],p[2],p[3],472147,1,272023}
+        local shipment={p[1],p[2],p[3],472148,1,272024}
+        local foundHead,foundShipment
+        for _,entry in ipairs(list) do
+            if entry~=o then
+                if not foundHead and matches(entry,qid,head,272023,"headmaster's records")
+                    and entry.numFulfilled<=1 and entry.finished==(entry.numFulfilled==1) then
+                    foundHead=true
+                elseif not foundShipment and (matches(entry,qid,shipment,272024,"grain shipment records")
+                    or matches(entry,qid,shipment,272024,"grain shipment orders"))
+                    and entry.numFulfilled<=1 and entry.finished==(entry.numFulfilled==1) then
+                    foundShipment=true
+                else return end
+            end
+        end
+        if not (foundHead and foundShipment) then return end
+    elseif #list~=1 or list[1]~=o then return end
+    local names,ids={},{}
+    for _,source in ipairs(p[11]) do
+        local actual=mob(source[1])
+        if not actual or normalize(actual[1])==normalize(source[2]) then
+            names[#names+1]=source[2]
+            ids[source[2]]=source[1]
+        end
+    end
+    if #names>0 then return names,ids end
+end
+
+function AT.GetRankQuestDungeonLootPortrait(qid,item,npc,key)
+    local p=pos(qid) and rankDungeonItemActors[qid]
+    if not p or not pos(item) or item~=p[6] then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
+    for _,actor in ipairs(p[11]) do
+        if actor[1]==npc and normalize(actor[2])==key then return actor[3],npc end
+    end
+end
+
 function AT.GetRankQuestDirectedHandoff(qid,item,o,list)
     local p=pos(qid) and directedCourierProfiles[qid]
     if not p or not public(list,"table") or #list~=1 or next(list)~=1 or next(list,1)~=nil
@@ -6929,7 +7019,9 @@ local authoredRankQuestItemActors={
     [97411]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
     [97447]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
 }
-function AT.GetRankQuestAuthoredItemSources(qid,item,o)
+function AT.GetRankQuestAuthoredItemSources(qid,item,o,list)
+    local names,ids=AT.GetRankQuestDungeonLootActors(qid,item,o,list)
+    if names then return names,ids,true end
     local group=pos(qid) and authoredRankQuestItemActors[qid]
     local actors=group and pos(item) and group[item]
     if not actors or not AT.GetRankQuestItemFieldHint(qid,item,o) then return end
@@ -7686,6 +7778,11 @@ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
     if not key then return end
     if pos(explicitNPC) then
         local e=mob(explicitNPC)
+        if e and normalize(e[1])==key and pos(e[5]) then return e[5],explicitNPC end
+        if not e or normalize(e[1])==key then
+            local portrait,npc=AT.GetRankQuestDungeonLootPortrait(qid,sourceItem,explicitNPC,key)
+            if portrait then return portrait,npc end
+        end
         if e and normalize(e[1])==key then return e[5],explicitNPC end
         if public(sourceItem,"nil") and pos(qid) then
             for _,r in ipairs(incursionTargets[qid] or {}) do

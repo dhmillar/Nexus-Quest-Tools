@@ -15428,6 +15428,76 @@ function AT.GetLevelGuideCurrentDungeonHandoff(result,place,floor,rows,payment)
         end
     end
 end
+-- A confirmed outdoor NPC can be the next action after this run. Neither
+-- the native quest destination nor a recipient observation on its own
+-- justifies leaving; this path does not provide entrance or route evidence.
+function AT.GetLevelGuideDungeonExitWork(result,place,rows,payment)
+    local placeID,currentFloor,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+    if not (place and placeID==place.id and place.kind=="dungeon" and positive(currentFloor) and raid==false
+        and safe(UnitOnTaxi,"player")==false and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    payment=payment or {fees={}}
+    for _,q in ipairs(rows or AT.GetDungeonGuideQuestList(place,false)) do
+        if positive(q.id) and q.held and q.confirmed and q.status=="Turn in"
+            and not (q.journeyFailed or q.journeyUnavailable or q.levelingPayoutDelay
+                or q.levelingCentaurPayout or q.journeyLiveIncomplete or q.waitingForWool or q.waitingForSilk
+                or q.journeyWingMap==false or positive(q.journeyWingMap) and q.journeyWingMap~=currentFloor) then
+            local id=q.id
+            local membership=safe(AT.ForeverDungeonsForQuest,id)
+            local held,ready,row=safe(AT.GetDungeonGuideNativeLogEvidence,id,true)
+            local nativeReady=safe(Q and Q.ReadyForTurnIn,id)
+            if type(membership)=="table" and #membership==1 and membership[1]==place.name
+                and held==true and ready==true and field(row,"questID")==id
+                and field(row,"isHeader")~=true and field(row,"isHidden")==false
+                and (nativeReady==true or nativeReady==1)
+                and safe(Q and Q.IsQuestDisabledForSession,id)==false then
+                local e=safe(AT.GetDungeonRecipientEvidence,id,place.name)
+                local destination=field(e,"mapID")
+                local a=safe(_G.GetQuestUiMapID,id,true)
+                local b=safe(Q and Q.GetQuestUiMapID,id)
+                local recipient,area=field(e,"actor"),field(e,"area")
+                local indexedActor,dialogActor=q.journeyTurnInActor,q.journeyDialogActor
+                local mapInfo=positive(destination) and safe(M and M.GetMapInfo,destination)
+                if field(e,"placement")=="outdoor_area" and field(e,"npc")==true and positive(field(e,"entity"))
+                    and positive(destination) and destination~=currentFloor
+                    and field(mapInfo,"mapType")==3 and field(mapInfo,"name")==area
+                    and (a==destination or b==destination) and (a==nil or a==0 or a==destination)
+                    and (b==nil or b==0 or b==destination)
+                    and (not positive(q.journeyTurnInMap) or q.journeyTurnInMap==destination)
+                    and (not validName(indexedActor) or indexedActor==recipient)
+                    and (not validName(dialogActor) or dialogActor==recipient)
+                    and validName(q.name) and validName(recipient) and validName(area) then
+                    local objectives=safe(Q and Q.GetQuestObjectives,id)
+                    local complete=type(objectives)=="table" and #objectives<=32
+                    if complete then
+                        for _,o in ipairs(objectives) do
+                            if field(o,"finished")~=true then complete=false;break end
+                        end
+                    end
+                    local fee=complete and eligibleLocalDungeonHandIn(result,q,objectives,payment)
+                    if fee~=nil and fee~=false then
+                        return {place=place,quest=q,mapID=currentFloor,stage="after_run_turn_in",actor=recipient,
+                            recipientMap=destination,recipientEntity=e.entity,fee=fee,owner=AT.char,
+                            guid=safe(UnitGUID,"player"),faction=safe(UnitFactionGroup,"player"),
+                            level=result.level,questID=id,
+                            label=("After the run, turn in %s to %s in %s."):format(q.name,recipient,area)}
+                    end
+                end
+            end
+        end
+    end
+end
+
+function AT.GetLevelGuideCurrentDungeonExitWork(result)
+    local placeID=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+    if not placeID then return end
+    for _,place in ipairs(result.places or {}) do
+        if place.id==placeID and place.kind=="dungeon" then
+            local payment={fees={}}
+            local work=AT.GetLevelGuideDungeonExitWork(result,place,nil,payment)
+            return work,next(payment.fees) and payment.fees or nil
+        end
+    end
+end
 -- The open leveling workspace can offer an actual hand-in on the floor
 -- the character has reached. This does not certify a group or queue/run.
 function AT.GetLevelGuideCurrentDungeonReadyWork(result)
@@ -15721,6 +15791,7 @@ render=function()
                     or AT.GetLevelGuideCurrentDungeonObjective(result,chosen,visitFloor,list))
                 or field(step,"kind")=="pick_up" and field(step,"mapID")==visitFloor
                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
+                or not w.hideHeld and field(AT.GetLevelGuideDungeonExitWork(result,chosen,list),"label")
                 or w.hideHeld and "Uncheck In Quest Log to show active dungeon objectives."
                 or turnIns>0 and "Select a ready quest to verify its hand-in."
                 or "No unfinished objectives verified on this floor. Select a quest to review."

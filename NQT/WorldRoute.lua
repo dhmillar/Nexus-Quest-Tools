@@ -1172,19 +1172,49 @@ local function renderControllerCrossing(map,status,quest)
     local gw=call(forward,target.map,call(vector,target.x,target.y))
     local X,Y=travelXY(s)
     local startX,startY,startZ,startWorld=call(body,"player")
-    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and sw~=gw and startWorld==sw
+    local islandChart=AT.IsTeldrassilTravelChart
+    local islandOrigin=call(islandChart,origin.map)==true
+    local sameIslandCrossing=sw==1 and gw==1 and side=="Alliance"
+        and islandOrigin~=(call(islandChart,goal.map)==true)
+    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing) and startWorld==sw
         and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
         and call(ground,origin,sw,startX,startY,startZ)==true) then return false end
     local options=ferryChoices(origin,target,stock,recovered)
     local first=clean(options) and type(options)=="table" and rawget(options,1)
+    local readCard=AT.GetPinnedTravelCardInstruction
+    local function islandOption(v)
+        return clean(v) and type(v)=="table" and clean(v.board) and type(v.board)=="table"
+            and clean(v.land) and type(v.land)=="table"
+            and v.stage=="island_ferry_option" and v.mode=="ferry_option"
+            and finite(v.board.map) and v.board.map==(islandOrigin and 1438 or 1439)
+            and finite(v.land.map) and v.land.map==(islandOrigin and 1439 or 1438)
+            and v.transfer==nil and v.via==nil
+    end
     if not (clean(first) and type(first)=="table" and first.complete==false
         and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
-        and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option")
+        and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
+            and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
         and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints
         and clean(first.instruction) and type(first.instruction)=="string" and #first.instruction>0
         and #first.instruction<=510 and not first.instruction:find("[%c|]")) then return false end
-    local function current()
+    local function islandStillCurrent()
+        if not sameIslandCrossing then return true end
+        -- Do not tell the player to board when the actual route card
+        -- instead prefers its existing learned taxi or exact local cue.
+        -- For the known ferry verify its current directed stops again;
+        -- layout does not grant a stale instruction or prove arrival.
+        if not rawequal(islandChart,AT.IsTeldrassilTravelChart)
+            or not rawequal(readCard,AT.GetPinnedTravelCardInstruction) then return false end
+        local text,_,mode=call(readCard,status,quest,origin,target)
+        if not clean(text) or text~=first.instruction or not clean(mode) or mode~="ferry_option" then return false end
+        local choices=ferryChoices(origin,target,stock,recovered)
+        local v=clean(choices) and type(choices)=="table" and rawget(choices,1)
+        return islandOption(v) and v.complete==false and sameTravelPoint(v.goal,goal)
+            and sameTravelPoint(v.board,first.board) and sameTravelPoint(v.land,first.land)
+            and v.instruction==first.instruction and not v.eta and not v.waypoints
+    end
+    local function current(confirmOption)
         local latest=controllerSurface(map)
         if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
             or latest.zoom~=pad.zoom or latest.top~=pad.top then return false end
@@ -1201,7 +1231,7 @@ local function renderControllerCrossing(map,status,quest)
         if (not fraction(u,v) or (u==0 and v==0)) then
             if not recovered or not (q==nil or u==0 and v==0) then return false end
         elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
-        return samePin() and sameScene()
+        return (not confirmOption or islandStillCurrent()) and samePin() and sameScene()
     end
     if not current() or not setup(pad.port) then return false end
     crossingNoticeViewport=pad.port
@@ -1214,7 +1244,7 @@ local function renderControllerCrossing(map,status,quest)
     legend:SetTextColor(.62,.88,1)
     legend:SetText(first.instruction)
     overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
-    if not current() then return false end
+    if not current(true) then return false end
     worldRouteDisplay="travel advice only (OpenMap controller)"
     overlay:Show()
     return true

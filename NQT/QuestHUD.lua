@@ -4357,8 +4357,8 @@ function lifecycle.bindLootClick(owner,item,objective,index)
     end
 end
 
-function lifecycle.mergeAuthoredItemMobs(qid,item,objective,names,ids)
-    local authored,proof=call(AT.GetRankQuestAuthoredItemSources,qid,item,objective)
+function lifecycle.mergeAuthoredItemMobs(qid,item,objective,names,ids,list)
+    local authored,proof,dungeon=call(AT.GetRankQuestAuthoredItemSources,qid,item,objective,list)
     if not is(authored,"table") or not is(proof,"table") then return names,ids end
     local joined,chosen,seen,added={},{},{},{}
     for _,name in ipairs(names or {}) do joined[#joined+1]=name;seen[name]=true end
@@ -4371,7 +4371,7 @@ function lifecycle.mergeAuthoredItemMobs(qid,item,objective,names,ids)
             seen[name],chosen[name],added[name]=true,actor,actor
         end
     end
-    if next(added) then return joined,chosen,added end
+    if next(added) then return joined,chosen,added,dungeon end
     return names,ids
 end
 
@@ -4408,7 +4408,7 @@ function lifecycle.lootClickCurrent(owner,choice)
     if call(AT.ResolveRankQuestObjectiveItem,qid,o,o.text)~=item then return end
     local authored,name=owner.authoredMobIDs,choice or owner.mobName
     if authored and (not name or authored[name]) then
-        local _,allowed=call(AT.GetRankQuestAuthoredItemSources,qid,item,o)
+        local _,allowed=call(AT.GetRankQuestAuthoredItemSources,qid,item,o,list)
         if not is(allowed,"table") then return end
         if name then
             if allowed[name]~=authored[name] then return end
@@ -5627,7 +5627,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     label=label..AT.GetRankQuestLootAnnotation(row.id,item,o)
                 end
                 local bullet=done and not theme.minimal and "|cff8bd1a2+|r " or ""
-                local names,sourceIDs,authored
+                local names,sourceIDs,authored,dungeonSources
                 -- A native completed item row is historical progress, not a
                 -- target suggestion. Keep its counter, but don't show corpse
                 -- buttons or an overflow menu for that fulfilled objective.
@@ -5637,7 +5637,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     if not differentObjective then
                         local sourceKey
                         names,sourceKey,sourceIDs=call(AT.GetQuestDropMobNames,item,row.id,o)
-                        names,sourceIDs,authored=lifecycle.mergeAuthoredItemMobs(row.id,item,o,names,sourceIDs)
+                        names,sourceIDs,authored,dungeonSources=lifecycle.mergeAuthoredItemMobs(row.id,item,o,names,sourceIDs,list)
                     end
                 end
                 local combatNames,combatIDs
@@ -5689,7 +5689,10 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
                         acquisition,fusedToolMethod,knownToolMethods=lifecycle.mergeShownRankTool(row.id,item,acquisition,list,toolMerge)
                     end
-                    add(bullet..label.."  |cff9bd6d4"..acquisition.."|r",0)
+                    local withMethod=bullet..label.."  |cff9bd6d4"..acquisition.."|r"
+                    if dungeonSources and not objectWork and not objectItem then
+                        addObjectiveWithMobs(withMethod,names,false,item,sourceIDs,o,objectiveIndex,authored)
+                    else add(withMethod,0) end
                     if id(campingSkill) and lifecycle.campingView then lifecycle.campingView.shown[campingSkill]=true end
                 elseif names and #names>0 then
                     local prep=not done and call(AT.GetQuestLootPreparationHint,row.id,item,o)
