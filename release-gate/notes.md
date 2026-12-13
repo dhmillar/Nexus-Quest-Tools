@@ -1,5 +1,5 @@
-### Level Guide
-- Dungeon Browse now explains the verified prerequisite blocking a quest and distinguishes what you haven't started, what still has objectives to finish, and what's ready to hand in. Review prerequisite shows the exact held quest's objectives without changing tracking. Verified across 15 dungeon quests. Existing pickups and quest advice still take precedence.
-
 ### Routing
-- Restore the existing walk to Grom'gol's zeppelin tower for 28 OpenMap pins in Durotar, Ashenvale, Azshara, Felwood, and Winterspring that already worked with Blizzard pins. The line stops at the verified dry approach, not the boarding platform. No new terrain, transport information, or pin changes.
+- Restore 61 existing coastal walking paths for direct OpenMap zone pins in Durotar and Teldrassil. Routes use the same lower dry path as Blizzard pins. Unknown positions, overview placements, and uncertain floors still do not draw a route.
+
+### Rank Quest
+- For nine quests, advance the instructions when the required ingredients are confirmed in your bags, including the Heated Ancient Blade step. Banked items, unknown counts, and results already in your bags don't trigger the next instruction. This doesn't change the quest item button or use items for you.
