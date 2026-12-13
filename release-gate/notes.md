@@ -1,2 +1,2 @@
-### Routing
-- Restore an already solved walking route on your first valid map update when the same pin becomes readable in another supported map view. No pin changes or second route calculation. Verified offline across 44 existing paths in the stock map and OpenMap.
+### Rank Quest
+- If you are already hovering over a mob when a verified quest clue becomes relevant, show it on the open tooltip without asking you to move your cursor away and back. Verified offline across 169 existing quests, including six Blasted Lands Hellboar quests. No changes to orange markers or drop rates.
