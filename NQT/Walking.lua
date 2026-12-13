@@ -4716,15 +4716,47 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         local t,s=match(k,x,y),match(k,X,Y)
         if t and s and s>t and (s-t)*(costs[k+1]-costs[k])<=18.01 then found=found or k end
     end
+    local turnStill,turnReader,turnEpoch
+    if not found and not overview and not stockOverview and not aliasEnd
+        and not saved.path.observedApproach and not saved.path.verifiedTurnInApproach
+        and not saved.path.questSurveyPhase then
+        local k=r.segment
+        local a,b,c=points[k],points[k+1],points[k+2]
+        local t,s=match(k,x,y),c and match(k+1,X,Y)
+        local A,V,B=costs[k],costs[k+1],costs[k+2]
+        local gx,gy=toWorld(saved.target)
+        if gx and (gx-X)^2+(gy-Y)^2>12^2 and finite(B) and finite(saved.path.yards)
+            and saved.path.yards-B>12 and t and s and t>0 and t<1 and s>0 and s<1 and not match(k+1,x,y) and not match(k,X,Y)
+            and finite(A) and finite(V) and finite(B) and A<V and V<B
+            and (1-t)*(V-A)+s*(B-V)<=18.01 then
+            local ax,ay=toWorld(a)
+            local vx,vy=toWorld(b)
+            local cx,cy=toWorld(c)
+            if ax and vx and cx then
+                local dx,dy,DX,DY=vx-ax,vy-ay,cx-vx,cy-vy
+                local scale=math.sqrt((dx*dx+dy*dy)*(DX*DX+DY*DY))
+                local dot=dx*DX+dy*DY
+                if scale>0 and dot>-.5*scale and dot<.95*scale
+                    and inverse(r.from.map,vx,vy) and inverse(id,vx,vy) then
+                    turnReader,turnEpoch=AT.ProveReciprocalWaypointSeamTurn,nativePinPlacementRevision
+                    turnStill=safe(turnReader,from,world,x,y,floorZ,b,vx,vy,X,Y,h)
+                    if clean(turnStill) and type(turnStill)=="function" then found=k+1
+                    else turnStill=nil end
+                end
+            end
+        end
+    end
     if not found then return false end
     for k=math.max(1,found-3),math.min(#points-1,found+3) do
         local t=math.abs(k-found)>1 and match(k,X,Y)
         if t then return false end
+        if turnStill and k~=found-1 and match(k,x,y) then return false end
+        if turnStill and k~=found and match(k,X,Y) then return false end
     end
     -- A native Zone boundary can settle inside one packed ground
     -- cell. Only the exact direct OpenMap owner above may retain
-    -- this already-solved segment without a lattice crossing.
-    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then return false end
+    -- a single already-solved segment without a lattice crossing.
+    if not turnStill and safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then return false end
     local function providers()
         return rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
             and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
@@ -4734,6 +4766,24 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
     local z,W,P,Q=currentFloorSample()
     if not (finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20
         and current() and providers() and samePin()) then return false end
+    if turnStill then
+        -- Never turn two live samples into a durable navigation grant.
+        -- This receipt can only preserve the old direct pin, not a
+        -- service/Guide owner, a projected pin, or current arrival.
+        if turnEpoch~=nativePinPlacementRevision or not rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn)
+            or safe(turnStill)~=true or not off(AT.IsActiveTownServiceWaypoint,saved.target)
+            or AT.IsLevelGuideNativeWaypoint and not off(AT.IsLevelGuideNativeWaypoint,saved.target)
+            or not current() then return false end
+        local U,V=inverse(root,X,Y)
+        if not U or not typed(safe(hit,root,U,V),id,zone,root)
+            or not zoneChart(r.from.map) or not zoneChart(id)
+            or not typed(safe(info,root),root,kind and kind.Continent or 2,947)
+            or not samePin() or not current() then return false end
+        local Z,J,X2,Y2=currentFloorSample()
+        return finite(Z) and J==world and (X2-p)^2+(Y2-q)^2<=.03^2 and math.abs(Z-h)<=.20
+            and providers() and turnEpoch==nativePinPlacementRevision
+            and rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn) and safe(turnStill)==true
+    end
     if stockOverview then
         -- The final hit/scoped stock projection can itself be followed
         -- by a floor or phase change. Never retag the solved ground until

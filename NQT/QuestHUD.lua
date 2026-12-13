@@ -3428,6 +3428,15 @@ local function showObjectiveMobTip(owner,liveCombat)
         inspected=inspectedCorpseNote(qid,item,r,live,list)
         if inspected then loot=loot and (loot.."\n"..inspected) or inspected end
     end
+    if not loot and owner.allowLootSample and id(npc) and not owner.sharedDropPortrait
+        and not owner.vendorItem and not owner.npcObjective and not owner.objectiveAction
+        and (lifecycle.hasRecentPortraitEvidence(qid,item) or lifecycle.hasExactChoiceOpenedEvidence(qid,item)) then
+        local ok,live,list=lifecycle.lootClickCurrent(owner)
+        if ok then
+            loot=lifecycle.otherModeRecentCreatureTip(qid,item,live,list,npc,name)
+            showComparison=loot~=nil
+        end
+    end
     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
     tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil
@@ -3531,10 +3540,18 @@ function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption,allowFulfilled)
     return caption,record,need,have
 end
 
-function lifecycle.currentVendorQuest(qid)
+function lifecycle.currentVendorQuest(qid,requireVisible)
     local index=call(Q and Q.GetLogIndexForQuestID,qid)
     local info=id(index) and call(Q.GetInfo,index)
     if field(info,"questID")~=qid then info=nil end
+    if requireVisible then
+        local title=field(info,"title")
+        if not info or not is(title,"string") or title~=call(Q.GetTitleForQuestID,qid) then return end
+        for _,key in ipairs({"isHidden","isHeader","isTask","isBounty","isAutoComplete"}) do
+            local v=info[key]
+            if not ordinary(v) or v~=nil and v~=false then return end
+        end
+    end
     return Q and lifecycle.supplementalToolStillActive(qid,info)
 end
 
@@ -4577,7 +4594,7 @@ function lifecycle.professionReceiptPhase(qid,o,entry,liveRows)
     return matched==1
 end
 
-function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
+function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows,otherMode)
     local byItem=bucket and id(qid) and bucket[qid]
     local entry=byItem and id(item) and byItem[item]
     if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
@@ -4626,7 +4643,7 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
         if containers and containers[qid] and containers[qid][item] then return end
     end
     if recentKind=="creature" then
-        if not lifecycle.currentVendorQuest(qid) then return end
+        if not lifecycle.currentVendorQuest(qid,otherMode==true) then return end
         for _,key in ipairs({"typeId","typeID","questId","questID"}) do
             local v=o[key]
             local want=(key=="typeId" or key=="typeID") and 1 or qid
@@ -4652,6 +4669,7 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
     end
     if recentKind=="profession" and not lifecycle.professionReceiptPhase(qid,o,entry,liveRows) then return end
     local mode=group and 1 or 0
+    if otherMode==true then mode=1-mode end
     local rows=entry[mode]
     if recentKind=="material" then
         -- Keep each positive source in its original observed build and mode.
@@ -4718,6 +4736,57 @@ function lifecycle.exactChoiceOpenedTip(qid,item,o,npc)
                 region and (" in "..region) or "",build,mode==1 and "party" or "solo",
                 r[2],r[2]==1 and "" or "s",r[3],r[3]==1 and "" or "s")
         end
+    end
+end
+
+-- A different group mode never supplies a current drop rate or a new target.
+-- Read only the exact pending item and the already displayed creature.
+function lifecycle.otherModeRecentCreatureTip(qid,item,live,list,npc,name)
+    local recent=AT.RankQuestRecentCreatureEvidence
+    local exact=AT.RankQuestExactChoiceOpenedEvidence
+    if not AT.db or AT.db.questHUDCollapsed or not id(npc) or not is(name,"string") or not (lifecycle.hasRecentPortraitEvidence(qid,item)
+        or lifecycle.hasExactChoiceOpenedEvidence(qid,item)) or not is(list,"table") or #list<1 or #list>32
+        or not is(live,"table") then return end
+    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local v=live[key]
+        if not ordinary(v) or v~=nil and v~=(key=="isAvailable") then return end
+    end
+    local signature,record=lifecycle.overflowSignature(live)
+    if not signature then return end
+    local count,member=0,false
+    for i=1,#list do
+        local o=list[i]
+        if not is(o,"table") then return end
+        if o==live then member=true end
+        local sig,other=lifecycle.overflowSignature(o)
+        if sig==signature or record and other==record then count=count+1 end
+    end
+    if not member or count~=1 then return end
+    local best,bestMode
+    local function consider(bucket,day)
+        local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,qid,item,live,"creature",nil,true)
+        local sample
+        for _,r in ipairs(rows or {}) do
+            if r[1]==npc then
+                if sample then return end
+                sample=r
+            end
+        end
+        if sample and build==71346 and sample[5]==name and id(sample[2]) and id(sample[3]) then
+            local observedDay=sample[7] or day
+            if not best or observedDay>best[1] then
+                best,bestMode={observedDay,sample[2],sample[3]},mode
+            end
+        end
+    end
+    consider(exact,12)
+    consider(recent,11)
+    if best then
+        -- Published observations record slots, not kills that dropped the item.
+        -- Keep each sample separate and do not interpret a tiny sample as a rate.
+        return ("Other mode only: %s · Forever b71346\n%d item slot%s / %d opened loot window%s\nRecorded sample, not a drop chance."):format(
+            bestMode==1 and "party" or "solo",best[2],best[2]==1 and "" or "s",
+            best[3],best[3]==1 and "" or "s")
     end
 end
 

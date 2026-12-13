@@ -11370,22 +11370,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- offers even below the first two zones. Discover newly indexed
         -- holds in one bounded native log walk, not per-quest chart reads.
         -- A same-size swap is still new work if the exact ID changed.
-        local known,paidChecks={},{}
+        local known,paidChecks,deferredChecks={},{},{}
         for i=1,math.min(10,#(prospectRank or {})) do
             local a=prospectRank[i]
-            local perArea=0
+            local perArea,deferred=0,0
             for j,row in ipairs(a.rows) do
-                if j>16 or not row.actionable then break end
+                if j>24 or not row.actionable then break end
                 local q=row.id
                 if id(q) and not checked[q] and not known[q] and row.action=="pick_up"
-                    and not row.partyDeferred and not s.listedQuestIDs[q]
+                    and (j<=16 or row.partyDeferred) and not s.listedQuestIDs[q]
                     and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q])
                     and s.completed and s.completed[q]==false then
                     known[q]=row.name
-                    -- Keep a separate budget for exact paid-but-no-longer-held
-                    -- flags; no log scan can find these. Don't spend the
-                    -- whole budget on a single large nearby zone.
-                    if perArea<3 and #paidChecks<24 then
+                    -- An unsuitable group suggestion is still shown as an
+                    -- offer until accepted/paid. Recheck it independently
+                    -- so it cannot consume the ordinary XP plan's budget.
+                    if row.partyDeferred then
+                        if deferred<2 and #deferredChecks<16 then
+                            deferredChecks[#deferredChecks+1]=q;deferred=deferred+1
+                        end
+                    elseif perArea<3 and #paidChecks<24 then
                         paidChecks[#paidChecks+1]=q;perArea=perArea+1
                     end
                 end
@@ -11405,9 +11409,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     and read(Q.IsQuestDisabledForSession,q)==false then return true end
             end
         end
-        for _,q in ipairs(paidChecks) do
-            if read(Q.IsQuestFlaggedCompleted,q)==true and exactFreshRedemption(Q,s,q)
-                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true then return true end
+        for _,budget in ipairs({paidChecks,deferredChecks}) do
+            for _,q in ipairs(budget) do
+                if read(Q.IsQuestFlaggedCompleted,q)==true and exactFreshRedemption(Q,s,q)
+                    and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true then return true end
+            end
         end
         return false
     end

@@ -13704,6 +13704,38 @@ function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,openSameCell)
     return false
 end
 
+
+-- The two pieces of an existing route can meet at a signed junction as
+-- the current native zone settles. This proves the corner itself; do
+-- not substitute the straight chord or supply a height for either body.
+function AT.ProveReciprocalWaypointSeamTurn(origin,world,x,y,z,vertex,Vx,Vy,X,Y,H)
+    local api,atlas,step=C_Map,AT.NQTDB,AT.IsReciprocalWaypointSeamStep
+    local D=eligible(origin)
+    if not (D and D.world==world and D.cells==67 and D.topologyProof==dryFeederTopology[world]
+        and type(step)=="function" and finite(Vx) and finite(Vy)) then return end
+    local worlds,tiles=atlas.RouteWorlds,D.tiles
+    local V=projectOut(world,Vx,Vy,origin.map)
+    if not (V and vertex and V.map==origin.map
+        and finite(vertex.map) and finite(vertex.x) and finite(vertex.y)) then return end
+    local W,P,Q=project(vertex)
+    if W~=world or not (finite(P) and finite(Q)) or (P-Vx)^2+(Q-Vy)^2>1e-10 then return end
+    W,P,Q=project(V)
+    if W~=world or not (finite(P) and finite(Q)) or (P-Vx)^2+(Q-Vy)^2>1e-10 then return end
+    local cellX=floor(Vx/TILE*D.cells)-D.tx*D.cells
+    local cellY=floor(Vy/TILE*D.cells)-D.ty*D.cells
+    local mask,floorZ,layered,narrow=bits(D,cellX,cellY)
+    if not (finite(mask) and mask>0 and finite(floorZ) and not layered and not narrow
+        and component(D,cellX,cellY)~=nil
+        and step(origin,world,x,y,z,Vx,Vy,floorZ,true)==true
+        and step(origin,world,Vx,Vy,floorZ,X,Y,H,true)==true) then return end
+    local function stable()
+        return rawequal(C_Map,api) and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
+            and rawequal(worlds[world],D) and rawequal(D.tiles,tiles)
+            and rawequal(AT.IsReciprocalWaypointSeamStep,step)
+    end
+    if stable() then return stable end
+end
+
 -- Check that the independent stock point and its original raw overview
 -- really name the same signed ordinary cell; neither sample opens a floor.
 function AT.IsBundledRawStockWaypointCell(point,world,rawX,rawY)
