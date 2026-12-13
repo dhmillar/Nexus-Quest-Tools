@@ -1268,10 +1268,11 @@ local function renderControllerCrossing(map,status,quest)
     -- The direct path 301 towers and the first path 11167 ferry leg
     -- are on the same continent. Mirror the existing card only for
     -- these exact local stop pairs, never a remote or inferred board.
+    local southshoreThrough=side=="Alliance" and origin.map==1424 and goal.map==1437
     local localMode=sw==0 and gw==0 and not alias and not stock and not recovered
         and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
         and (side=="Horde" and (origin.map==1434 and goal.map==1420 or origin.map==1420 and goal.map==1434)
-            and "zeppelin" or side=="Alliance" and origin.map==1437 and goal.map==1424 and "ferry")
+            and "zeppelin" or side=="Alliance" and (origin.map==1437 and goal.map==1424 or southshoreThrough) and "ferry")
     -- The existing Freewind walk has ended on its signed approach,
     -- not at the pin or on a moving lift.
     local lift=liftStaging and build=="71346" and side=="Horde" and sw==1 and gw==1
@@ -1377,18 +1378,18 @@ local function renderControllerCrossing(map,status,quest)
         if not (localMode and type(exactFerry)=="function" and rawequal(exactFerry,AT.GetPinnedFerryRouteAdvice)
             and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap)
             and skyOwns() and samePin() and sameScene()) then return end
-        local function typed(id)
+        local function typed(id,root,kind)
             local row=call(info,id)
             return clean(row) and type(row)=="table" and finite(rawget(row,"mapID")) and rawget(row,"mapID")==id
-                and finite(rawget(row,"mapType")) and rawget(row,"mapType")== (Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
-                and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")==1415 and call(city,id)==false
+                and finite(rawget(row,"mapType")) and rawget(row,"mapType")== (kind or Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+                and finite(rawget(row,"parentMapID")) and rawget(row,"parentMapID")== (root or 1415) and call(city,id)==false
         end
-        local function exact(point,expected)
+        local function exact(point,expected,area)
             if not (clean(point) and type(point)=="table" and finite(point.map) and point.map==expected
                 and fraction(point.x,point.y) and (point.x~=0 or point.y~=0)) then return end
             local w,v=call(forward,expected,call(vector,point.x,point.y))
             local x,y=travelXY(v)
-            if not finite(w) or w~=0 or not finite(x) or not finite(y) then return end
+            if not finite(w) or w~=(area or 0) or not finite(x) or not finite(y) then return end
             local id,p=call(inverse,w,v,expected)
             local u,k=travelXY(p)
             if finite(id) and id==expected and fraction(u,k)
@@ -1400,10 +1401,21 @@ local function renderControllerCrossing(map,status,quest)
         local choice=call(exactFerry,origin,goal)
         if not (clean(choice) and type(choice)=="table" and clean(choice.mode) and choice.mode==localMode
             and clean(choice.instruction) and type(choice.instruction)=="string" and #choice.instruction>0
-            and not choice.eta and not choice.waypoints and not choice.complete and not choice.transfer and not choice.via
-            and exact(choice.board,origin.map)) then return end
+            and not choice.eta and not choice.waypoints and not choice.complete and not choice.transfer
+            and clean(choice.via) and exact(choice.board,origin.map)) then return end
         local x,y=exact(choice.land,goal.map)
         if not x or (a-x)^2+(b-y)^2>.10^2 then return end
+        if southshoreThrough then
+            -- All three stops are the one authored directed circuit.
+            -- Nothing here proves a footpath, boarding or arrival.
+            local types=Enum and Enum.UIMapType
+            local continent=types and types.Continent or 2
+            local ix,iy=exact(choice.via,1439,1)
+            local bx,by=exact(choice.board,1424)
+            if not (ix and bx and typed(1439,1414) and typed(1414,947,continent) and typed(1415,947,continent)
+                and (ix-6406.2)^2+(iy-823.1)^2<=.10^2 and (bx+1102.6)^2+(by+554.7)^2<=.10^2
+                and (x+3709.5)^2+(y+575.1)^2<=.10^2) then return end
+        elseif choice.via~=nil then return end
         local message,_,mode=flightInstruction(status,quest,"waypoint",nil,origin,target)
         if clean(message) and message==choice.instruction and clean(mode) and mode==localMode
             and sameScene() and skyOwns() and samePin() then return choice end
@@ -1553,6 +1565,7 @@ local function renderControllerCrossing(map,status,quest)
                 local fresh=localChoice()
                 return fresh~=nil and fresh.instruction==first.instruction
                     and sameTravelPoint(fresh.board,first.board) and sameTravelPoint(fresh.land,first.land)
+                    and (not southshoreThrough or sameTravelPoint(fresh.via,first.via))
                     and current(false) and skyOwns() and samePin()
             elseif first.menethilThrough==true then
                 local again=ferryChoices(origin,target,stock,recovered)
@@ -1577,7 +1590,12 @@ local function renderControllerCrossing(map,status,quest)
     legend:SetJustifyH("CENTER")
     legend:SetWordWrap(true)
     legend:SetTextColor(.62,.88,1)
-    legend:SetText(localMode and (first.instruction..". Walking and boarding paths are unverified.") or first.instruction)
+    local message=first.instruction
+    if localMode then
+        if southshoreThrough then message=message:gsub("%.$","") end
+        message=message..". Walking and boarding paths are unverified."
+    end
+    legend:SetText(message)
     overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
     if not current(true) then return false end
     worldRouteDisplay="travel advice only (OpenMap controller)"

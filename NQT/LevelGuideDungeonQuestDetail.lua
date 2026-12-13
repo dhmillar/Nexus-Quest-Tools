@@ -161,15 +161,20 @@ function AT.GetDungeonDossierPickupText(g,reason,item)
     elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
     else return "No verified pickup location." end
 end
-local function prepare(cache,result,who)
-    if cache.result~=result or cache.owner~=AT.char or cache.guid~=who then
-        cache.result,cache.owner,cache.guid=result,AT.char,who
+local function prepare(cache,result,who,place)
+    if cache.result~=result or cache.owner~=AT.char or cache.guid~=who or cache.place~=place then
+        cache.result,cache.owner,cache.guid,cache.place=result,AT.char,who,place
         cache.snapshot=call(AT.GetLevelGuideQuestSearchSnapshot)
         cache.xp=call(AT.PrepareLevelGuideQuestSearchXP,result,cache.snapshot)
         cache.root,cache.chain,cache.picked=nil,nil,nil
     end
 end
-local function buildChain(q,cache)
+local function scopedPhase(row)
+    local status=text(get(row,"dungeonCatalogText"))
+    if status=="In progress" and get(row,"held")==true then return "Accepted · In progress" end
+    return status
+end
+local function buildChain(q,cache,place)
     if cache.root==q and cache.chain then return cache.chain end
     local chain=call(AT.GetLevelGuideQuestSearchChain,q,cache.snapshot)
     local filtered={list={},byID={},incoming={},coverage=get(chain,"chainCoverage"),cycle=get(chain,"hasCycle")}
@@ -178,6 +183,11 @@ local function buildChain(q,cache)
         if n and get(row,"source")~="internal" then
             local t={id=n,title=text(row.title) or ("Quest #"..n),status=stateText[row.status] and row.status or "unknown",
                 depth=id(get(row,"depth")) or 0,zone=text(get(row,"zoneLabel")),source=get(row,"source")}
+            -- The same graph may include unrelated zones, classes, or
+            -- another dungeon. Only this dungeon's own census owns a
+            -- phase override; a generic chain edge grants no availability.
+            local scoped=call(AT.GetDungeonBrowseCatalogRow,place,n)
+            t.dungeonScopeStatus=scopedPhase(scoped)
             filtered.byID[n]=t;filtered.list[#filtered.list+1]=t
         end
     end
@@ -209,34 +219,28 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus)
     local who=call(UnitGUID,"player")
     local quest=id(get(q,"id"))
     if not (who and quest and get(place,"kind")=="dungeon" and get(place,"id")) then return end
-    prepare(cache,result,who)
-    local chain=buildChain(quest,cache)
+    prepare(cache,result,who,place)
+    local chain=buildChain(quest,cache,place)
     local root=chain.byID[quest] or {id=quest,title=text(get(q,"name")) or ("Quest #"..quest),status="unknown"}
     local node=chain.byID[focus] or root
+    local scoped=node.id==quest and q or call(AT.GetDungeonBrowseCatalogRow,place,node.id)
+    local restricted=get(scoped,"dungeonCatalogState")=="restricted"
     local liveKey=node.id==quest and live and table.concat({live.kind or "",live.map or "",live.actor or "",live.x or "",live.y or ""},":")
-    if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest then
-        cache.picked,cache.liveKey,cache.giverRoot=node.id,liveKey,quest
-        cache.places,cache.reason=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil)
+    if cache.picked~=node.id or cache.liveKey~=liveKey or cache.giverRoot~=quest or cache.restricted~=restricted then
+        cache.picked,cache.liveKey,cache.giverRoot,cache.restricted=node.id,liveKey,quest,restricted
+        if restricted then cache.places,cache.reason={},"restricted"
+        else cache.places,cache.reason=AT.GetDungeonDossierPickups(node.id,node.id==quest and live or nil) end
     end
-    local status=stateText[node.status]
-    if node.id==quest then
-        -- Quest Search knows character completion, not dungeon-specific
-        -- reward gates, scope restrictions and party preparation status.
-        -- The selected row and detail must report the same dungeon phase;
-        -- other chain nodes continue to show their own generic progress.
-        local scoped=text(get(q,"dungeonCatalogText"))
-        if scoped then status=scoped=="In progress" and get(q,"held")==true and "Accepted · In progress" or scoped
-        elseif node.status=="unknown" or node.status=="not_completed" then
-            status=(q.journeyFailed and "Failed") or (q.status=="Turn in" and q.held and "Ready to turn in")
-                or (q.status=="In log" and q.held and "Accepted · In progress")
-                or (get(live,"kind")=="point" and "Pickup shown by the game") or status
-        end
+    root.dungeonScopeStatus=scopedPhase(q)
+    local scopedStatus=scopedPhase(scoped) or node.dungeonScopeStatus
+    local status=scopedStatus or stateText[node.status]
+    if node.id==quest and not scopedStatus and (node.status=="unknown" or node.status=="not_completed") then
+        status=(q.journeyFailed and "Failed") or (q.status=="Turn in" and q.held and "Ready to turn in")
+            or (q.status=="In log" and q.held and "Accepted · In progress")
+            or (get(live,"kind")=="point" and "Pickup shown by the game") or status
     end
-    -- Keep the root's chain caption aligned even when inspecting a peer.
-    root.dungeonScopeStatus=text(get(q,"dungeonCatalogText"))
     local item
-    if #(cache.places or {})==0 then
-        local scoped=node.id==quest and q or call(AT.GetDungeonBrowseCatalogRow,place,node.id)
+    if not restricted and #(cache.places or {})==0 then
         item=itemStarter(node.id,result,scoped,cache.reason,who)
     end
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=cache.places,reason=cache.reason,

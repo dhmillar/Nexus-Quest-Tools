@@ -2100,6 +2100,11 @@ function AT.GetPinnedFerryRouteAdvice(origin,goal)
                         and math.abs(goal.x-arrive.x)<=.002 and math.abs(goal.y-arrive.y)<=.002 then
                         local advice=describeFerry(origin,depart,arrive)
                         advice.instruction=advice.instruction.." via "..intermediate.name.."; stay aboard there."
+                        -- Expose the one verified same-continent through
+                        -- trip to the controller, not a new route or stop.
+                        if stop==southshoreLoop and via==auberdineLoop and final==menethilLoop then
+                            advice.via=intermediate
+                        end
                         return advice
                     end
                     break
