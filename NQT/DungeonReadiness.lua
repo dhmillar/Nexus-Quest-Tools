@@ -490,6 +490,9 @@ local function readPickupMenu(map,method,memo)
     return menu
 end
 
+-- Shared with the cost forecast. This is live menu identity only.
+AT.ReadLevelGuideNativePickupMenu=readPickupMenu
+
 local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,stillUnheld,menuMemo)
     if not (state=="pickup" and stillUnheld and field(p,"kind")=="point" and p.map==map
         and p.owner==owner and p.guid==guid and positive(p.entity) and title(p.actor) and xy(p.x,p.y)) then return end

@@ -3302,11 +3302,13 @@ end
 -- A vendor portrait belongs to one unfinished native item counter, not the
 -- entire quest. Snapshot who needs what at render, then check it at hover
 -- and the existing secure click without relying on a later redraw.
-function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption)
-    if not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
+function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption,allowFulfilled)
+    if not is(o,"table") or field(o,"type")~="item" then return end
+    local finished=field(o,"finished")
+    if finished~=false and not (allowFulfilled and finished==true) then return end
     local label=field(o,"text")
     if not is(label,"string") or #label>240 then return end
-    local caption=dropName(label)
+    local caption=dropName(allowFulfilled and label:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1") or label)
     if not caption or caption=="" then return end
     local record,valid=lifecycle.overflowRecord(o)
     if not valid then return end
@@ -3338,7 +3340,7 @@ function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption)
     h,n=tonumber(h),tonumber(n)
     if have and h and have~=h or need and n and need~=n then return end
     have,need=have or h,need or n
-    if not id(need) or not is(have,"number") or have>=need then return end
+    if not id(need) or not is(have,"number") or (finished and have<need) or (not finished and have>=need) then return end
     return caption,record,need,have
 end
 
@@ -4512,6 +4514,204 @@ function lifecycle.mergeShownRankTool(qid,item,shown,list,rule)
     return shown,nil,methods or false
 end
 
+-- Exact Dungeon Set hand-ins, not equipment or quest automation. Current
+-- Forever 71346 quest objective records and names from Efficient Games (CC BY
+-- 4.0): d74e924305bd6b602a99ee6973e0d3b0c6b6ea89 quests/item_hotfixes.enUS.
+lifecycle.handInGearTitles={"An Earnest Proposition","Just Compensation","Saving the Best for Last"}
+lifecycle.handInGearSlots={{"WristSlot","Wrists"},{"WaistSlot","Waist"},{"HandsSlot","Hands"},
+    {"HeadSlot","Head"},{"ChestSlot","Chest"}}
+lifecycle.handInGearItems={
+    [16666]={5,"Vest of Elements"},
+    [16667]={4,"Coif of Elements"},
+    [16671]={1,"Bindings of Elements"},
+    [16672]={3,"Gauntlets of Elements"},
+    [16673]={2,"Cord of Elements"},
+    [16674]={5,"Beaststalker's Tunic"},
+    [16676]={3,"Beaststalker's Gloves"},
+    [16677]={4,"Beaststalker's Cap"},
+    [16680]={2,"Beaststalker's Belt"},
+    [16681]={1,"Beaststalker's Bindings"},
+    [16683]={1,"Magister's Bindings"},
+    [16686]={4,"Magister's Crown"},
+    [16688]={5,"Magister's Robes"},
+    [16690]={5,"Devout Robe"},
+    [16692]={3,"Devout Gloves"},
+    [16693]={4,"Devout Crown"},
+    [16696]={2,"Devout Belt"},
+    [16697]={1,"Devout Bracers"},
+    [16698]={4,"Dreadmist Mask"},
+    [16700]={5,"Dreadmist Robe"},
+    [16702]={2,"Dreadmist Belt"},
+    [16703]={1,"Dreadmist Bracers"},
+    [16705]={3,"Dreadmist Wraps"},
+    [16706]={5,"Wildheart Vest"},
+    [16707]={4,"Shadowcraft Cap"},
+    [16710]={1,"Shadowcraft Bracers"},
+    [16712]={3,"Shadowcraft Gloves"},
+    [16713]={2,"Shadowcraft Belt"},
+    [16714]={1,"Wildheart Bracers"},
+    [16716]={2,"Wildheart Belt"},
+    [16717]={3,"Wildheart Gloves"},
+    [16720]={4,"Wildheart Cowl"},
+    [16721]={5,"Shadowcraft Tunic"},
+    [16722]={1,"Lightforge Bracers"},
+    [16723]={2,"Lightforge Belt"},
+    [16724]={3,"Lightforge Gauntlets"},
+    [16726]={5,"Lightforge Breastplate"},
+    [16727]={4,"Lightforge Helm"},
+    [16730]={5,"Breastplate of Valor"},
+    [16731]={4,"Helm of Valor"},
+    [16735]={1,"Bracers of Valor"},
+    [16736]={2,"Belt of Valor"},
+    [16737]={3,"Gauntlets of Valor"},
+}
+lifecycle.handInGearQuests={
+    [8905]={1,1,381496,16714},
+    [8906]={1,1,381468,16681},
+    [8907]={1,1,382184,16683},
+    [8909]={1,1,382801,16697},
+    [8910]={1,1,381914,16710},
+    [8912]={1,1,382309,16735},
+    [8913]={1,2,382426,16714},
+    [8914]={1,2,382678,16681},
+    [8915]={1,2,382852,16683},
+    [8916]={1,2,382493,16697},
+    [8917]={1,2,382399,16710},
+    [8918]={1,2,382663,16671},
+    [8919]={1,2,383332,16703},
+    [8920]={1,2,383395,16735},
+    [8927]={2,2,383706,16716,383707,16717},
+    [8931]={2,1,384194,16680,384195,16676},
+    [8936]={2,1,383770,16702,383771,16705},
+    [8937]={2,1,384455,16736,384456,16737},
+    [8940]={2,2,384239,16696,384240,16692},
+    [8942]={2,2,384085,16673,384086,16672},
+    [8943]={2,2,384116,16702,384117,16705},
+    [8944]={2,2,384762,16736,384763,16737},
+    [8999]={3,1,384560,16720,384561,16706},
+    [9003]={3,1,385134,16693,385135,16690},
+    [9007]={3,2,384998,16720,384999,16706},
+    [84147]={1,1,451791,16714},
+    [84148]={1,1,451797,16681},
+    [84149]={1,1,451803,16683},
+    [84150]={1,1,451809,16722},
+    [84151]={1,1,451815,16697},
+    [84152]={1,1,451821,16710},
+    [84154]={1,1,451833,16735},
+    [84155]={1,2,451839,16714},
+    [84156]={1,2,451845,16681},
+    [84157]={1,2,451851,16683},
+    [84158]={1,2,451857,16697},
+    [84159]={1,2,451863,16710},
+    [84160]={1,2,451869,16671},
+    [84161]={1,2,451875,16703},
+    [84162]={1,2,451881,16735},
+    [84163]={2,1,451887,16716,451888,16717},
+    [84164]={2,1,451891,16680,451892,16676},
+    [84166]={2,1,451899,16723,451900,16724},
+    [84167]={2,1,451903,16696,451904,16692},
+    [84169]={2,1,451911,16702,451912,16705},
+    [84172]={2,2,451923,16680,451924,16676},
+    [84174]={2,2,451931,16696,451932,16692},
+    [84175]={2,2,451935,16713,451936,16712},
+    [84177]={2,2,451943,16702,451944,16705},
+    [84178]={2,2,451947,16736,451948,16737},
+    [84195]={3,1,452047,16720,452048,16706},
+    [84197]={3,1,452055,16686,452056,16688},
+    [84198]={3,1,452059,16727,452060,16726},
+    [84199]={3,1,452063,16693,452064,16690},
+    [84200]={3,1,452067,16707,452068,16721},
+    [84202]={3,1,452075,16731,452076,16730},
+    [84203]={3,2,452079,16720,452080,16706},
+    [84204]={3,2,452083,16677,452084,16674},
+    [84205]={3,2,452087,16686,452088,16688},
+    [84206]={3,2,452091,16693,452092,16690},
+    [84207]={3,2,452095,16707,452096,16721},
+    [84208]={3,2,452099,16667,452100,16666},
+    [84209]={3,2,452103,16698,452104,16700},
+    [84210]={3,2,452107,16731,452108,16730},
+    [97411]={1,2,475883,16722},
+    [97412]={2,2,475885,16723,475886,16724},
+    [97414]={3,2,475890,16727,475891,16726},
+    [97447]={1,1,475912,16671},
+    [97448]={2,1,475918,16673,475919,16672},
+    [97450]={3,1,475933,16667,475934,16666},
+}
+function lifecycle.handInGearRead(slot)
+    local item=call(GetInventoryItemID,"player",slot)
+    return id(item) and item or false
+end
+function lifecycle.handInGear(row,list,add)
+    local profile=lifecycle.handInGearQuests[row.id]
+    local batch=lifecycle.handInGearView
+    if not profile or not batch or row.partyOnly or type(GetInventoryItemID)~="function" then return end
+    local version,build=call(GetBuildInfo)
+    if not is(version,"string") or version~="1.60.1"
+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
+    local locale=call(GetLocale)
+    if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+    local title=lifecycle.handInGearTitles[profile[1]]
+    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+    local faction=call(UnitFactionGroup,"player")
+    local side=profile[2]
+    if not q or q[9]~=title or row.title~=title
+        or not is(faction,"string") or faction~=(side==1 and "Alliance" or "Horde") then return end
+    local _,_,race=call(UnitRace,"player")
+    if not id(race) or call(AT.QuestCatalogRaceAllows,q[5],race,side)~=true then return end
+    local owned=call(Q.IsOnQuest,row.id)
+    if not is(owned,"boolean") or not owned then return end
+    for _,method in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+        if type(Q[method])~="function" then return end
+        local ok,value=pcall(Q[method],row.id)
+        if not ok or not is(value,"boolean") or value then return end
+    end
+    local index=call(Q.GetLogIndexForQuestID,row.id)
+    local info=id(index) and call(Q.GetInfo,index)
+    if field(info,"questID")~=row.id or field(info,"title")~=title then return end
+    local logTitle=call(Q.GetTitleForQuestID,row.id)
+    if not is(logTitle,"string") or logTitle~=title then return end
+    -- Ready cards do not normally render the checklist. Read it only for
+    -- the exact personally held upgrades to identify currently worn gear.
+    if row.complete then list=call(Q.GetQuestObjectives,row.id) end
+    if not is(list,"table") then return end
+    for i=3,#profile,2 do
+        local criterion,item=profile[i],profile[i+1]
+        local pieces=lifecycle.handInGearItems[item]
+        local name=pieces[2]
+        local matches,valid=0,false
+        for _,objective in ipairs(list) do
+            local t=field(objective,"text")
+            local caption=is(t,"string") and #t<=240 and dropName(t:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1"))
+            if caption and caption:lower()==name:lower() then
+                matches=matches+1
+                local exact,record,need=lifecycle.vendorObjectiveProof(row.id,objective,item,name,true)
+                valid=exact and need==1 and (not record or record==criterion)
+            end
+        end
+        if matches==1 and valid then
+            local slotKey=pieces[1]
+            local slotInfo=lifecycle.handInGearSlots[slotKey]
+            local slot=batch.indices[slotKey]
+            if slot==nil then
+                local value=call(C_PaperDollInfo and C_PaperDollInfo.GetInventorySlotInfo,slotInfo[1])
+                slot=id(value) and value or false
+                batch.indices[slotKey]=slot
+            end
+            if slot then
+                local known=batch.slots[slot]
+                if not known then
+                    known={item=lifecycle.handInGearRead(slot),required={}}
+                    batch.slots[slot]=known
+                end
+                known.required[item]=true
+                if known.item==item then
+                    add("Equipped turn-in gear: "..name.." ("..slotInfo[2]..").",0,1,.78,.46)
+                end
+            end
+        end
+    end
+end
+
 local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
     local ready=row.complete and not row.partyOnly
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
@@ -4703,6 +4903,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
             if is(landmark,"string") then add("Hand-in landmark: "..landmark,0,.56,.86,.83) end
         end
     end
+    lifecycle.handInGear(row,list,add)
     local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)
     if is(correspondence,"string") then add(correspondence,0,.56,.86,.83) end
     if b.feeText then
@@ -5711,6 +5912,29 @@ function lifecycle.campingChanged()
     end
 end
 
+function lifecycle.handInGearSet(wanted)
+    if not lifecycle.watcher or lifecycle.handInGearActive==wanted then return end
+    local fn=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
+    if type(fn)=="function" and pcall(fn,lifecycle.watcher,"PLAYER_EQUIPMENT_CHANGED") then
+        lifecycle.handInGearActive=wanted
+    end
+end
+function lifecycle.handInGearStop()
+    lifecycle.handInGearView=nil
+    lifecycle.handInGearSet(false)
+end
+function lifecycle.handInGearChanged(slot)
+    local batch=lifecycle.handInGearView
+    local known=id(slot) and batch and batch.slots[slot]
+    if not known or not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
+        or hud.IsVisible and not hud:IsVisible() then return end
+    local now=lifecycle.handInGearRead(slot)
+    local previous=known.item
+    if now==previous then return end
+    known.item=now
+    if known.required[previous] or known.required[now] then pushRefresh() end
+end
+
 local function arrange()
     if not hud or not model or call(AT.IsRankQuestItemLayoutLocked) then return end
     lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
@@ -5970,6 +6194,7 @@ local function arrange()
     local feeView={maximum=0}
     lifecycle.feeView=feeView
     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
+    lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
     if type(AT.ReadRankCampingBaseSkill)=="function" then
         local view=lifecycle.campingView
         if view then
@@ -6141,6 +6366,7 @@ local function arrange()
     lifecycle.bankCountPass=nil
     lifecycle.standingSet(lifecycle.standingView and next(lifecycle.standingView.pointGoals)~=nil or false)
     lifecycle.campingSet(lifecycle.campingView and next(lifecycle.campingView.shown)~=nil or false)
+    lifecycle.handInGearSet(lifecycle.handInGearView and next(lifecycle.handInGearView.slots)~=nil or false)
     hud.count:SetText(("%d/%d Quests"):format(owned,model.total))
     for n=shownRows+1,#hud.rows do
         local row=hud.rows[n]
@@ -6359,7 +6585,7 @@ function AT.RefreshQuestHUD()
         lifecycle.clockStop()
         lifecycle.feeView=nil
         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
-        lifecycle.standingStop();lifecycle.campingStop()
+        lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
     end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
@@ -6856,7 +7082,7 @@ function AT.InitQuestHUD()
     hud.scroll:SetScript("OnVerticalScroll",lifecycle.clockViewport)
     hud:SetScript("OnShow",lifecycle.clockViewport)
     hud:SetScript("OnHide",function()
-        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop();lifecycle.campingStop()
+        lifecycle.stopRankCombatArea();lifecycle.clockStop();lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
     end)
     if hud.scroll.HookScript and AT.InvalidateRankQuestItems then hud.scroll:HookScript("OnVerticalScroll",AT.InvalidateRankQuestItems) end
     hud.scroll:SetPoint("TOPLEFT",body,"TOPLEFT",115,-72)
@@ -6888,6 +7114,7 @@ function AT.InitQuestHUD()
         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
         if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
+        if event=="PLAYER_EQUIPMENT_CHANGED" then lifecycle.handInGearChanged(first);return end
         if event=="BANKFRAME_OPENED" or event=="BANKFRAME_CLOSED" or event=="PLAYERBANKSLOTS_CHANGED" then
             if event~="PLAYERBANKSLOTS_CHANGED" then lifecycle.bankOpen=event=="BANKFRAME_OPENED" end
             if lifecycle.bankInterest and hud:IsShown() and not AT.db.questHUDCollapsed then pushRefresh() end

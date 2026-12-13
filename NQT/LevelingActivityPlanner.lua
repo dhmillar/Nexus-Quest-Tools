@@ -1504,6 +1504,41 @@ local function forecastMoney(cost,balance)
     if balance>=cost then return "covered" end
     return "short"
 end
+local function foregroundFeeOffer(s,q,r,method,checks)
+    local stamp,dialog=s.levelingOfferIdentity,s.pickupDialogue
+    local Q=C_QuestLog
+    if not (s.currentMap==r[7] and type(stamp)=="table" and type(dialog)=="table"
+        and dialog.owner==stamp.owner and dialog.guid==stamp.guid and dialog.faction==stamp.faction
+        and q.journeyLiveOfferEntity==r[11] and q.journeyLiveOfferActor==r[10]
+        and q.verifiedLevel==true and q.eligible==true and get(UnitIsDeadOrGhost,"player")==false
+        and get(Q and Q.IsQuestTrivial,q.id)==false and get(Q and Q.IsQuestReplayable,q.id)~=true
+        and id(q.level) and get(Q and Q.GetQuestDifficultyLevel,q.id)==q.level) then return end
+    if method=="gossip" or method=="greeting" then
+        checks.feeMenus=checks.feeMenus or {}
+        local menu=get(AT.ReadLevelGuideNativePickupMenu,r[7],method,checks.feeMenus)
+        local entry=menu and menu.offers[q.id]
+        return entry and entry.available and entry.title==q.name and menu.npc==r[11] and menu.actor==r[10]
+            and (method~="gossip" or entry.level==q.level)
+    end
+    if method~="detail" then return end
+    local pane,accept,info=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton,_G.QuestInfoFrame
+    local function visiblePanel(p)
+        return ordinary(p) and (type(p)=="table" or type(p)=="userdata") and get(p.IsVisible,p)
+    end
+    local function visible()
+        return ordinary(info) and type(info)=="table" and ordinary(info.acceptButton)
+            and info.acceptButton==accept and ordinary(info.questLog) and info.questLog~=true
+            and ordinary(info.mapView) and info.mapView~=true
+            and visiblePanel(pane)==true and visiblePanel(accept)==true
+            and visiblePanel(_G.GossipFrame)~=true and visiblePanel(_G.QuestFrameGreetingPanel)~=true
+    end
+    if not visible() or get(UnitExists,"questnpc")~=true or get(UnitIsPlayer,"questnpc")~=false then return end
+    local who=get(UnitGUID,"questnpc")
+    return text(who) and #who<=128 and tonumber(who:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==r[11]
+        and get(UnitName,"questnpc")==r[10] and get(GetQuestID)==q.id and get(GetTitleText)==q.name
+        and get(UnitGUID,"questnpc")==who and get(UnitName,"questnpc")==r[10]
+        and get(C_Map and C_Map.GetBestMapForUnit,"player")==r[7] and visible()
+end
 function AT.GetLevelingForecastFee(s,q,offer,checks)
     local r=forecastFees[q.id]
     if not (r and q.confirmed and q.status=="Pick up" and not q.held and not q.locked
@@ -1526,30 +1561,32 @@ function AT.GetLevelingForecastFee(s,q,offer,checks)
     local Q=C_QuestLog
     if not (get(Q and Q.IsOnQuest,q.id)==false and get(Q and Q.IsQuestFlaggedCompleted,q.id)==false
         and get(Q and Q.IsRepeatableQuest,q.id)==false and get(Q and Q.IsQuestDisabledForSession,q.id)==false) then return end
-    local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
-    local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
+    local method=q.journeyOffers and q.journeyOffers[offer.id]
     local chart=get(C_Map and C_Map.GetMapInfo,r[7])
-    if not (q.journeyOffers and q.journeyOffers[offer.id]=="map_offer"
-        and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
-        and point and point.map==r[7] and coordinate(point.x) and coordinate(point.y)
-        and math.abs(point.x-r[8])+math.abs(point.y-r[9])<=.002) then return end
-    if actor and actor~=r[10] or point.catalogEntity and point.catalogEntity~=r[11] then return end
-    if not actor then
-        -- The stock POI carries the exact quest and marker, not a giver name.
-        -- For the two old mold starts only, use the independently documented
-        -- faction-specific NPC and position. A newer conflicting record vetoes.
-        if not (point.stockAnonymous and (q.id==5514 or q.id==5538)) then return end
-        local function agrees(rows)
-            for _,t in ipairs(rows and rows[q.id] or {}) do
-                if (t[4]==0 or t[4]==side) and (t[1]~=r[7] or t[5]~=r[11] or t[6]~=r[10] or t[7]==1) then
-                    return false
+    if not (type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3) then return end
+    if method=="map_offer" then
+        local point=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+        local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
+        if not (point and point.map==r[7] and coordinate(point.x) and coordinate(point.y)
+            and math.abs(point.x-r[8])+math.abs(point.y-r[9])<=.002) then return end
+        if actor and actor~=r[10] or point.catalogEntity and point.catalogEntity~=r[11] then return end
+        if not actor then
+            -- The stock POI carries the exact quest and marker, not a giver name.
+            -- For the two old mold starts only, use the independently documented
+            -- faction-specific NPC and position. A newer conflicting record vetoes.
+            if not (point.stockAnonymous and (q.id==5514 or q.id==5538)) then return end
+            local function agrees(rows)
+                for _,t in ipairs(rows and rows[q.id] or {}) do
+                    if (t[4]==0 or t[4]==side) and (t[1]~=r[7] or t[5]~=r[11] or t[6]~=r[10] or t[7]==1) then
+                        return false
+                    end
                 end
+                return true
             end
-            return true
+            if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers)
+                and agrees(AT.NQTDB and AT.NQTDB.ClassicStarts)) then return end
         end
-        if not (agrees(AT.LevelGuideQuestGivers) and agrees(AT.LevelGuideMoreOffers)
-            and agrees(AT.NQTDB and AT.NQTDB.ClassicStarts)) then return end
-    end
+    elseif not foregroundFeeOffer(s,q,r,method,checks) then return end
     -- A positive, exact by-ID observation is required. Unavailable, zero
     -- or contradictory required-money reads do not change ordinary admission.
     if get(Q and Q.GetRequiredMoney,q.id)~=r[1] then return end
