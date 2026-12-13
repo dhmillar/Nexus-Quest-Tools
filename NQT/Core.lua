@@ -15,6 +15,7 @@ local defaults = {
     enabled = true,
     characterGearILVL = false,
     characterShowEnchants = false,
+    characterWeaponSkill = true,
     characterStatsEdit = false,
     characterGearILVLTextSize = 12,
     characterEnhancementTextSize = 11,

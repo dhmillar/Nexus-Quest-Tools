@@ -12,6 +12,7 @@ local light = {.95,.91,.83}
 local soft = {.76,.73,.66}
 local muted = {.55,.55,.52}
 local teal = {.38,.78,.70}
+local hitGreen = {.49,.94,.57}
 local black = {.078,.077,.072,1}
 local card = {.122,.113,.090,1}
 local active = {.200,.166,.108,1}
@@ -114,12 +115,16 @@ end
 local function hideTip(frame)
     if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,frame)==true then GameTooltip:Hide() end
 end
-local function tip(frame,title,detail,more)
+local function tip(frame,title,detail,more,hitHelp)
     if not GameTooltip then return end
     GameTooltip:SetOwner(frame,"ANCHOR_RIGHT")
     GameTooltip:SetText(title)
     if detail then GameTooltip:AddLine(detail,.83,.80,.73,true) end
     if more then GameTooltip:AddLine(more,.83,.80,.73,true) end
+    if hitHelp then
+        GameTooltip:AddLine("8% for Melee and Ranged",.95,.82,.57,true)
+        GameTooltip:AddLine("17% for Casters",.95,.82,.57,true)
+    end
     GameTooltip:Show()
 end
 
@@ -165,6 +170,39 @@ local function nativeKey(raw)
     if label then return "native:"..label end
 end
 
+-- Camelot's native stat identifiers, not localized labels or rating IDs.
+local explicitHit={HITCHANCE_MELEE=8,HITCHANCE_RANGED=8,HITCHANCE_SPELL=17}
+local weaponClass={HUNTER=true,ROGUE=true,WARRIOR=true}
+local casterClass={MAGE=true,PRIEST=true,WARLOCK=true}
+local function genericHitTarget()
+    local _,class=call(UnitClass,"player")
+    if weaponClass[class] then return 8 end
+    if casterClass[class] then return 17 end
+    if class=="DRUID" then
+        local _,token=call(UnitPowerType,"player")
+        if token=="RAGE" or token=="ENERGY" then return 8 end
+    end
+    -- Mana alone does not distinguish a melee or caster hybrid.
+end
+local function hitCaption(value,target,nativeNumber)
+    if not target then return end
+    local clear=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local core=clear:gsub("\194\160"," "):gsub("\226\128\175"," ")
+    local whole,frac=core:match("^%s*([+%-]?%d+)[%.,](%d+)%s*%%%s*$")
+    if not whole then whole=core:match("^%s*([+%-]?%d+)%s*%%%s*$") end
+    local digits=frac and #frac or 0
+    if not whole or digits>6 then return end
+    local shownValue=number(tonumber(frac and whole.."."..frac or whole))
+    if not shownValue or shownValue<0 or shownValue>100 then return end
+    -- Only use the stock unrounded value when it describes this exact
+    -- rendered percent, not rating points. Otherwise preserve the text.
+    if nativeNumber and nativeNumber>=0 and nativeNumber<=100
+        and abs(shownValue-nativeNumber)<=.5*10^-digits+1e-8 then
+        shownValue=nativeNumber
+    end
+    if shownValue>=target then return clear end
+end
+
 local function layerText()
     return {SetText=function(self,v) self.value=v end,SetTextColor=noop}
 end
@@ -172,7 +210,7 @@ local function materialize(raw,identifier,id)
     local name=text(field(raw,"labelText"))
     local value=text(field(raw,"valueText"))
     if value then
-        return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200)
+        return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200),number(field(raw,"numericValue"))
     end
     local info=field(_G.PAPERDOLL_STATINFO,identifier)
     local update=field(info,"updateFunc")
@@ -185,7 +223,7 @@ local function materialize(raw,identifier,id)
     name=text(sink.Label.value) or name
     value=text(sink.Value.value)
     if not (name and value) then return end
-    return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200)
+    return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200),number(sink.numericValue)
 end
 -- Native UpdateStats has applied official class/form/rating visibility. Build
 -- a display-only list from its rows and leave its ScrollBox data provider alone.
@@ -193,6 +231,7 @@ local function readNative(pane)
     local rows=field(pane,"elementData")
     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
     local groups,index,activeGroup,found={},{},nil,0
+    local genericHit
     local function group(name)
         local g={name=name,rows={},number=#groups+1}
         groups[#groups+1]=g
@@ -208,10 +247,17 @@ local function readNative(pane)
             local key,identifier,id=nativeKey(raw)
             local unit=field(raw,"unit")
             if not key or index[key] or unit~=nil and unit~="player" then return end
-            local label,value,detail,more=materialize(raw,identifier,id)
+            local label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
             if not label or value==nil then return end -- exact stock fallback on unhandled fields
+            local threshold=explicitHit[identifier]
+            if identifier=="HITCHANCE" then
+                if genericHit==nil then genericHit=genericHitTarget() or false end
+                threshold=genericHit
+            end
+            local reached=hitCaption(value,threshold,nativeNumber)
             activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
-            local row={key=key,label=label,value=value,detail=detail,more=more,available=true}
+            local row={key=key,label=label,value=value,hitReached=reached,
+                hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true}
             activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
         else
             return
@@ -391,11 +437,13 @@ local function release()
     if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
     if UI.returnTo then UI.returnTo:Hide();hideTip(UI.returnTo) end
     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
+    UI.flowPlan,UI.autoPlacement=nil,nil
 end
 
 local refresh, repaint, resetScroll
 local function invalidate()
     for _,p in pairs(UI.panels or {}) do p.layout=nil end
+    UI.flowPlan=nil
 end
 local function settings()
     return UI.owner and field(UI.owner,"characterStatsHidden") or nil
@@ -533,15 +581,15 @@ local function readPlacement()
             end
         end
     end
-    local native={};local n=0
+    local native={}
+    -- Once the player has moved a group, do not automatically reshuffle
+    -- their choices. Newly encountered groups start in the primary panel.
+    local manual=#ordered.side+#ordered.below>0
     for _,g in ipairs(UI.groups or {}) do
         native[g.key]=g
-        if g.key~="unavailable" then
-            n=n+1
-            if not seen[g.key] then
-                local area=n<=2 and "side" or "below"
-                seen[g.key]=area;ordered[area][#ordered[area]+1]=g.key
-            end
+        if g.key~="unavailable" and not seen[g.key] then
+            local area=not manual and UI.autoPlacement and UI.autoPlacement[g.key] or "side"
+            seen[g.key]=area;ordered[area][#ordered[area]+1]=g.key
         end
     end
     return ordered,native
@@ -679,7 +727,7 @@ local function makeCard(p,pane)
         if not data or not data.key then return end
         fill(b.bg,active)
         local detail=data.detail or (data.available and "Current value from the game." or "This stat does not currently appear in the game's character panel.")
-        tip(frame,data.label..(data.value and "  "..data.value or ""),detail,data.more)
+        tip(frame,data.label..(data.value and "  "..data.value or ""),detail,data.more,data.hitHelp)
     end
     local function leave(frame) hideTip(frame);if b.color then fill(b.bg,b.color) end end
     b:SetScript("OnEnter",hover);b:SetScript("OnLeave",leave)
@@ -689,6 +737,90 @@ end
 
 resetScroll=function()
     for _,p in pairs(UI.panels or {}) do p.offset=0;p.normalOffset=nil;p.categoryAnchor=nil end
+end
+local function nativeArt(dst,src,fallback)
+    local atlas=src and call(src.GetAtlas,src)
+    if type(atlas)~="string" or atlas=="" then atlas=nil end
+    if atlas then dst:SetAtlas(atlas,false);return true end
+    local file=src and call(src.GetTexture,src)
+    if type(file)=="number" or type(file)=="string" and file~="" then
+        dst:SetTexture(file)
+        if type(src.GetTexCoord)=="function" then
+            local v={pcall(src.GetTexCoord,src)}
+            local n=#v
+            if v[1] and (n==5 or n==9) then
+                for i=2,n do if not number(v[i]) then return true end end
+                dst:SetTexCoord(unpack(v,2,n))
+            end
+        end
+        return true
+    end
+    if call(C_Texture and C_Texture.GetAtlasInfo,fallback) then dst:SetAtlas(fallback,false);return true end
+    return false
+end
+local function trimSize(src,method,fallback,low,high)
+    local v=src and number(call(src[method],src))
+    if v and v>=low and v<=high then return v end
+    return fallback
+end
+local function attachLowerArt(p)
+    local outer=UI.character.NineSlice
+    -- Native PortraitFrame border defaults to level 500, so an overlay at
+    -- parent+12 never actually obscured the old horizontal bottom rule.
+    local parentLevel=number(call(UI.character.GetFrameLevel,UI.character)) or 0
+    local outerLevel=outer and number(call(outer.GetFrameLevel,outer))
+    p:SetFrameLevel(max(parentLevel+500,outerLevel or 0)+3)
+    local stockAtlas="UI-Character-Info-Stat-BG"
+    if call(C_Texture and C_Texture.GetAtlasInfo,stockAtlas) and type(p.bg.SetAtlas)=="function" then
+        p.bg:SetAtlas(stockAtlas,false)
+        p.bg:SetVertexColor(.90,.86,.79,1)
+    end
+    local b=outer and (outer.BottomEdge or outer.Bottom)
+    local l=outer and (outer.BottomLeftCorner or outer.BottomLeft)
+    local r=outer and (outer.BottomRightCorner or outer.BottomRight)
+    local le=outer and (outer.LeftEdge or outer.Left)
+    local re=outer and (outer.RightEdge or outer.Right)
+    local lw=trimSize(l,"GetWidth",14,4,25)
+    local rw=trimSize(r,"GetWidth",11,4,25)
+    local lh=trimSize(l,"GetHeight",14,4,23)
+    local rh=trimSize(r,"GetHeight",11,4,23)
+    local bh=trimSize(b,"GetHeight",9,2,18)
+    local oldRule=b and number(call(b.GetTop,b))
+    local bottomY=number(call(UI.character.GetBottom,UI.character))
+    local borderScale=b and number(call(b.GetEffectiveScale,b))
+    local panelScale=number(call(UI.character.GetEffectiveScale,UI.character))
+    local actual=oldRule and bottomY and borderScale and panelScale and panelScale>0
+        and oldRule*borderScale/panelScale-bottomY+1 or 0
+    local seamHeight=min(18,max(10,bh+1,min(lh,rh)+1,actual))
+    -- Mask only the art within the lower rim and only while unfolded;
+    -- never Hide, move or change the alpha of a Blizzard-owned region.
+    p.join=rect(p,"BACKGROUND",{.107,.100,.085,1})
+    p.join:SetPoint("TOPLEFT",p,"TOPLEFT",0,seamHeight)
+    p.join:SetPoint("TOPRIGHT",p,"TOPRIGHT",0,seamHeight)
+    p.join:SetHeight(seamHeight+1)
+    local edgeColor={.56,.42,.242,1}
+    local bottom=rect(p,"BORDER",edgeColor)
+    nativeArt(bottom,b,"_UI-Frame-Bot")
+    bottom:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",lw-1,0)
+    bottom:SetPoint("BOTTOMRIGHT",p,"BOTTOMRIGHT",1-rw,0)
+    bottom:SetHeight(bh)
+    local left=rect(p,"ARTWORK",edgeColor)
+    nativeArt(left,l,"UI-Frame-BotCornerLeft")
+    left:SetSize(lw,lh);left:SetPoint("BOTTOMLEFT")
+    local right=rect(p,"ARTWORK",edgeColor)
+    nativeArt(right,r,"UI-Frame-BotCornerRight")
+    right:SetSize(rw,rh);right:SetPoint("BOTTOMRIGHT")
+    local leftRail=rect(p,"BORDER",edgeColor)
+    local rightRail=rect(p,"BORDER",edgeColor)
+    local leftArt=nativeArt(leftRail,le,"!UI-Frame-LeftTile")
+    local rightArt=nativeArt(rightRail,re,"!UI-Frame-RightTile")
+    leftRail:SetWidth(trimSize(le,"GetWidth",leftArt and 5 or 2,2,15))
+    rightRail:SetWidth(trimSize(re,"GetWidth",rightArt and 5 or 2,2,15))
+    leftRail:SetPoint("TOPLEFT",p,"TOPLEFT",0,seamHeight)
+    leftRail:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",0,lh-1)
+    rightRail:SetPoint("TOPRIGHT",p,"TOPRIGHT",0,seamHeight)
+    rightRail:SetPoint("BOTTOMRIGHT",p,"BOTTOMRIGHT",0,rh-1)
+    p.lowerTrim={bottom,left,right,leftRail,rightRail}
 end
 local function create(pane,area)
     local below=area=="below"
@@ -700,29 +832,9 @@ local function create(pane,area)
     p:EnableMouseWheel(true)
     p.bg=rect(p,"BACKGROUND",black);p.bg:SetAllPoints()
     if below then
-        -- Repeat the native paper-doll material and continue both edges.
-        -- The four-unit collar covers only the old bottom decorative trim,
-        -- not the Character buttons; the lower region is not a separate window.
-        local atlas="UI-Character-Info-Stat-BG"
-        if call(C_Texture and C_Texture.GetAtlasInfo,atlas) and type(p.bg.SetAtlas)=="function" then
-            p.bg:SetAtlas(atlas,false)
-            p.bg:SetVertexColor(.82,.79,.73,1)
-        end
-        local seam=rect(p,"BACKGROUND",{.175,.159,.128,1})
-        seam:SetPoint("TOPLEFT",p,"TOPLEFT",0,4);seam:SetPoint("TOPRIGHT",p,"TOPRIGHT",0,4);seam:SetHeight(5)
-        for _,edge in ipairs({"LEFT","RIGHT"}) do
-            local rail=rect(p,"BORDER",{.26,.23,.18,1})
-            rail:SetPoint("TOP"..edge,p,"TOP"..edge,0,4);rail:SetPoint("BOTTOM"..edge)
-            rail:SetWidth(2)
-            local inset=rect(p,"BORDER",{.12,.11,.09,1})
-            local x=edge=="LEFT" and 2 or -2
-            inset:SetPoint("TOP"..edge,p,"TOP"..edge,x,4);inset:SetPoint("BOTTOM"..edge,p,"BOTTOM"..edge,x,2)
-            inset:SetWidth(1)
-        end
-        local sill=rect(p,"BORDER",{.26,.23,.18,1})
-        sill:SetPoint("BOTTOMLEFT");sill:SetPoint("BOTTOMRIGHT");sill:SetHeight(2)
-        p.title=font(p,"GameFontNormal",bronze)
-        p.collapse=button(p,"Collapse",function()
+        attachLowerArt(p)
+        p.title=font(p,"GameFontHighlightSmall",soft)
+        p.collapse=button(p,"Fold",function()
             if not (canOverlay() and visible(p) and not UI.edit) then return end
             local o,g=owner()
             if o and o==UI.owner and g==UI.guid then
@@ -741,8 +853,9 @@ local function create(pane,area)
     p.columnDivider=rect(viewport,"BACKGROUND",outline);p.columnDivider:Hide()
     p.measure={label=font(p),value=font(p,"GameFontNormalSmall"),heading=font(p,"GameFontNormalSmall")}
     for _,f in pairs(p.measure) do f:Hide() end
-    if below then p.header=rect(p,"BORDER",header) end
-    p.accent=rect(p,"ARTWORK",below and outline or bronze);p.accent:SetPoint("TOPLEFT");p.accent:SetPoint("TOPRIGHT");p.accent:SetHeight(1)
+    if not below then
+        p.accent=rect(p,"ARTWORK",bronze);p.accent:SetPoint("TOPLEFT");p.accent:SetPoint("TOPRIGHT");p.accent:SetHeight(1)
+    end
     p.dropCue=rect(p,"OVERLAY",teal)
     p.dropCue:SetPoint("TOPLEFT",p,"TOPLEFT",3,-1);p.dropCue:SetPoint("TOPRIGHT",p,"TOPRIGHT",-3,-1)
     p.dropCue:SetHeight(2);p.dropCue:Hide()
@@ -766,18 +879,19 @@ local function create(pane,area)
         UI.gear:Hide()
         p.gear=UI.gear -- one real control, anchored in the native top tab strip
     end
-    local normal=button(p,"Blizzard",function()
-        if not canOverlay() or not visible(p) then return end
-        UI.stockMode=true;UI.edit=false;resetScroll();refresh()
-    end)
-    local restore=button(p,"Reset",function()
-        if not (canOverlay() and visible(p) and UI.edit) then return end
-        local o,g=owner()
-        if o and o==UI.owner and g==UI.guid then
-            o.characterStatsHidden=nil;invalidate();resetScroll();repaint()
-        end
-    end)
-    p.normal,p.restore=normal,restore
+    if not below then
+        p.normal=button(p,"Blizzard",function()
+            if not canOverlay() or not visible(p) then return end
+            UI.stockMode=true;UI.edit=false;resetScroll();refresh()
+        end)
+        p.restore=button(p,"Reset",function()
+            if not (canOverlay() and visible(p) and UI.edit) then return end
+            local o,g=owner()
+            if o and o==UI.owner and g==UI.guid then
+                o.characterStatsHidden=nil;invalidate();resetScroll();repaint()
+            end
+        end)
+    end
     p:SetScript("OnMouseWheel",function(_,d)
         if number(d) then scrollBy(p,d>0 and -(p.wheelStep or 28) or (p.wheelStep or 28)) end
     end)
@@ -815,59 +929,66 @@ local function create(pane,area)
     return p
 end
 
-local function layout(p,w,h,scale,density,groups)
+local function layout(p,w,h,scale,density,groups,measureOnly)
+    local editing=not measureOnly and UI.edit
     local gap=floor(4*density+.5)
     local pad=max(6,floor(9*density+.5))
     local inner=w-2*pad
-    for _,f in ipairs({p.empty,p.restore.text,p.normal.text,p.measure.label,p.measure.value,p.measure.heading}) do
-        resizeFont(f,scale)
-    end
-    local gearSize=max(22,floor(23*math.sqrt(scale*density)+.5))
-    local headHeight=gearSize+2*gap
-    local controlsH=lineHeight(p.normal.text)+gap*2
+    for _,f in ipairs({p.empty,p.measure.label,p.measure.value,p.measure.heading}) do resizeFont(f,scale) end
+    if p.normal then resizeFont(p.normal.text,scale);resizeFont(p.restore.text,scale) end
+    local gearSize=max(16,floor(18*math.sqrt(scale*density)+.5))
+    local headHeight=gearSize+gap
+    local controlsH=p.normal and lineHeight(p.normal.text)+gap*2 or 12
     local bodyY=p.area=="below" and headHeight+gap or gap
     local footY=h-controlsH
     local bodyH=max(1,footY-bodyY-gap)
     local scrollW=11
-    if p.header then place(p.header,p,0,2,w,min(h-2,headHeight)) end
-    if p.area=="below" then
-        resizeFont(p.title,scale);resizeFont(p.collapse.text,scale)
-        p.collapse:SetShown(not UI.edit)
-        p.collapse.text:SetText(p.collapsed and "Expand" or "Collapse")
-        local cw=p.collapse:IsShown() and min(118,width(p.collapse.text)+16) or 0
-        local x=w-pad-cw
-        if cw>0 then place(p.collapse,p,x,max(3,gap),cw,min(h-8,gearSize)) end
-        local titleW=max(1,x-pad-gap)
-        labelAt(p.title,p,pad,max(2,gap-1),titleW,min(h-4,gearSize+2))
-        fitText(p.title,UI.edit and "Drop Down Stats  ·  Drag section headings" or "Additional Stats",
-            UI.edit and "Drag sections" or "Stats",titleW)
+    if not measureOnly then
+        if p.area=="below" then
+            resizeFont(p.title,scale);resizeFont(p.collapse.text,scale)
+            p.collapse:SetShown(not editing)
+            p.collapse.text:SetText(p.collapsed and "▾ Stats" or "▴")
+            local cw=p.collapse:IsShown() and min(100,max(24,width(p.collapse.text)+12)) or 0
+            local x=w-pad-cw
+            if cw>0 then place(p.collapse,p,x,max(3,gap),cw,min(h-8,gearSize)) end
+            p.title:SetShown(editing)
+            if editing then
+                labelAt(p.title,p,pad,2,max(1,x-pad-gap),min(h-4,gearSize+2))
+                fitText(p.title,"Drag section headings to arrange stats","Drag sections",max(1,x-pad-gap))
+            end
+            p.join:SetShown(not p.collapsed)
+            for _,art in ipairs(p.lowerTrim) do art:SetShown(not p.collapsed) end
+        end
+        p.viewport:SetShown(not p.collapsed)
+        place(p.viewport,p,pad,bodyY,inner,bodyH)
+        place(p.slider,p,w-pad-scrollW,bodyY,scrollW,bodyH)
+        if p.normal then
+            p.restore:SetShown(editing and not p.collapsed);p.normal:SetShown(not editing and not p.collapsed)
+            local side=editing and p.restore or p.normal
+            local sideW=fitText(side.text,editing and "Reset" or "Blizzard",editing and nil or "Stock",inner*.50)+2*gap+8
+            place(side,p,w-pad-sideW,footY+gap-1,sideW,controlsH-gap)
+        end
     end
-    p.viewport:SetShown(not p.collapsed)
-    place(p.viewport,p,pad,bodyY,inner,bodyH)
-    place(p.slider,p,w-pad-scrollW,bodyY,scrollW,bodyH)
-    p.restore:SetShown(UI.edit and not p.collapsed);p.normal:SetShown(not UI.edit and not p.collapsed)
-    local side=UI.edit and p.restore or p.normal
-    local sideW=fitText(side.text,UI.edit and "Reset" or "Blizzard",UI.edit and nil or "Stock",inner*.50)+2*gap+8
-    place(side,p,w-pad-sideW,footY+gap-1,sideW,controlsH-gap)
 
     local prefs,collapsed=settings(),field(UI.owner,"characterStatsCollapsed")
     local list={}
     for _,g in ipairs(groups) do
         local began=false
-        local folded=not UI.edit and field(collapsed,g.key)==true
+        local folded=not editing and field(collapsed,g.key)==true
         for _,r in ipairs(g.rows) do
             local off=field(prefs,r.key)==true
-            if UI.edit or r.available and not off then
+            if editing or r.available and not off then
                 if not began then list[#list+1]={category=g.name,categoryKey=g.key,collapsed=folded};began=true end
                 if not folded then
-                    list[#list+1]={key=r.key,section=g.key,label=r.label,value=r.value,detail=r.detail,more=r.more,available=r.available,off=off}
+                    list[#list+1]={key=r.key,section=g.key,label=r.label,value=r.value,hitReached=r.hitReached,hitHelp=r.hitHelp,
+                        detail=r.detail,more=r.more,available=r.available,off=off}
                 end
             end
         end
     end
-    p.empty:SetShown(#list==0)
-    if #list==0 then
-        local emptyText=UI.edit and UI.dropActive and "Drag a section here" or "No active stats selected"
+    if not measureOnly then p.empty:SetShown(#list==0) end
+    if not measureOnly and #list==0 then
+        local emptyText=editing and UI.dropActive and "Drag a section here" or "No active stats selected"
         local emptyH=wrappedHeight(p.empty,emptyText,inner-2*gap)
         labelAt(p.empty,p.viewport,gap,gap,inner-2*gap,min(emptyH,bodyH-gap))
     end
@@ -883,13 +1004,13 @@ local function layout(p,w,h,scale,density,groups)
         for _,r in ipairs(list) do
             r.y=y
             if r.category then
-                r.headX=UI.edit and nameL or nameL+15
+                r.headX=editing and nameL or nameL+15
                 r.headH=wrappedHeight(meter.heading,r.category,wide-r.headX-nameL)
                 r.h=r.headH+2*rowPad
             else
-                local labelX=nameL+(UI.edit and checkSize+gap or 0)
+                local labelX=nameL+(editing and checkSize+gap or 0)
                 local free=wide-labelX-nameL
-                local val=r.value or "—"
+                local val=r.hitReached or r.value or "—"
                 r.labelX,r.val,r.textY=labelX,val,rowPad
                 meter.label:SetText(r.label);meter.value:SetText(val)
                 local wantedValue,wantedLabel=width(meter.value)+1,width(meter.label)+1
@@ -908,7 +1029,7 @@ local function layout(p,w,h,scale,density,groups)
                     r.valueX,r.valueY=wide-nameL-statusW,rowPad
                     r.h=max(r.labelH,r.valueH)+2*rowPad
                 end
-                if UI.edit then r.h=max(r.h,checkSize+2*rowPad) end
+                if editing then r.h=max(r.h,checkSize+2*rowPad) end
             end
             y=y+r.h+rowGap
         end
@@ -939,14 +1060,46 @@ local function layout(p,w,h,scale,density,groups)
     end
     -- Measure with a reserved gutter first. Rows can only become shorter
     -- without that gutter, so this decision never oscillates on repaint.
-    local total,rowWidth=measure(scrollW+gap)
-    if total<=bodyH then total,rowWidth=measure(0) end
-    p.columnDivider:SetShown(p.wide)
-    if p.wide then place(p.columnDivider,p.viewport,rowWidth+floor(colGap*.5),0,1,bodyH) end
+    local total,rowWidth
+    if measureOnly then total,rowWidth=measure(0)
+    else
+        total,rowWidth=measure(scrollW+gap)
+        if total<=bodyH then total,rowWidth=measure(0) end
+        p.columnDivider:SetShown(p.wide)
+        if p.wide then place(p.columnDivider,p.viewport,rowWidth+floor(colGap*.5),0,1,bodyH) end
+    end
     local l={w=w,h=h,font=scale,density=density,rows=list,total=total,bodyH=bodyH,cardW=rowWidth,checks=checkSize,
         columnSpan=rowWidth+colGap}
-    p.layout=l
+    if not measureOnly then p.layout=l end
     return l
+end
+
+local function measurePrimary(p,w,h,scale,density)
+    local saved=field(UI.owner,"characterStatsPlacement")
+    local side,below=field(saved,"side"),field(saved,"below")
+    if type(side)=="table" and #side>0 or type(below)=="table" and #below>0 then
+        UI.autoPlacement=nil
+        return
+    end
+    if UI.edit and UI.autoPlacement then return end -- do not move a drag target on entry to Edit
+    local entry=UI.flowPlan
+    if entry and entry.w==w and entry.h==h and entry.scale==scale and entry.density==density then
+        UI.autoPlacement=entry.by
+        return
+    end
+    local l=layout(p,w,h,scale,density,UI.groups,true)
+    local endings={}
+    for _,r in ipairs(l.rows) do endings[r.categoryKey or r.section]=r.y+r.h end
+    local areas,overflow,count={},false,0
+    for _,g in ipairs(UI.groups) do
+        local y=endings[g.key]
+        if y then
+            if count>0 and (overflow or y>l.bodyH) then overflow=true;areas[g.key]="below"
+            else areas[g.key]="side";count=count+1 end
+        end
+    end
+    UI.autoPlacement=areas
+    UI.flowPlan={w=w,h=h,scale=scale,density=density,by=areas}
 end
 
 local function renderPanel(p,groups,scale,density)
@@ -998,7 +1151,7 @@ local function renderPanel(p,groups,scale,density)
                 labelAt(f.label,f,r.labelX,r.textY,r.labelW,r.labelH,r.label)
                 labelAt(f.value,f,r.valueX,r.valueY,r.valueW,r.valueH,r.val)
                 f.label:SetTextColor(unpack((r.off or not r.available) and muted or light))
-                f.value:SetTextColor(unpack((r.off or not r.available) and muted or bronze))
+                f.value:SetTextColor(unpack((r.off or not r.available) and muted or r.hitReached and hitGreen or bronze))
             end
             fill(f.bg,f.color)
         end
@@ -1014,16 +1167,28 @@ repaint=function()
     if not (sideW and sideH and sideW>=158 and sideH>=177) then release();return end
     local lower=UI.panels.below
     local w,h,wide,collapsed=panelBounds(lower or {area="below"})
-    local dropActive=w~=nil
-    if UI.dropActive~=dropActive then
-        UI.dropActive=dropActive;invalidate()
+    local scale=settingScale("characterStatsTextScale",100,160)
+    local density=settingScale("characterStatsLayoutScale",85,150)
+    setPanelBounds(p,sideW,sideH,false,false)
+    local oldLayout=UI.autoPlacement
+    if w then measurePrimary(p,sideW,sideH,scale,density) end
+    local groups,added=sectionLists(w~=nil)
+    local hasLower
+    local prefs=settings()
+    for _,g in ipairs(added) do
+        for _,r in ipairs(g.rows) do if r.available and field(prefs,r.key)~=true then hasLower=true;break end end
+        if hasLower then break end
+    end
+    local dropActive=w~=nil and (UI.edit or hasLower==true)
+    if UI.dropActive~=dropActive or UI.autoPlacement~=oldLayout then
+        UI.dropActive=dropActive
+        -- Keep the measured planner memo; only the two viewport snapshots
+        -- must be rebuilt as the actual list of rows or its split changes.
+        for _,panel in pairs(UI.panels) do panel.layout=nil end
         if not dropActive then UI.drag=nil;if p.dropCue then p.dropCue:Hide() end end
     end
     if dropActive and not lower then lower=create(UI.character,"below") end
-    local groups,added=sectionLists(dropActive)
-    setPanelBounds(p,sideW,sideH,false,false);p:Show();showGear()
-    local scale=settingScale("characterStatsTextScale",100,160)
-    local density=settingScale("characterStatsLayoutScale",85,150)
+    p:Show();showGear()
     renderPanel(p,groups,scale,density)
     if lower then
         if dropActive and setPanelBounds(lower,w,h,wide,collapsed) then
