@@ -3887,6 +3887,36 @@ local exactQuestToolPrep={
     [96435]={"A Fitting End",616,"ffffffffffffffff","",273296,"warlock bones",{[71139]=true,[71309]=true,[71346]=true},{{474262,266513,"warlock bones thrown on slime altar",0,1,{[71139]=true,[71309]=true,[71346]=true}}}},
     [99134]={"Discipline",85,"aa2aaaaa4e0ab3b2","Horde",286176,"disciplinary rod",{[71139]=true,[71309]=true,[71346]=true},{{479408,1746,"deathguards motivated",0,5,{[71139]=true,[71309]=true,[71346]=true}}}},
 }
+-- Current native held objective, start-item identity and authored method
+-- (Efficient Games b71346, CC BY 4.0). This is only a missing-tool warning:
+-- don't expand the secure tile, bind an item, infer charges or add a route.
+local exactMissingToolPrepNow={
+    [2118]={"Plagued Lands",148,"ffffffffffffffff","Alliance",7586,"Tharnariun's trap",{[71346]=true},{{381874,11836,"rabid thistle bear captured",0,1,{[71346]=true},0}}},
+    [5097]={"All Along the Watchtowers",28,"ffffffffffffffff","Alliance",12815,"Beacon Torch",{[71346]=true},{{382627,10902,"tower one marked",0,1,{[71346]=true},0},{382628,10903,"tower two marked",0,1,{[71346]=true},1},{382629,10904,"tower three marked",0,1,{[71346]=true},2},{382630,10905,"tower four marked",0,1,{[71346]=true},3}}},
+    [5163]={"Are We There, Yeti?",618,"ffffffffffffffff","",12928,"Umi's Mechanical Yeti",{[71346]=true},{{382711,10978,"scare legacki",0,1,{[71346]=true},0},{382712,7583,"scare sprinkle",0,1,{[71346]=true},1},{382713,10977,"scare quixxil",0,1,{[71346]=true},2}}},
+    [5282]={"The Restless Souls",2017,"ffffffffffffffff","",13289,"Egan's Blaster",{[71346]=true},{{382541,11122,"souls freed",0,15,{[71346]=true},0}}},
+    [5441]={"Lazy Peons",363,"ffffffffffffffff","Horde",16114,"Foreman's Blackjack",{[71346]=true},{{383344,10556,"peons awoken",0,5,{[71346]=true},0}}},
+    [5561]={"Kodo Roundup",405,"ffffffffffffffff","",13892,"Kodo Kombobulator",{[71346]=true},{{383304,11627,"kodos tamed",0,5,{[71346]=true},0}}},
+    [5581]={"Portals of the Legion",405,"ffffffffffffffff","Horde",14547,"Hand of Iruxos",{[71346]=true},{{383165,11937,"portals banished",0,6,{[71346]=true},0}}},
+    [6041]={"When Smokey Sings, I Get Violent",139,"ffffffffffffffff","",15736,"Smokey's Special Compound",{[71346]=true},{{381965,12247,"scourge structures destroyed",0,8,{[71346]=true},0}}},
+    [6661]={"Deeprun Rat Roundup",2257,"ffffffffffffffff","Alliance",17117,"Rat Catcher's Flute",{[71346]=true},{{383359,13017,"rats captured",0,5,{[71346]=true},0}}},
+    [91772]={"Shhh! We're Hunting Kobolds",9,"ffffffffffffffff","Alliance",247970,"Kobold Tracking Kit",{[71346]=true},{{463417,563442,"followed kobold tracks",2,6,{[71346]=true},1}}},
+    [92840]={"Catching Wind",16593,"55155555b1354c4d","Alliance",254584,"Index Esoteria",{[71346]=true},{{465667,253306,"gather data on elemental currents",0,6,{[71346]=true},1}}},
+    [92872]={"Dutiful Steps",45,"55155555b1354c4d","Alliance",278543,"Pouch of Tomb Dust",{[71346]=true},{{476295,269668,"pouch of tomb dust thrown into the sea behind stromgarde",0,1,{[71346]=true},0}}},
+    [94481]={"A Serving of Strength",16591,"aa2aaaaa4e0ab3b2","Horde",265066,"the supplied stew",{[71346]=true},{{468777,256749,"rog'mar trainee fed",0,8,{[71346]=true},0}}},
+    [95198]={"The Return of the King?",15,"55155555b1354c4d","Alliance",269000,"SI:7 Disguise Kit",{[71346]=true},{{470485,260146,"relieve jaina's guard and eavesdrop",0,1,{[71346]=true},0}}},
+    [95273]={"Water of Hyjal",616,"ffffffffffffffff","",274373,"Barkskin Purification Tonic",{[71346]=true},{{470217,265026,"secrets of the depths discovered",0,1,{[71346]=true},2}}},
+    [95316]={"The Experimental Method",616,"ffffffffffffffff","",273323,"the supplied pinecones",{[71346]=true},{{472684,263806,"vessel workstation disrupted",0,1,{[71346]=true},1},{472685,263808,"disease workstation disrupted",0,1,{[71346]=true},2},{472686,263807,"alchemy workstation disrupted",0,1,{[71346]=true},3},{472687,264352,"slime workstation disrupted",0,1,{[71346]=true},4}}},
+    [95642]={"Abominable Magics",16591,"55155555b1354c4d","Alliance",269990,"Crystal Catalyst",{[71346]=true},{{471122,262006,"crystal catalyst filled",0,25,{[71346]=true},0}}},
+    [95925]={"Mapping the Way Forward",16985,"55155555b1354c4d","Alliance",271770,"the explorer's map",{[71346]=true},{{471744,263458,"pillar of assimilation",0,1,{[71346]=true},0},{471746,263277,"the achromatic crystal",0,1,{[71346]=true},1},{471870,263461,"the western gates",0,1,{[71346]=true},4},{471871,263460,"the regrowth vestibule",0,1,{[71346]=true},5},{471872,263462,"the unearthed stone watcher",0,1,{[71346]=true},6}}},
+    [95955]={"Stick 'Em",16591,"aa2aaaaa4e0ab3b2","Horde",271639,"the supplied spears",{[71346]=true},{{471711,263190,"freshwater crocolisk impaled",0,10,{[71346]=true},1}}},
+    [96303]={"Memory Mist",616,"ffffffffffffffff","",273857,"Enchanted Branch",{[71346]=true},{{472842,264715,"wisp released",0,5,{[71346]=true},0}}},
+    [96979]={"Sacred Refreshment",616,"ffffffffffffffff","",275991,"Galvinquam's Drinking Gourd",{[71346]=true},{{474629,267213,"galvinquam's drinking gourd refilled",0,1,{[71346]=true},2}}},
+    [97292]={"Unending Torment",16611,"aa2aaaaa4e0ab3b2","Horde",281327,"Hissing Serum",{[71346]=true},{{475750,272513,"hissing serum administered",0,1,{[71346]=true},1}}},
+    [97536]={"Gnomish Garbage",440,"55155555b1354c4d","Alliance",278194,"Crate of Radioactive Refuse",{[71346]=true},{{476060,269319,"experimental refuse discarded",0,5,{[71346]=true},0}}},
+    [98067]={"Eyes of the Sentinels",1657,"55155555b1354c4d","Alliance",279378,"Sentinel Owls",{[71346]=true},{{476834,270418,"cenarion hold depths entrance",0,1,{[71346]=true},0},{476835,270419,"darnassus bank",0,1,{[71346]=true},1},{476836,270420,"craftsman's terrace inn",0,1,{[71346]=true},2},{476837,270421,"city gate",0,1,{[71346]=true},3}}},
+    [5098]={"All Along the Watchtowers",28,"ffffffffffffffff","Horde",12815,"Beacon Torch",{[71346]=true},{{382816,10902,"tower one marked",0,1,{[71346]=true},0,"Horde"}}},
+}
 local questToolItemFields={"itemID","itemId","objectID","objectId"}
 local questToolNPCFields={"npcID","npcId","creatureID","creatureId","monsterID","monsterId","objectID","objectId"}
 local function questToolPending(o,r,build,complete)
@@ -3926,8 +3956,8 @@ local function questToolPending(o,r,build,complete)
     for rawID in raw:gmatch("|Hitem:(%d+)") do if idType~=1 or tonumber(rawID)~=r[2] then return false end end
     return true
 end
-local function rankQuestToolProfile(qid,list)
-    local p=pos(qid) and exactQuestToolPrep[qid]
+local function rankQuestToolProfile(qid,list,profiles)
+    local p=pos(qid) and (profiles or exactQuestToolPrep)[qid]
     if not p or not english() or not public(list,"table") or #list<1 or #list>25 then return end
     local build,v=cohortClientBuild()
     if not pos(build) or not public(v,"string") or v~="1.60.1" or not p[7][build] then return end
@@ -3948,19 +3978,71 @@ local function rankQuestToolProfile(qid,list)
     end
     return p,build
 end
+local function missingToolRowIdentity(o,qid,r)
+    if not nativeActionIdentity(o,{"questID","questId"},qid) then return end
+    for _,key in ipairs({"typeId","typeID"}) do
+        local typ=o[key]
+        if not public(typ,"nil") and (not public(typ,"number") or typ~=r[4]) then return end
+    end
+    for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+        local slot=o[key]
+        if not public(slot,"nil") and (not public(slot,"number") or slot~=r[7]) then return end
+    end
+    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+        local flag=o[key]
+        if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return end
+    end
+    return true
+end
+local function exactMissingToolPending(qid,list)
+    local p,build=rankQuestToolProfile(qid,list,exactMissingToolPrepNow)
+    if not p then return end
+    local Q=C_QuestLog
+    if value(Q.ReadyForTurnIn,qid)~=false or value(Q.IsQuestFlaggedCompleted,qid)~=false
+        or value(Q.IsComplete,qid)~=false or value(Q.IsFailed,qid)~=false
+        or value(Q.IsQuestDisabledForSession,qid)~=false or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not public(info.questID,"number") or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1]
+        or not public(info.isHidden,"boolean") or info.isHidden then return end
+    for _,key in ipairs({"isHeader","isComplete","isFailed","isDisabled"}) do
+        local v=info[key]
+        if not public(v,"nil") and not (public(v,"boolean") and not v) then return end
+    end
+    for _,r in ipairs(p[8]) do
+        local found,possible
+        for _,o in ipairs(list) do
+            if not public(o,"table") then return end
+            local caption=cleanObjective(o.text)
+            local same=caption and caption:gsub("[%.!]+$","")==r[3]
+            for _,key in ipairs(nativeActionRecords) do
+                if public(o[key],"number") and o[key]==r[1] then same=true end
+            end
+            if same then
+                if possible then return end
+                possible=true
+                if questToolPending(o,r,build) and missingToolRowIdentity(o,qid,r) then found=true end
+            end
+        end
+        if found then return p end
+    end
+end
 function AT.GetRankQuestMissingToolHint(qid,list)
     local p,build=rankQuestToolProfile(qid,list)
-    if not p then return end
     local missing
-    for _,r in ipairs(p[8]) do
-        local n=0
-        for _,o in ipairs(list) do
-            if questToolPending(o,r,build) then n=n+1 end
+    if p then
+        for _,r in ipairs(p[8]) do
+            local n=0
+            for _,o in ipairs(list) do
+                if questToolPending(o,r,build) then n=n+1 end
+            end
+            if n>1 then return end -- repeated objective list cannot prove a phase
+            if n==1 then missing=true end
         end
-        if n>1 then return end -- repeated objective list cannot prove a phase
-        if n==1 then missing=true end
     end
-    if not missing then return end
+    if not missing then p=exactMissingToolPending(qid,list) end
+    if not p then return end
     local getCount=C_Item and C_Item.GetItemCount or GetItemCount
     local count=value(getCount,p[5],false,false,false,false)
     if not public(count,"number") or count~=0 then return end

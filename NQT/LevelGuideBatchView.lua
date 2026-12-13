@@ -10931,7 +10931,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- Compare reuses Leveling's exact, bounded acceptance/redemption
     -- checks. It need not re-query a map to drop a stale offer from its
     -- already confirmed plan. Normal census owns the new ranking/XP.
-    function w:HasFreshLevelingPickupPhaseInput(s,Q)
+    function w:HasFreshLevelingPickupPhaseInput(s,Q,narrow)
         if not s then s,Q=autoProspectSnapshot(self) end
         if not (s and self:IsShown() and prospectCensus==s) then return false end
         local checked,count={},0
@@ -10949,8 +10949,53 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for j,row in ipairs(prospectRank[i].rows) do
                 if j>12 or not row.actionable then break end
                 if changed(row) then return true end
-                if count>=6 then return false end
+                if count>=6 then break end
             end
+            if count>=6 then break end
+        end
+        if narrow then return false end
+        -- A foreground Leveling or Compare visit has to drop settled
+        -- offers even below the first two zones. Discover newly indexed
+        -- holds in one bounded native log walk, not per-quest chart reads.
+        -- A same-size swap is still new work if the exact ID changed.
+        local known,paidChecks={},{}
+        for i=1,math.min(10,#(prospectRank or {})) do
+            local a=prospectRank[i]
+            local perArea=0
+            for j,row in ipairs(a.rows) do
+                if j>16 or not row.actionable then break end
+                local q=row.id
+                if id(q) and not checked[q] and not known[q] and row.action=="pick_up"
+                    and not row.partyDeferred and not s.listedQuestIDs[q]
+                    and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q])
+                    and s.completed and s.completed[q]==false then
+                    known[q]=row.name
+                    -- Keep a separate budget for exact paid-but-no-longer-held
+                    -- flags; no log scan can find these. Don't spend the
+                    -- whole budget on a single large nearby zone.
+                    if perArea<3 and #paidChecks<24 then
+                        paidChecks[#paidChecks+1]=q;perArea=perArea+1
+                    end
+                end
+            end
+        end
+        local entries,total=read(Q.GetNumQuestLogEntries)
+        if logCount(entries) and logCount(total) and entries<=128 and total<=50 and total<=entries then
+            for i=1,entries do
+                local row=read(Q.GetInfo,i)
+                local q=ordinary(row) and type(row)=="table" and row.questID
+                if id(q) and known[q] and safeTitle(row.title)==known[q]
+                    and ordinary(row.isHeader) and row.isHeader~=true
+                    and ordinary(row.isHidden) and row.isHidden~=true
+                    and ordinary(row.isTask) and row.isTask~=true
+                    and read(Q.GetLogIndexForQuestID,q)==i and read(Q.IsOnQuest,q)==true
+                    and read(Q.IsQuestFlaggedCompleted,q)==false
+                    and read(Q.IsQuestDisabledForSession,q)==false then return true end
+            end
+        end
+        for _,q in ipairs(paidChecks) do
+            if read(Q.IsQuestFlaggedCompleted,q)==true and exactFreshRedemption(Q,s,q)
+                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true then return true end
         end
         return false
     end
@@ -11029,7 +11074,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local departure=settledLocalRosterDeparture(s,Q)
             changed=departure==true or departure==false and w:HasJourneyCapacityOpened()
         else
-            changed=w:HasFreshLevelingPickupPhaseInput(s,Q) or changedLowerForecastRow(s,Q,entries)
+            changed=w:HasFreshLevelingPickupPhaseInput(s,Q,true) or changedLowerForecastRow(s,Q,entries)
                 or not (prospectRank and prospectRank[1] and prospectRank[1].preferredCount>0)
                     and w:HasJourneyNewHeldEvidence()
         end

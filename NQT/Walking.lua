@@ -274,6 +274,18 @@ local function openMapWaypoint()
     return nil,mod,true,finite(id) and id or nil
 end
 
+-- OpenMap's WaypointPoint reports a live Blizzard marker with owned=false,
+-- as well as its own marker with owned=true. This classifies a provider read
+-- only; callers must still prove the current native owner independently.
+-- A pending controller placement can also report false, but its point
+-- cannot authorize anything unless it is the exact currently owned raw pin.
+function AT.IsNoncompetingOpenMapNativePin(ok,id,x,y,owned,raw)
+    if not (ok==true and clean(id) and clean(x) and clean(y) and clean(owned)) then return false end
+    if id==nil and x==nil and y==nil then return owned==nil or owned==false end
+    return owned==false and clean(raw) and goodPlace(raw)
+        and finite(id) and id==raw.map and finite(x) and finite(y) and x==raw.x and y==raw.y
+end
+
 local function openMapPresent()
     local _,_,owns=openMapWaypoint()
     return owns==true
@@ -2488,7 +2500,7 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
         local checked,stock=value(read)
         local checkedHas,has=value(present)
         local townChecked,town=value(service)
-        return ok and id==nil and x==nil and y==nil and (v==false or v==nil)
+        return AT.IsNoncompetingOpenMapNativePin(ok,id,x,y,v,search and goal or nil)
             and checked and checkedHas and (search and stock~=nil and has==true or not search and stock==nil and has==false)
             and (service==nil or townChecked and town==nil)
             and rawequal(safe(resolve,provider,"worldmap",true),module)
@@ -3316,7 +3328,7 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
     end
     local openCheck
-    local function noOpenCompetitor()
+    local function noOpenCompetitor(raw)
         local api,add=OpenMapAPI,OpenMap
         if api==nil and add==nil then return true end
         if not (clean(api) and type(api)=="table" and api.major==1 and finite(api.version) and api.version>=5
@@ -3327,8 +3339,7 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
             and type(mod.WaypointPoint)=="function") then return false end
         local read=mod.WaypointPoint
         local ok,id,x,y,owned=pcall(read)
-        return ok and clean(id) and id==nil and clean(x) and x==nil and clean(y) and y==nil
-            and clean(owned) and (owned==nil or owned==false) and rawequal(OpenMapAPI,api)
+        return AT.IsNoncompetingOpenMapNativePin(ok,id,x,y,owned,raw) and rawequal(OpenMapAPI,api)
             and rawequal(OpenMap,add) and rawequal(add.GetModule,resolve) and rawequal(mod.WaypointPoint,read)
     end
     local function pinCurrent()
@@ -3340,8 +3351,10 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
         local service=safe(AT.IsActiveTownServiceWaypoint,goal)
         if not clean(exists) or exists~=true or not clean(service) or service==true then return false end
         local raw=rawNativeWaypoint()
-        if proof and not noOpenCompetitor() then return false end
-        return clean(raw) and goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
+        if not (clean(raw) and goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y) then return false end
+        if not proof then return true end
+        return noOpenCompetitor(raw) and safe(token.has)==true
+            and exactDryRetryGoal(rawNativeWaypoint(),raw) and providerCurrent()
     end
     if not (context() and bestAbsent() and onGround() and pinCurrent()) then return false end
     local world=saved.floorWorld

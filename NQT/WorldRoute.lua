@@ -1167,8 +1167,7 @@ local function renderControllerCrossing(map,status,quest)
             or not typed(call(info,goal.map),goal.map,zone,rawChart)
             or not typed(call(hit,rawChart,raw.x,raw.y),goal.map,zone,rawChart) then return false end
         local ok,a,b,c,o=pcall(read)
-        if not (ok and clean(a) and a==nil and clean(b) and b==nil and clean(c) and c==nil
-            and clean(o) and (o==nil or o==false)) then return false end
+        if call(AT.IsNoncompetingOpenMapNativePin,ok,a,b,c,o,raw)~=true then return false end
         local world,v=call(forward,rawChart,call(vector,raw.x,raw.y))
         local x,y=travelXY(v)
         if not finite(world) or world~=aliasWorld or not finite(x) or not finite(y)
@@ -1262,7 +1261,7 @@ local function renderControllerCrossing(map,status,quest)
         if not (ok and clean(id) and clean(x) and clean(y) and clean(owns)) then return false end
         if raw then
             return sameTravelPoint(raw,goal) and rawChart==goal.map and owner~=nil and not openOwner
-                and id==nil and x==nil and y==nil and (owns==false or owns==nil)
+                and call(AT.IsNoncompetingOpenMapNativePin,ok,id,x,y,owns,raw)==true
         end
         return not owner and rawChart==nil and openOwner~=nil and id==goal.map
             and fraction(x,y) and x==goal.x and y==goal.y and owns==true
@@ -1300,7 +1299,7 @@ local function renderControllerCrossing(map,status,quest)
         if not (ok and clean(id) and clean(x) and clean(y) and clean(owns)) then return end
         if rawChart==1444 then
             if not (owner and not openOwner and sameTravelPoint(raw,goal)
-                and id==nil and x==nil and y==nil and (owns==nil or owns==false)) then return end
+                and call(AT.IsNoncompetingOpenMapNativePin,ok,id,x,y,owns,raw)==true) then return end
         elseif not (rawChart==nil and not owner and openOwner and id==1444 and fraction(x,y)
             and x==goal.x and y==goal.y and owns==true) then return end
         local source=call(dry,origin,true)
@@ -1706,8 +1705,7 @@ local function captureControllerTownWalk(pad,path,goal,rawChart,openOwner)
     local function owns()
         local _,epoch=call(AT.GetSignedOverviewPinEpoch)
         local ok,id,a,b,on=pcall(open)
-        return ok and clean(id) and clean(a) and clean(b) and clean(on)
-            and id==nil and a==nil and b==nil and (on==nil or on==false)
+        return call(AT.IsNoncompetingOpenMapNativePin,ok,id,a,b,on,goal)==true
             and finite(epoch) and epoch==pad.epoch and call(has)==true
             and sameTravelPoint(call(rawRead),goal) and rawequal(call(ownerRead),p)
             and sameTravelPoint(p,goal) and call(published,path,goal,p,pad.side,build,world)==true

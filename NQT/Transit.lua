@@ -1530,7 +1530,7 @@ local function menethilThroughPin(origin,goal,x,y,tx,ty,side)
                 return readable and ordinary(stock) and stock==nil and safe(has)==false
                     and num(chart) and chart==goal.map and num(u) and u==goal.x and num(v) and v==goal.y and owns==true
             end
-            if chart~=nil or u~=nil or v~=nil or owns~=nil and owns~=false then return false end
+            if safe(AT.IsNoncompetingOpenMapNativePin,ok,chart,u,v,owns,goal)~=true then return false end
         elseif kind~="native" then return false end
         return safe(has)==true and same(safe(native))
     end
