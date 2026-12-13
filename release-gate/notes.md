@@ -1,4 +1,4 @@
-### Flight timer and OpenMap
-- Restyled the flight timer to match NQT: separate departure and destination lines, a larger clock, and a progress bar for known durations. Right-click to hide it for the current flight without stopping recording.
-- Unmeasured flights show elapsed time and **Recording this flight**, not a guessed countdown. Everlook to Summit of Eternity still requires a completed matching flight to learn its outbound time.
-- Keeps an already verified path on screen through delayed zone changes for 61 tested OpenMap route pairs. No new terrain paths and no changes to the selected pin.
+### Quest Search: connected, numbered chains
+- The right panel shows the entire recorded quest chain, including quests after your selection. Your selected path is highlighted, but other branches stay visible.
+- Continuous lines connect the numbered steps. Explicit labels distinguish required quests, choices such as **Any of**, recorded order, and optional branches. Parallel steps share a number with letter suffixes; the numbering is not itself a requirement.
+- Search and Map remain separate tabs. Your character's progress and quest-giver markers remain visible without changing your waypoint.
