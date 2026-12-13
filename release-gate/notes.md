@@ -1,3 +1,1 @@
-- Routing: Show the verified two-ferry transfer via Auberdine for continent-map pins where the target zone is confirmed. The map uses existing itinerary advice rather than inventing walking paths, timings, or new pins.
-- Level Guide: Consider verified local groups of three or four independent nearby quests when they reach the next level and the same number of quests in the higher-XP alternative do not.
-- Rank Quest: Optional party announcements no longer announce completion at a full counter if WoW still lists the objective as unfinished. Announce when the objective is confirmed instead.
+- Group iLvL: Show Stats now uses normal inspection to show equipped gear's verified hit and crit ratings, spell power and attack power without the other player having NQT or sharing stats. Gear only rows show item bonuses, not buffed character totals; unsupported percentages are not estimated. Your own and optional shared live stats stay separate.
