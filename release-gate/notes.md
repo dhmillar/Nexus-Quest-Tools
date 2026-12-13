@@ -1,2 +1,1 @@
-- Friendly nameplates: When Friendly Names or Friendly Bars is enabled outdoors, request WoW's native friendly player nameplates so NQT has frames to style. Respect later manual changes and restore the old value when NQT still owns it. Does not change NPC, enemy, range, or Always Show settings.
-- Use /nqtfriendly after selecting a player to see whether WoW provided a frame or is showing a default overhead name.
+- Group iLvL: Fix Show Stats not receiving clicks by moving it outside the title drag area. Click either the checkbox or its label. The window still resizes and the header refresh and close controls are unchanged.
