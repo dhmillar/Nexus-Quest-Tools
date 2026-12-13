@@ -2181,8 +2181,24 @@ local function holdPainted(quest,from)
             or call(AT.IsPublishedWaypointFloorCurrent,painted.snapshot.path,map)==false then return false end
         if extended then
             local data=painted.minimapData
-            if openOwner or not data or data.rawPlayerChart~=painted.map
-                or call(AT.CanHoldStationaryNativePin,painted.snapshot.path,data.origin,goal,rawChart)~=true then return false end
+            if not data or data.rawPlayerChart~=painted.map
+                or call(AT.CanHoldStationaryNativePin,painted.snapshot.path,data.origin,goal,rawChart,openOwner)~=true then return false end
+            if openOwner then
+                -- Its active controller may have panned, closed or changed
+                -- provider. Redraw only the already published path through
+                -- the normal checked canvas, then confirm its original pin
+                -- and dry pose once more before retaining either surface.
+                local render=AT.RenderWorldQuestRoute
+                if type(render)=="function" then
+                    local old=painted
+                    if not pcall(render,old.status,quest,old.snapshot) or not rawequal(painted,old)
+                        or call(AT.CanHoldStationaryNativePin,old.snapshot.path,data.origin,goal,rawChart,openOwner)~=true then
+                        return false
+                    end
+                    local finished=call(GetTime)
+                    if not finite(finished) or finished<now or finished-old.at>3 then return false end
+                end
+            end
         end
     elseif scopeGuide then
         if not sameGuideTarget(quest,painted.snapshot.selected) then return false end

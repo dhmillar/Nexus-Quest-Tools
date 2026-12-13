@@ -946,6 +946,20 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
     for index in pairs(record) do
         if not id(index) or index>n then return end
     end
+    -- Older verified one-item chart splits used the same stock contact
+    -- and exact objective tuple, but always assigned the field chart.
+    -- Use carried-only evidence for those too on a supported client.
+    local legacyCarried
+    if not (exact or multi) and r[3]==2 and turn==false and read(UnitOnTaxi,"player")==false
+        and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
+        and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)~=true then
+        local version,build=read(GetBuildInfo)
+        local chart=read(C_Map and C_Map.GetMapInfo,r[2])
+        legacyCarried=version=="1.60.1" and ordinary(build)
+            and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346)
+            and type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3
+    end
     local needsTravel=false
     for i=1,n do
         local kind,objectiveID,count,observations
@@ -956,7 +970,7 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
         if not (t and t[1]==kind and t[2]==objectiveID and t[3]==count
             and objective and objective[1]==(kind==1 and "monster" or "item") and objective[2]==objectiveID
             and objective[3]==count and type(objective[4])=="table" and #objective[4]>=(observations or 2)) then return end
-        if exact and kind==2 then
+        if (exact or legacyCarried) and kind==2 then
             -- Already carrying the whole quest requirement can remove this
             -- trip. Only bags, not bank/account stock, prove that shortcut.
             local carried=read(C_Item and C_Item.GetItemCount,objectiveID,false,false,false,false)
@@ -970,7 +984,8 @@ local function workDestination(q,p,places,localArea,snapshot,materialCounts)
                 or type(spot[3])~="number" or spot[3]<=0 or spot[3]>=1 then return end
         end
     end
-    if not exact or needsTravel then return dest end
+    if not (exact or legacyCarried) or needsTravel then return dest end
+    return nil,true -- full verified item quantities in bags, not objective credit
 end
 
 -- Keep the countdown from being treated as a projected time to complete
@@ -1025,13 +1040,14 @@ function AT.BuildLevelingProspects(snapshot)
     local unlocks,campaigns=strictProspectUnlocks(places,snapshot)
     local byID,areas={},{}
     for _,p in ipairs(places) do byID[p.id]=p end
-    local outgoing,incoming={},{}
+    local outgoing,incoming,carriedField={},{},{}
     local playerPlace=byID[currentPlace]
     for _,p in ipairs(places) do
         if p.kind=="zone" then
             for _,q in ipairs(p.quests or {}) do
                 if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] then
-                    local dest=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
+                    local dest,carried=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
+                    if carried then carriedField[q]=true end
                     if dest then
                         outgoing[q]=dest
                         local transfer=incoming[dest]
@@ -1149,7 +1165,8 @@ function AT.BuildLevelingProspects(snapshot)
                                 partyDeferred=partyDeferred or nil,
                                 recordedPoint=not proof and ("%.1f, %.1f"):format(g.x*100,g.y*100) or nil,
                                 offerPlaceName=proof and offer.id~=p.id and safeTitle(offer.name) or nil,
-                                crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,chain=q.chain==true}
+                                crossChartWork=outgoing[q]==p and safeTitle(p.name) or nil,
+                                fieldItemsInBags=proof and carriedField[q] or nil,chain=q.chain==true}
                             local projected=recorded and q.levelingProjected
                             local identity=snapshot.levelingOfferIdentity
                             if projected and identity and projected.owner==AT.char and projected.owner==identity.owner
@@ -3645,6 +3662,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
+        elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
+            frame:Update()
         end
         local s=w.result
         local who=characterKey()
@@ -4546,6 +4565,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or heldPair and (heldPair.detail.."\n\n"..instruction) or instruction
         if item.crossChartWork then
             full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unverified.\n\n"..full
+        elseif item.fieldItemsInBags and not materials then
+            full="The listed items are in your bags. Check that WoW credits them after accepting.\n\n"..full
         end
         if item.delivery then
             full=AT.FormatLevelingCourierLeg(item.delivery)..". Travel and readiness unverified.\n\n"..full
@@ -8071,7 +8092,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
-        self.areaMode="leveling";self.areaPicker:Show();self:Show();self:Update()
+        self.areaMode="leveling";self.areaPicker:Show();self:Show()
+        if self.RefreshCarriedForecastForVisit then self:RefreshCarriedForecastForVisit() end
+        self:Update()
     end
     function frame:ShowJourney()
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end
@@ -9262,12 +9285,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     end
                 end
                 local work=first.item.crossChartWork
+                local carries=first.item.fieldItemsInBags and not (delivery or work)
                 local objectiveText=goal or "Read the objective after accepting."
                 if first.item.completionWindow then objectiveText=AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow).." "..objectiveText end
                 take[2]={kind=delivery and "travel" or "objectives",
                     title=delivery and AT.FormatLevelingCourierLeg(delivery) or material and "Materials already in your bags"
-                        or work and ("Objectives in "..work) or first.item.name,
+                        or work and ("Objectives in "..work)
+                        or carries and "Check credit for carried items" or first.item.name,
                     detail=material and ("You already carry "..material.list..". Check credit after accepting.")
+                        or carries and "The listed items are in your bags. Check that WoW credits them after accepting."
                         or delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
                         and AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow) or ""))
                         or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
@@ -10228,6 +10254,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
         return false
+    end
+    -- BAG_UPDATE_DELAYED may be queued behind an explicit Leveling or
+    -- Compare click. Reuse the current scoped offer census and re-sort
+    -- only the already-watched carried quantities, not the quest log.
+    function frame:RefreshCarriedForecastForVisit()
+        local s=autoProspectSnapshot(w)
+        if s and w:IsShown() and prospectCensus==s and read(AT.CheckLevelingMaterialChange,s)==true then
+            prospectCensus=nil
+            return true
+        end
     end
     function frame:InvalidateLevelingMaterialProspects()
         prospectCensus=nil

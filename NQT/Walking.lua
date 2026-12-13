@@ -2509,20 +2509,27 @@ end
 
 function AT.RevokeStationaryNativePinHold()
     nativePinPlacementRevision=nativePinPlacementRevision+1
-    if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end
+    if lastPublished and lastPublished.quest==WAYPOINT_ID then
+        lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
+    end
 end
 
 -- Do not substitute a guessed zone when the best-map reader is blank.
--- This verifies only a stationary, previously published native pin. It
--- never publishes, advances, clears or starts a route.
-function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
+-- This verifies only a stationary, previously published manual pin. It
+-- never publishes, advances, clears or starts a route. OpenMap can claim
+-- the same hold only through a separate, exact direct-owner receipt.
+function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart,openOwner)
     local saved=lastPublished
-    local token=saved and saved.stationaryStock
+    local open=clean(openOwner) and type(openOwner)=="table"
+    if not clean(openOwner) or openOwner~=nil and not open then return false end
+    local token=saved and (open and saved.stationaryOpen or not open and saved.stationaryStock)
     local maps=C_Map
     if not (token and maps and goodPlace(origin) and goodPlace(goal)
         and saved.path==path and saved.map==origin.map and saved.quest==WAYPOINT_ID
-        and saved.road==false and path.roadAware==false and not saved.openOwner
-        and saved.nativeRawChart==rawChart and rawChart==goal.map
+        and saved.road==false and path.roadAware==false and rawequal(saved.openOwner,openOwner)
+        and saved.nativeRawChart==rawChart
+        and (open and rawChart==nil and not saved.nativeOwner and exactDryRetryGoal(openOwner,goal)
+            or not open and rawChart==goal.map)
         and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
         and not path.freewindApproach and not path.gromgolApproach
         and not path.durotarFloorArc and not path.teldrassilFloorArc
@@ -2539,7 +2546,21 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
     local side=saved.faction==1 and "Alliance" or saved.faction==2 and "Horde"
     if not side then return false end
     local function providerCurrent()
-        return lastPublished==saved and saved.stationaryStock==token and rawequal(token.maps,C_Map)
+        return lastPublished==saved and rawequal(token.maps,C_Map)
+            and (open and saved.stationaryOpen==token and token.epoch==nativePinPlacementRevision
+                and rawequal(token.open,openMapWalkOwner) and rawequal(token.module,openMapOwner)
+                and rawequal(token.reader,openMapReader) and rawequal(token.api,OpenMapAPI)
+                and rawequal(token.addon,OpenMap) and rawequal(token.resolver,openMapResolverSeen)
+                and rawequal(token.city,maps.IsCityMap) and rawequal(token.atlas,AT.NQTDB)
+                and rawequal(token.ground,AT.IsRecoveredWaypointOriginGround)
+                and rawequal(token.endpoint,AT.IsBundledColdOutdoorPin)
+                and rawequal(token.pinProof,AT.GetDirectOpenMapWalkProjectionOwner)
+                and rawequal(token.worlds,token.atlas.RouteWorlds)
+                and rawequal(token.terrain,token.worlds[saved.floorWorld])
+                and rawequal(token.tiles,token.terrain.tiles)
+                and rawequal(token.components,token.atlas.DryComponents)
+                and rawequal(token.hazards,token.atlas.FactionSettlementHazards)
+                or not open and saved.stationaryStock==token)
             and rawequal(token.maps,maps) and rawequal(token.db,AT.db)
             and rawequal(token.character,AT.char)
             and rawequal(token.best,maps.GetBestMapForUnit)
@@ -2551,7 +2572,7 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
             and rawequal(token.get,maps.GetUserWaypoint)
             and rawequal(token.has,maps.HasUserWaypoint)
             and rawequal(token.vector,CreateVector2D)
-            and AT.DoesPublishedWaypointMatch(path,nil,rawChart)==true
+            and AT.DoesPublishedWaypointMatch(path,openOwner,rawChart)==true
     end
     local function context()
         if not providerCurrent() then return false end
@@ -2573,14 +2594,19 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
             and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
             and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
     end
-    local function stockPinCurrent()
+    local openCheck
+    local function pinCurrent()
+        if open then
+            openCheck=openCheck or safe(token.pinProof,goal)
+            return type(openCheck)=="function" and safe(openCheck)==true and providerCurrent()
+        end
         local exists=safe(token.has)
         local service=safe(AT.IsActiveTownServiceWaypoint,goal)
         if not clean(exists) or exists~=true or not clean(service) or service==true then return false end
         local raw=rawNativeWaypoint()
         return goodPlace(raw) and raw.map==rawChart and raw.x==goal.x and raw.y==goal.y
     end
-    if not (context() and bestAbsent() and onGround() and stockPinCurrent()) then return false end
+    if not (context() and bestAbsent() and onGround() and pinCurrent()) then return false end
     local world=saved.floorWorld
     local parent=world==0 and 1415 or 1414
     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
@@ -2591,7 +2617,16 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
             and rawget(info,"mapType")==zone and finite(rawget(info,"parentMapID"))
             and rawget(info,"parentMapID")==parent
     end
-    if not ordinaryZone(origin.map) or not ordinaryZone(rawChart) then return false end
+    if not ordinaryZone(origin.map) or not ordinaryZone(open and goal.map or rawChart) then return false end
+    if open then
+        local root=safe(token.info,parent)
+        local continent=Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+        if not clean(root) or type(root)~="table" or not finite(rawget(root,"mapID")) or rawget(root,"mapID")~=parent
+            or not finite(rawget(root,"mapType")) or rawget(root,"mapType")~=continent
+            or not finite(rawget(root,"parentMapID")) or rawget(root,"parentMapID")~=947
+            or safe(token.city,origin.map)~=false or safe(token.city,goal.map)~=false
+            or safe(token.endpoint,goal,world)~=true then return false end
+    end
     local z,w,x,y=currentFloorSample()
     if not (finite(z) and w==world and (x-saved.floorX)^2+(y-saved.floorY)^2<=.03^2
         and math.abs(z-saved.floorZ)<=.10) then return false end
@@ -2616,7 +2651,7 @@ function AT.CanHoldStationaryNativePin(path,origin,goal,rawChart)
     local zz,ww,xx,yy=currentFloorSample()
     return finite(zz) and ww==world and math.abs(zz-z)<=.01
         and (xx-x)^2+(yy-y)^2<=.01^2 and onGround() and bestAbsent()
-        and context() and stockPinCurrent() and providerCurrent()
+        and context() and pinCurrent() and providerCurrent()
 end
 
 -- A held paint can outlive map coordinates briefly, but not positive
@@ -4353,15 +4388,34 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
             rawPin=state.rawPin,nativeProjection=state.nativeProjection,road=state.road,autoAuthority=state.autoAuthority}
-        if quest==WAYPOINT_ID and state.road==false and state.nativeOwner and not state.openOwner
-            and state.best and state.nativeRawChart==state.best.map then
-            local maps=C_Map
-            local _,build=safe(GetBuildInfo)
-            if maps and clean(build) and (build=="71139" or build=="71309" or build=="71346") then
-                lastPublished.stationaryStock={maps=maps,db=AT.db,character=AT.char,build=build,
-                    best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
-                    forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
-                    body=UnitPosition,vector=CreateVector2D,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
+        if quest==WAYPOINT_ID and state.road==false and state.best then
+            local open=state.openOwner and not state.nativeOwner and state.nativeRawChart==nil
+                and exactDryRetryGoal(cache.directManualRaw,state.best) and exactDryRetryGoal(state.openOwner,state.best)
+                and rawequal(state.openOwner,openMapWalkOwner) and not state.nativeProjection
+            local stock=state.nativeOwner and not state.openOwner and state.nativeRawChart==state.best.map
+            if open or stock then
+                local maps=C_Map
+                local _,build=safe(GetBuildInfo)
+                if maps and clean(build) and (build=="71139" or build=="71309" or build=="71346") then
+                    local token={maps=maps,db=AT.db,character=AT.char,build=build,
+                        best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,info=maps.GetMapInfo,
+                        forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
+                        body=UnitPosition,vector=CreateVector2D,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
+                    if stock then lastPublished.stationaryStock=token else
+                        token.open,token.epoch,token.module,token.reader=state.openOwner,nativePinPlacementRevision,openMapOwner,openMapReader
+                        token.api,token.addon,token.resolver=OpenMapAPI,OpenMap,openMapResolverSeen
+                        local atlas=AT.NQTDB
+                        local worlds=atlas and atlas.RouteWorlds
+                        local terrain=worlds and finite(state.originWorld) and worlds[state.originWorld]
+                        if terrain then
+                            token.atlas,token.worlds,token.terrain,token.tiles=atlas,worlds,terrain,terrain.tiles
+                            token.components,token.hazards=atlas.DryComponents,atlas.FactionSettlementHazards
+                            token.city,token.ground,token.endpoint=maps.IsCityMap,AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
+                            token.pinProof=AT.GetDirectOpenMapWalkProjectionOwner
+                            lastPublished.stationaryOpen=token
+                        end
+                    end
+                end
             end
         end
         if not state.turnIn and not state.road and exactDryRetryGoal(state.autoAuthority,state.best) then

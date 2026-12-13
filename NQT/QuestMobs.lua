@@ -4992,6 +4992,14 @@ end
 -- read-only aide separate from mob, loot, route and turn-in proof tables.
 -- Pinned 71139/71309/71346 English Forever quest cache; see README (CC BY 4.0).
 local mountInspections={
+    -- Exact signed, current-context mount previews absent from the original
+    -- table. Supported by the specific pinned enUS Forever 71139/71309/71346
+    -- quest-cache witnesses (Efficient Games CC BY 4.0); current scope varies.
+    [99210]={"An Epic Ride","0000000000000004","Alliance","Dun Morogh",nil,{[71309]=true},1,{{"swift gray ram",479625,276737,0},{"swift brown ram",479626,276779,1},{"swift white ram",479627,276783,2}},true},
+    [99211]={"An Epic Ride","0000000000000010","Horde","Tirisfal Glades",nil,{[71139]=true,[71309]=true,[71346]=true},85,{{"ochre skeletal warhorse",479628,276793,1},{"purple skeletal warhorse",479629,276797,2},{"green skeletal warhorse",479630,276796,3}},true},
+    [99213]={"An Epic Ride","0000000000000001","Alliance","Elwynn Forest",nil,{[71139]=true,[71346]=true},12,{{"swift brown steed",479638,276785,3},{"swift palomino",479639,276786,4},{"swift white steed",479640,276787,5}},true},
+    [99218]={"An Epic Ride","0000000000000080","Horde","Durotar",nil,{[71139]=true,[71309]=true},14,{{"swift blue raptor",479653,276803,0},{"swift olive raptor",479654,276800,1},{"swift orange raptor",479655,276801,2}},true},
+    [99366]={"An Epic Ride","0000000000000001","Alliance","Elwynn Forest",nil,{[71139]=true,[71309]=true},12,{{"swift brown steed",480031,276888,3},{"swift palomino",480032,276890,4},{"swift white steed",480033,276889,5}},true},
     [95511]={"Your First Feline Friend","0000000000000008","Alliance","Darnassus","Lelanai",{[71139]=true,[71309]=true,[71346]=true},1657,{{"inspect the striped frostsaber",470820,261529},{"inspect the striped nightsaber",470842,261578},{"inspect the spotted frostsaber",470844,261579},{"inspect the striped dawnsaber",473469,265472}}},
     [96982]={"Your First Riding Kodo","0000000000000020","Horde","Mulgore","Harb Clawhoof",{[71139]=true,[71309]=true,[71346]=true},215,{{"grey riding kodo",474645,267226},{"brown riding kodo",474646,267227},{"white riding kodo",474647,267216}}},
     [96989]={"Your First Riding Raptor","0000000000000080","Horde","Durotar","Zjolnir",{[71139]=true,[71309]=true,[71346]=true},14,{{"emerald riding raptor",474663,267291},{"turquoise riding raptor",474664,267297},{"violet riding raptor",474665,267298}}},
@@ -5030,6 +5038,23 @@ function AT.GetRankQuestMountInspection(qid,list,ready)
     local ok,_,_,race=pcall(UnitRace,"player")
     if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
         or value(AT.QuestCatalogRaceAllows,p[2],race,faction=="Horde" and 2 or 1)~=true then return end
+    -- For these new look-alike variants, an unreadable state or stale live
+    -- log row cannot prove an open/ready inspection session.
+    if p[9] then
+        if title~=p[1] then return end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+            local reader=Q[key]
+            if type(reader)=="function" then
+                local ok,state=pcall(reader,qid)
+                if not ok or not (public(state,"boolean") and not state or public(state,"number") and state==0) then return end
+            elseif reader~=nil then return end
+        end
+        local index=value(Q.GetLogIndexForQuestID,qid)
+        local info=pos(index) and value(Q.GetInfo,index)
+        if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+            or not public(info.title,"string") or info.title~=p[1]
+            or not (public(info.isHidden,"nil") or public(info.isHidden,"boolean") and not info.isHidden) then return end
+    end
     if ready then list=value(Q and Q.GetQuestObjectives,qid) end
     local previews=p[8]
     if not public(list,"table") or #list~=#previews then return end
@@ -5058,7 +5083,10 @@ function AT.GetRankQuestMountInspection(qid,list,ready)
         for m,r in ipairs(previews) do
             if caption==r[1] and nativeActionIdentity(o,fieldRecordFields,r[2])
                 and nativeActionIdentity(o,fieldGenericSubject,r[3])
-                and nativeActionIdentity(o,fieldNPCSubject,r[3]) then
+                and nativeActionIdentity(o,fieldNPCSubject,r[3])
+                and (not p[9] or nativeActionIdentity(o,{"questID","questId"},qid)
+                    and nativeActionIdentity(o,{"storageIndex"},r[4])
+                    and nativeActionIdentity(o,{"typeID","typeId"},3)) then
                 if index then return end
                 index=m
             end
@@ -5068,6 +5096,8 @@ function AT.GetRankQuestMountInspection(qid,list,ready)
         finished=finished+count
     end
     local nativeReady=value(Q and Q.ReadyForTurnIn,qid)
+    if p[9] and not (public(nativeReady,"boolean") or public(nativeReady,"number")
+        and (nativeReady==0 or nativeReady==1)) then return end
     local nativeComplete=nativeReady==true or nativeReady==1
     if nativeComplete and finished~=#previews or ready and not nativeComplete then return end
     if finished==#previews then
