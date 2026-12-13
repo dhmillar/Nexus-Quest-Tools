@@ -3680,7 +3680,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
             or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
             or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
-            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
+            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput()
+            or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput(true) then
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
         elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
@@ -10295,13 +10296,38 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     -- Explicit Leveling-tab entry can precede QUEST_* notifications.
     -- A bad/empty chart response does not revoke a confirmed old offer.
-    function w:HasFreshLevelingProspectInput()
+    function w:HasFreshLevelingProspectInput(compareNewOnly)
         local s,Q=autoProspectSnapshot(self)
         if not s then return false end
+        -- Compare is a foreground read, not consent to replace a pinned
+        -- itinerary or to rescan distant zones just because the Board opens.
+        if compareNewOnly and (prospectCensus~=s or desk.census~=s or not desk:IsVisible()
+            or desk.focus or desk.reading or desk.pickupHandoff or areaChoice or nextAreaPreviewRecord
+            or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent()
+            or not id(questlogSlots(Q,s))) then return false end
         local function gainedLocalOffer(chart,previous)
             if type(previous)~="string" or #previous>32768 then return false end
             local list=read(Q.GetQuestsOnMap,chart)
             if type(list)~="table" or #list==0 or #list>128 then return false end
+            local earlier
+            if compareNewOnly then
+                earlier={}
+                for number in previous:gmatch("(%d+):[^\n]*") do earlier[tonumber(number)]=true end
+            end
+            local function compareCandidate(p)
+                if not compareNewOnly then return true end
+                local q=p.questID
+                -- Only a new, explicit, current-chart pickup can wake the
+                -- single normal census. Neither this marker nor a cold
+                -- native result grants eligibility, XP, or a route.
+                return not earlier[q] and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+                    and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
+                    and ordinary(p.childDepth) and (p.childDepth==nil or p.childDepth==0)
+                    and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
+                    and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1
+                    and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true
+            end
             local usable={}
             for _,p in ipairs(list) do
                 if ordinary(p) and type(p)=="table" and id(p.questID)
@@ -10314,8 +10340,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     and ordinary(p.inProgress) and (p.inProgress==nil or p.inProgress==false)
                     and ordinary(p.isHidden) and (p.isHidden==nil or p.isHidden==false)
                     and ordinary(p.isOnQuest) and (p.isOnQuest==nil or p.isOnQuest==false)
-                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false) then
-                    usable[#usable+1]=p
+                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false)
+                    and compareCandidate(p) then usable[#usable+1]=p
                 end
             end
             local nextKey=read(AT.LevelingOfferKey,usable)
@@ -10327,7 +10353,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         if gainedLocalOffer(s.currentMap,s.offerKey) or s.rawPlayerMap~=s.currentMap
             and gainedLocalOffer(s.rawPlayerMap,s.microKey) then return true end
-        return self:HasFreshLevelingPickupPhaseInput(s,Q)
+        return not compareNewOnly and self:HasFreshLevelingPickupPhaseInput(s,Q) or false
     end
     -- Compare reuses Leveling's exact, bounded acceptance/redemption
     -- checks. It need not re-query a map to drop a stale offer from its

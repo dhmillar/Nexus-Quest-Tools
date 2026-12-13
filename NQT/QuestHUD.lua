@@ -5802,10 +5802,72 @@ local function difficulty(row)
     return field(native,"r"),field(native,"g"),field(native,"b")
 end
 
+local function rewardVisible(region)
+    local visible=call(region and region.IsVisible,region)
+    return is(visible,"boolean") and visible
+end
+
+local function liveRewardCreature()
+    local exists,isPlayer=call(UnitExists,"questnpc"),call(UnitIsPlayer,"questnpc")
+    return is(exists,"boolean") and exists and is(isPlayer,"boolean") and not isPlayer
+end
+
+local function readyRewardPane()
+    local frame,panel,button=QuestFrame,QuestFrameRewardPanel,QuestFrameCompleteQuestButton
+    local info,rewards=QuestInfoFrame,QuestInfoRewardsFrame
+    if not rewardVisible(frame) or not rewardVisible(panel) or not rewardVisible(button)
+        or field(info,"acceptButton")~=button or field(info,"rewardsFrame")~=rewards
+        or not rewardVisible(rewards) then return end
+    for _,key in ipairs({"questLog","mapView"}) do
+        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
+    end
+    return rewards
+end
+
+local function liveReadyRewardXP(row)
+    if not row.complete or row.failed or not Q or type(GetRewardXP)~="function" then return end
+    local version,build=call(GetBuildInfo)
+    if not is(version,"string") or version~="1.60.1"
+        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
+    local rewards=readyRewardPane()
+    local frame=field(rewards,"XPFrame")
+    local label=field(frame,"ValueText")
+    if not rewardVisible(frame) or not rewardVisible(label) then return end
+    local owner,settings,shown=AT.char,AT.db,call(label.GetText,label)
+    local qid,title=call(GetQuestID),call(GetTitleText)
+    if not id(qid) or qid~=row.id or not is(title,"string") or title~=row.title
+        or not is(shown,"string") or shown=="" or #shown>40 then return end
+    local index=readReadyLogIndex(row)
+    if not index then return end
+    local player,actor,level=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
+    if not is(player,"string") or not player:match("^Player%-%d+%-%x+$")
+        or not is(actor,"string") or not actor:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")
+        or not id(level) or not liveRewardCreature() then return end
+
+    -- This is the same query the native reward panel uses, not a quest-log
+    -- selection. Match its visibly rendered number; ignore cold or zero XP.
+    local xp=call(GetRewardXP)
+    local formatted=id(xp) and xp<=2147483647 and call(BreakUpLargeNumbers,xp)
+    if not is(formatted,"string") or formatted~=shown or AT.char~=owner or AT.db~=settings
+        or not lifecycle.wants() or settings.questHUDCollapsed or readyRewardPane()~=rewards
+        or field(rewards,"XPFrame")~=frame or field(frame,"ValueText")~=label then return end
+    local q,t=call(GetQuestID),call(GetTitleText)
+    local p,g,l=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
+    local current=call(label.GetText,label)
+    if not id(q) or q~=qid or not is(t,"string") or t~=title
+        or not is(p,"string") or p~=player or not is(g,"string") or g~=actor
+        or not id(l) or l~=level or not is(current,"string") or current~=shown
+        or not rewardVisible(frame) or not rewardVisible(label) or not liveRewardCreature()
+        or readReadyLogIndex(row)~=index then return end
+    lifecycle.nativeReadyRewardPainted=true
+    return xp
+end
+
 local function questXPLabel(row)
     if row.partyOnly then return end
-    -- Use the client's character-specific reward without changing the selected quest.
-    local xp=call(GetQuestLogRewardXP,row.id)
+    -- Keep the character's normal by-ID value except while the exact live
+    -- ready reward dialog proves a different current reward.
+    local xp=liveReadyRewardXP(row) or call(GetQuestLogRewardXP,row.id)
     if not is(xp,"number") then xp=call(Q and Q.GetQuestRewardXP,row.id) end
     if not id(xp) then return end
     if xp<1000 then return tostring(xp).." XP" end
@@ -6720,6 +6782,7 @@ local function arrange()
     drawTree("completed","Completed",completed)
     local feeView={maximum=0}
     lifecycle.feeView=feeView
+    lifecycle.nativeReadyRewardPainted=nil
     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
     lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
     if type(AT.ReadRankCampingBaseSkill)=="function" then
@@ -7127,6 +7190,7 @@ function AT.RefreshQuestHUD()
         lifecycle.stopRankCombatArea()
         lifecycle.clockStop()
         lifecycle.feeView=nil
+        lifecycle.nativeReadyRewardPainted=nil
         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
         lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
     end
@@ -7651,9 +7715,18 @@ function AT.InitQuestHUD()
     local watcher=CreateFrame("Frame")
     lifecycle.watcher=watcher
     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
+        "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
+        if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
+            or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
+            if hud:IsShown() and not AT.db.questHUDCollapsed
+                and (lifecycle.nativeReadyRewardPainted or (event=="QUEST_ITEM_UPDATE" and readyRewardPane())) then
+                pushRefresh()
+            end
+            return
+        end
         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
         if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end

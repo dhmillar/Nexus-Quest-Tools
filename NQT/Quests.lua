@@ -1373,14 +1373,26 @@ end
 
 -- A paid transition needs agreeing stock readers and one actual named
 -- same-zone receiver. The recorded NPC only corroborates, never supplies XY.
-readPaidSuccessorPoint=function(t,id,points)
+readPaidSuccessorPoint=function(t,id,points,paintOnly)
     local log,map=C_QuestLog,t.map
     if log~=Q or call(log.IsOnQuest,id)~=true or call(log.ReadyForTurnIn,id)~=true
         or call(log.IsFailed,id)~=false or call(log.IsQuestDisabledForSession,id)~=false
         or AT.IsQuestExcluded(id) then return end
-    local x,y=call(log.GetNextWaypointForMap,id,map)
-    local native,u,v=call(log.GetNextWaypoint,id)
-    if native~=map or not xyValid(x,y) or x~=u or y~=v then return end
+    local x,y,native,u,v
+    local packet="paired"
+    if paintOnly then
+        local scoped,global
+        scoped,x,y=pcall(log.GetNextWaypointForMap,id,map)
+        global,native,u,v=pcall(log.GetNextWaypoint,id)
+        if not (scoped and global and ordinary(x) and ordinary(y) and ordinary(native) and ordinary(u) and ordinary(v)) then return end
+        if x==nil and y==nil and native==nil and u==nil and v==nil then packet="poi" end
+    else
+        x,y=call(log.GetNextWaypointForMap,id,map)
+        native,u,v=call(log.GetNextWaypoint,id)
+    end
+    -- Paid progression still requires the original paired waypoint
+    -- packet. Only a read-only paint can use a typed ready POI alone.
+    if packet=="paired" and (native~=map or not xyValid(x,y) or x~=u or y~=v) then return end
     points=points or call(log.GetQuestsOnMap,map)
     if not isType(points,"table") or #points>256 then return end
     local found
@@ -1392,8 +1404,12 @@ readPaidSuccessorPoint=function(t,id,points)
             if found then return end
             local ok,px,py=readableMovingNative(row,{quest=id,map=map})
             local hidden,indicator=rawget(row,"isHidden"),rawget(row,"isMapIndicatorQuest")
-            if not (ok and px==x and py==y and ordinary(hidden) and (hidden==nil or hidden==false)
+            if not (ok and ordinary(hidden) and (hidden==nil or hidden==false)
                 and ordinary(indicator) and (indicator==nil or indicator==false)) then return end
+            if packet=="poi" then
+                if indicator~=false or px==0 and py==0 then return end
+                x,y=px,py
+            elseif px~=x or py~=y then return end
             found=true
         end
     end
@@ -1415,7 +1431,7 @@ readPaidSuccessorPoint=function(t,id,points)
             actor=ref[5]
         end
     end
-    if actor then return x,y end
+    if actor then return x,y,packet end
 end
 
 function AT.GetFirstNativeReadyBodyOrigin(t)
@@ -2019,6 +2035,7 @@ function AT.CaptureOpenMapStaticReadyPaint(id,point)
     if not (build=="71139" or build=="71309" or build=="71346") or side~="Alliance" and side~="Horde" then return end
     local t={quest=id,map=point.map,point=a,db=AT.db,owner=AT.char,side=side,build=build}
     local px,py=point.x,point.y
+    local packet
     local poi,scoped,global=Q.GetQuestsOnMap,Q.GetNextWaypointForMap,Q.GetNextWaypoint
     local function current()
         return rawequal(focusTurnIn,a) and ownedSuper==id and not focusFromOrder and not manualHUDQuest
@@ -2029,10 +2046,12 @@ function AT.CaptureOpenMapStaticReadyPaint(id,point)
     end
     return function()
         if not current() then return false end
-        -- This existing verifier requires paired exact native waypoints,
-        -- a sole non-hidden ready POI and one named faction-side recipient.
-        local x,y=readPaidSuccessorPoint(t,id)
-        return x==px and y==py and current()
+        -- The exact current ready POI and named recipient are required
+        -- in either case. Never mix two evidence forms during a draw.
+        local x,y,source=readPaidSuccessorPoint(t,id,nil,true)
+        if x~=px or y~=py or packet and packet~=source or not current() then return false end
+        packet=source
+        return true
     end
 end
 
