@@ -1,6 +1,7 @@
 local _, AT = ...
 local active, driver, preview, previewPending
 local tracked, drawn = {}, {}
+local pendingLayout, layoutScheduled = {}, false
 local widgets = setmetatable({}, {__mode = "k"})
 local events = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
@@ -267,6 +268,31 @@ local function update(unit)
     return mode == "native" and "submitted_native" or "submitted", source
 end
 
+local function updateInitialLayout(unit, plate)
+    pendingLayout[unit] = nil
+    local result = update(unit)
+    if result ~= "plater_pending" or not eligible(unit) then return end
+    local after = field(C_Timer, "After")
+    if type(after) ~= "function" then return end
+    -- Plater can finish its own ADD handler later in the same dispatch.
+    -- Recheck exact still-visible bindings once after it, never poll.
+    pendingLayout[unit] = plate
+    if layoutScheduled then return end
+    layoutScheduled = true
+    if not pcall(after, 0, function()
+        local batch = pendingLayout
+        pendingLayout, layoutScheduled = {}, false
+        if not active then return end
+        for nameplate, expected in pairs(batch) do
+            if tracked[nameplate] and plateFor(nameplate) == expected then
+                update(nameplate)
+            end
+        end
+    end) then
+        pendingLayout, layoutScheduled = {}, false
+    end
+end
+
 local function updateTracked()
     for unit in pairs(tracked) do update(unit) end
 end
@@ -304,7 +330,7 @@ local function clear()
     clearPreview()
     for unit in pairs(drawn) do hide(unit) end
     for _, widget in pairs(widgets) do resetDocks(widget) end
-    tracked = {}
+    tracked, pendingLayout = {}, {}
 end
 
 local function seedVisible()
@@ -325,7 +351,7 @@ local function seedVisible()
             if not tracked[unit] and plateFor(unit) then tracked[unit] = true end
         end
     end
-    updateTracked()
+    for unit in pairs(tracked) do updateInitialLayout(unit, plateFor(unit)) end
 end
 
 local function process(_, event, unit)
@@ -338,12 +364,12 @@ local function process(_, event, unit)
             resetDocks(widgets[plate])
             resetDocks(widgets[activePlaterFrame(plate)])
             tracked[unit] = true
-            update(unit)
+            updateInitialLayout(unit, plate)
         end
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if token(unit) then
             hide(unit)
-            tracked[unit] = nil
+            tracked[unit], pendingLayout[unit] = nil, nil
             if preview and preview.unit == unit then clearPreview() end
         end
     elseif event == "PLAYER_LEAVING_WORLD" then

@@ -15,6 +15,7 @@ local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
 local taxiManual,manualTaxiWake
 local watchingTaxiReturn=false
+local worldRetread
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -1535,16 +1536,174 @@ local function minimapRetread(d,high,highFraction,knownSeg,knownFraction)
     return best,bestFraction,bestDistance
 end
 
+
+-- Separate the visual start of a real retread from the authoritative
+-- forward trim. Only the displayed part of an unchanged signed path is
+-- moved; arrival, distance, pin state and routing work keep their scope.
+local function worldRetreadPhase()
+    local map=WorldMapFrame
+    local function off(fn,...)
+        local a=call(fn,...)
+        return ordinary(a) and a==false
+    end
+    local visible=ordinary(map) and map and call(map.IsVisible,map)
+    local blocked=call(AT.GetWalkingTravelSuspension)
+    return ordinary(visible) and visible==true and ordinary(blocked) and blocked==nil
+        and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+end
+
+local function worldRetreadPoint(p)
+    return ordinary(p) and type(p)=="table" and finite(p.map) and p.map>0 and frac(p.x,p.y)
+        and (p.x~=0 or p.y~=0)
+end
+
+local function worldRetreadOwner(d)
+    local map=C_Map
+    local nav,source=call(AT.GetWalkingNavigationID)
+    local target,open,chart=call(AT.GetSelectedUserWaypoint)
+    local _,revision=call(AT.GetSignedOverviewPinEpoch)
+    local selected=d.selected
+    if not (finite(nav) and nav==-1 and ordinary(source) and source=="waypoint" and finite(revision)
+        and ordinary(open) and ordinary(chart) and worldRetreadPoint(target) and worldRetreadPoint(selected) and target.map==selected.map
+        and target.x==selected.x and target.y==selected.y
+        and call(AT.DoesPublishedWaypointMatch,d.path,open,chart)==true
+        and call(AT.IsActiveTownServiceWaypoint,target)==false) then return end
+    local placed=call(map.HasUserWaypoint)
+    if not ordinary(placed) then return end
+    if finite(chart) and open==nil then
+        local raw=call(AT.GetNativeUserWaypoint)
+        if not worldRetreadPoint(raw) or raw.map~=chart or placed~=true
+            or call(AT.IsActiveTownServiceWaypoint,raw)~=false then return end
+        return revision,chart,nil,raw
+    end
+    if chart~=nil or not ordinary(open) or type(open)~="table" or placed~=false then return end
+    if type(map.GetUserWaypoint)~="function" then return end
+    local read,native=pcall(map.GetUserWaypoint)
+    if read and ordinary(native) and native==nil then return revision,nil,open,target end
+end
+
+local function visualRetread(d,segment,fraction,best,high,atHigh)
+    local path=d.path
+    if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.caveStaging or path.roadAware~=false
+        or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
+        or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.questSurveyPhase
+        or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach
+        or path.signedAlternative or segment>high or segment==high and fraction>=atHigh then
+        worldRetread=nil;return
+    end
+    local old=worldRetread
+    worldRetread=nil
+    local sums,points=path.cumulativeYards,path.waypoints
+    if not ordinary(sums) or type(sums)~="table" or #sums~=#points then return end
+    local a,b=sums[segment],sums[segment+1]
+    if not finite(a) or not finite(b) or a<0 or b<=a then return end
+    local arc=a+(b-a)*fraction
+    local h,n=sums[high],sums[high+1]
+    if not finite(h) or not finite(n) or n<=h then return end
+    local setback=h+(n-h)*atHigh-arc
+    if setback<1.25 or setback>46 or not worldRetreadPhase() then return end
+    local actual,progress=minimapRetread(d,high,atHigh,segment,fraction)
+    local displayable=actual==segment and math.abs(progress-fraction)<=.02
+    local maps,body=C_Map,UnitPosition
+    local from=d.origin;local map=from.map
+    if type(body)~="function" or not maps or d.rawPlayerChart~=map
+        or call(maps.GetBestMapForUnit,"player")~=map or call(maps.IsCityMap,map)~=false then return end
+    local now=call(GetTime)
+    local side=call(UnitFactionGroup,"player")
+    if not (finite(now) and ordinary(side) and (side=="Alliance" or side=="Horde") and AT.char and AT.db) then return end
+    local build=select(2,call(GetBuildInfo))
+    if not ordinary(build) or (build~="71139" and build~="71309" and build~="71346") then return end
+    local revision,stock,open,raw=worldRetreadOwner(d)
+    if not finite(revision) or not raw then return end
+    local info=call(maps.GetMapInfo,map)
+    if not ordinary(info) or type(info)~="table" then return end
+    local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    if not (finite(id) and id==map and finite(kind) and kind==zone and finite(parent)
+        and (parent==1414 or parent==1415)) then return end
+    local ok,wx,wy,z,w=pcall(body,"player")
+    if not (ok and finite(wx) and finite(wy) and finite(z) and finite(w) and w==(parent==1415 and 0 or 1)
+        and (wx~=0 or wy~=0)) then return end
+    local function xy(v)
+        if ordinary(v) and v then return call(v.GetXY,v) end
+    end
+    local x,y=xy(call(maps.GetPlayerMapPosition,map,"player"))
+    if not frac(x,y) or x~=from.x or y~=from.y or x==0 and y==0 then return end
+    local fw,vec=call(maps.GetWorldPosFromMapPos,map,call(CreateVector2D,x,y))
+    local ax,ay=xy(vec)
+    if not (finite(fw) and fw==w and finite(ax) and finite(ay) and (ax-wx)^2+(ay-wy)^2<=.10^2) then return end
+    local back,pos=call(maps.GetMapPosFromWorldPos,w,call(CreateVector2D,wx,wy),map)
+    local bx,by=xy(pos)
+    if not finite(back) or back~=map or not frac(bx,by)
+        or ((bx-x)*d.w)^2+((by-y)*d.h)^2>.10^2
+        or call(AT.IsRecoveredWaypointOriginGround,from,w,wx,wy,z)~=true then return end
+    local next={path=path,map=map,at=now,arc=arc,i=segment,segment=segment,fraction=fraction,
+        body=body,maps=maps,side=side,build=build,world=w,x=wx,y=wy,z=z,u=x,v=y,char=AT.char,db=AT.db,
+        revision=revision,stock=stock,open=open,raw={map=raw.map,x=raw.x,y=raw.y},
+        best=maps.GetBestMapForUnit,position=maps.GetPlayerMapPosition,
+        forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,
+        get=maps.GetUserWaypoint,has=maps.HasUserWaypoint}
+    worldRetread=next
+    if not displayable or not old or not rawequal(old.path,path) or old.map~=map or old.side~=side or old.build~=build or old.world~=w
+        or not rawequal(old.char,next.char) or not rawequal(old.db,next.db)
+        or not rawequal(old.maps,maps) or not rawequal(old.body,body) or not rawequal(old.best,next.best)
+        or not rawequal(old.position,next.position) or not rawequal(old.forward,next.forward)
+        or not rawequal(old.inverse,next.inverse) or not rawequal(old.info,next.info)
+        or not rawequal(old.get,next.get) or not rawequal(old.has,next.has)
+        or old.revision~=revision or old.stock~=stock or not rawequal(old.open,open)
+        or old.raw.map~=raw.map or old.raw.x~=raw.x or old.raw.y~=raw.y
+        or now<=old.at or now-old.at>.52 or math.abs(old.i-segment)>2 then return end
+    local delta=old.arc-arc
+    local moved=(old.x-wx)^2+(old.y-wy)^2
+    -- Two actual scoped positions must walk back along a contiguous
+    -- reciprocal leg. A one-tick jump/rotation does not establish it.
+    local reverse=delta>=.50 and delta<=8 and moved>=.35^2 and moved<=8^2
+    local keep=old.active and math.abs(delta)<=8 and moved<=8^2
+    if reverse or keep then
+        next.active=true
+        return next
+    end
+end
+
+local function worldRetreadPaint(d,t)
+    local now=call(GetTime)
+    if not t or not t.active or not rawequal(t,worldRetread) or not finite(now) or now<t.at or now-t.at>.52
+        or not worldRetreadPhase() or not rawequal(t.maps,C_Map)
+        or not rawequal(t.body,UnitPosition) or not rawequal(t.char,AT.char) or not rawequal(t.db,AT.db)
+        or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
+        or not rawequal(t.best,t.maps.GetBestMapForUnit) or not rawequal(t.position,t.maps.GetPlayerMapPosition)
+        or not rawequal(t.forward,t.maps.GetWorldPosFromMapPos) or not rawequal(t.inverse,t.maps.GetMapPosFromWorldPos)
+        or not rawequal(t.info,t.maps.GetMapInfo) or not rawequal(t.get,t.maps.GetUserWaypoint)
+        or not rawequal(t.has,t.maps.HasUserWaypoint) then return end
+    local side=call(UnitFactionGroup,"player")
+    local map=call(t.best,"player")
+    local _,build=call(GetBuildInfo)
+    if not ordinary(side) or side~=t.side or not finite(map) or map~=t.map
+        or not ordinary(build) or build~=t.build then return end
+    local revision,stock,open,raw=worldRetreadOwner(d)
+    if revision~=t.revision or stock~=t.stock or not rawequal(open,t.open) or not raw
+        or raw.map~=t.raw.map or raw.x~=t.raw.x or raw.y~=t.raw.y then return end
+    local point=call(t.position,t.map,"player")
+    if not ordinary(point) or not point then return end
+    local u,v=call(point.GetXY,point)
+    if not frac(u,v) or u~=t.u or v~=t.v then return end
+    local ok,x,y,z,w=pcall(t.body,"player")
+    return ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
+        and z==t.z and (x-t.x)^2+(y-t.y)^2<=.10^2
+end
+
 local function walk(d, scale, xLimit, yLimit, mask)
     if d.path ~= currentPath then
         currentPath,cursor,currentProjectionMap=d.path,1,nil
+        worldRetread=nil
         trimSegment,trimFraction=nil,nil
     end
     if currentProjectionMap~=d.origin.map then
         currentProjectionMap,projected,measure,projectionWaitAt=d.origin.map,{},nil,nil
     end
     local count = #d.path.waypoints
-    if count < 2 then return 0 end
+    if count < 2 then worldRetread=nil;return 0 end
     local candidate, fraction, best, cursorFraction, cursorOffsetSquared
     local nearbyIncomplete
     local function scan(first,last,checkLocal)
@@ -1653,6 +1812,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
     local liveSegment,liveFraction=candidate,fraction
     candidate,fraction=trimSegment,trimFraction
     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
+    mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
     if not scale then return end -- World-map snapshot does not need a drawable minimap.
     -- A real reversal can put the high-water trim beyond the safe join cap.
     -- Repaint the verified retread only on the minimap; keep world progress,
@@ -2198,6 +2358,7 @@ end
 local function draw()
     travelDetail,mapRoute=nil,nil
     if not (frame and Minimap and AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
+        worldRetread=nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
         lastWalkAt,lastWalkMap=nil,nil
@@ -2234,11 +2395,13 @@ local function draw()
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then
+        worldRetread=nil
         setTaxiRouteReceipts(nil)
         routeStatus="no_quest"; hide(); return
     end
     local ok,d,reason,gapMap,pausedChart,observedTaxi=pcall(data,quest)
     if not ok or not d then
+        worldRetread=nil
         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
             and wasLocalReadyHandoffOrigin(oldPaint,old,oldSource,gapMap) then
             -- The new ready role was ranked before the map position
@@ -2298,6 +2461,7 @@ local function draw()
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         routeStatus="cave_staging"
+        worldRetread=nil
         mapRoute={quest=quest,selected=d.selected,caveStaging=true}
         hide();return
     end
@@ -2320,6 +2484,7 @@ local function draw()
     if d.minimapProjection then minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards()) end
     -- No verified route means no geometry.
     if not d.path then
+        worldRetread=nil
         -- A single display POI can be absent even when the walking planner
         -- found an exact or verified alternate hand-in. Only label it
         -- missing when the planner also has no objective. An estimate
@@ -2453,7 +2618,13 @@ refresh=function()
         if AT.HidePinnedFerryCard then pcall(AT.HidePinnedFerryCard) end
     elseif AT.UpdatePinnedFerryCard then pcall(AT.UpdatePinnedFerryCard,routeStatus,statusQuest) end
     if AT.RenderWorldQuestRoute then
-        local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, mapRoute)
+        local visual=mapRoute
+        local proof=mapRoute and mapRoute.worldRetread
+        if proof and routeStatus=="routed" and call(worldRetreadPaint,mapRoute,proof)==true then
+            visual={path=mapRoute.path,selected=mapRoute.selected,quest=mapRoute.quest,
+                segment=proof.segment,fraction=proof.fraction,caveStaging=mapRoute.caveStaging}
+        end
+        local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, visual)
         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
             drawFailure="world map: " .. mapError:sub(1,125)
         end
@@ -2481,7 +2652,7 @@ stopRoute=function()
     arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost=nil,nil,nil,nil,nil,nil
     painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt=nil,nil,nil,nil,nil
     lastWalkAt,lastWalkMap,metadata,travelDetail,measure,mapRoute=nil,nil,nil,nil,nil,nil
-    statusQuest,selectionSource,distanceSource,drawFailure,newFocusPose=nil,nil,nil,nil,nil
+    statusQuest,selectionSource,distanceSource,drawFailure,newFocusPose,worldRetread=nil,nil,nil,nil,nil,nil
     routeStatus="disabled"
     lastRefreshAt=nil
     hide()
