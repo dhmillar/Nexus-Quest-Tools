@@ -1747,6 +1747,131 @@ local function captureControllerTownWalk(pad,path,goal,rawChart,openOwner)
     end
 end
 
+-- The native stock pin and OpenMap's read-only echo can show the same
+-- already-solved dry transport approach. Neither supplies a ride,
+-- deck, berth, or different waypoint.
+local function captureControllerNativeStage(pad,path,goal,openOwner,rawChart)
+    if openOwner~=nil or not clean(goal) or type(goal)~="table" or not finite(rawChart)
+        or rawChart~=goal.map or not fraction(goal.x,goal.y) or path.roadAware~=false then return end
+    local lift,tower=path.freewindApproach,path.gromgolApproach
+    if not clean(lift) or not clean(tower) then return end
+    local source,validator,exactTower
+    if type(lift)=="table" and tower==nil and rawChart==1441 and (lift.stage==1 or lift.stage==2)
+        and lift.goal and lift.goal.openOwner==nil and lift.goal.openEpoch==nil then
+        source,validator=1441,AT.IsFreewindWalkStageCurrent
+    elseif type(tower)=="table" and lift==nil and rawChart==1411 and tower.source==nil
+        and not tower.direct285 and not tower.direct302 and tower.goal
+        and tower.goal.stageOpenOwner==nil and tower.goal.stageOpenEpoch==nil then
+        source,validator,exactTower=1434,AT.IsGromgolWalkStageCurrent,AT.GetGromgolStagePinWitness
+        if not clean(exactTower) or type(exactTower)~="function" then return end
+    else return end
+    local sign=lift or tower
+    if not sameTravelPoint(sign.goal,goal) or not clean(validator) or type(validator)~="function" then return end
+    local maps,ownerRead=pad.maps,AT.GetSignedOverviewPinEpoch
+    local addon,pinRead=OpenMap,pad.module.WaypointPoint
+    local resolve=addon and addon.GetModule
+    if not clean(pinRead) or type(pinRead)~="function" or not clean(resolve) or type(resolve)~="function" then return end
+    local manual,match,echo,rawRead=AT.GetManualTaxiWalkingPin,AT.DoesPublishedWaypointMatch,AT.IsNoncompetingOpenMapNativePin,
+        AT.GetNativeUserWaypoint
+    local owner,epoch=call(ownerRead)
+    local best,pose,forward,inverse,city=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,
+        maps.GetMapPosFromWorldPos,maps.IsCityMap
+    local get,has,body,vector=maps.GetUserWaypoint,maps.HasUserWaypoint,UnitPosition,CreateVector2D
+    local data=AT.NQTDB
+    local sourceWorld=source==1434 and 0 or 1
+    local worlds=data and data.RouteWorlds
+    local fromTerrain=worlds and worlds[sourceWorld]
+    local toTerrain=worlds and worlds[1]
+    local fromTiles,toTiles=fromTerrain and fromTerrain.tiles,toTerrain and toTerrain.tiles
+    local points,cost=path.waypoints,path.cumulativeYards
+    local gx,gy=goal.x,goal.y
+    if not (clean(owner) and type(owner)=="table" and finite(epoch) and epoch==pad.epoch and fromTiles and toTiles
+        and clean(points) and type(points)=="table" and #points>=2 and #points<=13
+        and clean(cost) and type(cost)=="table" and #cost==#points and cost[1]==0
+        and finite(path.yards) and path.yards>0 and cost[#points]==path.yards) then return end
+    local trace,previous={},-1
+    for i,p in ipairs(points) do
+        local d=cost[i]
+        if not clean(p) or type(p)~="table" or p.map~=source or not fraction(p.x,p.y) or not finite(d) or d<=previous then return end
+        trace[i]={p,p.x,p.y,d}
+        previous=d
+    end
+    local function still()
+        local now,e=call(ownerRead)
+        local _,build=call(GetBuildInfo)
+        return clean(build) and build=="71346" and finite(e) and e==epoch and rawequal(now,owner)
+            and rawequal(maps,C_Map) and rawequal(WorldMapFrame,pad.map)
+            and rawequal(AT.char,pad.character) and rawequal(AT.db,pad.settings)
+            and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false and AT.db.showQuestFlightAdvice~=false
+            and controllerWalkPhase() and call(InCombatLockdown)==false and call(UnitFactionGroup,"player")=="Horde"
+            and call(best,"player")==source and call(pad.api.Showing)=="pad"
+            and rawequal(OpenMapAPI,pad.api) and rawequal(OpenMap,addon) and rawequal(addon.GetModule,resolve)
+            and rawequal(pad.module.WaypointPoint,pinRead) and rawequal(call(resolve,addon,"worldmap",true),pad.module)
+            and rawequal(maps.GetMapInfo,pad.info) and rawequal(maps.IsCityMap,city)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,pose)
+            and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+            and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+            and rawequal(UnitPosition,body) and rawequal(CreateVector2D,vector)
+            and rawequal(ownerRead,AT.GetSignedOverviewPinEpoch) and rawequal(manual,AT.GetManualTaxiWalkingPin)
+            and rawequal(match,AT.DoesPublishedWaypointMatch) and rawequal(echo,AT.IsNoncompetingOpenMapNativePin)
+            and rawequal(rawRead,AT.GetNativeUserWaypoint)
+            and rawequal(validator,lift and AT.IsFreewindWalkStageCurrent or AT.IsGromgolWalkStageCurrent)
+            and (not exactTower or rawequal(exactTower,AT.GetGromgolStagePinWitness))
+            and rawequal(AT.NQTDB,data) and rawequal(data.RouteWorlds,worlds) and rawequal(worlds[sourceWorld],fromTerrain)
+            and rawequal(worlds[1],toTerrain) and rawequal(fromTerrain.tiles,fromTiles) and rawequal(toTerrain.tiles,toTiles)
+            and rawequal(path.freewindApproach,lift) and rawequal(path.gromgolApproach,tower)
+            and rawequal(sign.maps,maps) and rawequal(sign.character,pad.character)
+            and rawequal(path.waypoints,points) and rawequal(path.cumulativeYards,cost)
+            and #points==#trace and #cost==#trace and path.yards==trace[#trace][4]
+            and goal.map==rawChart and goal.x==gx and goal.y==gy and sameTravelPoint(sign.goal,goal)
+    end
+    local function rawCurrent()
+        local p=call(rawRead)
+        local n,e=call(ownerRead)
+        return sameTravelPoint(p,goal) and call(has)==true and rawequal(n,owner) and finite(e) and e==epoch
+    end
+    local function owns()
+        local p,n,e,k=call(manual,rawChart)
+        if not sameTravelPoint(p,goal) or not rawequal(n,owner) or not finite(e) or e~=epoch
+            or not clean(k) or k~="native" or call(match,path,nil,rawChart)~=true
+            or not controllerPinOwner(p,nil,rawChart) then return false end
+        local ok,id,x,y,own=pcall(pinRead)
+        return finite(id) and id==rawChart and call(echo,ok,id,x,y,own,p)==true and rawCurrent()
+    end
+    local function typed(i,kind,parent)
+        local row=call(pad.info,i)
+        if not clean(row) or type(row)~="table" then return false end
+        local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        return finite(a) and a==i and finite(b) and b==kind and finite(c) and c==parent
+    end
+    local function current()
+        local kinds=Enum and Enum.UIMapType
+        local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+        local root=sourceWorld==0 and 1415 or 1414
+        if not still() or not owns() or not typed(root,continent,947) or not typed(1414,continent,947)
+            or not typed(source,zone,root) or not typed(rawChart,zone,1414)
+            or call(city,source)~=false or call(city,rawChart)~=false then return false end
+        local u,v=travelXY(call(pose,source,"player"))
+        if not fraction(u,v) or u==0 and v==0 then return false end
+        local origin={map=source,x=u,y=v}
+        if call(validator,path,origin)~=true or exactTower and not sameTravelPoint(call(exactTower,goal,origin,false),goal)
+            or not owns() then return false end
+        local x,y=travelXY(call(pose,source,"player"))
+        local w,p=call(forward,source,call(vector,x,y))
+        local X,Y=travelXY(p)
+        local a,b,z,area=call(body,"player")
+        if x~=u or y~=v or not finite(w) or w~=sourceWorld or not finite(area) or area~=w
+            or not finite(a) or not finite(b) or not finite(z) or not finite(X) or not finite(Y)
+            or (a-X)^2+(b-Y)^2>.10^2 then return false end
+        for i,r in ipairs(trace) do
+            local p=points[i]
+            if not rawequal(p,r[1]) or not clean(p) or p.map~=source or p.x~=r[2] or p.y~=r[3] or cost[i]~=r[4] then return false end
+        end
+        return still() and rawCurrent()
+    end
+    if current() then return current end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
@@ -1883,6 +2008,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local padLift=clean(liftPin) and type(liftPin)=="table" and liftPin.map==1441
         and (lift.stage==1 or lift.stage==2) and clean(liftPin.openOwner)
         and type(liftPin.openOwner)=="table" and finite(liftPin.openEpoch)
+    if pad and walk and waypoint and (stage or lift) and not (padStage or padLift) then
+        local goal,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+        if sameTravelPoint(goal,snapshot.selected) then
+            pad.nativeStage=call(captureControllerNativeStage,pad,snapshot.path,goal,openOwner,rawChart)
+            if pad.nativeStage then padStage,padLift=stage~=nil,lift~=nil end
+        end
+    end
     -- The two exact layered coastal walks have their own proof. The
     -- normal controller must not turn another measured floor into a pin.
     local padCoast=pad and walk and (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc)
@@ -2148,7 +2280,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave) then
+        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
@@ -2217,11 +2349,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave) then
+            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
                 suspendWorldProjection(pad.town and "OpenMap service projection incomplete"
                     or pad.explicitReady and "OpenMap hand-in projection incomplete"
                     or pad.nativeObjective and "OpenMap tracked objective projection incomplete"
-                    or pad.cave and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
+                    or (pad.cave or pad.nativeStage) and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
                 return
             else
                 flush()
@@ -2261,7 +2393,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap boundary witness changed")
         return
     end
-    if padStage or padLift then
+    if (padStage or padLift) and not pad.nativeStage then
         -- Resolve the same authored floor and owner again after all
         -- projected vertices; a view/pin/phase change may not paint it.
         local chart=padLift and 1441 or stage.source
@@ -2282,7 +2414,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
-    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave)
+    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage)
     if earlyLegend then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a
@@ -2312,6 +2444,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                 suspendWorldProjection("OpenMap controller objective changed")
                 return
             end
+        elseif pad.nativeStage then
+            if call(pad.nativeStage)~=true then suspendWorldProjection("OpenMap native transport approach changed");return end
         else
             local q,source=call(AT.GetWalkingNavigationID)
             local p,o,rawChart=call(AT.GetSelectedUserWaypoint)

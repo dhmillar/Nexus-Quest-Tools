@@ -3925,7 +3925,7 @@ end
 
 -- Keep one native bank/bag lookup per item per render across both display
 -- layers. A different gear/material requirement cannot reserve shared stock.
-function lifecycle.bankStockForMissing(item,have)
+function lifecycle.bankStockForMissing(item,have,verifiedCarried)
     lifecycle.bankInterest=true
     local getCount=C_Item and C_Item.GetItemCount
     if type(getCount)~="function" then return end
@@ -3933,7 +3933,8 @@ function lifecycle.bankStockForMissing(item,have)
     if not cache then cache={};lifecycle.bankCountPass=cache end
     local state=cache[item]
     if not state then
-        state={carried=lifecycle.bankReadQuantity(call(getCount,item,false,false,false,false))}
+        state={carried=lifecycle.bankReadQuantity(verifiedCarried)
+            or lifecycle.bankReadQuantity(call(getCount,item,false,false,false,false))}
         cache[item]=state
     end
     if state.carried~=have then return end
@@ -4040,7 +4041,9 @@ function lifecycle.writDelivery(row,list)
     if not seenDocument or not seenGoods then return end
     if row.complete then list=call(Q.GetQuestObjectives,qid) end
     if not is(list,"table") or #list~=2 then return end
-    local docHave,goodsHave
+    local docHave,goodsHave,documentObjective
+    local bankIdentity=true
+    local firstSlot=qid==94004 and 2 or 0
     local goodsName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[3]] or title:sub(#prefix+1)
     for _,o in ipairs(list) do
         if not is(o,"table") then return end
@@ -4053,24 +4056,48 @@ function lifecycle.writDelivery(row,list)
             if not ordinary(v) or v~=nil and v~=1 then return end
         end
         local exact,record,need,have=lifecycle.vendorObjectiveProof(qid,o,document,title,true)
-        if exact and need==1 and (not record or record==p[1]) and docHave==nil then docHave=have
+        local expectedSlot
+        if exact and need==1 and (not record or record==p[1]) and docHave==nil then
+            docHave,documentObjective=have,o
+            expectedSlot=firstSlot
         else
             exact,record,need,have=lifecycle.vendorObjectiveProof(qid,o,p[3],goodsName,true)
             if not exact or need~=p[4] or record and record~=p[2] or goodsHave~=nil then return end
             goodsHave=have
+            expectedSlot=firstSlot+1
+        end
+        for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+            local slot=o[key]
+            if not ordinary(slot) or slot~=nil and (not is(slot,"number") or slot~=expectedSlot) then
+                bankIdentity=false
+            end
         end
     end
     if docHave==nil or goodsHave==nil then return end
     local raw=call(C_Item and C_Item.GetItemCount,document,false,false,false,false)
     local bags=lifecycle.bankReadQuantity(raw)
     local missing=docHave==0 and bags==0
+    -- The goods and the original document are separate item IDs. Do not infer
+    -- that a writ is in the bank from cached progress or the goods' inventory.
+    -- The native personal-bank count is live only while the bank is open.
+    local bankHint
+    if missing and bankIdentity and lifecycle.bankCountPass~=nil
+        and field(documentObjective,"finished")==false
+        and call(Q.IsFailed,qid)==false and call(Q.IsQuestDisabledForSession,qid)==false
+        and call(Q.IsQuestFlaggedCompleted,qid)==false then
+        local stored=lifecycle.bankStockForMissing(document,0,bags)
+        if stored then
+            bankHint=lifecycle.bankOpen and "Matching writ in your bank. Retrieve it for delivery."
+                or "Matching writ last seen in your bank. Check there before replacing it."
+        end
+    end
     if row.complete then
         -- Preserve the stock Ready header and its normal turn-in marker.
         -- The checklist adds a caution only when both live reads agree.
-        if missing then return "Writ missing from bags. Bring the matching document for normal delivery." end
+        if missing then return bankHint or "Writ missing from bags. Bring the matching document for normal delivery." end
         return
     end
-    local hint=missing and "Writ missing from bags. Bring the matching document for normal delivery."
+    local hint=bankHint or missing and "Writ missing from bags. Bring the matching document for normal delivery."
         or docHave>0 and bags and bags>0 and "Writ in bags. Keep it for delivery."
         or "Bring the matching writ for normal delivery."
     local m,x,y=call(Q.GetNextWaypoint,qid)

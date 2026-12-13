@@ -4984,7 +4984,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             self.stockNext,nextStock=nil,nil
         end
         local noticeText=self.localPickupNotice and self.localPickupNotice.text
-            or self.legNotice or nextStock and ("Another offer at "..nextStock.contact.actor..".") or notice or cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+            or self.legNotice or nextStock and ("Another offer at "..nextStock.contact.actor..".") or notice
+        local capacityNote=cap and cap>0 and cap<#camp.group and ("Only %d free slot%s for this stop."):format(cap,cap==1 and "" or "s")
+        local award=not (noticeText or self.preview or self.followHere or self.reading)
+            and frame:FormatMainTurnIn(frame.mainTurnIn)
+        if award then noticeText=award..(capacityNote and ("\n"..capacityNote) or "")
+        else noticeText=noticeText or capacityNote end
+        self.note:SetTextColor(unpack(award and mint or muted))
         local buttons=foot-40
         local goalY=line+(short and 23 or 31)
         local goal=item.fee and AT.LevelingForecastFeeText(item.fee) or item.reputationGoal or read(AT.GetLevelingFieldGoal,item.id)
@@ -7044,6 +7050,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         return t
     end
     pane.tag,pane.title,pane.summary,pane.next=text(11,bronze),text(24,ink),text(15,ink),text(12,muted)
+    pane.lastAward=text(12,{.57,.88,.63,1})
+    pane.lastAward:SetWordWrap(false)
+    pane.lastAward:Hide()
     local function place(o,anchor,x,y,width,height)
         o:ClearAllPoints();o:SetPoint("TOPLEFT",anchor,"TOPLEFT",x,-y);o:SetSize(width,height)
     end
@@ -7555,7 +7564,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
         self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
-        self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
+        self.resume:Hide();self.localWork:Hide();self.unlock:Hide();self.lastAward:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
         place(stripe,self,0,0,3,194)
@@ -7594,6 +7603,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.action.caption:SetText(destination=="rank" and "Preview Top 10 Zones" or "Open Dungeons")
         self.census,self.mode,self.owner,self.character=w.result,frame.areaMode,AT.char,characterKey()
         self:Show()
+    end
+    function pane:PaintLatestAward(copy)
+        local width,height=self:GetWidth(),self:GetHeight()
+        if not copy or height+38>parent:GetHeight() then return end
+        place(self,parent,14,14,width,height+24)
+        place(stripe,self,0,0,3,height+24)
+        place(self.lastAward,self,15,height+2,width-31,18)
+        self.lastAward:SetText(copy);self.lastAward:Show()
     end
     function pane:PaintCurrentPartyWork(work)
         self.dungeonReview=work
@@ -10363,7 +10380,81 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         })
         areaPicker.planBoard=planBoard
     end
+    -- A completion receipt is distinct from the forecast. Record only a
+    -- visible Leveling quest that was actually held immediately before
+    -- the native turn-in event; never substitute forecast or combat XP.
+    function frame:FormatMainTurnIn(t)
+        if not t then return end
+        if t.actual==0 then return "No XP earned  /  "..t.title end
+        if t.actual==nil then return "Turned in; XP not reported  /  "..t.title end
+        return rewardNumber(t.actual).." XP earned  /  "..t.title
+    end
+    function frame:QuestTurnInContext(t,s,age)
+        local stamp=s and s.levelingOfferIdentity
+        local now=read(GetTime)
+        local level=read(AT.GetLiveLevelGuideLevel)
+        return stamp and t and stamp.owner==t.owner and t.owner==AT.char and stamp.guid==t.guid
+            and t.guid==characterKey() and t.faction==stamp.faction and t.faction==read(UnitFactionGroup,"player")
+            and id(level) and (level==t.level or level==t.level+1) and s.rawPlayerMap==t.map
+            and stamp.rawMapID==t.map and read(C_Map and C_Map.GetBestMapForUnit,"player")==t.map
+            and ordinary(now) and type(now)=="number" and now>=t.at and now-t.at<=age
+    end
+    function frame:NoteMainTurnIn(quest,xp)
+        local s=w.result
+        local stamp=s and s.levelingOfferIdentity
+        local Q=C_QuestLog
+        local old=self.pendingMainTurnIn
+        local last=self.latestMainTurnIn
+        local at=read(GetTime)
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[quest]
+        local title=def and safeTitle(def[9])
+        if not (self.areaMode=="leveling" and w:IsShown() and self:IsShown() and areaPicker:IsShown()
+            and AT.db and AT.db.enabled and id(quest) and id(s and s.level) and stamp and stamp.level==s.level
+            and id(stamp.rawMapID) and stamp.guid and title and ordinary(at) and type(at)=="number"
+            and at>=0 and at<math.huge and s.listedQuestIDs and s.listedQuestIDs[quest]
+            and s.completed and s.completed[quest]~=true
+            and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest] or s.retiredPending and s.retiredPending[quest])
+            and read(Q and Q.IsRepeatableQuest,quest)==false and read(Q and Q.IsQuestReplayable,quest)~=true
+            and not (old and old.id==quest and self:QuestTurnInContext(old,s,10)
+                or last and last.id==quest and self:QuestTurnInContext(last,s,120))) then return end
+        local t={id=quest,title=title,owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=s.level,
+            map=stamp.rawMapID,at=at,left=3}
+        if not self:QuestTurnInContext(t,s,10) then return end
+        t.actual=ordinary(xp) and type(xp)=="number" and xp>=0 and xp%1==0 and xp<=2147483647 and xp or nil
+        self.pendingMainTurnIn=t
+    end
+    function frame:MainTurnInSettled(t)
+        local Q=C_QuestLog
+        if not (Q and read(Q.IsQuestFlaggedCompleted,t.id)==true and read(Q.IsOnQuest,t.id)==false) then return end
+        local ok,index=pcall(Q.GetLogIndexForQuestID,t.id)
+        return ok and ordinary(index) and (index==nil or index==0)
+    end
+    function frame:ReadMainTurnIn()
+        local t,s=self.pendingMainTurnIn,w.result
+        if t then
+            if not self:QuestTurnInContext(t,s,10) then self.pendingMainTurnIn=nil
+            elseif s.completed and s.completed[t.id]==true and self:MainTurnInSettled(t) then
+                self.latestMainTurnIn,self.pendingMainTurnIn=t,nil
+            end
+        end
+        local last=self.latestMainTurnIn
+        if self:QuestTurnInContext(last,s,120) then return last end
+        self.latestMainTurnIn=nil
+    end
+    function frame:RefreshSettlingMainTurnIn()
+        if not (self.areaMode=="leveling" and areaPicker:IsShown() and w:IsShown() and self:IsShown()) then return end
+        local t,s=self.pendingMainTurnIn,w.result
+        if self.mainTurnIn and not self:QuestTurnInContext(self.mainTurnIn,s,120) then self:Update();return true end
+        if not t or t.left<=0 or w:HasQueuedGuideCensus() then return end
+        if not self:QuestTurnInContext(t,s,10) then self.pendingMainTurnIn=nil;return end
+        t.left=t.left-1
+        local live=read(AT.GetLiveLevelGuideLevel)
+        if self:MainTurnInSettled(t) and w:RefreshJourneyEvidence(live,s.levelingOfferIdentity) then
+            w.OnJourneyViewChanged();return true
+        end
+    end
     function frame:NoteReviewedHandIn(quest,xp)
+        self:NoteMainTurnIn(quest,xp)
         local review=planBoard and planBoard.payoutReview
         if not (id(quest) and review and review.members[quest] and not review.paid[quest]
             and planBoard:IsShown() and w:IsShown() and self:IsShown() and areaPicker:IsShown()
@@ -11395,6 +11486,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local top=frame.areaMode=="topZones"
         local planner=frame.areaMode=="leveling"
+        frame.mainTurnIn=planner and frame:ReadMainTurnIn() or nil
         local follow=areaPicker.expeditionFollow
         -- Capture ownership before the normal empty renderer clears
         -- transient chart controls. A paused outdoor Follow stays in charge.
@@ -11754,6 +11846,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or "Follow the selected step in your quest log. New quest suggestions are separate.")
                 emptyPane.next:SetText("The guide won't pick up a quest, move you or change your map pin.")
             end
+            if planner then emptyPane:PaintLatestAward(frame:FormatMainTurnIn(frame.mainTurnIn)) end
         end
         local comparing=top and not selected and not recordedOnly and #output>0
         comparison:SetShown(comparing)
@@ -11969,6 +12062,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 locationElapsed=0
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
+                if frame:RefreshSettlingMainTurnIn() then return end
                 if frame:RefreshNextLevelForecast(true) then frame:Update();return end
             end
         else locationElapsed=0 end
