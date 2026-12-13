@@ -61,13 +61,38 @@ local function anchorable(frame)
         or method(frame, "IsAnchoringRestricted") == false)
 end
 
-local function leftAnchors(plate)
+local function activePlaterFrame(plate)
+    local frame = field(plate, "unitFramePlater")
+    if not frame or field(plate, "unitFrame") ~= frame then return end
+    local loaded = field(C_AddOns, "IsAddOnLoaded") or IsAddOnLoaded
+    if read(loaded, "Plater") == true then return frame end
+end
+
+local function plateLayout(plate, unit)
+    local custom = activePlaterFrame(plate)
+    if custom then
+        -- Plater v664 exposes the active native unit token and direct
+        -- ownership in both directions. Never borrow a pooled old actor,
+        -- an editor preview, or a detached Blizzard region as its bar.
+        local hp = field(custom, "healthBar")
+        if field(custom, "PlateFrame") ~= plate
+            or field(custom, "namePlateUnitToken") ~= unit
+            or field(custom, "PlaterOnScreen") ~= true or not readable(custom)
+            or field(hp, "unitFrame") ~= custom or field(hp, "PlateFrame") ~= plate
+            or not readable(hp) then return nil, "plater_pending" end
+        local ownAnchor = field(plate, "PlaterAnchorFrame")
+        if method(ownAnchor, "GetParent") ~= hp or not anchorable(ownAnchor) then ownAnchor = nil end
+        return custom, "plater", anchorable(hp) and hp or nil, ownAnchor,
+            anchorable(custom) and custom or nil
+    end
+
+    if not visible(plate) then return nil, "plate_hidden" end
     -- Forever's stock unit frame is pooled and the displayed bar isn't the
     -- outer click rectangle. Prefer the current stock bar, never an old one.
     local unitFrame = field(plate, "UnitFrame")
     local bars = field(unitFrame, "HealthBarsContainer")
     local hp = field(bars, "healthBar") or field(unitFrame, "healthBar") or field(unitFrame, "HealthBar")
-    return anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
+    return plate, "stock", anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
         anchorable(plate) and plate or nil
 end
 
@@ -132,8 +157,8 @@ local function percent(unit)
     return nil, "no_aggro_state"
 end
 
-local function makeWidget(plate, isPreview)
-    local holder = read(CreateFrame, "Frame", nil, plate)
+local function makeWidget(parent, isPreview, requireHolder)
+    local holder = read(CreateFrame, "Frame", nil, parent)
     local layout = holder and field(holder, "SetSize") and field(holder, "SetPoint")
     if holder and ((field(holder, "IsForbidden") and method(holder, "IsForbidden") ~= false)
         or (field(holder, "CanBeAccessedInContext") and method(holder, "CanBeAccessedInContext") ~= true)) then return end
@@ -142,10 +167,12 @@ local function makeWidget(plate, isPreview)
             or not labelWrite(holder, "SetFrameStrata", "HIGH") then return end
         method(holder, "EnableMouse", false)
         method(holder, "Hide")
+    elseif requireHolder then
+        return
     else
         holder = nil
     end
-    local label = method(holder or plate, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
+    local label = method(holder or parent, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
     if not label then return end
     local font = read(function() return STANDARD_TEXT_FONT end)
     if type(font) == "string" then method(label, "SetFont", font, 12, "OUTLINE") end
@@ -153,7 +180,7 @@ local function makeWidget(plate, isPreview)
     method(label, "Hide")
     if holder and not labelWrite(label, "SetPoint", "RIGHT", holder, "RIGHT", 0, 0) then return end
     local widget = {label = label, holder = holder, preview = isPreview == true}
-    if not isPreview then widgets[plate] = widget end
+    if not isPreview then widgets[parent] = widget end
     return widget
 end
 
@@ -189,16 +216,16 @@ local function update(unit)
     local plate = plateFor(unit)
     if not plate then hide(unit); return "plate_missing" end
     if not accessible(plate) then hide(unit); return "plate_inaccessible" end
-    if not visible(plate) then hide(unit); return "plate_hidden" end
     local actual = boundUnit(plate)
     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
-    local hp, bars, outer = leftAnchors(plate)
-    if not hp and not bars and not outer then hide(unit); return "no_writable_anchor" end
+    local parent, source, hp, bars, outer = plateLayout(plate, unit)
+    if not parent then hide(unit); return source end
+    if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
     local mode, value, rawTanking = percent(unit)
-    if not mode then hide(unit); return value end
-    local widget = widgets[plate] or makeWidget(plate)
-    if not widget then hide(unit); return "widget_unavailable" end
-    if not layout(widget, plate, hp, bars, outer) then hide(unit); return "anchor_refused" end
+    if not mode then hide(unit); return value, source end
+    local widget = widgets[parent] or makeWidget(parent, false, source == "plater")
+    if not widget then hide(unit); return "widget_unavailable", source end
+    if not layout(widget, parent, hp, bars, outer) then hide(unit); return "anchor_refused", source end
     if drawn[unit] and drawn[unit] ~= widget then hide(unit) end
     if widget.owner ~= unit then
         if widget.owner then drawn[widget.owner] = nil end
@@ -243,7 +270,7 @@ local function update(unit)
     if method(label, "IsShown") ~= true and not labelWrite(label, "Show") then
         hide(unit); return "show_refused"
     end
-    return mode == "native_gate" and "native_gated" or "submitted"
+    return mode == "native_gate" and "native_gated" or "submitted", source
 end
 
 local function updateTracked()
@@ -262,7 +289,9 @@ local function updateAlias(alias)
 end
 
 local function resetDocks(widget)
-    if widget then widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil end
+    if widget then
+        widget.anchor, widget.refusedHP, widget.refusedBars, widget.refusedOuter = nil, nil, nil, nil
+    end
 end
 
 local function clearPreview()
@@ -308,6 +337,7 @@ local function process(_, event, unit)
             local plate = plateFor(unit)
             if preview and preview.plate == plate and preview.unit ~= unit then clearPreview() end
             resetDocks(widgets[plate])
+            resetDocks(widgets[activePlaterFrame(plate)])
             tracked[unit] = true
             update(unit)
         end
@@ -359,6 +389,7 @@ local diagnosticText = {
     plate_inaccessible = "WoW did not allow addon access to this nameplate.",
     plate_hidden = "This nameplate is hidden.",
     plate_recycled = "This nameplate was reassigned to a different unit.",
+    plater_pending = "Plater did not expose an active health bar bound to this enemy.",
     no_writable_anchor = "No accessible attachment point on this nameplate.",
     anchor_refused = "WoW rejected the nameplate attachment.",
     widget_unavailable = "Could not create the display on this nameplate.",
@@ -385,15 +416,17 @@ local diagnosticText = {
 local previewWidgets = setmetatable({}, {__mode = "k"})
 local function previewPlate(unit, plate)
     if previewPending then return false, "busy" end
-    if not field(C_Timer, "After") or not readable(plate) or not eligible(unit) then return false end
+    if not field(C_Timer, "After") or not accessible(plate) or not eligible(unit) then return false end
+    local actual = boundUnit(plate)
+    if token(actual) and actual ~= unit then return false end
     clearPreview()
-    local hp, bars, outer = leftAnchors(plate)
-    if not hp and not bars and not outer then return false end
-    local widget = previewWidgets[plate] or makeWidget(plate, true)
+    local parent, source, hp, bars, outer = plateLayout(plate, unit)
+    if not parent or not hp and not bars and not outer then return false end
+    local widget = previewWidgets[parent] or makeWidget(parent, true, source == "plater")
     if not widget then return false end
-    previewWidgets[plate] = widget
+    previewWidgets[parent] = widget
     resetDocks(widget)
-    if not layout(widget, plate, hp, bars, outer)
+    if not layout(widget, parent, hp, bars, outer)
         or not labelWrite(widget.label, "SetText", "THREAT TEST") then return false end
     if widget.holder and not labelWrite(widget.holder, "Show") then return false end
     if not labelWrite(widget.label, "Show") then method(widget.holder, "Hide"); return false end
@@ -426,9 +459,22 @@ function AT.DiagnoseEnemyThreatPercent(argument)
     for unit in pairs(tracked) do
         if read(UnitIsUnit, "target", unit) == true then selected = unit; break end
     end
-    local alreadyTracked = selected ~= nil
     if not selected then
-        local shown = read(C_NamePlate and C_NamePlate.GetNamePlates, false)
+        -- A plain client-supplied target plate can identify the exact source
+        -- while UnitIsUnit is unavailable. Never query threat using target.
+        local plate = read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, "target")
+        if accessible(plate) then
+            local unit = boundUnit(plate)
+            local custom = activePlaterFrame(plate)
+            if not token(unit) and field(custom, "PlateFrame") == plate then
+                unit = field(custom, "namePlateUnitToken")
+            end
+            if token(unit) and plateFor(unit) == plate then selected = unit end
+        end
+    end
+    local alreadyTracked = selected ~= nil and tracked[selected] == true
+    if not selected then
+        local shown = read(C_NamePlate and C_NamePlate.GetNamePlates)
         if type(shown) == "table" then
             local checked = 0
             for _, plate in pairs(shown) do
@@ -445,8 +491,9 @@ function AT.DiagnoseEnemyThreatPercent(argument)
         return
     end
     tracked[selected] = true
-    local reason = update(selected)
+    local reason, source = update(selected)
     AT.Say("Enemy Threat %: " .. (diagnosticText[reason] or "Display not available.")
+        .. (source == "plater" and " Display: Plater." or "")
         .. (alreadyTracked and "" or " This plate was not tracked until the check."))
     if argument == "preview" then
         local success, state = previewPlate(selected, plateFor(selected))
