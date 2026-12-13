@@ -4782,7 +4782,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local freeSlots=safe(AT.GetLevelGuideFreeSlots,Q,{pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount})
     local pickupCapacity=freeSlots==0 and "full"
         or freeSlots==nil and type(AT.GetLevelGuideFreeSlots)=="function" and "unknown" or nil
-    local readyTurnInsHere,readyTurnInsElsewhere={},{}
+    local readyTurnInsHere,readyTurnInsElsewhere,levelingLocalHeldPhases={},{},{}
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
         p.exactXP,p.xpKnown,p.progressCount=0,0,0
@@ -4838,6 +4838,18 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.confirmed and q.held and not q.fits and not q.journeyUnavailable then p.progressCount=p.progressCount+1 end
             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
+            -- Reuse this held census for a deliberate Leveling visit:
+            -- logged work can become payable before QUEST_LOG_UPDATE.
+            -- This is a wake hint, not a location, XP or route proof.
+            if currentArea and currentArea.kind=="zone" and p.kind=="zone"
+                and (p==currentArea or q.journeyNativeMap==currentMap or q.journeyTurnInMap==currentMap)
+                and q.held and q.confirmed and listedQuestIDs[q.id] and q.fits and not q.lowXP
+                and not (q.journeyActiveRepeat or q.journeyFailed or q.journeyUnavailable or q.waitingForWool
+                    or q.waitingForSilk or q.levelingPayoutDelay or q.levelingReputationDelay
+                    or q.levelingCentaurPayout or q.journeyDialogActor)
+                and (q.status=="In log" or q.status=="Turn in") then
+                levelingLocalHeldPhases[q.id]=q.status
+            end
             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
                 and not (q.status=="Turn in" and q.levelingPayoutDelay)
                 and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
@@ -4889,7 +4901,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-        retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+        levelingLocalHeldPhases=levelingLocalHeldPhases,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
         suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil
@@ -16701,7 +16713,8 @@ local function buildWindow()
                     or w.HasJourneyCapacityOpened and w:HasJourneyCapacityOpened()
                     or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput()
                     or w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
-                    or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput())
+                    or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+                    or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
                     and not w:RefreshJourneyEvidence() then return end
                 rememberCurrentBrowseTab()
                 if w.partyMenu then w.partyMenu:Hide() end

@@ -3639,7 +3639,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     desk.compare=click("Compare plans",function()
         if not picker.planBoard then return end
         if w.HasFreshLevelingPhaseInput and w:HasFreshLevelingPhaseInput()
-            or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput() then
+            or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
             if not w:RefreshJourneyEvidence() then return end
             frame:Update()
         end
@@ -9878,6 +9879,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
         return s,Q
+    end
+    -- A held local quest can become (or stop being) payable before the
+    -- usual quest event. Never turn a cached log row into a new payout:
+    -- demand an exact native phase/departure, then use one normal census.
+    function w:HasFreshLevelingHeldInput()
+        local s,Q=autoProspectSnapshot(self)
+        if not (s and self:IsShown() and type(s.levelingLocalHeldPhases)=="table"
+            and type(s.listedQuestIDs)=="table" and logCount(s.listedQuestCount)
+            and s.listedQuestCount<=50) then return false end
+        for quest,phase in pairs(s.levelingLocalHeldPhases) do
+            if s.listedQuestIDs[quest] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest]) then
+                if exactHeldDeparture(Q,quest) then return true end
+                local held,row=exactVisibleNativeHold(Q,quest)
+                if held then
+                    local ready=read(Q.ReadyForTurnIn,quest)
+                    if phase=="In log" and (ready==true or ready==1)
+                        and read(Q.IsFailed,quest)~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
+                        return true
+                    end
+                    if phase=="Turn in" and (ready==false or ready==0)
+                        and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
+                        and read(AT.IsQuestReadyForTurnIn,quest)~=true then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
     end
     -- An explicit Leveling/Compare click can arrive before any QUEST_*
     -- event even though an existing offer's by-ID total has loaded. Probe

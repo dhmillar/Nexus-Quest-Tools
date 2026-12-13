@@ -1191,8 +1191,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or stage.direct285==true and stage.source==1434 and stagePin.map==1411
             or stage.direct302==true
                 and (stage.source==1411 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1411))
+    -- Only the signed, directly owned Freewind dry approaches can paint
+    -- on this controller. There is no line across either lift landing.
+    local lift=pad and walk and snapshot.path.freewindApproach
+    local liftPin=clean(lift) and type(lift)=="table" and lift.goal
+    local padLift=clean(liftPin) and type(liftPin)=="table" and liftPin.map==1441
+        and (lift.stage==1 or lift.stage==2) and clean(liftPin.openOwner)
+        and type(liftPin.openOwner)=="table" and finite(liftPin.openEpoch)
     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
-        or snapshot.path.freewindApproach or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
+        or snapshot.path.freewindApproach and not padLift
+        or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
         or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc
         or snapshot.path.nearbyApproach or snapshot.path.observedApproach
         or call(AT.GetWalkingTravelSuspension)~=nil) then
@@ -1547,12 +1555,14 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap boundary witness changed")
         return
     end
-    if padStage then
+    if padStage or padLift then
         -- Resolve the same authored floor and owner again after all
         -- projected vertices; a view/pin/phase change may not paint it.
-        local pos=call(C_Map.GetPlayerMapPosition,stage.source,"player")
+        local chart=padLift and 1441 or stage.source
+        local validate=padLift and AT.IsFreewindWalkStageCurrent or AT.IsGromgolWalkStageCurrent
+        local pos=call(C_Map.GetPlayerMapPosition,chart,"player")
         local x,y=travelXY(pos)
-        if not fraction(x,y) or call(AT.IsGromgolWalkStageCurrent,snapshot.path,{map=stage.source,x=x,y=y})~=true then
+        if not fraction(x,y) or call(validate,snapshot.path,{map=chart,x=x,y=y})~=true then
             suspendWorldProjection("OpenMap controller transfer approach changed")
             return
         end

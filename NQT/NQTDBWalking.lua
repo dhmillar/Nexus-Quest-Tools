@@ -11254,6 +11254,22 @@ local freewindWalkStages={
   }},
 }
 
+-- This proof belongs only to the stock-free, raw OpenMap pin on the
+-- typed Freewind chart. It cannot acquire another provider's appointment,
+-- a projected overview/city pin, an unknown stock pin or a lift deck.
+local function freewindDirectPin(read,goal)
+    local point,owner,epoch,source=call(read,1441)
+    if (issecretvalue and (issecretvalue(point) or issecretvalue(owner) or issecretvalue(source)))
+        or type(point)~="table" or type(owner)~="table" or source~="openmap" or not finite(epoch)
+        or not finite(point.map) or point.map~=1441 or not finite(point.x) or point.x~=goal.x
+        or not finite(point.y) or point.y~=goal.y then return end
+    return {map=1441,x=point.x,y=point.y,openOwner=owner,openEpoch=epoch,openReader=read}
+end
+local function sameFreewindPin(a,b)
+    if not a or not b then return false end
+    return rawequal(a.openOwner,b.openOwner) and a.openEpoch==b.openEpoch and rawequal(a.openReader,b.openReader)
+end
+
 -- The lift's shaft and two waiting stands have vertically ambiguous packed
 -- cells. A verified first leg stops on one ordinary approach, not a platform.
 local function freewindApproachScope(from,goal)
@@ -11275,12 +11291,22 @@ local function freewindApproachScope(from,goal)
     local id,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
     local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
     if not finite(id) or id~=1441 or not finite(kind) or kind~=zone or not finite(parent) or parent~=1414 then return end
-    local changed=call(C_Map.HasUserWaypoint)
-    if not plain(changed) or changed~=true then return end
+    local maps,character,db,body=C_Map,AT.char,AT.db,UnitPosition
+    local has,stock,read=maps.HasUserWaypoint,maps.GetUserWaypoint,AT.GetManualTaxiWalkingPin
+    local best,infoRead,city,position=maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition
+    local forward,inverse=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local changed=call(has)
+    if not plain(changed) or type(changed)~="boolean" then return end
     local qu,source=call(AT.GetWalkingNavigationID)
     if not finite(qu) or qu~=-1 or not plain(source) or source~="waypoint" then return end
-    local raw=call(AT.GetNativeUserWaypoint)
-    if not plain(raw) or type(raw)~="table" or raw.map~=1441 or raw.x~=goal.x or raw.y~=goal.y then return end
+    local raw
+    if changed then
+        raw=call(AT.GetNativeUserWaypoint)
+        if not plain(raw) or type(raw)~="table" or raw.map~=1441 or raw.x~=goal.x or raw.y~=goal.y then return end
+    else
+        raw=freewindDirectPin(read,goal)
+        if not raw then return end
+    end
     local w,x,y=project(from);local W,X,Y=project(goal)
     if w~=1 or W~=w then return end
     local stage
@@ -11308,6 +11334,42 @@ local function freewindApproachScope(from,goal)
     local q=projectOut(1,X,Y,1441)
     if not (p and q and abs(p.x-from.x)<1e-7 and abs(p.y-from.y)<1e-7
         and abs(q.x-goal.x)<1e-7 and abs(q.y-goal.y)<1e-7) then return end
+    if raw.openOwner then
+        local function current()
+            local _,currentBuild=call(GetBuildInfo)
+            return rawequal(C_Map,maps) and rawequal(AT.char,character) and rawequal(AT.db,db)
+                and rawequal(UnitPosition,body) and rawequal(maps.HasUserWaypoint,has)
+                and rawequal(maps.GetUserWaypoint,stock) and rawequal(AT.GetManualTaxiWalkingPin,read)
+                and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetMapInfo,infoRead)
+                and rawequal(maps.IsCityMap,city) and rawequal(maps.GetPlayerMapPosition,position)
+                and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+                and db.enabled~=false and db.showQuestRoute~=false and db.showQuestFlightAdvice~=false
+                and plain(currentBuild) and currentBuild=="71346" and playerSide()==2
+                and no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
+                and no(UnitOnTaxi,"player") and no(InCombatLockdown) and no(IsFalling)
+                and no(UnitInVehicle,"player") and no(UnitIsDeadOrGhost,"player")
+        end
+        local root,latest=call(infoRead,1414),call(infoRead,1441)
+        local native=call(position,1441,"player")
+        local u,v
+        if plain(native) and (type(native)=="table" or type(native)=="userdata") then
+            u,v=call(native.GetXY,native)
+        end
+        local U,V,Z,L=call(body,"player")
+        local continent=Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+        local activeNow=call(best,"player")
+        if not (current() and finite(activeNow) and activeNow==1441 and no(city,1441)
+            and plain(root) and type(root)=="table" and finite(rawget(root,"mapID")) and rawget(root,"mapID")==1414
+            and finite(rawget(root,"mapType")) and rawget(root,"mapType")==continent
+            and finite(rawget(root,"parentMapID")) and rawget(root,"parentMapID")==947
+            and plain(latest) and type(latest)=="table" and finite(rawget(latest,"mapID")) and rawget(latest,"mapID")==1441
+            and finite(rawget(latest,"mapType")) and rawget(latest,"mapType")==zone
+            and finite(rawget(latest,"parentMapID")) and rawget(latest,"parentMapID")==1414
+            and finite(u) and finite(v) and abs(u-from.x)<1e-7 and abs(v-from.y)<1e-7
+            and finite(U) and finite(V) and finite(Z) and finite(L) and L==1
+            and (U-px)^2+(V-py)^2<=.10^2 and abs(Z-z)<=.25
+            and no(has) and sameFreewindPin(raw,freewindDirectPin(read,goal)) and current()) then return end
+    end
     return stage,D,A,B,order,x,y,raw
 end
 local function freewindApproachPath(from,goal)
@@ -11346,8 +11408,9 @@ local function freewindApproachPath(from,goal)
     local spec=freewindWalkStages[stage]
     if i+D.tx*D.cells~=spec.x or j+D.ty*D.cells~=spec.y or dist>110
         or not rawequal(C_Map,maps) or not rawequal(AT.char,character) then return end
-    local after,geo,U,V,again=freewindApproachScope(from,goal)
-    if after~=stage or geo~=D or U~=A or V~=B or again~=order then return end
+    local after,geo,U,V,again,_,_,recent=freewindApproachScope(from,goal)
+    if after~=stage or geo~=D or U~=A or V~=B or again~=order
+        or not sameFreewindPin(raw,recent) then return end
     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
         freewindApproach={stage=stage,goal=raw,maps=maps,character=character}}
 end
@@ -11355,7 +11418,8 @@ function AT.IsFreewindWalkStageCurrent(path,from)
     local mark=path.freewindApproach
     if not mark or not rawequal(C_Map,mark.maps) or not rawequal(AT.char,mark.character) then return false end
     if not from then return false end
-    return freewindApproachScope(from,mark.goal)==mark.stage
+    local stage,_,_,_,_,_,_,recent=freewindApproachScope(from,mark.goal)
+    return stage==mark.stage and sameFreewindPin(mark.goal,recent)
 end
 function AT.GetFreewindWalkStageAt(from,goal)
     local stage,_,_,_,_,x,y=freewindApproachScope(from,goal)
