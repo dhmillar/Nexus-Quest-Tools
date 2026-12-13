@@ -1,3 +1,3 @@
-- **Nearby Services:** OpenMap now draws verified same-zone walking routes to services you choose to track. Restored 43 paths across 14 outdoor maps and eight service categories. Existing pins and minimap paths stay unchanged.
-- **Level Guide:** Auto no longer sends you to turn in certain outdoor combat quests when WoW reports they aren’t ready and their objective counts still show work left. Genuine ready status returns when WoW confirms it.
-- **Rank Quest:** Optional tool shortcuts now follow the right objective for Reclaiming Ravencrest, Admiral Lamora’s key, and the Shen’dralas pylon repairs. Blizzard’s quest-item buttons stay unchanged.
+- **OpenMap:** Restored walking lines for 72 Blizzard-tracked quest objectives across 15 zones when NQT Auto Focus is off. Existing routes, distances, and minimap behavior stay the same.
+- **Level Guide:** Top 10 and Compare now count only XP and offers that match your party setting. Quests that need a larger party still appear in the zone preview. A zero-XP quest no longer makes a zone look like a usable leveling plan when the paying quests require a larger party.
+- **Rank Quest:** Added 35 verified pickup directions across 24 quests, including Scholomance deeds, Wailing Caverns Serpentbloom, and Scarlet library books. Existing source buttons and Blizzard quest-item slots stay unchanged.
