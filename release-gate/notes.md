@@ -1,3 +1,4 @@
-### Dungeon Guide and OpenMap
-- Browse can show more than one locked dungeon quest. Review the earlier steps that are already in your log without losing higher-priority access advice or counting locked quests as available. Covers 15 verified quest gates across 10 dungeons.
-- Keeps an existing verified OpenMap route visible through more late zone-map handoffs without moving the pin or guessing a path. In offline testing, 101 more distinct route pairs retained their original paths and distances.
+### Quest Search: clearer collapsible quest chains
+- Keeps the selected quest's path on one vertical line. Side branches start collapsed at the point where they split; click their disclosure rows to open or close them.
+- Open branches cascade to the side with connected steps. A quest shared by multiple branches appears once and stays visible while any open branch leads to it.
+- All recorded quests remain reachable, numbers stay stable, and required quests, alternatives and optional steps stay distinct. Search and Map tabs, quest-giver markers and pin safeguards are unchanged.
