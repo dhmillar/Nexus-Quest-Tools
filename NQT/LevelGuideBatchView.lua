@@ -7528,7 +7528,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         pane.remotePlan=nil
         pane.dungeonReview,pane.dungeonFees=nil,nil;pane.dungeonWork:Hide()
         if pane.dungeonPress then pane.dungeonPress=false end
-        pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot=nil,nil,nil,nil
+        pane.work,pane.unlockGate,pane.shownPayout,pane.afterSlot,pane.shownAfterRun=nil,nil,nil,nil,nil
         if pane.unlock then pane.unlock:Hide() end
         if pane.workPress then pane.workPress=false end
         if pane.unlockPress then pane.unlockPress=false end
@@ -7554,7 +7554,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     end)
     pane.unlock:Hide()
     function pane:Paint(knownLevel,knownLocation,capped,hasRows)
-        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan=nil,nil,nil,nil,nil,nil
+        self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide()
         local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
         place(self,parent,14,14,width,194)
@@ -7607,6 +7607,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if preparation then self.title:SetText("Your next dungeon step")
         elseif openHandIn then self.title:SetText("Hand-in open now")
         elseif pickup then self.title:SetText("Pickup open now") end
+        if exit and frame.NoteDungeonExitWork then frame:NoteDungeonExitWork(work) end
         if exit or preparation or openHandIn then
             local width=self:GetWidth()
             place(self,parent,14,14,width,226);place(stripe,self,0,0,3,226)
@@ -7808,6 +7809,20 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.title:SetText("Hand in nearby before leaving")
         self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is verified.")
             :format(rewardNumber(work.xp),math.floor(work.yards+.5)))
+    end
+    function pane:PaintAfterRunHandIn(plan)
+        local step=plan.steps[1]
+        self.shownAfterRun=plan
+        self.tag:SetText("AFTER THE RUN / READY NEARBY")
+        self.title:SetText("Hand in your dungeon quest")
+        self.summary:SetText(("Hand in %s to %s."):format(plan.title,step.actor))
+        self.next:SetText(("%s reported XP. Hand in manually; no route is verified."):format(rewardNumber(plan.evidence.reportedXP)))
+        self.compare.caption:SetText("Review hand-in")
+        self.compare:Show()
+        self.destination="rank"
+        self.action.caption:SetText("Compare zones")
+        place(self.action,self,151,154,155,28)
+        self.action:Show()
     end
     function pane:UpdatePayoutGap(payout)
         local prompt=payout.token and payout.token.method=="native_reward_dialog"
@@ -9448,6 +9463,53 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         areaNotice=not opened and "Start changed. Review this step before opening the map." or nil
         frame:Update()
     end
+    -- Ephemeral visit receipt, never a saved plan, waypoint or payout.
+    -- The inside scene only identifies the quest and its destination.
+    function frame:NoteDungeonExitWork(work)
+        local s=w.result
+        local at=read(GetTime)
+        if not (s and work.owner==AT.char and work.guid==characterKey() and work.level==s.level
+            and work.faction==read(UnitFactionGroup,"player") and work.mapID==s.rawPlayerMap
+            and work.place.id==s.currentPlaceID and id(work.questID) and id(work.recipientMap)
+            and id(work.recipientEntity) and work.fee==0 and ordinary(at) and type(at)=="number"
+            and at>=0 and at<math.huge) then return end
+        self.recentDungeonExit={owner=work.owner,guid=work.guid,level=work.level,faction=work.faction,
+            questID=work.questID,floor=work.mapID,id=work.place.id,map=work.recipientMap,
+            entity=work.recipientEntity,actor=work.actor,seen=at}
+    end
+    function frame:RecentDungeonExterior()
+        local t,s=self.recentDungeonExit,w.result
+        if not (t and s) then return end
+        local now=read(GetTime)
+        local stamp=s.levelingOfferIdentity
+        local Q=C_QuestLog
+        if not (stamp and stamp.owner==t.owner and t.owner==AT.char and t.guid==stamp.guid and t.guid==characterKey()
+            and t.faction==stamp.faction and t.faction==read(UnitFactionGroup,"player")
+            and t.level==s.level and t.level==read(AT.GetLiveLevelGuideLevel)
+            and ordinary(now) and type(now)=="number" and now>=t.seen and now-t.seen<=120)
+            or read(Q and Q.IsQuestFlaggedCompleted,t.questID)==true or read(Q and Q.IsOnQuest,t.questID)==false then
+            self.recentDungeonExit=nil;return
+        end
+        local raw=read(C_Map and C_Map.GetBestMapForUnit,"player")
+        if read(IsInInstance)==true then
+            if id(raw) and (raw~=t.floor or s.currentPlaceID~=t.id) then self.recentDungeonExit=nil end
+            return
+        end
+        if id(raw) and raw~=t.map and raw~=t.floor then self.recentDungeonExit=nil;return end
+        if not (read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
+            and read(UnitIsDeadOrGhost,"player")==false and raw==t.map and raw==s.currentMap
+            and raw==s.rawPlayerMap and raw==stamp.rawMapID and s.currentPlaceID=="zone:"..raw
+            and read(Q and Q.IsOnQuest,t.questID)==true and s.listedQuestIDs and s.listedQuestIDs[t.questID]
+            and s.completed and s.completed[t.questID]==false) then return end
+        return t
+    end
+    function frame:MatchAfterRunHandIn(plan,visit)
+        local t=plan and plan.token
+        if t and visit and t.questID==visit.questID and t.owner==visit.owner and t.guid==visit.guid
+            and t.level==visit.level and t.faction==visit.faction and t.entity==visit.entity
+            and t.actor==visit.actor and t.mapID==visit.map and t.method=="native_ready_point"
+            and plan.evidence and plan.evidence.coversNextLevel==false then return plan end
+    end
     -- Policy/result handoff for the Plan Board. The chart and existing
     -- preview controls remain in charge of what is on screen.
     function frame:RefreshLevelingActivity(reuseContacts)
@@ -9512,10 +9574,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         self.activityContextForBoard=c
         self.activityDecision=AT.BuildLevelingActivityDecision(w.result,self.activityBestArea,nil,c,cached.dungeon,cached.bag)
         self.activityDecision.heldDungeons=cached.dungeon.heldReviews
+        local visit=self:RecentDungeonExterior()
+        local board=areaPicker.planBoard
+        local compareReady=board and board:IsShown() and not board.bagOnly
         local payout,nearbyFinish,readyReview=read(AT.ChooseLevelingPayout,w.result,c,cached.payoutSources,
-            areaPicker.planBoard and areaPicker.planBoard:IsShown() and not areaPicker.planBoard.bagOnly)
+            compareReady or visit~=nil)
         self.activityDecision.payout,self.activityDecision.nearbyFinish=payout,nearbyFinish
-        self.activityDecision.readyReview=readyReview
+        self.activityDecision.readyReview=compareReady and readyReview or nil
+        self.activityDecision.afterRun=self:MatchAfterRunHandIn(readyReview,visit)
         local field=areaPicker.fieldGuide
         if field and field.compare then field.compare.caption:SetText(payout and "Level up here" or "Compare plans") end
         return self.activityDecision
@@ -10614,6 +10680,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         emptyPane.compare=theme.button(emptyPane,"Inspect plans",128,28,0,0,function(b)
             if not (b:IsShown() and emptyPane:IsShown() and frame.areaMode=="leveling" and w:IsShown()
                 and frame:IsShown() and areaPicker:IsShown()) then return end
+            local afterRun=emptyPane.shownAfterRun
+            if afterRun then
+                if read(w.RefreshJourneyEvidence,w)~=true then return end
+                frame:Update()
+                if not (emptyPane:IsShown() and b:IsShown()
+                    and read(AT.SameLevelingPayout,afterRun,emptyPane.shownAfterRun)==true) then return end
+                planBoard:Open()
+                local button=planBoard.handIn
+                if planBoard:IsShown() and button and button:IsShown()
+                    and read(AT.SameLevelingPayout,afterRun,planBoard.payout)==true then
+                    read(button:GetScript("OnClick"),button,"LeftButton")
+                end
+                return
+            end
             local beforePayout=emptyPane.shownPayout
             local shown=emptyPane.autoPrep or emptyPane.autoBag
             if beforePayout then
@@ -11412,7 +11492,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not (autoNext or visitWork or automaticPayout or chapterReview or frame.dungeonManualOwner)
             and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
             and frame.activityDecision and frame.activityDecision.nearbyFinish
-        if autoNext or automaticPayout or nearbyFinish then selected,rank,focusedArea=nil,nil,nil end
+        local afterRun=planner and selected and selected.map~=w.result.currentMap and not selected.here
+            and not (autoNext or visitWork or automaticPayout or nearbyFinish or chapterReview or frame.dungeonManualOwner)
+            and desk and not (desk.autoOpenPickup or desk.focusStamp or desk.reading)
+            and frame.activityDecision and frame.activityDecision.afterRun
+        if autoNext or automaticPayout or nearbyFinish or afterRun then selected,rank,focusedArea=nil,nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -11512,7 +11596,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 output[#output+1]=a
                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
             end
-        elseif not automaticPayout and not nearbyFinish and not visitWork and not chapterReview and not autoNext
+        elseif not automaticPayout and not nearbyFinish and not afterRun and not visitWork and not chapterReview and not autoNext
             and not scoutRecovery and (not planner or knownLocation) then
             output=recordedOnly or topZones or areas
         end
@@ -11621,6 +11705,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane:PaintLevelingPayout(payout,automaticPayout and #topZones>0)
             elseif nearbyFinish then
                 emptyPane:PaintNearbyFinish(nearbyFinish,areas)
+            elseif afterRun and emptyPane.compare then
+                emptyPane:PaintAfterRunHandIn(afterRun)
             elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintStalledWork(stalledWork)
@@ -11865,9 +11951,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 -- Reuse the known endpoint census while walking. No new map
                 -- or route search when the player crosses the local threshold.
                 local c=read(AT.ReadLevelingActivityContext,w.result)
-                local nextPayout=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources)
-                local prior=frame.activityDecision and frame.activityDecision.payout
-                if (prior or nextPayout) and read(AT.SameLevelingPayout,prior,nextPayout)~=true then
+                local visit=frame:RecentDungeonExterior()
+                local nextPayout,_,ready=read(AT.ChooseLevelingPayout,w.result,c,cache.payoutSources,visit~=nil)
+                local nextRun=frame:MatchAfterRunHandIn(ready,visit)
+                local old=frame.activityDecision
+                local prior,priorRun=old and old.payout,old and old.afterRun
+                if (prior or nextPayout) and read(AT.SameLevelingPayout,prior,nextPayout)~=true
+                    or (priorRun or nextRun) and read(AT.SameLevelingPayout,priorRun,nextRun,true)~=true then
                     frame:Update();return
                 end
             end

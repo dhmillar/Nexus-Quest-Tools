@@ -4821,6 +4821,191 @@ function AT.GetRankQuestProfessionStep(qid,list,ready)
 end
 end
 
+-- Passive dungeon checklist for the exact live held objective set. Sources:
+-- Efficient Games native 1.60.1.71346 quest/object/creature records (CC BY 4.0)
+-- and the signed Scarlet wings already used in the Level Guide. No navigation,
+-- target, item action or drop odds are produced here.
+do
+local dungeonChecklist={
+    [1048]={"Into The Scarlet Monastery",796,"Horde","SCARLET",{
+        {380978,3977,1,"high inquisitor whitemane slain",0,0,"Cathedral: High Inquisitor Whitemane"},
+        {380979,3976,1,"scarlet commander mograine slain",0,1,"Cathedral: Scarlet Commander Mograine"},
+        {380980,3975,1,"herod slain",0,2,"Armory: Herod"},
+        {380981,3974,1,"houndmaster loksey slain",0,3,"Library: Houndmaster Loksey"},
+    }},
+    [1053]={"In the Name of the Light",796,"Alliance","SCARLET",{
+        {380892,3977,1,"high inquisitor whitemane slain",0,0,"Cathedral: High Inquisitor Whitemane"},
+        {380893,3976,1,"scarlet commander mograine slain",0,1,"Cathedral: Scarlet Commander Mograine"},
+        {380894,3975,1,"herod slain",0,2,"Armory: Herod"},
+        {380895,3974,1,"houndmaster loksey slain",0,3,"Library: Houndmaster Loksey"},
+    }},
+    [3907]={"Disharmony of Fire",1584,"Horde","INCENDIUS",{
+        {383196,9017,1,"lord incendius slain",0,0,"Defeat Lord Incendius"},
+        {383197,11126,1,"tablet of kurniya",1,1,"Loot the Tablet of Kurniya from Lord Incendius"},
+    }},
+    [4063]={"The Rise of the Machines",1584,"","MACHINE",{
+        {383356,11268,1,"head of argelmach",1,0,"Golem Lord Argelmach for his head"},
+        {383357,11269,10,"intact elemental core",1,1,"Ragereaver Golems or Warbringer Constructs for the remaining Intact Elemental Cores"},
+    }},
+    [4282]={"A Shred of Hope",1584,"Alliance","WINDSOR",{
+        {383461,11464,1,"marshal windsor's lost information from general angerforge",1,0,"General Angerforge's document"},
+        {383462,11465,1,"marshal windsor's lost information from golem lord argelmach",1,1,"Golem Lord Argelmach's document"},
+    }},
+    [5341]={"Barov Family Fortune",2057,"Horde","BAROV",{
+        {381668,13471,1,"the deed to brill",1,0,"Brill"},
+        {381669,13448,1,"the deed to caer darrow",1,1,"Caer Darrow"},
+        {381670,13450,1,"the deed to southshore",1,2,"Southshore"},
+        {381671,13451,1,"the deed to tarren mill",1,3,"Tarren Mill"},
+    }},
+    [5343]={"Barov Family Fortune",2057,"Alliance","BAROV",{
+        {383340,13471,1,"the deed to brill",1,0,"Brill"},
+        {383341,13448,1,"the deed to caer darrow",1,1,"Caer Darrow"},
+        {383342,13450,1,"the deed to southshore",1,2,"Southshore"},
+        {383343,13451,1,"the deed to tarren mill",1,3,"Tarren Mill"},
+    }},
+    [5382]={"Doctor Theolen Krastinov, the Butcher",2057,"","KRAS",{
+        {383384,11261,1,"doctor theolen krastinov slain",0,0,"Defeat Doctor Theolen Krastinov first"},
+        {383385,176544,1,"remains of eva sarkhoff burned",2,1,"Eva Sarkhoff's remains"},
+        {383386,176545,1,"remains of lucien sarkhoff burned",2,2,"Lucien Sarkhoff's remains"},
+    }},
+    [7044]={"Legends of Maraudon",2100,"","MARA",{
+        {383743,17703,1,"celebrian diamond",1,0,"Orange crystals: Noxxion for the Celebrian Diamond"},
+        {383744,17702,1,"celebrian rod",1,1,"Purple crystals: Lord Vyletongue for the Celebrian Rod"},
+    }},
+
+}
+local objectSubject={"worldObjectID","worldObjectId","gameObjectID","gameObjectId"}
+local noSubject={"areaTriggerID","areaTriggerId","areaTriggerEnterID","areaTriggerEnterId",
+    "criteriaTreeID","criteriaTreeId","spellID","spellId"}
+local subjectFor={[0]=fieldNPCSubject,[1]=fieldItemSubject,[2]=objectSubject}
+local function matches(o,goal,q)
+    local t=goal[5]
+    if t==0 and o.type~="monster" and o.type~="kill"
+        or t==1 and o.type~="item"
+        or t==2 and o.type~="object" and o.type~="gameObject" then return end
+    local have,need=o.numFulfilled,o.numRequired
+    local s=o.text
+    if not public(s,"string") or #s>190 or not public(o.finished,"boolean")
+        or not pos(need) or need~=goal[3] or not public(have,"number")
+        or have<0 or have>need or have%1~=0 or o.finished~=(have==need) then return end
+    local linked=0
+    for id in s:gmatch("|Hitem:(%d+)") do
+        if t~=1 or tonumber(id)~=goal[2] then return end
+        linked=linked+1;if linked>1 then return end
+    end
+    if linked==1 then s=s:gsub("|Hitem:[^|]+|h%[([^%]]+)%]|h","%1") end
+    local cap=cleanObjective(s)
+    if cap~=goal[4] or s:find("|H",1,true) then return end
+    local a,b=s:match("(%d+)%s*/%s*(%d+)")
+    if a and (tonumber(a)~=have or tonumber(b)~=need) then return end
+    if not nativeActionIdentity(o,fieldRecordFields,goal[1])
+        or not nativeActionIdentity(o,fieldGenericSubject,goal[2])
+        or not nativeActionIdentity(o,{"questID","questId"},q) then return end
+    for k,fields in pairs(subjectFor) do
+        if k==t then
+            if not nativeActionIdentity(o,fields,goal[2]) then return end
+        else
+            for _,name in ipairs(fields) do if not public(o[name],"nil") then return end end
+        end
+    end
+    for _,name in ipairs(noSubject) do if not public(o[name],"nil") then return end end
+    for _,name in ipairs({"typeID","typeId","objectiveType"}) do
+        local typ=o[name]
+        if not (public(typ,"nil") or public(typ,"number") and typ==t
+            or public(typ,"string") and typ==o.type) then return end
+    end
+    for _,name in ipairs({"storageIndex","objectiveStorageIndex"}) do
+        local slot=o[name]
+        if not public(slot,"nil") and (not public(slot,"number") or slot~=goal[6]) then return end
+    end
+    for _,name in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
+        local flag=o[name]
+        if not (public(flag,"nil") or public(flag,"boolean") and flag==(name=="isAvailable")) then return end
+    end
+    return true
+end
+function AT.GetRankQuestDungeonChecklist(q,list)
+    local p=pos(q) and dungeonChecklist[q]
+    if not p or not public(list,"table") or #list~=#p[5] then return end
+    local locale=value(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
+    local faction=value(UnitFactionGroup,"player")
+    if not public(faction,"string") or faction~="Alliance" and faction~="Horde"
+        or p[3]~="" and p[3]~=faction then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    local goals=def and def[10]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~="ffffffffffffffff"
+        or not public(goals,"table") or #goals~=#p[5] then return end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,q)~=true or value(Q.GetTitleForQuestID,q)~=p[1] then return end
+    for _,name in ipairs({"IsQuestFlaggedCompleted","ReadyForTurnIn","IsFailed","IsQuestDisabledForSession"}) do
+        if value(Q[name],q)~=false then return end
+    end
+    local complete=value(Q.IsComplete,q)
+    if not (public(complete,"boolean") and not complete or public(complete,"number") and complete==0) then return end
+    local index=value(Q.GetLogIndexForQuestID,q)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=q
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,name in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete","isComplete"}) do
+        local v=info[name]
+        if not (public(v,"nil") or public(v,"boolean") and not v
+            or name=="isComplete" and public(v,"number") and v==0) then return end
+    end
+    local used,pending={},{}
+    local goalType={[0]=1,[1]=2,[2]=3}
+    for i,row in ipairs(p[5]) do
+        local g=goals[i]
+        if not public(g,"table") or g[1]~=goalType[row[5]]
+            or g[2]~=(row[5]==2 and 0 or row[2]) or g[3]~=row[3] then return end
+        local hit
+        for _,o in ipairs(list) do
+            if not public(o,"table") or not public(o.type,"string") then return end
+            if matches(o,row,q) then
+                if hit or used[o] then return end
+                hit=o
+            end
+        end
+        if not hit then return end
+        used[hit]=true
+        if not hit.finished then pending[i]=true end
+    end
+    if not next(pending) then return end
+    local kind,parts=p[4],{}
+    if kind=="SCARLET" then
+        if pending[4] then parts[#parts+1]=p[5][4][7] end
+        if pending[3] then parts[#parts+1]=p[5][3][7] end
+        if pending[1] or pending[2] then
+            local names={}
+            if pending[2] then names[#names+1]="Scarlet Commander Mograine" end
+            if pending[1] then names[#names+1]="High Inquisitor Whitemane" end
+            parts[#parts+1]="Cathedral: "..table.concat(names," and ")
+        end
+    elseif kind=="KRAS" then
+        if pending[1] then
+            if not pending[2] or not pending[3] then return end
+            parts[1]=p[5][1][7].."; the remains are a separate step"
+        else
+            if pending[2] then parts[#parts+1]=p[5][2][7] end
+            if pending[3] then parts[#parts+1]=p[5][3][7] end
+            return "Dungeon checklist: Burn "..table.concat(parts," and ").."."
+        end
+    else
+        for i,row in ipairs(p[5]) do
+            if pending[i] then parts[#parts+1]=row[7] end
+        end
+        if kind=="BAROV" then
+            return "Dungeon checklist: Loot the remaining deed objects in Scholomance: "..table.concat(parts,", ").."."
+        elseif kind=="WINDSOR" then
+            return "Dungeon checklist: Recover "..table.concat(parts," and ")..". These are separate documents."
+        end
+    end
+    return "Dungeon checklist: "..table.concat(parts,"; ").."."
+end
+end
+
 -- Rank-only passive directions. Each authored instruction is paired to an
 -- exact item counter and a named b71346 object that lists that same item.
 -- Efficient Games Forever quest and object exports (CC BY 4.0). The object

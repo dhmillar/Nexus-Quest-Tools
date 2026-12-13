@@ -2643,6 +2643,161 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
     end,search
 end
 
+-- Only the existing signed outdoor Scrimshank staging leg. The live
+-- cave objective stays selected; neither its floor nor arrival is inferred.
+function AT.CaptureOpenMapScrimshankApproach(path,goal,module,source)
+    local saved,job=lastPublished,state
+    local maps,log,stock,character,settings=C_Map,C_QuestLog,C_SuperTrack,AT.char,AT.db
+    local stage=AT.GetScrimshankStagingTarget
+    if source~="selected" or not (saved and job and saved.path==path and job.path==path
+        and saved.quest==10 and saved.map==1446 and saved.road==false and not saved.turnIn
+        and job.quest==10 and job.source==source and not job.turnIn and job.key=="scrimshank-exterior-71139"
+        and job.key==saved.key and exactDryRetryGoal(saved.target,job.best) and goodPlace(goal) and goal.map==1446
+        and maps and log and stock and character and settings and clean(module) and type(module)=="table"
+        and clean(stage) and type(stage)=="function" and clean(path) and type(path)=="table"
+        and path.roadAware==false and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin
+            or path.signedAlternative or path.nearbyApproach or path.observedApproach or path.verifiedDryFeeder
+            or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc)) then return end
+    local points,cost=path.waypoints,path.cumulativeYards
+    if not (clean(points) and type(points)=="table" and #points>=2 and #points<=512
+        and clean(cost) and type(cost)=="table" and #cost==#points and cost[1]==0
+        and finite(path.yards) and path.yards>0 and cost[#points]==path.yards
+        and goodPlace(points[#points]) and points[#points].map==1446) then return end
+    local trace,last={},-1
+    for i,p in ipairs(points) do
+        local d=cost[i]
+        if not goodPlace(p) or p.map~=1446 or not finite(d) or d<=last then return end
+        trace[i]={p,p.x,p.y,d}
+        last=d
+    end
+
+    local api,addon,side,buildRead=OpenMapAPI,OpenMap,safe(UnitFactionGroup,"player"),GetBuildInfo
+    local _,build=safe(buildRead)
+    local resolve,read=addon and addon.GetModule,module.WaypointPoint
+    local get,has,best,pose=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,maps.GetPlayerMapPosition
+    local info,city,forward,inverse=maps.GetMapInfo,maps.IsCityMap,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local body,vec,ground,cell=UnitPosition,CreateVector2D,AT.IsRecoveredWaypointOriginGround,AT.IsBundledRawStockWaypointCell
+    local scoped,global,obj,held,ready=log.GetNextWaypointForMap,log.GetNextWaypoint,log.GetQuestObjectives,log.IsOnQuest,log.ReadyForTurnIn
+    local tracked,track,priority=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest,stock.GetHighestPrioritySuperTrackingType
+    local epoch,goalX,goalY=nativePinPlacementRevision,goal.x,goal.y
+    local db=AT.NQTDB
+    local terrain=db and db.RouteWorlds and db.RouteWorlds[1]
+    local tiles=terrain and terrain.tiles
+    local items=db and db.ObjectPickupApproaches
+    local named=db and db.NamedObjectPickups
+    local targetMap=1446
+    if not (clean(build) and (build=="71139" or build=="71309" or build=="71346")
+        and (side=="Alliance" and saved.faction==1 or side=="Horde" and saved.faction==2)
+        and clean(resolve) and type(resolve)=="function" and clean(read) and type(read)=="function"
+        and terrain and tiles and items and named) then return end
+    local function off(fn,...)
+        local x=safe(fn,...);return clean(x) and x==false
+    end
+    local function xy(p)
+        if clean(p) and p then return safe(p.GetXY,p) end
+    end
+    local function typed(i,k,p)
+        local t=safe(info,i)
+        if not clean(t) or type(t)~="table" then return false end
+        local a,b,c=rawget(t,"mapID"),rawget(t,"mapType"),rawget(t,"parentMapID")
+        return finite(a) and a==i and finite(b) and b==k and finite(c) and c==p
+    end
+    local function identities()
+        local _,b=safe(buildRead)
+        return clean(b) and b==build and rawequal(GetBuildInfo,buildRead) and rawequal(lastPublished,saved)
+            and rawequal(state,job) and rawequal(job.path,path) and rawequal(saved.path,path) and rawequal(path.waypoints,points)
+            and rawequal(path.cumulativeYards,cost) and #points==#trace and #cost==#trace
+            and path.yards==trace[#trace][4] and goal.map==targetMap and goal.x==goalX and goal.y==goalY
+            and rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(stock,C_SuperTrack)
+            and rawequal(character,AT.char) and rawequal(settings,AT.db) and settings.enabled~=false and settings.showQuestRoute~=false
+            and rawequal(AT.GetScrimshankStagingTarget,stage) and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+            and rawequal(addon.GetModule,resolve) and rawequal(module.WaypointPoint,read)
+            and rawequal(maps.GetUserWaypoint,get) and rawequal(maps.HasUserWaypoint,has)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,pose)
+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.IsCityMap,city)
+            and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+            and rawequal(UnitPosition,body) and rawequal(CreateVector2D,vec)
+            and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(AT.IsBundledRawStockWaypointCell,cell)
+            and rawequal(log.GetNextWaypointForMap,scoped) and rawequal(log.GetNextWaypoint,global)
+            and rawequal(log.GetQuestObjectives,obj) and rawequal(log.IsOnQuest,held) and rawequal(log.ReadyForTurnIn,ready)
+            and rawequal(stock.GetSuperTrackedQuestID,tracked) and rawequal(stock.IsSuperTrackingQuest,track)
+            and rawequal(stock.GetHighestPrioritySuperTrackingType,priority) and epoch==nativePinPlacementRevision
+            and rawequal(AT.NQTDB,db) and rawequal(db.RouteWorlds and db.RouteWorlds[1],terrain)
+            and rawequal(terrain.tiles,tiles) and rawequal(db.ObjectPickupApproaches,items) and rawequal(db.NamedObjectPickups,named)
+    end
+    local function noPin()
+        local a,p=pcall(get)
+        local b,i,x,y,own=pcall(read)
+        return a and clean(p) and p==nil and off(has) and b and clean(i) and i==nil and clean(x) and x==nil
+            and clean(y) and y==nil and clean(own) and (own==nil or own==false)
+            and rawequal(safe(resolve,addon,"worldmap",true),module)
+    end
+    local function phase()
+        local q,s=safe(AT.GetWalkingNavigationID)
+        return finite(q) and q==10 and clean(s) and s==source and safe(UnitFactionGroup,"player")==side
+            and safe(best,"player")==targetMap and off(city,targetMap) and verifiedOutdoors()
+            and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
+            and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+    end
+    local function current()
+        if not (identities() and phase() and noPin()
+            and typed(1414,Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2,947)
+            and typed(targetMap,Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3,1414)
+            and safe(held,10)==true and off(ready,10) and safe(track)==true and safe(tracked)==10) then return false end
+        local questPriority=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
+        if questPriority~=nil and safe(priority)~=questPriority then return false end
+        for _,k in ipairs(postCreditStockConflicts) do
+            local f=rawget(stock,k)
+            if not clean(f) or type(f)=="function" and not off(f) then return false end
+        end
+        local u,v=safe(scoped,10,targetMap)
+        local id,a,b=safe(global,10)
+        if not finite(u) or not finite(v) or not finite(a) or not finite(b) or id~=targetMap
+            or u~=goalX or v~=goalY or a~=u or b~=v then return false end
+        local rows=safe(obj,10)
+        local item=clean(rows) and type(rows)=="table" and #rows==1 and rawget(rows,1)
+        if not (clean(item) and type(item)=="table" and rawget(item,"finished")==false
+            and rawget(item,"type")=="item" and rawget(item,"numFulfilled")==0 and rawget(item,"numRequired")==1) then return false end
+        local itemID,oid=rawget(item,"itemID"),rawget(item,"objectiveID")
+        if not clean(itemID) or not clean(oid) or itemID~=nil and itemID~=8593 or oid~=nil and oid~=380049
+            or itemID~=8593 and oid~=380049 then return false end
+        local stop,selected=safe(stage,10,targetMap)
+        if not exactDryRetryGoal(stop,saved.target) or not exactDryRetryGoal(selected,goal) then return false end
+        -- The ordinary dry solver can end at the signed cell center.
+        -- Require both points on that same vetted cell, within the
+        -- renderer's existing quarter-yard staging limit.
+        local finish=points[#points]
+        local w,p=safe(forward,targetMap,safe(vec,stop.x,stop.y))
+        local W,q=safe(forward,targetMap,safe(vec,finish.x,finish.y))
+        local x,y=xy(p)
+        local X,Y=xy(q)
+        if not (finite(w) and w==1 and finite(W) and W==1 and finite(x) and finite(y) and finite(X) and finite(Y)
+            and (x-X)^2+(y-Y)^2<=.24^2 and safe(cell,stop,1,X,Y)==true and safe(cell,finish,1,x,y)==true) then return false end
+        for i,r in ipairs(trace) do
+            local p=points[i]
+            if not rawequal(p,r[1]) or not goodPlace(p) or p.map~=targetMap or p.x~=r[2] or p.y~=r[3] or cost[i]~=r[4] then return false end
+        end
+        local native=safe(pose,targetMap,"player")
+        local x,y=xy(native)
+        if not goodPlace({map=targetMap,x=x,y=y}) or x==0 and y==0 then return false end
+        local w,p=safe(forward,targetMap,native)
+        local X,Y=xy(p)
+        local bx,by,z,area=safe(body,"player")
+        if not (finite(w) and w==1 and finite(area) and area==w and finite(X) and finite(Y)
+            and finite(bx) and finite(by) and finite(z) and (bx-X)^2+(by-Y)^2<=.10^2) then return false end
+        local id,q=safe(inverse,w,p,targetMap)
+        local a,b=xy(q)
+        if not (finite(id) and id==targetMap and finite(a) and finite(b)
+            and math.abs(a-x)<=1e-7 and math.abs(b-y)<=1e-7
+            and safe(ground,{map=targetMap,x=x,y=y},w,bx,by,z)==true
+            and noPin() and phase()) then return false end
+        local A,B,Z,W=safe(body,"player")
+        return finite(A) and finite(B) and finite(Z) and finite(W) and W==w
+            and (A-bx)^2+(B-by)^2<=.03^2 and math.abs(Z-z)<=.10 and identities()
+    end
+    if current() then return current end
+end
+
 -- Present only the already-solved native nearby objective on the active
 -- OpenMap controller. A rendered line is not a new target, tracking,
 -- route solve, pin/arrival authority, or permission to use recorded-only

@@ -5918,6 +5918,8 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
+        local checklist=call(AT.GetRankQuestDungeonChecklist,row.id,list)
+        if is(checklist,"string") then add(checklist,0,.56,.86,.83) end
         local missionStep=call(AT.GetRankQuestIncursionMissionStep,row.id,list)
         if is(missionStep,"string") then add(missionStep,0,.56,.86,.83) end
         local methods=knownToolMethods

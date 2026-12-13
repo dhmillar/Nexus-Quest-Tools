@@ -1822,7 +1822,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
     if pad and not waypoint then
         pad.autoSource=kind
-        if kind=="guide" and walk then
+        if kind=="selected" and walk and quest==10 and snapshot.caveStaging then
+            pad.cave=call(AT.CaptureOpenMapScrimshankApproach,snapshot.path,snapshot.selected,pad.module,kind)
+            pad.auto=pad.cave
+        elseif kind=="guide" and walk then
             pad.auto,pad.searchBookmark=call(AT.CaptureOpenMapGuideWalk,snapshot.path,quest,snapshot.selected,pad.module)
         elseif kind=="turn-in" and walk and quest==98407 and snapshot.path.measuredFloorOrigin then
             pad.measured=call(AT.CaptureOpenMapMeasuredReadyPaint,snapshot.path,quest,snapshot.selected,pad.module)
@@ -1889,7 +1892,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         narrowRead=pad and pad.module.WaypointPoint
         narrowChart,narrowStock=call(AT.GetPublishedOpenMapSurveyedChart,snapshot.path,false,pad and pad.module,narrowRead)
     end
-    if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
+    if pad and (not walk or snapshot.path.roadAware or (snapshot.caveStaging or snapshot.path.caveStaging) and not pad.cave
         or snapshot.path.freewindApproach and not padLift
         or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin and not pad.measured
         or snapshot.path.surveyedNarrowOrigin and not narrowChart
@@ -2145,7 +2148,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             or not rawequal(prior.info,edgeScope.info) or not rawequal(prior.forward,edgeScope.forward)
             or not rawequal(prior.inverse,edgeScope.inverse) or not rawequal(prior.vector,edgeScope.vector))
             or prior and not edgeScope
-        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective) then
+        if path~=projectedPath or id~=projectedMap or changed or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 crossOpen=edgeScope~=nil,edgeBasis=edgeScope and {maps=edgeScope.maps,info=edgeScope.info,
                     forward=edgeScope.forward,inverse=edgeScope.inverse,vector=edgeScope.vector}}
@@ -2214,10 +2217,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
                     if not extends then flush();headX,headY=startX,startY end
                     tailX,tailY=u,v
                 end
-            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective) then
+            elseif pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave) then
                 suspendWorldProjection(pad.town and "OpenMap service projection incomplete"
                     or pad.explicitReady and "OpenMap hand-in projection incomplete"
-                    or pad.nativeObjective and "OpenMap tracked objective projection incomplete" or "OpenMap Journey pickup projection incomplete")
+                    or pad.nativeObjective and "OpenMap tracked objective projection incomplete"
+                    or pad.cave and "OpenMap staging approach projection incomplete" or "OpenMap Journey pickup projection incomplete")
                 return
             else
                 flush()
@@ -2278,7 +2282,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         suspendWorldProjection("OpenMap controller coastal floor or pin changed")
         return
     end
-    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective)
+    local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave)
     if earlyLegend then legend:SetText(text or "") end
     if pad then
         -- Both the shown provider and exact target can change inside a
