@@ -2360,6 +2360,8 @@ function AT.CaptureNativeOverviewSeamAuthority(s)
     return {maps=maps,stock=stock,owner=owner,settings=AT.db,character=AT.char,epoch=nativePinPlacementRevision,
         build=build,faction=s.faction,atlas=atlas,worlds=worlds,terrain=terrain,tiles=terrain.tiles,
         cell=AT.IsBundledRawStockWaypointCell,body=UnitPosition,vector=CreateVector2D,root=raw.map,
+        feederReader=s.path.verifiedDryFeeder and AT.GetVerifiedStockDryFeederSeamProof or nil,
+        feeder=s.path.verifiedDryFeeder and safe(AT.GetVerifiedStockDryFeederSeamProof,s.path) or nil,
         raw={map=raw.map,x=raw.x,y=raw.y},goal={map=goal.map,x=goal.x,y=goal.y}}
 end
 
@@ -3762,7 +3764,10 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         local terminal=saved.path.waypoints[#saved.path.waypoints]
         if not (stockOverview and rawequal(stockOverview,saved.stockOverview)
             and saved.road==false and saved.path.roadAware==false and not saved.path.observedApproach
-            and not saved.path.verifiedTurnInApproach and not saved.path.verifiedDryFeeder and not saved.path.questSurveyPhase
+            and not saved.path.verifiedTurnInApproach and not saved.path.questSurveyPhase
+            and (not saved.path.verifiedDryFeeder or clean(stockOverview.feeder)
+                and type(stockOverview.feeder)=="function" and rawequal(stockOverview.feederReader,AT.GetVerifiedStockDryFeederSeamProof)
+                and rawequal(stockOverview.feeder,safe(stockOverview.feederReader,saved.path)))
             and stockOverview.epoch==nativePinPlacementRevision and saved.nativeRawChart==stockOverview.root
             and exactDryRetryGoal(saved.rawPin,stockOverview.raw) and exactDryRetryGoal(raw,stockOverview.raw)
             and exactDryRetryGoal(goal,stockOverview.goal) and exactDryRetryGoal(goal,terminal) and goal.map==from.map
@@ -4006,11 +4011,16 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         -- The final hit/scoped stock projection can itself be followed
         -- by a floor or phase change. Never retag the solved ground until
         -- the live body and same raw owner have both been read again.
+        if saved.path.verifiedDryFeeder
+            and safe(stockOverview.feeder,saved.path,true)~=true then return false end
         if not exactDryRetryGoal(safe(AT.GetNativeUserWaypoint),stockOverview.raw)
             or safe(has)~=true or not current() then return false end
         local Z,J,X,Y=currentFloorSample()
         return finite(Z) and J==world and (X-p)^2+(Y-q)^2<=.03^2 and math.abs(Z-h)<=.20
             and providers() and stockOverviewProviders()
+            and (not stockOverview.feeder or rawequal(stockOverview.feederReader,AT.GetVerifiedStockDryFeederSeamProof)
+                and rawequal(stockOverview.feeder,safe(stockOverview.feederReader,saved.path))
+                and safe(stockOverview.feeder,saved.path,false)==true)
     end
     if not open then return true end
     if aliasMatches and (not aliasMatches() or not providers()) then return false end

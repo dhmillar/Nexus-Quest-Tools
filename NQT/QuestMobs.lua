@@ -6160,6 +6160,25 @@ local questItemFieldHints={
     [95319]={"Crystalline Collection","ffffffffffffffff","",0,{"fel-slime crystal",472384,274412,"item",1,8,71346,"Collect Crystallized Fel-Slime by the fel blood pools. The pristine kind counts separately.",nil,true,"observed-object"},{"fel-slime crystals",472384,274412,"item",1,8,71346,"Collect Crystallized Fel-Slime by the fel blood pools. The pristine kind counts separately.",nil,true,"observed-object"},{"pristine fel-slime crystal",473186,268990,"item",1,1,71346,"Find the separate Pristine Crystallized Fel-Slime by the fel blood pools.",nil,true,"observed-object"}},
     [95568]={"Seeds for a New Season","ffffffffffffffff","",0,{"untainted seed",470949,260176,"item",1,10,71346,"Look for small red or yellow Untainted Flowers in the wilds east of Ketharas and collect the seeds.",nil,true,"observed-object"},{"untainted seeds",470949,260176,"item",1,10,71346,"Look for small red or yellow Untainted Flowers in the wilds east of Ketharas and collect the seeds.",nil,true,"observed-object"}},
     [97242]={"Yelmak's Medley","aa2aaaaa4e0ab3b2","H",0,{"speargrass cuttings",475546,277279,"item",1,4,71346,"Take Speargrass cuttings near the water in Orgrimmar's Valley of Honor. Cattails count separately.",nil,true,"observed-object"},{"handful of cattails",475531,277278,"item",1,2,71346,"Collect Cattails near the water in Orgrimmar's Valley of Honor. Speargrass counts separately.",nil,true,"observed-object"}},
+    -- Current native b71346 item/class role + creature questItems (Efficient
+    -- Games, CC BY 4.0). Listed sources only: no measured drops transferred.
+    [84147]={"An Earnest Proposition","ffffffffffffffff","A",11,{"winterspring blood sample",451790,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16714,1537}},
+    [84148]={"An Earnest Proposition","ffffffffffffffff","A",3,{"winterspring blood sample",451796,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16681,1537}},
+    [84149]={"An Earnest Proposition","ffffffffffffffff","A",8,{"winterspring blood sample",451802,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16683,1537}},
+    [84150]={"An Earnest Proposition","ffffffffffffffff","A",2,{"winterspring blood sample",451808,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16722,1537}},
+    [84151]={"An Earnest Proposition","ffffffffffffffff","A",5,{"winterspring blood sample",451814,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16697,1537}},
+    [84152]={"An Earnest Proposition","ffffffffffffffff","A",4,{"winterspring blood sample",451820,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16710,1537}},
+    [84154]={"An Earnest Proposition","ffffffffffffffff","A",1,{"winterspring blood sample",451832,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",0,16735,1537}},
+    [84155]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",11,{"silithus venom sample",451838,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16714,1637}},
+    [84156]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",3,{"silithus venom sample",451844,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16681,1637}},
+    [84157]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",8,{"silithus venom sample",451850,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16683,1637}},
+    [84158]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",5,{"silithus venom sample",451856,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16697,1637}},
+    [84159]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",4,{"silithus venom sample",451862,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16710,1637}},
+    [84160]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",7,{"silithus venom sample",451868,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16671,1637}},
+    [84161]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",9,{"silithus venom sample",451874,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16703,1637}},
+    [84162]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",1,{"silithus venom sample",451880,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",0,16735,1637}},
+    [97411]={"An Earnest Proposition","aa2aaaaa4e0ab3b2","H",2,{"silithus venom sample",475882,22381,"item",1,15,71346,"Silithus Venom Samples: Forever lists Stonelash Pincer and Stonelash Flayer as sources.",{[71346]=true},true,"native-bracer-sample",2,16722,1637}},
+    [97447]={"An Earnest Proposition","55155555b1354c4d","A",7,{"winterspring blood sample",475911,21928,"item",1,15,71346,"Winterspring Blood Samples: Forever lists Shardtooth Bear and Shardtooth Mauler as sources.",{[71346]=true},true,"native-bracer-sample",2,16671,1537}},
 }
 function AT.GetRankQuestItemFieldHint(qid,item,o)
     local p=pos(qid) and questItemFieldHints[qid]
@@ -6197,11 +6216,31 @@ function AT.GetRankQuestItemFieldHint(qid,item,o)
         if rule[11]=="observed-object" or rule[11]=="authored-corpse" then
             if not nativeActionIdentity(o,{"questID","questId"},qid) then return end
         end
+        if rule[11]=="native-bracer-sample" then
+            -- Reuse the same live proof at paint and at explicit macro click.
+            -- This is the sample counter, not the same card's gear or fee.
+            local slot=o.storageIndex
+            if not public(slot,"nil") and (not public(slot,"number") or slot~=rule[12]) then return end
+            if not nativeActionIdentity(o,{"questID","questId"},qid) or def[3]~=rule[14] or def[5]~=p[2] then return end
+            local index=value(Q.GetLogIndexForQuestID,qid)
+            local info=pos(index) and value(Q.GetInfo,index)
+            if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+                or not public(info.title,"string") or info.title~=p[1] then return end
+            for _,field in ipairs({"isHidden","isHeader","isComplete"}) do
+                local bit=info[field]
+                if not public(bit,"nil") and (not public(bit,"boolean") or bit) then return end
+            end
+            if not public(def[10],"table") or #def[10]~=2 then return end
+            local sample,bracers=def[10][1],def[10][2]
+            if sample[1]~=2 or sample[2]~=rule[3] or sample[3]~=15
+                or bracers[1]~=2 or bracers[2]~=rule[13] or bracers[3]~=1 then return end
+        end
         if rule[11]=="authored-corpse" and rule[12]~=nil then
             local grouped=value(IsInGroup)
             if not public(grouped,"boolean") or (grouped and 1 or 0)~=rule[12] then return end
         end
-        if rule[11]=="collection" or rule[11]=="observed-object" or rule[11]=="authored-corpse" then
+        if rule[11]=="collection" or rule[11]=="observed-object" or rule[11]=="authored-corpse"
+            or rule[11]=="native-bracer-sample" then
             for _,check in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","IsComplete"}) do
                 local reader=Q[check]
                 if type(reader)=="function" then
@@ -6262,6 +6301,24 @@ local authoredRankQuestItemActors={
     [95107]={[268507]={{259875,"Chieftain Deeproar"}}},
     [96126]={[272190]={{263749,"Gronok the Butcher"}}},
     [98042]={[279279]={{2338,"Twilight Disciple"},{2339,"Twilight Thug"}}},
+    -- Two missing exact native choices for each verified modern bracer step.
+    [84147]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84148]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84149]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84150]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84151]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84152]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84154]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
+    [84155]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84156]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84157]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84158]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84159]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84160]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84161]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [84162]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [97411]={[22381]={{11736,"Stonelash Pincer"},{11737,"Stonelash Flayer"}}},
+    [97447]={[21928]={{7443,"Shardtooth Mauler"},{7444,"Shardtooth Bear"}}},
 }
 function AT.GetRankQuestAuthoredItemSources(qid,item,o)
     local group=pos(qid) and authoredRankQuestItemActors[qid]

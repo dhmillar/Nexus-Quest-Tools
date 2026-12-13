@@ -7207,7 +7207,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.next:SetText(prompt:format(rewardNumber(payout.evidence.xpToLevel)))
         self.shownPayout=payout
     end
-    function pane:PaintLevelingPayout(payout)
+    function pane:PaintLevelingPayout(payout,showAlternatives)
         self.title:SetText(payout.token and payout.token.method=="native_reward_dialog"
             and "This open hand-in can level you up" or "A nearby hand-in can level you up")
         self.summary:SetText((payout.evidence.available>1 and "Complete %s with %s for %s XP."
@@ -7215,6 +7215,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self:UpdatePayoutGap(payout)
         self.compare.caption:SetText(payout.evidence.available>1 and "Review hand-ins" or "Review hand-in")
         self.compare:Show()
+        if showAlternatives then
+            self.tag:SetText("NEXT ACTION / READY HAND-IN")
+            self.destination="rank"
+            self.action.caption:SetText("Compare zones")
+            place(self.action,self,151,154,155,28)
+            self.action:Show()
+        end
     end
     function pane:PaintChapter(chapter,hasZones)
         self:Paint(true,true,false,hasZones)
@@ -8922,6 +8929,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if self.ReconcileRecoveryPayout then self:ReconcileRecoveryPayout() end
         end
         if self.areaMode=="leveling" and areaPicker.fieldGuide and areaPicker.fieldGuide:IsShown() then
+            if self.AutomaticLevelingPayout and self:AutomaticLevelingPayout() then return self:Update() end
             local desk=areaPicker.fieldGuide
             local plan=desk.plan
             if plan and plan.rewardCourse and not (desk.focusStamp or desk.preview or desk.reading
@@ -9990,6 +9998,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         emptyPane.compare:ClearAllPoints();emptyPane.compare:SetPoint("TOPLEFT",emptyPane,"TOPLEFT",15,-154)
         emptyPane.compare:Hide()
     end
+    -- The outdoor rank remains meaningful, but a verified immediate
+    -- level-up is a better first action in Auto than starting a new trip.
+    -- Use the same native reward/recipient proof as Compare; never prefer
+    -- an estimated, distant, unaffordable or unready hand-in.
+    function frame:AutomaticLevelingPayout()
+        local payout=self.activityDecision and self.activityDecision.payout
+        if not (payout and payout.disposition=="actionable" and payout.evidence.coversNextLevel
+            and self.areaMode=="leveling" and emptyPane and emptyPane.compare and desk
+            and not (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
+                or desk.focusStamp or desk.reading or desk.chosen or desk.chapterRun or desk.preview
+                or desk.roadbook or desk.followHere)) then return end
+        local follow=areaPicker.expeditionFollow
+        if not (follow and follow:HasAcceptedIntent()) then return payout end
+    end
     -- Fast XP-only events already refresh exact ready rewards. Make the
     -- visible Auto fallback consume that result too, just like the Board.
     -- Reuse the existing census: only a changed action needs an ordinary
@@ -10508,7 +10530,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local autoNext=emptyPane and emptyPane.compare and planner and knownLocation and not capped
             and scoutRecovery~="full" and frame:PrimaryRecoveryAction(areas,chapterReview)
-        if autoNext then selected,rank,focusedArea=nil,nil,nil end
+        local automaticPayout=selected and not chapterReview and not visitWork and frame:AutomaticLevelingPayout()
+        if autoNext or automaticPayout then selected,rank,focusedArea=nil,nil,nil end
         if desk then
             desk.explore:SetShown(not not (top and knownLocation and selected and #selected.rows>0))
             if desk.explore:IsShown() then desk.mapOwner,desk.mapCharacter=AT.char,characterKey() end
@@ -10607,7 +10630,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 output[#output+1]=a
                 if AT.LevelingPartyDeferredArea(a) then groupComparisons=true end
             end
-        elseif not visitWork and not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
+        elseif not automaticPayout and not visitWork and not chapterReview and not autoNext and not scoutRecovery and (not planner or knownLocation) then
             output=recordedOnly or topZones or areas
         end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
@@ -10700,7 +10723,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 emptyPane.compare.caption:SetText("Review pickup")
                 emptyPane.compare:Show()
             elseif payout and emptyPane.compare then
-                emptyPane:PaintLevelingPayout(payout)
+                emptyPane:PaintLevelingPayout(payout,automaticPayout and #topZones>0)
             elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintStalledWork(stalledWork)

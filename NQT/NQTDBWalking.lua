@@ -10550,6 +10550,11 @@ local function checkedDryContinuationCell(D,i,j,group,height)
     return mask and not layer and not narrow and z==height and component(D,A,B)==group
 end
 
+local stockDryFeederSeamProofs=setmetatable({},{__mode="k"})
+function AT.GetVerifiedStockDryFeederSeamProof(path)
+    return stockDryFeederSeamProofs[path]
+end
+
 local function exactDryPinFeeder(rows,from,to)
     if not to or not C_Map or geometryEvidenceBuild()~="71139" then return end
     local D=data(from)
@@ -10561,10 +10566,10 @@ local function exactDryPinFeeder(rows,from,to)
     local W,X,Y=project(to)
     if world~=D.world or W~=world then return end
     local function exact(a,b,c,d) return (a-c)^2+(b-d)^2<.002^2 end
-    local witness
-    for _,r in ipairs(rows) do
+    local witness,index,bank
+    for i,r in ipairs(rows) do
         if r.goal==to.map and r.side==side and exact(x,y,r.origin[1],r.origin[2])
-            and exact(X,Y,r.target[1],r.target[2]) then witness=r;break end
+            and exact(X,Y,r.target[1],r.target[2]) then witness,index,bank=r,i,rows;break end
     end
     if not witness then return end
     local apiMap,owner=C_Map,AT.char
@@ -10946,8 +10951,63 @@ local function exactDryPinFeeder(rows,from,to)
             or not matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta)
             or not matchesDryContinuationHash(rows,true,meta[8]) or not inBudget()) then return end
     end
-    return {waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
+    local path={waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
+    local hazardSource=overview and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
+    if overview and not follow and not reentry and not witness.restart and hazardSource==hazardData
+        and hazardSource and hazardSource[world] and AT.NQTDB.MapPinDryLinks==all and all[world]==domain
+        and domain.rows[witness.row]==bridge and bridge[5]==rows and #rows==meta[7]
+        and matchesDryContinuationHash(rows,reverse~=nil,meta[8]) and inBudget() then
+        -- Attach only to this already-certified stock overview path. Preserve
+        -- the exact ordered points and signed row, not a transferable boolean;
+        -- this is not permission for a different floor, chart or itinerary.
+        local proof={count=#points,rawCount=#rows,signature=meta[8],version=path.navVersion,
+            kind=bridge[11],groups=bridge[7],side=bridge[6],first=bridge[7][1],last=bridge[7][2],
+            a=bridge[1],b=bridge[2],c=bridge[3],d=bridge[4],points={},vertices={},
+            hazardSource=hazardSource, hazardWorld=hazardSource[world]}
+        for i,p in ipairs(points) do
+            local k=(i-1)*4
+            proof.points[k+1],proof.points[k+2],proof.points[k+3],proof.points[k+4]=p.map,p.x,p.y,cumulative[i]
+        end
+        for i,p in ipairs(rows) do proof.vertices[i*2-1],proof.vertices[i*2]=p[1],p[2] end
+        if inBudget() then
+            stockDryFeederSeamProofs[path]=function(candidate,liveOwner)
+                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side or not overviewStillOwns()) then return false end
+                -- Everything below is an identity/data check only, also used
+                -- after the final current-state and body observations.
+                if not (type(candidate)=="table" and rawequal(candidate.waypoints,points)
+                    and rawequal(candidate.cumulativeYards,cumulative) and #points==proof.count
+                    and #cumulative==proof.count and candidate.yards==yards and candidate.navVersion==proof.version
+                    and candidate.roadAware==false and candidate.verifiedDryFeeder==true and candidate.targetIndex==1
+                    and AT.NQTDB and rawequal(AT.NQTDB.FactionSettlementHazards,proof.hazardSource)
+                    and rawequal(proof.hazardSource[world],proof.hazardWorld)
+                    and AT.NQTDB.MapPinDryLinks==all and all[world]==domain and domain.build=="71139"
+                    and AT.NQTDB.VerifiedDryPinFeeds and AT.NQTDB.VerifiedDryPinFeeds[from.map]==bank
+                    and rawequal(bank[index],witness) and rawequal(witness.bridge,meta) and witness.side==side
+                    and witness.goal==to.map and not witness.follow and not witness.reentry and not witness.requiresReentry
+                    and not witness.restart and rawequal(witness.reverseScope,reverse)
+                    and rawequal(domain.rows[witness.row],bridge) and rawequal(bridge[5],rows)
+                    and bridge[9]=="exact-pair" and not bridge[10] and #rows==proof.rawCount
+                    and bridge[1]==proof.a and bridge[2]==proof.b and bridge[3]==proof.c and bridge[4]==proof.d
+                    and rawequal(bridge[7],proof.groups) and bridge[7][1]==proof.first and bridge[7][2]==proof.last
+                    and bridge[6]==proof.side and rawequal(bridge[11],proof.kind)
+                    and meta[8]==proof.signature
+                    and (not reverse or matchesReverseDryFeeder(all,domain,bridge,witness,reverse,world,side,from,to,meta))) then return false end
+                -- At most 32 signed vertices and 24 exact rendered points.
+                for i=1,proof.rawCount do
+                    local p=rows[i]
+                    if type(p)~="table" or p[1]~=proof.vertices[i*2-1] or p[2]~=proof.vertices[i*2] then return false end
+                end
+                for i=1,proof.count do
+                    local p,k,q=points[i],(i-1)*4,proof.points
+                    if not (type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y)
+                        and finite(cumulative[i]) and p.map==q[k+1] and p.x==q[k+2] and p.y==q[k+3] and cumulative[i]==q[k+4]) then return false end
+                end
+                return true
+            end
+        end
+    end
+    return path
 end
 
 -- Cold counterpart is an exact stock placement on the same ordinary floor,
