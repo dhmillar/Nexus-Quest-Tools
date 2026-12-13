@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1862 · WoW Forever
+## Nexus Quest Tools 1.5.1863 · WoW Forever
 
-- **Dungeon Browse lists the full quest catalog.** The list and its counts now use the same records. “Known” no longer gets confused with “available now.” Blackrock Depths showed only five actionable rows out of 40 known before; the corrected catalog exposes all 41 known in the test, with five separately marked available.
-- **Select a quest to see its pickup, chain, XP and status.** The inline map opens on the quest giver’s correct map when an exact pickup is known, even outside the dungeon. Switch to Objectives to see the dungeon map. Explore verified prerequisite and follow-up steps without changing your tracked quest or map pin.
-- **Confirmed, estimated, earned and unknown XP stay distinct.** Completed, accepted, ready, locked and other-faction quests are labeled. Missing evidence is shown as unknown or unverified rather than guessed.
+- **Continent-map pins:** Restores existing two-link walking routes when the same destination is pinned from the stock continent map. Verified 42 origin-and-destination pairs without moving pins or changing route costs.
+- **Level Guide:** When you have three or four quest-log slots left, Main and Top 10 compare verified XP you can pick up now, not just the larger long-term zone total. It still shows the longer-term forecast.
+- **Rank Quest:** Added verified next-action hints for 24 outdoor and dungeon quests with scripted objectives and no native progress counter. No automatic targeting, quest progress changes, or map pin writes.
 
-Offline checks cover the supported Forever builds. No live gameplay visual validation.
+Verified offline on the three supported Forever builds.
