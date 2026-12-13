@@ -2,6 +2,7 @@ local _, AT = ...
 local active, driver, preview, previewPending
 local tracked, drawn = {}, {}
 local pendingLayout, layoutScheduled = {}, false
+local waitingLateLayout, activeLateLayout = {}, nil
 local widgets = setmetatable({}, {__mode = "k"})
 local events = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
@@ -69,7 +70,7 @@ local function activePlaterFrame(plate)
     if read(loaded, "Plater") == true then return frame end
 end
 
-local function platerStockBar(plate, custom, unit)
+local function platerStockParts(plate, custom, unit)
     -- Plater v664 can leave its custom actor allocated while deliberately
     -- showing the Blizzard bar. Require its own visible anchor to identify
     -- that exact live stock bar; a hidden/pending custom alone is not proof.
@@ -84,8 +85,12 @@ local function platerStockBar(plate, custom, unit)
     if not readable(bars) or method(bars, "GetParent") ~= stock
         or not anchorable(hp) or field(stock, "healthBar") ~= hp
         or method(hp, "IsVisible") ~= true or method(hp, "GetParent") ~= bars then return end
-    local witness = field(plate, "PlaterAnchorFrame")
-    if readable(witness) and method(witness, "IsVisible") == true
+    return hp, field(plate, "PlaterAnchorFrame")
+end
+
+local function platerStockBar(plate, custom, unit)
+    local hp, witness = platerStockParts(plate, custom, unit)
+    if hp and readable(witness) and method(witness, "IsVisible") == true
         and method(witness, "GetParent") == hp then return hp end
 end
 
@@ -219,6 +224,11 @@ local function layout(widget, plate, hp, bars, outer)
         or tryDock(widget, plate, outer, "refusedOuter")
 end
 
+local function forgetLateLayout(unit)
+    waitingLateLayout[unit] = nil
+    if activeLateLayout then activeLateLayout[unit] = nil end
+end
+
 local function update(unit)
     if not active or not token(unit) or not tracked[unit] then return "untracked" end
     local plate = plateFor(unit)
@@ -228,6 +238,7 @@ local function update(unit)
     if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
     local parent, source, hp, bars, outer = plateLayout(plate, unit)
     if not parent then hide(unit); return source end
+    forgetLateLayout(unit)
     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
     local mode, value = percent(unit)
     if not mode then hide(unit); return value, source end
@@ -268,7 +279,43 @@ local function update(unit)
     return mode == "native" and "submitted_native" or "submitted", source
 end
 
+local function collectLateStock(unit, plate)
+    if not accessible(plate) or boundUnit(plate) ~= unit or not eligible(unit) then return end
+    local custom = activePlaterFrame(plate)
+    if not custom then return end
+    local hp, witness = platerStockParts(plate, custom, unit)
+    if not hp or not accessible(witness) or method(witness, "IsShown") ~= true then return end
+    local owner = method(witness, "GetParent")
+    if owner ~= plate and (not UIParent or owner ~= UIParent) then return end
+    waitingLateLayout[unit] = {plate = plate, custom = custom, bar = hp, witness = witness}
+end
+
+local function scheduleLateStock(after)
+    if activeLateLayout or not next(waitingLateLayout) then return end
+    local batch = waitingLateLayout
+    activeLateLayout, waitingLateLayout = batch, {}
+    -- Plater v664's deliberate stock branch docks its visible witness after
+    -- 0.10s. A coalesced pass 0.12s later can verify that exact binding
+    -- instead of waiting indefinitely for another native threat event.
+    if not pcall(after, .12, function()
+        if activeLateLayout ~= batch then return end
+        activeLateLayout = nil
+        if not active then return end
+        for unit, expected in pairs(batch) do
+            local plate = expected.plate
+            if tracked[unit] and plateFor(unit) == plate and accessible(plate)
+                and boundUnit(plate) == unit and activePlaterFrame(plate) == expected.custom
+                and field(plate, "PlaterAnchorFrame") == expected.witness
+                and platerStockBar(plate, expected.custom, unit) == expected.bar then
+                update(unit)
+            end
+        end
+        scheduleLateStock(after)
+    end) then activeLateLayout = nil end
+end
+
 local function updateInitialLayout(unit, plate)
+    forgetLateLayout(unit)
     pendingLayout[unit] = nil
     local result = update(unit)
     if result ~= "plater_pending" or not eligible(unit) then return end
@@ -284,10 +331,12 @@ local function updateInitialLayout(unit, plate)
         pendingLayout, layoutScheduled = {}, false
         if not active then return end
         for nameplate, expected in pairs(batch) do
-            if tracked[nameplate] and plateFor(nameplate) == expected then
-                update(nameplate)
+            if tracked[nameplate] and plateFor(nameplate) == expected
+                and update(nameplate) == "plater_pending" then
+                collectLateStock(nameplate, expected)
             end
         end
+        scheduleLateStock(after)
     end) then
         pendingLayout, layoutScheduled = {}, false
     end
@@ -330,7 +379,10 @@ local function clear()
     clearPreview()
     for unit in pairs(drawn) do hide(unit) end
     for _, widget in pairs(widgets) do resetDocks(widget) end
-    tracked, pendingLayout = {}, {}
+    tracked, pendingLayout, waitingLateLayout = {}, {}, {}
+    if activeLateLayout then
+        for unit in pairs(activeLateLayout) do activeLateLayout[unit] = nil end
+    end
 end
 
 local function seedVisible()
@@ -370,6 +422,7 @@ local function process(_, event, unit)
         if token(unit) then
             hide(unit)
             tracked[unit], pendingLayout[unit] = nil, nil
+            forgetLateLayout(unit)
             if preview and preview.unit == unit then clearPreview() end
         end
     elseif event == "PLAYER_LEAVING_WORLD" then

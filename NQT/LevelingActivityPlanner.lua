@@ -128,7 +128,10 @@ local function normalize(context,p)
         local witnessed=direct and context.aboveBandDungeonPrep~=false and not (ready.prepAboveBand or ready.prepBelowBand)
             and context.onTaxi==false and context.raid==false and first.routeEvidence=="none"
             and first.x==nil and first.y==nil and t.x==nil and t.y==nil
-            and t.method=="detail" and t.owner==context.owner and t.guid==context.guid and t.level==context.level
+            and (t.method=="detail" and t.menuLevel==nil
+                or (t.method=="gossip" or t.method=="greeting") and id(t.menuLevel) and e.reportedXP>0
+                    and t.exactPickupXP==e.reportedXP and e.estimatedXP==0 and e.unknownRewards==0)
+            and t.owner==context.owner and t.guid==context.guid and t.level==context.level
             and t.faction==context.faction and t.mapID==context.mapID and t.rawMapID==context.rawMapID
             and t.rawMapID==t.mapID and t.questID==first.questID and t.actor==first.actor and id(t.entity)
             and text(t.actorGUID) and tonumber(t.actorGUID:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==t.entity
@@ -212,6 +215,7 @@ local function priority(p)
         if p.kind=="dungeon" then
             if p.readiness.prepBelowBand then return 2.4 end
             if p.readiness.prepAboveBand then return 3.4 end
+            if type(p.token)=="table" and p.token.menuLevel then return 3.35 end
             return p.stage=="prep" and p.evidence.rewardScope=="after_dungeon_quest"
                 and p.evidence.reportedXP>0 and 3.5 or 3
         end
@@ -1745,7 +1749,7 @@ function AT.SameLevelingActivityChoice(before,after)
     local a,b=before.token,after.token
     if type(a)~="table" or type(b)~="table" or type(a.owner)~="table" or not guid(a.guid)
         or not id(a.questID) or not id(a.mapID) or not text(a.placeID) then return false end
-    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
+    for _,key in ipairs({"owner","guid","faction","level","mapID","rawMapID","placeID","questID","itemID","actor","entity","method","x","y","prepAboveBand","prepBelowBand","minPickupLevel","prepContactCompare","exactPickupXP","inPerson","actorGUID","menuLevel","earlyMenu","earlyMenuLevel"}) do
         if a[key]~=b[key] then return false end
     end
     local x,y=before.steps and before.steps[1],after.steps and after.steps[1]

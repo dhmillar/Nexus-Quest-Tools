@@ -54,7 +54,7 @@ local function samePreview(a,b)
     local p,q=a.token,b.token
     if p or q then
         if type(p)~="table" or type(q)~="table" then return false end
-        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID","earlyMenu","earlyMenuLevel"}) do
+        for _,k in ipairs({"owner","guid","character","faction","actor","entity","method","questID","itemID","mapID","rawMapID","placeID","prepContactCompare","inPerson","actorGUID","menuLevel","earlyMenu","earlyMenuLevel"}) do
             if p[k]~=q[k] then return false end
         end
         if (p.prepContactCompare or p.inPerson or p.earlyMenu) and p.exactPickupXP~=q.exactPickupXP then return false end
@@ -540,7 +540,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                     local party=ready.party=="formed" and "Party formed, readiness unverified"
                         or ready.party=="raid" and "Switch from raid to a five-player party"
                         or ready.party=="not_formed" and "Party needed" or "Party status unknown"
-                    note=p.token and p.token.inPerson and "Quest offer open. Party and entry are not verified."
+                    note=p.token and p.token.menuLevel and "Quest in the open NPC menu. Party and entry not verified."
+                        or p.token and p.token.inPerson and "Quest offer open. Party and entry are not verified."
                         or aboveBand and "Above the normal run range. Check party, entry and travel."
                         or belowBand and "Below the normal run range. Pick up only; entry not verified."
                         or ready.upperAccessCheck and "Confirm Upper-wing access and quest credit. Travel not verified."
@@ -595,7 +596,9 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         ((verbs[step.kind] or "Review")..": "..stepTitle))
                     if name then name=brief(name,preview and 100 or math.max(42,math.floor((fieldW-26)/8))) end
                     fieldText(row.title,c,38,y,fieldW-26,17,name)
-                    local detail=step and (text(step.detail) or text(step.actor) or route[step.routeEvidence])
+                    local detail=step and (dungeon and index==1 and p.token and p.token.menuLevel
+                        and "Choose this quest in the open list with "..step.actor.."."
+                        or text(step.detail) or text(step.actor) or route[step.routeEvidence])
                     fieldText(row.detail,c,38,y+18,fieldW-26,stepSize-18,
                         brief(detail,preview and math.max(85,math.floor((fieldW-26)*.23)) or math.max(65,math.floor((fieldW-26)*.23))))
                     row.no:SetShown(not not step);row.title:SetShown(not not step);row.detail:SetShown(not not step and (detail~=nil))

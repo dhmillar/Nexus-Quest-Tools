@@ -429,10 +429,9 @@ local function questOnlyCandidate(q,place)
     local memberships=safe(AT.ForeverDungeonsForQuest,id)
     return usable(memberships,"table") and #memberships==1 and memberships[1]==place.name
 end
--- The same signed below-band pickup can be available in an opened
--- native NPC menu before its detail is selected. No menu entry proves
--- instance access or a reward beyond this one quest.
-local function readEarlyBandMenu(map,method,memo)
+-- A complete, foreground NPC list proves only the individual offer.
+-- Reuse one read per menu method in the already existing activity census.
+local function readPickupMenu(map,method,memo)
     if memo[method]~=nil then return memo[method] or nil end
     memo[method]=false
     local locale=safe(GetLocale)
@@ -517,7 +516,7 @@ local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,
                 and field(q,"journeyOffers") and q.journeyOffers[result.currentPlaceID]==p.method
                 and safe(Q and Q.IsOnQuest,id)==false and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
                 and safe(Q and Q.IsRepeatableQuest,id)==false) then return end
-            local menu=readEarlyBandMenu(map,p.method,menuMemo)
+            local menu=readPickupMenu(map,p.method,menuMemo)
             local offer=menu and menu.offers[id]
             local difficulty=offer and safe(Q and Q.GetQuestDifficultyLevel,id)
             if not (positive(difficulty) and difficulty==q.level and offer and menu.npc==p.entity and menu.actor==p.actor and offer.available
@@ -529,6 +528,49 @@ local function exactQuestOnlyPickup(q,result,place,owner,guid,map,below,state,p,
         end
     end
     return true
+end
+
+-- A coordinate-free offer at the NPC is useful even without a map marker.
+-- Keep it separate from the mapped stop and from future dungeon rewards.
+local function openPickupMenu(row,result,scope,place,memo)
+    local q,p=row.quest,row.proof
+    local map=result.currentMap
+    if not (scope and scope.rawMapID==map and row.stillUnheld
+        and field(p,"kind")=="area" and field(p,"actorEvidence")=="dialog_actor"
+        and (p.method=="gossip" or p.method=="greeting") and p.map==map and p.x==nil and p.y==nil
+        and p.owner==scope.owner and p.guid==scope.guid and positive(p.entity) and title(p.actor)
+        and result.currentPlaceID=="zone:"..map
+        and field(q,"journeyLiveOfferEntity")==p.entity and q.journeyLiveOfferActor==p.actor
+        and field(field(q,"journeyOffers"),result.currentPlaceID)==p.method and field(q,"eligible")==true
+        and questOnlyCandidate(q,place)) then return end
+    local who=field(result,"pickupDialogue")
+    local def=field(AT.ForeverLevelGuideQuests,q.id)
+    local minimum=field(def,1)
+    if not (who and who.owner==scope.owner and who.guid==scope.guid and who.faction==scope.faction
+        and positive(minimum) and minimum==q.min and scope.level>=minimum and q.verifiedLevel==true
+        and field(def,9)==q.name and title(q.name)
+        and not (q.levelingPayoutDelay or q.levelingReputationDelay or q.levelingStandingGoal)
+        and field(field(result,"completed"),q.id)==false
+        and not field(field(scope.owner,"levelGuideTurnIns"),q.id)) then return end
+    local menu=readPickupMenu(map,p.method,memo)
+    local entry=menu and menu.offers[q.id]
+    if not (entry and entry.available and entry.title==q.name and menu.actor==p.actor and menu.npc==p.entity) then return end
+    local faction=scope.faction=="Alliance" and 1 or 2
+    local function signed(rows)
+        for _,g in ipairs(rows or {}) do
+            if g[1]==map and g[5]==p.entity and g[6]==p.actor and g[7]~=1
+                and (g[4]==0 or g[4]==faction) then return true end
+        end
+    end
+    if not (signed(field(AT.LevelGuideQuestGivers,q.id)) or signed(field(AT.LevelGuideMoreOffers,q.id))) then return end
+    local Q=C_QuestLog
+    local difficulty=safe(Q and Q.GetQuestDifficultyLevel,q.id)
+    if not (positive(difficulty) and difficulty==q.level and (p.method~="gossip" or entry.level==difficulty)
+        and safe(_G.GetQuestLogRewardXP,q.id)==q.exactXP
+        and safe(Q and Q.IsOnQuest,q.id)==false and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+        and safe(Q and Q.IsQuestDisabledForSession,q.id)==false and safe(Q and Q.IsQuestTrivial,q.id)==false
+        and safe(Q and Q.IsRepeatableQuest,q.id)==false and safe(Q and Q.IsQuestReplayable,q.id)~=true) then return end
+    return menu.guid,difficulty
 end
 
 function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
@@ -609,12 +651,18 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
                     -- contradictory rows claiming that same panel.
                     if plan.openPickup==nil then plan.openPickup=r
                     else plan.openPickup=false end
+                elseif usable(opts.openMenus,"table") then
+                    r.openMenuActor,r.openMenuLevel=openPickupMenu(r,result,scope,place,opts.openMenus)
+                    local earlier=plan.openMenuPickup
+                    if r.openMenuActor and (not earlier or q.exactXP>earlier.quest.exactXP
+                        or q.exactXP==earlier.quest.exactXP and q.id<earlier.questID) then plan.openMenuPickup=r end
                 end
             end
-            -- A no-coordinate fallback must not eclipse a signed point
-            -- or suppress the existing comparable pickup choices.
-            local rank=r.openDetailActor and 2.5 or nextPickupRank(r,result.currentMap,scope,inside==false)
-            if not firstPickRank or rank>firstPickRank then firstPick,firstPickRank=r,rank end
+            -- A no-coordinate review must not eclipse a signed point.
+            local rank=r.openDetailActor and 2.5 or r.openMenuActor and 2.4 or
+                nextPickupRank(r,result.currentMap,scope,inside==false)
+            if not firstPickRank or rank>firstPickRank or rank==2.4 and firstPickRank==2.4
+                and plan.openMenuPickup==r then firstPick,firstPickRank=r,rank end
             -- Snapshot XP, not XP/h, max-level XP or guaranteed payout.
             -- Explicit multi-dungeon requirements stay deferred.
             local ids=safe(AT.ForeverDungeonsForQuest,q.id)
@@ -719,7 +767,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         local action=field(p,"kind")=="in_person" and "Accept "
             or field(p,"kind")=="point" and "Pick up " or "Check the offer for "
         if not p and r.quest.journeyCarriedStartItem then action="Use the item in your bags to start " end
-        if r.openDetailActor then
+        if r.openDetailActor or r.openMenuActor then
             next("pick_up","Review the open offer for "..r.name.." from "..actor..".",r,p.map,actor,
                 nil,nil,"native_open_offer")
         else
@@ -1231,7 +1279,8 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
     for _,place in ipairs(field(snapshot,"places") or {}) do
         if matchingPlace(place) and #(field(place,"quests") or {})>0 then
             local plan=AT.GetLevelGuideDungeonPlan(snapshot,place,nil,{passive=true,
-                openDetail=field(context,"aboveBandDungeonPrep")~=false})
+                openDetail=field(context,"aboveBandDungeonPrep")~=false,
+                openMenus=field(context,"aboveBandDungeonPrep")~=false and earlyMenus or nil})
             local step=plan and plan.available and plan.next
             local above,below,verifiedRow
             if plan and (plan.aboveBand or plan.belowBand) and field(context,"aboveBandDungeonPrep")==true
@@ -1242,19 +1291,20 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 below=verifiedRow~=nil and plan.belowBand
             end
             if step and step.kind=="pick_up" then
-                local p,quest,stillUnheld,openDetailActor
+                local p,quest,stillUnheld,openActor,menuLevel
                 if above or below then p,quest,stillUnheld=verifiedRow.proof,verifiedRow.quest,verifiedRow.stillUnheld
                 else
                     for _,row in ipairs(plan.rows) do
                         if row.questID==step.questID then
-                            p,quest,stillUnheld,openDetailActor=row.proof,row.quest,row.stillUnheld,row.openDetailActor
+                            p,quest,stillUnheld,openActor=row.proof,row.quest,row.stillUnheld,row.openDetailActor or row.openMenuActor
+                            menuLevel=row.openMenuLevel
                             break
                         end
                     end
                 end
                 local localMethod=p and (p.method=="gossip" or p.method=="greeting" or p.method=="detail" or p.method=="map_offer")
-                local inPerson=openDetailActor and step.evidenceKind=="native_open_offer" and context.rawMapID==map
-                    and not (above or below) and p.method=="detail"
+                local inPerson=openActor and step.evidenceKind=="native_open_offer" and context.rawMapID==map
+                    and not (above or below)
                 local checked=(step.evidenceKind=="verified_pickup_point" or inPerson) and step.mapID==map and title(step.actor)
                     and stillUnheld and localMethod and p.owner==owner and p.guid==guid
                     and number(context.slots) and context.slots>=1 and safe(IsInInstance)==false
@@ -1283,7 +1333,8 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                         rawMapID=(above or below or inPerson) and snapshot.rawPlayerMap or nil,
                         prepAboveBand=above or nil,prepBelowBand=below or nil,
                         minPickupLevel=below and quest.min or nil,inPerson=inPerson and true or nil,
-                        actorGUID=inPerson and openDetailActor or verifiedRow and verifiedRow.earlyMenuGUID or nil,
+                        actorGUID=inPerson and openActor or verifiedRow and verifiedRow.earlyMenuGUID or nil,
+                        menuLevel=inPerson and menuLevel or nil,
                         earlyMenu=below and verifiedRow.earlyMenuGUID~=nil or nil,
                         earlyMenuLevel=below and verifiedRow.earlyMenuLevel or nil,
                         exactPickupXP=(above or below or inPerson) and exact or nil} or nil}
@@ -1291,7 +1342,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 if checked and not (above or below or inPerson or plan.openPickup) then
                     courses[#courses+1]={primary=primary,plan=plan,place=place}
                 end
-                local shown=plan.openPickup
+                local shown=plan.openPickup or plan.openMenuPickup
                 if checked and not (above or below or inPerson) and not mixed and shown and shown.questID~=step.questID
                     and context.rawMapID==map and comparePrepContact(p,owner,guid,map)
                     and not AT.IsLevelingUpperBlackrockPrep(step.questID,place.id) then
@@ -1309,8 +1360,9 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                             questID=shown.questID,mapID=map,actor=q.actor,routeEvidence="none"}},
                         blockers=primary.blockers,provenance=primary.provenance,
                         token={owner=owner,guid=guid,placeID=place.id,questID=shown.questID,mapID=map,rawMapID=map,
-                            actor=q.actor,entity=q.entity,level=context.level,faction=context.faction,method="detail",
-                            inPerson=true,actorGUID=shown.openDetailActor,exactPickupXP=number(xp) and xp or nil}}
+                            actor=q.actor,entity=q.entity,level=context.level,faction=context.faction,method=q.method,
+                            inPerson=true,actorGUID=shown.openDetailActor or shown.openMenuActor,menuLevel=shown.openMenuLevel,
+                            exactPickupXP=number(xp) and xp or nil}}
                 end
                 if checked and not above and not below and context.rawMapID==map and safe(UnitOnTaxi,"player")==false
                     and comparePrepContact(p,owner,guid,map) and not mixed
