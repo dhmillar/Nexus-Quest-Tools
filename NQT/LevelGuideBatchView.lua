@@ -12658,12 +12658,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 local board=areaPicker.planBoard
                 if board and board:IsShown() and not board.preview and not board.bagOnly
-                    and frame.activityCache and frame.activityCache.snapshot==w.result
-                    and read(AT.LevelingPreparedApproachChanged,frame.activityContextForBoard,frame.activityDecision)==true then
-                    -- Re-evaluate the open decision only. The longer Atlas
-                    -- plan, manual choices, offer census and route stay put.
-                    frame:RefreshLevelingActivity(true)
-                    frame:RefreshPlanBoard()
+                    and frame.activityCache and frame.activityCache.snapshot==w.result then
+                    local changed,carried=read(AT.LevelingPreparedApproachChanged,
+                        frame.activityContextForBoard,frame.activityDecision,w.result)
+                    if changed then
+                        if carried and frame:RefreshCarriedForecastForVisit() then frame:Update();return end
+                        -- Re-evaluate the open decision only. The longer Atlas
+                        -- plan, manual choices, offer census and route stay put.
+                        frame:RefreshLevelingActivity(true)
+                        frame:RefreshPlanBoard()
+                    end
                 end
                 desk:Moved()
                 if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Moved() end

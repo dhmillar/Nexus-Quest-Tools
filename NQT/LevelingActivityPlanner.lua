@@ -562,7 +562,8 @@ function AT.DecideLevelingActivity(context,candidates)
                 local point=h.preparedPoint
                 out.preparedApproaches=out.preparedApproaches or {}
                 out.preparedApproaches[#out.preparedApproaches+1]={q=p.steps[1].questID,
-                    x=point.x,y=point.y,near=h.preparedHere==true}
+                    actor=p.steps[1].actor,xp=p.evidence.reportedXP,x=point.x,y=point.y,near=h.preparedHere==true,
+                    lastNear=h.preparedHere==true and get(GetTime) or nil}
             end
         end
     end
@@ -1210,26 +1211,74 @@ local function preparedOrigin(c)
         and c.faction==get(UnitFactionGroup,"player") and c.mapID==get(map.GetBestMapForUnit,"player")
         and get(IsInInstance)==false and get(UnitOnTaxi,"player")==false and get(IsInRaid)==false) then return end
     local pos=get(map.GetPlayerMapPosition,c.mapID,"player")
-    if not pos then return end
-    local ok,x,y=pcall(function() return pos:GetXY() end)
-    local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
-    if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
-        and mw>0 and mh>0 then return x,y,mw,mh end
+    if pos then
+        local ok,x,y=pcall(function() return pos:GetXY() end)
+        local sized,mw,mh=pcall(map.GetMapWorldSize,c.mapID)
+        if ok and coordinate(x) and coordinate(y) and sized and finite(mw,1000000) and finite(mh,1000000)
+            and mw>0 and mh>0 then return x,y,mw,mh,true end
+    end
+    -- The exact live character still owns this chart, but no distance
+    -- was observed. Different scope is deliberately not this case.
+    return nil,nil,nil,nil,true
 end
 local function preparedInRange(point,x,y,mw,mh)
     return x~=nil and ((x-point.x)*mw)^2+((y-point.y)*mh)^2<=350^2
 end
-function AT.LevelingPreparedApproachChanged(c,decision)
+local function preparedOfferStillVerified(c,p,s,Q)
+    if not (Q and id(p.q) and id(p.xp) and get(UnitIsDeadOrGhost,"player")==false
+        and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
+        and get(Q.IsQuestDisabledForSession,p.q)==false and get(Q.IsQuestTrivial,p.q)==false
+        and get(Q.IsRepeatableQuest,p.q)==false and get(Q.IsQuestReplayable,p.q)~=true
+        and get(Q.GetRequiredMoney,p.q)==0 and type(c.outdoorOptions)=="table"
+        and type(s)=="table" and s.currentMap==c.mapID and s.rawPlayerMap==c.rawMapID) then return false end
+    local progress,ceiling=get(UnitXP,"player"),get(UnitXPMax,"player")
+    if not (n(progress) and id(ceiling) and progress<ceiling and p.xp>=ceiling-progress) then return false end
+    local xp=get(_G.GetQuestLogRewardXP,p.q)
+    if not id(xp) then xp=get(Q.GetQuestRewardXP,p.q) end
+    if xp~=p.xp then return false end
+    for i=1,min(4,#c.outdoorOptions) do
+        local option=c.outdoorOptions[i]
+        local a,item=option.area,option.step
+        if item and item.id==p.q and item.actionable and item.action=="pick_up" and item.giver==p.actor
+            and item.xpConfidence=="verified" and item.xp==p.xp
+            and not (item.partyDeferred or item.completionWindow or item.delivery or item.crossChartWork)
+            and a and a.map==c.mapID then
+            local source=a.sources[item.id]
+            if not (source and source.offerPlaceID==a.id and source.offerMap==c.mapID) then return false end
+            local proof=get(AT.GetLevelingMaterialPrep,source.quest,a,s,{})
+            return proof and id(proof.entity) and proof.actor==p.actor and proof.map==c.mapID
+                and proof.x==p.x and proof.y==p.y
+        end
+    end
+    return false
+end
+function AT.LevelingPreparedApproachChanged(c,decision,snapshot)
     local watched=decision and decision.preparedApproaches
     if not (c and watched) then return false end
-    local x,y,mw,mh=preparedOrigin(c)
+    local x,y,mw,mh,sameScope=preparedOrigin(c)
+    local now=get(GetTime)
     local Q=C_QuestLog
     for i=1,min(3,#watched) do
         local p=watched[i]
-        local inside=preparedInRange(p,x,y,mw,mh)
-        if inside~=p.near and (not inside or Q and id(p.q)
-            and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
-            and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
+        if x==nil and p.near and sameScope and not p.missing and finite(now,2147483647)
+            and finite(p.lastNear,2147483647) and now>=p.lastNear and now-p.lastNear<=4 then
+            -- Keep one previous observed near decision through a blind
+            -- read, never create one from it. Only this grace path checks
+            -- the already known carried stacks. A changed stack uses
+            -- the existing light forecast invalidation, not a census.
+            if get(AT.CheckLevelingMaterialChange,snapshot)==true then return true,true end
+            if not preparedOfferStillVerified(c,p,snapshot,Q) then return true end
+            p.missing=true
+        else
+            local inside=preparedInRange(p,x,y,mw,mh)
+            if inside~=p.near and (not inside or Q and id(p.q)
+                and get(Q.IsOnQuest,p.q)==false and get(Q.IsQuestFlaggedCompleted,p.q)==false
+                and get(Q.IsQuestDisabledForSession,p.q)==false) then return true end
+            if x~=nil then
+                p.missing=nil
+                if inside and p.near then p.lastNear=now end
+            end
+        end
     end
     return false
 end

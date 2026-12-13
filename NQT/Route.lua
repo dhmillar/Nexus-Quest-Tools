@@ -3797,6 +3797,7 @@ function AT.InitQuestRoute()
             local pendingWaypoint,interior=questWaypoint,interiorWake
             local manual,endpoint,leftInterior=manualWake,selectedEndpointWake,indoorPinWake
             local chartManual=manual and rawequal(manualChartWake,manual) and not otherNormalEvent
+            local chartEndpoint=normal and not otherNormalEvent and endpoint and endpoint.source==nil
             local indoorChart=leftInterior and rawequal(manualChartWake,leftInterior) and not otherNormalEvent
             local laterChart=delayedTaxiChart and rawequal(manualChartWake,delayedTaxiChart)
                 and not otherNormalEvent and delayedTaxiChart
@@ -3885,7 +3886,13 @@ function AT.InitQuestRoute()
                         manualTaxiWake=wakingManual
                     end
                 end
-                local confirmed=endpoint and not (normal or wake or advanced or moved or first or outside or wakingManual)
+                -- Untagged map notices can share the current frame with
+                -- the selected quest's new stock objective. Let that exact
+                -- same-chart receipt prove itself before the ordinary poll.
+                -- Other events, real chart changes and manual owners do not
+                -- gain any endpoint authority from the map notification.
+                local confirmed=endpoint and (not normal or chartEndpoint)
+                    and not (wake or advanced or moved or first or outside or wakingManual)
                     and selectedEndpointAdvance(endpoint)
                 if confirmed then
                     exteriorWake=confirmed
