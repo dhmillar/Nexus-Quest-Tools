@@ -1,2 +1,5 @@
-### Level Guide
-- Compare Plans can now offer a one-slot path across two different quest contacts in the same camp when the confirmed rewards together cover the remaining XP for a level. Shows the second quest only after the first pays out, a quest-log slot opens, and the second offer and reward still check out. Tested 18 qualifying plans covering 27 quests across eight camps, including Sentinel Hill, Lakeshire and Revantusk Village. Does not accept or turn in quests, move pins, or change zone ranking.
+### Routing
+- Restore the two existing walking approaches to the Orgrimmar–Undercity zeppelin towers when the destination is pinned through OpenMap. Verified 320 starting positions on the Durotar and Tirisfal sides. The line stops before the boarding platform; pins, route geometry, and boat or zeppelin timing are unchanged.
+
+### Rank Quest
+- For 126 current Craftsman's Writ quests, show whether the matching document is in your bags and show the destination area's name when the game supplies a valid quest marker. Unknown possession is not treated as missing. Existing Ready status and completed Writ badges in bags and the Auction House are unchanged.

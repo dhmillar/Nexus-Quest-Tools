@@ -1,381 +1,299 @@
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -1879,7 +1879,8 @@
- function AT.SameLevelingRewardStop(a,b)
-     if not a or not b then return not a and not b end
-     if not sameContact(a.contact,b.contact) or #a.members~=#b.members
--        or (a.oneSlot==true)~=(b.oneSlot==true) then return false end
-+        or (a.oneSlot==true)~=(b.oneSlot==true) or a.camp~=b.camp
-+        or (a.secondContact or b.secondContact) and not sameContact(a.secondContact,b.secondContact) then return false end
-     for i,r in ipairs(a.members) do
-         local other=b.members[i]
-         if r.id~=other.id or r.xp~=other.xp or r.name~=other.name then return false end
-@@ -1895,18 +1896,20 @@
-     local steps={pickup}
-     if stop.oneSlot then
-         local first,second=members[1],members[2]
-+        local nextContact=stop.secondContact or contact
-         local firstGoal=first and safeTitle(read(AT.GetLevelingFieldGoal,first.id))
-         local secondGoal=second and safeTitle(read(AT.GetLevelingFieldGoal,second.id))
-         if not (firstGoal and secondGoal and #members==2 and pickup.questID==first.id) then return end
-         steps[2]={kind="objectives",title=first.name,detail=firstGoal,questID=first.id,routeEvidence="unknown",actionable=false}
-         steps[3]={kind="turnin",title="Hand in "..first.name,detail="Return to "..contact.actor.." to free the quest-log slot.",
-             actor=contact.actor,questID=first.id,mapID=contact.map,routeEvidence="unknown",actionable=false}
--        steps[4]={kind="pickup",title=second.name,detail="Recheck with "..contact.actor.." after the first hand-in and a free slot.",
--            actor=contact.actor,questID=second.id,mapID=contact.map,routeEvidence="unknown",actionable=false}
-+        steps[4]={kind="pickup",title=second.name,detail="Recheck with "..nextContact.actor.." after the first hand-in and a free slot.",
-+            actor=nextContact.actor,questID=second.id,mapID=nextContact.map,routeEvidence="unknown",actionable=false}
-         steps[5]={kind="objectives",title=second.name,detail=secondGoal,questID=second.id,routeEvidence="unknown",actionable=false}
--        steps[6]={kind="turnin",title="Hand in "..second.name,detail="Return to "..contact.actor.." after the second quest is complete.",
--            actor=contact.actor,questID=second.id,mapID=contact.map,routeEvidence="unknown",actionable=false}
--        return steps,{pickup,steps[3],steps[4]},{contact=contact,members=members,oneSlot=true}
-+        steps[6]={kind="turnin",title="Hand in "..second.name,detail="Return to "..nextContact.actor.." after the second quest is complete.",
-+            actor=nextContact.actor,questID=second.id,mapID=nextContact.map,routeEvidence="unknown",actionable=false}
-+        return steps,{pickup,steps[3],steps[4]},
-+            {contact=contact,members=members,oneSlot=true,secondContact=stop.secondContact,camp=stop.camp}
-     end
-     for _,r in ipairs(members) do
-         local goal=safeTitle(read(AT.GetLevelingFieldGoal,r.id))
-@@ -2608,12 +2611,12 @@
- 
- -- This exact sequence is a choice for one known standard quest slot,
- -- not a lower bound inferred from pending rows or the all-types cap.
--local function exactOneStandardSlot(Q,snapshot,capacity)
--    if capacity~=1 or snapshot.pendingLogSlots~=0 then return end
-+local function exactKnownStandardSlots(Q,snapshot,capacity)
-+    if not id(capacity) or snapshot.pendingLogSlots~=0 then return end
-     local cap=read(Q and Q.GetMaxNumQuestsCanAccept)
-     local entries,n=read(Q and Q.GetNumQuestLogEntries)
-     if not (id(cap) and cap<=64 and logCount(entries) and entries<=128
--        and logCount(n) and n==cap-1 and entries>=n and snapshot.listedQuestCount==n) then return end
-+        and logCount(n) and n==cap-capacity and entries>=n and snapshot.listedQuestCount==n) then return end
-     -- XP events can repaint the open Board without a quest-log event.
-     -- Reuse this bounded row evidence for that same census only. Use
-     -- always reads a fresh census before committing the optional sequence.
-@@ -2636,27 +2639,124 @@
-     witnessed.ordinary=count==n
-     return witnessed.ordinary
- end
-+-- Named from captured native quest text and independently signed
-+-- starter/recipient IDs. Two close markers alone are not a camp.
-+local oneSlotContacts={
-+    [1436]={[234]="Sentinel Hill",[821]="Sentinel Hill"},
-+    [1411]={[3139]="Razor Hill",[3142]="Razor Hill"},
-+    [1441]={[4452]="Shimmering Flats",[4453]="Shimmering Flats",[4454]="Shimmering Flats",[4630]="Shimmering Flats"},
-+    [1433]={[341]="Lakeshire",[382]="Lakeshire",[415]="Lakeshire"},
-+    [1413]={[3338]="The Crossroads",[3390]="The Crossroads",[3449]="The Crossroads",[3464]="The Crossroads",
-+        [3446]="Ratchet",[3391]="Ratchet"},
-+    [1425]={[14739]="Revantusk Village",[14741]="Revantusk Village"},
-+    [2548]={[259961]="Powderfuse Port",[260231]="Powderfuse Port"},
-+}
-+function AT.ReadLevelingTwoContactGap(s)
-+    return rewardGap(s)
-+end
-+function AT.IsLevelingTwoContactOffer(item,s)
-+    local Q=C_QuestLog
-+    local q=item and item.id
-+    return id(q) and item.action=="pick_up" and item.actionable and item.xpConfidence=="verified" and id(item.xp)
-+        and not (item.partyDeferred or item.groupAdvice or item.completionWindow or item.delivery or item.crossChartWork
-+            or item.reputationGoal or item.fee or s.hiddenQuestIDs and s.hiddenQuestIDs[q]
-+            or s.retiredPending and s.retiredPending[q] or AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q])
-+        and s.completed and s.completed[q]==false and read(Q and Q.IsOnQuest,q)==false
-+        and read(Q.IsQuestFlaggedCompleted,q)==false and read(Q.IsQuestDisabledForSession,q)==false
-+        and read(Q.IsQuestTrivial,q)==false and read(Q.IsRepeatableQuest,q)==false
-+        and read(Q.GetRequiredMoney,q)==0 and read(_G.GetQuestLogRewardXP,q)==item.xp
-+end
-+local function exactTwoContactPin(q,contact)
-+    if not contact then return end
-+    local faction=contact.faction=="Alliance" and 1 or contact.faction=="Horde" and 2
-+    if not faction then return end
-+    local fresh
-+    for _,r in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}) do
-+        if r[4]==0 or r[4]==faction then
-+            if fresh or r[1]~=contact.map or r[5]~=contact.npc or r[6]~=contact.actor
-+                or r[7]==1 or type(r[2])~="number" or type(r[3])~="number"
-+                or math.abs(r[2]-contact.x)>.000051 or math.abs(r[3]-contact.y)>.000051 then return end
-+            fresh=true
-+        end
-+    end
-+    return fresh
-+end
-+local function distinctOneSlotStop(area,first,s,capacity)
-+    local map=area.map
-+    local entries=first.camp and first.camp.group
-+    local contacts=oneSlotContacts[map]
-+    local stamp=s.levelingOfferIdentity
-+    local gap=rewardGap(s)
-+    local version,build=read(GetBuildInfo)
-+    build=tonumber(build)
-+    if not (contacts and entries and #entries>=2 and #entries<=8 and id(gap)
-+        and first.previewContact and contacts[first.previewContact.npc]
-+        and s.currentMap==map and s.rawPlayerMap==map and read(C_Map and C_Map.GetBestMapForUnit,"player")==map
-+        and type(stamp)=="table" and stamp.rawMapID==map and stamp.owner==AT.char and stamp.guid==characterKey()
-+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==s.level and s.level==read(UnitLevel,"player")
-+        and version=="1.60.1" and (build==71139 or build==71309 or build==71346)
-+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false and read(IsInRaid)==false
-+        and read(UnitIsDeadOrGhost,"player")==false and AT.IsLevelingTwoContactOffer(first.item,s)
-+        and first.item.xp<gap) then return end
-+    local firstContact=chapterContact(area,first.item,map)
-+    local start=sameContact(first.previewContact,firstContact) and exactTwoContactPin(first.item.id,firstContact)
-+        and localStopPayment(first,firstContact,s)
-+    local goal=start and safeTitle(read(AT.GetLevelingFieldGoal,start.id))
-+    if not goal then return end
-+    local site=contacts[firstContact.npc]
-+    local wide,high=read(C_Map and C_Map.GetMapWorldSize,map)
-+    if not (type(wide)=="number" and wide>0 and wide<1000000 and type(high)=="number" and high>0 and high<1000000) then return end
-+    local match
-+    for _,other in ipairs(entries) do
-+        if other~=first and AT.IsLevelingTwoContactOffer(other.item,s) then
-+            local offered=chapterContact(area,other.item,map)
-+            if offered and contacts[offered.npc]==site and sameContact(other.previewContact,offered)
-+                and exactTwoContactPin(other.item.id,offered)
-+                and ((offered.x-firstContact.x)*wide)^2+((offered.y-firstContact.y)*high)^2<=150^2 then
-+                local leg=localStopPayment(other,offered,s)
-+                if leg and safeTitle(read(AT.GetLevelingFieldGoal,leg.id)) then
-+                    if leg.xp>=gap then return end -- a verified single reward suffices
-+                    if not match and offered.npc~=firstContact.npc and (offered.x~=firstContact.x or offered.y~=firstContact.y)
-+                        and pickupCompatible(first.item,other.item)
-+                        and start.xp+leg.xp>=gap then
-+                        match={leg=leg,site=offered}
-+                    end
-+                end
-+            end
-+        end
-+    end
-+    if not (match and exactKnownStandardSlots(C_QuestLog,s,capacity)) then return end
-+    local other,contact=match.leg,match.site
-+    return {members={start,other},xp=start.xp+other.xp,needed=gap,contact=firstContact.actor,
-+        covers=true,oneSlot=true,secondContact=contact,camp=site},firstContact,
-+        {questID=other.id,requires=start.id,title=other.name,contact=contact,areaID=area.id,exactXP=other.xp,conditional=true}
-+end
-+
- function AT.GetLevelingOneSlotStop(area,first,order,snapshot,capacity)
-     if not (area.here and area.map==snapshot.currentMap and area.map==snapshot.rawPlayerMap
-         and first and capacity==1) then return end
-     -- Discover up to three independent offers at the same signed NPC.
-     -- This doesn't instruct the player to pick them up simultaneously.
-     local peers,_,contact=contactCompanions(order,first,4,true)
--    if not (peers and contact and sameContact(contact,chapterContact(area,first.item,contact.map))
--        and exactOneStandardSlot(C_QuestLog,snapshot,capacity)) then return end
--    local total=AT.GetLevelingLocalStopYield(area,first,peers,contact,snapshot)
--    if not (total and total.covers and not total.solo) then return end
--    local start=total.members[1]
--    for i=2,#total.members do
--        local other=total.members[i]
--        local nextEntry=order.byID[other.id]
--        local exact=nextEntry and chapterContact(area,nextEntry.item,contact.map)
--        if start.xp+other.xp>=total.needed and sameContact(contact,exact) then
--            return {members={start,other},xp=start.xp+other.xp,needed=total.needed,contact=contact.actor,covers=true,oneSlot=true},
--                contact,{questID=other.id,requires=start.id,title=other.name,contact=exact,areaID=area.id,
--                    exactXP=other.xp,conditional=true}
--        end
--    end
-+    if peers and contact and sameContact(contact,chapterContact(area,first.item,contact.map))
-+        and exactKnownStandardSlots(C_QuestLog,snapshot,capacity) then
-+        local total=AT.GetLevelingLocalStopYield(area,first,peers,contact,snapshot)
-+        if total and total.solo then return end
-+        if total and total.covers then
-+            local start=total.members[1]
-+            for i=2,#total.members do
-+                local other=total.members[i]
-+                local nextEntry=order.byID[other.id]
-+                local exact=nextEntry and chapterContact(area,nextEntry.item,contact.map)
-+                if start.xp+other.xp>=total.needed and sameContact(contact,exact) then
-+                    return {members={start,other},xp=start.xp+other.xp,needed=total.needed,contact=contact.actor,covers=true,oneSlot=true},
-+                        contact,{questID=other.id,requires=start.id,title=other.name,contact=exact,areaID=area.id,
-+                            exactXP=other.xp,conditional=true}
-+                end
-+            end
-+        end
-+    end
-+    return distinctOneSlotStop(area,first,snapshot,capacity)
- end
- -- A chapter is two audited hard edges at most. These records describe
- -- conditions and a named future contact, never a live offer or an XP sum.
-@@ -2880,6 +2980,7 @@
-             edges=chapter,index=0,quest=first.item.id,contact=contact,accepted=false,waiting=false,
-             pickup=chapterLegStamp(area,first.item),title=safeTitle(first.item.name),
-             oneSlot=rewardStop and true or nil,oneSlotLevel=rewardStop and w.result.level,
-+            twoContacts=rewardStop and rewardStop.secondContact~=nil or nil,
-             stepXP=rewardStop and rewardStop.members[1].xp}
-         watchChapterControls(true)
-     end
-@@ -2957,11 +3058,22 @@
-         local contacts=openPickupContacts({rows={item},sources=area.sources,id=area.id,map=area.map,kind=area.kind},snapshot)
-         return contacts and contacts[item.id]==contact.actor
-     end
-+    local function activeChapterLog(q)
-+        local Q=C_QuestLog
-+        if read(Q and Q.IsOnQuest,q)~=true or read(Q.IsFailed,q)~=false then return end
-+        local i=read(Q.GetLogIndexForQuestID,q)
-+        local row=id(i) and i<=128 and read(Q.GetInfo,i)
-+        return type(row)=="table" and ordinary(row.questID) and row.questID==q
-+            and ordinary(row.isHeader) and row.isHeader==false and ordinary(row.isHidden) and row.isHidden==false
-+            and ordinary(row.isTask) and row.isTask==false
-+    end
-     function desk:ObserveChapter(qid,accepted,liveMap,event)
-         local r=self.chapterRun
-         if not r or not w:IsShown() or not frame:IsShown() then return end
-         if r.owner~=AT.char or r.guid~=characterKey() or r.faction~=read(UnitFactionGroup,"player") then self:StopChapter(r);return end
-         if accepted and (read(UnitOnTaxi,"player")~=false or read(IsInInstance)~=false) then return end
-+        if accepted and r.twoContacts and (read(C_Map and C_Map.GetBestMapForUnit,"player")~=r.map
-+            or read(IsInRaid)~=false or read(UnitIsDeadOrGhost,"player")~=false) then return end
-         local pending=r.openPickup
-         if pending and r.waiting and accepted and pending.step.questID==qid and pending.snapshot==w.result
-             and r.edges[r.index+1]==pending.step and pending.step.requires==r.quest
-@@ -2975,7 +3087,16 @@
-             r.pickup,r.title,r.stepXP=pending.pickup,safeTitle(pending.step.title),pending.step.exactXP
-         elseif r.quest~=qid or r.waiting then return
-         elseif accepted and read(liveMap)==r.map then
--            r.accepted=true
-+            if r.twoContacts and not activeChapterLog(qid) then
-+                r.acceptancePending=true
-+                return
-+            end
-+            r.accepted,r.acceptancePending,r.withdrawn=true,nil,nil
-+        elseif event=="QUEST_REMOVED" and r.twoContacts then
-+            -- The removal packet can precede a real hand-in event. Keep
-+            -- the witnessed acceptance, but never advance on removal.
-+            r.acceptancePending=nil
-+            r.withdrawn=true
-         elseif event=="QUEST_TURNED_IN" and r.accepted then
-             r.waiting=true
-             retireChapterLeg(r)
-@@ -2998,7 +3119,8 @@
-         local p=r.pickup
-         local slot=questlogSlots(C_QuestLog,snap)
-         if not (p and p.id==r.quest and p.areaID==r.source and id(slot)
--            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+            and (not r.twoContacts or exactKnownStandardSlots(C_QuestLog,snap,slot))) then return end
-         local prev=r.index>0 and r.edges[r.index]
-         local paid=prev and prev.requires
-         if paid and not (snap.completed and snap.completed[paid]==true
-@@ -3009,6 +3131,7 @@
-                     if row.id==r.quest and row.actionable and row.action=="pick_up" and not row.partyDeferred
-                         and (not r.oneSlot or not row.groupAdvice and not row.completionWindow
-                             and row.xpConfidence=="verified" and row.xp==r.stepXP)
-+                        and (not r.twoContacts or AT.IsLevelingTwoContactOffer(row,snap))
-                         and sameContact(chapterContact(a,row,r.map),r.contact) then
-                         return a,row
-                     end
-@@ -3037,6 +3160,16 @@
-         -- paid. Use the exact completed receipt, not a removed/log-ready
-         -- row, before the later pickup can even be considered.
-         local Q=C_QuestLog
-+        if r.twoContacts then
-+            if read(UnitOnTaxi,"player")~=false or read(C_Map and C_Map.GetBestMapForUnit,"player")~=r.map
-+                or w.result.rawPlayerMap~=r.map or read(IsInRaid)~=false
-+                or read(UnitIsDeadOrGhost,"player")~=false then return end
-+            if r.acceptancePending and activeChapterLog(r.quest) then
-+                r.accepted,r.acceptancePending,r.withdrawn=true,nil,nil
-+            end
-+            -- Imported completion is not payment for this chosen course.
-+            paid=AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]==true
-+        end
-         if r.accepted and not r.waiting and paid and read(Q and Q.IsOnQuest,r.quest)==false
-             and read(Q and Q.IsRepeatableQuest,r.quest)~=true then
-             r.waiting=true
-@@ -3050,22 +3183,29 @@
-             end
-             local cap=questlogSlots(C_QuestLog,w.result)
-             if not (cap and cap>0) then return end
-+            if r.twoContacts then
-+                r.gapSeen=AT.ReadLevelingTwoContactGap(w.result)
-+                if read(Q and Q.IsOnQuest,r.quest)~=false or not r.gapSeen or r.gapSeen>nextStep.exactXP
-+                    or not exactKnownStandardSlots(Q,w.result,cap) then return end
-+            end
-             for _,a in ipairs(areas) do
-                 if a.id==r.source then
-                     for _,row in ipairs(a.rows) do
-                         if row.id==nextStep.questID and row.actionable and row.action=="pick_up" and not row.partyDeferred
-                             and (not r.oneSlot or not row.groupAdvice and not row.completionWindow
--                                and row.xpConfidence=="verified" and row.xp==nextStep.exactXP) then
-+                                and row.xpConfidence=="verified" and row.xp==nextStep.exactXP)
-+                            and (not r.twoContacts or AT.IsLevelingTwoContactOffer(row,w.result)) then
-                             local now=chapterContact(a,row,map)
-                             local expected=nextStep.contact
--                            if sameChapterSite(now,expected) then
-+                            if sameChapterSite(now,expected) and (not r.twoContacts or exactTwoContactPin(row.id,now)) then
-                                 r.index,r.quest,r.contact,r.accepted,r.waiting=r.index+1,row.id,now,false,false
-+                                r.withdrawn,r.acceptancePending=nil,nil
-                                 r.pickup,r.title,r.stepXP=chapterLegStamp(a,row),safeTitle(row.name),nextStep.exactXP
-                                 self.focus,self.reading=row.id,nil
-                                 self.chosen={id=a.id,owner=r.owner,character=r.guid,scope="chapter",
-                                     level=w.result.level,questID=row.id}
-                                 return a
--                            elseif not now and nextStep.requires==r.quest and openChapterStep(a,row,expected,w.result) then
-+                            elseif not r.twoContacts and not now and nextStep.requires==r.quest and openChapterStep(a,row,expected,w.result) then
-                                 r.openPickup={step=nextStep,snapshot=w.result,pickup=chapterLegStamp(a,row)}
-                                 self.focus,self.focusStamp,self.reading=row.id,nil,nil
-                                 return a
-@@ -3100,6 +3240,11 @@
-             return {scope=r,questID=r.quest,title=r.title,actor=actor,stage=stage,note=note,current=true,travel=travel,
-                 allowResume=travel=="away",groundMap=travel=="away" and snap.currentMap or nil,
-                 groundRaw=travel=="away" and snap.rawPlayerMap or nil}
-+        end
-+        if r.twoContacts and r.withdrawn and not r.waiting and snap.currentMap==r.map and read(IsInInstance)==false
-+            and not (AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[r.quest]) then
-+            return {scope=r,questID=r.quest,title=r.title,actor=r.contact.actor,stage="Selected quest left your log",
-+                note="A hand-in is not confirmed. The second pickup is not selected. You can resume Auto to compare other options.",current=true}
-         end
-         if not ((r.waiting or not r.accepted) and snap.currentMap==r.map and read(IsInInstance)==false
-             and taxi~=true and not (w.HasJourneyLocationChanged and w:HasJourneyLocationChanged())) then return end
-@@ -3152,12 +3297,17 @@
-         elseif slots==0 then
-             stage,note=current and "Make room for this chapter step" or "Make room for the next quest",
-                 "Your quest log is full. The guide hasn't confirmed an offer it can advance to."
--        elseif not slots then
-+        elseif not slots or r.twoContacts and not exactKnownStandardSlots(Q,snap,slots) then
-             stage,note="Check quest-log space","The guide can't read how much room is left or confirm a usable pickup."
-         end
-         if r.oneSlot and stage=="Waiting for the next offer" then
-             stage,note="Recheck the second pickup",
-                 "The first quest was handed in. Wait for the same offer and reported reward before starting the second."
-+            local edge=r.edges[r.index+1]
-+            if r.twoContacts and edge and (not r.gapSeen or r.gapSeen>edge.exactXP) then
-+                stage,note="Recheck the XP still needed",
-+                    "Before starting the second quest, its reported reward must cover the current XP gap. You can resume Auto to compare other options."
-+            end
-         end
-         return {scope=r,questID=qid,title=title,actor=actor,stage=stage,note=note,current=current}
-     end
-@@ -8372,6 +8522,13 @@
-     end
-     function frame:UpdateAreaProgress()
-         if not areaPicker:IsShown() then return end
-+        local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
-+        if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
-+            and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[chapter.quest]==true
-+            and chapter.gapSeen~=AT.ReadLevelingTwoContactGap(w.result) then
-+            chapter.gapSeen=AT.ReadLevelingTwoContactGap(w.result)
-+            return self:Update()
-+        end
-         if self.areaMode=="leveling" and self.activityDecision then
-             self:RefreshLevelingActivity(true)
-             if self.RefreshPlanBoard then self:RefreshPlanBoard() end
---- a/NQT/LevelGuidePlanBoard.lua
-+++ b/NQT/LevelGuidePlanBoard.lua
-@@ -572,7 +572,10 @@
-                 if steady then note="Stays selected until you switch or run out of eligible starts." end
-                 if h and h.yards then note=("Checked walk: about %s yd toward first pickup. No ETA."):format(numbers(math.floor(h.yards+.5)))
-                 elseif short and h.unchecked then note="Travel time not verified. Returns to Auto after the quest closes or you level." end
--                if oneSlot then note="One slot: finish the first quest, then recheck the second. No time estimate." end
-+                if oneSlot then
-+                    note=stop.camp and ("Two contacts in %s. Hand in the first before rechecking the second."):format(stop.camp)
-+                        or "One slot: finish the first quest, then recheck the second. No time estimate."
-+                end
-                 if chapterVisible then note="Later chapters are not available now. Verify each new offer after the previous hand-in." end
-                 if mode=="unknownLocation" then note="Your location is still loading. Preview only." end
-                 local actionY=cardHeight-35
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1776
-+## Version: 1.5.1777
+-## Version: 1.5.1777
++## Version: 1.5.1778
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -12084,6 +12084,15 @@
+     return D,i,j,order,raw,x,y
+ end
+ 
++-- The same signed route is not the same user's pin. A fresh matching
++-- stock takeover may calculate its own route, but it cannot inherit this
++-- OpenMap token or publish a callback from an ended placement.
++local function sameZeppelinOpenAuthority(a,b)
++    if not a or not b then return false end
++    if not a.stageOpenOwner and not b.stageOpenOwner then return true end
++    return rawequal(a.stageOpenOwner,b.stageOpenOwner) and finite(a.stageOpenEpoch)
++        and a.stageOpenEpoch==b.stageOpenEpoch and rawequal(a.stageOpenReader,b.stageOpenReader)
++end
+ local function gromgolStagePath(from,goal)
+     local maps,character=C_Map,AT.char
+     local D,A,B,order,raw,_,_,rule=gromgolScope(from,goal)
+@@ -12119,8 +12128,8 @@
+     end
+     if i+D.tx*D.cells~=(rule and rule.i or -1566) or j+D.ty*D.cells~=(rule and rule.j or 24) or dist>95
+         or not rawequal(maps,C_Map) or not rawequal(character,AT.char) then return end
+-    local d,a,b,again=gromgolScope(from,goal)
+-    if d~=D or a~=A or b~=B or again~=order then return end
++    local d,a,b,again,latest=gromgolScope(from,goal)
++    if d~=D or a~=A or b~=B or again~=order or not sameZeppelinOpenAuthority(raw,latest) then return end
+     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
+         gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
+             atlas=rule and D or nil,tiles=rule and D.tiles or nil}}
+@@ -12129,8 +12138,9 @@
+ function AT.IsGromgolWalkStageCurrent(path,from)
+     local mark=path.gromgolApproach
+     if not (mark and from and rawequal(mark.maps,C_Map) and rawequal(mark.character,AT.char)) then return false end
+-    local atlas=gromgolScope(from,mark.goal)
+-    return atlas~=nil and (not mark.atlas or rawequal(atlas,mark.atlas) and rawequal(atlas.tiles,mark.tiles))
++    local atlas,_,_,_,latest=gromgolScope(from,mark.goal)
++    return atlas~=nil and sameZeppelinOpenAuthority(mark.goal,latest)
++        and (not mark.atlas or rawequal(atlas,mark.atlas) and rawequal(atlas.tiles,mark.tiles))
+ end
+ 
+ function AT.IsAtGromgolWalkStage(from,goal)
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3687,6 +3687,141 @@
+     end
+ end
+ 
++-- Native Forever b71346 two-item Craftsman's Writs. The exact original
++-- document and the goods are separate requirements. These are not the
++-- sealed packs or historical Argent Dawn writs.
++lifecycle.writDeliveryProfiles={
++    [94004]={468047,468048,3391,1},[94212]={468131,468132,3383,1},[94213]={468133,468134,3385,1},
++    [94214]={468139,468140,6048,1},[94215]={468141,468142,5634,1},[94216]={468143,468144,3390,1},
++    [94217]={468145,468146,3388,1},[94218]={468147,468148,8951,1},[94219]={468149,468150,5996,1},
++    [94220]={468151,468152,5540,1},[94221]={468153,468154,11128,1},[94222]={468155,468156,5541,1},
++    [94223]={468157,468158,15869,1},[94224]={468159,468160,3491,1},[94225]={468161,468162,2865,1},
++    [94226]={468163,468164,3485,1},[94227]={468165,468166,3848,1},[94228]={468167,468168,3484,1},
++    [94229]={468169,468170,5507,1},[94230]={468171,468172,4384,1},[94231]={468173,468174,4383,1},
++    [94232]={468175,468176,4381,1},[94233]={468177,468178,6712,1},[94234]={468179,468180,4373,1},
++    [94235]={468181,468182,7506,1},[94236]={468183,468184,4380,1},[94237]={468185,468186,8069,200},
++    [94238]={468187,468188,18662,1},[94240]={468191,468192,7349,1},[94241]={468193,468194,2317,1},
++    [94242]={468195,468196,7358,1},[94243]={468197,468198,7371,1},[94244]={468199,468200,4252,1},
++    [94245]={468201,468202,4254,1},[94246]={468203,468204,7284,1},[94247]={468205,468206,5766,1},
++    [94248]={468207,468208,6263,1},[94249]={468209,468210,7048,1},[94250]={468211,468212,4245,1},
++    [94251]={468213,468214,4317,1},[94252]={468215,468216,4313,1},[94253]={468217,468218,10048,1},
++    [94254]={468219,468220,6264,1},[94255]={468221,468222,4321,1},[94256]={468223,468224,6050,1},
++    [94258]={468227,468228,4623,1},[94259]={468229,468230,6052,1},[94262]={468235,468236,3827,1},
++    [94263]={468237,468238,6049,1},[94264]={468239,468240,3824,1},[94265]={468241,468242,9061,1},
++    [94266]={468243,468244,8949,1},[94268]={468247,468248,7922,1},[94270]={468251,468252,6041,1},
++    [94271]={468253,468254,7928,1},[94272]={468255,468256,7942,1},[94273]={468257,468258,3853,1},
++    [94274]={468259,468260,3837,1},[94275]={468261,468262,7964,1},[94276]={468263,468264,7943,1},
++    [94278]={468267,468268,9366,1},[94280]={468271,468272,4396,1},[94281]={468273,468274,4392,1},
++    [94282]={468275,468276,4393,1},[94283]={468277,468278,4395,1},[94284]={468279,468280,10501,1},
++    [94285]={468281,468282,10560,1},[94286]={468283,468284,4852,1},[94287]={468285,468286,10500,1},
++    [94289]={468289,468290,10498,1},[94290]={468291,468292,11590,1},[94291]={468293,468294,16005,1},
++    [94292]={468295,468296,8174,1},[94293]={468297,468298,5965,1},[94294]={468299,468300,7378,1},
++    [94295]={468301,468302,8214,1},[94296]={468303,468304,8210,1},[94297]={468305,468306,8217,1},
++    [94299]={468309,468310,8192,1},[94300]={468311,468312,8201,1},[94302]={468315,468316,8189,1},
++    [94303]={468317,468318,8218,1},[94304]={468319,468320,10050,1},[94306]={468323,468324,7063,1},
++    [94307]={468325,468326,10004,1},[94309]={468329,468330,4329,1},[94310]={468331,468332,9998,1},
++    [94312]={468335,468336,10052,1},[94313]={468337,468338,10008,1},[94315]={468341,468342,7061,1},
++    [94316]={468343,468344,9224,1},[94318]={468347,468348,13457,1},[94319]={468349,468350,9233,1},
++    [94321]={468353,468354,13513,1},[94323]={468357,468358,18253,1},[94325]={468361,468362,12417,1},
++    [94326]={468363,468364,12416,1},[94327]={468365,468366,7929,1},[94328]={468367,468368,7969,1},
++    [94329]={468369,468370,12422,1},[94330]={468371,468372,20549,1},[94331]={468373,468374,12775,1},
++    [94332]={468375,468376,15872,1},[94333]={468377,468378,7947,1},[94334]={468379,468380,16023,1},
++    [94336]={468383,468384,15996,1},[94337]={468385,468386,18645,1},[94340]={468391,468392,18631,1},
++    [94341]={468393,468394,10548,1},[94342]={468395,468396,21277,1},[94343]={468397,468398,15087,1},
++    [94344]={468399,468400,18258,1},[94346]={468403,468404,15094,1},[94347]={468405,468406,15084,1},
++    [94348]={468407,468408,15075,1},[94349]={468409,468410,15080,1},[94350]={468411,468412,15092,1},
++    [94352]={468415,468416,14130,1},[94353]={468417,468418,14046,1},[94354]={468419,468420,13864,1},
++    [94355]={468421,468422,10036,1},[94356]={468423,468424,14108,1},[94357]={468425,468426,22251,1},
++    [94358]={468427,468428,10025,1},[94359]={468429,468430,14141,1},[94360]={468431,468432,21340,1},
++}
++function lifecycle.writDelivery(row,list)
++    local qid=row.id
++    local p=lifecycle.writDeliveryProfiles[qid]
++    if not p or row.partyOnly or not Q then return end
++    local version,build=call(GetBuildInfo)
++    local locale=call(GetLocale)
++    if not is(version,"string") or version~="1.60.1" or not (is(build,"string") or id(build))
++        or tonumber(build)~=71346 or not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
++    local prefix="Craftsman's Writ: "
++    local q=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++    local title=call(Q.GetTitleForQuestID,qid)
++    local owned=call(Q.IsOnQuest,qid)
++    if not q or q[3]~=16941 or q[5]~="ffffffffffffffff" or not is(title,"string")
++        or title~=row.title or title~=q[9] or title:sub(1,#prefix)~=prefix or #title>180
++        or not is(owned,"boolean") or not owned then return end
++    local side=call(UnitFactionGroup,"player")
++    if not is(side,"string") or side~="Alliance" and side~="Horde" then return end
++    local log=call(Q.GetLogIndexForQuestID,qid)
++    local info=id(log) and call(Q.GetInfo,log)
++    if field(info,"questID")~=qid or field(info,"title")~=title then return end
++    for _,key in ipairs({"isHeader","isHidden"}) do
++        local v=info[key]
++        if not ordinary(v) or v~=nil and (not is(v,"boolean") or v) then return end
++    end
++    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
++        local reader=Q[key]
++        if type(reader)=="function" then
++            local ok,v=pcall(reader,qid)
++            if not ok or not ordinary(v) or v~=nil and v~=false and v~=0 then return end
++        elseif reader~=nil then return end
++    end
++
++    local document=qid==94004 and 264011 or qid+169800
++    local needs=q[10]
++    if not is(needs,"table") or #needs~=2 then return end
++    local seenDocument,seenGoods
++    for _,r in ipairs(needs) do
++        if not is(r,"table") or r[1]~=2 then return end
++        if r[2]==document and r[3]==1 and not seenDocument then seenDocument=true
++        elseif r[2]==p[3] and r[3]==p[4] and not seenGoods then seenGoods=true
++        else return end
++    end
++    if not seenDocument or not seenGoods then return end
++    if row.complete then list=call(Q.GetQuestObjectives,qid) end
++    if not is(list,"table") or #list~=2 then return end
++    local docHave,goodsHave
++    local goodsName=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[3]] or title:sub(#prefix+1)
++    for _,o in ipairs(list) do
++        if not is(o,"table") then return end
++        for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
++            local v=o[key]
++            if not ordinary(v) or v~=nil and (not is(v,"boolean") or v==(key~="isAvailable")) then return end
++        end
++        for _,key in ipairs({"typeId","typeID"}) do
++            local v=o[key]
++            if not ordinary(v) or v~=nil and v~=1 then return end
++        end
++        local exact,record,need,have=lifecycle.vendorObjectiveProof(qid,o,document,title,true)
++        if exact and need==1 and (not record or record==p[1]) and docHave==nil then docHave=have
++        else
++            exact,record,need,have=lifecycle.vendorObjectiveProof(qid,o,p[3],goodsName,true)
++            if not exact or need~=p[4] or record and record~=p[2] or goodsHave~=nil then return end
++            goodsHave=have
++        end
++    end
++    if docHave==nil or goodsHave==nil then return end
++    local raw=call(C_Item and C_Item.GetItemCount,document,false,false,false,false)
++    local bags=lifecycle.bankReadQuantity(raw)
++    local missing=docHave==0 and bags==0
++    if row.complete then
++        -- Preserve the stock Ready header and its normal turn-in marker.
++        -- The checklist adds a caution only when both live reads agree.
++        if missing then return "Writ missing from bags. Bring the matching document for normal delivery." end
++        return
++    end
++    local hint=missing and "Writ missing from bags. Bring the matching document for normal delivery."
++        or docHave>0 and bags and bags>0 and "Writ in bags. Keep it for delivery."
++        or "Bring the matching writ for normal delivery."
++    local m,x,y=call(Q.GetNextWaypoint,qid)
++    if outdoorPointInZone(m,x,y,m) then
++        local name=mapName(m)
++        if is(name,"string") and #name>0 and #name<=96 and name:find("%S") and not name:find("[|%c]") then
++            return hint,"WoW quest marker: "..name
++        end
++    end
++    return hint
++end
++
+ -- Exact current quest-objective landmarks from Efficient Games Forever
+ -- templates (CC BY 4.0), fixed revision 4168be383450c5ffe20ee12fbcd751c2c7ba6c65.
+ -- Only directions from the native Nightmare Incursion text; no coords, path,
+@@ -4933,6 +5068,9 @@
+         end
+     end
+     lifecycle.handInGear(row,list,add)
++    local writ,marker=lifecycle.writDelivery(row,list)
++    if is(marker,"string") then add(marker,0,.56,.86,.83) end
++    if is(writ,"string") then add(writ,0,.93,.78,.45) end
+     local correspondence=not row.partyOnly and call(AT.GetRankQuestOpeningLetterHint,row.id,list,not not ready,starterRecipient)
+     if is(correspondence,"string") then add(correspondence,0,.56,.86,.83) end
+     if b.feeText then
+--- a/NQT/README.md
++++ b/NQT/README.md
+@@ -495,6 +495,8 @@
+ 
+ Selected live Forever field counters can show practical authored directions alongside their original objective. These are not new targets, coordinates, drop sources, or progression overrides. Exact objective and quest-template witnesses from [Efficient Games](https://efficient.games) ([pinned WoW Forever dataset](https://github.com/JIVESCORP/eg-link-output-wowf/tree/4168be383450c5ffe20ee12fbcd751c2c7ba6c65), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); directions adapt consistent English native quest text for the matching client builds.
+ 
++For current active Craftsman's Writs, Rank Quest can show the observed game quest-marker area before the requested goods are finished and remind you to carry the matching writ for normal delivery. A missing-writ warning requires matching native objective progress and a bags-only count; it doesn't change the game's Ready status or the separate Already Completed overlay. Source: [Blizzard's December 8 Forever hotfixes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-8-2026) and the pinned [Forever 71346 native quest templates](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json) (Efficient Games, CC BY 4.0).
++
+ Rank Quest also distinguishes selected exact manual scene credits from kill counters: heal and fortify, speak and wait, release or bring someone back, and turn in a shipment or completed writ. A matched native scene keeps its own progress, current quest identity, valid role and allowed build; unrelated combat or collectible rows retain existing targets and choices. Nothing acts for you.
+ 
+ Rank Quest also guides eleven exact Forsaken item pickups through Tirisfal, Silverpine and Hillsbrad, including the Shadowvale root cellar, Pyrewood Village Inn and Nethander Stead. The notes match the held item objective with a recorded object pickup and the native directions. They leave other existing sources intact and do not turn an object observation into a drop chance or a walking route.
+--- a/NQT/Transit.lua
++++ b/NQT/Transit.lua
+@@ -964,7 +964,7 @@
+ -- The opposite stop must be independently proved, with each native
+ -- chart on its own continent. Platforms are not interchangeable and
+ -- transport anchors never become walk goals.
+-local function zeppelinDryStageWitness(origin,goal,from,to)
++local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed)
+     local maps,character,db=C_Map,AT.char,AT.db
+     if not maps or not transitEnabled() or not verifiedTransportBuild()
+         or not checkedPoint(origin) or not checkedPoint(goal) then return end
+@@ -973,6 +973,7 @@
+     local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
+         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
+         maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
++    local direct=AT.GetManualTaxiWalkingPin
+     local function current()
+         if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
+             or not transitEnabled() or not verifiedTransportBuild() or safe(UnitFactionGroup,"player")~="Horde"
+@@ -980,14 +981,31 @@
+             or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(info,maps.GetMapInfo)
+             or not rawequal(city,maps.IsCityMap) or not rawequal(position,maps.GetPlayerMapPosition)
+             or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
+-            or safe(best,"player")~=from.map or safe(has)~=true then return end
++            or safe(best,"player")~=from.map then return end
++        local present=safe(has)
++        if not ordinary(present) or present~=true and (not openAllowed or present~=false) then return end
+         local nav,kind=safe(AT.GetWalkingNavigationID)
+-        local raw=safe(AT.GetNativeUserWaypoint)
+-        if num(nav) and nav==-1 and ordinary(kind) and kind=="waypoint"
+-            and checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
+-            and safe(AT.IsActiveTownServiceWaypoint,raw)~=true then return raw end
+-    end
+-    if not current() then return end
++        if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
++        if present==true then
++            local raw=safe(AT.GetNativeUserWaypoint)
++            if checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
++                and safe(AT.IsActiveTownServiceWaypoint,raw)~=true then return raw end
++        elseif present==false and openAllowed and rawequal(direct,AT.GetManualTaxiWalkingPin) then
++            -- This reader checks both stock APIs before and after reading
++            -- the active OpenMap point. A coordinate-only, overview or
++            -- provider-replaced read is not authority for the signed walk.
++            local raw,owner,epoch,source=safe(direct,goal.map)
++            if ordinary(source) and source=="openmap" and ordinary(owner) and type(owner)=="table" and num(epoch)
++                and checkedPoint(raw) and raw.map==goal.map and raw.x==goal.x and raw.y==goal.y
++                and rawequal(maps,C_Map) and rawequal(character,AT.char) and rawequal(db,AT.db)
++                and rawequal(read,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
++                and rawequal(direct,AT.GetManualTaxiWalkingPin) then
++                return {map=raw.map,x=raw.x,y=raw.y,stageOpenOwner=owner,stageOpenEpoch=epoch,stageOpenReader=direct}
++            end
++        end
++    end
++    local initial=current()
++    if not initial then return end
+     local kinds=Enum and Enum.UIMapType
+     local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+     local checkedRoot
+@@ -1019,14 +1037,21 @@
+                 or field(root,"parentMapID")~=947 or safe(city,p.map)~=false then return end
+         end
+     end
+-    return current()
++    local latest=current()
++    if not latest then return end
++    if initial.stageOpenOwner or latest.stageOpenOwner then
++        if not rawequal(initial.stageOpenOwner,latest.stageOpenOwner)
++            or initial.stageOpenEpoch~=latest.stageOpenEpoch
++            or not rawequal(initial.stageOpenReader,latest.stageOpenReader) then return end
++    end
++    return latest
+ end
+ 
+ function AT.GetGromgolUndercityStageWitness(origin,goal)
+     return zeppelinDryStageWitness(origin,goal,gromgolToUndercity,undercityToGromgol)
+ end
+ function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
+-    return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar)
++    return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar,true)
+ end
+ 
+ -- Exact native outbound path-285 witness for the separate Grom'gol
