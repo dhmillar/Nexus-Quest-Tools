@@ -1,3 +1,3 @@
-- **OpenMap:** Shows verified turn-in routes when a Blizzard-tracked quest becomes ready, even with NQT Auto Focus off. Covered 31 paths across 13 zones; existing route geometry and pins are unchanged.
-- **Level Guide:** Shows a quest pickup already open in your current dungeon before suggesting an outdoor trip. Closing the offer restores the outdoor plan; manual previews and Top 10 stay unchanged.
-- **Rank Quest:** Hides stale target portraits once their exact dungeon kill count is met, while keeping unfinished objectives and pending quest credit visible. Covered 62 kill objectives across 39 quests.
+- **OpenMap:** For the verified Menethil to Auberdine ferry, OpenMap says to board at Menethil, stay aboard at Southshore, and get off at Auberdine. Other routes and map pins are unchanged.
+- **Level Guide:** Top 10 and Compare rerank zones when WoW supplies missing quest XP. This lets richer eligible zones move ahead of nearly exhausted ones without changing manual selections or treating unknown XP as earned.
+- **Rank Quest:** Added 22 missing objective directions across 21 quests while keeping existing target buttons and quest counters unchanged.
