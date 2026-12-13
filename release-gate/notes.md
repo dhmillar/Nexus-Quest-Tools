@@ -1,5 +1,3 @@
-### Routing
-- Restore 61 existing coastal walking paths for direct OpenMap zone pins in Durotar and Teldrassil. Routes use the same lower dry path as Blizzard pins. Unknown positions, overview placements, and uncertain floors still do not draw a route.
-
-### Rank Quest
-- For nine quests, advance the instructions when the required ingredients are confirmed in your bags, including the Heated Ancient Blade step. Banked items, unknown counts, and results already in your bags don't trigger the next instruction. This doesn't change the quest item button or use items for you.
+### World map pins
+- Restores walking routes when a pin is placed on the default continent map across 14 tested zone directions. The same route draws on the world map and minimap, using the same verified path and distance as a pin placed on the zone map.
+- In offline tests, 359 previously blank placements recovered on the current Forever build. Unverified connections remain excluded rather than drawing a straight line.
