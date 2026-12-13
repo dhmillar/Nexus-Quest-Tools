@@ -68,9 +68,31 @@ local function activePlaterFrame(plate)
     if read(loaded, "Plater") == true then return frame end
 end
 
+local function platerStockBar(plate, custom, unit)
+    -- Plater v664 can leave its custom actor allocated while deliberately
+    -- showing the Blizzard bar. Require its own visible anchor to identify
+    -- that exact live stock bar; a hidden/pending custom alone is not proof.
+    if not accessible(custom) or field(custom, "PlateFrame") ~= plate
+        or field(custom, "PlaterOnScreen") ~= false
+        or method(custom, "IsShown") ~= false then return end
+    local stock = field(plate, "UnitFrame")
+    if not readable(stock) or method(stock, "GetParent") ~= plate
+        or field(stock, "unit") ~= unit then return end
+    local bars = field(stock, "HealthBarsContainer")
+    local hp = field(bars, "healthBar")
+    if not readable(bars) or method(bars, "GetParent") ~= stock
+        or not anchorable(hp) or field(stock, "healthBar") ~= hp
+        or method(hp, "IsVisible") ~= true or method(hp, "GetParent") ~= bars then return end
+    local witness = field(plate, "PlaterAnchorFrame")
+    if readable(witness) and method(witness, "IsVisible") == true
+        and method(witness, "GetParent") == hp then return hp end
+end
+
 local function plateLayout(plate, unit)
     local custom = activePlaterFrame(plate)
     if custom then
+        local stockBar = platerStockBar(plate, custom, unit)
+        if stockBar then return plate, "plater_stock", stockBar end
         -- Plater v664 exposes the active native unit token and direct
         -- ownership in both directions. Never borrow a pooled old actor,
         -- an editor preview, or a detached Blizzard region as its bar.
@@ -208,7 +230,7 @@ local function update(unit)
     if not hp and not bars and not outer then hide(unit); return "no_writable_anchor", source end
     local mode, value = percent(unit)
     if not mode then hide(unit); return value, source end
-    local widget = widgets[parent] or makeWidget(parent, false, source == "plater")
+    local widget = widgets[parent] or makeWidget(parent, false, source ~= "stock")
     if not widget then hide(unit); return "widget_unavailable", source end
     if not layout(widget, parent, hp, bars, outer) then hide(unit); return "anchor_refused", source end
     if drawn[unit] and drawn[unit] ~= widget then hide(unit) end
@@ -399,7 +421,7 @@ local function previewPlate(unit, plate)
     clearPreview()
     local parent, source, hp, bars, outer = plateLayout(plate, unit)
     if not parent or not hp and not bars and not outer then return false end
-    local widget = previewWidgets[parent] or makeWidget(parent, true, source == "plater")
+    local widget = previewWidgets[parent] or makeWidget(parent, true, source ~= "stock")
     if not widget then return false end
     previewWidgets[parent] = widget
     resetDocks(widget)
@@ -470,7 +492,8 @@ function AT.DiagnoseEnemyThreatPercent(argument)
     tracked[selected] = true
     local reason, source = update(selected)
     AT.Say("Enemy Threat %: " .. (diagnosticText[reason] or "Display not available.")
-        .. (source == "plater" and " Display: Plater." or "")
+        .. (source == "plater" and " Display: Plater."
+            or source == "plater_stock" and " Display: Blizzard bar (Plater active)." or "")
         .. (alreadyTracked and "" or " This plate was not tracked until the check."))
     if argument == "preview" then
         local success, state = previewPlate(selected, plateFor(selected))

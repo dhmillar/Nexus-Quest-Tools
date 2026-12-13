@@ -4878,6 +4878,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if is(delivery,"string") then add("Delivery step: "..delivery,0,.56,.86,.83) end
                 if not done and not ready and not row.partyOnly and not omitLoot and field(o,"type")=="item" then
                     local note=call(AT.GetRankQuestRecordedDungeonMaterial,row.id,item,o,list)
+                    if not note and not captureNames and not vendor and not findNpc and not objectWork and not objectItem then
+                        note=call(AT.GetRankQuestNativeListedCreatures,row.id,item,o,list)
+                    end
                     if is(note,"string") then add(note,16,.56,.86,.83) end
                 end
                 if not done and not ready and not row.partyOnly and not item

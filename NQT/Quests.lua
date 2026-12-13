@@ -2076,7 +2076,7 @@ local function liveObjectiveID(id,o,kind)
     return validID(found) and found or nil,false
 end
 
-function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot)
+function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress)
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]
@@ -2141,7 +2141,9 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
                     if v~=nil then record=v end
                 end
             end
+            local fulfilled=routeProgress==true and (typ=="item" or typ=="monster") and field(o,"numFulfilled")
             b[#b+1]={index=liveIndex,typed=typed,record=record,invalidRecord=invalid,blocked=blocked,unfinished=field(o,"finished")==false,
+                routeCountFull=finite(fulfilled) and fulfilled==field(o,"numRequired"),
                 label=withLabel[key] and not typed and not record and not invalid and not blocked and exactObservedCreditLabel(o) or nil}
         end
     end
@@ -2163,11 +2165,16 @@ function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObj
             local marked=matches==1 and exact or nil
             if not marked and not strictIdentity and not entry.requireIdentity and not matches and #b==1 and counts[key]==1
                 and not only.blocked and not only.typed and (not validID(r[6]) or not only.invalidRecord and not only.record) then marked=only end
-            if marked and (marked.unfinished or byObjective) then
+            -- A full native counter can arrive before the finished bit.
+            -- For walking only, withhold this matched historical backup;
+            -- do not change completion, stock marker authority or slot evidence.
+            local walkExcluded=marked and marked.routeCountFull and matches==1
+                and (marked.typed==r[2] or validID(r[6]) and marked.record==r[6] and not marked.typed)
+            if marked and (marked.unfinished and not walkExcluded or byObjective) then
                 for _,p in ipairs(r[4]) do
                     if xyValid(p[2],p[3]) then
                         local accepted=p[1]==map or allowOffZone and matches==1
-                        if marked.unfinished then
+                        if marked.unfinished and not walkExcluded then
                             if p[1]==map then points[#points+1]=p
                             -- Counts alone are never enough to route across a zone boundary.
                             elseif accepted then offZone[#offZone+1]=p end
@@ -3102,7 +3109,7 @@ function AT.GetFocusedQuestRouteTargets(mapID)
     -- Only explicitly tracked quests may use another zone's recorded
     -- objectives. Automatic focus and the ordinary quest display stay local.
     local explicit=source=="hud" or source=="order" or (source=="selected" and id~=ownedSuper)
-    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof)
+    local localSpots,offZone=AT.GetObservedQuestObjectiveSpots(id,mapID,explicit,false,retiredProof~=nil,retiredProof,true)
     for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
     if explicit and #(localSpots or {})==0 then
         for _,p in ipairs(nearbyObservedObjectiveSpots(ctx,offZone,seen) or {}) do
@@ -3158,7 +3165,7 @@ function AT.GetFocusedQuestRoutePoint()
         local px,py=mapPlayer(ctx)
         local best,cost
         if xyValid(px,py) then
-            for _,p in ipairs(AT.GetObservedQuestObjectiveSpots(focus,ctx.id) or {}) do
+            for _,p in ipairs(AT.GetObservedQuestObjectiveSpots(focus,ctx.id,false,false,false,nil,true) or {}) do
                 local d=(p[2]-px)^2+(p[3]-py)^2
                 if not cost or d<cost then best,cost=p,d end
             end

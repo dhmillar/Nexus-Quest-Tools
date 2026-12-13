@@ -3918,10 +3918,47 @@ local groupSources={
     [12753]={"Scholomance","Instructor Malicia"},
     [20520]={"Scholomance","Lady Illucia Barov, Lorekeeper Polkelt or The Ravenian"},
 }
+
+-- Current client creature questItems, not corpse windows or drop percentages.
+-- Exact signed pairs across the enUS Forever b71346 templates (Efficient Games, CC BY 4.0).
+local nativeCreatureListings={
+    [429]={{"Wild Hearts",130,"ffffffffffffffff",380369,3,3164,"Horde",0,false,"discolored worg heart","Bloodsnout Worg"}},
+    [470]={{"Digging Through the Ooze",11,"ffffffffffffffff",380636,1,3349,"",0,false,"sida's bag","Crimson Ooze, Monstrous Ooze"}},
+    [496]={{"Elixir of Suffering",267,"ffffffffffffffff",380600,1,3477,"Horde",0,false,"creeper ichor","Elder Moss Creeper"}},
+    [547]={{"Humbert's Sword",267,"ffffffffffffffff",380526,1,3693,"Horde",0,false,"humbert's sword","Tamra Stormpike"}},
+    [621]={{"Zanzil's Secret",33,"ffffffffffffffff",381248,12,4016,"",0,false,"zanzil's mixture","Maury \"Club Foot\" Wilkins"}},
+    [639]={{"Sigil of Strom",45,"aa2aaaaa4e0ab3b2",380403,1,4440,"Horde",0,false,"sigil of strom","Syndicate Conjuror, Syndicate Magus"}},
+    [682]={{"Stromgarde Badges",45,"ffffffffffffffff",380868,15,4506,"Alliance",0,false,"stromgarde badge","Syndicate Magus"}},
+    [766]={{"Mazzranache",215,"ffffffffffffffff",381163,1,4804,"Horde",0,false,"prairie wolf heart","Prairie Stalker, Prairie Wolf Alpha"},{"Mazzranache",215,"ffffffffffffffff",381165,1,4806,"Horde",0,false,"plainstrider scale","Elder Plainstrider"},{"Mazzranache",215,"ffffffffffffffff",381166,1,4807,"Horde",0,false,"swoop gizzard","Taloned Swoop"}},
+    [845]={{"The Zhevra",17,"ffffffffffffffff",380610,4,5086,"Horde",0,false,"zhevra hooves","Zhevra Courser"}},
+    [1023]={{"Raene's Cleansing",331,"ffffffffffffffff",381301,1,5463,"Alliance",0,false,"glowing gem","Saltspittle Warrior, Saltspittle Muckdweller, Saltspittle Oracle"}},
+    [1108]={{"Indurium",400,"ffffffffffffffff",380881,10,5797,"",0,false,"indurium flake","Stonevault Seer, Stonevault Basher"}},
+    [1804]={{"Tome of the Cabal",0,"ffffffffffffffff",381673,3,6930,"Alliance",9,false,"rod of channeling","Dragonmaw Shadowwarder"}},
+    [1805]={{"Tome of the Cabal",0,"ffffffffffffffff",381470,3,6930,"Horde",9,false,"rod of channeling","Dragonmaw Shadowwarder"}},
+    [2258]={{"Badlands Reagent Run",3,"aa2aaaaa4e0ab3b2",381831,10,7846,"Horde",0,false,"crag coyote fang","Feral Crag Coyote"}},
+    [4300]={{"Bone-Bladed Weapons",1637,"ffffffffffffffff",383392,8,11477,"Horde",0,false,"white ravasaur claw","Ravasaur Matriarch"}},
+    [4809]={{"Chillwind Horns",618,"ffffffffffffffff",382761,8,12444,"",0,false,"uncracked chillwind horn","Fledgling Chillwind"}},
+    [6161]={{"Claim Rackmore's Treasure!",405,"ffffffffffffffff",383685,1,15881,"",0,false,"rackmore's golden key","Accursed Slitherblade"}},
+    [6441]={{"Satyr Horns",331,"ffffffffffffffff",382543,16,5481,"Horde",0,false,"satyr horns","Bleakheart Trickster"}},
+    [9052]={{"Bloodpetal Poison",0,"ffffffffffffffff",384448,8,22435,"",0,false,"gorishi sting","Gorishi Stinger"}},
+    [79362]={{"Grant's Shield",10,"55155555b1354c4d",446121,1,281146,"Alliance",0,false,"grant's mace","Skeletal Horror, Skeletal Healer"}},
+    [79939]={{"The Broken Hammer",0,"55155555b1354c4d",447347,1,216956,"Alliance",2,false,"torn letter","Burning Blade Summoner"}},
+    [81917]={{"Chains That Bind",4,"ffffffffffffffff",448993,5,220214,"",0,false,"infernal chain link","Shadowsworn Dreadweaver"}},
+    [89001]={{"Home on the Range",16,"55155555b1354c4d",459465,5,238463,"Alliance",0,false,"mosshoof hide","Mosshoof Stag"}},
+    [91488]={{"Home on the Range",16,"aa2aaaaa4e0ab3b2",462899,5,238463,"Horde",0,false,"mosshoof hide","Mosshoof Stag"}},
+    [91794]={{"Flags of Our Forebears",616,"aa2aaaaa4e0ab3b2",473679,3,274949,"Horde",0,false,"scrap of horde heraldry","Doomguard, Jezerelle the Swaying"}},
+    [92421]={{"Light's Justice",16611,"aa2aaaaa4e0ab3b2",473553,25,268580,"Horde",0,false,"intact limbs","Mangled Cadaver"}},
+    [92533]={{"Twisted Tools",616,"ffffffffffffffff",473075,1,273828,"",0,false,"recoiling gnarlybark staff","Blackthorne Priest"}},
+    [93833]={{"Wicked Wisdom",616,"ffffffffffffffff",467556,5,262816,"",0,false,"intact owl body","Hyjal Owl, Tainted Hyjal Owl"}},
+    [94373]={{"Call of Earth",0,"ffffffffffffffff",468459,2,264356,"Alliance",7,false,"iceclaw bear pendant","Frostmane Novice"}},
+    [97197]={{"Fragment of the Firelands",1584,"aa2aaaaa4e0ab3b2",475467,1,277129,"Horde",0,false,"fragment of the firelands","Magmus"}},
+    [98815]={{"Highland Hides",16732,"ffffffffffffffff",478750,4,284845,"",0,false,"thicket raptor hide","Thicket Hunter"}},
+    [99130]={{"An Enticing Offer",12,"55155555b1354c4d",479454,6,286215,"Alliance",0,false,"vial of animal blood","Young Forest Bear"}},
+}
 local typeAliases={"objectiveType","typeID","typeId"}
 local questAliases={"questID","questId"}
 local statuses={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}
-local function matches(o,qid,p,item)
+local function matches(o,qid,p,item,caption)
     if not public(o,"table") or not public(o.type,"string") or o.type~="item"
         or not public(o.text,"string") or #o.text>190 or not public(o.finished,"boolean")
         or not public(o.numFulfilled,"number") or o.numFulfilled%1~=0 or o.numFulfilled<0
@@ -3938,20 +3975,19 @@ local function matches(o,qid,p,item)
     end
     for link in o.text:gmatch("|Hitem:(%d+)") do if tonumber(link)~=item then return end end
     local raw=o.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
-    if cleanObjective(raw)~=gearNames[item] then return end
+    if cleanObjective(raw)~=caption then return end
     local have,need=raw:match("(%d+)%s*/%s*(%d+)")
     if have and (tonumber(have)~=o.numFulfilled or tonumber(need)~=o.numRequired) then return end
     return true
 end
 
-function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
-    local p=pos(qid) and profiles[qid]
+local function exactNativeLootItem(qid,item,o,list,p,caption)
     if not p or not (public(item,"nil") or pos(item) and item==p[6]) or not english()
         or not public(list,"table") or #list<1 or #list>24 then return end
     -- The native item counter can omit its item ID. Keep this lookup local
     -- to a provable caption/amount on a signed quest; never widen targeting.
     item=p[6]
-    if not matches(o,qid,p,item) or o.finished or o.numFulfilled>=p[5] then return end
+    if not matches(o,qid,p,item,caption) or o.finished or o.numFulfilled>=p[5] then return end
     local build,version=cohortClientBuild()
     if not public(version,"string") or version~="1.60.1" or build~=71346 then return end
     local Q=C_QuestLog
@@ -4006,13 +4042,31 @@ function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
                 if not public(record,"nil") and (not pos(record) or record==p[4]) then return end
             end
         end
-        if entry.type=="item" and cleanObjective(entry.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1"))==gearNames[item] then
+        if entry.type=="item" and cleanObjective(entry.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1"))==caption then
             count=count+1
         end
     end
-    if not seen or count~=1 then return end
-    local r=groupSources[item]
+    if seen and count==1 then return true end
+end
+
+function AT.GetRankQuestRecordedDungeonMaterial(qid,item,o,list)
+    local p=pos(qid) and profiles[qid]
+    if not p or not exactNativeLootItem(qid,item,o,list,p,gearNames[p[6]]) then return end
+    local r=groupSources[p[6]]
     return ("Recorded group loot (Forever b71346): %s · %s."):format(r[1],r[2])
+end
+
+function AT.GetRankQuestNativeListedCreatures(qid,item,o,list)
+    local entries=pos(qid) and nativeCreatureListings[qid]
+    if not entries then return end
+    local match
+    for _,p in ipairs(entries) do
+        if exactNativeLootItem(qid,item,o,list,p,p[10]) then
+            if match then return end
+            match=p
+        end
+    end
+    if match then return ("Creature sources listed in Forever b71346: %s."):format(match[11]) end
 end
 end
 

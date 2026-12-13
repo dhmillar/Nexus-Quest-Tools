@@ -1171,8 +1171,8 @@ local function payoutScope(c,s)
         and stamp.rawMapID==c.rawMapID and stamp.level==c.level and stamp.faction==c.faction
         and s.currentPlaceID=="zone:"..c.mapID
 end
-local function signedRecipient(quest,map,x,y,actor,side)
-    local entity
+local function signedRecipient(quest,map,x,y,side)
+    local entity,actor
     local db=AT.NQTDB or {}
     if db.RoamingTurnInIdentities and db.RoamingTurnInIdentities[quest] then return end
     for _,rows in ipairs({AT.ObservedQuestTurnIns or {},db.VerifiedCompletionTurnIns or {},
@@ -1180,12 +1180,32 @@ local function signedRecipient(quest,map,x,y,actor,side)
         for _,r in ipairs(rows[quest] or {}) do
             if (r[6]==side or r[6]==0) and r[1]==map and coordinate(r[2]) and coordinate(r[3])
                 and math.abs(r[2]-x)+math.abs(r[3]-y)<=.003 then
-                if r[4]~=1 or not id(r[5]) or r[7]~=actor or entity and r[5]~=entity then return end
-                entity=r[5]
+                if r[4]~=1 or not id(r[5]) or not text(r[7])
+                    or entity and (r[5]~=entity or r[7]~=actor) then return end
+                entity,actor=r[5],r[7]
             end
         end
     end
-    return entity
+    return entity,actor
+end
+
+local function scopedPayoutPool(s,sources)
+    return type(sources)=="table" and sources.snapshot==s and type(sources.byQuest)=="table"
+end
+local function payoutProof(s,c,sources,v)
+    -- The stock point comes from this census, not a new POI request. Cache
+    -- only positive structural proof, never live readiness, fees or XP.
+    if v.proof then return v.proof end
+    if sources.proofBudget<=0 then return end
+    sources.proofBudget=sources.proofBudget-1
+    local q=v.quest
+    local m,actor,x,y=AT.GetLevelGuideReadyHandoff(q,c.mapID,s)
+    if m~=c.mapID or actor~=v.actor or x~=v.x or y~=v.y then return end
+    local proof={questID=q.id,title=q.name,actor=actor,entity=v.entity,mapID=m,x=x,y=y,
+        owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,rawMapID=c.rawMapID,
+        placeID=s.currentPlaceID,method="native_ready_point",outdoor=v.outdoor}
+    v.proof=proof
+    return proof
 end
 function AT.CollectLevelingPayoutSources(s,c)
     local out={}
@@ -1205,24 +1225,29 @@ function AT.CollectLevelingPayoutSources(s,c)
         end
     end
     if not next(spots) then return out end
-    local seen={}
+    -- Place/efficiency order is not proximity. Index the same held-ready
+    -- census before imposing the original eight live samples per choice.
+    local byQuest={}
     local side=c.faction=="Alliance" and 1 or 2
+    out.snapshot,out.byQuest,out.proofBudget=s,byQuest,8
     for _,place in ipairs(s.places or {}) do
         for _,q in ipairs(place.quests or {}) do
             local point=spots[q.id]
-            if point and not seen[q.id] and q.held and q.confirmed and q.status=="Turn in"
+            if point and q.held and q.confirmed and q.status=="Turn in"
                 and not q.lowXP and not q.journeyActiveRepeat and not q.journeyFailed and not q.journeyUnavailable
                 and not q.levelingPayoutDelay and not q.waitingForWool and not q.waitingForSilk and id(q.exactXP) and text(q.name) then
-                local m,actor,x,y=AT.GetLevelGuideReadyHandoff(q,c.mapID,s)
-                if m==c.mapID and text(actor) and x==point.x and y==point.y then
-                    local entity=signedRecipient(q.id,m,x,y,actor,side)
+                local prior=byQuest[q.id]
+                if prior==nil then
+                    -- Index only plausible signed recipients; the held phase
+                    -- still needs the original exact live/snapshot handoff.
+                    local entity,actor=signedRecipient(q.id,c.mapID,point.x,point.y,side)
                     if entity then
-                        seen[q.id]=true
-                        out[#out+1]={questID=q.id,title=q.name,actor=actor,entity=entity,mapID=m,x=x,y=y,
-                            owner=c.owner,guid=c.guid,faction=c.faction,level=c.level,rawMapID=c.rawMapID,
-                            placeID=s.currentPlaceID,method="native_ready_point",outdoor=place.kind=="zone"}
-                        if #out==8 then return out end
-                    end
+                        if #out==64 then return {} end
+                        local v={questID=q.id,quest=q,x=point.x,y=point.y,actor=actor,entity=entity,outdoor=place.kind=="zone"}
+                        out[#out+1],byQuest[q.id]=v,v
+                    else byQuest[q.id]=false end
+                elseif prior and (prior.quest~=q or prior.outdoor~=(place.kind=="zone")) then
+                    byQuest[q.id]=false -- inconsistent duplicate phase/category
                 end
             end
         end
@@ -1268,26 +1293,22 @@ end
 -- the character. Reuse the available signed recipient and complete
 -- item/currency proof; a ready flag by itself does not prove payout.
 function AT.GetLevelingVerifiedSlotHandIn(s,c,sources,work)
-    if not (payoutScope(c,s) and c.slots==0 and type(sources)=="table"
+    if not (payoutScope(c,s) and c.slots==0 and scopedPayoutPool(s,sources)
         and type(work)=="table" and work.phase=="turn_in" and work.raw==c.rawMapID
         and work.owner==c.owner and work.guid==c.guid and work.level==c.level and work.map==c.mapID
         and id(work.id) and coordinate(work.x) and coordinate(work.y)) then return end
-    local Q=C_QuestLog
-    for i,v in ipairs(sources) do
-        if i>8 then return end
-        if v.questID==work.id and v.actor==work.actor and v.title==work.name and v.x==work.x and v.y==work.y
-            and v.mapID==c.mapID and v.rawMapID==c.rawMapID and v.owner==c.owner and v.guid==c.guid
-            and v.level==c.level and v.faction==c.faction and v.method=="native_ready_point" and v.outdoor
-            and id(v.entity) and get(Q and Q.IsOnQuest,v.questID)==true
-            and get(Q and Q.ReadyForTurnIn,v.questID)==true
-            and get(Q and Q.IsQuestDisabledForSession,v.questID)==false
-            and get(Q and Q.IsQuestFlaggedCompleted,v.questID)==false
-            and get(Q and Q.IsQuestTrivial,v.questID)==false and get(Q and Q.IsFailed,v.questID)~=true
-            and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[v.questID])
-            and not get(AT.GetLevelGuideTimbermawPayoutDelay,v.questID,{})
-            and not get(AT.GetLevelGuideCentaurPayoutDelay,v.questID,{})
-            and circuitRequirements(v) then return v end
-    end
+    local Q,q=C_QuestLog,work.id
+    local candidate=sources.byQuest[q]
+    if not (candidate and candidate.outdoor and candidate.quest.name==work.name
+        and candidate.x==work.x and candidate.y==work.y
+        and get(Q and Q.IsOnQuest,q)==true and get(Q and Q.ReadyForTurnIn,q)==true
+        and get(Q and Q.IsQuestDisabledForSession,q)==false and get(Q and Q.IsQuestFlaggedCompleted,q)==false
+        and get(Q and Q.IsQuestTrivial,q)==false and get(Q and Q.IsFailed,q)~=true
+        and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q])
+        and not get(AT.GetLevelGuideTimbermawPayoutDelay,q,{})
+        and not get(AT.GetLevelGuideCentaurPayoutDelay,q,{})) then return end
+    local v=payoutProof(s,c,sources,candidate)
+    if v and v.actor==work.actor and circuitRequirements(v) then return v end
 end
 
 local function samePayoutContact(a,b)
@@ -1479,7 +1500,8 @@ end
 function AT.ChooseLevelingPayout(s,c,sources)
     if type(c)=="table" then c.payoutFees=nil end
     if not payoutScope(c,s) or not (n(c.xp) and id(c.xpMax) and c.xp<c.xpMax)
-        or type(sources)~="table" or #sources==0 then return end
+        or not scopedPayoutPool(s,sources) or #sources==0 then return end
+    sources.proofBudget=8
     local Q,M=C_QuestLog,C_Map
     local pos=get(M and M.GetPlayerMapPosition,c.mapID,"player")
     if type(pos)~="table" and type(pos)~="userdata" then return end
@@ -1487,22 +1509,34 @@ function AT.ChooseLevelingPayout(s,c,sources)
     local world,w,h=pcall(function()return M.GetMapWorldSize(c.mapID)end)
     if not (ok and world and coordinate(px) and coordinate(py) and finite(w,1000000) and finite(h,1000000)
         and w>0 and h>0) then return end
+    -- Cheap distances over a bounded held-only index; live quest/XP and
+    -- exact recipient checks are still limited to the same eight candidates.
+    local nearby={}
+    for _,v in ipairs(sources) do
+        local d=((v.x-px)*w)^2+((v.y-py)*h)^2
+        if d<=250^2 and sources.byQuest[v.questID]==v then nearby[#nearby+1]={v=v,d=d} end
+    end
+    table.sort(nearby,function(a,b)
+        return a.d<b.d or a.d==b.d and a.v.questID<b.v.questID
+    end)
     local gap=c.xpMax-c.xp
     local eligible,single,reactions={},{},{}
     local readCoins,coins
-    for _,v in ipairs(sources) do
-        local q=v.questID
-        local d=((v.x-px)*w)^2+((v.y-py)*h)^2
-        if d<=250^2 and v.owner==c.owner and v.guid==c.guid and v.faction==c.faction and v.level==c.level
-            and v.mapID==c.mapID and v.rawMapID==c.rawMapID and v.method=="native_ready_point"
-            and get(Q and Q.IsOnQuest,q)==true and get(Q and Q.ReadyForTurnIn,q)==true
+    for i=1,min(8,#nearby) do
+        local candidate,d=nearby[i].v,nearby[i].d
+        local q=candidate.questID
+        if get(Q and Q.IsOnQuest,q)==true and get(Q and Q.ReadyForTurnIn,q)==true
             and get(Q and Q.IsQuestDisabledForSession,q)==false and get(Q and Q.IsQuestFlaggedCompleted,q)==false
             and get(Q and Q.IsQuestTrivial,q)==false and get(Q and Q.IsFailed,q)~=true
             and not (c.owner.levelGuideTurnIns and c.owner.levelGuideTurnIns[q])
             and not get(AT.GetLevelGuideTimbermawPayoutDelay,q,reactions)
             and not get(AT.GetLevelGuideCentaurPayoutDelay,q,reactions) then
-            local payout=get(Q and Q.GetQuestRewardXP,q)
-            if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
+            local v=payoutProof(s,c,sources,candidate)
+            local payout
+            if v then
+                payout=get(Q and Q.GetQuestRewardXP,q)
+                if not id(payout) then payout=get(_G.GetQuestLogRewardXP,q) end
+            end
             if id(payout) then
                 local listed,affordable=payout>=gap,true
                 if listed and type(Q and Q.GetRequiredMoney)=="function" then
@@ -1537,12 +1571,15 @@ function AT.ChooseLevelingPayout(s,c,sources)
     if #single>0 then
         table.sort(single,byDistance)
         best=single[1]
+        -- A skipped ninth point may be a different actor just as close.
+        -- No definitive local winner from a truncated tie or circuit.
+        if nearby[9] and math.sqrt(nearby[9].d)-best.distance<=5 then return end
         for i=2,#single do
             local alt=single[i]
             if alt.distance-best.distance>5 then break end
             if alt.proof.entity~=best.proof.entity or alt.proof.x~=best.proof.x or alt.proof.y~=best.proof.y then return end
         end
-    elseif #eligible>=2 then
+    elseif #eligible>=2 and not nearby[9] then
         table.sort(eligible,byDistance)
         bundle=readyCircuit(eligible,gap)
         best=bundle and bundle.members[1]

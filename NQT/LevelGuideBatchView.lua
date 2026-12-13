@@ -8580,7 +8580,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if not stopOrder and first.item.actionable then
                 local q=first.item.id
                 local goal=first.item.reputationGoal or safeTitle(read(AT.GetLevelingFieldGoal,q))
-                local actor,areaName=read(AT.GetLevelingFieldFinish,q)
+                local actor,areaName,finishMap=read(AT.GetLevelingFieldFinish,q)
                 actor,areaName=safeTitle(actor),safeTitle(areaName)
                 local delivery=first.item.delivery
                 local payoff=first.item.localPayoutFirst
@@ -8589,6 +8589,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 elseif delivery then actor,areaName=delivery.actor,delivery.area
                 elseif material then actor,areaName=material.actor,a.name
                 elseif payoff then actor,areaName=payoff.actor,payoff.area end
+                -- Compare is another view of the same unaccepted quest.
+                -- Reuse the Atlas's named hand-in witness for the missing
+                -- preview, without supplying a route or a map target.
+                local recorded
+                if not (single or delivery or material or payoff or actor and areaName) then
+                    local identity=snapshot.levelingOfferIdentity
+                    if type(identity)=="table" and identity.owner==AT.char and identity.guid==characterKey()
+                        and identity.level==read(AT.GetLiveLevelGuideLevel)
+                        and identity.faction==read(UnitFactionGroup,"player") then
+                        recorded=safeTitle(read(AT.GetLevelGuideNativeHandInPreview,q,actor,finishMap))
+                    end
+                end
                 local work=first.item.crossChartWork
                 local objectiveText=goal or "Read the objective after accepting."
                 if first.item.completionWindow then objectiveText=AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow).." "..objectiveText end
@@ -8601,11 +8613,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
                     questID=q,mapID=single and single.contact.map or delivery and delivery.map or work and a.map or nil,
                     routeEvidence="unknown",actionable=false}
-                take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or "Check the quest log",
+                take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or recorded or "Check the quest log",
                     detail=single and ("Complete the objectives, then hand in this quest for %s reported XP."):format(rewardNumber(single.payout))
                         or delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
                         or material and "Once the quest confirms the materials, return to the same NPC. The reward is not ready yet."
                         or payoff and "A local hand-in comes before the optional out-of-area deliveries."
+                        or recorded and "Recorded hand-in after objectives. Not ready now; no route verified."
                         or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
                     questID=q,actor=single and single.contact.actor or delivery and delivery.actor or nil,
                     mapID=single and single.contact.map or delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
