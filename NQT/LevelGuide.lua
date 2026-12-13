@@ -6844,6 +6844,7 @@ function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
     if not (owner and owner==AT.char and validName(character) and character==safe(UnitGUID,"player")
         and positive(q) and q%1==0 and type(choice)=="table" and positive(choice.npc)
         and positive(choice.map) and validPoint(choice.x,choice.y)) then return "stale" end
+    local pinSide=safe(UnitFactionGroup,"player")
     local known=safe(AT.GetLevelGuideQuestSearchGivers,q)
     local g
     for _,source in ipairs(known and known.owner==character and known.options or {}) do
@@ -6867,13 +6868,41 @@ function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
     safe(M.SetUserWaypoint,point)
     local placed=sameWaypoint(g)
     if placed then
-        trackedGiver={id=q,map=g.map,x=g.x,y=g.y,name=g.name,npc=g.npc,owner=character,native=true,questSearch=true}
+        trackedGiver={id=q,map=g.map,x=g.x,y=g.y,name=g.name,npc=g.npc,owner=character,native=true,questSearch=true,
+            searchOwner=owner,searchSide=pinSide,searchMaps=M,
+            searchGet=M.GetUserWaypoint,searchHas=M.HasUserWaypoint}
         safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true)
     end
     settingWaypoint=nil
     if not placed then return "failed" end
     refreshRoute()
     return "pinned"
+end
+-- A Search pin is an NPC bookmark, even if the quest is already held or
+-- completed. The painter may observe this exact native point, never
+-- confirm an offer, change the bookmark, or reuse Browse/Journey state.
+function AT.CaptureLevelGuideSearchWalk(id,point)
+    local g,owner,maps=trackedGiver,AT.char,C_Map
+    local guid,faction,native=UnitGUID,UnitFactionGroup,AT.GetNativeUserWaypoint
+    if not (g and maps and g.questSearch==true and g.native==true and g.id==id and positive(g.npc)
+        and owner and rawequal(g.searchOwner,owner) and rawequal(g.searchMaps,maps)
+        and plain(point) and type(point)=="table" and point.map==g.map and point.x==g.x and point.y==g.y) then return end
+    local map,x,y,npc,who,side=g.map,g.x,g.y,g.npc,g.owner,g.searchSide
+    if not validName(who) or side~="Alliance" and side~="Horde" then return end
+    local function current()
+        if not (rawequal(trackedGiver,g) and rawequal(AT.char,owner) and rawequal(C_Map,maps)
+            and rawequal(M,maps) and rawequal(g.searchMaps,maps) and rawequal(g.searchOwner,owner)
+            and rawequal(g.searchHas,maps.HasUserWaypoint) and rawequal(g.searchGet,maps.GetUserWaypoint)
+            and rawequal(guid,UnitGUID) and rawequal(faction,UnitFactionGroup)
+            and rawequal(native,AT.GetNativeUserWaypoint) and safe(guid,"player")==who
+            and safe(faction,"player")==side and g.id==id and g.npc==npc and g.owner==who and g.searchSide==side
+            and g.questSearch==true and g.native==true and g.map==map and g.x==x and g.y==y
+            and point.map==map and point.x==x and point.y==y and safe(g.searchHas)==true) then return false end
+        local p=safe(native)
+        return field(p,"map")==map and field(p,"x")==x and field(p,"y")==y
+            and rawequal(trackedGiver,g) and rawequal(C_Map,maps) and rawequal(AT.char,owner)
+    end
+    return current() and current or nil
 end
 end
 

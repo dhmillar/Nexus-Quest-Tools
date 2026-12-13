@@ -206,15 +206,19 @@ do
                     local list=read(Q.GetQuestObjectives,id)
                     if type(list)=="table" then
                         if listedHeld and ready==false and read(Q.IsQuestFlaggedCompleted,id)==false then
-                            local names,ids,item,have,need=AT.GetRankQuestWorldListedActors(id,list[1],list,map)
-                            local title,label=plain(q.title),plain(item)
-                            if title and label then
-                                local line=("Listed quest source: %s · %s: %d/%d"):format(title,label,have,need)
-                                for _,name in ipairs(names) do
-                                    local actor=ids[name]
-                                    local entry=listedByNPC[actor]
-                                    if not entry then entry={name=name};listedByNPC[actor]=entry end
-                                    if entry.name==name then addLine(entry,"lines",line) end
+                            local multi=AT.GetRankQuestWorldListedMulti(id,list,map)
+                            local resolve=multi and AT.GetRankQuestWorldListedMultiActors or AT.GetRankQuestWorldListedActors
+                            for j=1,multi or 1 do
+                                local names,ids,item,have,need=resolve(id,list[j],list,map)
+                                local title,label=plain(q.title),plain(item)
+                                if title and label then
+                                    local line=("Listed quest source: %s · %s: %d/%d"):format(title,label,have,need)
+                                    for _,name in ipairs(names) do
+                                        local actor=ids[name]
+                                        local entry=listedByNPC[actor]
+                                        if not entry then entry={name=name};listedByNPC[actor]=entry end
+                                        if entry.name==name then addLine(entry,"lines",line) end
+                                    end
                                 end
                             end
                         end

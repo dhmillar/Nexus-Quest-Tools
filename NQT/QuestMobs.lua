@@ -4799,11 +4799,149 @@ local listedOutdoorQuests={
     [86925]={1447,0},[89001]={1447,0},[91488]={1447,0},[92014]={2482,0},
     [92147]={2482,3},[93833]={2482,0},[98072]={1437,1},
 }
+-- Exact multi-objective outdoor source roles on b71346: authored quest
+-- briefing + same-item creature record, Efficient Games CC BY 4.0. The
+-- chart identifies where the quest asks for this item, not a spawn point.
+-- Each role stays tied to its own native counter; other quest objectives
+-- (including objects and kills) remain independent.
+local listedOutdoorMixed={
+    [92]={1433,3,{
+        {"Redridge Goulash",44,"ffffffffffffffff",380896,5,2296,"Alliance",0,false,"great goretusk snout",{{547,"Great Goretusk"}},0},
+    }},
+    [279]={1437,2,{
+        {"Claws from the Deep",11,"ffffffffffffffff",380138,1,3618,"Alliance",0,false,"gobbler's head",{{1259,"Gobbler"}},1},
+    }},
+    [358]={1420,3,{
+        {"Graverobbers",85,"ffffffffffffffff",380275,8,2834,"Horde",0,false,"embalming ichor",{{1674,"Rot Hide Gnoll"},{1675,"Rot Hide Mongrel"},{1941,"Rot Hide Graverobber"}},2},
+    }},
+    [423]={1421,2,{
+        {"Arugal's Folly",130,"ffffffffffffffff",380183,6,3156,"Horde",0,false,"glutton shackle",{{1779,"Moonrage Glutton"}},0},
+        {"Arugal's Folly",130,"ffffffffffffffff",380184,3,3157,"Horde",0,false,"darksoul shackle",{{1782,"Moonrage Darksoul"}},1},
+    }},
+    [451]={1421,3,{
+        {"A Recipe For Death",130,"ffffffffffffffff",380355,6,3256,"Horde",0,false,"lake skulker moss",{{1953,"Lake Skulker"}},0},
+        {"A Recipe For Death",130,"ffffffffffffffff",380356,6,3257,"Horde",0,false,"lake creeper moss",{{1955,"Lake Creeper"}},1},
+    }},
+    [496]={1424,2,{
+        {"Elixir of Suffering",267,"ffffffffffffffff",380599,10,3476,"Horde",0,false,"gray bear tongue",{{2351,"Gray Bear"}},0},
+    }},
+    [537]={1416,2,{
+        {"Dark Council",36,"ffffffffffffffff",380762,1,3672,"Alliance",0,false,"head of nagaz",{{2320,"Nagaz"}},1},
+    }},
+    [570]={1434,2,{
+        {"Mok'thardin's Enchantment",33,"ffffffffffffffff",380591,8,3838,"Horde",0,false,"shadowmaw claw",{{684,"Shadowmaw Panther"}},0},
+    }},
+    [609]={1434,3,{
+        {"Voodoo Dues",33,"ffffffffffffffff",380313,1,3924,"",0,false,"maury's clubbed foot",{{2535,"Maury \"Club Foot\" Wilkins"}},0},
+    }},
+    [685]={1417,2,{
+        {"WANTED: Otto and Falconcrest",45,"ffffffffffffffff",380223,1,4517,"Alliance",0,false,"falconcrest's head",{{2597,"Lord Falconcrest"}},1},
+    }},
+    [1383]={1435,3,{
+        {"Nothing But The Truth",10,"ffffffffffffffff",381462,5,6080,"Horde",0,false,"shadow panther heart",{{768,"Shadow Panther"}},0},
+    }},
+    [1459]={1443,2,{
+        {"Reagents for Reclaimers Inc.",405,"ffffffffffffffff",381611,3,6249,"Alliance",0,false,"aged kodo hide",{{4700,"Aged Kodo"}},1},
+    }},
+    [1466]={1443,3,{
+        {"Reagents for Reclaimers Inc.",405,"ffffffffffffffff",381756,10,6250,"Alliance",0,false,"felhound brain",{{4678,"Mana Eater"},{4681,"Mage Hunter"}},0},
+        {"Reagents for Reclaimers Inc.",405,"ffffffffffffffff",381757,10,6251,"Alliance",0,false,"nether wing",{{4679,"Nether Maiden"}},1},
+    }},
+    [2258]={1418,3,{
+        {"Badlands Reagent Run",3,"aa2aaaaa4e0ab3b2",381830,5,7847,"Horde",0,false,"buzzard gizzard",{{2830,"Buzzard"}},0},
+        {"Badlands Reagent Run",3,"aa2aaaaa4e0ab3b2",381831,10,7846,"Horde",0,false,"crag coyote fang",{{2727,"Crag Coyote"}},1},
+        {"Badlands Reagent Run",3,"aa2aaaaa4e0ab3b2",381832,5,7848,"Horde",0,false,"rock elemental shard",{{92,"Rock Elemental"}},2},
+    }},
+    [2500]={1418,3,{
+        {"Badlands Reagent Run",38,"ffffffffffffffff",381645,5,7847,"Alliance",0,false,"buzzard gizzard",{{2830,"Buzzard"}},0},
+        {"Badlands Reagent Run",38,"ffffffffffffffff",381646,10,7846,"Alliance",0,false,"crag coyote fang",{{2727,"Crag Coyote"}},1},
+        {"Badlands Reagent Run",38,"ffffffffffffffff",381647,5,7848,"Alliance",0,false,"rock elemental shard",{{92,"Rock Elemental"}},2},
+    }},
+    [8277]={1451,2,{
+        {"Deadly Desert Venom",1377,"ffffffffffffffff",382581,8,20373,"",0,false,"stonelash scorpid stinger",{{11735,"Stonelash Scorpid"}},0},
+        {"Deadly Desert Venom",1377,"ffffffffffffffff",382582,8,20376,"",0,false,"sand skitterer fang",{{11738,"Sand Skitterer"}},1},
+    }},
+    [8278]={1451,3,{
+        {"Noggle's Last Hope",1377,"ffffffffffffffff",382562,3,20375,"",0,false,"stonelash flayer stinger",{{11737,"Stonelash Flayer"}},0},
+        {"Noggle's Last Hope",1377,"ffffffffffffffff",382563,3,20374,"",0,false,"stonelash pincer stinger",{{11736,"Stonelash Pincer"}},1},
+        {"Noggle's Last Hope",1377,"ffffffffffffffff",382564,3,20377,"",0,false,"rock stalker fang",{{11739,"Rock Stalker"}},2},
+    }},
+    [86757]={1440,2,{
+        {"Slowing the Orc Advance",331,"55155555b1354c4d",476916,6,279505,"Alliance",0,false,"jagged orcish sword",{{11682,"Horde Grunt"}},0},
+        {"Slowing the Orc Advance",331,"55155555b1354c4d",476917,4,279507,"Alliance",0,false,"curved orcish dagger",{{11680,"Horde Scout"}},1},
+    }},
+    [88809]={1447,2,{
+        {"Preserving Eldarath",16,"55155555b1354c4d",459134,12,280608,"Alliance",0,false,"eldarath relic",{{6194,"Spitelash Serpent Guard"},{6195,"Spitelash Siren"},{6196,"Spitelash Myrmidon"}},1},
+        {"Preserving Eldarath",16,"55155555b1354c4d",459135,1,280610,"Alliance",0,false,"lord sarthiss' head",{{239939,"Lord Sarthiss"}},2},
+    }},
+    [92470]={2521,2,{
+        {"Foul Matriarch",16593,"ffffffffffffffff",464781,1,252665,"",0,false,"head of urs'anah",{{251115,"Urs'anah"}},2},
+    }},
+    [92550]={2521,3,{
+        {"Havoc in the Highlands",16593,"ffffffffffffffff",466245,1,252661,"",0,false,"commander cyclas's head",{{251966,"Commander Cyclas"}},0},
+    }},
+    [93422]={2482,2,{
+        {"Blackthorne Blackout",616,"ffffffffffffffff",472777,1,273772,"",0,false,"blackthorne intelligence",{{264508,"Blackthorne Courier"}},1},
+    }},
+    [93759]={2482,2,{
+        {"The Bounty of Nature",616,"ffffffffffffffff",467337,2,251641,"",0,false,"hyjal venison cut",{{248041,"Hyjal Stag"}},2},
+    }},
+    [94829]={2548,2,{
+        {"What We Lost",16591,"55155555b1354c4d",476247,5,266148,"Alliance",0,false,"farmers' mementos",{{256952,"Twilight Raider"}},1},
+    }},
+    [94842]={2548,3,{
+        {"Unsavory Plant Food",16591,"55155555b1354c4d",469226,4,266157,"Alliance",0,false,"jumbo crawfish shell",{{258588,"Jumbo Crawfish"}},2},
+    }},
+    [95378]={2482,3,{
+        {"The Hydra's Head",616,"ffffffffffffffff",470465,1,273291,"",0,false,"bones of tyaeha darkoath",{{260444,"Tyaeha Darkoath"}},0},
+        {"The Hydra's Head",616,"ffffffffffffffff",472569,1,273292,"",0,false,"bones of dazka shadowsleep",{{260443,"Dazka Shadowsleep"}},2},
+        {"The Hydra's Head",616,"ffffffffffffffff",472570,1,273290,"",0,false,"bones of frezzlie popwhiz",{{260818,"Frezzlie Popwhiz"}},3},
+    }},
+    [95427]={2548,2,{
+        {"Twilight No More!",16591,"aa2aaaaa4e0ab3b2",470886,1,265750,"Horde",0,false,"chogg's head",{{256899,"Chogg'Zac"}},0},
+        {"Twilight No More!",16591,"aa2aaaaa4e0ab3b2",470887,1,265751,"Horde",0,false,"zac's head",{{256899,"Chogg'Zac"}},1},
+    }},
+    [95562]={2548,2,{
+        {"Cut Off the Heads",16591,"55155555b1354c4d",470923,1,265750,"Alliance",0,false,"chogg's head",{{256899,"Chogg'Zac"}},0},
+        {"Cut Off the Heads",16591,"55155555b1354c4d",477662,1,265751,"Alliance",0,false,"zac's head",{{256899,"Chogg'Zac"}},1},
+    }},
+}
+local listedMixedCharts={}
+for _,p in pairs(listedOutdoorMixed) do listedMixedCharts[p[1]]=true end
 function AT.IsRankQuestListedOutdoorChart(map)
-    return pos(map) and listedOutdoorCharts[map]==true
+    return pos(map) and (listedOutdoorCharts[map] or listedMixedCharts[map])==true
 end
 function AT.GetRankQuestWorldListedSource(qid)
-    return pos(qid) and listedOutdoorQuests[qid]~=nil
+    return pos(qid) and (listedOutdoorQuests[qid]~=nil or listedOutdoorMixed[qid]~=nil)
+end
+function AT.GetRankQuestWorldListedMulti(qid,list,map)
+    local p=pos(qid) and listedOutdoorMixed[qid]
+    if not p or not pos(map) or map~=p[1] or value(IsInInstance)~=false
+        or not public(list,"table") or #list~=p[2] then return end
+    return p[2]
+end
+function AT.GetRankQuestWorldListedMultiActors(qid,o,list,map)
+    if not AT.GetRankQuestWorldListedMulti(qid,list,map) or not public(o,"table")
+        or not public(o.type,"string") or o.type~="item" or not public(o.text,"string") or #o.text>190 then return end
+    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+        local flag=o[key]
+        if not public(flag,"nil") and (not public(flag,"boolean") or flag==(key~="isAvailable")) then return end
+    end
+    local caption=cleanObjective(o.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1"))
+    for _,p in ipairs(listedOutdoorMixed[qid][3]) do
+        if caption==p[10] then
+            for _,key in ipairs({"storageIndex","objectiveStorageIndex"}) do
+                local slot=o[key]
+                if not public(slot,"nil") and (not public(slot,"number") or slot~=p[12]) then return end
+            end
+            if not exactNativeLootItem(qid,p[6],o,list,p,caption) then return end
+            local item=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[p[6]]
+            if not public(item,"string") or normalize(item)~=caption then return end
+            local names,ids=rankItemActorNames(p)
+            if names then return names,ids,item,o.numFulfilled,p[5] end
+            return
+        end
+    end
 end
 function AT.GetRankQuestWorldListedActors(qid,o,list,map)
     local ref=pos(qid) and listedOutdoorQuests[qid]

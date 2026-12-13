@@ -1694,13 +1694,14 @@ local function dungeonPickupsForLevel(plan,place,snapshot,context,owner,guid,map
         placeID=place.id,instanceID=arrival.instanceID,entryMap=entry.mapID,members=members}
 end
 
--- Review an already-held ordinary dungeon course when there is nothing
--- new to pick up in it. This is not a verified run or ranked XP forecast.
+-- Review only the already-held part of an ordinary dungeon course.
+-- Separate pending pickups do not consume these slots or make this a
+-- verified run, a combined XP total, or a new recommendation.
 -- The existing census owns membership/eligibility; refresh the same exact
 -- stock held phase on use, without reading or writing routes.
 local function heldReviewCandidate(plan)
     local entry,arrival=plan.entry,plan.arrival
-    return plan.inLogCount>=1 and plan.inLogCount<=3 and plan.readyPickupCount==0
+    return plan.inLogCount>=1 and plan.inLogCount<=3
         and plan.readyToTurnIn==0 and not (plan.exteriorPickupCount or plan.openPickup or plan.openMenuPickup
             or plan.belowBand or plan.aboveBand or plan.accessStatus~="not_verified"
             or splitOrGatedRuns[arrival.instanceID] or entry.territoryWarning)
@@ -1827,7 +1828,7 @@ function AT.CollectLevelingDungeonActivities(snapshot,context)
                 above=verifiedRow~=nil and plan.aboveBand
                 below=verifiedRow~=nil and plan.belowBand
             end
-            if canHeldReview and #heldReviews<2 and plan and not (step and step.kind=="pick_up")
+            if canHeldReview and #heldReviews<2 and plan
                 and heldReviewCandidate(plan) and plan.inLogCount<=heldBudget then
                 heldBudget=heldBudget-plan.inLogCount
                 local review=buildHeldDungeonReview(plan,place,snapshot,context,owner,guid,map)

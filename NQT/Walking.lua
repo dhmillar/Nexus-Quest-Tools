@@ -2428,13 +2428,14 @@ function AT.IsPublishedNativeTownWalk(path,goal,service,side,build,world)
         and AT.DoesPublishedWaypointMatch(path,nil,goal.map)==true
 end
 
--- Read-only paint authority for an already solved Journey-owned local
--- walk. It neither creates a quest focus/pin nor directs the player to a
--- different destination when the recorded pickup cannot be reached.
+-- Read-only paint authority for an already solved local Journey walk
+-- or an exact NPC bookmark placed by Quest Search. Neither supplies a
+-- replacement target or confirms quest availability.
 function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
     local saved,job,c=lastPublished,state,candidateCache
     local offered=job and job.guideController
-    local checkGuide=AT.CaptureLevelGuideJourneyWalk
+    local search=job and job.guideSearch==true
+    local checkGuide=search and AT.CaptureLevelGuideSearchWalk or not search and AT.CaptureLevelGuideJourneyWalk
     if not (saved and job and c and type(offered)=="function" and rawequal(job.guideReader,checkGuide)
         and clean(path) and type(path)=="table" and job.path==path and saved.path==path and saved.quest==quest
         and job.quest==quest and job.source=="guide" and job.road==false and saved.road==false and path.roadAware==false
@@ -2458,9 +2459,12 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
     local atlas=AT.NQTDB
     local worlds=atlas and atlas.RouteWorlds
     local terrain=worlds and (world==0 or world==1) and worlds[world]
+    -- The native placement announcement may arrive after the Search
+    -- route started. Only Search proves the current raw pin on every
+    -- paint; the per-paint epoch still rejects changes during a draw.
     if not (issued and rawequal(issued.atlas,atlas) and rawequal(issued.maps,maps)
         and rawequal(issued.character,character) and rawequal(issued.settings,settings)
-        and issued.build==build and issued.epoch==nativePinPlacementRevision
+        and issued.build==build and (search or issued.epoch==nativePinPlacementRevision)
         and terrain and terrain.tiles and side and clean(build) and
         (build=="71139" or build=="71309" or build=="71346") and character and settings and maps
         and clean(module) and type(module)=="table" and clean(api) and type(api)=="table"
@@ -2479,13 +2483,13 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
         local ok,a,b,c,d=pcall(fn,...)
         return ok and clean(a) and clean(b) and clean(c) and clean(d),a,b,c,d
     end
-    local function noOwners()
+    local function currentOwners()
         local ok,id,x,y,v=value(pin)
         local checked,stock=value(read)
         local checkedHas,has=value(present)
         local townChecked,town=value(service)
         return ok and id==nil and x==nil and y==nil and (v==false or v==nil)
-            and checked and stock==nil and checkedHas and has==false
+            and checked and checkedHas and (search and stock~=nil and has==true or not search and stock==nil and has==false)
             and (service==nil or townChecked and town==nil)
             and rawequal(safe(resolve,provider,"worldmap",true),module)
     end
@@ -2503,7 +2507,8 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
             and rawequal(maps.GetMapPosFromWorldPos,inv) and rawequal(maps.HasUserWaypoint,present)
             and rawequal(maps.GetUserWaypoint,read) and rawequal(CreateVector2D,vector) and rawequal(UnitPosition,body)
             and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.GetTownServiceWaypoint,service)
-            and rawequal(AT.CaptureLevelGuideJourneyWalk,checkGuide)
+            and (search and rawequal(AT.CaptureLevelGuideSearchWalk,checkGuide)
+                or not search and rawequal(AT.CaptureLevelGuideJourneyWalk,checkGuide))
             and rawequal(AT.IsRecoveredWaypointOriginGround,ground) and rawequal(AT.IsBundledColdOutdoorPin,endpoint)
             and rawequal(AT.IsBundledRawStockWaypointCell,cell) and goal.map==map and goal.x==gx and goal.y==gy
     end
@@ -2514,7 +2519,13 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
             if finite(x) and finite(y) then return x,y,v end
         end
     end
+    local function searchPhase()
+        return safe(IsSwimming)==false and safe(IsFlying)==false and safe(IsFalling)==false
+            and safe(UnitOnTaxi,"player")==false and safe(UnitInVehicle,"player")==false
+            and safe(UnitIsDeadOrGhost,"player")==false and safe(InCombatLockdown)==false and verifiedOutdoors()
+    end
     local function dry()
+        if search and not searchPhase() then return end
         local report=safe(info,map)
         local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
         local _,version=safe(GetBuildInfo)
@@ -2539,7 +2550,7 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
             and safe(ground,from,world,a,b,z)==true) then return end
         return a,b,z
     end
-    if not (same() and noOwners() and safe(offered)==true) then return end
+    if not (same() and currentOwners() and safe(offered)==true) then return end
     local startX,startY,startZ=dry()
     local goalX,goalY,vec=worldPoint(goal)
     if not (startX and finite(goalX) and finite(goalY) and isExactWorldOrigin(maps,world,vec,map,gx,gy)
@@ -2552,7 +2563,7 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
         previous=d
     end
     return function()
-        if not (same() and noOwners() and safe(offered)==true and #identity==#way and #way==#dist
+        if not (same() and currentOwners() and safe(offered)==true and #identity==#way and #way==#dist
             and path.roadAware==false and path.navVersion==job.nav) then return false end
         for i=1,#way do
             local p,w=way[i],identity[i]
@@ -2562,8 +2573,9 @@ function AT.CaptureOpenMapGuideWalk(path,quest,goal,module)
         local a,b,z=dry()
         local X,Y,point=worldPoint(goal)
         return a==startX and b==startY and z==startZ and X==goalX and Y==goalY
-            and isExactWorldOrigin(maps,world,point,map,gx,gy) and same()
-    end
+            and isExactWorldOrigin(maps,world,point,map,gx,gy)
+            and (not search or searchPhase() and currentOwners() and safe(offered)==true) and same()
+    end,search
 end
 
 -- Present only the already-solved native nearby objective on the active
@@ -5103,6 +5115,11 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             local reader=AT.CaptureLevelGuideJourneyWalk
             local _,build=safe(GetBuildInfo)
             state.guideController=safe(reader,quest,cache.points[1])
+            if not state.guideController then
+                reader=AT.CaptureLevelGuideSearchWalk
+                state.guideController=safe(reader,quest,cache.points[1])
+                state.guideSearch=type(state.guideController)=="function"
+            end
             state.guideReader=reader
             if state.guideController then
                 state.guideScope={character=AT.char,settings=AT.db,maps=C_Map,atlas=AT.NQTDB,

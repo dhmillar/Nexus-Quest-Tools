@@ -9913,6 +9913,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         return pending(pair.reference) and pending(pair.candidate)
     end
+    function frame:RevalidateHeldDungeonBoard(before)
+        if not (before and before.stage=="held_review" and read(w.RefreshJourneyEvidence,w)==true) then return end
+        local fresh=self:RefreshLevelingActivity()
+        for _,after in ipairs(fresh and fresh.heldDungeons or {}) do
+            if read(AT.SameLevelingHeldDungeonReview,before,after)==true then return after end
+        end
+    end
     if desk and AT.CreateLevelGuidePlanBoard then
         planBoard=AT.CreateLevelGuidePlanBoard(areaPicker,theme,{
             allowed=function() return w:IsShown() and frame:IsShown() and areaPicker:IsShown() and frame.areaMode=="leveling" end,
@@ -9925,7 +9932,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if read(AT.SameLevelingActivityChoice,before,after)==true then return after end
                 end
             end,
-            inspectDungeon=function(before) return frame:RevalidateDungeonBoardPickup(before)~=nil end,
+            inspectDungeon=function(before)
+                if before.stage=="held_review" then return frame:RevalidateHeldDungeonBoard(before)~=nil end
+                return frame:RevalidateDungeonBoardPickup(before)~=nil
+            end,
             inspectPayout=function(before)
                 local owner,character=AT.char,characterKey()
                 if not character or not refreshEvidence() or owner~=AT.char or character~=characterKey() then return end
@@ -10000,18 +10010,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if p.stage=="held_review" then
                         -- Temporary read-only Browse. The plan does not
                         -- accept or track a quest or choose a travel path.
-                        local fresh=read(w.RefreshJourneyEvidence,w)==true and frame:RefreshLevelingActivity()
-                        for _,after in ipairs(fresh and fresh.heldDungeons or {}) do
-                            if read(AT.SameLevelingHeldDungeonReview,p,after)==true
-                                and type(w.ShowJourneyAreaInBrowser)=="function" then
-                                for _,place in ipairs(w.result.places or {}) do
-                                    if place.kind=="dungeon" and place.id==after.token.placeID then
-                                        for _,q in ipairs(place.quests or {}) do
-                                            if q.id==after.token.questID and q.confirmed and q.held and q.status=="In log" then
-                                                planBoard:Close()
-                                                w.ShowJourneyAreaInBrowser(place,q,true)
-                                                return
-                                            end
+                        local after=frame:RevalidateHeldDungeonBoard(p)
+                        if after and type(w.ShowJourneyAreaInBrowser)=="function" then
+                            for _,place in ipairs(w.result.places or {}) do
+                                if place.kind=="dungeon" and place.id==after.token.placeID then
+                                    for _,q in ipairs(place.quests or {}) do
+                                        if q.id==after.token.questID and q.confirmed and q.held and q.status=="In log" then
+                                            planBoard:Close()
+                                            w.ShowJourneyAreaInBrowser(place,q,true)
+                                            return
                                         end
                                     end
                                 end
@@ -10214,6 +10221,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local function otherDungeonPlans(activity,primary)
         if not primary then return end
         local choices,seen={},{}
+        if primary.disposition=="actionable" then
+            -- Keep accepted work inspectable beside the new pickup, even
+            -- in the same dungeon. Do not add either card's XP to the other.
+            for _,p in ipairs(activity.heldDungeons or {}) do
+                choices[#choices+1]={plan=p,pickups={}}
+            end
+        end
         local key=primary.token and primary.token.placeID
         if key then seen[key]=true end
         for _,p in ipairs(activity.ranked or {}) do

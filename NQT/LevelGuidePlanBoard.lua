@@ -237,7 +237,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 sheet.dungeonChoice=nextPlan.id
             else
                 sheet.dungeonChoice=nil
-                sheet.notice="That dungeon pickup changed. Review the refreshed plans."
+                sheet.notice=nextPlan.stage=="held_review" and "Those held dungeon quests changed. Review the refreshed plans."
+                    or "That dungeon pickup changed. Review the refreshed plans."
             end
             sheet.compareOutdoor=nil
             handlers.refresh()
@@ -309,11 +310,15 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 sheet.payoutReview=nil
                 sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
                 if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
-            elseif c.plan.kind=="dungeon" and c.plan.stage=="prep" and c.plan.disposition=="actionable"
-                and sheet.dungeonChoice==c.plan.id then
+            elseif c.plan.kind=="dungeon" and (c.plan.stage=="prep" or c.plan.stage=="held_review")
+                and c.plan.disposition=="actionable" and sheet.dungeonChoice==c.plan.id then
                 sheet.payoutReview=nil
                 if handlers.inspectDungeon and handlers.inspectDungeon(c.plan) then sheet.preview=c.plan
-                else sheet.dungeonChoice=nil;sheet.notice="That dungeon pickup changed. Review the refreshed plans." end
+                else
+                    sheet.dungeonChoice=nil
+                    sheet.notice=c.plan.stage=="held_review" and "Those held dungeon quests changed. Review the refreshed plans."
+                        or "That dungeon pickup changed. Review the refreshed plans."
+                end
             else sheet.payoutReview=nil;sheet.preview=c.plan end
             handlers.refresh()
         end)
@@ -434,10 +439,10 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if self.preview then
             local before=self.preview
             local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans or choices
-            if before.kind=="dungeon" and before.stage=="prep" then
+            if before.kind=="dungeon" and (before.stage=="prep" or before.stage=="held_review") then
                 local group,_,own=prepGroup(before)
                 if samePreview(before,own) then preview=own end
-                scope=group or choices
+                if before.stage=="prep" then scope=group or choices end
             end
             if not preview then
                 for _,p in ipairs(scope) do
@@ -602,7 +607,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         or "Payout only after completing the quest"
                 end
                 if held then
-                    avail=("%d in log / no new pickup"):format(#p.heldMembers)
+                    avail=("%d already in your log"):format(#p.heldMembers)
                     xp=("%s reported XP after hand-in%s"):format(numbers(p.evidence.reportedXP),#p.heldMembers==1 and "" or "s")
                     risk="No new quest slot needed"
                 elseif dungeonXP then
@@ -737,6 +742,7 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if self.nextDungeon~=nil then
             box(self.moreDungeons,self,x,h-33,154,24)
             self.moreDungeons.caption:SetText(self.nextDungeon==false and "Back to first plans"
+                or self.nextDungeon.stage=="held_review" and "Compare held quests"
                 or ("Other dungeon prep (%d)"):format(#extra))
             x=x+162
         end

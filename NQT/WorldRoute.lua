@@ -1778,7 +1778,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if pad and not waypoint then
         pad.autoSource=kind
         if kind=="guide" and walk then
-            pad.auto=call(AT.CaptureOpenMapGuideWalk,snapshot.path,quest,snapshot.selected,pad.module)
+            pad.auto,pad.searchBookmark=call(AT.CaptureOpenMapGuideWalk,snapshot.path,quest,snapshot.selected,pad.module)
         elseif kind=="turn-in" and walk and quest==98407 and snapshot.path.measuredFloorOrigin then
             pad.measured=call(AT.CaptureOpenMapMeasuredReadyPaint,snapshot.path,quest,snapshot.selected,pad.module)
             pad.auto=pad.measured
@@ -2181,6 +2181,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if pad and pad.town then text="WALK TO NEARBY SERVICE" end
+            if pad and pad.searchBookmark==true then text="WALK TO BOOKMARKED NPC" end
             if pad and pad.explicitReady then text="WALK TO QUEST TURN-IN" end
             if pad and pad.nativeSelected then text="WALK TO TRACKED QUEST OBJECTIVE" end
             if turnIn then
