@@ -4844,6 +4844,39 @@ function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
     return rankItemActorNames(p)
 end
 
+-- These labels are read-only context for the Rank portraits already built
+-- from the current native source records, not placement or loot samples.
+local rankSourceDungeons={
+    [1113]="Scarlet Monastery",[1486]="Wailing Caverns",
+    [3911]="Blackrock Depths",[4286]="Blackrock Depths",
+    [5212]="Stratholme",[96087]="Stratholme",[97197]="Blackrock Depths",
+}
+local rankSourceOutdoorAreas={
+    [1411]="Durotar",[1418]="Badlands",[1419]="Blasted Lands",[1421]="Silverpine Forest",
+    [1433]="Redridge Mountains",[1437]="Wetlands",[1447]="Azshara",[2482]="Mount Hyjal",
+}
+function AT.HasRankQuestSourceProvenance(qid,item)
+    if not pos(qid) or not pos(item) then return end
+    local p=rankSourceDungeons[qid] and rankDungeonItemActors[qid]
+        or listedOutdoorQuests[qid] and rankOutdoorItemActors[qid]
+    return p and p[6]==item
+end
+function AT.GetRankQuestSourceProvenance(qid,item,o,list,npc,name)
+    if not AT.HasRankQuestSourceProvenance(qid,item) or not pos(npc)
+        or not public(name,"string") then return end
+    local dungeon=rankSourceDungeons[qid]
+    local readers=dungeon and AT.GetRankQuestDungeonLootActors or AT.GetRankQuestOutdoorLootActors
+    local _,ids=readers(qid,item,o,list)
+    if not public(ids,"table") or ids[name]~=npc then return end
+    local label=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
+    if not public(label,"string") or label=="" or #label>110 or label:find("[%c|]") then return end
+    local area=dungeon or rankSourceOutdoorAreas[listedOutdoorQuests[qid][1]]
+    if area then
+        return "Forever-listed source: "..label.."\n"..(dungeon and "Dungeon: " or "Outdoor quest source: ")..area
+            .."\nListed in this build's quest data. Not a measured drop rate."
+    end
+end
+
 function AT.GetRankQuestAuthoredItemPortrait(qid,item,npc,key)
     local p=pos(qid) and (rankDungeonItemActors[qid] or rankOutdoorItemActors[qid])
     if not p or not pos(item) or item~=p[6] then return end

@@ -3169,6 +3169,30 @@ function AT.LevelGuidePartyPreference(w)
     w.partyAuto=not manual
     w.size=manual and choice or 1
 end
+-- A required payout cannot already have happened while its exact
+-- prerequisite is live in this character's quest log. Restrict this
+-- veto to authored hard requirements; display-order chains and an
+-- unreadable log answer cannot veto an independent NPC offer.
+function AT.LevelGuideHasActiveRequiredPrior(id,authored,nativeHeld,listed)
+    local exact=AT.NQTDB and AT.NQTDB.RecordedStartPrerequisites
+    local function held(list)
+        for _,q in ipairs(type(list)=="table" and list or {}) do
+            if positive(q) and q~=id and safe(Q and Q.IsRepeatableQuest,q)~=true
+                and safe(Q and Q.IsQuestReplayable,q)~=true then
+                if nativeHeld[q] or safe(Q and Q.IsOnQuest,q)==true then return true end
+                if listed[q] then
+                    -- By-ID status can lag the entry. Require the exact
+                    -- readable native row; do not count a header or task.
+                    local index=safe(Q and Q.GetLogIndexForQuestID,q)
+                    local row=positive(index) and safe(Q and Q.GetInfo,index)
+                    if field(row,"questID")==q and field(row,"isHeader")==false
+                        and field(row,"isHidden")==false and field(row,"isTask")==false then return true end
+                end
+            end
+        end
+    end
+    return held(exact and exact[id]) or held(authored)
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -4518,6 +4542,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                             end
                         end
                     end
+                end
+                if not h and isDone~=true and canConsider and (liveOffer or canOffer)
+                    and (all or strictChains[q]) and AT.LevelGuideHasActiveRequiredPrior(q,all,nativeHeld,listedQuestIDs) then
+                    -- An older paid flag or ledger cannot overrule an
+                    -- exact live held row. The known conflict is not the
+                    -- unknown-history case where a real NPC offer helps.
+                    pendingChain,strictReady,canOffer,liveOffer="held_required_prior",false,false,false
                 end
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer

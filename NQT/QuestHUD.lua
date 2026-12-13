@@ -3434,7 +3434,15 @@ local function showObjectiveMobTip(owner,liveCombat)
     local combatArea=lifecycle.rankCombatAreaText(owner,liveCombat)
     tip.combatAreaReceipt=combatArea~=nil
     local context=itemContext or combatArea
-    if loot or combatArea then labelWidth=math.max(labelWidth,193) end
+    local provenance
+    if id(npc) and not owner.sharedDropPortrait and not owner.vendorItem and not owner.npcObjective
+        and call(AT.HasRankQuestSourceProvenance,qid,item) then
+        local current,live,list=lifecycle.lootClickCurrent(owner)
+        if current then provenance=call(AT.GetRankQuestSourceProvenance,qid,item,live,list,npc,name) end
+    end
+    tip.nativeSourceProof=is(provenance,"string")
+    if tip.nativeSourceProof then context=context and (context.."\n"..provenance) or provenance end
+    if loot or combatArea or tip.nativeSourceProof then labelWidth=math.max(labelWidth,193) end
     tip.mob:SetWidth(labelWidth);tip.instruction:SetWidth(labelWidth);tip.loot:SetWidth(labelWidth)
     tip.objective:SetWidth(labelWidth)
     tip.objective:SetText(context or "")
@@ -4444,7 +4452,7 @@ function lifecycle.lootClickCurrent(owner,choice)
             for name,npc in pairs(authored) do if allowed[name]~=npc then return end end
         end
     end
-    return true
+    return true,o,list
 end
 
 function lifecycle.overflowCurrent(owner,row,qid,slot,name,item,signature,record)
@@ -4963,6 +4971,13 @@ function lifecycle.openOverflow(owner,row)
                             tip:AddLine("No exact loot observation available for this creature in this context.",.76,.82,.86,true)
                         end
                         if inspected then tip:AddLine(inspected,.88,.82,.66,true) end
+                        local selected=ids and ids[name]
+                        local source=id(selected) and call(AT.GetRankQuestSourceProvenance,qid,item,objective,list,selected,name)
+                        local anchor=is(source,"string") and call(tip.GetOwner,tip)
+                        if anchor and type(tip.Hide)=="function" then
+                            lifecycle.otherModeMenuTip={tip=tip,owner=anchor,qid=qid}
+                            tip:AddLine(source,.88,.82,.66,true)
+                        end
                     end
                     tip:AddLine("Click to set Auto Macro",.55,.89,.80,true)
                 end)
@@ -7961,7 +7976,7 @@ function AT.InitQuestHUD()
                 or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then
             hideObjectiveMobTip(tip.owner)
         end
-        if tip and tip.combatAreaReceipt and tip.owner and
+        if tip and (tip.combatAreaReceipt or tip.nativeSourceProof) and tip.owner and
             (event=="QUEST_LOG_UPDATE" or event=="QUEST_COMPLETE"
                 or event=="UNIT_QUEST_LOG_CHANGED" and is(first,"string") and first=="player"
                 or (event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") and id(first) and tip.owner.questId==first) then

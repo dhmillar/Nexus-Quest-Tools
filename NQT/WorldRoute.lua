@@ -1232,12 +1232,67 @@ local function renderControllerCrossing(map,status,quest)
     if alias and (stock or recovered or sw==gw or islandOrigin or call(maps.IsCityMap,origin.map)~=false) then return false end
     local sameIslandCrossing=sw==1 and gw==1 and side=="Alliance"
         and islandOrigin~=(call(islandChart,goal.map)==true)
-    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing) and startWorld==sw
+    -- Mainland Feralas and Feathermoon are different verified dry
+    -- components of one chart. Neither point proves a pier walk.
+    local canonical,opposite,dry=AT.GetFeathermoonCanonicalPinOption,AT.GetFeathermoonFerryOption,AT.GetFeathermoonDryShore
+    local suspension=AT.GetWalkingTravelSuspension
+    local feralas=build=="71346" and side=="Alliance" and sw==1 and gw==1
+        and origin.map==1444 and goal.map==1444 and not alias and not stock and not recovered
+        and (status=="unreachable" or status=="offmesh" or status=="provider_missing")
+    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing or feralas) and startWorld==sw
         and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
         and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
         and call(ground,origin,sw,startX,startY,startZ)==true) then return false end
-    local options=ferryChoices(origin,target,stock,recovered)
-    local first=clean(options) and type(options)=="table" and rawget(options,1)
+    local feralasChoice
+    if feralas then feralasChoice=function()
+        if not (rawequal(canonical,AT.GetFeathermoonCanonicalPinOption)
+            and rawequal(opposite,AT.GetFeathermoonFerryOption) and rawequal(dry,AT.GetFeathermoonDryShore)
+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap)
+            and type(read)=="function" and clean(read) and call(city,1444)==false
+            and rawequal(suspension,AT.GetWalkingTravelSuspension) and call(suspension)==nil) then return end
+        local t=Enum and Enum.UIMapType
+        local meta=call(info,1444)
+        if not (clean(meta) and type(meta)=="table") then return end
+        local f,k,b=rawget(meta,"mapID"),rawget(meta,"mapType"),rawget(meta,"parentMapID")
+        if not (finite(f) and f==1444 and finite(k) and k==(t and t.Zone or 3) and finite(b) and b==1414) then return end
+        local ok,id,x,y,owns=pcall(read)
+        if not (ok and clean(id) and clean(x) and clean(y) and clean(owns)) then return end
+        if rawChart==1444 then
+            if not (owner and not openOwner and sameTravelPoint(raw,goal)
+                and id==nil and x==nil and y==nil and (owns==nil or owns==false)) then return end
+        elseif not (rawChart==nil and not owner and openOwner and id==1444 and fraction(x,y)
+            and x==goal.x and y==goal.y and owns==true) then return end
+        local source=call(dry,origin,true)
+        if source~=5422 and source~=6651 then return end
+        local function exact(p)
+            local w,v=call(forward,1444,call(vector,p.x,p.y))
+            if not finite(w) or w~=1 or not clean(v) or not v then return false end
+            local id,r=call(inverse,w,v,1444)
+            local u,k=travelXY(r)
+            return finite(id) and id==1444 and fraction(u,k)
+                and math.abs(u-p.x)<=1e-7 and math.abs(k-p.y)<=1e-7
+        end
+        if not exact(origin) or not exact(goal) then return end
+        local option=rawChart and call(canonical,origin,goal,status)
+        if not option and status~="provider_missing" then
+            local shore=call(dry,goal,false)
+            if source==5422 and shore==6651 or source==6651 and shore==5422 then
+                option=call(opposite,origin,goal)
+            end
+        end
+        if not (clean(option) and type(option)=="table" and clean(option.mode) and option.mode=="ferry_option"
+            and clean(option.instruction) and type(option.instruction)=="string"
+            and not option.eta and not option.waypoints and not option.complete) then return end
+        -- An already preferred live taxi or a different current cue must
+        -- not be overridden by this rendering-only branch.
+        local text,_,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal)
+        if clean(text) and text==option.instruction and clean(mode) and mode=="ferry_option" then
+            return option
+        end
+    end
+    end
+    local options=not feralas and ferryChoices(origin,target,stock,recovered)
+    local first=feralas and feralasChoice() or clean(options) and type(options)=="table" and rawget(options,1)
     local readCard=AT.GetPinnedTravelCardInstruction
     local function islandOption(v)
         return clean(v) and type(v)=="table" and clean(v.board) and type(v.board)=="table"
@@ -1247,13 +1302,13 @@ local function renderControllerCrossing(map,status,quest)
             and finite(v.land.map) and v.land.map==(islandOrigin and 1439 or 1438)
             and v.transfer==nil and v.via==nil
     end
-    if not (clean(first) and type(first)=="table" and first.complete==false
-        and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
-        and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
-            and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
-        and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints
-        and clean(first.instruction) and type(first.instruction)=="string" and #first.instruction>0
-        and #first.instruction<=510 and not first.instruction:find("[%c|]")) then return false end
+    if not (clean(first) and type(first)=="table" and clean(first.instruction)
+        and type(first.instruction)=="string" and #first.instruction>0
+        and #first.instruction<=510 and not first.instruction:find("[%c|]")
+        and (feralas or first.complete==false and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+            and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
+                and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
+            and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
     local function islandStillCurrent()
         if not sameIslandCrossing then return true end
         -- Do not tell the player to board when the actual route card
@@ -1297,8 +1352,13 @@ local function renderControllerCrossing(map,status,quest)
         if (not fraction(u,v) or (u==0 and v==0)) then
             if not recovered or not (q==nil or u==0 and v==0) then return false end
         elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
-        return (not confirmOption or islandStillCurrent() and overviewOptionStillCurrent() and overviewSame())
-            and samePin() and sameScene()
+        if confirmOption then
+            if feralas then
+                local fresh=feralasChoice()
+                return fresh~=nil and fresh.instruction==first.instruction and fresh.stage==first.stage and current(false)
+            elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false end
+        end
+        return samePin() and sameScene()
     end
     if not current() or not setup(pad.port) then return false end
     crossingNoticeViewport=pad.port
