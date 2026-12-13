@@ -1,90 +1,416 @@
 --- a/NQT/CharacterStats.lua
 +++ b/NQT/CharacterStats.lua
-@@ -1075,7 +1075,7 @@
- 
- local function attachLowerArt(p)
-     p.skinJoin,p.skinCurve={},{}
--    for i=1,11 do
-+    for i=1,13 do
-         p.skinJoin[i]=rect(p,"BACKGROUND",extensionBody)
-         p.skinJoin[i]:SetDrawLayer("BACKGROUND",1);p.skinJoin[i]:Hide()
+@@ -73,9 +73,19 @@
+     return pane==UI.stock and visible(char) and visible(_G.PaperDollFrame) and visible(pane)
+         and call(pane.GetUnit,pane)=="player"
+ end
++local function canShowChrome()
++    local ch,paper=UI.character,_G.PaperDollFrame
++    if not (isEnabled() and ch and UI.stock and ch==_G.CharacterFrame and visible(ch)
++        and visible(paper) and call(ch.IsRightPaneCollapsed,ch)~=true
++        and call(InCombatLockdown)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
++    local sub=field(ch,"activeSubframe")
++    if type(sub)=="string" and sub~="PaperDollFrame" then return false end
++    local side=field(paper,"currentSideBar")
++    -- The main model can remain shown on the Pet or other right pane.
++    return not side or side==UI.stock
++end
+ local function canOverlay()
+-    return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
+-        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
++    return canShowChrome() and hasVisibleOwner()
+ end
+ -- Give the extension the whole native Character width, but never move or
+ -- resize Blizzard's protected panel. Convert scaled bottoms to screen space.
+@@ -469,7 +479,7 @@
+     b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
+     return b
+ end
+-local function release()
++local function release(keepChrome)
+     for _,p in pairs(UI.panels or {}) do
+         for _,f in ipairs(p.cards) do
+             hideTip(f);hideTip(f.check)
+@@ -480,8 +490,10 @@
+         p.view,p.layout,p.categoryAnchor=nil,nil,nil
+         p:Hide()
      end
-@@ -1141,15 +1141,22 @@
+-    if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
+-    if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
++    if not keepChrome then
++        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
++        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
++    end
+     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
+     UI.flowPlan,UI.autoPlacement=nil,nil
+ end
+@@ -582,7 +594,7 @@
+ end
  
-     local scale=number(call(ch.GetEffectiveScale,ch)) or 1
-     local pixel=max(.55,min(1.4,1/scale))
--    local seam=exact and max(.5,b.t+pixel) or 0
--    local seamBottom=exact and min(-pixel,b.b-pixel) or 0
--    key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
-+    -- UV bounds describe the full metal atlas, including transparent
-+    -- padding. They can be dozens of units taller than the visible rule.
-+    -- Keep the rail geometry; opaque paint may cross the character edge
-+    -- by at most three screen pixels, whatever the atlas and UI scale.
-+    local railJoin=exact and max(.5,b.t+pixel) or 0
-+    local fence=min(4,3/max(.1,scale))
-+    local seam=min(railJoin,fence)
-+    local seamBottom=exact and min(-pixel,max(-fence,b.b-pixel)) or 0
-+    key[#key+1]=railJoin;key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
-     local obstacles={}
-     -- A low weapon button in the middle of the model may not erase the
-     -- mask on the far left/right. Only its own horizontal span is clipped.
-     if root and exact then
-         for _,f in ipairs({_G.CharacterMainHandSlot or false,_G.CharacterSecondaryHandSlot or false,
--            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,UI.panel and UI.panel.collapse or false}) do
-+            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,
-+            UI.panel and UI.panel.collapse or false,UI.panel and UI.panel.viewport or false}) do
-             local a=projectionBounds(f or nil,ch)
-             if a and a.b-root.b<seam and a.t-root.b>seamBottom then
-                 a={l=a.l-root.l-pixel,r=a.r-root.l+pixel,b=a.b-root.b-pixel}
-@@ -1187,7 +1194,10 @@
-         for _,t in ipairs(p.lowerTrim) do t:Hide() end
+ local strataRank={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
+-local function stockSpot(ch)
++local function stockSpot(ch,cached)
+     local frame=projectionBounds(ch,ch)
+     if not frame then return end
+     local modes,system,side=ch.ModeTabs,ch.TabSystem,_G.PaperDollSidebarTabs
+@@ -652,33 +664,55 @@
+         if not not a.exact~=not not b.exact then return not not a.exact end
+         return a.a.l<b.a.l
+     end)
++
++    local function openSpace(xr,y,size)
++        local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
++        if not (a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156) then return end
++        for _,used in ipairs(others) do if intersects(a,used) then return end end
++        return true
++    end
++    local w,h=frame.r-frame.l,frame.t-frame.b
++    -- A mode flip can rebind or temporarily hide the native compact tab
++    -- objects. Hold the measured place on the main Character frame, not
++    -- an anchor attached to a tab whose lifetime we do not own.
++    if cached and (UI.stockMode or not hasCompactIdentity) and cached.w==w and cached.h==h
++        and openSpace(frame.l+cached.x,frame.t+cached.y,cached.size) then
++        return cached.x,cached.y,cached.size,w,h,cached.reference
++    end
++    local anchor=top[1]
+     for _,space in ipairs({3,5,8,24,29,46,53,70}) do
+-        local anchor=top[1]
+         for size=20,14,-2 do
+             local y=anchor and anchor.cy or gy or frame.t-44
+             local xr=(anchor and anchor.a.l or right and right.l+18 or frame.r-111)-space
+-            local a={l=xr-size,r=xr,b=y-size*.5,t=y+size*.5}
+-            local free=a.l>=frame.l+4 and a.r<=frame.r-2 and a.t<frame.t-4 and a.b>frame.t-156
+-            if free then
+-                for _,used in ipairs(others) do if intersects(a,used) then free=false;break end end
+-            end
+-            if free then
+-                if anchor then return anchor.frame,"RIGHT","LEFT",-space,0,size end
+-                return ch,"RIGHT","TOPLEFT",xr-frame.l,y-frame.t,size
+-            end
+-        end
+-    end
++            if openSpace(xr,y,size) then return xr-frame.l,y-frame.t,size,w,h,anchor and anchor.frame end
++        end
++    end
++end
++local function paintStockButton(b,hover)
++    fill(b.bg,hover and {.11,.27,.44,1} or UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
+ end
+ local function showStockButton()
+     local b,ch=UI.stockButton,UI.character
+     if not b or not ch then return end
+-    local target,p,rp,x,y,size=stockSpot(ch)
+-    if not target then b:Hide();hideTip(b);return end
+-    b:ClearAllPoints();b:SetPoint(p,target,rp,x,y);b:SetSize(size,size)
+-    -- A native high-strata inner pane can otherwise occlude a correctly
+-    -- positioned Character sibling even with a high relative frame level.
+-    local z,level="HIGH",b:GetFrameLevel()
+-    for _,f in ipairs({ch,target,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
++    if not canShowChrome() then b:Hide();hideTip(b);return end
++    local cached=b.anchor
++    local x,y,size,w,h,reference=stockSpot(ch,cached)
++    if not x then
++        -- A one-frame unreadable owner rect cannot evict a rooted, still
++        -- valid button. A measured collision, however, remains a refusal.
++        if not cached or projectionBounds(ch,ch) then b:Hide();hideTip(b) end
++        return
++    end
++    if not cached or cached.x~=x or cached.y~=y or cached.size~=size then
++        b:ClearAllPoints();b:SetPoint("RIGHT",ch,"TOPLEFT",x,y);b:SetSize(size,size)
++    end
++    b.anchor={x=x,y=y,size=size,w=w,h=h,reference=reference}
++    -- The native stock strip can be above the addon's stats layer. Keep
++    -- at least the last established native stratum during a view switch.
++    local z=call(b.GetFrameStrata,b)
++    if not strataRank[z] or strataRank[z]<strataRank.HIGH or strataRank[z]>strataRank.DIALOG then z="HIGH" end
++    local level=b:GetFrameLevel()
++    for _,f in ipairs({ch,reference or ch,UI.stock or ch,ch.RightPaneHost or ch,UI.gear or ch}) do
+         local s=call(f.GetFrameStrata,f)
+         if strataRank[s] and strataRank[s]>strataRank[z] and strataRank[s]<=strataRank.DIALOG then z=s end
+         level=max(level,(number(call(f.GetFrameLevel,f)) or 0)+9)
+@@ -691,7 +725,7 @@
+         local a=run[i];local slant=(12-a[2])*.12
+         place(t,b,(4+a[1]+slant)*u,(4+a[2])*u,a[3]*u,a[4]*u)
+     end
+-    fill(b.bg,UI.stockMode and {.071,.218,.350,1} or {.023,.069,.129,1})
++    paintStockButton(b,b:IsMouseOver())
+     b:Show()
+ end
+ local function showGear()
+@@ -1337,16 +1371,22 @@
+         b.mark={}
+         for i=1,7 do b.mark[i]=rect(b,"ARTWORK",{.41,.80,1,1}) end
+         b:SetScript("OnClick",function(self)
+-            if not canOverlay() or not visible(self) then return end
++            if not canShowChrome() or not visible(self) then return end
++            local o,g=owner()
++            if o~=UI.owner or not o or g~=UI.guid then refresh();return end
+             hideTip(self);UI.stockMode=not UI.stockMode;UI.edit=false
+             resetScroll();refresh()
++            if GameTooltip and self:IsMouseOver() and visible(self) then
++                tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
++                    "Click to switch the Character stats view.")
++            end
+         end)
+         b:SetScript("OnEnter",function(self)
+-            fill(self.bg,{.11,.27,.44,1})
++            paintStockButton(self,true)
+             tip(self,UI.stockMode and "Show NQT stats" or "Show Blizzard stats",
+                 "Click to switch the Character stats view.")
+         end)
+-        b:SetScript("OnLeave",function(self) hideTip(self);showStockButton() end)
++        b:SetScript("OnLeave",function(self) hideTip(self);paintStockButton(self,false) end)
+         b:Hide()
+         UI.stockButton=b
+         p.normal=b -- compatibility handle, no footer Blizzard control
+@@ -1686,13 +1726,15 @@
+ refresh=function(nativeUpdated)
+     if UI.refreshing then return end
+     local o,g=owner()
+-    if not (canOverlay() and o) then release();return end
++    if not (canShowChrome() and o) then release();return end
+     if UI.owner~=o or UI.guid~=g then
+         UI.owner,UI.guid=o,g
+         UI.stockMode,UI.edit=false,false;resetScroll();release()
+     end
+-    if UI.stockMode then
+-        release()
++    if UI.stockMode or not canOverlay() then
++        -- Clear only NQT's rows. Sidebar data and tab geometry can settle
++        -- later than the main body; retain the exit/return control meanwhile.
++        release(true)
+         showGear();showStockButton()
          return
      end
--    p.trimFloor=min(52,max(6,max(b.t,l.t,r.t)+2))
-+    -- Size from the small opaque foot, not the padded atlas corners.
-+    -- The outer pieces below are unchanged; only the content box shrinks.
-+    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
-+    p.trimFloor=max(5,min(10,math.ceil(max(0,floorY)+4)))
-     p.trimPad=max(6,min(40,max(le.r,w-re.l)+2))
- 
-     for i,t in ipairs(p.lowerTrim) do nativeArt(t,style[i]) end
-@@ -1196,15 +1206,14 @@
-     for i=1,3 do
-         local a=slices[i];rim(p.lowerTrim[i],a.l,a.r,bl,a.t,a.b)
+@@ -1710,7 +1752,7 @@
+         UI.panel:Show()
+         repaint()
+     else
+-        release()
++        release(true);showGear();showStockButton()
      end
--    rim(p.lowerTrim[4],le.l,le.r,tl,seam,le.b)
--    rim(p.lowerTrim[5],re.l,re.r,tl,seam,re.b)
-+    rim(p.lowerTrim[4],le.l,le.r,tl,railJoin,le.b)
-+    rim(p.lowerTrim[5],re.l,re.r,tl,railJoin,re.b)
- 
-     -- Opaque inset runs just under the visible bevel, rather than starting
-     -- at the far edge of the texture's transparent/overlaid padding.
-     local marginL=max(1.5,min(5,(le.r-le.l)*.22))
-     local marginR=max(1.5,min(5,(re.r-re.l)*.22))
-     local il,ir=le.l+marginL,re.r-marginR
--    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
-     local radiusL=min(12,max(4,min(l.r-l.l,l.t-l.b)*.28))
-     local radiusR=min(12,max(4,min(r.r-r.l,r.t-r.b)*.28))
-     local roundedH=max(radiusL,radiusR)
-@@ -1225,8 +1234,8 @@
+     UI.refreshing=nil
+ end
+@@ -1727,14 +1769,23 @@
+     end)
+     if not ok then return end
+     UI.stock,UI.character=pane,character
+-    pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
+-    pane:HookScript("OnHide",function() if isEnabled() then release() end end)
++    local function switched() if isEnabled() then refresh() end end
++    pane:HookScript("OnShow",switched)
++    pane:HookScript("OnHide",switched)
++    local paper=_G.PaperDollFrame
++    if paper and type(paper.HookScript)=="function" then
++        paper:HookScript("OnShow",switched)
++        paper:HookScript("OnHide",switched)
++    end
++    if type(_G.PaperDollFrame_SetSidebar)=="function" then pcall(hooksecurefunc,"PaperDollFrame_SetSidebar",switched) end
++    if type(_G.ToggleCharacter)=="function" then pcall(hooksecurefunc,"ToggleCharacter",switched) end
++    if type(character.SetRightPaneCollapsed)=="function" then
++        pcall(hooksecurefunc,character,"SetRightPaneCollapsed",switched)
++    end
+     local function shifted()
+-        if canOverlay() and UI.panel then
+-            if UI.stockMode then showGear();showStockButton()
+-            elseif UI.groups then UI.panel:Show();repaint()
+-            else refresh() end
+-        end
++        if not (isEnabled() and UI.panel) then return end
++        if canOverlay() and not UI.stockMode and UI.groups then UI.panel:Show();repaint()
++        else refresh() end
      end
- 
-     -- The old horizontal edge runs through both corner interiors; bridge
--    -- the entire inset on that one measured y plane. Never add a separate
--    -- darker rectangle over the stock character or stats area.
-+    -- the entire inset on that one clipped join. No opaque part of the
-+    -- extension reaches into the stock character/model or the stat rows.
-     local cuts={il,ir}
-     for _,o in ipairs(obstacles) do
-         if o.r>il and o.l<ir then
+     pane:HookScript("OnSizeChanged",shifted)
+     character:HookScript("OnSizeChanged",shifted)
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4839,16 +4839,18 @@
+             q.waitingForSpace=q.confirmed and not q.levelingReputationDelay and q.fits and q.status=="Pick up"
+                 and (pickupCapacity or firstPickups and not firstPickups[q.id] and "batch") or nil
+             -- Reuse this held census for a deliberate Leveling visit:
+-            -- logged work can become payable before QUEST_LOG_UPDATE.
++            -- logged work can change before QUEST_LOG_UPDATE. Include known
++            -- session blocks so recovery is detectable without the event.
+             -- This is a wake hint, not a location, XP or route proof.
+             if currentArea and currentArea.kind=="zone" and p.kind=="zone"
+                 and (p==currentArea or q.journeyNativeMap==currentMap or q.journeyTurnInMap==currentMap)
+-                and q.held and q.confirmed and listedQuestIDs[q.id] and q.fits and not q.lowXP
+-                and not (q.journeyActiveRepeat or q.journeyFailed or q.journeyUnavailable or q.waitingForWool
+-                    or q.waitingForSilk or q.levelingPayoutDelay or q.levelingReputationDelay
+-                    or q.levelingCentaurPayout or q.journeyDialogActor)
++                and q.held and q.confirmed and listedQuestIDs[q.id] and not hiddenQuestIDs[q.id]
++                and (q.fits or q.journeyUnavailable) and not q.lowXP
++                and not (q.journeyActiveRepeat or q.waitingForWool or q.waitingForSilk or q.levelingPayoutDelay
++                    or q.levelingReputationDelay or q.levelingCentaurPayout or q.journeyDialogActor)
+                 and (q.status=="In log" or q.status=="Turn in") then
+-                levelingLocalHeldPhases[q.id]=q.status
++                local phase=q.journeyFailed and "failed" or q.journeyUnavailable and "disabled" or q.status
++                levelingLocalHeldPhases[q.id]={phase=phase,name=q.name}
+             end
+             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
+                 and not (q.status=="Turn in" and q.levelingPayoutDelay)
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -6725,6 +6725,31 @@
+         if n==#rows then return n end
+     end
+     local localWorkOrder={awaiting_hand_in=1,objectives=2,turn_in=3}
++    -- This is explanatory only. Don't resurrect a stale cached block after
++    -- a character/chart change, or let it compete with an actionable plan.
++    local function stalledLocalWork(q,a,s,Q,map,raw,guid,previous)
++        local saved=s.levelingLocalHeldPhases and s.levelingLocalHeldPhases[q.id]
++        local phase=saved and saved.phase
++        local stamp=s.levelingOfferIdentity
++        if not ((phase=="failed" or phase=="disabled") and saved.name==q.name and safeTitle(q.name)
++            and (not previous or q.id<previous.id) and stamp and stamp.owner==AT.char and stamp.guid==guid
++            and stamp.level==s.level and stamp.rawMapID==raw and s.rawPlayerMap==raw
++            and stamp.faction==read(UnitFactionGroup,"player")
++            and a.map==map and a.id==s.currentPlaceID and q.journeyNativeMap==map
++            and not (s.completed and s.completed[q.id] or AT.char and AT.char.levelGuideTurnIns
++                and AT.char.levelGuideTurnIns[q.id])
++            and read(Q and Q.IsOnQuest,q.id)==true and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
++            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,q.id,true))==map) then return end
++        local failed,disabled=read(Q.IsFailed,q.id),read(Q.IsQuestDisabledForSession,q.id)
++        local index=read(Q.GetLogIndexForQuestID,q.id)
++        local row=id(index) and read(Q.GetInfo,index)
++        if type(row)=="table" and ordinary(row) and id(row.questID) and row.questID==q.id
++            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
++            and ordinary(row.isTask) and row.isTask~=true and safeTitle(row.title)==q.name
++            and (phase=="failed" and failed==true or phase=="disabled" and failed==false and disabled==true) then
++            return {id=q.id,phase=phase,name=q.name}
++        end
++    end
+     function pane:ReadCurrentWork()
+         local s,Q=w.result,C_QuestLog
+         local map=s and s.currentMap
+@@ -6733,12 +6758,15 @@
+         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
+             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
+-        local best
++        local best,stalled
+         for _,a in ipairs(s.places or {}) do
+             if a.kind=="zone" then
+                 for _,q in ipairs(a.quests or {}) do
+                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
+                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
++                    if here and q.held and q.confirmed and q.journeyUnavailable then
++                        stalled=stalledLocalWork(q,a,s,Q,map,raw,guid,stalled) or stalled
++                    end
+                     if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat or q.levelingPayoutDelay
+                         or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
+                         or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
+@@ -6784,7 +6812,7 @@
+                 end
+             end
+         end
+-        return best
++        return best,stalled
+     end
+     local function sameWork(a,b)
+         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
+@@ -6918,6 +6946,13 @@
+         self.action:Hide()
+         place(self.dungeonWork,self,15,154,160,28)
+         self.dungeonWork:Show()
++    end
++    function pane:PaintStalledWork(work)
++        self.tag:SetText("ALREADY IN YOUR LOG / ON HOLD")
++        self.title:SetText(work.phase=="failed" and "A local quest failed" or "A local quest is unavailable")
++        self.summary:SetText(work.name)
++        self.next:SetText(work.phase=="failed" and "Check the quest log for how to retry. No XP or route is counted."
++            or "WoW reports this quest unavailable for this session. No XP or route is counted.")
+     end
+     function pane:RenderGate()
+         local g=self.unlockGate
+@@ -9955,28 +9990,41 @@
+             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+         return s,Q
+     end
+-    -- A held local quest can become (or stop being) payable before the
+-    -- usual quest event. Never turn a cached log row into a new payout:
+-    -- demand an exact native phase/departure, then use one normal census.
++    -- A held local quest can become (or stop being) payable, fail or
++    -- recover before the usual quest event. Demand an exact native phase
++    -- or departure, then let one ordinary census own the new result.
+     function w:HasFreshLevelingHeldInput()
+         local s,Q=autoProspectSnapshot(self)
+         if not (s and self:IsShown() and type(s.levelingLocalHeldPhases)=="table"
+             and type(s.listedQuestIDs)=="table" and logCount(s.listedQuestCount)
+             and s.listedQuestCount<=50) then return false end
+-        for quest,phase in pairs(s.levelingLocalHeldPhases) do
++        for quest,saved in pairs(s.levelingLocalHeldPhases) do
++            local phase=saved.phase
+             if s.listedQuestIDs[quest] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[quest]) then
+                 if exactHeldDeparture(Q,quest) then return true end
+-                local held,row=exactVisibleNativeHold(Q,quest)
++                local held,row=exactVisibleNativeHold(Q,quest,true)
+                 if held then
+-                    local ready=read(Q.ReadyForTurnIn,quest)
+-                    if phase=="In log" and (ready==true or ready==1)
+-                        and read(Q.IsFailed,quest)~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
+-                        return true
++                    local failed,disabled=read(Q.IsFailed,quest),read(Q.IsQuestDisabledForSession,quest)
++                    if safeTitle(row.title)==saved.name and ordinary(row.isTask) and row.isTask~=true
++                        and read(Q.IsQuestFlaggedCompleted,quest)==false then
++                        local nativeBlock=failed==true and "failed" or failed==false and disabled==true and "disabled"
++                        if nativeBlock and phase~=nativeBlock then return true end
++                        if (phase=="failed" or phase=="disabled") and failed==false and disabled==false then return true end
++                        -- An explicit disable suffices to withdraw an old
++                        -- ordinary step, even if its failure bit is absent.
++                        if disabled==true and phase~="failed" and phase~="disabled" then return true end
+                     end
+-                    if phase=="Turn in" and (ready==false or ready==0)
+-                        and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
+-                        and read(AT.IsQuestReadyForTurnIn,quest)~=true then
+-                        return true
++                    if (phase=="In log" or phase=="Turn in") and disabled~=true then
++                        local ready=read(Q.ReadyForTurnIn,quest)
++                        if phase=="In log" and (ready==true or ready==1)
++                            and failed~=true and read(Q.IsQuestFlaggedCompleted,quest)==false then
++                            return true
++                        end
++                        if phase=="Turn in" and (ready==false or ready==0)
++                            and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil)
++                            and read(AT.IsQuestReadyForTurnIn,quest)~=true then
++                            return true
++                        end
+                     end
+                 end
+             end
+@@ -10401,9 +10449,11 @@
+             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
+             emptyPane.dungeonFees=fees
+             local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
+-            local outdoorWork=planner and knownLevel and knownLocation and not capped
+-                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork)
+-                and emptyPane:ReadCurrentWork()
++            local outdoorWork,stalledWork
++            if planner and knownLevel and knownLocation and not capped
++                and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork) then
++                outdoorWork,stalledWork=emptyPane:ReadCurrentWork()
++            end
+             if chapterReview then
+                 emptyPane:PaintChapter(chapterReview,#topZones>0)
+             elseif partyWork then
+@@ -10425,6 +10475,9 @@
+                 emptyPane.compare:Show()
+             elseif payout and emptyPane.compare then
+                 emptyPane:PaintLevelingPayout(payout)
++            elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
++                or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
++                emptyPane:PaintStalledWork(stalledWork)
+             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
+                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
+             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1813
-+## Version: 1.5.1814
+-## Version: 1.5.1814
++## Version: 1.5.1815
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
