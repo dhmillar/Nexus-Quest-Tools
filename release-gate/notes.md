@@ -1,3 +1,3 @@
-- Routing: When WoW moves a manually selected quest's objective to a different verified spot while keeping the same quest selected, refresh the walking line instead of holding it on the old marker. Does not replace manual pins.
-- Level Guide: Call out one verified remaining kill nearby before suggesting departure for new quests farther away. Top 10 rankings and totals stay unchanged.
-- Rank Quest: When an unfinished objective already shows the fee, show how much carried coin is still missing. The warning clears once you have enough.
+- Routing: After leaving an interior on the same map, resume the verified outdoor walking route to the existing manual pin. This does not draw a route through the interior or replace the pin.
+- Dungeon Guide: Show every confirmed pickup that can be chosen when a quest-log slot is open. The planned batch still respects available slots. Quest details and the selected chain step show the same dungeon quest status.
+- Rank Quest: Suppress object-use and interaction guidance when the current quest or objective no longer supports that instruction. Valid guidance and native quest progress stay intact.
