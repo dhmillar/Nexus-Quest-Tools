@@ -627,11 +627,17 @@ do
             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
             local finished=field(row,"finished")
             if (kind=="item" or kind=="monster") and id(total) and number(count) and count%1==0 then
-                local complete=finished==true or count>=total
+                -- A full counter can precede native credit. An unavailable
+                -- completion flag is not evidence that this step just changed.
+                local complete
+                if finished==false then complete=false
+                elseif finished==true and count>=total then complete=true end
                 local previous=rows[i]
                 if not previous or previous.kind~=kind or previous.total~=total then
                     rows[i]={kind=kind,total=total,completed=complete}
-                elseif complete and not previous.completed then
+                elseif previous.completed==nil then
+                    previous.completed=complete
+                elseif complete==true and previous.completed==false then
                     previous.completed=true
                     if allow and not state.completed and #queue<12 then
                         local label=cleanChatText(field(row,"text"))

@@ -1162,6 +1162,7 @@ local function renderControllerCrossing(map,status,quest)
     local scoped,hit,info,city,cell=maps.GetUserWaypointPositionForMap,maps.GetMapInfoAtPosition,maps.GetMapInfo,
         maps.IsCityMap,AT.IsBundledRawStockWaypointCell
     local alias=aliasWorld==0 or aliasWorld==1
+    local islandChart=AT.IsTeldrassilTravelChart
     local initialX,initialY
     local function overviewSame()
         if not alias then return true end
@@ -1181,8 +1182,11 @@ local function renderControllerCrossing(map,status,quest)
         end
         local types=Enum and Enum.UIMapType
         local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+        local island=call(islandChart,goal.map)
         if raw.map~=rawChart or not apiSame() or type(read)~="function" or not clean(read)
-            or call(AT.IsTeldrassilTravelChart,goal.map)~=false or call(city,goal.map)~=false
+            or not rawequal(islandChart,AT.IsTeldrassilTravelChart)
+            or not (island==false or island==true and goal.map==1438 and side=="Alliance")
+            or call(city,goal.map)~=false
             or not typed(call(info,rawChart),rawChart,continent,947)
             or not typed(call(info,goal.map),goal.map,zone,rawChart)
             or not typed(call(hit,rawChart,raw.x,raw.y),goal.map,zone,rawChart) then return false end
@@ -1246,11 +1250,16 @@ local function renderControllerCrossing(map,status,quest)
     local gw=call(forward,target.map,call(vector,target.x,target.y))
     local X,Y=travelXY(s)
     local startX,startY,startZ,startWorld=call(body,"player")
-    local islandChart=AT.IsTeldrassilTravelChart
-    local islandOrigin=call(islandChart,origin.map)==true
-    if alias and (stock or recovered or sw==gw or islandOrigin or call(maps.IsCityMap,origin.map)~=false) then return false end
+    local islandOrigin,goalIsland=call(islandChart,origin.map),call(islandChart,goal.map)
+    -- A regular stock continent pin with a freshly proven child may
+    -- display the existing two-boat choice, not a continuation line.
+    local islandOverview=alias and side=="Alliance" and gw==aliasWorld
+        and (sw==1 and gw==0 and origin.map==1438 and islandOrigin==true and goalIsland==false
+            or sw==0 and gw==1 and goal.map==1438 and goalIsland==true and islandOrigin==false)
+    if alias and (stock or recovered or sw==gw or not islandOverview and (islandOrigin~=false or goalIsland~=false)
+        or call(maps.IsCityMap,origin.map)~=false) then return false end
     local sameIslandCrossing=sw==1 and gw==1 and side=="Alliance"
-        and islandOrigin~=(call(islandChart,goal.map)==true)
+        and (islandOrigin==true)~=(goalIsland==true)
     -- Mainland Feralas and Feathermoon are different verified dry
     -- components of one chart. Neither point proves a pier walk.
     local canonical,opposite,dry=AT.GetFeathermoonCanonicalPinOption,AT.GetFeathermoonFerryOption,AT.GetFeathermoonDryShore
@@ -1401,8 +1410,8 @@ local function renderControllerCrossing(map,status,quest)
         return clean(v) and type(v)=="table" and clean(v.board) and type(v.board)=="table"
             and clean(v.land) and type(v.land)=="table"
             and v.stage=="island_ferry_option" and v.mode=="ferry_option"
-            and finite(v.board.map) and v.board.map==(islandOrigin and 1438 or 1439)
-            and finite(v.land.map) and v.land.map==(islandOrigin and 1439 or 1438)
+            and finite(v.board.map) and v.board.map==(islandOrigin==true and 1438 or 1439)
+            and finite(v.land.map) and v.land.map==(islandOrigin==true and 1439 or 1438)
             and v.transfer==nil and v.via==nil
     end
     if not (clean(first) and type(first)=="table" and clean(first.instruction)
@@ -1412,6 +1421,40 @@ local function renderControllerCrossing(map,status,quest)
             and (sameIslandCrossing and islandOption(first) or not sameIslandCrossing
                 and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option"))
             and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints)) then return false end
+    local function islandTransferKey(v)
+        if not (clean(v) and type(v)=="table" and v.stage=="ferry_transfer_option" and v.mode=="ferry_option"
+            and v.complete==false and not v.eta and not v.waypoints and sameTravelPoint(v.goal,goal)
+            and clean(v.id) and type(v.id)=="string" and #v.id>0 and #v.id<=200
+            and clean(v.instruction) and type(v.instruction)=="string" and #v.instruction>0
+            and #v.instruction<=510 and not v.instruction:find("[%c|]")) then return end
+        local transfer=v.transfer
+        if not (clean(transfer) and type(transfer)=="table" and not transfer.eta and not transfer.waypoints) then return end
+        local function eastern(map) return map==1424 or map==1437 or map==1453 end
+        local function stop(p,map,east)
+            if not (clean(p) and type(p)=="table" and finite(p.map)
+                and (map and p.map==map or east and eastern(p.map)) and fraction(p.x,p.y)
+                and (p.x~=0 or p.y~=0) and clean(p.name) and type(p.name)=="string" and #p.name>0
+                and #p.name<=90 and not p.name:find("[%c|]")) then return end
+            return ("%d:%.17g:%.17g:%s"):format(p.map,p.x,p.y,p.name)
+        end
+        local function via(p)
+            if clean(p) and p==nil then return "-" end
+            return stop(p,nil,true)
+        end
+        local outbound=islandOrigin==true
+        local board=outbound and stop(v.board,1438) or not outbound and stop(v.board,nil,true)
+        local land=stop(v.land,1439)
+        local board2=stop(transfer.board,1439)
+        local land2=outbound and stop(transfer.land,nil,true) or not outbound and stop(transfer.land,1438)
+        if not (board and land and board2 and land2 and not sameTravelPoint(v.land,transfer.board)) then return end
+        if outbound and (not clean(v.via) or v.via~=nil)
+            or not outbound and (not clean(transfer.via) or transfer.via~=nil) then return end
+        local v1,v2=via(v.via),via(transfer.via)
+        if not v1 or not v2 then return end
+        return table.concat({v.id,board,land,board2,land2,v1,v2,v.instruction},"\031")
+    end
+    local transferKey=islandOverview and islandTransferKey(first)
+    if islandOverview and not transferKey then return false end
     local function islandStillCurrent()
         if not sameIslandCrossing then return true end
         -- Do not tell the player to board when the actual route card
@@ -1432,6 +1475,15 @@ local function renderControllerCrossing(map,status,quest)
         if not alias then return true end
         local options=ferryChoices(origin,target,nil,nil)
         local next=clean(options) and type(options)=="table" and rawget(options,1)
+        if islandOverview then
+            -- Recheck both quays, the ordered transfer and the same
+            -- stock card wording after patient projection/layout reads.
+            if not (rawequal(readCard,AT.GetPinnedTravelCardInstruction)
+                and rawequal(islandChart,AT.IsTeldrassilTravelChart)
+                and islandTransferKey(next)==transferKey) then return false end
+            local message,_,mode=call(readCard,status,quest,origin,target)
+            return clean(message) and message==first.instruction and mode=="ferry_option"
+        end
         return clean(next) and type(next)=="table" and next.complete==false and not next.eta and not next.waypoints
             and next.stage==first.stage and next.mode==first.mode and next.instruction==first.instruction
             and sameTravelPoint(next.goal,goal) and sameTravelPoint(next.board,first.board) and sameTravelPoint(next.land,first.land)
@@ -1477,7 +1529,8 @@ local function renderControllerCrossing(map,status,quest)
                     and sameTravelPoint(v.board,first.board) and sameTravelPoint(v.via,first.via)
                     and sameTravelPoint(v.land,first.land) and sameTravelPoint(v.goal,goal)
                     and v.instruction==first.instruction and current(false)
-            elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false end
+            elseif not (islandStillCurrent() and overviewOptionStillCurrent() and overviewSame()) then return false
+            elseif islandOverview and not current(false) then return false end
         end
         return samePin() and sameScene()
     end

@@ -880,32 +880,33 @@ do
             and far.preferredCount-far.preferredZero<=16) then return end
         local Q=C_QuestLog
         if not Q then return end
-        local peak,second,total,count=0,0,0,0
+        local awards,total,count={},0,0
         for _,r in ipairs(far.rows) do
             if r.actionable and not r.partyDeferred and not knownNoXP(r) then
                 local source=far.sources[r.id]
                 if not (source and source.offerMap==far.map and far.map~=snapshot.currentMap
                     and r.action=="pick_up" and r.xpConfidence=="verified" and id(r.xp)
                     and not (r.completionWindow or r.delivery or r.crossChartWork or r.groupAdvice)) then return end
-                if r.xp>peak then peak,second=r.xp,peak
-                elseif r.xp>second then second=r.xp end
+                awards[#awards+1]=r.xp
                 total,count=total+r.xp,count+1
             end
         end
         if total~=far.preferredVerified or count~=far.preferredCount-far.preferredZero then return end
+        table.sort(awards,function(a,b)return a>b end)
         for i=2,#candidates do
             local candidate=candidates[i]
             if candidate.tier~=2 then break end
             local near=candidate.area
             if near.here and near.map==snapshot.currentMap then
                 -- This is a first-level choice, not a replacement for
-                -- the larger complete-zone forecast. Limit the pair to
-                -- ordinary logs with space, avoiding the separate capacity
-                -- comparison and its own character-sized first batch.
+                -- the larger complete-zone forecast. Only compare bounded
+                -- same-contact courses with space, apart from slot ranking.
                 local n=near.confirmed
-                local pair=n==2 and count>=3 and slots>=5
-                local bound=pair and peak+second or peak
-                if not (near.prospects and (n==1 or pair) and near.preferredCount==n
+                local course=n>=2 and n<=4 and count>n and slots>=5
+                if n~=1 and not course then return end
+                local bound=0
+                for j=1,n do bound=bound+awards[j] end
+                if not (near.prospects and near.preferredCount==n
                     and near.preferredEstimated==0 and near.preferredUnknown==0
                     and near.preferredZero==0 and id(near.preferredVerified)
                     and near.preferredVerified>bound and near.preferredVerified<total) then return end
@@ -925,16 +926,24 @@ do
                 local proof=read(AT.GetLevelingLocalPayoutEvidence,near,snapshot,slots)
                 if not (proof and proof.count==n and proof.reported==near.preferredVerified and not proof.carriedPreparation) then return end
                 local row,peer,actor=rows[1],rows[2]
-                if pair then
+                local titles
+                if course then
                     if not exactKnownStandardSlots(Q,snapshot,slots) then return end
-                    actor=read(AT.GetLevelingLocalLevelPair,near,row,peer,snapshot)
+                    actor=read(AT.GetLevelingLocalLevelCourse,near,rows,snapshot)
                     if not actor then return end
-                    -- If one local quest can bridge the gap on its own,
-                    -- don't claim that both payouts are needed.
-                    bound=math.max(bound,row.xp,peer.xp)
+                    -- The recommendation is for a complete course. Do not
+                    -- advertise n stops when a smaller subset can already pay.
+                    local least=rows[1].xp
+                    titles={}
+                    for _,step in ipairs(rows) do
+                        least=math.min(least,step.xp)
+                        titles[#titles+1]=step.name
+                    end
+                    bound=math.max(bound,proof.reported-least)
                 end
                 local witness={otherId=far.id,quest=row.id,questName=row.name,localXP=proof.reported,
-                    remotePeak=bound,remoteXP=total,count=n,peer=peer and peer.id,peerName=peer and peer.name,actor=actor}
+                    remotePeak=bound,remoteXP=total,count=n,peer=peer and peer.id,peerName=peer and peer.name,
+                    actor=actor,titles=titles}
                 snapshot.levelingNextLevelRank=witness
                 witness.applied=inside(witness,rewardGap(snapshot))
                 if witness.applied then
@@ -946,7 +955,9 @@ do
                             and read(Q.IsQuestDisabledForSession,r.id)==false
                             and read(Q.IsQuestTrivial,r.id)==false
                     end
-                    if not stillExact(row) or peer and not stillExact(peer) then snapshot.levelingNextLevelRank=nil;return end
+                    for _,step in ipairs(rows) do
+                        if not stillExact(step) then snapshot.levelingNextLevelRank=nil;return end
+                    end
                     for _,r in ipairs(far.rows) do
                         if r.actionable and not r.partyDeferred and not knownNoXP(r) and not stillExact(r) then
                             snapshot.levelingNextLevelRank=nil;return
@@ -1832,6 +1843,9 @@ function AT.FormatLevelingDecisionLine(receipt)
         if advance.count==2 then
             return ("%s: two local quests can cover the next level (%s XP after both hand-ins). %s has more total XP.")
                 :format(a.name,rewardNumber(advance.localXP),b.name)
+        elseif advance.count>2 then
+            return ("%s: %d local quests can cover the next level (%s XP after all hand-ins). %s has more total XP.")
+                :format(a.name,advance.count,rewardNumber(advance.localXP),b.name)
         end
         return ("%s: one quest can cover the next level (%s XP after hand-in). %s has more total XP.")
             :format(a.name,rewardNumber(advance.localXP),b.name)
@@ -1881,7 +1895,11 @@ local function showDecisionReceipt(button)
                 slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
     end
     local advance=decision.localNextLevel
-    if advance and advance.count==2 then
+    if advance and advance.count>2 then
+        tip:AddLine(("%s: %s reported XP after all %d hand-ins to %s. All pickups and recorded work are here; %s has %s across more quests. No time comparison.")
+            :format(table.concat(advance.titles,", "),rewardNumber(advance.localXP),advance.count,advance.actor,
+                decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
+    elseif advance and advance.count==2 then
         tip:AddLine(("%s and %s: %s reported XP after both hand-ins to %s. Both pickups and all recorded work are here; %s has %s across more quests. No time comparison.")
             :format(advance.questName,advance.peerName,rewardNumber(advance.localXP),advance.actor,
                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
@@ -2212,21 +2230,31 @@ local function pickupCompatible(a,b)
 end
 AT.LookupIndependentLevelingSlotPair=pickupCompatible
 
--- Match both native starts independently and require one exact NPC for
--- pickup and both hand-ins. The caller has separately proved that all
--- work is on this chart and each reward is a current native amount.
-function AT.GetLevelingLocalLevelPair(area,first,peer,s)
-    if not pickupCompatible(first,peer) then return end
-    local a=pickupContact(area,first,area.map) or stockPreviewContact(area,first,s)
-    local b=pickupContact(area,peer,area.map) or stockPreviewContact(area,peer,s)
-    if not (a and b and a.map==b.map and a.npc==b.npc and a.actor==b.actor and a.faction==b.faction
-        and math.abs(a.x-b.x)+math.abs(a.y-b.y)<=.003) then return end
-    local used={}
-    for _,item in ipairs({first,peer}) do
+-- Match each native pickup independently. Every member starts and pays
+-- at the same verified NPC; all objectives are already proved on this chart.
+function AT.GetLevelingLocalLevelCourse(area,rows,s)
+    if #rows<2 or #rows>4 then return end
+    local start
+    local contacts,used={},{}
+    for i,item in ipairs(rows) do
+        for j=1,i-1 do
+            if not pickupCompatible(item,rows[j]) then return end
+        end
+        local contact=pickupContact(area,item,area.map) or stockPreviewContact(area,item,s)
+        if not contact then return end
+        start=start or contact
+        if contact.map~=start.map or contact.npc~=start.npc or contact.actor~=start.actor
+            or contact.faction~=start.faction then return end
         local ending=read(AT.GetLevelingSameChartPayout,item.id,area.map,s)
         local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[item.id]
-        if not (ending and ending.entity==a.npc and ending.actor==a.actor
+        if not (ending and ending.entity==start.npc and ending.actor==start.actor
             and def and type(def[10])=="table") then return end
+        -- Tight point agreement for each pair, not a chained tolerance.
+        contacts[i]=contact
+        for j=1,i-1 do
+            local other=contacts[j]
+            if math.abs(contact.x-other.x)+math.abs(contact.y-other.y)>.003 then return end
+        end
         for _,o in ipairs(def[10]) do
             if o[1]==2 then
                 if not id(o[2]) or used[o[2]] and used[o[2]]~=item.id then return end
@@ -2234,7 +2262,11 @@ function AT.GetLevelingLocalLevelPair(area,first,peer,s)
             end
         end
     end
-    return a.actor
+    return start.actor
+end
+-- Keep the two-member evidence API for adjacent planner paths/tests.
+function AT.GetLevelingLocalLevelPair(area,first,peer,s)
+    return AT.GetLevelingLocalLevelCourse(area,{first,peer},s)
 end
 
 local function contactCompanions(plan,active,slots,previewOnly)
@@ -5272,7 +5304,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 comparison=fmt(r.slotPass.localXP).." XP with current log space"
                 upside=r.compared.name.." / more total XP"
             elseif r and r.localNextLevel then
-                comparison=fmt(r.localNextLevel.localXP)..(r.localNextLevel.count==2 and " XP after two hand-ins" or " XP after one hand-in")
+                local n=r.localNextLevel.count
+                comparison=fmt(r.localNextLevel.localXP)..(n>=3 and (" XP after %d hand-ins"):format(n)
+                    or n==2 and " XP after two hand-ins" or " XP after one hand-in")
                 upside=r.compared.name.." / more total XP"
             elseif r and r.localPayout then
                 comparison=fmt(r.localPayout.reported).." XP reported here"
