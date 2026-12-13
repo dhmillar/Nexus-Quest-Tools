@@ -982,11 +982,11 @@ end
 -- The opposite stop must be independently proved, with each native
 -- chart on its own continent. Platforms are not interchangeable and
 -- transport anchors never become walk goals.
-local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed)
+local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed,directOnly)
     local maps,character,db=C_Map,AT.char,AT.db
     if not maps or not transitEnabled() or not verifiedTransportBuild()
         or not checkedPoint(origin) or not checkedPoint(goal) then return end
-    if origin.map==to.map then from,to=to,from end
+    if not directOnly and origin.map==to.map then from,to=to,from end
     if origin.map~=from.map or goal.map~=to.map then return end
     local read,has,best,info,city,position,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,
         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap,maps.GetPlayerMapPosition,
@@ -994,14 +994,16 @@ local function zeppelinDryStageWitness(origin,goal,from,to,openAllowed)
     local direct=AT.GetManualTaxiWalkingPin
     local function current()
         if not rawequal(maps,C_Map) or not rawequal(character,AT.char) or not rawequal(db,AT.db)
-            or not transitEnabled() or not verifiedTransportBuild() or safe(UnitFactionGroup,"player")~="Horde"
+            or not transitEnabled() or not verifiedTransportBuild() or directOnly and buildEpoch()~="71346"
+            or safe(UnitFactionGroup,"player")~="Horde"
             or not rawequal(read,maps.GetUserWaypoint) or not rawequal(has,maps.HasUserWaypoint)
             or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(info,maps.GetMapInfo)
             or not rawequal(city,maps.IsCityMap) or not rawequal(position,maps.GetPlayerMapPosition)
             or not rawequal(forward,maps.GetWorldPosFromMapPos) or not rawequal(inverse,maps.GetMapPosFromWorldPos)
             or safe(best,"player")~=from.map then return end
         local present=safe(has)
-        if not ordinary(present) or present~=true and (not openAllowed or present~=false) then return end
+        if not ordinary(present) or directOnly and present~=false
+            or present~=true and (not openAllowed or present~=false) then return end
         local nav,kind=safe(AT.GetWalkingNavigationID)
         if not num(nav) or nav~=-1 or not ordinary(kind) or kind~="waypoint" then return end
         if present==true then
@@ -1073,6 +1075,13 @@ function AT.GetGromgolUndercityStageWitness(origin,goal)
 end
 function AT.GetOrgrimmarUndercityStageWitness(origin,goal)
     return zeppelinDryStageWitness(origin,goal,orgrimmarToUndercity,undercityToOrgrimmar,true)
+end
+
+-- Path 285's outbound stop is distinct from the Undercity tower.
+-- This adds only an actively owned, exact OpenMap berth on Durotar's
+-- typed chart. The old stock and inland decisions stay separate.
+function AT.GetGromgolOrgrimmarDirectStageWitness(origin,goal)
+    return zeppelinDryStageWitness(origin,goal,gromgolToOrgrimmar,orgrimmarFromGromgol,true,true)
 end
 
 -- Exact native outbound path-285 witness for the separate Grom'gol

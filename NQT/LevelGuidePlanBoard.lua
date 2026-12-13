@@ -218,10 +218,27 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     sheet.compareAlternative=button(sheet,"Compare zone plan",145,function()
         if not sheet.preview then
             sheet.compareOutdoor=not sheet.compareOutdoor or nil
+            sheet.dungeonChoice=nil
             handlers.refresh()
         end
     end)
     sheet.compareAlternative:Hide()
+    sheet.moreDungeons=button(sheet,"Other dungeon prep",154,function()
+        local nextPlan=sheet.nextDungeon
+        if not sheet.preview and not sheet.bagOnly and nextPlan~=nil then
+            if nextPlan==false then
+                sheet.dungeonChoice=nil
+            elseif handlers.inspectDungeon and handlers.inspectDungeon(nextPlan) then
+                sheet.dungeonChoice=nextPlan.id
+            else
+                sheet.dungeonChoice=nil
+                sheet.notice="That dungeon pickup changed. Review the refreshed plans."
+            end
+            sheet.compareOutdoor=nil
+            handlers.refresh()
+        end
+    end)
+    sheet.moreDungeons:Hide()
     sheet.walks=button(sheet,"Check walks",112,function()
         if handlers.checkWalks then handlers.checkWalks() end
     end)
@@ -287,6 +304,11 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                 sheet.payoutReview=nil
                 sheet.preview=handlers.inspectBag and handlers.inspectBag(c.plan)
                 if not sheet.preview then sheet.notice="The bag quest changed. Review your remaining options." end
+            elseif c.plan.kind=="dungeon" and c.plan.stage=="prep" and c.plan.disposition=="actionable"
+                and sheet.dungeonChoice==c.plan.id then
+                sheet.payoutReview=nil
+                if handlers.inspectDungeon and handlers.inspectDungeon(c.plan) then sheet.preview=c.plan
+                else sheet.dungeonChoice=nil;sheet.notice="That dungeon pickup changed. Review the refreshed plans." end
             else sheet.payoutReview=nil;sheet.preview=c.plan end
             handlers.refresh()
         end)
@@ -321,7 +343,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             hideStepPager(c)
             c:Hide()
         end
-        for _,b in ipairs({self.handIn,self.compareAlternative,self.walks,self.dungeons,self.bags,self.bagMore}) do b:Hide() end
+        self.nextDungeon=nil
+        for _,b in ipairs({self.handIn,self.compareAlternative,self.moreDungeons,self.walks,self.dungeons,self.bags,self.bagMore}) do b:Hide() end
         self:SetScript("OnUpdate",nil)
         fieldText(self.tag,self,14,9,195,14,"LEVEL GUIDE / PLAN BOARD")
         fieldText(self.title,self,14,25,w-120,27,"Preview changed")
@@ -344,7 +367,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
     function sheet:Close()
         self.payoutReview=nil
         self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.payout,self.chapterOnly,self.reviewChange=nil,nil,nil,nil,nil,nil,nil
-        self.stepAnchor=nil
+        self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
+        self.moreDungeons:Hide()
         for _,c in ipairs(self.cards) do hideStepPager(c) end
         recovery:Hide();self.reviewPlans:Hide()
         self:SetScript("OnUpdate",nil);walkRefresh=0;self:Hide()
@@ -354,7 +378,8 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         if handlers.allowed() then
             self.payoutReview=nil
             self.preview,self.compareOutdoor,self.bagOnly,self.bagOffset,self.reviewChange=nil,nil,nil,nil,nil
-            self.stepAnchor=nil;self:Show()
+            self.stepAnchor,self.dungeonChoice,self.nextDungeon=nil,nil,nil
+            self:Show()
             if handlers.refreshBag then handlers.refreshBag() end
             handlers.refresh()
         end
@@ -391,12 +416,28 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         end
         local prepOptions=decision.prepOptions
         local prepContacts=decision.prepDifferentContacts
+        local extra=type(decision.otherDungeonPlans)=="table" and decision.otherDungeonPlans or {}
+        local function prepGroup(p)
+            if prepOptions then
+                for _,q in ipairs(prepOptions) do if samePlan(p,q) then return prepOptions,prepContacts end end
+            end
+            for _,g in ipairs(extra) do
+                if samePlan(g.plan,p) then return g.pickups,g.different,g.plan end
+                for _,q in ipairs(g.pickups) do if samePlan(p,q) then return g.pickups,g.different,g.plan end end
+            end
+        end
         if self.preview then
             local before=self.preview
-            local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans
-                or before.kind=="dungeon" and before.stage=="prep" and prepOptions or choices
-            for _,p in ipairs(scope) do
-                if samePreview(before,p) then preview=p;break end
+            local scope=before.kind=="payout" and {self.payout} or before.kind=="bag" and bagPlans or choices
+            if before.kind=="dungeon" and before.stage=="prep" then
+                local group,_,own=prepGroup(before)
+                if samePreview(before,own) then preview=own end
+                scope=group or choices
+            end
+            if not preview then
+                for _,p in ipairs(scope) do
+                    if samePreview(before,p) then preview=p;break end
+                end
             end
             if not preview then
                 local step=before.steps and before.steps[1]
@@ -456,7 +497,19 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
         local switch=outdoor and dungeon and mode~="unknownLocation"
         if not switch then self.compareOutdoor=nil end
         local primarySecond=switch and (self.compareOutdoor and outdoor or dungeon) or choices[2]
-        local first,second=preview or choices[1],not preview and primarySecond or nil
+        local selected,alternate
+        if not self.bagOnly and mode~="unknownLocation" and not self.compareOutdoor then
+            for i,g in ipairs(extra) do
+                if g.plan.id==self.dungeonChoice then selected,alternate=i,g.plan;break end
+            end
+        end
+        if not alternate then self.dungeonChoice=nil end
+        local nextGroup=extra[(selected or 0)+1]
+        self.nextDungeon=nil
+        if not self.bagOnly and not preview and mode~="unknownLocation" and #extra>0 then
+            if nextGroup then self.nextDungeon=nextGroup.plan else self.nextDungeon=false end
+        end
+        local first,second=preview or choices[1],not preview and (alternate or primarySecond) or nil
         for i,c in ipairs(self.cards) do
             local p=i==1 and first or i==2 and second
             c.plan,c.prepSibling=p or nil,nil
@@ -498,18 +551,27 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
                         risk="Game reports no XP for this quest"
                     elseif int(p.evidence.unknownRewards)>0 then risk="This quest payout is unknown"
                     elseif p.evidence.coversNextLevel then risk="This payout would cover the next level after hand-in" end
-                    if preview and prepOptions and #prepOptions>1 and mode~="unknownLocation" then
-                        for j,localPick in ipairs(prepOptions) do
-                            if samePlan(p,localPick) then
-                                avail=(prepContacts and "Same chart / pickup %d of %d" or
-                                    "Same contact / pickup %d of %d"):format(j,#prepOptions)
-                                c.prepSibling=prepOptions[j%#prepOptions+1]
-                                break
+                    local group,contacts,own=prepGroup(p)
+                    if group and #group>0 and mode~="unknownLocation" then
+                        local size=#group+(own and 1 or 0)
+                        local first=own or group[1]
+                        if preview then
+                            local function sibling(i)
+                                avail=(contacts and "Same chart / pickup %d of %d" or
+                                    "Same contact / pickup %d of %d"):format(i,size)
+                                local following=i%size+1
+                                c.prepSibling=own and following==1 and own or group[following-(own and 1 or 0)]
                             end
+                            if own and samePlan(p,own) then sibling(1)
+                            else
+                                for j,localPick in ipairs(group) do
+                                    if samePlan(p,localPick) then sibling(j+(own and 1 or 0));break end
+                                end
+                            end
+                        elseif samePlan(p,first) then
+                            avail=(contacts and "Compare %d pickups on this map" or
+                                "Compare %d pickups at this contact"):format(size)
                         end
-                    elseif not preview and prepOptions and samePlan(p,prepOptions[1]) then
-                        avail=(prepContacts and "Compare %d pickups on this map" or
-                            "Compare %d pickups at this contact"):format(#prepOptions)
                     end
                 elseif short then
                     risk=("%s XP after hand-in / %s XP needed"):format(numbers(int(h.payout)),numbers(int(h.gap)))
@@ -666,6 +728,13 @@ function AT.CreateLevelGuidePlanBoard(parent,theme,handlers)
             self.bagMore.caption:SetText(self.bagOffset+1>=#bagPlans and "First bag quests" or "More bag quests")
         end
         local x=(showSwitch or showMore) and 170 or 14
+        self.moreDungeons:SetShown(self.nextDungeon~=nil)
+        if self.nextDungeon~=nil then
+            box(self.moreDungeons,self,x,h-33,154,24)
+            self.moreDungeons.caption:SetText(self.nextDungeon==false and "Back to first plans"
+                or ("Other dungeon prep (%d)"):format(#extra))
+            x=x+162
+        end
         local check=decision.walkCheck and not self.bagOnly and not preview and mode~="unknownLocation" and w-x>=245
         self.walks:SetShown(not not check)
         if check then

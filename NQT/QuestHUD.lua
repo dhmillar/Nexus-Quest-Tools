@@ -3673,6 +3673,13 @@ function lifecycle.bankTurnInHint(row,o,item)
     -- storage scope, leave the original quest guidance entirely untouched.
     local have=lifecycle.bankReadQuantity(field(o,"numFulfilled"))
     if not have or have>=need or not lifecycle.currentVendorQuest(row.id) then return end
+    local count,scope=lifecycle.bankStockForMissing(item,have)
+    if count then return ("Bank stock: %d (%s) · retrieve first"):format(count,scope) end
+end
+
+-- Keep one native bank/bag lookup per item per render across both display
+-- layers. A different gear/material requirement cannot reserve shared stock.
+function lifecycle.bankStockForMissing(item,have)
     lifecycle.bankInterest=true
     local getCount=C_Item and C_Item.GetItemCount
     if type(getCount)~="function" then return end
@@ -3691,7 +3698,7 @@ function lifecycle.bankTurnInHint(row,o,item)
     end
     if state.banked then
         local scope=lifecycle.bankOpen and "shared" or "last known, shared"
-        return ("Bank stock: %d (%s) · retrieve first"):format(state.banked,scope)
+        return state.banked,scope
     end
 end
 
@@ -4742,49 +4749,49 @@ lifecycle.handInGearTitles={"An Earnest Proposition","Just Compensation","Saving
 lifecycle.handInGearSlots={{"WristSlot","Wrists"},{"WaistSlot","Waist"},{"HandsSlot","Hands"},
     {"HeadSlot","Head"},{"ChestSlot","Chest"}}
 lifecycle.handInGearItems={
-    [16666]={5,"Vest of Elements"},
-    [16667]={4,"Coif of Elements"},
-    [16671]={1,"Bindings of Elements"},
-    [16672]={3,"Gauntlets of Elements"},
-    [16673]={2,"Cord of Elements"},
-    [16674]={5,"Beaststalker's Tunic"},
-    [16676]={3,"Beaststalker's Gloves"},
-    [16677]={4,"Beaststalker's Cap"},
-    [16680]={2,"Beaststalker's Belt"},
-    [16681]={1,"Beaststalker's Bindings"},
-    [16683]={1,"Magister's Bindings"},
-    [16686]={4,"Magister's Crown"},
-    [16688]={5,"Magister's Robes"},
-    [16690]={5,"Devout Robe"},
-    [16692]={3,"Devout Gloves"},
-    [16693]={4,"Devout Crown"},
-    [16696]={2,"Devout Belt"},
-    [16697]={1,"Devout Bracers"},
-    [16698]={4,"Dreadmist Mask"},
-    [16700]={5,"Dreadmist Robe"},
-    [16702]={2,"Dreadmist Belt"},
-    [16703]={1,"Dreadmist Bracers"},
-    [16705]={3,"Dreadmist Wraps"},
-    [16706]={5,"Wildheart Vest"},
-    [16707]={4,"Shadowcraft Cap"},
-    [16710]={1,"Shadowcraft Bracers"},
-    [16712]={3,"Shadowcraft Gloves"},
-    [16713]={2,"Shadowcraft Belt"},
-    [16714]={1,"Wildheart Bracers"},
-    [16716]={2,"Wildheart Belt"},
-    [16717]={3,"Wildheart Gloves"},
-    [16720]={4,"Wildheart Cowl"},
-    [16721]={5,"Shadowcraft Tunic"},
-    [16722]={1,"Lightforge Bracers"},
-    [16723]={2,"Lightforge Belt"},
-    [16724]={3,"Lightforge Gauntlets"},
-    [16726]={5,"Lightforge Breastplate"},
-    [16727]={4,"Lightforge Helm"},
-    [16730]={5,"Breastplate of Valor"},
-    [16731]={4,"Helm of Valor"},
-    [16735]={1,"Bracers of Valor"},
-    [16736]={2,"Belt of Valor"},
-    [16737]={3,"Gauntlets of Valor"},
+    [16666]={5,"Vest of Elements",7},
+    [16667]={4,"Coif of Elements",7},
+    [16671]={1,"Bindings of Elements",7},
+    [16672]={3,"Gauntlets of Elements",7},
+    [16673]={2,"Cord of Elements",7},
+    [16674]={5,"Beaststalker's Tunic",3},
+    [16676]={3,"Beaststalker's Gloves",3},
+    [16677]={4,"Beaststalker's Cap",3},
+    [16680]={2,"Beaststalker's Belt",3},
+    [16681]={1,"Beaststalker's Bindings",3},
+    [16683]={1,"Magister's Bindings",8},
+    [16686]={4,"Magister's Crown",8},
+    [16688]={5,"Magister's Robes",8},
+    [16690]={5,"Devout Robe",5},
+    [16692]={3,"Devout Gloves",5},
+    [16693]={4,"Devout Crown",5},
+    [16696]={2,"Devout Belt",5},
+    [16697]={1,"Devout Bracers",5},
+    [16698]={4,"Dreadmist Mask",9},
+    [16700]={5,"Dreadmist Robe",9},
+    [16702]={2,"Dreadmist Belt",9},
+    [16703]={1,"Dreadmist Bracers",9},
+    [16705]={3,"Dreadmist Wraps",9},
+    [16706]={5,"Wildheart Vest",11},
+    [16707]={4,"Shadowcraft Cap",4},
+    [16710]={1,"Shadowcraft Bracers",4},
+    [16712]={3,"Shadowcraft Gloves",4},
+    [16713]={2,"Shadowcraft Belt",4},
+    [16714]={1,"Wildheart Bracers",11},
+    [16716]={2,"Wildheart Belt",11},
+    [16717]={3,"Wildheart Gloves",11},
+    [16720]={4,"Wildheart Cowl",11},
+    [16721]={5,"Shadowcraft Tunic",4},
+    [16722]={1,"Lightforge Bracers",2},
+    [16723]={2,"Lightforge Belt",2},
+    [16724]={3,"Lightforge Gauntlets",2},
+    [16726]={5,"Lightforge Breastplate",2},
+    [16727]={4,"Lightforge Helm",2},
+    [16730]={5,"Breastplate of Valor",1},
+    [16731]={4,"Helm of Valor",1},
+    [16735]={1,"Bracers of Valor",1},
+    [16736]={2,"Belt of Valor",1},
+    [16737]={3,"Gauntlets of Valor",1},
 }
 lifecycle.handInGearQuests={
     [8905]={1,1,381496,16714},
@@ -4859,8 +4866,9 @@ lifecycle.handInGearQuests={
     [97450]={3,1,475933,16667,475934,16666},
 }
 function lifecycle.handInGearRead(slot)
-    local item=call(GetInventoryItemID,"player",slot)
-    return id(item) and item or false
+    local ok,item=pcall(GetInventoryItemID,"player",slot)
+    local known=ok and ordinary(item) and (item==nil or id(item))
+    return known and item or false,known==true
 end
 function lifecycle.handInGear(row,list,add)
     local profile=lifecycle.handInGearQuests[row.id]
@@ -4891,6 +4899,14 @@ function lifecycle.handInGear(row,list,add)
     if field(info,"questID")~=row.id or field(info,"title")~=title then return end
     local logTitle=call(Q.GetTitleForQuestID,row.id)
     if not is(logTitle,"string") or logTitle~=title then return end
+    -- Stock still owns gear progress and readiness. Banks are an optional
+    -- location clue for a specific missing piece, never part of bag progress.
+    local class
+    if not row.complete and lifecycle.bankCountPass~=nil then
+        local _,_,classID=call(UnitClass,"player")
+        if id(classID) and field(info,"isHidden")==false and field(info,"isHeader")==false
+            and call(Q.ReadyForTurnIn,row.id)~=true then class=classID end
+    end
     -- Ready cards do not normally render the checklist. Read it only for
     -- the exact personally held upgrades to identify currently worn gear.
     if row.complete then list=call(Q.GetQuestObjectives,row.id) end
@@ -4899,14 +4915,23 @@ function lifecycle.handInGear(row,list,add)
         local criterion,item=profile[i],profile[i+1]
         local pieces=lifecycle.handInGearItems[item]
         local name=pieces[2]
-        local matches,valid=0,false
+        local matches,valid,bankProof=0,false
         for _,objective in ipairs(list) do
             local t=field(objective,"text")
             local caption=is(t,"string") and #t<=240 and dropName(t:gsub("|Hitem:[^|%s]+|h%[([^%]]+)%]|h","%1"))
             if caption and caption:lower()==name:lower() then
                 matches=matches+1
-                local exact,record,need=lifecycle.vendorObjectiveProof(row.id,objective,item,name,true)
+                local exact,record,need,have=lifecycle.vendorObjectiveProof(row.id,objective,item,name,true)
                 valid=exact and need==1 and (not record or record==criterion)
+                bankProof=valid and class==pieces[3] and have==0 and field(objective,"numFulfilled")==0
+                    and field(objective,"numRequired")==1 and field(objective,"finished")==false
+                if bankProof then
+                    for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable","typeID","typeId"}) do
+                        local v=objective[key]
+                        if not ordinary(v) or v~=nil and v~=(key=="isAvailable" and true
+                            or (key=="typeID" or key=="typeId") and 1 or false) then bankProof=false;break end
+                    end
+                end
             end
         end
         if matches==1 and valid then
@@ -4921,12 +4946,19 @@ function lifecycle.handInGear(row,list,add)
             if slot then
                 local known=batch.slots[slot]
                 if not known then
-                    known={item=lifecycle.handInGearRead(slot),required={}}
+                    local equipped,proof=lifecycle.handInGearRead(slot)
+                    known={item=equipped,proof=proof,required={}}
                     batch.slots[slot]=known
                 end
                 known.required[item]=true
                 if known.item==item then
                     add("Equipped turn-in gear: "..name.." ("..slotInfo[2]..").",0,1,.78,.46)
+                elseif bankProof then
+                    known.bankPending=true
+                    if known.proof then
+                        local stored,scope=lifecycle.bankStockForMissing(item,0)
+                        if stored then add(("Banked turn-in gear: %s · %d (%s) · retrieve first"):format(name,stored,scope),0,.72,.86,1) end
+                    end
                 end
             end
         end
@@ -6182,11 +6214,11 @@ function lifecycle.handInGearChanged(slot)
     local known=id(slot) and batch and batch.slots[slot]
     if not known or not lifecycle.wants() or AT.db.questHUDCollapsed or not hud or not hud:IsShown()
         or hud.IsVisible and not hud:IsVisible() then return end
-    local now=lifecycle.handInGearRead(slot)
-    local previous=known.item
-    if now==previous then return end
-    known.item=now
-    if known.required[previous] or known.required[now] then pushRefresh() end
+    local now,proof=lifecycle.handInGearRead(slot)
+    local previous,oldProof=known.item,known.proof
+    if now==previous and proof==oldProof then return end
+    known.item,known.proof=now,proof
+    if known.required[previous] or known.required[now] or known.bankPending and proof~=oldProof then pushRefresh() end
 end
 
 local function arrange()

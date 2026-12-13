@@ -48,6 +48,11 @@ end
 local function isEnabled()
     return AT.db and AT.db.characterStatsEdit==true
 end
+local function settingScale(key,low,high)
+    local v=field(AT.db,key)
+    if type(v)=="string" and v:match("^%d+%.?%d*$") then v=tonumber(v) end
+    return min(high,max(low,number(v) or 100))*.01
+end
 local function stockPane()
     local character=_G.CharacterFrame
     local pane=character and call(character.GetStatsPane,character)
@@ -63,6 +68,37 @@ end
 local function canOverlay()
     return isEnabled() and hasVisibleOwner() and call(InCombatLockdown)~=true
         and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true
+end
+-- Screen positions returned by WoW are in each frame's scaled coordinate
+-- system. Convert both right edges to screen space before spending room.
+local function panelBounds(pane)
+    local width,height=number(call(pane.GetWidth,pane)),number(call(pane.GetHeight,pane))
+    if not (width and height and width>0 and height>0) then return end
+    if field(AT.db,"characterStatsWide")~=true then return width,height,false end
+    local scale=number(call(pane.GetEffectiveScale,pane))
+    local screenScale=UIParent and number(call(UIParent.GetEffectiveScale,UIParent))
+    local at=number(call(pane.GetRight,pane))
+    local edge=UIParent and number(call(UIParent.GetRight,UIParent))
+    if not (scale and scale>0 and screenScale and screenScale>0 and at and edge) then return width,height,false end
+    local free=(edge*screenScale-at*scale)/scale-8
+    local want=min(662,max(370,width*2+18))
+    local combined=floor(min(want,width+max(0,free)))
+    local need=max(350,width*1.56)
+    if combined<need or combined<=width+48 then return width,height,false end
+    return combined,height,true
+end
+local function setPanelBounds(p)
+    local pane=UI.stock
+    if not pane or UI.settingBounds then return end
+    local w,h,wide=panelBounds(pane)
+    if not w then return end
+    if p.anchorW~=w or p.anchorH~=h or p.wide~=wide then
+        UI.settingBounds=true
+        p.anchorW,p.anchorH,p.wide=w,h,wide
+        p:ClearAllPoints();p:SetPoint("TOPLEFT",pane,"TOPLEFT",0,0);p:SetSize(w,h)
+        UI.layout=nil
+        UI.settingBounds=nil
+    end
 end
 local function hideTip(frame)
     if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,frame)==true then GameTooltip:Hide() end
@@ -147,7 +183,7 @@ local function readNative(pane)
     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
     local groups,index,activeGroup,found={},{},nil,0
     local function group(name)
-        local g={name=name,rows={}}
+        local g={name=name,rows={},number=#groups+1}
         groups[#groups+1]=g
         return g
     end
@@ -172,6 +208,21 @@ local function readNative(pane)
     end
     if found==0 then return end
     local catalog=_G.PAPERDOLL_STATCATEGORIES
+    local signatures,assigned={},{}
+    for _,schema in ipairs(type(catalog)=="table" and catalog or {}) do
+        if field(schema,"unit")~="pet" then
+            local name=text(field(schema,"categoryName"))
+            local first=field(field(field(schema,"stats"),1),"stat")
+            if name and type(first)=="string" and not signatures[name] then signatures[name]="stat:"..first end
+        end
+    end
+    for _,g in ipairs(groups) do
+        local k=signatures[g.name]
+        if not k and g.rows[1] and g.rows[1].key:find("atlas:UI-Character-Info-Resistance-",1,true)==1 then k="stat:resistances" end
+        k=k or ("section:"..g.name)
+        local seen=(assigned[k] or 0)+1;assigned[k]=seen
+        g.key=seen==1 and k or (k..":"..seen)
+    end
     if type(catalog)=="table" then
         local waiting,indexCount=nil,found
         for _,category in ipairs(catalog) do
@@ -183,6 +234,7 @@ local function readNative(pane)
                     if key and not index[key] and indexCount<MAX_STATS then
                         local row={key=key,label=fallbackLabel(identifier,id),available=false}
                         waiting=waiting or group("Not currently shown")
+                        waiting.key="unavailable"
                         index[key]=row;waiting.rows[#waiting.rows+1]=row;indexCount=indexCount+1
                     end
                 end
@@ -202,7 +254,48 @@ local function font(parent,template,color)
     f:SetTextColor(unpack(color or light));f:SetJustifyH("LEFT");f:SetJustifyV("MIDDLE")
     if f.SetMaxLines then f:SetMaxLines(1) end
     f:SetWordWrap(false)
+    local path,size,flags=f:GetFont()
+    f.nqtBasePath,f.nqtBaseSize,f.nqtBaseFlags=path,number(size) or 11,flags
     return f
+end
+local function resizeFont(f,scale)
+    if f.nqtScale~=scale then
+        local size=max(8,floor(f.nqtBaseSize*scale+.5))
+        if f.nqtBasePath then f:SetFont(f.nqtBasePath,size,f.nqtBaseFlags) end
+        f.nqtScale,f.nqtSize=scale,size
+    end
+end
+local function cleanCount(s)
+    local clean=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local _,chars=clean:gsub("[^\128-\191]","")
+    return chars
+end
+local function width(f)
+    local actual=number(call(f.GetUnboundedStringWidth,f)) or number(call(f.GetStringWidth,f))
+    if actual and actual>0 then return actual end
+    return cleanCount(f:GetText() or "")*(f.nqtSize or 11)*.58
+end
+local function wrap(f,on)
+    f:SetWordWrap(on)
+    if f.SetNonSpaceWrap then f:SetNonSpaceWrap(on) end
+    if f.SetMaxLines then f:SetMaxLines(on and 0 or 1) end
+end
+local function lineHeight(f)
+    return math.ceil((f.nqtSize or f.nqtBaseSize or 11)*1.22)
+end
+local function wrappedHeight(f,message,w)
+    f:SetText(message);wrap(f,true)
+    f:SetWidth(max(1,w));f:SetHeight(0)
+    local native=number(call(f.GetStringHeight,f))
+    local fallback=lineHeight(f)*max(1,math.ceil(width(f)/max(1,w)))
+    -- Native font metrics handle word boundaries and locale-specific fonts;
+    -- a conservative advance estimate only covers old/missing metrics.
+    return math.ceil(max(lineHeight(f),native and native>0 and native or fallback))
+end
+local function fitText(f,message,short,w)
+    f:SetText(message)
+    if short and width(f)>w then f:SetText(short) end
+    return width(f)
 end
 local function place(f,p,x,y,w,h)
     f:ClearAllPoints();f:SetPoint("TOPLEFT",p,"TOPLEFT",x,-y);f:SetSize(max(1,w),max(1,h))
@@ -211,6 +304,56 @@ local function labelAt(f,p,x,y,w,h,message)
     place(f,p,x,y,w,h);if message~=nil then f:SetText(message) end
 end
 local function fill(r,color) r:SetColorTexture(unpack(color)) end
+-- Draw a small real toothed gear using native textures. No glyph/font or
+-- external texture dependency. The hollow ring is part of the silhouette.
+local function makeGear(parent,callback)
+    local g=CreateFrame("Button",nil,parent)
+    g.bg=rect(g,"BACKGROUND",card);g.bg:SetAllPoints()
+    g.border=rect(g,"BORDER",outline);g.border:SetPoint("BOTTOMLEFT");g.border:SetPoint("BOTTOMRIGHT");g.border:SetHeight(1)
+    g.teeth,g.ring={},{}
+    for i=1,8 do g.teeth[i]=rect(g,"ARTWORK",soft);g.ring[i]=rect(g,"ARTWORK",soft) end
+    g:SetScript("OnClick",callback)
+    g:SetScript("OnEnter",function(self)
+        fill(self.bg,active)
+        if self.active then tip(self,"Done editing stats","Return to your collapsed categories and chosen values.")
+        else tip(self,"Edit stats","Choose which stats this character shows.") end
+    end)
+    g:SetScript("OnLeave",function(self)
+        fill(self.bg,self.active and active or card);hideTip(self)
+    end)
+    return g
+end
+local function paintGear(g,size,editing)
+    local color=editing and bronze or soft
+    fill(g.bg,editing and active or card);fill(g.border,editing and bronze or outline)
+    g.active=editing
+    local center,radius=size*.5,size*.238
+    for i,t in ipairs(g.teeth) do
+        local theta=(i-1)*math.pi*.25
+        local nx,ny=math.cos(theta),math.sin(theta)
+        local roll=g.ring[i]
+        local ringW,ringH=radius*.90,max(1,radius*.33)
+        place(roll,g,center+nx*radius*.68-ringW*.5,center-ny*radius*.68-ringH*.5,ringW,ringH)
+        roll:SetRotation(theta+math.pi*.5);fill(roll,color)
+        local qW,qH=radius*.64,radius*.49
+        place(t,g,center+nx*radius-qW*.5,center-ny*radius-qH*.5,qW,qH)
+        t:SetRotation(theta);fill(t,color)
+    end
+end
+local function drawChevron(f,row,editing)
+    for _,t in ipairs(f.chevron) do t:SetShown(not editing) end
+    if editing then return end
+    local c,l,w,y=2,8,6,row.h*.5-1
+    for i,t in ipairs(f.chevron) do
+        if row.collapsed then
+            place(t,f,l,y+(i-1)*c-(i==1 and 2 or 0),w,2)
+            t:SetRotation(i==1 and -math.pi*.25 or math.pi*.25)
+        else
+            place(t,f,l+(i-1)*3,y,w,2)
+            t:SetRotation(i==1 and -math.pi*.25 or math.pi*.25)
+        end
+    end
+end
 local function button(parent,caption,callback,highlight)
     local b=CreateFrame("Button",nil,parent)
     b.bg=rect(b,"BACKGROUND",highlight and active or card);b.bg:SetAllPoints()
@@ -226,6 +369,7 @@ end
 local function release()
     local p=UI.panel
     if p then
+        hideTip(p.gear)
         for _,f in ipairs(p.cards) do
             hideTip(f);hideTip(f.check)
             f.data=nil;f:Hide()
@@ -233,7 +377,7 @@ local function release()
         p:Hide()
     end
     if UI.returnTo then UI.returnTo:Hide();hideTip(UI.returnTo) end
-    UI.groups,UI.index,UI.view,UI.live=nil,nil,nil,nil
+    UI.groups,UI.index,UI.view,UI.live,UI.layout,UI.raw=nil,nil,nil,nil,nil,nil
 end
 
 local refresh, repaint, resetScroll
@@ -247,7 +391,17 @@ local function toggleHidden(key)
     local prefs=settings()
     if type(prefs)~="table" then prefs={};p.characterStatsHidden=prefs end
     if prefs[key]==true then prefs[key]=nil else prefs[key]=true end
-    repaint()
+    UI.layout=nil;repaint()
+end
+local function toggleCategory(row)
+    if not row or not row.categoryKey or not canOverlay() or UI.edit or UI.stockMode or not visible(UI.panel) then return end
+    local p,g=owner()
+    if not p or p~=UI.owner or g~=UI.guid then refresh();return end
+    local prefs=field(p,"characterStatsCollapsed")
+    if type(prefs)~="table" then prefs={};p.characterStatsCollapsed=prefs end
+    if prefs[row.categoryKey] then prefs[row.categoryKey]=nil else prefs[row.categoryKey]=true end
+    UI.categoryAnchor={key=row.categoryKey,delta=UI.offset-row.y}
+    UI.layout=nil;repaint()
 end
 local function scrollBy(delta)
     if not (UI.panel and visible(UI.panel) and UI.view) then return end
@@ -257,9 +411,14 @@ end
 
 local function makeCard(p)
     local b=CreateFrame("Button",nil,p)
+    b:EnableMouseWheel(true)
+    b:SetScript("OnMouseWheel",function(_,d)
+        if number(d) then scrollBy(d>0 and -(UI.wheelStep or 28) or (UI.wheelStep or 28)) end
+    end)
     b.bg=rect(b,"BACKGROUND",card);b.bg:SetAllPoints()
     b.mark=rect(b,"ARTWORK",teal);b.mark:SetWidth(2)
     b.heading=font(b,"GameFontNormalSmall",bronze)
+    b.chevron={rect(b,"ARTWORK",bronze),rect(b,"ARTWORK",bronze)}
     b.label=font(b)
     b.value=font(b,"GameFontNormalSmall",light)
     b.value:SetJustifyH("RIGHT")
@@ -271,13 +430,19 @@ local function makeCard(p)
     check:SetCheckedTexture(tick)
     b.check=check
     b:SetScript("OnClick",function(self)
-        if self.data and self.data.key then toggleHidden(self.data.key) end
+        if self.data and self.data.key then toggleHidden(self.data.key)
+        elseif self.data and self.data.category then toggleCategory(self.data) end
     end)
     check:SetScript("OnClick",function()
         if b.data and b.data.key then toggleHidden(b.data.key) end
     end)
     local function hover(frame)
         local data=b.data
+        if data and data.category and not UI.edit then
+            fill(b.bg,active)
+            tip(frame,data.category,data.collapsed and "Click to expand this category." or "Click to collapse this category.")
+            return
+        end
         if not data or not data.key then return end
         fill(b.bg,active)
         local detail=data.detail or (data.available and "Current value from the game." or "This stat does not currently appear in the game's character panel.")
@@ -295,24 +460,33 @@ end
 local function create(pane)
     local p=CreateFrame("Frame","NQTCharacterStatsPanel",pane)
     p:Hide()
-    p:SetAllPoints(pane)
     p:SetFrameLevel(pane:GetFrameLevel()+12)
     p:EnableMouse(true)
     p:EnableMouseWheel(true)
     p.bg=rect(p,"BACKGROUND",black);p.bg:SetAllPoints()
     p.cards={}
+    local viewport=CreateFrame("Frame",nil,p)
+    viewport:SetClipsChildren(true);viewport:EnableMouseWheel(true)
+    viewport:SetScript("OnMouseWheel",function(_,d)
+        if number(d) then scrollBy(d>0 and -(UI.wheelStep or 28) or (UI.wheelStep or 28)) end
+    end)
+    p.viewport=viewport
+    p.columnDivider=rect(viewport,"BACKGROUND",outline);p.columnDivider:Hide()
+    p.measure={label=font(p),value=font(p,"GameFontNormalSmall"),heading=font(p,"GameFontNormalSmall")}
+    for _,f in pairs(p.measure) do f:Hide() end
     p.header=rect(p,"BORDER",header)
     p.accent=rect(p,"ARTWORK",bronze);p.accent:SetPoint("TOPLEFT");p.accent:SetPoint("TOPRIGHT");p.accent:SetHeight(2)
-    p.kicker=font(p,"GameFontNormalSmall",bronze)
-    p.title=font(p,"GameFontNormalLarge",light)
-    p.description=font(p,"GameFontHighlightSmall",soft)
     p.footer=font(p,"GameFontHighlightSmall",soft)
     p.footerDot=rect(p,"ARTWORK",teal);p.footerDot:SetSize(4,4)
     p.empty=font(p,"GameFontHighlight",light)
-    local edit=button(p,"Edit",function()
+    local gear=makeGear(p,function(self)
         if not canOverlay() or not visible(p) then return end
-        UI.edit=not UI.edit;resetScroll();repaint()
-    end,true)
+        hideTip(self)
+        -- Leave the normal scroll position and collapse preferences alone.
+        if not UI.edit then UI.normalOffset=UI.offset;resetScroll()
+        else UI.offset=UI.normalOffset or 0;UI.normalOffset=nil end
+        UI.edit=not UI.edit;UI.layout=nil;repaint()
+    end)
     local normal=button(p,"Blizzard",function()
         if not canOverlay() or not visible(p) then return end
         UI.stockMode=true;UI.edit=false;resetScroll();refresh()
@@ -321,13 +495,15 @@ local function create(pane)
         if not (canOverlay() and visible(p) and UI.edit) then return end
         local o,g=owner()
         if o and o==UI.owner and g==UI.guid then
-            o.characterStatsHidden=nil;resetScroll();repaint()
+            o.characterStatsHidden=nil;UI.layout=nil;resetScroll();repaint()
         end
     end)
-    p.edit,p.normal,p.restore=edit,normal,restore
-    p:SetScript("OnMouseWheel",function(_,d) if number(d) then scrollBy(d>0 and -3 or 3) end end)
+    p.gear,p.normal,p.restore=gear,normal,restore
+    p:SetScript("OnMouseWheel",function(_,d)
+        if number(d) then scrollBy(d>0 and -(UI.wheelStep or 28) or (UI.wheelStep or 28)) end
+    end)
     p:SetScript("OnSizeChanged",function(_,w,h)
-        if UI.groups and canOverlay() and number(w) and number(h) and w>=158 and h>=177 then
+        if not UI.settingBounds and UI.groups and canOverlay() and number(w) and number(h) and w>=158 and h>=177 then
             p:Show();repaint()
         end
     end)
@@ -350,121 +526,239 @@ local function create(pane)
         if not canOverlay() then return end
         UI.stockMode=false;resetScroll();refresh()
     end,true)
-    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,5);returnTo:SetSize(82,21)
+    returnTo:SetPoint("BOTTOMLEFT",pane,"BOTTOMLEFT",8,3);returnTo:SetSize(82,21)
     returnTo:SetFrameLevel(pane:GetFrameLevel()+13)
     returnTo:Hide()
     UI.returnTo=returnTo
+    setPanelBounds(p)
 end
 
-repaint=function()
-    local p=UI.panel
-    if not (p and UI.groups) then return end
-    local w,h=call(p.GetWidth,p),call(p.GetHeight,p)
-    if not (number(w) and number(h) and w>=158 and h>=177) then p:Hide();return end
-    place(p.header,p,0,2,w,68)
-    labelAt(p.kicker,p,10,5,w-20,14,"NQT / CHARACTER")
-    labelAt(p.title,p,10,20,w-65,24,UI.edit and "Choose stats" or "Attributes")
-    labelAt(p.description,p,10,47,w-84,16,UI.edit and "Check what to show" or "Character sheet")
-    place(p.edit,p,w-49,20,40,23);p.edit.text:SetText(UI.edit and "Done" or "Edit")
-    local side=p[UI.edit and "restore" or "normal"]
+local function layout(p,w,h,scale,density)
+    local gap=floor(4*density+.5)
+    local pad=max(6,floor(9*density+.5))
+    local inner=w-2*pad
+    for _,f in ipairs({p.footer,p.empty,p.restore.text,p.normal.text,p.measure.label,p.measure.value,p.measure.heading}) do
+        resizeFont(f,scale)
+    end
+    local gearSize=max(22,floor(23*math.sqrt(scale*density)+.5))
+    local headHeight=gearSize+2*gap
+    local footerH=max(lineHeight(p.footer),lineHeight(p.normal.text))+gap*2
+    local bodyY=headHeight+gap
+    local footY=h-footerH
+    local bodyH=max(1,footY-bodyY-gap)
+    local scrollW=11
+    place(p.header,p,0,2,w,headHeight)
+    place(p.gear,p,w-pad-gearSize,gap,gearSize,gearSize)
+    paintGear(p.gear,gearSize,UI.edit)
+    place(p.viewport,p,pad,bodyY,inner,bodyH)
+    place(p.slider,p,w-pad-scrollW,bodyY,scrollW,bodyH)
     p.restore:SetShown(UI.edit);p.normal:SetShown(not UI.edit)
-    place(side,p,w-73,45,64,20)
+    local side=UI.edit and p.restore or p.normal
+    local sideW=fitText(side.text,UI.edit and "Reset" or "Blizzard",UI.edit and nil or "Stock",inner*.50)+2*gap+8
+    place(side,p,w-pad-sideW,footY+gap-1,sideW,footerH-gap)
+    p.footerDot:ClearAllPoints();p.footerDot:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",pad,max(2,footerH*.5-2))
+    local footerW=max(1,inner-sideW-9-gap)
+    labelAt(p.footer,p,pad+9,footY,footerW,footerH)
+
+    local prefs,collapsed=settings(),field(UI.owner,"characterStatsCollapsed")
     local list,enabled,hidden={},0,0
-    local prefs=settings()
     for _,g in ipairs(UI.groups) do
         local began=false
+        local folded=not UI.edit and field(collapsed,g.key)==true
         for _,r in ipairs(g.rows) do
             local off=field(prefs,r.key)==true
             if r.available then
                 if off then hidden=hidden+1 else enabled=enabled+1 end
             end
             if UI.edit or r.available and not off then
-                if not began then list[#list+1]={category=g.name};began=true end
-                list[#list+1]=r
+                if not began then list[#list+1]={category=g.name,categoryKey=g.key,collapsed=folded};began=true end
+                if not folded then
+                    list[#list+1]={key=r.key,label=r.label,value=r.value,detail=r.detail,more=r.more,available=r.available,off=off}
+                end
             end
         end
     end
-    local rowH=(w<220 or UI.edit) and 30 or 24
-    local count=max(1,min(32,floor((h-101)/rowH)))
-    UI.view,UI.limit=list,max(0,#list-count)
+    local footer=UI.edit and ("%d shown · %d hidden"):format(enabled,hidden) or ("WoW values · %d stats"):format(enabled)
+    local compact=UI.edit and ("%d/%d on"):format(enabled,enabled+hidden) or ("%d stats"):format(enabled)
+    fitText(p.footer,footer,compact,footerW)
+    p.empty:SetShown(#list==0)
+    if #list==0 then
+        local emptyText="No active stats selected"
+        local emptyH=wrappedHeight(p.empty,emptyText,inner-2*gap)
+        labelAt(p.empty,p.viewport,gap,gap,inner-2*gap,min(emptyH,bodyH-gap))
+    end
+
+    local colGap=2*gap+4
+    local checkSize=max(13,floor(15*math.sqrt(scale*density)+.5))
+    local rowGap=max(1,floor(2*density+.5))
+    local meter=p.measure
+    local function measureRows(wide)
+        local y=0
+        local rowPad=max(2,gap-1)
+        local nameL=max(5,gap+2)
+        for _,r in ipairs(list) do
+            r.y=y
+            if r.category then
+                r.headX=UI.edit and nameL or nameL+15
+                r.headH=wrappedHeight(meter.heading,r.category,wide-r.headX-nameL)
+                r.h=r.headH+2*rowPad
+            else
+                local labelX=nameL+(UI.edit and checkSize+gap or 0)
+                local free=wide-labelX-nameL
+                local val=r.value or "—"
+                r.labelX,r.val,r.textY=labelX,val,rowPad
+                meter.label:SetText(r.label);meter.value:SetText(val)
+                local wantedValue,wantedLabel=width(meter.value)+1,width(meter.label)+1
+                local statusW=min(free*.54,max(26*density,wantedValue))
+                local compactMode=wantedLabel+statusW+gap>free and wantedLabel>free-statusW-gap
+                if compactMode then
+                    r.labelW,r.valueW=free,free
+                    r.labelH=wrappedHeight(meter.label,r.label,free)
+                    r.valueH=wrappedHeight(meter.value,val,free)
+                    r.valueX,r.valueY=labelX,rowPad+r.labelH+max(1,rowGap-1)
+                    r.h=r.valueY+r.valueH+rowPad
+                else
+                    r.labelW,r.valueW=free-statusW-gap,statusW
+                    r.labelH=wrappedHeight(meter.label,r.label,r.labelW)
+                    r.valueH=wrappedHeight(meter.value,val,statusW)
+                    r.valueX,r.valueY=wide-nameL-statusW,rowPad
+                    r.h=max(r.labelH,r.valueH)+2*rowPad
+                end
+                if UI.edit then r.h=max(r.h,checkSize+2*rowPad) end
+            end
+            y=y+r.h+rowGap
+        end
+        local height=max(0,y-rowGap)
+        if not p.wide or #list<2 then return height end
+        -- Keep categories contiguous. Prefer the natural section break with
+        -- the shortest taller column; ties leave the first column fuller.
+        local split,tall
+        for i,r in ipairs(list) do
+            if i>1 and r.category then
+                local left=max(0,r.y-rowGap)
+                local span=max(left,height-r.y)
+                if not tall or span<tall or span==tall and i>split then split,tall=i,span end
+            end
+        end
+        -- If all rows belong to one section, keep its heading with the
+        -- section in the left column rather than inventing another header.
+        if not split then return height end
+        local cutoff=list[split].y
+        for i=split,#list do local r=list[i];r.col=2;r.y=r.y-cutoff end
+        return tall
+    end
+    local function measure(gutter)
+        local allW=inner-gutter
+        local width=p.wide and floor((allW-colGap)*.5) or allW
+        for _,r in ipairs(list) do r.col=1 end
+        return measureRows(width),width
+    end
+    -- Measure with a reserved gutter first. Rows can only become shorter
+    -- without that gutter, so this decision never oscillates on repaint.
+    local total,rowWidth=measure(scrollW+gap)
+    if total<=bodyH then total,rowWidth=measure(0) end
+    p.columnDivider:SetShown(p.wide)
+    if p.wide then place(p.columnDivider,p.viewport,rowWidth+floor(colGap*.5),0,1,bodyH) end
+    local l={w=w,h=h,font=scale,density=density,rows=list,total=total,bodyH=bodyH,cardW=rowWidth,checks=checkSize,
+        columnSpan=rowWidth+colGap}
+    UI.layout=l
+    return l
+end
+
+repaint=function()
+    local p=UI.panel
+    if not (p and UI.groups) then return end
+    setPanelBounds(p)
+    local w,h=call(p.GetWidth,p),call(p.GetHeight,p)
+    if not (number(w) and number(h) and w>=158 and h>=177) then p:Hide();return end
+    local scale=settingScale("characterStatsTextScale",100,160)
+    local density=settingScale("characterStatsLayoutScale",85,150)
+    local l=UI.layout
+    if not l or l.w~=w or l.h~=h or l.font~=scale or l.density~=density then l=layout(p,w,h,scale,density) end
+    local list=l.rows
+    UI.view,UI.limit=list,max(0,l.total-l.bodyH)
+    if UI.categoryAnchor then
+        for _,r in ipairs(list) do
+            if r.categoryKey==UI.categoryAnchor.key then UI.offset=r.y+UI.categoryAnchor.delta;break end
+        end
+        UI.categoryAnchor=nil
+    end
     UI.offset=max(0,min(UI.limit,UI.offset))
-    local scrollbar=UI.limit>0
+    UI.wheelStep=max(12,min(floor(l.bodyH*.65),floor(l.checks*1.7)))
     UI.settingScroll=true
     p.slider:SetMinMaxValues(0,max(1,UI.limit));p.slider:SetValue(UI.limit-UI.offset)
-    p.slider:SetShown(scrollbar)
+    p.slider:SetShown(UI.limit>0)
     UI.settingScroll=nil
-    if scrollbar then place(p.slider,p,w-15,75,11,max(22,h-106)) end
-    p.footerDot:ClearAllPoints();p.footerDot:SetPoint("BOTTOMLEFT",p,"BOTTOMLEFT",11,13)
-    labelAt(p.footer,p,20,h-25,w-27,19,UI.edit and ("%d shown  /  %d hidden"):format(enabled,hidden)
-        or ("WoW values  ·  %d stats"):format(enabled))
-    p.empty:SetShown(#list==0)
-    if #list==0 then labelAt(p.empty,p,12,94,w-24,23,"No active stats selected") end
-    local countNow=min(count,#list-UI.offset)
-    for i=1,countNow do
-        local f=p.cards[i]
-        if not f then f=makeCard(p);p.cards[i]=f end
-        local r=list[UI.offset+i]
-        local cardW=w-(scrollbar and 28 or 18)
-        local y=74+(i-1)*rowH
-        place(f,p,9,y,cardW,rowH-2)
-        f.data=r
-        f:Show()
-        f.heading:SetShown(r.category~=nil)
-        f.label:SetShown(r.key~=nil);f.value:SetShown(r.key~=nil)
-        f.mark:SetShown(r.category~=nil)
-        f.check:SetShown(UI.edit and r.key~=nil)
-        f:EnableMouse(r.key~=nil)
-        if r.category then
-            f.color=header
-            place(f.mark,f,0,4,2,13)
-            labelAt(f.heading,f,8,1,cardW-14,rowH-4,r.category)
-        else
-            local off=field(prefs,r.key)==true
-            f.color=off and black or (i%2==0 and card or header)
-            local checkPad=UI.edit and 22 or 0
-            if UI.edit then place(f.check,f,3,3,15,15);f.check:SetChecked(not off) end
-            local value=r.value or "—"
-            f.value:SetText(value)
-            local measured=number(call(f.value.GetUnboundedStringWidth,f.value)) or #value*5.3
-            local valueW=min(floor(cardW*.49),max(32,measured+5))
-            local left=7+checkPad
-            f.label:SetText(r.label)
-            local labelW=number(call(f.label.GetUnboundedStringWidth,f.label)) or #r.label*5.3
-            if rowH>=30 and labelW>cardW-17-checkPad-valueW then
-                labelAt(f.label,f,left,1,cardW-left-6,14)
-                labelAt(f.value,f,left,14,cardW-left-6,13)
+    local used=0
+    for _,r in ipairs(list) do
+        if r.y+r.h>UI.offset and r.y<UI.offset+l.bodyH then
+            used=used+1
+            local f=p.cards[used]
+            if not f then f=makeCard(p.viewport);p.cards[used]=f end
+            if f.data and f.data~=r then hideTip(f);hideTip(f.check) end
+            resizeFont(f.heading,scale);resizeFont(f.label,scale);resizeFont(f.value,scale)
+            place(f,p.viewport,(r.col-1)*l.columnSpan,r.y-UI.offset,l.cardW,r.h)
+            f.data=r
+            f:Show()
+            f.heading:SetShown(r.category~=nil)
+            f.label:SetShown(r.key~=nil);f.value:SetShown(r.key~=nil);f.mark:SetShown(r.category~=nil)
+            f.check:SetShown(UI.edit and r.key~=nil)
+            f:EnableMouse(r.key~=nil or r.category~=nil and not UI.edit)
+            for _,t in ipairs(f.chevron) do t:Hide() end
+            if r.category then
+                f.color=header
+                place(f.mark,f,0,3,2,max(1,r.h-6))
+                wrap(f.heading,true)
+                labelAt(f.heading,f,r.headX,(r.h-r.headH)*.5,l.cardW-r.headX-5,r.headH,r.category)
+                drawChevron(f,r,UI.edit)
             else
-                labelAt(f.label,f,left,1,cardW-17-checkPad-valueW,rowH-4)
-                labelAt(f.value,f,cardW-valueW-7,1,valueW,rowH-4)
+                f.color=r.off and black or (used%2==0 and card or header)
+                if UI.edit then
+                    place(f.check,f,2,(r.h-l.checks)*.5,l.checks,l.checks);f.check:SetChecked(not r.off)
+                end
+                wrap(f.label,true);wrap(f.value,true)
+                labelAt(f.label,f,r.labelX,r.textY,r.labelW,r.labelH,r.label)
+                labelAt(f.value,f,r.valueX,r.valueY,r.valueW,r.valueH,r.val)
+                f.label:SetTextColor(unpack((r.off or not r.available) and muted or light))
+                f.value:SetTextColor(unpack((r.off or not r.available) and muted or bronze))
             end
-            f.label:SetTextColor(unpack((off or not r.available) and muted or light))
-            f.value:SetTextColor(unpack((off or not r.available) and muted or bronze))
+            fill(f.bg,f.color)
         end
-        fill(f.bg,f.color)
     end
-    for i=countNow+1,#p.cards do
+    for i=used+1,#p.cards do
         local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
     end
 end
 
-refresh=function()
+refresh=function(nativeUpdated)
     if UI.refreshing then return end
     local o,g=owner()
     if not (canOverlay() and o) then release();return end
     if UI.owner~=o or UI.guid~=g then
         UI.owner,UI.guid=o,g
-        UI.stockMode,UI.edit=false,false;resetScroll();release()
+        UI.stockMode,UI.edit,UI.normalOffset,UI.categoryAnchor=false,false,nil,nil;resetScroll();release()
     end
     if UI.stockMode then
         release()
-        if UI.returnTo then UI.returnTo:Show() end
+        if UI.returnTo then
+            local scale=settingScale("characterStatsTextScale",100,160)
+            local density=settingScale("characterStatsLayoutScale",85,150)
+            resizeFont(UI.returnTo.text,scale)
+            local w=number(call(UI.stock.GetWidth,UI.stock)) or 200
+            UI.returnTo:SetSize(min(w-16,width(UI.returnTo.text)+12*density),min(25,lineHeight(UI.returnTo.text)+4*density))
+            UI.returnTo:Show()
+        end
         return
     end
+    local raw=field(UI.stock,"elementData")
+    -- Sliders only reflow the existing snapshot. The real stock update
+    -- callback can repeat with the same table, so it forces a fresh read.
+    if not nativeUpdated and UI.groups and raw==UI.raw then repaint();return end
     UI.refreshing=true
     local groups,index,live=readNative(UI.stock)
     if groups then
         if not UI.panel then create(UI.stock) end
-        UI.groups,UI.index,UI.live=groups,index,live
+        UI.groups,UI.index,UI.live,UI.layout,UI.raw=groups,index,live,nil,raw
         UI.returnTo:Hide()
         UI.panel:Show()
         repaint()
@@ -482,15 +776,25 @@ local function attach()
     -- Native post-update is the authoritative point; no OnUpdate, timer,
     -- native reinitialization, equipment interactions, or parallel stat polling.
     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
-        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh() end
+        if self==UI.stock and isEnabled() and hasVisibleOwner() then refresh(true) end
     end)
     if not ok then return end
     UI.stock=pane
     pane:HookScript("OnShow",function() if isEnabled() then refresh() end end)
     pane:HookScript("OnHide",function() if isEnabled() then release() end end)
+    local function shifted()
+        if canOverlay() and UI.panel and not UI.stockMode then
+            if UI.groups then UI.panel:Show();repaint() else refresh() end
+        end
+    end
+    pane:HookScript("OnSizeChanged",shifted)
+    character:HookScript("OnSizeChanged",shifted)
+    if type(_G.UpdateUIPanelPositions)=="function" then
+        pcall(hooksecurefunc,"UpdateUIPanelPositions",shifted)
+    end
     character:HookScript("OnHide",function()
         if isEnabled() then
-            UI.stockMode,UI.edit=false,false;resetScroll();release()
+            UI.stockMode,UI.edit,UI.normalOffset,UI.categoryAnchor=false,false,nil,nil;resetScroll();release()
         end
     end)
     return true
@@ -506,7 +810,7 @@ end
 function AT.RefreshCharacterStats()
     if not isEnabled() then
         if eventFrame then eventFrame:UnregisterAllEvents() end
-        UI.owner,UI.guid,UI.edit,UI.stockMode=nil,nil,false,false
+        UI.owner,UI.guid,UI.edit,UI.stockMode,UI.normalOffset,UI.categoryAnchor=nil,nil,false,false,nil,nil
         resetScroll();release()
         return
     end
@@ -518,6 +822,8 @@ function AT.RefreshCharacterStats()
     eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
+    eventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    eventFrame:RegisterEvent("UI_SCALE_CHANGED")
     if attach() then eventFrame:UnregisterEvent("ADDON_LOADED")
     else eventFrame:RegisterEvent("ADDON_LOADED") end
     refresh()

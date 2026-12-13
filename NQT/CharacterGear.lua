@@ -61,12 +61,57 @@ local function norm(s)
     local out=s:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("^%s+",""):gsub("%s+$","")
     if out~="" then return out end
 end
-local function noteFont(parent,sz)
-    local label=parent:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+local function points(key,default,lo,hi)
+    local value=field(AT.db,key)
+    if type(value)~="number" or value~=value then return default end
+    return math.floor(math.max(lo,math.min(hi,value))+.5)
+end
+local function sizeFont(label,sz)
     local file=safe(label.GetFont,label)
-    if file and label.SetFont then label:SetFont(file,sz,"OUTLINE") end
+    if type(file)=="string" and label.SetFont then label:SetFont(file,sz,"OUTLINE") end
+end
+local function noteFont(parent)
+    local label=parent:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
     return label
+end
+local function widthOf(label,s)
+    label:SetText(s)
+    local width=safe(label.GetUnboundedStringWidth,label)
+    return type(width)=="number" and width or 0
+end
+local function countRows(label,caption,width)
+    local count=0
+    for para in (caption.."\n"):gmatch("(.-)\n") do
+        local line
+        for word in para:gmatch("%S+") do
+            local nextText=line and line.." "..word or word
+            if widthOf(label,nextText)>width-1 then
+                if not line or widthOf(label,word)>width-1 then return math.huge end
+                count=count+1;line=word
+            else line=nextText end
+        end
+        count=count+1
+    end
+    return count
+end
+local function fit(label,caption,size,width,lines)
+    local font=size
+    if caption~="" then
+        for i=size,9,-1 do
+            sizeFont(label,i);font=i
+            if countRows(label,caption,width)<=lines then break end
+        end
+    else sizeFont(label,size) end
+    label:SetText(caption)
+    if label.SetMaxLines then label:SetMaxLines(lines) end
+    return font
+end
+local function warningCaption(caption)
+    -- Native weapon slots are close together. Break at the word boundary
+    -- instead of showing the old ambiguous "Miss..." on the first line.
+    if caption:match("^Missing ") then return (caption:gsub("^Missing ","Missing\n",1)) end
+    return caption
 end
 local function make(slot)
     local overlay=CreateFrame("Frame",nil,UIParent)
@@ -78,12 +123,11 @@ local function make(slot)
     local badge=overlay:CreateTexture(nil,"ARTWORK")
     badge:SetColorTexture(.018,.020,.026,.91)
     badge:SetSize(28,13);badge:SetPoint("BOTTOM",overlay,"BOTTOM",0,2)
-    local value=noteFont(overlay,11)
+    local value=noteFont(overlay)
     value:SetPoint("CENTER",badge,"CENTER",0,.5);value:SetTextColor(1,.86,.55)
-    local detail=noteFont(overlay,10)
-    local secondary=noteFont(overlay,9)
+    local detail=noteFont(overlay)
+    local secondary=noteFont(overlay)
     detail:SetWordWrap(true);secondary:SetWordWrap(true)
-    if detail.SetMaxLines then detail:SetMaxLines(2);secondary:SetMaxLines(2) end
     overlay:Hide()
     return {frame=overlay,value=value,badge=badge,detail=detail,secondary=secondary,slot=slot}
 end
@@ -104,32 +148,53 @@ local function scaleFor(slot)
     if ratio and ratio>=.3 and ratio<=3 then return ratio end
     return 1
 end
-local function setup(ui,side,dual)
+local function setup(ui,side,levelText,primary,gemText,missing,ilvlSize,noteSize)
     local f=ui.frame
     f:SetScale(scaleFor(ui.slot))
     ui.detail:ClearAllPoints();ui.secondary:ClearAllPoints()
+    local slotWidth=safe(ui.slot.GetWidth,ui.slot)
+    if type(slotWidth)~="number" or slotWidth<26 or slotWidth>70 then slotWidth=40 end
+    local badgeWidth=math.min(slotWidth-2,math.max(23,math.ceil(ilvlSize*2.30)))
+    local badgeFont=fit(ui.value,levelText,ilvlSize,badgeWidth-4,1)
+    ui.badge:SetSize(badgeWidth,badgeFont+3)
+
+    local dual=primary~="" and gemText~=""
     if side=="bottom" then
-        -- Native weapon buttons are only six pixels apart. Give each its
-        -- own above-slot two-line lane instead of crossing a neighbor.
-        local w=safe(ui.slot.GetWidth,ui.slot)
-        w=type(w)=="number" and math.max(27,math.min(52,w+3)) or 41
-        ui.detail:SetSize(w,22)
-        ui.secondary:SetSize(w,22)
+        -- Stay within each button's individual lane. The first seven units
+        -- above the button belong to Blizzard's native socket display.
+        local width=math.min(73,slotWidth+3)
+        local caption=primary~="" and primary or gemText
+        if missing or primary=="" then caption=warningCaption(caption) end
+        local rows=(missing or primary=="") and 2 or 3
+        local mainFont=fit(ui.detail,caption,noteSize,width,rows)
+        local gemFont=fit(ui.secondary,dual and warningCaption(gemText) or "",noteSize,width,2)
+        local bottom=9
+        local gemHeight=2*(gemFont+2)
+        ui.detail:SetSize(width,rows*(mainFont+2))
+        ui.secondary:SetSize(width,gemHeight)
         ui.detail:SetJustifyH("CENTER");ui.secondary:SetJustifyH("CENTER")
-        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and 20 or 1)
-        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,1)
+        ui.detail:SetPoint("BOTTOM",f,"TOP",0,dual and (bottom+gemHeight+2) or bottom)
+        ui.secondary:SetPoint("BOTTOM",f,"TOP",0,bottom)
     else
         local left=side=="left"
-        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 5 or -5
+        local a,b,x=left and "LEFT" or "RIGHT",left and "RIGHT" or "LEFT",left and 15 or -15
         local head,hand=CharacterHeadSlot,CharacterHandsSlot
         local insideL=safe(head and head.GetRight,head)
         local insideR=safe(hand and hand.GetLeft,hand)
-        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-6)
-        local width=available and math.max(33,math.min(99,available)) or 99
-        ui.detail:SetSize(width,22);ui.secondary:SetSize(width,13)
+        local available=type(insideL)=="number" and type(insideR)=="number" and insideR>insideL and math.floor((insideR-insideL)/2-17)
+        local width=available and math.max(25,math.min(125,available)) or 105
+        local caption=primary~="" and primary or gemText
+        -- In dual alerts keep each full phrase on its own line whenever
+        -- possible. Trimming the font to fit keeps neighboring slots clear.
+        local mainRows=dual and 1 or 2
+        local aSize=fit(ui.detail,caption,noteSize,width,mainRows)
+        local bSize=fit(ui.secondary,dual and gemText or "",noteSize,width,1)
+        local mainHeight=mainRows*(aSize+2)
+        local gemHeight=bSize+2
+        ui.detail:SetSize(width,mainHeight);ui.secondary:SetSize(width,gemHeight)
         ui.detail:SetJustifyH(a);ui.secondary:SetJustifyH(a)
-        ui.detail:SetPoint(a,f,b,x,dual and 5 or 0)
-        ui.secondary:SetPoint(a,f,b,x,-8)
+        ui.detail:SetPoint(a,f,b,x,dual and (gemHeight/2+1) or 0)
+        ui.secondary:SetPoint(a,f,b,x,-mainHeight/2-1)
     end
 end
 local function eligible(token,link,iLevel)
@@ -186,6 +251,8 @@ local function paint()
     local checkLevel,checkDetail=toggles()
     if not (checkLevel or checkDetail) or not shown(paper) or combat() then hide();return end
     local rules=checkDetail and knownRules()
+    local ilvlSize=points("characterGearILVLTextSize",12,9,16)
+    local noteSize=points("characterEnhancementTextSize",11,9,15)
     local oldItems=items
     items={}
     for _,known in ipairs(slots) do
@@ -218,16 +285,19 @@ local function paint()
             if not ui then ui=make(button);displays[token]=ui end
             local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
             local dual=label~=nil and gemText~=nil
+            local levelText=badge and tostring(badge) or ""
             local hostWidth=safe(CharacterFrameLeftPaneHost and CharacterFrameLeftPaneHost.GetWidth,CharacterFrameLeftPaneHost)
-            local signature=(side or "")..":"..tostring(dual)..":"..tostring(scaleFor(button))..":"..tostring(hostWidth)
-            if ui.layout~=signature then setup(ui,side,dual);ui.layout=signature end
-            ui.value:SetText(badge and tostring(badge) or "")
+            local signature=table.concat({side,tostring(scaleFor(button)),tostring(hostWidth),ilvlSize,noteSize,
+                levelText,label or "",gemText or "",missing and "missing" or "known"},"\031")
+            if ui.layout~=signature then
+                setup(ui,side,levelText,label or "",gemText or "",missing,ilvlSize,noteSize)
+                ui.layout=signature
+            end
             ui.badge:SetShown(not not badge);ui.value:SetShown(not not badge)
-            ui.detail:SetText(label or gemText or "")
-            ui.detail:SetTextColor((missing or not label) and 1 or .72,(missing or not label) and .57 or .91,(missing or not label) and .37 or .84)
+            if missing or not label then ui.detail:SetTextColor(1,.39,.44)
+            else ui.detail:SetTextColor(.50,.96,.58) end
             ui.detail:SetShown(not not (label or gemText))
-            ui.secondary:SetText(dual and gemText or "")
-            ui.secondary:SetTextColor(1,.57,.37);ui.secondary:SetShown(dual)
+            ui.secondary:SetTextColor(1,.39,.44);ui.secondary:SetShown(dual)
             ui.frame:Show()
         elseif ui then ui.frame:Hide() end
     end

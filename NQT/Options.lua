@@ -390,7 +390,7 @@ local function buildPanel()
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
                 refreshPanel()
                 return
-            elseif key == "characterStatsEdit" then
+            elseif key == "characterStatsEdit" or key == "characterStatsWide" then
                 if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
                 refreshPanel()
                 return
@@ -427,18 +427,19 @@ local function buildPanel()
         shellText(card,label,13,-12,14,{.95,.75,.42})
         return card
     end
-    characterCard(-66,-223,"EQUIPPED GEAR")
-    characterCard(-237,-358,"STATS & LAYOUT")
-    option(character,"characterGearILVL","Enable Ilvl on Gear",-22,
+    characterCard(-66,-241,"EQUIPPED GEAR")
+    characterCard(-251,-434,"STATS & LAYOUT")
+    option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
         "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
-    shellText(character,"Item level on each equipped icon.",61,-129,13,{.78,.72,.61})
-    option(character,"characterShowEnchants","Enable Show Enchants",-69,
-        "Show enchant names beside equipped gear. Flag missing enchants or gems only when the item's eligibility or open socket is known.",26,500)
-    shellText(character,"Enchant names and verified missing enhancements.",61,-184,13,{.78,.72,.61})
-    option(character,"characterStatsEdit","Enable Stats Edit",-164,
-        "Replace the Character stats pane with NQT's customizable view. Use Edit Stats in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
-    shellText(character,"Turn off to return to WoW's default stats panel.",61,-296,13,{.78,.72,.61})
-    shellText(character,"These options affect your Character window, not the group item-level list.",20,-378,13,{.78,.72,.61})
+    option(character,"characterShowEnchants","Enable Show Enchants",-55,
+        "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500)
+    shellText(character,"Green: applied enchant. Red: missing enchant or gem.",61,-169,13,{.78,.72,.61})
+    option(character,"characterStatsEdit","Enable Stats Edit",-176,
+        "Turn on NQT's customizable Character stats pane. Use the gear at the top of the stats panel to choose what is shown. Turning this off restores the default pane.",26,500)
+    option(character,"characterStatsWide","Enable Wide Stat Panel",-207,
+        "Use two columns when the custom stats panel has room to extend right. Only affects the Character window while Enable Stats Edit is on.",26,500)
+    shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
+    shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
     local classNames={"Smart Buff","Hunter","Paladin","Warlock"}
     local classHelp={
@@ -664,6 +665,20 @@ local function buildPanel()
         end)
     end
     -- Direct entry lets a Hunter choose an exact stack count.
+    local function applyCharacterGearSizes()
+        if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
+    end
+    local function applyCharacterStatsSizes()
+        if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
+    end
+    sizeSlider("characterGearILVLTextSize","Item level text",-105,9,16,1,12," pt",
+        "Change the size of the item level on each equipped gear icon.",applyCharacterGearSizes,26,224,character)
+    sizeSlider("characterEnhancementTextSize","Enchant & gem text",-105,9,15,1,11," pt",
+        "Change the text size of enhancements and their warnings beside equipment.",applyCharacterGearSizes,305,224,character)
+    sizeSlider("characterStatsTextScale","Stats text size",-246,100,160,5,100,"%",
+        "Resize text throughout the custom stats panel, including labels, values and controls.",applyCharacterStatsSizes,26,224,character)
+    sizeSlider("characterStatsLayoutScale","Stats layout size",-246,85,150,5,100,"%",
+        "Resize row spacing and controls within the custom stats pane without changing the WoW window.",applyCharacterStatsSizes,305,224,character)
     local function ammoThreshold(key,y,fallback,help,refresh)
         shellText(hunter,"Ammo at or below",19,controlY(y)-6,13,{.87,.78,.62})
         local input=CreateFrame("EditBox",nil,hunter,"InputBoxTemplate")

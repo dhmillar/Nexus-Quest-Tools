@@ -9524,6 +9524,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
         end
     end
+    local function otherDungeonPlans(activity,primary)
+        if not primary then return end
+        local choices,seen={},{}
+        local key=primary.token and primary.token.placeID
+        if key then seen[key]=true end
+        for _,p in ipairs(activity.ranked or {}) do
+            local t,step=p.token,p.steps and p.steps[1]
+            if p.id~=primary.id and p.kind=="dungeon" and p.stage=="prep" and p.disposition=="actionable"
+                and t and type(t.placeID)=="string" and not seen[t.placeID] and step and step.kind=="pickup" then
+                seen[t.placeID]=true
+                local options={}
+                for _,alt in ipairs(activity.prepOptions and activity.prepOptions[p.id] or {}) do
+                    options[#options+1]=dungeonBoardCard(alt)
+                end
+                choices[#choices+1]={plan=dungeonBoardCard(p),pickups=options,
+                    different=activity.prepDifferentContacts and activity.prepDifferentContacts[p.id]}
+            end
+        end
+        if #choices>0 then return choices end
+    end
     function frame:RefreshPlanBoard()
         if not (planBoard and planBoard:IsShown()) then return end
         local zones=self.activityBoardZones
@@ -9678,6 +9698,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             d.reason=AT.FormatLevelingDecisionLine(r) or d.reason
         end
         d.prepOptions,d.prepDifferentContacts=dungeonOptions,differentContacts
+        -- Expose independently actionable dungeon pickups, not estimated
+        -- routes/entry or extra XP. The recommended card does not move.
+        d.otherDungeonPlans=otherDungeonPlans(activity,dungeonPlan)
         d.payout=activity and activity.payout
         if d.payout and not d.winner then table.insert(d.alternatives,1,d.payout) end
         d.bagPlans=activity and activity.bags

@@ -12032,6 +12032,10 @@ local orgrimmarUndercityStages={
     [9455653]="",
 }},
 }
+-- The existing path-285 endpoints have only an outbound dry witness.
+-- This object tags the exact direct OpenMap stage, not the inland option
+-- or the reverse from Orgrimmar's layered platform.
+local directPath285={world=0,i=-1566,j=24,walk=gromgolSignedStage,direct285=true}
 local function zeppelinPortRule(from,goal)
     if not from or not goal then return end
     local earlier=gromgolUndercityStages[from.map]
@@ -12080,7 +12084,8 @@ local function briefingZeppelinScope(rule,from,goal)
     local p=projectOut(worldID,x,y,from.map,true)
     if not p or abs(p.x-from.x)>1e-7 or abs(p.y-from.y)>1e-7 then return end
     local witness=AT.GetGromgolUndercityStageWitness
-    if rule.station then witness=AT.GetOrgrimmarUndercityStageWitness end
+    if rule.direct285 then witness=AT.GetGromgolOrgrimmarDirectStageWitness
+    elseif rule.station then witness=AT.GetOrgrimmarUndercityStageWitness end
     local raw=call(witness,from,goal)
     if not raw or issecretvalue and issecretvalue(raw) or not rawequal(maps,C_Map)
         or not rawequal(character,AT.char) or not rawequal(db,AT.db) or not rawequal(body,UnitPosition)
@@ -12147,7 +12152,13 @@ local function gromgolScope(from,goal)
             or not approachSafe(target,h,goal,a,b) then return end
     end
     local raw=call(AT.GetGromgolStagePinWitness,goal,from,inland)
-    if not plain(raw) or type(raw)~="table" then return end
+    if not plain(raw) or type(raw)~="table" then
+        if not inland then
+            local present=call(C_Map.HasUserWaypoint)
+            if plain(present) and present==false then return briefingZeppelinScope(directPath285,from,goal) end
+        end
+        return
+    end
     return D,i,j,order,raw,x,y
 end
 
@@ -12199,7 +12210,7 @@ local function gromgolStagePath(from,goal)
     if d~=D or a~=A or b~=B or again~=order or not sameZeppelinOpenAuthority(raw,latest) then return end
     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
         gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
-            atlas=rule and D or nil,tiles=rule and D.tiles or nil}}
+            atlas=rule and D or nil,tiles=rule and D.tiles or nil,direct285=rule==directPath285 or nil}}
 end
 
 function AT.IsGromgolWalkStageCurrent(path,from)
@@ -12214,7 +12225,7 @@ function AT.IsAtGromgolWalkStage(from,goal)
     local d,_,_,_,_,x,y,rule=gromgolScope(from,goal)
     if not d then return false end
     local A,B=((rule and rule.i or -1566)+.5)*TILE/67,((rule and rule.j or 24)+.5)*TILE/67
-    return (x-A)^2+(y-B)^2<=6^2,rule and (rule.station or (rule.goal==1420 and "Undercity" or "Grom'gol")),
+    return (x-A)^2+(y-B)^2<=6^2,rule and not rule.direct285 and (rule.station or (rule.goal==1420 and "Undercity" or "Grom'gol")),
         rule and rule.master
 end
 
