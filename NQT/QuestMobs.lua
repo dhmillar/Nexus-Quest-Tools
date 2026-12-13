@@ -4599,6 +4599,97 @@ local rankDungeonItemActors={
         {9938,"Magmus",12162},
     }},
 }
+local function rankItemActorNames(p)
+    local names,ids={},{}
+    for _,source in ipairs(p[11]) do
+        local actual=mob(source[1])
+        if not actual or normalize(actual[1])==normalize(source[2]) then
+            names[#names+1]=source[2]
+            ids[source[2]]=source[1]
+        end
+    end
+    if #names>0 then return names,ids end
+end
+
+-- Current English Forever outdoor collection roles, verified against the
+-- exact creature item flags and quest objectives in b71346 (Efficient Games,
+-- CC BY 4.0). No spawn, route, or drop rate is inferred by this table.
+local rankOutdoorItemActors={
+    [20]={"Blackrock Menace",44,"ffffffffffffffff",380091,10,3014,"Alliance",0,false,"battleworn axe",{
+        {4065,"Blackrock Sentry",6029},
+        {4462,"Blackrock Hunter",6031},
+        {4464,"Blackrock Gladiator",6042},
+    }},
+    [91]={"Solomon's Law",44,"ffffffffffffffff",379960,10,1075,"Alliance",0,false,"shadowhide pendant",{
+        {431,"Shadowhide Slayer",493},
+        {579,"Shadowhide Assassin",550},
+    }},
+    [277]={"Fire Taboo",11,"ffffffffffffffff",380211,9,2611,"Alliance",0,false,"crude flint",{
+        {1010,"Mosshide Fenrunner",714},
+        {1013,"Mosshide Mystic",714},
+        {1014,"Mosshide Alpha",543},
+    }},
+    [429]={"Wild Hearts",130,"ffffffffffffffff",380369,3,3164,"Horde",0,false,"discolored worg heart",{
+        {1923,"Bloodsnout Worg",741},
+    }},
+    [464]={"War Banners",11,"ffffffffffffffff",381179,8,3337,"Alliance",0,false,"dragonmaw war banner",{
+        {1036,"Dragonmaw Centurion",4919},
+        {1038,"Dragonmaw Shadowwarder",4924},
+    }},
+    [733]={"Scrounging",3,"ffffffffffffffff",381428,7,4630,"Alliance",0,false,"scrap metal",{
+        {2715,"Dustbelcher Brute",10714},
+        {2716,"Dustbelcher Wyrmhunter",11548},
+        {2717,"Dustbelcher Mauler",1120},
+        {2718,"Dustbelcher Shaman",11545},
+        {2719,"Dustbelcher Lord",1120},
+        {2720,"Dustbelcher Ogre Mage",11546},
+    }},
+    [827]={"Skull Rock",14,"ffffffffffffffff",380845,6,4871,"Horde",0,false,"searing collar",{
+        {3199,"Burning Blade Cultist",4194},
+    }},
+    [81917]={"Chains That Bind",4,"ffffffffffffffff",448993,5,220214,"",0,false,"infernal chain link",{
+        {6009,"Shadowsworn Dreadweaver",6784},
+    }},
+    [86925]={"Toil and Trouble",16,"ffffffffffffffff",457571,1,235645,"",0,false,"legashi firewater recipe",{
+        {6202,"Legashi Hellcaller",2018},
+        {236867,"Legashi Soulstealer",11336},
+        {236874,"Legashi Hellraiser",6743},
+        {236876,"Legashi Blackguard",8575},
+    }},
+    [89001]={"Home on the Range",16,"55155555b1354c4d",459465,5,238463,"Alliance",0,false,"mosshoof hide",{
+        {8760,"Mosshoof Stag",2161},
+    }},
+    [91488]={"Home on the Range",16,"aa2aaaaa4e0ab3b2",462899,5,238463,"Horde",0,false,"mosshoof hide",{
+        {8760,"Mosshoof Stag",2161},
+    }},
+    [92014]={"Fox Hole",616,"55155555b1354c4d",473383,9,274586,"Alliance",0,false,"rustleaf fox tail",{
+        {249474,"Rustleaf Fox",131968},
+    }},
+    [92147]={"Highfeather Helper",616,"ffffffffffffffff",470470,18,268997,"",0,false,"wormwing pinfeather",{
+        {249473,"Sarinnia Wormwing",1350},
+    }},
+    [93833]={"Wicked Wisdom",616,"ffffffffffffffff",467556,5,262816,"",0,false,"intact owl body",{
+        {249053,"Hyjal Owl",10828},
+        {261914,"Tainted Hyjal Owl",144394},
+    }},
+    [98072]={"Crocs of the Sky",11,"ffffffffffffffff",476845,8,279385,"Alliance",0,false,"pristine crimson scale",{
+        {1044,"Flamesnorting Whelp",8712},
+    }},
+    [98815]={"Highland Hides",16732,"ffffffffffffffff",478750,4,284845,"Alliance",0,false,"thicket raptor hide",{
+        {260801,"Thicket Hunter",11316},
+    }},
+}
+function AT.GetRankQuestOutdoorLootActors(qid,item,o,list)
+    local p=pos(qid) and rankOutdoorItemActors[qid]
+    if not p or not pos(item) or item~=p[6] or not exactNativeLootItem(qid,item,o,list,p,p[10])
+        or #list~=1 or list[1]~=o or next(list)~=1 or next(list,1)~=nil then return end
+    for _,k in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+        local flag=o[k]
+        if not public(flag,"nil") and (not public(flag,"boolean") or flag==(k~="isAvailable")) then return end
+    end
+    return rankItemActorNames(p)
+end
+
 function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
     local p=pos(qid) and rankDungeonItemActors[qid]
     if not p or not pos(item) or item~=p[6] or not exactNativeLootItem(qid,item,o,list,p,p[10]) then return end
@@ -4623,19 +4714,11 @@ function AT.GetRankQuestDungeonLootActors(qid,item,o,list)
         end
         if not (foundHead and foundShipment) then return end
     elseif #list~=1 or list[1]~=o then return end
-    local names,ids={},{}
-    for _,source in ipairs(p[11]) do
-        local actual=mob(source[1])
-        if not actual or normalize(actual[1])==normalize(source[2]) then
-            names[#names+1]=source[2]
-            ids[source[2]]=source[1]
-        end
-    end
-    if #names>0 then return names,ids end
+    return rankItemActorNames(p)
 end
 
-function AT.GetRankQuestDungeonLootPortrait(qid,item,npc,key)
-    local p=pos(qid) and rankDungeonItemActors[qid]
+function AT.GetRankQuestAuthoredItemPortrait(qid,item,npc,key)
+    local p=pos(qid) and (rankDungeonItemActors[qid] or rankOutdoorItemActors[qid])
     if not p or not pos(item) or item~=p[6] then return end
     local build,version=cohortClientBuild()
     if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
@@ -7022,6 +7105,8 @@ local authoredRankQuestItemActors={
 function AT.GetRankQuestAuthoredItemSources(qid,item,o,list)
     local names,ids=AT.GetRankQuestDungeonLootActors(qid,item,o,list)
     if names then return names,ids,true end
+    names,ids=AT.GetRankQuestOutdoorLootActors(qid,item,o,list)
+    if names then return names,ids end
     local group=pos(qid) and authoredRankQuestItemActors[qid]
     local actors=group and pos(item) and group[item]
     if not actors or not AT.GetRankQuestItemFieldHint(qid,item,o) then return end
@@ -7780,7 +7865,7 @@ function AT.GetQuestMobDisplayID(name,exactName,qid,sourceItem,explicitNPC)
         local e=mob(explicitNPC)
         if e and normalize(e[1])==key and pos(e[5]) then return e[5],explicitNPC end
         if not e or normalize(e[1])==key then
-            local portrait,npc=AT.GetRankQuestDungeonLootPortrait(qid,sourceItem,explicitNPC,key)
+            local portrait,npc=AT.GetRankQuestAuthoredItemPortrait(qid,sourceItem,explicitNPC,key)
             if portrait then return portrait,npc end
         end
         if e and normalize(e[1])==key then return e[5],explicitNPC end

@@ -1320,9 +1320,14 @@ end
 -- A tracked Skyborne hand-in owns two directed, previously verified
 -- voyages. Keep that advice visible on the OpenMap controller without
 -- letting a guessed floor, a stale focus or a port become a route target.
-local function renderControllerSkycutterQuest(map,status,quest,kind)
-    if quest~=94946 and quest~=95349 or not optionStatus(status)
-        or kind~="turn-in" and kind~="hud" and kind~="nearby-turn-in"
+-- These three held quest trips already exist in Transit.lua. Display
+-- only their current directed advice, never a route to the berth.
+local powderfuseVoyages={[95144]={1446,2548,1,0},[95296]={2548,1446,0,1},[95472]={1446,2548,1,0}}
+local function renderControllerQuestVoyage(map,status,quest,kind)
+    local ferry=powderfuseVoyages[quest]
+    local shipping=quest==95296
+    if not ferry and quest~=94946 and quest~=95349 or not optionStatus(status)
+        or kind~="turn-in" and kind~="hud" and kind~="nearby-turn-in" and not (shipping and kind=="selected")
         or not controllerWalkPhase() or call(InCombatLockdown)~=false then return false end
     local pad=controllerSurface(map)
     local maps,log,db,char=C_Map,C_QuestLog,AT.db,AT.char
@@ -1331,16 +1336,46 @@ local function renderControllerSkycutterQuest(map,status,quest,kind)
     local _,build=call(GetBuildInfo)
     if build~="71139" and build~="71309" and build~="71346" then return false end
     local side,race,zone,world,parent
-    if quest==94946 then side,race,zone,world,parent="Alliance",95,1416,0,1415
+    local from,fromWorld,fromParent,travelMode=2521,2991,947,"skycutter"
+    if ferry then
+        from,zone,fromWorld,world=ferry[1],ferry[2],ferry[3],ferry[4]
+        fromParent,parent=fromWorld==0 and 1415 or 1414,world==0 and 1415 or 1414
+        side,travelMode=call(UnitFactionGroup,"player"),"ferry"
+        if not clean(side) or side~="Alliance" and side~="Horde" then return false end
+    elseif quest==94946 then side,race,zone,world,parent="Alliance",95,1416,0,1415
     else side,race,zone,world,parent="Horde",96,1412,1,1414 end
     local openRead=pad.module.WaypointPoint
     local ready,held,nextPoint=log.ReadyForTurnIn,log.IsOnQuest,log.GetNextWaypoint
     local best,info,pose,fwd,inv=maps.GetBestMapForUnit,maps.GetMapInfo,maps.GetPlayerMapPosition,
         maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
     local has,native,body,ground,vector=maps.HasUserWaypoint,maps.GetUserWaypoint,
-        UnitPosition,AT.IsZephrasSkycutterGround,CreateVector2D
+        UnitPosition,ferry and AT.IsRecoveredWaypointOriginGround or AT.IsZephrasSkycutterGround,CreateVector2D
     local nav,turn,read,advice=AT.GetWalkingNavigationID,AT.IsQuestTurnInNavigation,
         AT.GetTravelAdvicePoints,AT.GetFerryRouteAdvice
+    local scoped,failed,disabled,poi=log.GetNextWaypointForMap,log.IsFailed,log.IsQuestDisabledForSession,log.GetQuestsOnMap
+    local track,item=C_SuperTrack,C_Item
+    local stockQuest=track and track.GetSuperTrackedQuestID
+    local itemCount=item and item.GetItemCount
+    local canonical=AT.GetFerryRouteAdviceGoal
+    local function ferryPhase()
+        if not (rawequal(canonical,AT.GetFerryRouteAdviceGoal) and rawequal(track,C_SuperTrack)
+            and rawequal(stockQuest,track and track.GetSuperTrackedQuestID)
+            and rawequal(scoped,log.GetNextWaypointForMap) and rawequal(failed,log.IsFailed)
+            and rawequal(disabled,log.IsQuestDisabledForSession) and rawequal(poi,log.GetQuestsOnMap)
+            and call(failed,quest)==false and call(disabled,quest)==false) then return false end
+        local picked=call(stockQuest)
+        if not finite(picked) or picked~=quest then return false end
+        if shipping then
+            -- Before customs there is no general ready-to-turn-in proof.
+            -- Carry the original quest's actual stash, never a bank copy.
+            local count=call(itemCount,268811,false,false,false)
+            if not (rawequal(item,C_Item) and rawequal(itemCount,item and item.GetItemCount)
+                and finite(count) and count>=1) then return false end
+            local r=call(ready,quest)
+            return clean(r) and (r==false or r==true and call(turn,quest)==true)
+        end
+        return call(ready,quest)==true and call(turn,quest)==true
+    end
     local function current()
         if not (rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(db,AT.db) and rawequal(char,AT.char)
             and db.enabled~=false and db.showQuestRoute~=false and db.showQuestFlightAdvice~=false
@@ -1350,7 +1385,8 @@ local function renderControllerSkycutterQuest(map,status,quest,kind)
             and rawequal(maps.GetPlayerMapPosition,pose) and rawequal(maps.GetWorldPosFromMapPos,fwd)
             and rawequal(maps.GetMapPosFromWorldPos,inv) and rawequal(maps.HasUserWaypoint,has)
             and rawequal(maps.GetUserWaypoint,native) and rawequal(UnitPosition,body)
-            and rawequal(AT.IsZephrasSkycutterGround,ground) and rawequal(CreateVector2D,vector)
+            and rawequal(ferry and AT.IsRecoveredWaypointOriginGround or AT.IsZephrasSkycutterGround,ground)
+            and rawequal(CreateVector2D,vector)
             and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.IsQuestTurnInNavigation,turn)
             and rawequal(AT.GetTravelAdvicePoints,read) and rawequal(AT.GetFerryRouteAdvice,advice)
             and type(native)=="function" and type(openRead)=="function" and rawequal(openRead,pad.module.WaypointPoint)) then return false end
@@ -1358,9 +1394,10 @@ local function renderControllerSkycutterQuest(map,status,quest,kind)
         local _,_,r=call(UnitRace,"player")
         local _,b=call(GetBuildInfo)
         if not (finite(active) and active==quest and clean(source) and source==kind
-            and clean(b) and b==build and finite(r) and r==race and call(UnitFactionGroup,"player")==side
-            and call(ready,quest)==true and call(held,quest)==true and call(turn,quest)==true
-            and call(best,"player")==2521 and controllerWalkPhase() and call(InCombatLockdown)==false
+            and clean(b) and b==build and (ferry or finite(r) and r==race) and call(UnitFactionGroup,"player")==side
+            and call(held,quest)==true and (ferry and ferryPhase()
+                or not ferry and call(ready,quest)==true and call(turn,quest)==true)
+            and call(best,"player")==from and controllerWalkPhase() and call(InCombatLockdown)==false
             and call(has)==false) then return false end
         local ok,p=pcall(native)
         if not ok or not clean(p) or p~=nil then return false end
@@ -1390,30 +1427,62 @@ local function renderControllerSkycutterQuest(map,status,quest,kind)
     local bounds={controllerBounds(pad,w,h)}
     if not bounds[1] or bounds[3]<320 or bounds[4]<100 or not current() then return false end
     local origin,goal=call(read,quest,kind)
-    local X,Y=exactPoint(origin,2521,2991)
-    if not X or not exactPoint(goal,zone,world) then return false end
+    local X,Y=exactPoint(origin,from,fromWorld)
+    if not X or not exactPoint(goal,zone,world)
+        or ferry and not sameTravelPoint(goal,call(canonical,origin,quest)) then return false end
     local function goalStillMatches()
         -- An entirely absent native marker is this voyage's expected
         -- loading state. A partial, opaque or different point is not.
         if type(nextPoint)~="function" then return false end
         local ok,m,x,y=pcall(nextPoint,quest)
         if not (ok and clean(m) and clean(x) and clean(y)) then return false end
-        if m==nil and x==nil and y==nil then return true end
+        if ferry then
+            if type(scoped)~="function" or type(poi)~="function" then return false end
+            local shown,pins=pcall(poi,zone)
+            if not shown or not clean(pins) or pins~=nil and (type(pins)~="table" or #pins>256) then return false end
+            local seen
+            for _,p in ipairs(pins or {}) do
+                if not (clean(p) and type(p)=="table" and finite(rawget(p,"questID"))) then return false end
+                if p.questID==quest then
+                    local chart,other,u,v=rawget(p,"mapID"),rawget(p,"uiMapID"),rawget(p,"x"),rawget(p,"y")
+                    if seen or not (clean(chart) and (chart==nil or chart==zone) and clean(other) and (other==nil or other==zone)
+                        and fraction(u,v) and math.abs(u-goal.x)<=.001 and math.abs(v-goal.y)<=.001) then return false end
+                    for _,flag in ipairs({"isQuestStart","isMapTransition","isMapIndicatorQuest","isHidden"}) do
+                        local value=rawget(p,flag)
+                        if not clean(value) or value~=nil and value~=false then return false end
+                    end
+                    local inProgress=rawget(p,"inProgress")
+                    if not clean(inProgress) or type(inProgress)~="boolean"
+                        or (not shipping or call(ready,quest)==true) and inProgress~=false then return false end
+                    seen=true
+                end
+            end
+            local good,u,v=pcall(scoped,quest,zone)
+            if not (good and clean(u) and clean(v)) then return false end
+            if m==nil and x==nil and y==nil and u==nil and v==nil then
+                return not shipping and sameTravelPoint(goal,call(canonical,origin,quest))
+            end
+            if not (finite(m) and m==goal.map and fraction(x,y) and fraction(u,v)
+                and math.abs(x-u)<=1e-7 and math.abs(y-v)<=1e-7
+                and sameTravelPoint(goal,call(canonical,origin,quest))) then return false end
+        elseif m==nil and x==nil and y==nil then return true end
         return finite(m) and m==goal.map and fraction(x,y)
             and math.abs(x-goal.x)<=.001 and math.abs(y-goal.y)<=.001
     end
     local function grounded()
-        if not chart(2521,947) or not chart(zone,parent) then return false end
-        local x,y=travelXY(call(pose,2521,"player"))
+        if not chart(from,fromParent) or not chart(zone,parent) then return false end
+        local x,y=travelXY(call(pose,from,"player"))
         local a,b,z,W=call(body,"player")
         return fraction(x,y) and math.abs(x-origin.x)<=1e-7 and math.abs(y-origin.y)<=1e-7
-            and finite(a) and finite(b) and finite(z) and finite(W) and W==2991
-            and (a-X)^2+(b-Y)^2<=.10^2 and call(ground,origin,a,b,z)==true
+            and finite(a) and finite(b) and finite(z) and finite(W) and W==fromWorld
+            and (a-X)^2+(b-Y)^2<=.10^2
+            and (ferry and call(ground,origin,fromWorld,a,b,z)==true
+                or not ferry and call(ground,origin,a,b,z)==true)
     end
     if not grounded() or not goalStillMatches() then return false end
     local option=call(advice,origin,goal,quest)
-    if not (clean(option) and type(option)=="table" and option.mode=="skycutter"
-        and exactPoint(option.board,2521,2991)
+    if not (clean(option) and type(option)=="table" and option.mode==travelMode
+        and exactPoint(option.board,from,fromWorld)
         and exactPoint(option.land,zone,world)
         and clean(option.instruction) and type(option.instruction)=="string" and #option.instruction>0
         and #option.instruction<=400 and not option.instruction:find("[%c|]")) then return false end
@@ -1428,7 +1497,7 @@ local function renderControllerSkycutterQuest(map,status,quest,kind)
         local o,g=call(read,quest,kind)
         if not sameTravelPoint(o,origin) or not sameTravelPoint(g,goal) then return false end
         local new=call(advice,o,g,quest)
-        return type(new)=="table" and clean(new) and new.mode=="skycutter" and clean(new.instruction)
+        return type(new)=="table" and clean(new) and new.mode==travelMode and clean(new.instruction)
             and new.instruction==option.instruction and sameTravelPoint(new.board,option.board)
             and sameTravelPoint(new.land,option.land) and current() and goalStillMatches() and grounded()
     end
@@ -1489,8 +1558,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
             end
             return
         end
-        if not waypoint and finite(nav) and nav==quest and (quest==94946 or quest==95349)
-            and optionStatus(status) and call(renderControllerSkycutterQuest,map,status,quest,kind) then return end
+        if not waypoint and finite(nav) and nav==quest and (quest==94946 or quest==95349 or powderfuseVoyages[quest])
+            and optionStatus(status) and call(renderControllerQuestVoyage,map,status,quest,kind) then return end
         -- The controller can display a previously solved manual walk or
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.

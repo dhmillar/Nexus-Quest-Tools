@@ -15359,7 +15359,8 @@ do
                     or positive(q.journeyWingMap) and q.journeyWingMap~=floor) then
                 local members=safe(AT.ForeverDungeonsForQuest,quest)
                 if type(members)=="table" and #members==1 and members[1]==place.name then
-                    return "Review the open hand-in for "..name..(actor~=name and " with "..actor or "").."."
+                    return "Review the open hand-in for "..name..(actor~=name and " with "..actor or "")..".",q,
+                        {actor=actor,spawn=who,stage=stage,objectives=requirements}
                 end
             end
         end
@@ -15504,6 +15505,32 @@ function AT.GetLevelGuideCurrentDungeonExitWork(result)
             local payment={fees={}}
             local work=AT.GetLevelGuideDungeonExitWork(result,place,nil,payment)
             return work,next(payment.fees) and payment.fees or nil
+        end
+    end
+end
+-- An open native progress/reward dialog is direct proof of the local
+-- action, even if the quest destination has not populated. Unlike a
+-- recorded room location, it does not quantify XP or provide a route.
+function AT.GetLevelGuideCurrentDungeonOpenHandIn(result)
+    local root=_G.QuestFrame
+    if safe(root and root.IsVisible,root)~=true then return end
+    local placeID,map,raid=safe(AT.GetLevelGuideCurrentDungeonVisit,result)
+    if not (placeID and positive(map) and raid==false and safe(UnitOnTaxi,"player")==false
+        and safe(UnitIsDeadOrGhost,"player")==false) then return end
+    for _,place in ipairs(result.places or {}) do
+        if place.id==placeID and place.kind=="dungeon" then
+            local label,quest,proof=AT.GetLevelGuideCurrentDungeonDialog(result,place,map,AT.GetDungeonGuideQuestList(place,false))
+            if not quest or not proof then return end
+            local qid=quest.id
+            local moduleDestination=safe(Q and Q.GetQuestUiMapID,qid,true)
+            if moduleDestination~=nil and moduleDestination~=0 and moduleDestination~=map then return end
+            local payment={fees={}}
+            local fee=eligibleLocalDungeonHandIn(result,quest,proof.objectives,payment)
+            if fee==nil then return nil,next(payment.fees) and payment.fees or nil end
+            return {place=place,quest=quest,label=label,mapID=map,stage="open_hand_in",actor=proof.actor,
+                spawn=proof.spawn,dialogStage=proof.stage,fee=fee,owner=AT.char,guid=safe(UnitGUID,"player"),
+                faction=safe(UnitFactionGroup,"player"),level=result.level,questID=qid},
+                next(payment.fees) and payment.fees or nil
         end
     end
 end

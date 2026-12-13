@@ -7261,7 +7261,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and a.place.id==b.place.id and a.questID==b.questID and a.label==b.label and a.roster==b.roster
             and a.personal==b.personal and a.detail==b.detail
             and a.stage==b.stage and a.actor==b.actor and a.fee==b.fee and a.spawn==b.spawn and a.xp==b.xp
-            and a.recipientMap==b.recipientMap and a.recipientEntity==b.recipientEntity
+            and a.recipientMap==b.recipientMap and a.recipientEntity==b.recipientEntity and a.dialogStage==b.dialogStage
     end
     pane.dungeonWork=theme.button(pane,"Review current quest",160,28,0,0,function(b)
         local before,pressed=pane.dungeonReview,pane.dungeonPress
@@ -7357,24 +7357,27 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local handin,pickup=work.stage=="turn_in",work.stage=="pickup"
         local exit=work.stage=="after_run_turn_in"
         local preparation=work.stage=="quest_preparation"
-        if preparation then self.title:SetText("Your next dungeon step") end
-        if exit or preparation then
+        local openHandIn=work.stage=="open_hand_in"
+        if preparation then self.title:SetText("Your next dungeon step")
+        elseif openHandIn then self.title:SetText("Hand-in open now") end
+        if exit or preparation or openHandIn then
             local width=self:GetWidth()
             place(self,parent,14,14,width,226);place(stripe,self,0,0,3,226)
             place(self.summary,self,15,69,width-31,64)
             place(self.next,self,15,139,width-31,39)
         end
         self.next:SetText(exit and "Keep playing your current run. Review the verified recipient before leaving."
+            or openHandIn and "Review the quest here, then finish it in WoW’s open dialog."
             or preparation and "For this quest only. This does not plot a route or change your tracking."
             or handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
             or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
             or work.personal and "Review your objectives on this floor. Party readiness and routes aren't verified."
             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
         self.dungeonWork.caption:SetText(exit and "Review after-run hand-in" or preparation and "Review quest step"
-            or handin and "Review hand-in" or pickup and "Review current pickup"
+            or openHandIn and "Review open hand-in" or handin and "Review hand-in" or pickup and "Review current pickup"
             or work.personal and "Review your quest" or "Review current quest")
         self.action:Hide()
-        place(self.dungeonWork,self,15,(exit or preparation) and 184 or 154,exit and 200 or 160,28)
+        place(self.dungeonWork,self,15,(exit or preparation or openHandIn) and 184 or 154,exit and 200 or 160,28)
         self.dungeonWork:Show()
     end
     function pane:PaintStalledWork(work)
@@ -10964,17 +10967,24 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- dungeon. Prefer only an exact active or ready current-visit action in
         -- Auto, never cancel a chosen trip or change the Top 10 ranking.
         local visitWork,visitFees
-        if planner and selected and not frame.dungeonManualOwner and not chapterReview and desk
+        if planner and knownLevel and not capped and not frame.dungeonManualOwner and not chapterReview and desk
             and not (desk.focusStamp or desk.reading)
             and read(IsInInstance)==true and read(AT.GetLevelGuideCurrentDungeonVisit,w.result) then
-            visitWork,visitFees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
-            visitWork=visitWork or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
-            if not visitWork then
-                local nextWork,fees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
-                if nextWork then visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork end
+            visitWork,visitFees=read(AT.GetLevelGuideCurrentDungeonOpenHandIn,w.result)
+            if selected and not visitWork then
+                local ready,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result)
+                visitWork=ready or read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
                 if fees then
                     visitFees=visitFees or {}
                     for cost,affordable in pairs(fees) do visitFees[cost]=affordable end
+                end
+                if not visitWork then
+                    local nextWork,exitFees=read(AT.GetLevelGuideCurrentDungeonExitWork,w.result)
+                    if nextWork then visitWork=read(AT.GetLevelGuideCurrentDungeonOffer,w.result) or nextWork end
+                    if exitFees then
+                        visitFees=visitFees or {}
+                        for cost,affordable in pairs(exitFees) do visitFees[cost]=affordable end
+                    end
                 end
             end
             if visitWork then selected,rank,focusedArea=nil,nil,nil end
