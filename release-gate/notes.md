@@ -1,3 +1,3 @@
-- **OpenMap:** Shows the existing verified Feathermoon–Forgotten Coast ferry advisory in both directions on the supported map build, without inventing walking, boarding, or travel times.
-- **Level Guide:** Keeps 16 follow-up quests out of recommendations while a one-time prerequisite is still in your quest log, even when an old completion flag says otherwise. Confirmed offers return after the prerequisite is handed in.
-- **Rank Quest:** Portrait and More Sources tooltips now name verified item sources and areas for 56 quest–item–creature links across 22 quests. Existing loot samples and actions are unchanged.
+- **OpenMap:** Shows verified turn-in routes when a Blizzard-tracked quest becomes ready, even with NQT Auto Focus off. Covered 31 paths across 13 zones; existing route geometry and pins are unchanged.
+- **Level Guide:** Shows a quest pickup already open in your current dungeon before suggesting an outdoor trip. Closing the offer restores the outdoor plan; manual previews and Top 10 stay unchanged.
+- **Rank Quest:** Hides stale target portraits once their exact dungeon kill count is met, while keeping unfinished objectives and pending quest credit visible. Covered 62 kill objectives across 39 quests.
