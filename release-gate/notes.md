@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1849
+## Nexus Quest Tools 1.5.1850
 
-- **OpenMap:** Restores routes and travel instructions when OpenMap reports a mirrored Blizzard waypoint instead of its own pin. Existing pins and route priorities stay intact.
-- **Level Guide:** Leveling and Compare Plans stop counting quests you just picked up or turned in as available quest XP, even when the total number of quests in your log doesn't change.
-- **Rank Quest:** Added missing-tool warnings for 40 objectives across 25 quests when the game confirms the required item is not in your bags. Your existing item buttons and directions stay unchanged.
+- **Minimap:** Starts the route line at your verified character position when an old map sample is slightly ahead of you. Verified on 56 existing routes across 15 zones. The route, distance and pin priority are unchanged.
+- **Level Guide:** Nearby Chapter shows a confirmed unlocked follow-up at a nearby quest giver before you travel. Selecting it previews the quest without replacing your longer plan or changing Top 10.
+- **Quest objectives:** Added quest-item tooltips and orange source cues for 70 verified objectives across 31 zones, without guessing drop rates or changing targeting.
 
 Verified with offline fixtures on Forever builds 71346, 71139, and 71309. No live WoW session was used in testing.
