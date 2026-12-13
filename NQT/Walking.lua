@@ -2773,7 +2773,12 @@ local function acceptPath(job,path,why,projectionReady)
                 if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
             else path.observedApproach=true end
         end
-        if latest.stale or loadingPin then job.waitingPath = path
+        if latest.stale or loadingPin then
+            job.waitingPath=path
+            local receipt=job.waitingManualChart
+            if loadingPin and receipt and receipt.epoch==nativePinPlacementRevision then
+                receipt.parked=time()
+            end
         else
             job.path=path
             if ownAutoQuest(job.quest,job.source) and AT.QueueCurrentAutoQuestPaint then
@@ -3502,6 +3507,83 @@ canCarryNativeGoalChart = function(s,from,cache,finished,pending)
     return true
 end
 
+-- A finished ordinary solve can park privately for a short raw-pin read
+-- gap. When the same placement next resolves through a different truthful
+-- chart, apply the original chart-carry authority before first publication.
+-- A new pin at the same XY, missing floor, or an expired receipt is not a
+-- witness. Nothing here extends the gap clock or schedules another job.
+local function carryWaitingManualChart(job,from,cache,now)
+    local receipt,path=job.waitingManualChart,job.waitingPath
+    local maps=C_Map
+    if not (receipt and path and job.quest==WAYPOINT_ID and job.road==false
+        and not job.cancel and not job.path and not job.dryRetry and #cache.points==1
+        and path.roadAware==false and not (path.measuredFloorOrigin or path.verifiedDryFeeder
+            or path.surveyedNarrowOrigin or path.questSurveyPhase or path.nearbyApproach or path.observedApproach
+            or path.verifiedTurnInApproach or path.signedAlternative or path.gromgolApproach or path.freewindApproach
+            or path.durotarFloorArc or path.teldrassilFloorArc)
+        and finite(now) and finite(receipt.parked) and now>=receipt.parked and now-receipt.parked<=1.25
+        and finite(receipt.resolvedAt) and now>=receipt.resolvedAt and now-receipt.resolvedAt<=1.25
+        and maps and rawequal(maps,receipt.maps) and rawequal(receipt.owner,AT.char)
+        and rawequal(receipt.settings,AT.db) and receipt.epoch==nativePinPlacementRevision
+        and rawequal(receipt.body,UnitPosition) and rawequal(receipt.best,maps.GetBestMapForUnit)
+        and rawequal(receipt.position,maps.GetPlayerMapPosition)
+        and rawequal(receipt.city,maps.IsCityMap) and from.map==job.from.map
+        and sameWaypointOwner(job,cache)) then return false end
+    local function off(fn,...)
+        local x=safe(fn,...)
+        return clean(x) and x==false
+    end
+    local function station()
+        local _,build=safe(GetBuildInfo)
+        if not clean(build) or build~=receipt.build or safe(receipt.best,"player")~=from.map
+            or not off(receipt.city,from.map) or not off(IsIndoors) or not off(IsInInstance)
+            or not off(IsSwimming) or not off(IsFlying) or not off(IsFalling)
+            or not off(UnitOnTaxi,"player") or not off(UnitInVehicle,"player")
+            or not off(UnitIsDeadOrGhost,"player") or not off(InCombatLockdown) then return false end
+        local z,w,x,y=currentFloorSample()
+        return finite(z) and finite(x) and finite(y) and w==job.originWorld
+            and finite(job.originZ) and finite(job.originWorldX) and finite(job.originWorldY)
+            and math.abs(z-job.originZ)<=.20
+            and (x-job.originWorldX)^2+(y-job.originWorldY)^2<=.10^2
+    end
+    if not (station() and walkingFaction(job.api)==job.faction
+        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false) then return false end
+    local proved
+    if job.nativeOwner then
+        proved=canCarryNativeGoalChart(job,from,cache,path)
+    elseif job.openOwner then
+        -- The complete-walk OpenMap policy is stricter than the pending
+        -- stock-job branch. Present the waiting solution as read-only
+        -- input to that checker, never as an already published route.
+        proved=canCarryNativeGoalChart({quest=job.quest,map=job.from.map,api=job.api,
+            road=job.road,faction=job.faction,path=path,target=job.best,
+            nativeRawChart=job.nativeRawChart,openOwner=job.openOwner,
+            rawPin=job.rawPin,nativeProjection=job.nativeProjection},from,cache)
+    end
+    if not proved or not station() or state~=job or job.waitingPath~=path
+        or not rawequal(C_Map,maps) or not rawequal(AT.char,receipt.owner)
+        or not rawequal(AT.db,receipt.settings) or receipt.epoch~=nativePinPlacementRevision then return false end
+    local fresh=currentTargets(job.quest,from.map,true)
+    local original=fresh.rawPin
+    local wanted=cache.rawPin
+    local finalTime=time()
+    local scope=job.nativeProjection
+    if not (finite(finalTime) and finalTime>=now and finalTime-receipt.parked<=1.25
+        and finalTime-receipt.resolvedAt<=1.25 and station() and walkingFaction(job.api)==job.faction
+        and state==job and job.waitingPath==path and rawequal(C_Map,maps) and rawequal(AT.char,receipt.owner)
+        and rawequal(AT.db,receipt.settings) and rawequal(UnitPosition,receipt.body)
+        and rawequal(maps.GetBestMapForUnit,receipt.best) and rawequal(maps.GetPlayerMapPosition,receipt.position)
+        and rawequal(maps.IsCityMap,receipt.city) and scope and rawequal(maps.GetMapInfo,scope.info)
+        and rawequal(maps.GetMapInfoAtPosition,scope.hit) and rawequal(maps.GetWorldPosFromMapPos,scope.forward)
+        and rawequal(maps.GetMapPosFromWorldPos,scope.inverse) and rawequal(maps.GetUserWaypoint,scope.get)
+        and fresh.key==cache.key and #fresh.points==1 and exactDryRetryGoal(fresh.points[1],cache.points[1])
+        and sameWaypointOwner(job,fresh) and original and wanted and original.map==wanted.map
+        and original.x==wanted.x and original.y==wanted.y and receipt.epoch==nativePinPlacementRevision) then return false end
+    bindSolvedNativeGoal(job,fresh)
+    job.waitingManualChart=nil
+    return true
+end
+
 local function surveyPhaseExpired(path)
     return path and path.questSurveyPhase and safe(AT.IsQuestSurveyPhaseCurrent,path)~=true
 end
@@ -3783,6 +3865,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             if px*px+py*py<=18^2 then moved=false end
         end
         local changed=state.key~=cache.key
+        if changed and state.waitingPath and not moved and state.api==api and state.nav==nav
+            and carryWaitingManualChart(state,from,cache,now) then changed=false end
         local keepPending=changed and state.cancel and not state.path and not state.waitingPath
             and quest==WAYPOINT_ID and state.quest==quest and old.map==from.map and not moved
             and state.api==api and state.nav==nav and not pinChangedFloor(state)
@@ -3809,6 +3893,17 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
             nativeOwner=cache.nativeOwner,openOwner=cache.openOwner,nativeRawChart=cache.nativeRawChart,
             rawPin=cache.rawPin,nativeProjection=cache.nativeProjection,autoAuthority=cache.autoAuthority,
             firstSwitchPOI=cache.firstSwitchPOI,firstNativeReady=cache.firstNativeReady}
+        if quest==WAYPOINT_ID and not road and cache.nativeProjection and cache.rawPin
+            and (cache.nativeOwner or cache.openOwner) and C_Map
+            and (cache.rawPin.map==947 or cache.rawPin.map==1414 or cache.rawPin.map==1415) then
+            local _,build=safe(GetBuildInfo)
+            if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
+                state.waitingManualChart={owner=AT.char,settings=AT.db,maps=C_Map,build=build,
+                    body=UnitPosition,best=C_Map.GetBestMapForUnit,position=C_Map.GetPlayerMapPosition,
+                    city=C_Map.IsCityMap,epoch=nativePinPlacementRevision,
+                    resolvedAt=(cache.openOwner or cache.nativeOwner).lastResolvedAt}
+            end
+        end
         local prior=providerBackoff[api]
         if prior and now<prior.untilTime and not road and #cache.points==1 and prior.quest==quest
             and prior.key==cache.key and retriesAutoProjection(prior,from,cache.points[1],cache,true) then
