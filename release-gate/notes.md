@@ -1,3 +1,3 @@
-- **OpenMap:** For the verified Menethil to Auberdine ferry, OpenMap says to board at Menethil, stay aboard at Southshore, and get off at Auberdine. Other routes and map pins are unchanged.
-- **Level Guide:** Top 10 and Compare rerank zones when WoW supplies missing quest XP. This lets richer eligible zones move ahead of nearly exhausted ones without changing manual selections or treating unknown XP as earned.
-- **Rank Quest:** Added 22 missing objective directions across 21 quests while keeping existing target buttons and quest counters unchanged.
+- **OpenMap:** Restored verified walking lines for Quest Search quest-giver bookmarks. Tested 55 paths to 28 NPCs across 10 zones; pins, paths, and distances stay unchanged.
+- **Level Guide:** Compare held quests shows dungeon quests already in your log separately from available pickups. This does not change XP totals or replace your outdoor plan.
+- **Quest tooltips:** Shows verified creature sources for unfinished item objectives across 28 multi-objective quests. Each objective keeps its own counter; no drop rates were added.
