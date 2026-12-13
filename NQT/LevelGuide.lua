@@ -16177,8 +16177,6 @@ render=function()
     local dungeonPrep=w.mode=="dungeons" and selectedQuest and not selectedHeld
     local pickupProof=dungeonPrep and not selectedQuest.dungeonReference and not starterSlotUnverified
         and AT.GetDungeonBrowsePickupProof(selectedQuest,chosen,result)
-    if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
-        selectedQuest,chosen,result,pickupProof) end
     if dungeonPrep then
         dest=pickupProof and pickupProof.kind=="point" and {map=pickupProof.map,x=pickupProof.x,y=pickupProof.y,
             name=pickupProof.actor,entity=pickupProof.entity,nativeStart=true} or nil
@@ -16211,6 +16209,10 @@ render=function()
         heldPreview,dest,pinKey=nil,nil,nil
         location=dungeonPlan.next.label
     end
+    -- Resolve the view only after the current objective / recipient or
+    -- its explicit no-map guard has been decided independently.
+    if w.UpdateDungeonDossier then w:UpdateDungeonDossier(dungeonPrep or selectedHeld and w.mode=="dungeons",
+        selectedQuest,chosen,result,pickupProof,heldPreview) end
     if selectedQuest then
         local start=dungeonPrep and location or startDescription(selectedStart)
         w.heroAction:SetText(selectedQuest.dungeonReference and w.dungeonDossier and w.dungeonDossier.status
@@ -16332,7 +16334,7 @@ render=function()
         w.nextDungeonMap:SetShown(w.nextDungeonMap.proof~=nil)
     end
     local dossierLabel
-    if w.dungeonDossier and w.dungeonDossierMap~="quest" then
+    if w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
         local d=w.dungeonDossier
         local g=d.places[w.dungeonDossierChoice]
         local passive=d.focus~=d.id or selectedQuest.dungeonReference or not (g and pickupProof and g.map==pickupProof.map
@@ -16347,7 +16349,9 @@ render=function()
             pinKey=dest and ("%d:%d:%d:%.5f:%.5f"):format(d.id,d.focus,g.map,g.x,g.y) or nil
             dossierLabel=(not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
         else
-            map=d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
+            -- An explicit pickup lookup for a held quest must not swap in
+            -- its objective or suggest the entrance is the pickup.
+            map=not selectedHeld and d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
             dest,pinKey=nil,nil
             dossierLabel=map and "DUNGEON OVERVIEW" or "NO VERIFIED PICKUP"
         end
@@ -16355,7 +16359,7 @@ render=function()
         w.mapButton:Hide();w.nextDungeonMap:Hide()
     end
     local starts,considered={},{}
-    if positive(map) and not dossierLabel then
+    if positive(map) and not dossierLabel and not (w.dungeonDossier and selectedHeld) then
         for _,p in ipairs(result.places) do
             for _,q in ipairs(currentQuestView(p,w.mode,w.hideHeld)) do
                 local g=q.giver
@@ -16379,7 +16383,8 @@ render=function()
     end
     local displayMap=positive(map) and field(mapInfo(map),"name")
     local mapLabel=dossierLabel or prepMap and "PREP AREA" or dungeonPrep and (pickupProof and (pickupProof.kind=="lead" and "LEAD AREA" or "PICKUP AREA")
-        or "DUNGEON OVERVIEW") or "QUEST MAP"
+        or "DUNGEON OVERVIEW") or w.dungeonDossier and selectedHeld and heldPreview
+        and (selectedQuest.status=="Turn in" and "TURN-IN MAP" or "QUEST OBJECTIVES") or "QUEST MAP"
     w.mapHeading:SetText(not prepMap and validName(displayMap) and (mapLabel.."  |  "..displayMap) or mapLabel)
     fitLine(w.mapHeading,w.art:GetWidth()-12)
     local mapBand=band
@@ -17886,7 +17891,7 @@ local function buildWindow()
     w.dungeonDossierToggle=button(preview,"Quest map",90,19,5,-28,function(self)
         if not dungeonDossierVisible() or not self:IsShown() then return end
         w.dungeonDossierFocus=nil;w.dungeonDossierChoice=1
-        if w.dungeonDossierMap=="quest" then w.dungeonDossierMap=nil else w.dungeonDossierMap="quest" end
+        w.dungeonDossierMap=w.dungeonDossierShowing=="quest" and "pickup" or "quest"
         render()
     end)
     w.dungeonDossierChoiceButton=button(preview,"Next pickup",66,19,99,-28,function(self)
@@ -17908,7 +17913,7 @@ local function buildWindow()
         else return end
         render()
     end
-    function w:UpdateDungeonDossier(wanted,q,place,result,live)
+    function w:UpdateDungeonDossier(wanted,q,place,result,live,heldMap)
         local scope=wanted and place and place.id and q and (place.id..":"..q.id)
         if not self.dungeonDossierCache then self.dungeonDossierCache={} end
         local who=scope and safe(UnitGUID,"player")
@@ -17926,11 +17931,17 @@ local function buildWindow()
         active(self.dungeonDossierTab,self.dungeonDossierChain)
         local showMap=d and not q.dungeonReference and (q.held or #d.places>0)
         if not showMap then self.dungeonDossierMap=nil end
-        self.dungeonDossierToggle:SetShown(not not showMap)
-        self.dungeonDossierToggle.caption:SetText(self.dungeonDossierMap=="quest" and "Pickup map" or q and q.held and "Objectives" or "Overview")
         local choices=d and #d.places or 0
+        -- A chosen chain node still inspects its own giver. The root
+        -- defaults to the live held phase; an explicit choice persists
+        -- across a progress redraw of the same quest, not across roots.
+        self.dungeonDossierShowing=d and (d.focus~=d.id and "pickup" or self.dungeonDossierMap
+            or q.held and (positive(heldMap) or choices==0) and "quest" or "pickup") or nil
+        self.dungeonDossierToggle:SetShown(not not showMap)
+        self.dungeonDossierToggle.caption:SetText(self.dungeonDossierShowing=="quest" and "Pickup map"
+            or q and q.held and (q.status=="Turn in" and "Turn-in map" or "Objectives") or "Overview")
         self.dungeonDossierChoice=min(self.dungeonDossierChoice or 1,max(1,choices))
-        self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierMap~="quest")
+        self.dungeonDossierChoiceButton:SetShown(choices>1 and self.dungeonDossierShowing=="pickup")
         self.dungeonDossierChoiceButton.caption:SetText(("%d/%d >"):format(self.dungeonDossierChoice,choices))
     end
     w.reviewDungeonPrerequisite=button(details,"Review prerequisite",174,20,0,0,function(self)

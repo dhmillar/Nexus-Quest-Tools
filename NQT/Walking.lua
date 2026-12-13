@@ -4751,7 +4751,43 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         if t and s and s>t and (s-t)*(costs[k+1]-costs[k])<=18.01 then found=found or k end
     end
     local turnStill,turnReader,turnEpoch
-    if not found and not overview and not stockOverview and not aliasEnd
+    local turnFeedRead,turnFeed,turnStockOtherPin
+    if not found and (overview or stockOverview) and saved.path.verifiedDryFeeder==true then
+        turnFeedRead=overview and AT.GetVerifiedOpenMapDryFeederSeamProof or AT.GetVerifiedStockDryFeederSeamProof
+        turnFeed=safe(turnFeedRead,saved.path)
+        if not (clean(turnFeed) and type(turnFeed)=="function" and safe(turnFeed,saved.path,true)==true
+            and (not stockOverview or rawequal(turnFeed,stockOverview.feeder))) then turnFeed=nil end
+        if turnFeed and stockOverview then
+            local noncompeting=AT.IsNoncompetingOpenMapNativePin
+            local api,addon=OpenMapAPI,OpenMap
+            local resolve,module,read
+            if clean(api) and clean(addon) and clean(noncompeting) and type(noncompeting)=="function" then
+                if api==nil and addon==nil then
+                    turnStockOtherPin=function()return OpenMapAPI==nil and OpenMap==nil end
+                elseif type(api)=="table" and finite(api.version) and api.version>=7
+                    and clean(api.major) and api.major==1 and type(addon)=="table"
+                    and clean(addon.GetModule) and type(addon.GetModule)=="function" then
+                    resolve=addon.GetModule
+                    module=safe(resolve,addon,"worldmap",true)
+                    read=clean(module) and type(module)=="table" and module.WaypointPoint
+                    if clean(read) and type(read)=="function" then
+                        turnStockOtherPin=function()
+                            if not (rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+                                and clean(api.major) and api.major==1 and finite(api.version) and api.version>=7
+                                and rawequal(resolve,addon.GetModule) and rawequal(module,safe(resolve,addon,"worldmap",true))
+                                and rawequal(read,module.WaypointPoint) and rawequal(noncompeting,AT.IsNoncompetingOpenMapNativePin)) then return false end
+                            local ok,m,x,y,owns=pcall(read)
+                            return safe(noncompeting,ok,m,x,y,owns,stockOverview.raw)==true
+                                and rawequal(api,OpenMapAPI) and rawequal(addon,OpenMap)
+                                and rawequal(read,module.WaypointPoint)
+                        end
+                    end
+                end
+            end
+            if not turnStockOtherPin or not turnStockOtherPin() then turnFeed=nil end
+        end
+    end
+    if not found and (not overview and not stockOverview or turnFeed) and not aliasEnd
         and not saved.path.observedApproach and not saved.path.verifiedTurnInApproach
         and not saved.path.questSurveyPhase then
         local k=r.segment
@@ -4802,8 +4838,8 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         and current() and providers() and samePin()) then return false end
     if turnStill then
         -- Never turn two live samples into a durable navigation grant.
-        -- This receipt can only preserve the old direct pin, not a
-        -- service/Guide owner, a projected pin, or current arrival.
+        -- A continent pin additionally needs its original signed trace
+        -- and both independent provider/child-chart checks above.
         if turnEpoch~=nativePinPlacementRevision or not rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn)
             or safe(turnStill)~=true or not off(AT.IsActiveTownServiceWaypoint,saved.target)
             or AT.IsLevelGuideNativeWaypoint and not off(AT.IsLevelGuideNativeWaypoint,saved.target)
@@ -4812,11 +4848,14 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
         if not U or not typed(safe(hit,root,U,V),id,zone,root)
             or not zoneChart(r.from.map) or not zoneChart(id)
             or not typed(safe(info,root),root,kind and kind.Continent or 2,947)
+            or turnFeed and (safe(turnFeed,saved.path,true)~=true or turnStockOtherPin and not turnStockOtherPin())
             or not samePin() or not current() then return false end
         local Z,J,X2,Y2=currentFloorSample()
         return finite(Z) and J==world and (X2-p)^2+(Y2-q)^2<=.03^2 and math.abs(Z-h)<=.20
             and providers() and turnEpoch==nativePinPlacementRevision
             and rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn) and safe(turnStill)==true
+            and (not turnFeed or rawequal(turnFeedRead,overview and AT.GetVerifiedOpenMapDryFeederSeamProof or AT.GetVerifiedStockDryFeederSeamProof)
+                and rawequal(turnFeed,safe(turnFeedRead,saved.path)) and safe(turnFeed,saved.path,false)==true)
     end
     if stockOverview then
         -- The final hit/scoped stock projection can itself be followed

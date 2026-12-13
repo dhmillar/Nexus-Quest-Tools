@@ -215,11 +215,15 @@ end
 local function coversSharedObjectives(data,shared)
     if not completeReport(data) or #data.counts<#shared.counts then return false end
     if shared.hasUnknown and #data.counts<=#shared.counts then return false end
+    local fullButPending=shared.needs
     for _,o in ipairs(shared.counts) do
         local row=data.counts[o.index]
         if not row or row.total~=o.total then return false end
+        if o.current<o.total then fullButPending=false end
     end
-    return true
+    -- The sender can know an objective is unfinished after every reported
+    -- counter fills. More full numbers are not an explicit Ready status.
+    return not fullButPending
 end
 
 local function receive(payload,channel,sender)

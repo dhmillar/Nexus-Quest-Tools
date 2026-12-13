@@ -10565,8 +10565,12 @@ local function checkedDryContinuationCell(D,i,j,group,height)
 end
 
 local stockDryFeederSeamProofs=setmetatable({},{__mode="k"})
+local openDryFeederSeamProofs=setmetatable({},{__mode="k"})
 function AT.GetVerifiedStockDryFeederSeamProof(path)
     return stockDryFeederSeamProofs[path]
+end
+function AT.GetVerifiedOpenMapDryFeederSeamProof(path)
+    return openDryFeederSeamProofs[path]
 end
 
 local function exactDryPinFeeder(rows,from,to)
@@ -11060,12 +11064,34 @@ local function exactDryPinFeeder(rows,from,to)
     end
     local path={waypoints=points,cumulativeYards=cumulative,yards=yards,navVersion=api.NavVersion(),
         roadAware=false,targetIndex=1,verifiedDryFeeder=true}
-    local hazardSource=overview and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
-    if overview and not follow and not reentry and not witness.restart and hazardSource==hazardData
+    local openOwns
+    if not overview and open and open.map==continent and from.map~=to.map
+        and not follow and not reentry and not witness.restart then
+        local read,epoch=AT.GetManualTaxiWalkingPin,AT.GetSignedOverviewPinEpoch
+        local _,revision=call(epoch)
+        local api,addon=OpenMapAPI,OpenMap
+        if clean(api) and type(api)=="table" and finite(api.version) and api.version>=7
+            and clean(addon) and type(addon)=="table" and type(read)=="function" and finite(revision) then
+            local root={map=open.map,x=open.x,y=open.y}
+            local function current()
+                local ok,p,claim,n,provider=pcall(read,continent)
+                local _,currentRevision=call(epoch)
+                return ok and clean(provider) and provider=="openmap" and same(p,root)
+                    and rawequal(claim,open) and finite(n) and n==revision and finite(currentRevision)
+                    and currentRevision==revision and rawequal(read,AT.GetManualTaxiWalkingPin)
+                    and rawequal(epoch,AT.GetSignedOverviewPinEpoch) and rawequal(api,OpenMapAPI)
+                    and rawequal(addon,OpenMap) and finite(api.version) and api.version>=7
+                    and rawequal(apiMap,C_Map) and rawequal(owner,AT.char)
+            end
+            if current() and unblocked() and liveGround(h) and inBudget() then openOwns=current end
+        end
+    end
+    local hazardSource=(overview or openOwns) and AT.NQTDB and AT.NQTDB.FactionSettlementHazards
+    if (overview or openOwns) and not follow and not reentry and not witness.restart and hazardSource==hazardData
         and hazardSource and hazardSource[world] and AT.NQTDB.MapPinDryLinks==all and all[world]==domain
         and domain.rows[witness.row]==bridge and bridge[5]==rows and #rows==meta[7]
         and matchesDryContinuationHash(rows,reverse~=nil,meta[8]) and inBudget() then
-        -- Attach only to this already-certified stock overview path. Preserve
+        -- Attach only to this already-certified one-link overview path. Preserve
         -- the exact ordered points and signed row, not a transferable boolean;
         -- this is not permission for a different floor, chart or itinerary.
         local proof={count=#points,rawCount=#rows,signature=meta[8],version=path.navVersion,
@@ -11078,8 +11104,10 @@ local function exactDryPinFeeder(rows,from,to)
         end
         for i,p in ipairs(rows) do proof.vertices[i*2-1],proof.vertices[i*2]=p[1],p[2] end
         if inBudget() then
-            stockDryFeederSeamProofs[path]=function(candidate,liveOwner)
-                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side or not overviewStillOwns()) then return false end
+            local bankForSeam=overview and stockDryFeederSeamProofs or openDryFeederSeamProofs
+            bankForSeam[path]=function(candidate,liveOwner)
+                if liveOwner and (geometryEvidenceBuild()~="71139" or playerSide()~=side
+                    or not (overview and overviewStillOwns() or not overview and openOwns and openOwns())) then return false end
                 -- Everything below is an identity/data check only, also used
                 -- after the final current-state and body observations.
                 if not (type(candidate)=="table" and rawequal(candidate.waypoints,points)
