@@ -14165,6 +14165,21 @@ end
 
 
 
+-- Paint authority only. The existing route update, not OpenMap, can
+-- authorize passing the measured exit. Beyond it, independently require
+-- the ordinary live dry floor again; never infer it from the old height.
+function AT.IsOpenMapMeasuredReadyFloor(path,point,world,x,y,z)
+    local r=path.measuredFloorOrigin
+    local rows=AT.NQTDB and AT.NQTDB.Q1WitnessOrigins
+    if not (r and rows and rawequal(r,rows[196815] and rows[196815][1])
+        and r[8]=="measured-floor" and r[1]==1433 and r[2]==-9262 and r[3]==-2244.2
+        and r[4]==63.93342590332031 and r[5]==-9269.651741293534 and r[6]==-2248.756218905473
+        and world==0 and point.map==1433
+        and finite(x) and finite(y) and finite(z) and z~=0) then return false end
+    if (x-r[2])^2+(y-r[3])^2<=15^2 then return abs(z-r[4])<=.8 end
+    return measuredFloorExited[path]==true and AT.IsRecoveredWaypointOriginGround(point,world,x,y,z)==true
+end
+
 -- Preserve the exact existing long crossing and region constraints.
 -- Additional pin targets only on independently replayed reciprocal Arathi
 -- terminal cells. Both charts must round-trip and the actual body must

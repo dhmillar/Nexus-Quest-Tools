@@ -1399,7 +1399,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         -- a target, changes focus, or grants any route/arrival authority.
         local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="nearby" or kind=="nearby-turn-in")
         local explicit=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="hud"
-        if (waypoint or auto or explicit) and status=="routed" and controllerWalkPhase() then
+        local measured=not waypoint and finite(nav) and nav==98407 and nav==quest and clean(kind) and kind=="turn-in"
+            and type(snapshot)=="table" and clean(snapshot) and type(snapshot.path)=="table"
+            and clean(snapshot.path) and snapshot.path.measuredFloorOrigin
+        if (waypoint or auto or explicit or measured) and status=="routed" and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
         if not pad then suspendWorldProjection("OpenMap controller view");return end
@@ -1421,8 +1424,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
     if pad and not waypoint then
         pad.autoSource=kind
-        pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
-            kind=="nearby-turn-in",kind=="hud")
+        if kind=="turn-in" and walk and quest==98407 and snapshot.path.measuredFloorOrigin then
+            pad.measured=call(AT.CaptureOpenMapMeasuredReadyPaint,snapshot.path,quest,snapshot.selected,pad.module)
+            pad.auto=pad.measured
+        else
+            pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
+                kind=="nearby-turn-in",kind=="hud")
+        end
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
     if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
@@ -1473,7 +1481,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
         or snapshot.path.freewindApproach and not padLift
-        or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
+        or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin and not pad.measured
         or snapshot.path.surveyedNarrowOrigin and not narrowChart
         or (snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc) and not padCoast
         or snapshot.path.nearbyApproach or snapshot.path.observedApproach

@@ -3559,7 +3559,116 @@ local exactRankDeliveries={
     [96391]={"Underground Map",1,"ffffffffffffffff",1,473135,274268,"dark iron map",true,"Take the map that started this quest to Earthseer Farsen in Dun Morogh. The listed source is the original pickup."},
     [97287]={"Shrewd Negotiations",279,"aa2aaaaa4e0ab3b2",2,477083,251961,"arcane mote",false,"Bring the Arcane Mote from the previous step to the Image of Archmage Modera near Dalaran."},
 }
+-- A supplied quest item in a later hand-off can share its number with an
+-- earlier collection objective. The current Forever b71346 quest record
+-- and written briefing name this phase's recipient (Efficient Games, CC BY
+-- 4.0). Do not pull in the older pick-up target through shared item cache.
+local exactRetainedDeliveries={
+    [521]={"The Crown of Will",267,"ffffffffffffffff",2,0,{{380420,3554,"crown of will",0}},"Take the crown you recovered to Sharlindra in the Undercity. Mug'thol was the earlier collection step."},
+    [723]={"Prospect of Faith",3,"ffffffffffffffff",1,0,{{380647,4635,"hammertoe's amulet",0}},"Take Hammertoe's Amulet to Prospector Ryedol in the Badlands. The Uldaman pickup was the preceding step."},
+    [724]={"Prospect of Faith",3,"ffffffffffffffff",1,0,{{380971,4635,"hammertoe's amulet",0}},"Take the same Hammertoe's Amulet to Historian Karnik in Ironforge. Don't return to the earlier Uldaman pickup."},
+    [824]={"Je'neu of the Earthen Ring",331,"ffffffffffffffff",2,0,{{380479,16408,"befouled water globe",0}},"Take the Befouled Water Globe to Je'neu Sancrea at Zoram'gar Outpost in Ashenvale. Tideress was its earlier source."},
+    [1046]={"Raene's Cleansing",331,"ffffffffffffffff",1,0,{{381232,5388,"ran bloodtooth's skull",0},{381233,5462,"dartol's rod of transformation",1}},"Bring Ran Bloodtooth's Skull and your Dartol's Rod to Raene Wolfrunner in Astranaar. The fight with Ran Bloodtooth was the previous step."},
+    [1183]={"Goblin Sponsorship",400,"ffffffffffffffff",0,0,{{381081,5852,"fuel regulator blueprints",0}},"Take the blueprints onward to Pozzik on the Shimmering Flats, not back to Cozzle's Footlocker."},
+    [2871]={"Delivering the Relic",357,"ffffffffffffffff",1,0,{{382284,9248,"mysterious relic",0}},"Deliver the relic to Vestia Moonspear in Feathermoon Stronghold. This step gives you the relic to deliver."},
+    [3002]={"The Gordunni Orb",357,"ffffffffffffffff",2,0,{{382397,9371,"gordunni orb",0}},"Take the orb to Uthel'nay in Orgrimmar's Darkbriar Lodge. The Gordunni Mage-Lord was the earlier pickup."},
+    [79442]={"The Tempest's Weapons",0,"aa2aaaaa4e0ab3b2",2,7,{{446260,212792,"eye of the tempest",0}},"Take the Eye of the Tempest to Bath'rah the Windwatcher in the Alterac Mountains. The elemental encounter was the earlier step."},
+    [96016]={"The Tempest's Weapons",0,"55155555b1354c4d",1,7,{{475242,212792,"eye of the tempest",0}},"Take the Eye of the Tempest to Bath'rah the Windwatcher in the Alterac Mountains. The elemental encounter was the earlier step."},
+}
+local function exactRetainedDelivery(qid,p,o,item,list)
+    if not english() or not public(list,"table") or not public(o,"table") or #list~=#p[6]
+        or not public(o.finished,"boolean") or o.finished
+        or not (public(item,"nil") or pos(item) and item==p[6][1][2]) then return end
+    local build,version=cohortClientBuild()
+    if build~=71346 or version~="1.60.1" then return end
+
+    -- Match the whole objective shape, never by row order. On the two-item
+    -- delivery only the former loot row gains the shared hand-off direction.
+    local observed={}
+    local count=0
+    for key,obj in pairs(list) do
+        if not pos(key) or key>#list or not public(obj,"table") or not public(obj.type,"string")
+            or obj.type~="item" or not public(obj.text,"string") or #obj.text>190
+            or not public(obj.finished,"boolean") or not public(obj.numRequired,"number") or obj.numRequired~=1
+            or not public(obj.numFulfilled,"number") or obj.numFulfilled~=(obj.finished and 1 or 0) then return end
+        for _,family in ipairs(fieldTypedSubjects) do
+            if family~=fieldItemSubject then
+                for _,k in ipairs(family) do if not public(obj[k],"nil") then return end end
+            end
+        end
+        if not nativeActionIdentity(obj,{"questID","questId"},qid)
+            or not nativeActionIdentity(obj,{"objectiveType","typeId","typeID"},1) then return end
+        local raw=obj.text:gsub("|Hitem:%d+[^|]*|h%[([^]|]+)%]|h","%1")
+        local got,need=raw:match("(%d+)%s*/%s*(%d+)")
+        if got and (tonumber(got)~=obj.numFulfilled or tonumber(need)~=1) then return end
+        local name=cleanObjective(raw)
+        local found
+        for i,r in ipairs(p[6]) do
+            if name==r[3] and nativeActionIdentity(obj,fieldRecordFields,r[1])
+                and nativeActionIdentity(obj,fieldItemSubject,r[2])
+                and nativeActionIdentity(obj,fieldGenericSubject,r[2]) then
+                for _,slot in ipairs({"storageIndex","objectiveStorageIndex"}) do
+                    local v=obj[slot]
+                    if not public(v,"nil") and (not public(v,"number") or v~=r[4]) then return end
+                end
+                if found then return end
+                found=i
+                for link in obj.text:gmatch("|Hitem:(%d+)") do
+                    if tonumber(link)~=r[2] then return end
+                end
+            end
+        end
+        if not found or observed[found] then return end
+        observed[found]=obj
+        count=count+1
+    end
+    if count~=#p[6] or observed[1]~=o then return end
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3] or not def[10]
+        or #def[10]~=#p[6] then return end
+    for _,r in ipairs(p[6]) do
+        local n=0
+        for _,entry in ipairs(def[10]) do if entry[1]==2 and entry[2]==r[2] and entry[3]==1 then n=n+1 end end
+        if n~=1 then return end
+    end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.ReadyForTurnIn,qid)~=false
+        or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local index=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(index) and value(Q.GetInfo,index)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,key in ipairs({"isHidden","isHeader","isComplete"}) do
+        local v=info[key]
+        if not public(v,"nil") and not (public(v,"boolean") and not v
+            or key=="isComplete" and public(v,"number") and v==0) then return end
+    end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}) do
+        local f=Q[key]
+        if type(f)=="function" then
+            local ok,v=pcall(f,qid)
+            if not ok or not (public(v,"nil") or public(v,"boolean") and not v
+                or public(v,"number") and v==0) then return end
+        elseif f~=nil then return end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[4]~=0 and side~=p[4] then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    end
+    if p[5]>0 then
+        if type(UnitClass)~="function" then return end
+        local ok,_,_,class=pcall(UnitClass,"player")
+        if not ok or not pos(class) or class~=p[5] then return end
+    end
+    return p[7],true
+end
 function AT.GetRankQuestDeliveryContext(qid,o,item,list)
+    local retained=pos(qid) and exactRetainedDeliveries[qid]
+    if retained then return exactRetainedDelivery(qid,retained,o,item,list) end
     local p=pos(qid) and exactRankDeliveries[qid]
     if not p or not english() or not public(o,"table") or not public(list,"table")
         or next(list)~=1 or next(list,1)~=nil or list[1]~=o

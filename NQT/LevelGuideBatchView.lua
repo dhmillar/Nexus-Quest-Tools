@@ -717,6 +717,36 @@ local function rewardGap(snapshot)
         return maximum-xp
     end
 end
+-- This exact sequence is a choice for one known standard quest slot,
+-- not a lower bound inferred from pending rows or the all-types cap.
+local function exactKnownStandardSlots(Q,snapshot,capacity)
+    if not id(capacity) or snapshot.pendingLogSlots~=0 then return end
+    local cap=read(Q and Q.GetMaxNumQuestsCanAccept)
+    local entries,n=read(Q and Q.GetNumQuestLogEntries)
+    if not (id(cap) and cap<=64 and logCount(entries) and entries<=128
+        and logCount(n) and n==cap-capacity and entries>=n and snapshot.listedQuestCount==n) then return end
+    -- XP events can repaint the open Board without a quest-log event.
+    -- Reuse this bounded row evidence for that same census only. Use
+    -- always reads a fresh census before committing the optional sequence.
+    local old=snapshot.levelingOneSlotLog
+    if old and old.cap==cap and old.entries==entries and old.count==n then return old.ordinary end
+    local witnessed={cap=cap,entries=entries,count=n}
+    snapshot.levelingOneSlotLog=witnessed
+    local seen,count={},0
+    for i=1,entries do
+        local row=read(Q and Q.GetInfo,i)
+        if type(row)~="table" or not ordinary(row.isHeader) then return end
+        if row.isHeader==false then
+            local q=row.questID
+            if not (id(q) and ordinary(row.isHidden) and row.isHidden==false
+                and ordinary(row.isTask) and row.isTask==false and not seen[q]
+                and snapshot.listedQuestIDs and snapshot.listedQuestIDs[q]) then return end
+            seen[q],count=true,count+1
+        elseif row.isHeader~=true then return end
+    end
+    witnessed.ordinary=count==n
+    return witnessed.ordinary
+end
 do
     local function current(s)
         local stamp=s and s.levelingOfferIdentity
@@ -733,6 +763,90 @@ do
     function AT.HasLevelingNextLevelRankChange(s)
         local window=s and s.levelingNextLevelRank
         return window and current(s) and inside(window,rewardGap(s))~=window.applied
+    end
+    function AT.LevelingSlotRankChanged(s)
+        local applied=s and s.levelingSlotRank
+        if not (applied and current(s)) then return end
+        local Q=C_QuestLog
+        local ceiling=read(Q and Q.GetMaxNumQuestsCanAccept)
+        local entries,n=read(Q and Q.GetNumQuestLogEntries)
+        return not (id(ceiling) and ceiling<=64 and logCount(entries) and entries<=128
+            and logCount(n) and n<=entries and n==s.listedQuestCount and ceiling-n==applied.slots)
+    end
+    function AT.ApplyLevelingSlotRank(candidates,snapshot,slots)
+        if not snapshot then return end
+        snapshot.levelingSlotRank=nil
+        local first=candidates[1]
+        local far=first and first.area
+        if not ((slots==1 or slots==2) and first and first.tier==2 and far.prospects
+            and not far.here and not far.offerComparison and current(snapshot)
+            and far.preferredUnknown==0 and far.preferredEstimated==0
+            and far.preferredCount-far.preferredZero>slots
+            and far.preferredCount-far.preferredZero<=16) then return end
+        local Q=C_QuestLog
+        if not Q then return end
+        local function positivePickup(r,a)
+            local src=a.sources[r.id]
+            return src and src.offerMap==a.map and r.action=="pick_up" and r.xpConfidence=="verified"
+                and id(r.xp) and not (r.groupAdvice or r.materialsReady or r.delivery or r.crossChartWork or r.completionWindow)
+        end
+        local awards,total={},0
+        for _,r in ipairs(far.rows) do
+            if r.actionable and not r.partyDeferred and not knownNoXP(r) then
+                if not positivePickup(r,far) then return end
+                awards[#awards+1]=r.xp
+                total=total+r.xp
+            end
+        end
+        if total~=far.preferredVerified or #awards~=far.preferredCount-far.preferredZero then return end
+        table.sort(awards,function(a,b)return a>b end)
+        -- Even the most optimistic sum for the available number of slots,
+        -- without assuming the remote quests are mutually compatible.
+        local bound=awards[1]+(slots==2 and awards[2] or 0)
+        for i=2,#candidates do
+            local candidate=candidates[i]
+            if candidate.tier~=2 then break end
+            local near=candidate.area
+            if near.here and near.map==snapshot.currentMap then
+                if not (near.prospects and near.confirmed==slots and near.preferredCount==slots
+                    and near.preferredUnknown==0 and near.preferredEstimated==0 and near.preferredZero==0
+                    and id(near.preferredVerified) and near.preferredVerified<total
+                    and near.preferredVerified*4>=bound*5 and exactKnownStandardSlots(Q,snapshot,slots)) then return end
+                local proof=read(AT.GetLevelingLocalPayoutEvidence,near,snapshot,slots)
+                if not (proof and proof.count==slots and proof.reported==near.preferredVerified and not proof.carriedPreparation) then return end
+                local chosen,entity,actor={}
+                local side=read(UnitFactionGroup,"player")=="Horde" and 2 or 1
+                local function stillExact(r)
+                    local reward=read(_G.GetQuestLogRewardXP,r.id)
+                    if not id(reward) then reward=read(Q.GetQuestRewardXP,r.id) end
+                    return reward==r.xp and read(Q.IsOnQuest,r.id)==false
+                        and read(Q.IsQuestFlaggedCompleted,r.id)==false
+                        and read(Q.IsQuestDisabledForSession,r.id)==false
+                        and read(Q.IsQuestTrivial,r.id)==false and read(Q.IsRepeatableQuest,r.id)==false
+                        and read(Q.GetRequiredMoney,r.id)==0
+                end
+                for _,r in ipairs(near.rows) do
+                    if r.actionable then
+                        if not (positivePickup(r,near) and stillExact(r)) then return end
+                        local src=near.sources[r.id]
+                        local pt=src.quest.levelingOfferPoints[src.offerPlaceID]
+                        local who,which=read(AT.MatchLevelGuideMapOfferContact,r.id,near.map,pt.x,pt.y,side)
+                        if not (safeTitle(who) and which and who==r.giver and (not entity or entity==which and actor==who)) then return end
+                        entity,actor=which,who
+                        chosen[#chosen+1]=r
+                    end
+                end
+                if #chosen~=slots or slots==2 and read(AT.LookupIndependentLevelingSlotPair,chosen[1],chosen[2])~=true then return end
+                for _,r in ipairs(far.rows) do
+                    if r.actionable and not r.partyDeferred and not knownNoXP(r) and not stillExact(r) then return end
+                end
+                local evidence={otherId=far.id,slots=slots,actor=actor,localXP=proof.reported,remoteBound=bound}
+                snapshot.levelingSlotRank,near.slotComparison=evidence,evidence
+                table.remove(candidates,i)
+                table.insert(candidates,1,candidate)
+                return
+            end
+        end
     end
     function AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
         if not snapshot then return end
@@ -814,7 +928,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
         or (100+2.8*level*level)
     local workAnchor=18+level*.44
     for _,a in ipairs(areas or {}) do
-        a.offerComparison,a.payoutComparison,a.nextLevelComparison=nil,nil,nil
+        a.offerComparison,a.payoutComparison,a.nextLevelComparison,a.slotComparison=nil,nil,nil,nil
         local n=a.kind=="zone" and #(a.rows or {}) or 0
         if n>0 then
             -- Actual offers and historical leads are different decisions.
@@ -864,6 +978,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
     if preferNearby and snapshot then
         preferCoherentLocalPayout(candidates,snapshot,slots)
         AT.ApplyLevelingNextLevelRank(candidates,snapshot,slots)
+        AT.ApplyLevelingSlotRank(candidates,snapshot,slots)
     end
     local out={}
     for i=1,math.min(10,#candidates) do out[i]=candidates[i].area end
@@ -1557,9 +1672,9 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     local physical=snapshot.currentPlaceID
     for _,a in ipairs(areas or ranked or {}) do if a.id==physical then here=a;break end end
     local compared,otherLocal
-    local exception,localPayout,levelChoice=winner.offerComparison,winner.payoutComparison,winner.nextLevelComparison
-    if exception or localPayout or levelChoice then
-        local other=(exception or localPayout or levelChoice).otherId
+    local exception,localPayout,levelChoice,slot=winner.offerComparison,winner.payoutComparison,winner.nextLevelComparison,winner.slotComparison
+    if exception or localPayout or levelChoice or slot then
+        local other=(exception or localPayout or levelChoice or slot).otherId
         for _,a in ipairs(ranked or {}) do if a.id==other then compared=a;break end end
         otherLocal=compared and compared.id==physical
     elseif winner.id~=physical and id(snapshot.currentMap) and physical=="zone:"..snapshot.currentMap
@@ -1583,7 +1698,7 @@ function AT.GetLevelingDecisionReceipt(winner,ranked,areas,snapshot)
     local result={recommended=section(winner,aName,winner.id==physical),localComparison=not not otherLocal,
         compared=bName and section(compared,bName,otherLocal) or nil,historyIncomplete=snapshot.historyLoaded~=true,
         incompleteComparison=not not exception,localPayout=compared and localPayout or nil,
-        localNextLevel=compared and levelChoice or nil,level=snapshot.level}
+        localNextLevel=compared and levelChoice or nil,slotPass=compared and slot or nil,level=snapshot.level}
     -- Scope and counts used by the true common-evidence override may be
     -- smaller than total current offers (party-deferred/known-zero work).
     if exception then
@@ -1612,6 +1727,11 @@ function AT.FormatLevelingDecisionLine(receipt)
     if not receipt then return end
     local a,b=receipt.recommended,receipt.compared
     if not b then return a.name..": "..receiptScope(a).."." end
+    local slot=receipt.slotPass
+    if slot then
+        return ("%d free %s: %s XP here after hand-in vs up to %s XP in %s before freeing space.")
+            :format(slot.slots,slot.slots==1 and "slot" or "slots",rewardNumber(slot.localXP),rewardNumber(slot.remoteBound),b.name)
+    end
     local advance=receipt.localNextLevel
     if advance then
         return ("%s: one quest can cover the next level (%s XP after hand-in). %s has more total XP.")
@@ -1655,6 +1775,12 @@ local function showDecisionReceipt(button)
     end
     line(decision.recommended)
     if decision.compared then line(decision.compared) end
+    local slot=decision.slotPass
+    if slot then
+        tip:AddLine(("%s has more total XP. With %d free %s, you can start %s at %s here for %s reported XP after hand-in. Its remote first batch is up to %s XP. Finish quests to free slots; travel time is not compared.")
+            :format(decision.compared.name,slot.slots,slot.slots==1 and "slot" or "slots",slot.slots==1 and "one quest" or "two quests",
+                slot.actor,rewardNumber(slot.localXP),rewardNumber(slot.remoteBound)),.85,.84,.75,true)
+    end
     local advance=decision.localNextLevel
     if advance then
         tip:AddLine(("%s reports %s XP after hand-in, enough for your current gap. Its pickup, objectives and recipient are in this zone. %s has %s reported XP across multiple quests; no time comparison.")
@@ -1979,6 +2105,7 @@ local function pickupCompatible(a,b)
     end
     return not linked(a.id,b.id) and not linked(b.id,a.id)
 end
+AT.LookupIndependentLevelingSlotPair=pickupCompatible
 
 local function contactCompanions(plan,active,slots,previewOnly)
     local contact=previewOnly and active.previewContact or active.contact
@@ -2802,36 +2929,6 @@ local function chapterContact(area,item,map)
     return {map=map,npc=npc,actor=name,x=point.x,y=point.y,faction=faction}
 end
 
--- This exact sequence is a choice for one known standard quest slot,
--- not a lower bound inferred from pending rows or the all-types cap.
-local function exactKnownStandardSlots(Q,snapshot,capacity)
-    if not id(capacity) or snapshot.pendingLogSlots~=0 then return end
-    local cap=read(Q and Q.GetMaxNumQuestsCanAccept)
-    local entries,n=read(Q and Q.GetNumQuestLogEntries)
-    if not (id(cap) and cap<=64 and logCount(entries) and entries<=128
-        and logCount(n) and n==cap-capacity and entries>=n and snapshot.listedQuestCount==n) then return end
-    -- XP events can repaint the open Board without a quest-log event.
-    -- Reuse this bounded row evidence for that same census only. Use
-    -- always reads a fresh census before committing the optional sequence.
-    local old=snapshot.levelingOneSlotLog
-    if old and old.cap==cap and old.entries==entries and old.count==n then return old.ordinary end
-    local witnessed={cap=cap,entries=entries,count=n}
-    snapshot.levelingOneSlotLog=witnessed
-    local seen,count={},0
-    for i=1,entries do
-        local row=read(Q and Q.GetInfo,i)
-        if type(row)~="table" or not ordinary(row.isHeader) then return end
-        if row.isHeader==false then
-            local q=row.questID
-            if not (id(q) and ordinary(row.isHidden) and row.isHidden==false
-                and ordinary(row.isTask) and row.isTask==false and not seen[q]
-                and snapshot.listedQuestIDs and snapshot.listedQuestIDs[q]) then return end
-            seen[q],count=true,count+1
-        elseif row.isHeader~=true then return end
-    end
-    witnessed.ordinary=count==n
-    return witnessed.ordinary
-end
 -- Named from captured native quest text and independently signed
 -- starter/recipient IDs. Two close markers alone are not a camp.
 local oneSlotContacts={
@@ -4811,7 +4908,10 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         elseif rank==1 and not scope then
             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result)
             self.reason.receipt=r
-            if r and r.localNextLevel then
+            if r and r.slotPass then
+                comparison=fmt(r.slotPass.localXP).." XP with current log space"
+                upside=r.compared.name.." / more total XP"
+            elseif r and r.localNextLevel then
                 comparison=fmt(r.localNextLevel.localXP).." XP after one hand-in"
                 upside=r.compared.name.." / more total XP"
             elseif r and r.localPayout then
@@ -10301,10 +10401,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and not step.mapID and step.routeEvidence=="none" then return p end
     end
     local prospectCensus,prospectAreas,prospectRank
-    function frame:RefreshNextLevelForecast()
+    function frame:RefreshNextLevelForecast(slotOnly)
         local s=w.result
         if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
-            and not w:HasQueuedGuideCensus() and AT.HasLevelingNextLevelRankChange(s)) then return end
+            and not w:HasQueuedGuideCensus() and (AT.LevelingSlotRankChanged(s)
+                or not slotOnly and AT.HasLevelingNextLevelRankChange(s))) then return end
         local slots=questlogSlots(C_QuestLog,s)
         prospectRank=AT.RankJourneyLevelingZones(prospectAreas,s.level,true,s,slots)
         if self.activityCache then self.activityCache.outdoors=nil end
@@ -11304,6 +11405,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 locationElapsed=0
                 if AT.FollowLevelingLocation(w) or frame:RefreshSettledLevelingRoster()
                     or frame:RefreshSettlingLevelingWork() then fieldElapsed=0;return end
+                if frame:RefreshNextLevelForecast(true) then frame:Update();return end
             end
         else locationElapsed=0 end
         if desk and areaPicker:IsShown() and frame.areaMode=="leveling" and w:IsShown() and frame:IsShown() then
