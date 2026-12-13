@@ -1,4 +1,5 @@
-### Enemy Threat % with Plater
-- When Plater v664 is drawing a supported enemy nameplate in WoW Forever, NQT attaches its threat number to Plater’s visible health bar, not the unused Blizzard bar.
-- This changes only the NQT threat badge. Plater’s own threat colors, profile, health and cast bars stay untouched. NQT uses the game’s threat percentage and still hides the number when you hold aggro.
-- **Nameplates → Enemy Threat %** is unchanged. The optional `/nqt threatcheck preview` now uses the same visible bar and reports whether NQT selected Plater or the default display.
+### Enemy Threat %
+- Keep the number visible at 100% and while you hold aggro, on both Plater and default nameplates. It continues to track the client’s actual value when aggro changes. When WoW supplies no percentage, the addon still leaves it blank.
+
+### Route recovery
+- Resumes verified remaining routes from 113 tested positions that previously lost the line after advancing along a path, including 54 cross-zone cases. Works for direct Blizzard and OpenMap pins in the tested cases, without routing you back to your original starting point or adding any new terrain links.
