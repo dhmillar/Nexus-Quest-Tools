@@ -168,11 +168,9 @@ function AT.GetDungeonGuideNativeLogEvidence(id,inspectIndex)
     end
     return held
 end
--- The aggregate log marker can lag behind the current QuestLog result.
--- This witness can only retract a stale Ready badge, never create a pickup
--- or relocate the objective. Require a complete native combat counter set
--- independently matched against the exact, indexed and currently held quest.
-function AT.HasVerifiedDungeonCombatRemaining(id,dungeon)
+-- A positive indexed isComplete bit can lag behind the native quest
+-- state. A visible, exact held quest is required before checking counters.
+local function exactDungeonObjectiveRecord(id,dungeon,collection)
     local Q=C_QuestLog
     local locale=safe(GetLocale)
     local version,build=safe(GetBuildInfo)
@@ -183,16 +181,34 @@ function AT.HasVerifiedDungeonCombatRemaining(id,dungeon)
     local record=field(AT.ForeverLevelGuideQuests,id)
     local objectives=field(record,10)
     if not (usable(membership,"table") and #membership==1 and field(membership,1)==dungeon
-        and field(record,4)==81 and usable(objectives,"table") and #objectives>=1 and #objectives<=6
+        and field(record,4)==81 and usable(objectives,"table") and #objectives>=(collection and 2 or 1) and #objectives<=6
         and positive(field(record,2)) and title(field(record,9))) then return end
+    if collection then
+        local hasItem=false
+        for i=1,#objectives do
+            local kind=field(field(objectives,i),1)
+            if kind~=1 and kind~=2 then return end
+            hasItem=hasItem or kind==2
+        end
+        if not hasItem then return end
+    end
     local index=safe(Q and Q.GetLogIndexForQuestID,id)
     local row=positive(index) and index<=512 and safe(Q and Q.GetInfo,index)
     if field(row,"questID")~=id or field(row,"isHeader")~=false or field(row,"isHidden")~=false
         or field(row,"isTask")~=false or field(row,"title")~=record[9] or field(row,"level")~=record[2]
         or safe(Q and Q.GetQuestDifficultyLevel,id)~=record[2] or safe(Q and Q.IsOnQuest,id)~=true
         or safe(Q and Q.IsQuestFlaggedCompleted,id)~=false or safe(Q and Q.IsRepeatableQuest,id)~=false
-        or safe(Q and Q.IsFailed,id)~=false or safe(Q and Q.IsQuestDisabledForSession,id)~=false
-        or safe(Q and Q.ReadyForTurnIn,id)~=false then return end
+        or safe(Q and Q.IsFailed,id)~=false or safe(Q and Q.IsQuestDisabledForSession,id)~=false then return end
+    local ready=safe(Q and Q.ReadyForTurnIn,id)
+    if ready~=false and not (collection and ready==0) then return end
+    return objectives
+end
+
+-- Keep the original exact combat-only path and its supported evidence.
+function AT.HasVerifiedDungeonCombatRemaining(id,dungeon)
+    local objectives=exactDungeonObjectiveRecord(id,dungeon)
+    if not objectives then return end
+    local Q=C_QuestLog
     local live=safe(Q and Q.GetQuestObjectives,id)
     if not (usable(live,"table") and #live==#objectives) then return end
     local names=field(AT.QuestMobData,"creatures")
@@ -218,6 +234,105 @@ function AT.HasVerifiedDungeonCombatRemaining(id,dungeon)
     end
     return remaining
 end
+-- Item-only and mixed fights/materials. The entire live set must map
+-- one-to-one, irrespective of row order.  Inventory/bank APIs, quest
+-- starter items and incomplete or contradictory snapshots are not proof.
+local itemAliases={"itemID","itemId","objectID","objectId"}
+local npcAliases={"npcID","creatureID","monsterID","objectID","objectId"}
+local function counterIdentity(o,keys,expected)
+    local evidence=false
+    for i,k in ipairs(keys) do
+        local v=o[k]
+        if not plain(v) or v~=nil and v~=expected then return false end
+        if v~=nil and i<=(keys==itemAliases and 2 or 3) then evidence=true end
+    end
+    return true,evidence
+end
+function AT.HasVerifiedDungeonCollectionRemaining(id,dungeon)
+    local objectives=exactDungeonObjectiveRecord(id,dungeon,true)
+    if not objectives then return end
+    local live=safe(C_QuestLog and C_QuestLog.GetQuestObjectives,id)
+    if not (usable(live,"table") and #live==#objectives) then return end
+    local count=0
+    for k,o in pairs(live) do
+        if not positive(k) or k>#objectives or not usable(o,"table") then return end
+        count=count+1
+    end
+    if count~=#objectives then return end
+    local names=field(AT.QuestMobData,"creatures")
+    local checked,seen,remaining,objectiveIDs={},{},false,{}
+    for _,o in ipairs(live) do
+        local a,b=o.objectiveID,o.objectiveId
+        if not plain(a) or not plain(b) or a~=nil and not positive(a) or b~=nil and not positive(b)
+            or a and b and a~=b or (a or b) and objectiveIDs[a or b] then return end
+        if a or b then objectiveIDs[a or b]=true end
+    end
+    for i=1,#objectives do
+        local t=field(objectives,i)
+        local wanted,object,goal=field(t,1),field(t,2),field(t,3)
+        if not positive(object) or not positive(goal) then return end
+        local key=wanted..":"..object
+        if seen[key] then return end
+        seen[key]=true
+        local item=wanted==2
+        -- Hot-cache native names only: no item-data requests beyond this
+        -- exact phase check. A typed ID still works while the name is cold.
+        local name=item and safe(C_Item and C_Item.GetItemNameByID,object)
+        if not item then
+            name=field(field(names,object),1)
+            if not title(name) then return end
+        end
+        local matched
+        for j,o in ipairs(live) do
+            local n,need,finish=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+            if field(o,"type")== (item and "item" or "monster") and number(n) and n%1==0 and n<=goal
+                and need==goal and finish==(n==goal) and plain(o.text) then
+                local coherent,typed=counterIdentity(o,item and itemAliases or npcAliases,object)
+                local text=field(o,"text")
+                local stamp=title(name) and (item and "%s: %d/%d" or "%s slain: %d/%d"):format(name,n,goal)
+                local nameMatches=stamp and text==stamp
+                -- A native ID may accompany a custom objective caption.
+                -- A stock-looking but conflicting caption isn't harmless.
+                local contradictory=item and title(text) and text:match(":%s*%d+%s*/%s*%d+%s*$")
+                    and stamp and not nameMatches
+                local knownMonster=not item and nameMatches and safe(AT.IsScriptedQuestObjective,id,o,text)==false
+                    and safe(AT.IsScriptedQuestObjective,id,{type="monster",npcID=object},name.." slain")==false
+                if coherent and (item and not contradictory and (typed or nameMatches) or knownMonster) then
+                    if matched or checked[j] then return end
+                    matched=j
+                    if not finish then remaining=true end
+                end
+            end
+        end
+        if not matched then return end
+        checked[matched]=true
+    end
+    return remaining
+end
+
+-- Runtime proof reads can describe an old row using today's player APIs.
+-- Require the census itself to have been captured by this character in
+-- this exact kit of level, faction and physical map before recommending.
+local function offerScope(result)
+    local captured=field(result,"levelingOfferIdentity")
+    local owner,guid=field(captured,"owner"),field(captured,"guid")
+    local faction,level,rawMapID=field(captured,"faction"),field(captured,"level"),field(captured,"rawMapID")
+    if not (type(owner)=="table" and rawequal(owner,AT.char) and title(guid) and guid:match("^Player%-%d+%-%x+$")
+        and guid==safe(UnitGUID,"player") and (faction=="Alliance" or faction=="Horde")
+        and faction==safe(UnitFactionGroup,"player") and positive(level) and level==result.level
+        and level==safe(UnitLevel,"player") and positive(rawMapID) and rawMapID==result.rawPlayerMap
+        and rawMapID==safe(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
+    return captured
+end
+
+-- Revalidating a cached UI row must use this character's exact census,
+-- not the former level/zone/character; native positive readiness wins.
+function AT.HasStaleLevelGuideDungeonCollection(q,place,snapshot)
+    if field(q,"dungeonCombatPhaseCheck")~=true or field(q,"status")~="Turn in"
+        or field(q,"journeyDialogActor") or field(q,"journeyFailed") or field(q,"journeyUnavailable") then return end
+    if field(place,"kind")~="dungeon" or not offerScope(snapshot) then return end
+    return AT.HasVerifiedDungeonCollectionRemaining(field(q,"id"),field(place,"name"))
+end
 function AT.GetUniqueDungeonQuestRows(place,includeLocked)
     local rows,seen,locks,rank={},{},{},{}
     local function append(source,locked)
@@ -239,7 +354,7 @@ function AT.GetUniqueDungeonQuestRows(place,includeLocked)
 end
 
 local freshItemStarter={[6564]=16790,[6922]=16782,[94973]=267137,[4983]=12652,[5002]=12770,[92753]=254553,[6522]=17008,[3523]=10682,[6981]=10441,[96337]=274077,[5724]=14381,[2198]=7666,[2201]=7668,[2339]=7668}
-local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
+local function assess(q,result,place,pending,checkSelectedStarter,aboveBand,recheckPhase)
     local Q=C_QuestLog
     local id=field(q,"id")
     if not positive(id) or not sameQuest(q,place) or field(field(result,"hiddenQuestIDs"),id)==true
@@ -254,7 +369,8 @@ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
         or safe(_G.IsQuestFlaggedCompleted,id)==true or field(field(AT.char,"levelGuideTurnIns"),id)==true
     if done and not (held and safe(AT.IsLevelGuideActiveRepeat,id)==true) then return "completed" end
     if held and (field(q,"confirmed")==true or liveHeld==true) then
-        if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete") then
+        if (liveReady==true or field(q,"status")=="Turn in") and not field(q,"journeyLiveIncomplete")
+            and not (recheckPhase and AT.HasStaleLevelGuideDungeonCollection(q,place,result)) then
             return pending[id] and "reward_deferred" or "ready"
         end
         local split=field(q,"journeySplitDungeonProgress")
@@ -290,21 +406,6 @@ local function assess(q,result,place,pending,checkSelectedStarter,aboveBand)
         return "pickup",{kind="in_person",actor=actor},liveHeld==false
     end
     return "scout"
-end
-
--- Runtime proof reads can describe an old row using today's player APIs.
--- Require the census itself to have been captured by this character in
--- this exact kit of level, faction and physical map before recommending.
-local function offerScope(result)
-    local captured=field(result,"levelingOfferIdentity")
-    local owner,guid=field(captured,"owner"),field(captured,"guid")
-    local faction,level,rawMapID=field(captured,"faction"),field(captured,"level"),field(captured,"rawMapID")
-    if not (type(owner)=="table" and rawequal(owner,AT.char) and title(guid) and guid:match("^Player%-%d+%-%x+$")
-        and guid==safe(UnitGUID,"player") and (faction=="Alliance" or faction=="Horde")
-        and faction==safe(UnitFactionGroup,"player") and positive(level) and level==result.level
-        and level==safe(UnitLevel,"player") and positive(rawMapID) and rawMapID==result.rawPlayerMap
-        and rawMapID==safe(C_Map and C_Map.GetBestMapForUnit,"player")) then return end
-    return captured
 end
 
 -- This is physical presence, not a release assumption from the guide's
@@ -775,7 +876,7 @@ function AT.GetLevelGuideDungeonPlan(result,place,selectedQuestID,opts)
         if not usable(q,"table") or not positive(field(q,"id")) or seen[q.id] then return end
         seen[q.id]=true
         local selectedBand=questOnly and field(q,"fits")~=true and questOnlyCandidate(q,place)
-        local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID,selectedBand)
+        local state,proof,stillUnheld=assess(q,result,place,paymentWaits,inspectScene and intents and q.id==selectedQuestID,selectedBand,inspectScene)
         if selectedBand and state=="pickup" then
             if exactQuestOnlyPickup(q,result,place,scope.owner,scope.guid,result.currentMap,plan.belowBand,state,proof,stillUnheld,earlyMenus) then
                 state="quest_only_pickup"

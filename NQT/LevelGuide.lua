@@ -3449,7 +3449,8 @@ function AT.BuildLevelGuide(playerLevel,size)
         if legacy and (state==false or state==0) and (coherentIncompleteObjective(q,true)
             or AT.HasUnfinishedLevelGuideExploration(q)
             or (AT.HasExactIncompleteGuideCollection and AT.HasExactIncompleteGuideCollection(q))
-            or (dungeon and state==false and safe(AT.HasVerifiedDungeonCombatRemaining,q,dungeon)==true)) then
+            or (dungeon and (state==false and safe(AT.HasVerifiedDungeonCombatRemaining,q,dungeon)==true
+                or safe(AT.HasVerifiedDungeonCollectionRemaining,q,dungeon)==true))) then
             return false,true
         end
         return legacy
@@ -16171,6 +16172,25 @@ local function buildWindow()
     function w:HasQueuedGuideCensus()
         return refreshQueued and refreshQueued.full or false
     end
+    function w:HasVisibleDungeonCollectionChange()
+        if self.mode~="dungeons" or not self.renderedPlaceID or not self.result or not self:IsShown()
+            or self.batchView and self.batchView:IsShown() then return false end
+        local scope=self.result.levelingOfferIdentity
+        if not scope or scope.owner~=AT.char or scope.guid~=safe(UnitGUID,"player") then return false end
+        for _,place in ipairs(self.result.places or {}) do
+            if place.id==self.renderedPlaceID and place.kind=="dungeon" then
+                for _,q in ipairs(place.quests or {}) do
+                    if safe(AT.HasStaleLevelGuideDungeonCollection,q,place,self.result)==true then return true end
+                    if q.held and q.journeyLiveIncomplete then
+                        local state=safe(Q and Q.ReadyForTurnIn,q.id)
+                        if state==true or state==1 then return true end
+                    end
+                end
+                break
+            end
+        end
+        return false
+    end
     function w:HasDungeonBrowseLogChanged(area)
         if not area or not self.result or not AT.GetDungeonGuideNativeLogEvidence then return false end
         for _,place in ipairs(self.result.places or {}) do
@@ -16178,7 +16198,8 @@ local function buildWindow()
                 local rows=AT.GetUniqueDungeonQuestRows(place,true)
                 for _,q in ipairs(rows) do
                     local owns,done=safe(AT.GetDungeonGuideNativeLogEvidence,q.id,not q.held)
-                    if owns==true and not q.held or owns=="hidden" and not q.held
+                    if safe(AT.HasStaleLevelGuideDungeonCollection,q,place,self.result)==true
+                        or owns==true and not q.held or owns=="hidden" and not q.held
                         or owns==true and done==true and q.held and q.status=="In log" and not q.journeyFailed
                         or not (self.result.completed and self.result.completed[q.id]==true)
                         and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==true
@@ -17087,6 +17108,7 @@ local function buildWindow()
             safe(AT.InvalidateLevelGuideBagStarts)
             local result=w.result
             if w:IsShown() and result then
+                if w:HasVisibleDungeonCollectionChange() then queueRefresh() end
                 if w.mode=="dungeons" and w.renderedPlaceID=="dungeon:blackrock spire"
                     and w.dungeonPlan and w.dungeonPlan.upperWing and not (w.batchView and w.batchView:IsShown())
                     and safe(AT.CheckBlackrockSpireSealChange,result)==true then
@@ -17245,7 +17267,8 @@ local function buildWindow()
         end
         if event=="QUEST_ITEM_UPDATE" then
             local detail,accept=_G.QuestFrameDetailPanel,_G.QuestFrameAcceptButton
-            if w:IsShown() and safe(detail and detail.IsVisible,detail)==true and safe(accept and accept.IsVisible,accept)==true
+            if w:HasVisibleDungeonCollectionChange()
+                or w:IsShown() and safe(detail and detail.IsVisible,detail)==true and safe(accept and accept.IsVisible,accept)==true
                 and safe(UnitExists,"questnpc")==true and safe(UnitIsPlayer,"questnpc")==false then
                 queueRefresh()
             end

@@ -301,11 +301,15 @@ function AT.GetLevelGuideQuestSearchGivers(q)
     local f=call(UnitFactionGroup,"player")
     local side=f=="Alliance" and 1 or f=="Horde" and 2
     if not (data.owner and side) then data.reason="character";return data end
-    local compatible=allows(q,side)
-    if compatible~=true then data.reason=compatible==false and "restricted" or "character";return data end
-
     local db=AT.NQTDB or {}
-    if field(AT.LevelGuideItemStarts,q) or field(db.ItemStarterWitnesses,q) then
+    local camp=field(db.QuestSearchTradeCampEvidence,q)
+    local campSide=field(camp,1)
+    local compatible=allows(q,side)
+    if compatible~=true or campSide and campSide~=side then
+        data.reason=(compatible==false or campSide and campSide~=side) and "restricted" or "character";return data
+    end
+
+    if field(AT.LevelGuideItemStarts,q) or field(db.ItemStarterWitnesses,q) or field(camp,2) then
         data.reason="item";return data
     end
     local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
@@ -342,6 +346,8 @@ function AT.GetLevelGuideQuestSearchGivers(q)
     if #data.options==0 and not (other or object or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
         local linked=call(AT.GetLevelGuideSourceLinkedStarter,q,side)
         if linked then offer({linked[2],linked[7],linked[8],side,linked[1],linked[4],0},"recorded") end
+        local contact=field(camp,3)
+        if #data.options==0 and contact then offer(contact,"recorded") end
         if #data.options==0 then
             local native=nativeContact(q,row,side)
             if native then offer(native,"current") end

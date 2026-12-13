@@ -181,7 +181,9 @@ function AT.GetQuestSearchSupplement()
         [100360]={"You're Hired!",60,44},
         [100361]={"You're Hired!",60,17},
         [100362]={"Special Deliveries",60,44},
-        [100363]={"Special Deliveries",60,44},
+        -- b71346 records AreaTable 44 even on the Horde variant. The native
+        -- objective and direct Forever acceptance put Dokimi in The Barrens.
+        [100363]={"Special Deliveries",60,17},
     }
     local sequence={
         [5]=93,[10]=110,[12]=13,[13]=14,[15]=21,[20]=19,[26]=29,[27]=28,

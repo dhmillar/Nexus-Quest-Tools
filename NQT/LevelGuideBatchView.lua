@@ -7898,8 +7898,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 if held and (row.isComplete==false or row.isComplete==0 or row.isComplete==nil) then
                                     return true
                                 end
-                                -- A stale positive in the indexed row
-                                -- must not mask exact native missing kills.
+                                -- A stale indexed positive cannot mask an
+                                -- exact full set with missing dungeon work.
+                                if held and read(AT.HasStaleLevelGuideDungeonCollection,q,p,self.result)==true then return true end
                                 local scope=self.result and self.result.levelingOfferIdentity
                                 if held and ready==false and q.dungeonCombatPhaseCheck and scope and scope.owner==AT.char and scope.guid==characterKey()
                                     and scope.level==read(UnitLevel,"player") and scope.faction==read(UnitFactionGroup,"player")

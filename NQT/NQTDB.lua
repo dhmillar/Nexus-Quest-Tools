@@ -53,6 +53,11 @@ db.RecordedStartPrerequisites={
 -- https://www.method.gg/wow-forever/guardians-of-hyjal-reputation-guide-and-all-item-rewards-in-wow-forever
 -- Do not infer hidden gates for Prey and Predator or Bone Sweet Bone.
 db.QuestSearchRecordedRelations={
+ -- Blizzard's December 8 hotfix names both one-time prerequisites.
+ -- Exact faction variants; do not add these to Guide offer/route admission.
+ -- https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-december-11-2026/2403040/1
+ [100360]={{98247,"hard_all"}},[100362]={{100360,"hard_all"}}, -- Alliance
+ [100361]={{98248,"hard_all"}},[100363]={{100361,"hard_all"}}, -- Horde
  [92171]={{93773,"sequence"}}, -- The Pact -> shrine branch
  [96939]={{96931,"sequence"}}, -- Jereman -> Marrosis branch
  [96964]={{96931,"sequence"}}, -- Jereman -> Renalard branch
@@ -67,6 +72,22 @@ db.QuestSearchRecordedRelations={
 -- The native display-next packet bypasses the recorded conversation step.
 -- Keep the real Jereman -> Renalard handoff and the Renalard -> Ashes link.
 db.QuestSearchExpandedSequence={[96931]=92335}
+
+-- Search-only evidence: typed item starts and NPC acceptances, not live offers.
+-- b71346 quest identity/faction: Efficient Games, CC BY 4.0 (source above).
+-- Shipping Label is an item start, not a pickup from its hand-in contact.
+-- The stable NPC chart positions match the packaged Waylaid Supplies witnesses
+-- (#91901/#91906). The late quests' separate acceptances are directly seen in
+-- https://foreverdb.net/quest/100360-youre-hired and /quest/100362-special-deliveries,
+-- https://foreverdb.net/quest/100361-youre-hired and /quest/100363-special-deliveries.
+do
+ local baker={1433,.0964,.7093,1,256390,"Marcy Baker",0}
+ local dokimi={1413,.5015,.2935,2,256386,"Dokimi",0}
+ db.QuestSearchTradeCampEvidence={
+  [98247]={1,280179},[100360]={1,nil,baker},[100362]={1,nil,baker},
+  [98248]={2,280180},[100361]={2,nil,dokimi},[100363]={2,nil,dokimi},
+ }
+end
 
 function AT.RecordedQuestPrerequisitesMet(quest,isComplete)
  local needed=db.RecordedStartPrerequisites[quest]
