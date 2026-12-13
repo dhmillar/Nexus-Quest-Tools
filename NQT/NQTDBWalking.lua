@@ -13086,7 +13086,8 @@ end
 local openSurveyedPaths=setmetatable({},{__mode="k"})
 local stockSurveyedPaint=setmetatable({},{__mode="k"})
 local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
-    if from.map~=to.map or (world~=0 and world~=1) then return end
+    if world~=0 and world~=1 then return end
+    local crossing=from.map~=to.map
     local api,addon=OpenMapAPI,OpenMap
     local function clean(v) return not issecretvalue or not issecretvalue(v) end
     if not (clean(api) and type(api)=="table" and clean(addon) and type(addon)=="table"
@@ -13102,20 +13103,27 @@ local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
     local tiles=terrain and terrain.tiles
     local side,build=playerSide(),select(2,call(buildReader))
     if not terrain or not tiles or not clean(build) or not (build=="71139" or build=="71309" or build=="71346") then return end
-    local map=from.map
-    local origin,goal={map=map,x=from.x,y=from.y},{map=map,x=to.x,y=to.y}
+    local map,destination=from.map,to.map
+    local origin,goal={map=map,x=from.x,y=from.y},{map=destination,x=to.x,y=to.y}
+    local root=world==0 and 1415 or 1414
     local points=path.waypoints
+    local box,cell,info,hit,city=AT.IsBundledColdOutdoorPin,AT.IsBundledRawStockWaypointCell,
+        maps.GetMapInfo,maps.GetMapInfoAtPosition,maps.IsCityMap
+    local costs,yards=path.cumulativeYards,path.yards
     if not clean(points) or type(points)~="table" or #points<2 or #points>128 then return end
     local function same(a,b)
         return clean(a) and type(a)=="table" and finite(a.map) and finite(a.x) and finite(a.y)
             and a.map==b.map and a.x==b.x and a.y==b.y
     end
+    if crossing and (not clean(costs) or type(costs)~="table" or #costs~=#points or not finite(yards)
+        or yards~=costs[#costs] or not clean(hit) or type(hit)~="function") then return end
     local trace={}
     for i,p in ipairs(points) do
-        if not clean(p) or type(p)~="table" or not finite(p.map) or p.map~=map
-            or not finite(p.x) or not finite(p.y) then return end
-        trace[i]={p,p.x,p.y}
+        if not clean(p) or type(p)~="table" or not finite(p.map) or (p.map~=map and p.map~=destination)
+            or not finite(p.x) or not finite(p.y) or crossing and not finite(costs[i]) then return end
+        trace[i]={p,p.x,p.y,p.map,crossing and costs[i]}
     end
+    if crossing and not same(points[1],origin) then return end
     local pin,owner,epoch,kind=call(read,map)
     if not (same(pin,goal) and clean(owner) and type(owner)=="table" and finite(epoch)
         and clean(kind) and kind=="native") then return end
@@ -13125,14 +13133,44 @@ local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
             and clean(k) and k=="native"
     end
     local function projection(p,vx,vy)
-        local w,v=call(forward,map,call(vector,p.x,p.y))
+        local w,v=call(forward,p.map,call(vector,p.x,p.y))
         if not finite(w) or w~=world or not clean(v) or not v then return false end
         local a,b=call(v.GetXY,v)
         if not finite(a) or not finite(b) or vx and (a-vx)^2+(b-vy)^2>.02^2 then return false end
-        local id,q=call(inverse,w,v,map)
-        if not finite(id) or id~=map or not clean(q) or not q then return false end
+        local id,q=call(inverse,w,v,p.map)
+        if not finite(id) or id~=p.map or not clean(q) or not q then return false end
         local u,s=call(q.GetXY,q)
-        return finite(u) and finite(s) and abs(u-p.x)<=1e-7 and abs(s-p.y)<=1e-7
+        return finite(u) and finite(s) and abs(u-p.x)<=1e-7 and abs(s-p.y)<=1e-7,a,b
+    end
+    local kinds=Enum and Enum.UIMapType
+    local zone,continent=kinds and kinds.Zone or 3,kinds and kinds.Continent or 2
+    local function isChart(row,id,kind,parent)
+        if not clean(row) or type(row)~="table" then return false end
+        local m,t,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        return finite(m) and m==id and finite(t) and t==kind and finite(p) and p==parent
+    end
+    local function terminal(knownX,knownY)
+        -- A crossing's stock raw placement alone does not decide which
+        -- sibling chart owns the exact end. Independently round-trip
+        -- the same physical point on the parent and identify its zone.
+        local ok,X,Y=projection(goal,knownX,knownY)
+        if not ok or not isChart(call(info,root),root,continent,947)
+            or not isChart(call(info,map),map,zone,root) or not isChart(call(info,destination),destination,zone,root)
+            or call(city,map)~=false or call(city,destination)~=false then return end
+        local id,p=call(inverse,world,call(vector,X,Y),root)
+        if not finite(id) or id~=root or not clean(p) or not p then return end
+        local u,v=call(p.GetXY,p)
+        if not finite(u) or u<0 or u>1 or not finite(v) or v<0 or v>1 or u==0 and v==0
+            or not projection({map=root,x=u,y=v},X,Y) then return end
+        local s=points[#points]
+        if not projection(s,X,Y) or not isChart(call(hit,root,u,v),destination,zone,root)
+            or call(box,goal,world)~=true or call(cell,s,world,X,Y)~=true then return end
+        return X,Y
+    end
+    local gx,gy
+    if crossing then
+        gx,gy=terminal()
+        if not finite(gx) or not finite(gy) then return end
     end
     local function scope(currentPath)
         local _,stamp=call(buildReader)
@@ -13147,13 +13185,18 @@ local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
             and rawequal(atlas.RouteWorlds,worlds) and rawequal(worlds[world],terrain) and rawequal(terrain.tiles,tiles)
             and rawequal(currentPath.waypoints,points) and same(currentPath.surveyedNarrowOrigin,origin)
             and same(currentPath.surveyedNarrowTarget,goal)
+            and (not crossing or rawequal(currentPath.cumulativeYards,costs) and currentPath.yards==yards
+                and #costs==#trace and rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
+                and rawequal(city,maps.IsCityMap) and rawequal(box,AT.IsBundledColdOutdoorPin)
+                and rawequal(cell,AT.IsBundledRawStockWaypointCell))
     end
     local function sameTrace()
         if #trace~=#points then return false end
         for i,p in ipairs(points) do
             local original=trace[i]
             if not original or not rawequal(p,original[1]) or not finite(p.x) or not finite(p.y)
-                or not finite(p.map) or p.map~=map or p.x~=original[2] or p.y~=original[3] then return false end
+                or not finite(p.map) or p.map~=original[4] or p.x~=original[2] or p.y~=original[3]
+                or crossing and (not finite(costs[i]) or costs[i]~=original[5]) then return false end
         end
         return true
     end
@@ -13161,7 +13204,7 @@ local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
     -- weak key or a finished navigation path would remain reachable.
     local function current(currentPath,module,expectedRead)
         if not scope(currentPath) or not clean(module) or type(module)~="table"
-            or not rawequal(call(resolver,addon,"worldmap",true),module) or call(match,currentPath,nil,map)~=true then return false end
+            or not rawequal(call(resolver,addon,"worldmap",true),module) or call(match,currentPath,nil,destination)~=true then return false end
         local readOpen=module.WaypointPoint
         if not clean(readOpen) or type(readOpen)~="function" or not rawequal(readOpen,expectedRead) then return false end
         local function empty()
@@ -13169,9 +13212,11 @@ local function rememberStockSurveyedPaint(path,from,to,world,x,y,z)
             return ok and clean(m) and m==nil and clean(a) and a==nil and clean(b) and b==nil
                 and clean(owned) and (owned==nil or owned==false) and rawequal(module.WaypointPoint,readOpen)
         end
-        return empty() and rawCurrent() and projection(origin,x,y) and projection(goal)
+        return empty() and rawCurrent() and projection(origin,x,y)
+            and (crossing and finite(terminal(gx,gy)) or not crossing and projection(goal))
             and call(floorNow,origin,world,x,y,z,goal)==true
-            and rawCurrent() and empty() and scope(currentPath) and call(match,currentPath,nil,map)==true and sameTrace()
+            and rawCurrent() and empty() and scope(currentPath)
+            and call(match,currentPath,nil,destination)==true and sameTrace()
     end
     stockSurveyedPaint[path]={map=map,current=current}
 end

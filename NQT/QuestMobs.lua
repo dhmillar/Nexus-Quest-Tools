@@ -1048,6 +1048,102 @@ local criteriaTrainers={
     [96655]={473835,227879,3191,"learn cooking from cook torka in razor hill"},
     [96661]={473847,227886,3067,"learn cooking from pyall silentstride in bloodhoof village"},
 }
+-- Exact beginner cooking and riding criteria matched to the named trainer
+-- in current Forever b71346 quest prose (Efficient Games, CC BY 4.0).
+-- The criterion-tree subject is not a unit. Only the named trainer from
+-- the independently recorded service/creature identity can be selected.
+local currentCriteriaTrainers={
+    [96626]={"Camping 101: Cooking",0,"55155555b1354c4d",1,473779,227802,1,"learn cooking from tomas in goldshire",1430,"Tomas",1293},
+    [96629]={"Camping 101: Cooking",0,"55155555b1354c4d",1,473781,227854,0,"learn cooking from gremlock pilsnor in kharanos",1699,"Gremlock Pilsnor",3435},
+    [96634]={"Camping 101: Cooking",0,"55155555b1354c4d",1,473804,227868,1,"learn cooking from zarrin in dolanaar",6286,"Zarrin",0},
+    [96646]={"Camping 101: Cooking",0,"ffffffffffffffff",0,473818,227877,0,"learn cooking from zerril softbreeze in shen'dar village",251905,"Zerril Softbreeze",137343},
+    [96658]={"Camping 101: Cooking",0,"aa2aaaaa4e0ab3b2",2,473843,227884,1,"learn cooking from william pickman in brill",265944,"William Pickman",144675},
+    [97018]={"Learning to Ride",1,"0000000000000004",1,474788,231888,0,"learn: apprentice riding",4772,"Ultham Ironhorn",3410},
+    [97170]={"Learning to Ride",12,"0000000000000001",1,475266,231898,0,"learn: apprentice riding",4732,"Randal Hunter",3274},
+    [97188]={"Learning to Ride",1,"0000000000000040",1,475341,231900,0,"learn: apprentice riding",7954,"Binjy Featherwhistle",7038},
+    [97194]={"Learning to Ride",1637,"0000000000000002",2,475349,231902,0,"learn: apprentice riding",4752,"Kildar",4464},
+    [97200]={"Learning to Ride",1637,"0000000000000080",2,475358,231904,0,"learn: apprentice riding",7953,"Xar'Ti",7040},
+    [97203]={"Learning to Ride",85,"0000000000000010",2,475372,231906,0,"learn: apprentice riding",4773,"Velma Warnam",3945},
+    [97204]={"Learning to Ride",215,"0000000000000020",2,475374,231908,0,"learn: apprentice riding",3690,"Kar Stormsinger",4298},
+    [97205]={"Learning to Ride",16593,"0000000300000000",0,475376,231910,0,"learn: apprentice riding",265756,"Genn Fairweather",144629},
+    [99201]={"Swift as the Wind",1637,"0000000000000080",2,479615,234945,1,"learn: journeyman riding",7953,"Xar'Ti",7040},
+    [99202]={"Swift as the Wind",215,"0000000000000020",2,479617,234949,1,"learn: journeyman riding",3690,"Kar Stormsinger",4298},
+    [99203]={"Swift as the Wind",16593,"0000000300000000",0,479618,234953,1,"learn: journeyman riding",265756,"Genn Fairweather",144629},
+    [99204]={"Swift as the Wind",1637,"0000000000000002",2,479619,234957,1,"learn: journeyman riding",4752,"Kildar",4464},
+    [99205]={"Swift as the Wind",1657,"0000000000000008",1,479620,234961,1,"learn: journeyman riding",4753,"Jartsam",5070},
+    [99206]={"Swift as the Wind",12,"0000000000000001",1,479621,234965,1,"learn: journeyman riding",4732,"Randal Hunter",3274},
+    [99207]={"Swift as the Wind",1,"0000000000000040",1,479622,234969,1,"learn: journeyman riding",7954,"Binjy Featherwhistle",7038},
+    [99208]={"Swift as the Wind",85,"0000000000000010",2,479623,234973,1,"learn: journeyman riding",4773,"Velma Warnam",3945},
+    [99209]={"Swift as the Wind",1,"0000000000000004",1,479624,234977,1,"learn: journeyman riding",4772,"Ultham Ironhorn",3410},
+}
+local function currentTrainer(p,qid,objective,label,list)
+    if not public(list,"table") or next(list)~=1 or next(list,1)~=nil or list[1]~=objective
+        or not public(objective.finished,"boolean") or objective.finished
+        or not public(objective.numFulfilled,"number") or objective.numFulfilled~=0
+        or not public(objective.numRequired,"number") or objective.numRequired~=1
+        or not public(label,"string") or #label>180 or cleanObjective(label)~=p[8] then return end
+    local caption=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local a,b=caption:match("(%d+)%s*/%s*(%d+)")
+    if a and (tonumber(a)~=0 or tonumber(b)~=1) then return end
+    local aliases={
+        {p[5],"objectiveID","objectiveId"},
+        {p[6],"objectID","objectId","criteriaTreeID","criteriaTreeId"},
+        {p[7],"storageIndex","objectiveStorageIndex"},
+        {14,"objectiveType","typeId","typeID"},
+        {qid,"questID","questId"},
+        {p[9],"npcID","npcId","creatureID","creatureId","monsterID","monsterId"},
+    }
+    for _,f in ipairs(aliases) do
+        for i=2,#f do
+            local v=objective[f[i]]
+            if not public(v,"nil") and (not public(v,"number") or v~=f[1]) then return end
+        end
+    end
+    for _,key in ipairs({"itemID","itemId","worldObjectID","worldObjectId","gameObjectID","gameObjectId",
+        "areaTriggerID","areaTriggerId","spellID","spellId"}) do
+        if not public(objective[key],"nil") then return end
+    end
+    if type(GetBuildInfo)~="function" then return end
+    local ok,version,build=pcall(GetBuildInfo)
+    if not ok or not public(version,"string") or version~="1.60.1"
+        or not (public(build,"number") or public(build,"string")) or tonumber(build)~=71346 then return end
+    local Q=C_QuestLog
+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not def or def[9]~=p[1] or def[3]~=p[2] or def[5]~=p[3]
+        or not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1]
+        or value(Q.ReadyForTurnIn,qid)~=false then return end
+    local idx=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(idx) and value(Q.GetInfo,idx)
+    if not public(info,"table") or not pos(info.questID) or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1] then return end
+    for _,key in ipairs({"isComplete","isHidden","isHeader"}) do
+        local v=info[key]
+        if not public(v,"nil") and not (public(v,"boolean") and not v
+            or key=="isComplete" and public(v,"number") and v==0) then return end
+    end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsComplete","IsQuestFlaggedCompleted"}) do
+        local f=Q[key]
+        if type(f)=="function" then
+            local ok,v=pcall(f,qid)
+            if not ok or not (public(v,"nil") or public(v,"boolean") and not v
+                or public(v,"number") and v==0) then return end
+        elseif f~=nil then return end
+    end
+    local faction=value(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not side or p[4]~=0 and side~=p[4] then return end
+    if p[3]~="ffffffffffffffff" then
+        if type(UnitRace)~="function" then return end
+        local ok,_,_,race=pcall(UnitRace,"player")
+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
+            or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    end
+    local trainer=mob(p[9])
+    if trainer and normalize(trainer[1])~=normalize(p[10]) then return end
+    -- A missing certified model gets the existing generic portrait, not
+    -- another creature's art. No macro or training purchase is created.
+    return p[10],p[9],trainer and trainer[5] or (pos(p[11]) and p[11] or nil),"exact",true
+end
 function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
     -- Exact dialogue counters retain the verified interaction portraits;
     -- the normal exact-data matcher below still checks their identity.
@@ -1080,6 +1176,8 @@ function AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
         end
         return
     end
+    local trainer=currentCriteriaTrainers[qid]
+    if trainer and kind=="criteriaTree" then return currentTrainer(trainer,qid,objective,label,objectives) end
     local binding=criteriaTrainers[qid]
     if binding and kind=="criteriaTree" then
         if cleanObjective(label)~=binding[4] or not public(objective.finished,"boolean") or objective.finished then return end

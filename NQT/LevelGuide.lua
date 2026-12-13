@@ -16264,30 +16264,46 @@ function AT.WatchLevelingPaidUnlock(w,paid)
         and safe(UnitOnTaxi,"player")==false and s.completed[paid]~=true
         and safe(Q and Q.IsRepeatableQuest,paid)==false) then return end
     local data,db=AT.ForeverLevelGuideQuests,AT.NQTDB
-    local ids,n={},0
+    local ids,n,hasSigned={},0,false
+    local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
     for _,p in ipairs(s.places) do
         if p.id==s.currentPlaceID and p.kind=="zone" then
             for _,q in ipairs(p.lockedChains or {}) do
-                local rule=AT.GetLevelGuideCampaignRule(q.id,field(data,q.id))
+                local definition=field(data,q.id)
+                local rule=AT.GetLevelGuideCampaignRule(q.id,definition)
                 local strict=field(db and db.RecordedStartPrerequisites,q.id) or rule and rule[7]
                 local linked=strict or field(db and db.GuideChainPredecessors,q.id)
-                local needs,others=false,true
-                for _,prior in ipairs(type(linked)=="table" and linked or {}) do
-                    if prior==paid then needs=true
-                    elseif strict and s.completed[prior]~=true then others=false end
-                end
+                local signed=AT.GetLevelGuideOutdoorPaidPrior(q.id,definition,p)
                 local g=q.giver
+                if not (signed and side and signed[7]==p.map and (signed[6]==0 or signed[6]==side)
+                    and g and g.entity==signed[8] and g.name==signed[9]
+                    and s.listedQuestIDs and s.listedQuestIDs[paid] and not s.hiddenQuestIDs[paid]) then signed=nil end
+                local needs,others=false,true
+                if signed then
+                    linked=type(signed[10])=="table" and signed[10] or {signed[10]}
+                    for i,prior in ipairs(linked) do
+                        if prior==paid and (not signed[11] or signed[11][i]==0 or signed[11][i]==side) then needs=true
+                        elseif not signed[11] and s.completed[prior]~=true then others=false end
+                    end
+                else
+                    for _,prior in ipairs(type(linked)=="table" and linked or {}) do
+                        if prior==paid then needs=true
+                        elseif strict and s.completed[prior]~=true then others=false end
+                    end
+                end
                 if needs and others and q.fits and q.status=="Locked follow-up" and not q.lowXP
                     and g and g.map==p.map and validPoint(g.x,g.y) and validName(g.name) and positive(g.entity)
                     and not (g.displayOnly or g.startReference or g.pickup) and not ids[q.id] then
-                    ids[q.id],n={x=g.x,y=g.y,name=g.name},n+1
+                    ids[q.id],n={x=g.x,y=g.y,name=g.name,entity=g.entity,rule=signed},n+1
+                    hasSigned=hasSigned or signed~=nil
                     if n==4 then break end
                 end
             end
             break
         end
     end
-    if n>0 then probe.unlock={paid=paid,scope=scope,left=3,ids=ids,stamp=stamp} end
+    if n>0 then probe.unlock={paid=paid,scope=scope,left=3,ids=ids,stamp=stamp,side=side,
+        settling=hasSigned and 5 or nil} end
 end
 function AT.PeekLevelingPaidUnlock(w,s,probe)
     local u=probe.unlock
@@ -16298,9 +16314,28 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
         and stamp.faction==u.stamp.faction and stamp.faction==safe(UnitFactionGroup,"player")
         and stamp.level==u.stamp.level and stamp.level==AT.GetLiveLevelGuideLevel()
         and stamp.rawMapID==u.stamp.rawMapID and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
-        and view and view:GetLevelingUnlockScope()==u.scope and s.completed[u.paid]==true) then
+        and view and view:GetLevelingUnlockScope()==u.scope) then
         probe.unlock=nil;return
     end
+    if u.settling then
+        local ok,index=pcall(Q and Q.GetLogIndexForQuestID,u.paid)
+        local departed=ok and plain(index) and (index==nil or index==0)
+            and safe(Q and Q.IsOnQuest,u.paid)==false
+            and safe(Q and Q.IsQuestFlaggedCompleted,u.paid)==true
+            and safe(Q and Q.IsRepeatableQuest,u.paid)==false
+            and safe(Q and Q.IsQuestReplayable,u.paid)~=true
+        if not departed then
+            u.settling=u.settling-1
+            if u.settling==0 then probe.unlock=nil end
+            return
+        end
+        -- The event ledger can say paid while its indexed row is still
+        -- present; an already loaded successor marker is no reason to
+        -- spend the wake until the actual native hand-in has settled.
+        u.settling=nil
+        u.settled=true
+    end
+    if not u.settled and s.completed[u.paid]~=true then probe.unlock=nil;return end
     -- If the ordinary event census has already learned these exact
     -- starts or a later phase, it needs no extra chart read.
     for _,p in ipairs(s.places) do
@@ -16333,6 +16368,18 @@ function AT.PeekLevelingPaidUnlock(w,s,probe)
                 and field(v,"inProgress")==false
             for _,flag in ipairs({"isHidden","isOnQuest","isAccountCompleted"}) do
                 if not plain(v[flag]) or v[flag]~=nil and v[flag]~=false then matched=false end
+            end
+            if matched and expected.rule then
+                local who,entity=safe(AT.MatchLevelGuideMapOfferContact,id,s.currentMap,x,y,u.side)
+                matched=who==expected.name and entity==expected.entity
+                    and field(v,"isMapIndicatorQuest")==false
+                    and plain(v.childDepth) and (v.childDepth==nil or field(v,"childDepth")==0)
+                    and safe(Q and Q.IsQuestTrivial,id)==false
+                    and safe(AT.GetLevelGuideOutdoorPriorState,expected.rule,function(prior)
+                        return safe(Q and Q.IsRepeatableQuest,prior)==false
+                            and safe(Q and Q.IsQuestReplayable,prior)~=true
+                            and safe(Q and Q.IsQuestFlaggedCompleted,prior)==true
+                    end,{},u.side)==true
             end
             candidates[id]=matched and candidates[id]~=false or false
         end

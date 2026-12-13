@@ -5574,9 +5574,9 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                 if not ready and not done and not row.partyOnly then
                     dungeonRole,rubbing=lifecycle.dungeonCollectionRole(row,o,item,list)
                 end
-                local findNpc,findId,findDisplay,objectiveAction
+                local findNpc,findId,findDisplay,objectiveAction,trainerPortrait
                 if not done and (not item or call(AT.HasQuestDialogueItems,row.id)) then
-                    findNpc,findId,findDisplay,objectiveAction=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
+                    findNpc,findId,findDisplay,objectiveAction,trainerPortrait=call(AT.GetQuestObjectiveNPC,row.id,o,label,list)
                 end
                 local vendor,npc,display,vendorProof
                 if not done and not ready and not row.partyOnly and not findNpc and id(item) then
@@ -5679,7 +5679,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
                     for _,choice in ipairs(choices) do
                         addObjectiveWithNPC(choice.name.." ("..choice.instruction..")",choice.name,choice.npc,choice.display,nil,done,objectiveIndex,choice.action)
                     end
-                elseif findNpc then addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
+                elseif findNpc then
+                    if trainerPortrait and is(acquisition,"string") and acquisition~="" then
+                        label=label.."  |cff9bd6d4"..acquisition.."|r"
+                    end
+                    addObjectiveWithNPC(label,findNpc,findId,findDisplay,nil,done,objectiveIndex,objectiveAction)
                 elseif kill then addObjectiveWithMobs(bullet..label,{kill},false,nil,killNpc,o,objectiveIndex)
                 elseif acquisition then
                     if toolMerge and item==toolMerge[1] and knownToolMethods==nil then
