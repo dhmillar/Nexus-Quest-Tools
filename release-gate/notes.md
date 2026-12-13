@@ -1,3 +1,2 @@
-- Character: moves the blue Blizzard stats toggle immediately to the left of the Character tab, with the same position when switching between Blizzard and Nexus stats.
-- Level Guide: keeps an open, verified dungeon quest offer as the immediate pickup step rather than sending you to another zone. Closing the offer restores the existing recommendation; no automatic acceptance or travel.
-- Routing: shows upcoming left or right turns on the minimap for verified local paths when the turn is close. Travel transitions and uncertain turns stay unlabeled.
+- Navigation resumes on the first verified destination map update after a taxi landing when the map arrives late. Existing paths and map pins are unchanged.
+- Level Guide Compare separates pickups at the selected NPC stop from the dungeon-wide count. Quest XP remains labeled per named quest; other eligible pickups stay available in Dungeon Browse.
