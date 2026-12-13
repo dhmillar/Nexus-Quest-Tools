@@ -1,8 +1,8 @@
-### OpenMap
-- Keeps existing Auto Focus routes visible when the game reports the exact objective on the map before either waypoint lookup becomes available. Verified on 59 existing route/objective combinations; no new trails, pin changes, or inferred markers.
-
 ### Level Guide
-- Reorders nearby prepared quest pickups as you move, so a more distant contact no longer keeps an old local preference. Existing manual choices, reported XP, and map pins are unchanged.
+- Compare Plans rechecks local quest starts when you open it, so a confirmed pickup that just appeared can be considered before it recommends a longer trip. Verified for nine outdoor and nine dungeon preparation pickups. Existing manually selected plans are not replaced.
+
+### OpenMap
+- Displays the existing verified Auto Focus hand-in path when the native map marker appears before the waypoint readers have loaded. Restores display in 40 tested timing cases without changing terrain, routing or manual pins.
 
 ### Rank Quest
-- Shows WoW's own current hand-in note on eligible ready quest cards, including 13 verified notes. Known stale notes are withheld, and the notes do not change verified recipients or routes.
+- Shows the current XP from the matching open WoW hand-in panel when the game confirms it. Closing that panel restores the normal display. Verified across 14 quests without estimating rewards or changing quest actions.

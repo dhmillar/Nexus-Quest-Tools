@@ -1,376 +1,276 @@
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1007,6 +1007,52 @@
- 
- -- A leveling forecast is a pool of future pickups, not a snapshot of
- -- today's active log or a batch bounded by its available slots.
-+local function materialApproachPosition(snapshot)
-+    local stamp=snapshot.levelingOfferIdentity
-+    local m=snapshot.currentMap
-+    if not (id(m) and snapshot.currentPlaceID=="zone:"..m and snapshot.rawPlayerMap==m
-+        and stamp and stamp.owner==AT.char and stamp.guid and stamp.guid==characterKey()
-+        and stamp.faction==read(UnitFactionGroup,"player") and stamp.level==snapshot.level
-+        and stamp.level==read(UnitLevel,"player") and stamp.rawMapID==m
-+        and read(C_Map and C_Map.GetBestMapForUnit,"player")==m
-+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+        and read(IsInRaid)==false) then return end
-+    return currentRankingPosition(m)
-+end
-+local function materialApproachNear(target,origin)
-+    return origin~=nil and target.map==origin.map and type(target.x)=="number" and type(target.y)=="number"
-+        and ((target.x-origin.x)*origin.w)^2+((target.y-origin.y)*origin.h)^2<=350^2
-+end
-+local function sortLevelingProspectRows(a)
-+    table.sort(a.rows,function(x,y)
-+        if x.actionable~=y.actionable then return x.actionable end
-+        if not x.actionable and (x.projected~=nil)~=(y.projected~=nil) then return x.projected~=nil end
-+        if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
-+        if x.actionable and y.actionable and (x.materialsFirst==true)~=(y.materialsFirst==true) then return x.materialsFirst==true end
-+        if x.actionable and y.actionable and (x.laterDelivery==true)~=(y.laterDelivery==true) then return y.laterDelivery==true end
-+        if a.currentOfferSort and x.actionable and y.actionable then
-+            local xLocal=a.sources[x.id].offerMap==a.currentOfferSort
-+            local yLocal=a.sources[y.id].offerMap==a.currentOfferSort
-+            if xLocal~=yLocal then return xLocal end
-+        end
-+        if x.actionable and y.actionable and (x.completionWindow~=nil)~=(y.completionWindow~=nil) then return not x.completionWindow end
-+        if x.order~=y.order then return x.order>y.order end
-+        return x.id<y.id
-+    end)
-+end
-+function AT.RefreshLevelingMaterialOrder(a,s,Q)
-+    local origin=materialApproachPosition(s)
-+    if not origin then return end -- loading coordinate is not movement
-+    local canPick=questlogSlots(Q,s)
-+    local moved
-+    for _,row in ipairs(a.materialApproaches) do
-+        local near=canPick and canPick>0 and materialApproachNear(row.materialsReady,origin)
-+            and read(Q.IsOnQuest,row.id)==false and read(Q.IsQuestFlaggedCompleted,row.id)==false
-+            and read(Q.IsQuestDisabledForSession,row.id)==false
-+        if (row.materialsFirst==true)~=(near==true) then row.materialsFirst=near or nil;moved=true end
-+    end
-+    if moved then sortLevelingProspectRows(a);return true end
-+end
- function AT.BuildLevelingProspects(snapshot)
-     local level=snapshot and snapshot.level
-     if not id(level) or level>=60 then return {},{} end
-@@ -1022,20 +1068,7 @@
-     snapshot.levelingMaterialCounts=materialCounts
-     snapshot.levelingForecastFees=nil
-     local slots=questlogSlots(C_QuestLog,snapshot)
--    local origin,checkedOrigin,sizeX,sizeY
--    local function appliesNearby(target)
--        if not (slots and slots>0 and target and target.map==currentMap and target.x and target.y) then return false end
--        if not checkedOrigin then origin=currentRankingPosition(currentMap);checkedOrigin=true end
--        if not origin then return false end
--        if sizeX==nil then
--            local x,y=read(C_Map and C_Map.GetMapWorldSize,currentMap)
--            sizeX=ordinary(x) and type(x)=="number" and x>0 and x<1000000 and x or false
--            sizeY=ordinary(y) and type(y)=="number" and y>0 and y<1000000 and y or false
--        end
--        if not (sizeX and sizeY) then return false end
--        -- Nearby preference only: geometric range never implies a route or ETA.
--        return ((target.x-origin.x)*sizeX)^2+((target.y-origin.y)*sizeY)^2<=350^2
--    end
-+    local origin,checkedOrigin,approachArea
-     local places=snapshot.places or {}
-     local unlocks,campaigns=strictProspectUnlocks(places,snapshot)
-     local byID,areas={},{}
-@@ -1289,39 +1322,27 @@
-                     end
-                     if bestOther>0 then
-                         for _,row in ipairs(a.rows) do
--                            if row.materialsReady and not row.partyDeferred and not row.completionWindow
--                                and row.xpConfidence=="verified" and row.xp>0 and row.xp>=bestOther*.80
--                                and appliesNearby(row.materialsReady) then row.materialsFirst=true end
-+                            local proof=row.materialsReady
-+                            if proof and proof.map==currentMap and type(proof.x)=="number" and type(proof.y)=="number"
-+                                and not row.partyDeferred and not row.completionWindow
-+                                and row.xpConfidence=="verified" and row.xp>0 and row.xp>=bestOther*.80 then
-+                                a.materialApproaches=a.materialApproaches or {}
-+                                a.materialApproaches[#a.materialApproaches+1]=row
-+                                approachArea=a
-+                                if not checkedOrigin then origin=materialApproachPosition(snapshot);checkedOrigin=true end
-+                                row.materialsFirst=materialApproachNear(proof,origin) or nil
-+                            end
-                         end
-                     end
+@@ -3680,7 +3680,8 @@
+             or w.HasFreshLevelingPaidPrerequisiteInput and w:HasFreshLevelingPaidPrerequisiteInput()
+             or w.HasFreshLevelingPickupPhaseInput and w:HasFreshLevelingPickupPhaseInput()
+             or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
+-            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput() then
++            or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput()
++            or w.HasFreshLevelingProspectInput and w:HasFreshLevelingProspectInput(true) then
+             if not w:RefreshJourneyEvidence() then return end
+             frame:Update()
+         elseif frame.RefreshCarriedForecastForVisit and frame:RefreshCarriedForecastForVisit() then
+@@ -10295,13 +10296,38 @@
+     end
+     -- Explicit Leveling-tab entry can precede QUEST_* notifications.
+     -- A bad/empty chart response does not revoke a confirmed old offer.
+-    function w:HasFreshLevelingProspectInput()
++    function w:HasFreshLevelingProspectInput(compareNewOnly)
+         local s,Q=autoProspectSnapshot(self)
+         if not s then return false end
++        -- Compare is a foreground read, not consent to replace a pinned
++        -- itinerary or to rescan distant zones just because the Board opens.
++        if compareNewOnly and (prospectCensus~=s or desk.census~=s or not desk:IsVisible()
++            or desk.focus or desk.reading or desk.pickupHandoff or areaChoice or nextAreaPreviewRecord
++            or areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent()
++            or not id(questlogSlots(Q,s))) then return false end
+         local function gainedLocalOffer(chart,previous)
+             if type(previous)~="string" or #previous>32768 then return false end
+             local list=read(Q.GetQuestsOnMap,chart)
+             if type(list)~="table" or #list==0 or #list>128 then return false end
++            local earlier
++            if compareNewOnly then
++                earlier={}
++                for number in previous:gmatch("(%d+):[^\n]*") do earlier[tonumber(number)]=true end
++            end
++            local function compareCandidate(p)
++                if not compareNewOnly then return true end
++                local q=p.questID
++                -- Only a new, explicit, current-chart pickup can wake the
++                -- single normal census. Neither this marker nor a cold
++                -- native result grants eligibility, XP, or a route.
++                return not earlier[q] and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
++                    and ordinary(p.isMapIndicatorQuest) and p.isMapIndicatorQuest==false
++                    and ordinary(p.childDepth) and (p.childDepth==nil or p.childDepth==0)
++                    and ordinary(p.x) and type(p.x)=="number" and p.x>0 and p.x<1
++                    and ordinary(p.y) and type(p.y)=="number" and p.y>0 and p.y<1
++                    and read(Q.IsOnQuest,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
++                    and read(Q.IsQuestDisabledForSession,q)==false and read(Q.IsQuestTrivial,q)~=true
++            end
+             local usable={}
+             for _,p in ipairs(list) do
+                 if ordinary(p) and type(p)=="table" and id(p.questID)
+@@ -10314,8 +10340,8 @@
+                     and ordinary(p.inProgress) and (p.inProgress==nil or p.inProgress==false)
+                     and ordinary(p.isHidden) and (p.isHidden==nil or p.isHidden==false)
+                     and ordinary(p.isOnQuest) and (p.isOnQuest==nil or p.isOnQuest==false)
+-                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false) then
+-                    usable[#usable+1]=p
++                    and ordinary(p.isAccountCompleted) and (p.isAccountCompleted==nil or p.isAccountCompleted==false)
++                    and compareCandidate(p) then usable[#usable+1]=p
                  end
--                table.sort(a.rows,function(x,y)
--                    if x.actionable~=y.actionable then return x.actionable end
--                    if not x.actionable and (x.projected~=nil)~=(y.projected~=nil) then return x.projected~=nil end
--                    if x.partyDeferred~=y.partyDeferred then return not x.partyDeferred end
--                    if x.actionable and y.actionable and (x.materialsFirst==true)~=(y.materialsFirst==true) then
--                        return x.materialsFirst==true
--                    end
--                    if x.actionable and y.actionable and (x.laterDelivery==true)~=(y.laterDelivery==true) then
--                        return y.laterDelivery==true
--                    end
--                    if moved and x.actionable and y.actionable then
--                        local xLocal=a.sources[x.id].offerMap==currentMap
--                        local yLocal=a.sources[y.id].offerMap==currentMap
--                        if xLocal~=yLocal then return xLocal end
--                    end
--                    if x.actionable and y.actionable and (x.completionWindow~=nil)~=(y.completionWindow~=nil) then
--                        return not x.completionWindow
--                    end
--                    if x.order~=y.order then return x.order>y.order end
--                    return x.id<y.id
--                end)
-+                a.currentOfferSort=moved and currentMap or nil
-+                sortLevelingProspectRows(a)
-                 areas[#areas+1]=a
              end
+             local nextKey=read(AT.LevelingOfferKey,usable)
+@@ -10327,7 +10353,7 @@
          end
+         if gainedLocalOffer(s.currentMap,s.offerKey) or s.rawPlayerMap~=s.currentMap
+             and gainedLocalOffer(s.rawPlayerMap,s.microKey) then return true end
+-        return self:HasFreshLevelingPickupPhaseInput(s,Q)
++        return not compareNewOnly and self:HasFreshLevelingPickupPhaseInput(s,Q) or false
      end
-     snapshot.levelingForecastFees=feeChecks.affordability
--    return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots)
-+    return areas,AT.RankJourneyLevelingZones(areas,level,true,snapshot,slots),approachArea
- end
- 
- local function recordedAreaFallback(areas,level)
-@@ -4324,7 +4345,7 @@
-         local cap=questlogSlots(C_QuestLog,w.result)
-         local contacts=openPickupContacts(a,w.result)
-         local origin=AT.LevelingCompareOpenOrigin(frame,w.result)
--        if self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
-+        if not self.plan or self.census~=w.result or self.area~=a or self.pickupSlots~=cap or origin
-             or not samePickupContacts(self.pickupContacts,contacts) then
-             self.pickupContacts,self.pickupSlots=contacts,cap
-             self.plan=expedition(a,w.result,contacts,cap,origin);self.census=w.result
-@@ -10344,6 +10365,24 @@
-             return true
-         end
-     end
-+    function frame:RefreshLocalMaterialApproaches()
-+        local a=self.prospectApproachArea
-+        local s,Q
-+        if a and prospectCensus==w.result and w:IsShown() and self:IsShown()
-+            and areaPicker:IsShown() and self.areaMode=="leveling"
-+            and not desk.reading and not areaChoice and not nextAreaPreviewRecord
-+            and not (areaPicker.expeditionFollow and areaPicker.expeditionFollow:HasAcceptedIntent())
-+            and not (planBoard and (planBoard.preview or planBoard.bagOnly or planBoard.payoutReview
-+                or planBoard.stepAnchor or planBoard.dungeonChoice or planBoard.reviewChange)) then
-+            s,Q=autoProspectSnapshot(w)
-+        end
-+        if not (s and s.currentMap==a.map) then return end
-+        if AT.RefreshLevelingMaterialOrder(a,s,Q) then
-+            if desk.area==a then desk.plan=nil end
-+            if self.activityCache then self.activityCache.outdoors=nil end
-+            return true
-+        end
-+    end
-     function frame:InvalidateLevelingMaterialProspects()
-         prospectCensus=nil
-     end
-@@ -10393,9 +10432,9 @@
-         if prospectView then
-             if prospectCensus~=w.result or not prospectAreas then
-                 prospectCensus=w.result
--                prospectAreas,prospectRank=AT.BuildLevelingProspects(w.result)
-+                prospectAreas,prospectRank,frame.prospectApproachArea=AT.BuildLevelingProspects(w.result)
-                 frame.localOffersPending=frame:ReconcileLocalOfferRead(w.result,prospectRank)
--            end
-+            elseif planner then frame:RefreshLocalMaterialApproaches() end
-             areas,topZones=prospectAreas,prospectRank
-         else
-             areas=bestAreas(w,dungeon,heldPreview and areaChoice or nil,
-@@ -10876,6 +10915,7 @@
-             fieldElapsed=fieldElapsed+delta
-             if fieldElapsed>=3 then
-                 fieldElapsed=0
-+                if frame:RefreshLocalMaterialApproaches() then frame:Update();return end
-                 local board=areaPicker.planBoard
-                 if board and board:IsShown() and not board.preview and not board.bagOnly
-                     and frame.activityCache and frame.activityCache.snapshot==w.result
+     -- Compare reuses Leveling's exact, bounded acceptance/redemption
+     -- checks. It need not re-query a map to drop a stale offer from its
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1820
-+## Version: 1.5.1821
+-## Version: 1.5.1821
++## Version: 1.5.1822
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 --- a/NQT/QuestHUD.lua
 +++ b/NQT/QuestHUD.lua
-@@ -5103,6 +5103,61 @@
-     end
+@@ -5802,10 +5802,72 @@
+     return field(native,"r"),field(native,"g"),field(native,"b")
  end
  
-+local function readReadyLogIndex(row)
-+    local qid=row.id
-+    local held,ready=call(Q.IsOnQuest,qid),call(Q.ReadyForTurnIn,qid)
-+    if not is(held,"boolean") or not held or not is(ready,"boolean") or not ready then return end
-+    for _,method in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
-+        local reader=Q[method]
-+        if reader~=nil then
-+            if type(reader)~="function" then return end
-+            local ok,state=pcall(reader,qid)
-+            if not ok or not ordinary(state) or (state~=false and state~=0) then return end
-+        end
-+    end
-+    local index=call(Q.GetLogIndexForQuestID,qid)
-+    local info=id(index) and index<=500 and call(Q.GetInfo,index)
-+    local title=call(Q.GetTitleForQuestID,qid)
-+    if field(info,"questID")~=qid or not is(row.title,"string") or row.title==""
-+        or field(info,"title")~=row.title or not is(title,"string") or title~=row.title then return end
-+    for _,key in ipairs({"isHeader","isHidden","isTask","isBounty","isAutoComplete"}) do
-+        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
-+    end
-+    local state=info.isComplete
-+    if not ordinary(state) or (state~=nil and state~=true and state~=1) then return end
-+    return index
++local function rewardVisible(region)
++    local visible=call(region and region.IsVisible,region)
++    return is(visible,"boolean") and visible
 +end
 +
-+-- The Blizzard Objective Tracker uses this same read for completed ordinary
-+-- quests. It's quest prose, not evidence that selects a new map/NPC or route.
-+function lifecycle.readyQuestLogNote(row)
-+    if row.partyOnly or row.failed or not row.complete or not Q
-+        or type(GetQuestLogCompletionText)~="function" then return end
++local function liveRewardCreature()
++    local exists,isPlayer=call(UnitExists,"questnpc"),call(UnitIsPlayer,"questnpc")
++    return is(exists,"boolean") and exists and is(isPlayer,"boolean") and not isPlayer
++end
++
++local function readyRewardPane()
++    local frame,panel,button=QuestFrame,QuestFrameRewardPanel,QuestFrameCompleteQuestButton
++    local info,rewards=QuestInfoFrame,QuestInfoRewardsFrame
++    if not rewardVisible(frame) or not rewardVisible(panel) or not rewardVisible(button)
++        or field(info,"acceptButton")~=button or field(info,"rewardsFrame")~=rewards
++        or not rewardVisible(rewards) then return end
++    for _,key in ipairs({"questLog","mapView"}) do
++        if not ordinary(info[key]) or (info[key]~=nil and info[key]~=false) then return end
++    end
++    return rewards
++end
++
++local function liveReadyRewardXP(row)
++    if not row.complete or row.failed or not Q or type(GetRewardXP)~="function" then return end
 +    local version,build=call(GetBuildInfo)
 +    if not is(version,"string") or version~="1.60.1"
 +        or not (is(build,"string") or id(build)) or tonumber(build)~=71346 then return end
-+    local locale=call(GetLocale)
-+    if not is(locale,"string") or (locale~="enUS" and locale~="enGB") then return end
-+    local owner,settings=AT.char,AT.db
++    local rewards=readyRewardPane()
++    local frame=field(rewards,"XPFrame")
++    local label=field(frame,"ValueText")
++    if not rewardVisible(frame) or not rewardVisible(label) then return end
++    local owner,settings,shown=AT.char,AT.db,call(label.GetText,label)
++    local qid,title=call(GetQuestID),call(GetTitleText)
++    if not id(qid) or qid~=row.id or not is(title,"string") or title~=row.title
++        or not is(shown,"string") or shown=="" or #shown>40 then return end
 +    local index=readReadyLogIndex(row)
 +    if not index then return end
-+    local note=call(GetQuestLogCompletionText,index)
-+    if not is(note,"string") or #note==0 or #note>480 or note:find("[|$]") then return end
-+    note=note:gsub("[\r\n\t]+"," ")
-+    if note:find("%c") then return end
-+    note=note:gsub("%s+"," "):match("^%s*(.-)%s*$")
-+    if note=="" or AT.char~=owner or AT.db~=settings or not lifecycle.wants()
-+        or settings.questHUDCollapsed
++    local player,actor,level=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
++    if not is(player,"string") or not player:match("^Player%-%d+%-%x+$")
++        or not is(actor,"string") or not actor:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")
++        or not id(level) or not liveRewardCreature() then return end
++
++    -- This is the same query the native reward panel uses, not a quest-log
++    -- selection. Match its visibly rendered number; ignore cold or zero XP.
++    local xp=call(GetRewardXP)
++    local formatted=id(xp) and xp<=2147483647 and call(BreakUpLargeNumbers,xp)
++    if not is(formatted,"string") or formatted~=shown or AT.char~=owner or AT.db~=settings
++        or not lifecycle.wants() or settings.questHUDCollapsed or readyRewardPane()~=rewards
++        or field(rewards,"XPFrame")~=frame or field(frame,"ValueText")~=label then return end
++    local q,t=call(GetQuestID),call(GetTitleText)
++    local p,g,l=call(UnitGUID,"player"),call(UnitGUID,"questnpc"),call(UnitLevel,"player")
++    local current=call(label.GetText,label)
++    if not id(q) or q~=qid or not is(t,"string") or t~=title
++        or not is(p,"string") or p~=player or not is(g,"string") or g~=actor
++        or not id(l) or l~=level or not is(current,"string") or current~=shown
++        or not rewardVisible(frame) or not rewardVisible(label) or not liveRewardCreature()
 +        or readReadyLogIndex(row)~=index then return end
-+    -- This exact Forever note still names Terry although the independently
-+    -- witnessed current recipient of Delivering Closure is Abigail Lawson.
-+    if row.id==94893 and note:find("Terry Lawrence",1,true) then return end
-+    -- The recorded ready note for this step repeats the already completed
-+    -- resurrection verbatim. Leave its independently known receiver intact.
-+    if row.id==94438 and note:find("use it to resurrect Deathguard Falgan",1,true) then return end
-+    return note
++    lifecycle.nativeReadyRewardPainted=true
++    return xp
 +end
 +
- local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
-     local ready=row.complete and not row.partyOnly
-     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
-@@ -5255,6 +5310,8 @@
+ local function questXPLabel(row)
+     if row.partyOnly then return end
+-    -- Use the client's character-specific reward without changing the selected quest.
+-    local xp=call(GetQuestLogRewardXP,row.id)
++    -- Keep the character's normal by-ID value except while the exact live
++    -- ready reward dialog proves a different current reward.
++    local xp=liveReadyRewardXP(row) or call(GetQuestLogRewardXP,row.id)
+     if not is(xp,"number") then xp=call(Q and Q.GetQuestRewardXP,row.id) end
+     if not id(xp) then return end
+     if xp<1000 then return tostring(xp).." XP" end
+@@ -6720,6 +6782,7 @@
+     drawTree("completed","Completed",completed)
+     local feeView={maximum=0}
+     lifecycle.feeView=feeView
++    lifecycle.nativeReadyRewardPainted=nil
+     lifecycle.standingView=AT.GetRankQuestStandingGate and {snapshot={},pointGoals={}} or nil
+     lifecycle.handInGearView=type(GetInventoryItemID)=="function" and {slots={},indices={}} or nil
+     if type(AT.ReadRankCampingBaseSkill)=="function" then
+@@ -7127,6 +7190,7 @@
+         lifecycle.stopRankCombatArea()
+         lifecycle.clockStop()
+         lifecycle.feeView=nil
++        lifecycle.nativeReadyRewardPainted=nil
+         lifecycle.bankInterest,lifecycle.bankCountPass=nil,nil
+         lifecycle.standingStop();lifecycle.campingStop();lifecycle.handInGearStop()
      end
-     local starterRecipient
-     if ready then
-+        local note=lifecycle.readyQuestLogNote(row)
-+        if note then add("Game hand-in note: "..note,0,.56,.86,.83) end
-         local map,x,y,npc,npcOnly,entity=lifecycle.readyDisplayPoint(row.id)
-         local area,coords
-         if id(map) and is(x,"number") and x>=0 and x<=1 and is(y,"number") and y>=0 and y<=1 then
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -2427,6 +2427,9 @@
-     local localRead,globalRead,held,ready,objectives=log.GetNextWaypointForMap,log.GetNextWaypoint,log.IsOnQuest,
-         log.ReadyForTurnIn,log.GetQuestObjectives
-     local watch,tracking=stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
-+    local poi,failed,disabled,observed=log.GetQuestsOnMap,log.IsFailed,log.IsQuestDisabledForSession,AT.GetObservedQuestObjectiveSpots
-+    local goalMap,goalX,goalY=goal.map,goal.x,goal.y
-+    local evidence,poiTrace
-     local forward,inverse,pose,best,info,city=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,maps.GetPlayerMapPosition,
-         maps.GetBestMapForUnit,maps.GetMapInfo,maps.IsCityMap
-     local get,has=maps.GetUserWaypoint,maps.HasUserWaypoint
-@@ -2469,6 +2472,69 @@
-         return ok and clean(p) and p==nil and read and clean(id) and clean(x) and clean(y) and clean(own)
-             and id==nil and x==nil and y==nil and (own==nil or own==false)
-     end
-+    local function currentOrdinaryPOI()
-+        if not (rawequal(poi,log.GetQuestsOnMap) and rawequal(failed,log.IsFailed)
-+            and rawequal(disabled,log.IsQuestDisabledForSession) and rawequal(observed,AT.GetObservedQuestObjectiveSpots)
-+            and goal.map==goalMap and goal.x==goalX and goal.y==goalY and #points<=128
-+            and off(failed,quest) and off(disabled,quest)) then return false end
-+        local kind=Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest
-+        if kind~=nil and safe(stock.GetHighestPrioritySuperTrackingType)~=kind then return false end
-+        for _,name in ipairs(postCreditStockConflicts) do
-+            local read=rawget(stock,name)
-+            if not clean(read) or type(read)=="function" and not off(read) then return false end
-+        end
-+        local rows=safe(poi,goalMap)
-+        if not clean(rows) or type(rows)~="table" or #rows<1 or #rows>256 then return false end
-+        local witnessed
-+        for i=1,#rows do
-+            local row=rawget(rows,i)
-+            if not clean(row) or type(row)~="table" then return false end
-+            local id=rawget(row,"questID")
-+            if not finite(id) then return false end
-+            if id==quest then
-+                if witnessed then return false end
-+                local m,x,y=rawget(row,"mapID"),rawget(row,"x"),rawget(row,"y")
-+                local progress,starter,indicator=rawget(row,"inProgress"),rawget(row,"isQuestStart"),rawget(row,"isMapIndicatorQuest")
-+                local hidden,transition,ui=rawget(row,"isHidden"),rawget(row,"isMapTransition"),rawget(row,"uiMapID")
-+                if not (finite(m) and m==goalMap and finite(x) and x==goalX and finite(y) and y==goalY
-+                    and clean(progress) and progress==true and clean(starter) and starter==false
-+                    and clean(indicator) and indicator==false and clean(hidden) and (hidden==nil or hidden==false)
-+                    and clean(transition) and (transition==nil or transition==false) and clean(ui) and (ui==nil or ui==goalMap)) then return false end
-+                witnessed=true
+@@ -7651,9 +7715,18 @@
+     local watcher=CreateFrame("Frame")
+     lifecycle.watcher=watcher
+     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
++        "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
+         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
+     watcher:SetScript("OnEvent",function(_,event,first,second)
+         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
++        if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
++            or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
++            if hud:IsShown() and not AT.db.questHUDCollapsed
++                and (lifecycle.nativeReadyRewardPainted or (event=="QUEST_ITEM_UPDATE" and readyRewardPane())) then
++                pushRefresh()
 +            end
++            return
 +        end
-+        if not witnessed then return false end
-+        local live=safe(objectives,quest)
-+        if not clean(live) or type(live)~="table" or #live<1 or #live>64 then return false end
-+        for i=1,#live do
-+            local row=rawget(live,i)
-+            if not clean(row) or type(row)~="table" then return false end
-+            local n,N,done=rawget(row,"numFulfilled"),rawget(row,"numRequired"),rawget(row,"finished")
-+            local objective=rawget(row,"type")
-+            if not (finite(n) and n>=0 and finite(N) and N>0 and n<=N and clean(done) and type(done)=="boolean"
-+                and clean(objective) and (objective=="item" or objective=="monster")) then return false end
-+        end
-+        -- A catalog spot can corroborate this live POI only for the
-+        -- exact still-needed slot. It can never supply a missing POI.
-+        local spots=safe(observed,quest,goalMap,false,false,true,live,true)
-+        if not clean(spots) or type(spots)~="table" or #spots>48 then return false end
-+        local matched
-+        for _,spot in ipairs(spots) do
-+            if rawget(spot,1)==goalMap and rawget(spot,2)==goalX and rawget(spot,3)==goalY then matched=true;break end
-+        end
-+        if not matched then return false end
-+        if poiTrace then
-+            if #poiTrace~=#points then return false end
-+            for i=1,#poiTrace do
-+                local r,p=poiTrace[i],points[i]
-+                if not rawequal(p,r[1]) or not goodPlace(p) or p.map~=r[2] or p.x~=r[3] or p.y~=r[4] then return false end
-+            end
-+        else
-+            poiTrace={}
-+            for i=1,#points do local p=points[i];poiTrace[i]={p,p.map,p.x,p.y} end
-+        end
-+        return true
+         if event=="PLAYER_MONEY" then lifecycle.feeMoneyChanged();return end
+         if event=="UPDATE_FACTION" then lifecycle.standingChanged();return end
+         if event=="SKILL_LINES_CHANGED" then lifecycle.campingChanged();return end
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -1373,14 +1373,26 @@
+ 
+ -- A paid transition needs agreeing stock readers and one actual named
+ -- same-zone receiver. The recorded NPC only corroborates, never supplies XY.
+-readPaidSuccessorPoint=function(t,id,points)
++readPaidSuccessorPoint=function(t,id,points,paintOnly)
+     local log,map=C_QuestLog,t.map
+     if log~=Q or call(log.IsOnQuest,id)~=true or call(log.ReadyForTurnIn,id)~=true
+         or call(log.IsFailed,id)~=false or call(log.IsQuestDisabledForSession,id)~=false
+         or AT.IsQuestExcluded(id) then return end
+-    local x,y=call(log.GetNextWaypointForMap,id,map)
+-    local native,u,v=call(log.GetNextWaypoint,id)
+-    if native~=map or not xyValid(x,y) or x~=u or y~=v then return end
++    local x,y,native,u,v
++    local packet="paired"
++    if paintOnly then
++        local scoped,global
++        scoped,x,y=pcall(log.GetNextWaypointForMap,id,map)
++        global,native,u,v=pcall(log.GetNextWaypoint,id)
++        if not (scoped and global and ordinary(x) and ordinary(y) and ordinary(native) and ordinary(u) and ordinary(v)) then return end
++        if x==nil and y==nil and native==nil and u==nil and v==nil then packet="poi" end
++    else
++        x,y=call(log.GetNextWaypointForMap,id,map)
++        native,u,v=call(log.GetNextWaypoint,id)
 +    end
-     local function pointCurrent()
-         if turnIn then
-             if safe(scene)~=true or #trace~=#points then return false end
-@@ -2480,11 +2546,22 @@
-             return true
++    -- Paid progression still requires the original paired waypoint
++    -- packet. Only a read-only paint can use a typed ready POI alone.
++    if packet=="paired" and (native~=map or not xyValid(x,y) or x~=u or y~=v) then return end
+     points=points or call(log.GetQuestsOnMap,map)
+     if not isType(points,"table") or #points>256 then return end
+     local found
+@@ -1392,8 +1404,12 @@
+             if found then return end
+             local ok,px,py=readableMovingNative(row,{quest=id,map=map})
+             local hidden,indicator=rawget(row,"isHidden"),rawget(row,"isMapIndicatorQuest")
+-            if not (ok and px==x and py==y and ordinary(hidden) and (hidden==nil or hidden==false)
++            if not (ok and ordinary(hidden) and (hidden==nil or hidden==false)
+                 and ordinary(indicator) and (indicator==nil or indicator==false)) then return end
++            if packet=="poi" then
++                if indicator~=false or px==0 and py==0 then return end
++                x,y=px,py
++            elseif px~=x or py~=y then return end
+             found=true
          end
-         local map=goal.map
--        local a,b=safe(localRead,quest,map)
--        local m,u,v=safe(globalRead,quest)
--        if not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
-+        local lok,a,b=pcall(localRead,quest,map)
-+        local gok,m,u,v=pcall(globalRead,quest)
-+        if not (lok and gok and clean(a) and clean(b) and clean(m) and clean(u) and clean(v)) then return false end
-+        if a==nil and b==nil and m==nil and u==nil and v==nil then
-+            -- The stock map can load an exact typed objective before
-+            -- either waypoint accessor. A throw/partial answer never
-+            -- counts as this successful simultaneous absence.
-+            if evidence=="paired" or not currentOrdinaryPOI()
-+                or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,goalX,goalY)~=false then return false end
-+            evidence="poi"
-+            return true
-+        end
-+        if evidence=="poi" or not (finite(m) and m==map and finite(a) and finite(b) and finite(u) and finite(v)
-             and a==goal.x and b==goal.y and u==goal.x and v==goal.y)
-             or safe(AT.IsCompletedNativeQuestObjectivePoint,quest,map,a,b)~=false then return false end
-+        evidence="paired"
-         local rows=safe(objectives,quest)
-         if not clean(rows) or type(rows)~="table" or #rows<1 or #rows>64 then return false end
-         for i=1,#rows do
+     end
+@@ -1415,7 +1431,7 @@
+             actor=ref[5]
+         end
+     end
+-    if actor then return x,y end
++    if actor then return x,y,packet end
+ end
+ 
+ function AT.GetFirstNativeReadyBodyOrigin(t)
+@@ -2019,6 +2035,7 @@
+     if not (build=="71139" or build=="71309" or build=="71346") or side~="Alliance" and side~="Horde" then return end
+     local t={quest=id,map=point.map,point=a,db=AT.db,owner=AT.char,side=side,build=build}
+     local px,py=point.x,point.y
++    local packet
+     local poi,scoped,global=Q.GetQuestsOnMap,Q.GetNextWaypointForMap,Q.GetNextWaypoint
+     local function current()
+         return rawequal(focusTurnIn,a) and ownedSuper==id and not focusFromOrder and not manualHUDQuest
+@@ -2029,10 +2046,12 @@
+     end
+     return function()
+         if not current() then return false end
+-        -- This existing verifier requires paired exact native waypoints,
+-        -- a sole non-hidden ready POI and one named faction-side recipient.
+-        local x,y=readPaidSuccessorPoint(t,id)
+-        return x==px and y==py and current()
++        -- The exact current ready POI and named recipient are required
++        -- in either case. Never mix two evidence forms during a draw.
++        local x,y,source=readPaidSuccessorPoint(t,id,nil,true)
++        if x~=px or y~=py or packet and packet~=source or not current() then return false end
++        packet=source
++        return true
+     end
+ end
+ 
