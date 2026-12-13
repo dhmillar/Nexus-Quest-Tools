@@ -13,6 +13,7 @@ local distanceSource, selectionSource, drawFailure
 local lastWalkAt,lastWalkMap
 local painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt
 local newFocusPose,handedOffPose,indoorAuto,exteriorWake,taxiAuto
+local taxiManual,manualTaxiWake
 local watchingTaxiReturn=false
 
 local function ordinary(value)
@@ -557,9 +558,122 @@ local function notePausedAutomaticRoute(quest,source,map,prior,onTaxi)
     if exteriorScope(t,not onTaxi,onTaxi) then return t end
 end
 
-local function setTaxiAutomaticReceipt(t)
-    taxiAuto=t
-    local active=t~=nil
+
+local function manualTaxiPhase(t,onTaxi)
+    local m=t.maps
+    local function off(fn,...)
+        local value=call(fn,...)
+        return ordinary(value) and value==false
+    end
+    if not (rawequal(m,C_Map) and rawequal(AT.char,t.char) and rawequal(AT.db,t.db)
+        and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and rawequal(m.GetBestMapForUnit,t.best) and rawequal(m.GetMapInfo,t.info)
+        and rawequal(m.GetPlayerMapPosition,t.position) and rawequal(m.GetWorldPosFromMapPos,t.forward)
+        and rawequal(m.GetMapPosFromWorldPos,t.inverse) and rawequal(m.IsCityMap,t.city)
+        and rawequal(UnitPosition,t.body) and rawequal(UnitOnTaxi,t.taxi)
+        and rawequal(AT.GetManualTaxiWalkingPin,t.pin) and rawequal(CreateVector2D,t.vector)
+        and rawequal(AT.IsRecoveredWaypointOriginGround,t.ground)
+        and rawequal(AT.IsBundledColdOutdoorPin,t.endpoint)) then return false end
+    local _,build=call(GetBuildInfo)
+    local side,taxi=call(UnitFactionGroup,"player"),call(t.taxi,"player")
+    if not (ordinary(side) and side==t.side and ordinary(build) and build==t.build
+        and ordinary(taxi) and taxi==onTaxi and call(t.best,"player")==t.map
+        and off(t.city,t.map) and off(IsIndoors) and off(IsInInstance) and off(IsSwimming)
+        and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
+        and (onTaxi or off(IsFlying) and off(IsFalling))) then return false end
+    local row=call(t.info,t.map)
+    if not ordinary(row) or type(row)~="table" then return false end
+    local id,kind,parent=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    return finite(id) and id==t.map and finite(kind) and kind==zone and finite(parent)
+        and parent==(t.world==0 and 1415 or 1414)
+end
+
+local function sameTaxiPin(t,pin,owner,epoch)
+    return pin and t.goal.map==pin.map and t.goal.x==pin.x and t.goal.y==pin.y
+        and rawequal(t.owner,owner) and finite(epoch) and t.epoch==epoch
+end
+
+local function notePausedManualPin(map,prior)
+    local m,now=C_Map,call(GetTime)
+    if prior and prior.map==map and rawequal(prior.maps,m)
+        and rawequal(prior.char,AT.char) and rawequal(prior.db,AT.db)
+        and rawequal(prior.taxi,UnitOnTaxi) and finite(now) and now>=prior.at then
+        -- draw has freshly observed the taxi phase and raw chart. The
+        -- full owner/pose/faction/readers are validated on control return.
+        prior.at=now
+        return prior
+    end
+    local side=call(UnitFactionGroup,"player")
+    local _,build=call(GetBuildInfo)
+    if not (AT.char and ordinary(m) and type(m)=="table" and finite(now)
+        and ordinary(build) and (build=="71139" or build=="71309" or build=="71346")
+        and ordinary(side) and (side=="Alliance" or side=="Horde")) then return end
+    local row=call(m.GetMapInfo,map)
+    local parent=ordinary(row) and type(row)=="table" and rawget(row,"parentMapID")
+    if not finite(parent) or parent~=1414 and parent~=1415 then return end
+    local pin,owner,epoch=call(AT.GetManualTaxiWalkingPin,map)
+    if not pin then return end
+    local t={map=map,world=parent==1415 and 0 or 1,goal=pin,owner=owner,epoch=epoch,at=now,
+        char=AT.char,db=AT.db,side=side,build=build,maps=m,pin=AT.GetManualTaxiWalkingPin,
+        best=m.GetBestMapForUnit,info=m.GetMapInfo,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
+        inverse=m.GetMapPosFromWorldPos,city=m.IsCityMap,body=UnitPosition,taxi=UnitOnTaxi,vector=CreateVector2D,
+        ground=AT.IsRecoveredWaypointOriginGround,endpoint=AT.IsBundledColdOutdoorPin}
+    if manualTaxiPhase(t,true) and sameTaxiPin(t,call(t.pin,map)) then return t end
+end
+
+-- The control signal is not position, a flight ID, or arrival. Only the
+-- current ordinary dry position under this same exact pin can wake a walk.
+local function manualTaxiPose(t,initial)
+    local now=call(GetTime)
+    if not finite(now) or now<t.at or now-t.at>.8 or not manualTaxiPhase(t,false) then return end
+    local nav,source=call(AT.GetWalkingNavigationID)
+    if not finite(nav) or nav~=-1 or not ordinary(source) or source~="waypoint" then return end
+    local function xy(v)
+        if ordinary(v) and v then return call(v.GetXY,v) end
+    end
+    local dx,dy=xy(call(t.position,t.map,"player"))
+    if not frac(dx,dy) or dx==0 and dy==0 then return end
+    local ok,x,y,z,w=pcall(t.body,"player")
+    if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==t.world
+        and (x~=0 or y~=0)) then return end
+    if not initial then
+        if dx~=t.x or dy~=t.y or (x-t.wx)^2+(y-t.wy)^2>.10^2 or math.abs(z-t.z)>.2 then return end
+    end
+    local actual,p=call(t.forward,t.map,call(t.vector,dx,dy))
+    local u,v=xy(p)
+    if not (finite(actual) and actual==w and finite(u) and finite(v)
+        and (u-x)^2+(v-y)^2<=.10^2) then return end
+    local id,q=call(t.inverse,w,call(t.vector,x,y),t.map)
+    local qx,qy=xy(q)
+    if not finite(id) or id~=t.map or not frac(qx,qy) or qx==0 and qy==0 then return end
+    local back,r=call(t.forward,id,q)
+    local bx,by=xy(r)
+    if not (finite(back) and back==w and finite(bx) and finite(by)
+        and (bx-x)^2+(by-y)^2<=.10^2
+        and call(t.ground,{map=t.map,x=dx,y=dy},w,x,y,z)==true) then return end
+    if initial then
+        local goal=t.goal
+        local targetWorld,s=call(t.forward,goal.map,call(t.vector,goal.x,goal.y))
+        local gx,gy=xy(s)
+        if not (finite(targetWorld) and targetWorld==w and finite(gx) and finite(gy)
+            and (gx-x)^2+(gy-y)^2>12^2 and call(t.endpoint,goal,w)==true) then return end
+    end
+    if not sameTaxiPin(t,call(t.pin,t.map)) or not manualTaxiPhase(t,false) then return end
+    -- Reject a phase/position swap from the last native owner observation.
+    local fresh,a,b,c,world=pcall(t.body,"player")
+    local stillOff,raw=call(t.taxi,"player"),call(t.best,"player")
+    if not (fresh and finite(a) and finite(b) and finite(c) and finite(world) and world==w
+        and (a-x)^2+(b-y)^2<=.10^2 and math.abs(c-z)<=.2 and
+        rawequal(UnitPosition,t.body) and rawequal(AT.char,t.char) and rawequal(AT.db,t.db)
+        and ordinary(stillOff) and stillOff==false and finite(raw) and raw==t.map) then return end
+    if initial then t.x,t.y,t.wx,t.wy,t.z=dx,dy,x,y,z end
+    return true
+end
+
+local function setTaxiRouteReceipts(a,b)
+    taxiAuto,taxiManual=a,b
+    local active=a~=nil or b~=nil
     if observer and active~=watchingTaxiReturn then
         watchingTaxiReturn=active
         if active then call(observer.RegisterEvent,observer,"PLAYER_CONTROL_GAINED")
@@ -598,7 +712,7 @@ end
 local function data(quest)
     local suspended=call(AT.GetWalkingTravelSuspension)
     if suspended then
-        if suspended=="not_walking" and (selectionSource=="nearby" or selectionSource=="nearby-turn-in") then
+        if suspended=="not_walking" and (scopeWaypoint or selectionSource=="nearby" or selectionSource=="nearby-turn-in") then
             local taxi=call(UnitOnTaxi,"player")
             if ordinary(taxi) and taxi==true then
                 local tmap=call(C_Map and C_Map.GetBestMapForUnit,"player")
@@ -634,6 +748,10 @@ local function data(quest)
     local px,py,originReason,recovered,coldGround,bodyX,bodyY,coldCapital,surveyedNarrow,coldGoal,gap,readyBody
     local exactExit,ex,ey
     local exit=exteriorWake
+    local manualExit=manualTaxiWake
+    manualTaxiWake=nil
+    if manualExit and (selectionSource~="waypoint" or manualExit.map~=playerMap
+        or not manualTaxiPose(manualExit,false)) then return nil,"replan" end
     if exit then
         if exit.quest==quest and exit.map==playerMap and exit.source==selectionSource then
             exactExit,ex,ey=exteriorProof(exit)
@@ -661,6 +779,7 @@ local function data(quest)
         if gap and playerMap==rawChart and not staging then return nil,"position",playerMap end
         return
     end
+    if manualExit and (recovered or px~=manualExit.x or py~=manualExit.y) then return nil,"position_conflict" end
     local w,h=routeMapSize(playerMap)
     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
     local rotating = rotateEnabled()
@@ -673,6 +792,9 @@ local function data(quest)
     local origin = {map=playerMap,x=px,y=py,coldCapitalSource=coldCapital==true or nil,
         surveyedNarrowOrigin=surveyedNarrow==true or nil,autoColdGoal=coldGoal,autoReadyBody=readyBody,
         autoExactExitGoal=exactExit}
+    if manualExit then
+        origin.manualTaxiPaint={goal=manualExit.goal,current=function()return manualTaxiPose(manualExit,false) end}
+    end
     local path, selected, why
     if staging and playerMap==1446 then
         local dx,dy=(origin.x-staging.x)*w,(origin.y-staging.y)*h
@@ -685,6 +807,12 @@ local function data(quest)
     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
     local bodyGoal=coldGoal or readyBody
     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
+    if manualExit and path and (not selected or selected.map~=manualExit.goal.map
+        or selected.x~=manualExit.goal.x or selected.y~=manualExit.goal.y or path.roadAware
+        or not manualTaxiPose(manualExit,false)) then
+        call(AT.CancelQuestWalking)
+        return nil,"replan"
+    end
     if exactExit and path then
         if not sameColdQuestPath(path,selected,exactExit) or not exteriorProof(exit) then
             exteriorWake=nil
@@ -2076,7 +2204,7 @@ local function draw()
         painted,taskArrivalAt,currentPath=nil,nil,nil
         routeStatus,statusQuest,newFocusPose="disabled",nil,nil
         indoorAuto,exteriorWake=nil,nil
-        setTaxiAutomaticReceipt(nil)
+        setTaxiRouteReceipts(nil)
         hide(); return
     end
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
@@ -2106,7 +2234,7 @@ local function draw()
     end
     statusQuest=quest
     if not waypoint and (not finite(quest) or quest<=0) then
-        setTaxiAutomaticReceipt(nil)
+        setTaxiRouteReceipts(nil)
         routeStatus="no_quest"; hide(); return
     end
     local ok,d,reason,gapMap,pausedChart,observedTaxi=pcall(data,quest)
@@ -2137,8 +2265,9 @@ local function draw()
         end
         routeStatus=reason or "position"
         if routeStatus=="not_walking" and observedTaxi and finite(pausedChart) then
-            setTaxiAutomaticReceipt(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true))
-        else setTaxiAutomaticReceipt(nil) end
+            if waypoint and quest==-1 then setTaxiRouteReceipts(nil,notePausedManualPin(pausedChart,taxiManual))
+            else setTaxiRouteReceipts(notePausedAutomaticRoute(quest,origin,pausedChart,taxiAuto,true)) end
+        else setTaxiRouteReceipts(nil) end
         if routeStatus=="interior" and finite(pausedChart) then
             indoorAuto=notePausedAutomaticRoute(quest,origin,pausedChart,indoorAuto,false)
         else indoorAuto=nil end
@@ -2163,7 +2292,7 @@ local function draw()
         hide(); return
     end
     positionLost,indoorAuto=nil,nil
-    setTaxiAutomaticReceipt(nil)
+    setTaxiRouteReceipts(nil)
     if not d.readyBody then newFocusPose=nil end
     if d.caveStagingAt then
         painted,currentPath,arrival,taskArrivalAt=nil,nil,nil,nil
@@ -2344,7 +2473,7 @@ end
 
 stopRoute=function()
     autoPaintPending,handedOffPose,indoorAuto,exteriorWake=nil,nil,nil,nil
-    setTaxiAutomaticReceipt(nil)
+    setTaxiRouteReceipts(nil)
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
@@ -2653,7 +2782,7 @@ function AT.InitQuestRoute()
     ensureRouteArt()
     observer=CreateFrame("Frame")
     local nativeChanged,nativePathUpdated,warmPath,normalEvent,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint
-    local interiorWake
+    local interiorWake,manualWake
     local function plottedReadyFinisher()
         local snapshot=painted and painted.snapshot
         if scopeTurnIn and selectionSource=="nearby-turn-in" and snapshot and snapshot.path
@@ -2670,11 +2799,11 @@ function AT.InitQuestRoute()
             -- This is a generic control event, not native evidence of a
             -- flight or a landing. A currently owned, actually observed
             -- taxi phase must precede a positive native off-taxi read.
-            if interiorWake or not (ordinary(questID) and questID==nil and taxiAuto and routeStatus=="not_walking"
-                and not exteriorWake) then return end
+            if interiorWake or manualWake or not (ordinary(questID) and questID==nil and (taxiAuto or taxiManual)
+                and routeStatus=="not_walking" and not exteriorWake) then return end
             local taxi=call(UnitOnTaxi,"player")
             if not ordinary(taxi) or taxi~=false then return end
-            interiorWake=taxiAuto
+            if taxiManual then manualWake=taxiManual else interiorWake=taxiAuto end
         elseif event=="SUPER_TRACKING_PATH_UPDATED" then
             local cold=call(AT.HasColdAutomaticNativeQuestRoute,false,true)==true
             local warm=not cold and call(AT.GetWarmAutomaticNativeQuestRouteToken)
@@ -2726,6 +2855,7 @@ function AT.InitQuestRoute()
         -- A manual clear/re-pin at the same coordinates is still a new
         -- destination. Invalidate synchronously, before coalescing paint.
         if event=="USER_WAYPOINT_UPDATED" then
+            if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             call(AT.RevokeStationaryNativePinHold)
             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
             call(AT.OnPinnedTravelNativeWaypointChanged)
@@ -2740,7 +2870,8 @@ function AT.InitQuestRoute()
             eventPending=nil
             local normal,changed,path,previous,pose,ready,initial,visible,packet=normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket
             local pendingWaypoint,interior=questWaypoint,interiorWake
-            interiorWake=nil
+            local manual=manualWake
+            interiorWake,manualWake=nil,nil
             normalEvent,nativeChanged,nativePathUpdated,warmPath,positionWake,movingReady,firstReady,visibleReady,visiblePacket,questWaypoint=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
             if wantRoute() then
                 local wake=(changed or path) and call(AT.WakeColdAutomaticNativeQuestRoute,changed,path)==true
@@ -2767,9 +2898,19 @@ function AT.InitQuestRoute()
                     and exteriorScope(interior,false)
                 if outside then
                     indoorAuto,exteriorWake=nil,interior
-                    setTaxiAutomaticReceipt(nil)
+                    setTaxiRouteReceipts(nil)
                 end
-                if normal or wake or advanced or moved or first or outside or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
+                local wakingManual
+                if manual and taxiManual==manual and routeStatus=="not_walking" then
+                    -- The first positively off-taxi control signal consumes
+                    -- this receipt even if the dry state is still unreadable.
+                    setTaxiRouteReceipts(taxiAuto,nil)
+                    wakingManual=not normal and manualTaxiPose(manual,true)
+                    if wakingManual then manualTaxiWake=manual end
+                end
+                if normal or wake or advanced or moved or first or outside or wakingManual
+                    or pose and wakeNewFocusPose(pose) then AT.RefreshQuestRoute() end
+                manualTaxiWake=nil
             elseif normal and enabled() then refreshControl() end
         end
         if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end

@@ -1690,7 +1690,7 @@ local function apiForWalking(from, quest, snapshot, key, targets, owner)
     end
     local api,nav,road=checked(AT.GetBundledWalkingAPI and AT.GetBundledWalkingAPI(from,snapshot,targets and #targets==1 and targets[1] or nil,quest==WAYPOINT_ID),false)
     if api then return api,nav,road end
-    if from.surveyedNarrowOrigin or from.autoReadyBody or from.autoExactExitGoal then return nil,nil,nil,lastFailure end
+    if from.surveyedNarrowOrigin or from.autoReadyBody or from.autoExactExitGoal or from.manualTaxiPaint then return nil,nil,nil,lastFailure end
     api,nav,road=checked(AT.GetRoadWalkingAPI and AT.GetRoadWalkingAPI(from),true)
     return api,nav,road,lastFailure
 end
@@ -2342,6 +2342,53 @@ function AT.GetSignedOverviewPinEpoch()
     return nativeRoutingOwner,nativePinPlacementRevision
 end
 
+
+-- Observation only. Direct outdoor pins on the current chart can sponsor
+-- a taxi handoff; provider replacement, hidden stock priority and a raw
+-- position/projection gap cannot. No map, focus, or pin is written here.
+function AT.GetManualTaxiWalkingPin(map)
+    local maps=C_Map
+    local pin,_,placed,held=nativeForRouting()
+    if held or not maps or not finite(map) then return end
+    local presence,reader=maps.HasUserWaypoint,maps.GetUserWaypoint
+    if not clean(presence) or not clean(reader) or type(presence)~="function" or type(reader)~="function" then return end
+    local function stockPlaced()
+        local v=safe(presence)
+        return clean(v) and v==true
+    end
+    local function noStock()
+        local a,b=pcall(presence)
+        local c,d=pcall(reader)
+        return a and c and clean(b) and b==false and clean(d) and d==nil
+            and rawequal(maps,C_Map) and rawequal(maps.HasUserWaypoint,presence)
+            and rawequal(maps.GetUserWaypoint,reader) and nativeRoutingOwner==nil
+    end
+    local native,open,now=nativeRoutingOwner,nil,nativePinPlacementRevision
+    if placed then
+        if not native or not stockPlaced() then return end
+    else
+        if not noStock() then return end
+        local owns
+        pin,_,owns=openMapWaypoint()
+        open=openMapWalkOwner
+        if owns~=true or not open or not noStock() then return end
+    end
+    if not goodPlace(pin) or pin.map~=map or (pin.x==0 and pin.y==0) then return end
+    local town,guide=AT.IsActiveTownServiceWaypoint,AT.IsLevelGuideNativeWaypoint
+    if not clean(guide) or not clean(town) then return end
+    local service,giver=safe(town,pin),safe(guide,pin)
+    if not clean(service) or service~=false
+        or not clean(giver) or (guide~=nil and giver~=false)
+        or not rawequal(C_Map,maps) or not rawequal(maps.HasUserWaypoint,presence)
+        or not rawequal(maps.GetUserWaypoint,reader) or now~=nativePinPlacementRevision then return end
+    if native then
+        local live=rawNativeWaypoint()
+        if not goodPlace(live) or live.map~=pin.map or live.x~=pin.x or live.y~=pin.y
+            or not rawequal(nativeRoutingOwner,native) or not stockPlaced() or now~=nativePinPlacementRevision then return end
+    elseif not rawequal(open,openMapWalkOwner) or not noStock() then return end
+    return pin,native or open,now
+end
+
 function AT.RevokeStationaryNativePinHold()
     nativePinPlacementRevision=nativePinPlacementRevision+1
     if lastPublished and lastPublished.quest==WAYPOINT_ID then lastPublished.stationaryStock=nil end
@@ -2735,6 +2782,19 @@ local function acceptPath(job,path,why,projectionReady)
                     return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)
                         and isTurnIn(job.quest)==job.turnIn and not travelSuspension()
                 end)
+            elseif job.quest==WAYPOINT_ID and not job.road and job.from.manualTaxiPaint and AT.QueueCurrentAutoQuestPaint then
+                local taxi=job.from.manualTaxiPaint
+                job.from.manualTaxiPaint=nil
+                local last=path.waypoints[#path.waypoints]
+                if not path.roadAware and not path.nearbyApproach and not path.observedApproach
+                    and not path.gromgolApproach and not path.freewindApproach and not path.durotarFloorArc
+                    and not path.teldrassilFloorArc and not path.measuredFloorOrigin and not path.surveyedNarrowOrigin
+                    and exactDryRetryGoal(job.best,taxi.goal) and last.map==taxi.goal.map
+                    and math.abs(last.x-taxi.goal.x)<=1e-10 and math.abs(last.y-taxi.goal.y)<=1e-10 then
+                    AT.QueueCurrentAutoQuestPaint(path,function()
+                        return state==job and job.path==path and safe(taxi.current)==true
+                    end)
+                end
             end
         end
 end
