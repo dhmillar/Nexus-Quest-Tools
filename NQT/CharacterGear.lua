@@ -23,6 +23,9 @@ local armorTargets={
 -- Prospecting/fishing, wands, thrown, shields and held-in-offhand are not
 -- assumed to use a melee enchant. Shield 13378 has its own exact target.
 local melee={ [0]=true,[1]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[10]=true,[15]=true }
+-- Blizzard ItemWeaponSubclass: Bows, Guns, Crossbow. Ranged inventory
+-- positions alone also include wands and cannot prove scope eligibility.
+local scopeSubclasses={ [2]=true,[3]=true,[18]=true }
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function own(v) if plain(v) then return v end end
 local function safe(fn,...)
@@ -212,6 +215,19 @@ local function eligible(token,link,iLevel)
     end
     return false
 end
+local function scopeTarget(link,id,iLevel)
+    if not iLevel then return false end
+    local reported,_,_,inventory,_,class,sub=safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,link)
+    return reported==id and class==2 and scopeSubclasses[sub]==true
+        and (inventory=="INVTYPE_RANGED" or inventory=="INVTYPE_RANGEDRIGHT")
+end
+local function scopeCaption(label)
+    -- Keep a verified native scope legible within the ranged slot.
+    -- Leave other permanent effects/localized text as the client reports.
+    local damage=label and label:match("^[Ss]cope %(%+(%d+) Damage%)$")
+    if damage and #damage<=3 then return "Scope\n+"..damage.." Dmg" end
+    return label
+end
 local socketTypes={"RED","YELLOW","BLUE","META","PRISMATIC","COGWHEEL","HYDRAULIC"}
 local function emptySocket(caption)
     for _,kind in ipairs(socketTypes) do
@@ -224,21 +240,25 @@ local function enchantData(slot,id)
     -- or hidden GameTooltip or compare arbitrary green text.
     local info=safe(C_TooltipInfo and C_TooltipInfo.GetInventoryItem,"player",slot)
     local lines,reported=field(info,"lines"),field(info,"id")
-    if type(lines)~="table" or (reported~=nil and reported~=id) then return end
+    -- A competing tooltip witness may be stale during a gear swap.
+    if not plain(info) or type(info)=="table" and not plain(info.id)
+        or reported~=nil and reported~=id then return nil,nil,true end
+    if type(lines)~="table" then return end
     local kinds=Enum and Enum.TooltipDataLineType
     local ench,gem=field(kinds,"ItemEnchantmentPermanent"),field(kinds,"GemSocket")
-    local label,n
+    local label,n,permanent
     for i=1,math.min(#lines,64) do
         local line=field(lines,i)
         local kind=field(line,"type")
         local value=norm(field(line,"leftText"))
-        if value and ench~=nil and kind==ench then
-            label=label or value
+        if ench~=nil and kind==ench then
+            -- A typed permanent line with unreadable text is not absence.
+            label,permanent=label or value,true
         elseif value and gem~=nil and kind==gem and emptySocket(value) then
             n=(n or 0)+1
         end
     end
-    return label,(n and n<=4) and n or nil
+    return label,(n and n<=4) and n or nil,permanent
 end
 local function liveItemLevel(slot,link)
     local level
@@ -267,10 +287,15 @@ local function paint()
             items[id]=true
             if checkLevel or rules then iLevel=liveItemLevel(slot,link) end
             if checkDetail then
-                label,gems=enchantData(slot,id)
+                local tooltipUncertain
+                label,gems,tooltipUncertain=enchantData(slot,id)
+                local ranged=token=="RangedSlot"
+                local scope=rules and ranged and scopeTarget(link,id,iLevel)
+                if scope then label=scopeCaption(label) end
                 if not label and enchant and enchant>0 then label=("Enchant #%d"):format(enchant) end
-                if not label and enchant==0 and rules and eligible(token,link,iLevel) then
-                    label,missing="Missing Enchant",true
+                if not label and enchant==0 and rules then
+                    if scope and not tooltipUncertain then label,missing="Missing Scope",true
+                    elseif not ranged and eligible(token,link,iLevel) then label,missing="Missing Enchant",true end
                 end
             end
             local c=C_Item
@@ -345,13 +370,18 @@ function AT.RefreshCharacterGear()
             end
             if event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED" then
                 if not (plain(itemID) and plain(ok) and items[itemID] and ok~=false) then return end
+            elseif event=="UNIT_INVENTORY_CHANGED" then
+                -- Applying a permanent scope can change the link without
+                -- replacing the equipment. Only active player notes need it.
+                local _,detail=toggles()
+                if not plain(itemID) or itemID~="player" or not detail then return end
             elseif event=="PLAYER_REGEN_DISABLED" then hide();return end
             queue()
         end)
     end
     if not watching then
         watching=true
-        for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
+        for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
             "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
             pcall(driver.RegisterEvent,driver,event)
         end

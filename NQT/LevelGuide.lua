@@ -998,8 +998,121 @@ function AT.ExactLevelGuideOutdoorAlternativeMarker(q,rule,point,side)
         and (not point.catalogEntity or point.catalogEntity==rule[8])
         and outdoorAlternativeStarter(q,rule,point,side)
 end
+-- Individually witnessed Forever turn-in/next-offer hard gates. Those
+-- facts are independently cross-signed in the original player-trace and
+-- authored correction sources, QuestieDB v1.1.14 blobs a4c54254 / 1963b936.
+-- No Questie code or inherited data is loaded. Signed quest/starter IDs,
+-- charts, and coordinates are rechecked against NQT's exact Forever data.
+-- Facts, not reward amounts: this branch cannot create a confirmable offer.
+local outdoorWitnessedPaid={
+    [91745]={1,3,9,0,"Mining Consultant",1,1429,951,"Brother Paxton",91743,nil,nil,"Rascally Rodents",0.4952,0.405,"ffffffffffffffff"},
+    [91758]={1,4,9,0,"Follow That Kobold!",1,1429,197,"Marshal McBride",91752,nil,nil,"The Big Picture",0.4886,0.4169,"ffffffffffffffff"},
+    [91772]={1,4,9,0,"Shhh! We're Hunting Kobolds",1,1429,248415,"Tordrin Sternblade",91758,nil,nil,"Follow That Kobold!",0.512,0.4092,"ffffffffffffffff"},
+    [91921]={10,11,130,0,"Return to Quinn (Again)",2,1421,1937,"Apothecary Renferrel",91920,nil,nil,"Wild Eyes",0.429,0.4093,"ffffffffffffffff"},
+    [92009]={54,56,616,0,"Crate Expectations",0,1452,228216,"Nami",92008,nil,nil,"Premiere Parts",0.6131,0.3696,"ffffffffffffffff"},
+    [92011]={54,58,616,0,"Rubble Rummage",0,2482,249235,"Kaylaena Springwhisper",92009,nil,nil,"Crate Expectations",0.601,0.614,"ffffffffffffffff"},
+    [92171]={54,58,616,0,"Taking to New Heights",0,2482,256222,"Ketharas",93773,nil,nil,"The Pact",0.7328,0.8202,"ffffffffffffffff"},
+    [92317]={54,58,616,0,"Stolen Life",0,2482,267113,"Marrosis",96939,nil,nil,"The Balance of Life and Death",0.2705,0.5011,"ffffffffffffffff"},
+    [92328]={54,56,616,0,"Siegecraft",0,2482,249235,"Kaylaena Springwhisper",92011,nil,nil,"Rubble Rummage",0.601,0.614,"ffffffffffffffff"},
+    [92461]={1,1,16593,0,"Harmony in Balance",0,2521,251361,"Rorian the Dayseeker",92460,nil,nil,"Coming of Age",0.4208,0.2353,"ffffffffffffffff"},
+    [92469]={3,4,16593,0,"Return to Rorian",0,2521,249363,"Yala Windwatcher",92465,nil,nil,"Agitators",0.4722,0.2194,"ffffffffffffffff"},
+    [92472]={3,5,16593,0,"The Next Step",0,2521,251366,"Aetheen of the Gales",92470,nil,nil,"Foul Matriarch",0.4273,0.2371,"ffffffffffffffff"},
+    [92500]={54,58,616,0,"A Bit of the Sky",0,2482,254131,"Skylord Omnuron",92171,nil,nil,"Taking to New Heights",0.543,0.6381,"ffffffffffffffff"},
+    [92519]={30,36,45,0,"Ward Restocking",2,1417,12920,"Doctor Gregory Victor",97539,nil,nil,"Silky Sutures",0.7333,0.369,"aa2aaaaa4e0ab3b2"},
+    [92529]={5,8,16593,0,"Falaath Village",0,2521,251904,"Sania Silverstream",93036,nil,nil,"Infiltrating the Cult",0.4487,0.4544,"ffffffffffffffff"},
+    [92612]={54,58,493,0,"Aid from Moonglade",0,2482,256222,"Ketharas",96131,nil,nil,"An Oldstone But An Old Friend",0.7328,0.8202,"ffffffffffffffff"},
+    [92640]={6,11,16593,0,"Desperate Times",0,2521,252476,"Talaanis Shadowsong",94568,nil,nil,"The Cult's True Plans",0.662,0.7656,"ffffffffffffffff"},
+    [92643]={6,11,16593,0,"The Turncoat",0,2521,252476,"Talaanis Shadowsong",92881,nil,nil,"The High Elder's Request",0.6621,0.7653,"ffffffffffffffff"},
+    [92682]={5,9,16593,0,"Make Yourself Useful",0,2521,252800,"Aamelia Windfield",92679,nil,nil,"Blood Tithe",0.4662,0.8197,"ffffffffffffffff"},
+    [92703]={5,9,16593,0,"Deliver the News",0,2521,252800,"Aamelia Windfield",92693,nil,nil,"Standing Our Ground",0.4662,0.8197,"ffffffffffffffff"},
+    [92834]={6,11,16593,0,"Avenged Tenfold",1,2521,252475,"Elaadrin Evengale",92840,nil,nil,"Catching Wind",0.6657,0.7994,"55155555b1354c4d"},
+    [92947]={7,12,16593,0,"Making Our Move",0,2521,253844,"Valennia Stormfist",93065,nil,nil,"Prepare for Battle",0.6119,0.7097,"ffffffffffffffff"},
+    [93065]={7,12,16593,0,"Prepare for Battle",0,2521,252383,"Valennia Stormfist",92640,nil,nil,"Desperate Times",0.6621,0.7661,"ffffffffffffffff"},
+    [93090]={7,13,16593,0,"What Comes Next",0,2521,252476,"Talaanis Shadowsong",93836,nil,nil,"The Fate of Zephras",0.662,0.7656,"aa2aaaaa4e0ab3b2"},
+    [93269]={56,58,616,0,"Top of the Post",0,1452,11118,"Innkeeper Vizzie",93406,nil,nil,"Unfrozen Deliveries",0.6133,0.3886,"ffffffffffffffff"},
+    [93406]={56,56,616,0,"Unfrozen Deliveries",0,1452,11118,"Innkeeper Vizzie",93197,nil,nil,"Mending Communications",0.6133,0.3886,"ffffffffffffffff"},
+    [93465]={30,40,405,0,"Notes on Draenethyst",0,1443,11863,"Azore Aldamort",93464,nil,nil,"The Visiting Mage",0.3888,0.2716,"ffffffffffffffff"},
+    [93738]={4,9,16593,0,"The Broken Construct",2,2521,256083,"Riaani Nightwind",93737,nil,nil,"The Broken Construct",0.5914,0.7306,"aa2aaaaa4e0ab3b2"},
+    [93773]={54,58,616,0,"The Pact",0,1450,11802,"Dendrite Starblaze",95006,nil,nil,"Stolen Power",0.5622,0.305,"ffffffffffffffff"},
+    [93831]={54,57,616,0,"Sweetpaw Jam",0,2482,256646,"Osi Mistpaw",92111,nil,nil,"Of Friend and Fur",0.2109,0.8008,"ffffffffffffffff"},
+    [93836]={7,12,16593,0,"The Fate of Zephras",2,2521,251968,"Ayessa Dawnsinger",92646,nil,nil,"Confront Lorthuna",0.5912,0.7975,"aa2aaaaa4e0ab3b2"},
+    [93927]={5,8,16593,0,"A Last Request",0,2521,252155,"Peacekeeper Vaaniel",93926,nil,nil,"The Western Watch",0.4236,0.6205,"ffffffffffffffff"},
+    [93976]={36,36,16591,0,"The Goblin Trader",2,2548,256657,"Kreza Darkthorn",93788,nil,nil,"Borrowed Blades",0.5987,0.4605,"aa2aaaaa4e0ab3b2"},
+    [94481]={36,38,16591,0,"A Serving of Strength",2,2548,256655,"Gorg",94480,nil,nil,"A Gift From Our Enemies",0.5865,0.4471,"aa2aaaaa4e0ab3b2"},
+    [94568]={6,11,16593,0,"The Cult's True Plans",0,2521,252476,"Talaanis Shadowsong",92644,nil,nil,"Unfortunate News",0.662,0.7656,"ffffffffffffffff"},
+    [94615]={36,38,16591,0,"Foal Play",1,2548,258317,"Benjy Wheeler",94613,nil,nil,"My Kingdom for a Horse",0.5487,0.7312,"55155555b1354c4d"},
+    [94617]={36,38,16591,0,"Coyote Huntin'",1,2548,258317,"Benjy Wheeler",94615,nil,nil,"Foal Play",0.5487,0.7312,"55155555b1354c4d"},
+    [94669]={36,41,16591,0,"Pay to Play",0,2548,257062,"Jezap Jinglesprocket",94668,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [94733]={36,41,16591,0,"Our Ogre Friend",0,2548,257062,"Jezap Jinglesprocket",94964,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [94744]={38,43,16591,0,"The Wayward Warrior",2,2548,256418,"Krom'rosh",95428,nil,nil,"Clugfist's Decree",0.5947,0.4573,"aa2aaaaa4e0ab3b2"},
+    [94887]={36,47,16591,0,"Saving Marshal Ryan",1,2548,257558,"Demar Brant",94885,nil,nil,"Field Marshal's Log",0.6658,0.81,"55155555b1354c4d"},
+    [94891]={38,46,16591,0,"News to Farholde",1,2548,258023,"Sergeant Riftan",94890,nil,nil,"Bring Me His Head",0.3066,0.4902,"55155555b1354c4d"},
+    [94928]={36,39,16591,0,"A Few Furs for Friz",1,2548,259352,"Watcher Cornelius",94925,nil,nil,"A Fur Trade",0.5956,0.6397,"55155555b1354c4d"},
+    [95006]={54,58,2361,0,"Stolen Power",0,1450,216289,"Orokai",96209,nil,nil,"The Ancient, Orokai",0.4118,0.4309,"ffffffffffffffff"},
+    [95285]={48,53,15,0,"Right Place, Wrong Time",2,1445,260383,"Sergeant Ulka",95284,nil,nil,"The Elite of the Elite",0.7032,0.1898,"aa2aaaaa4e0ab3b2"},
+    [95293]={38,42,16591,0,"Smuggler's Special",0,2548,255897,"Friz Frazzlespark",95288,nil,nil,"Smuggler's Paradise",0.7707,0.5297,"ffffffffffffffff"},
+    [95296]={36,40,16591,0,"Shipping and Handling",0,2548,255897,"Friz Frazzlespark",95294,nil,nil,"Smuggler's Bargain",0.7707,0.5297,"ffffffffffffffff"},
+    [95312]={36,40,16591,0,"Coming to Collect",0,1446,260857,"Tazzik",95383,nil,nil,"Shipping and Handling",0.674,0.2394,"ffffffffffffffff"},
+    [95319]={54,57,616,0,"Crystalline Collection",0,2482,263757,"Felflick",95318,nil,nil,"Taste of Ash",0.4927,0.7727,"ffffffffffffffff"},
+    [95321]={36,40,16591,0,"Tazzik's Dues",0,1446,220984,"Fizbuz Mithril",95312,nil,nil,"Coming to Collect",0.5162,0.2791,"ffffffffffffffff"},
+    [95322]={36,40,16591,0,"Get the Goods",0,1434,3945,"Caravaneer Ruzzgot",95295,nil,nil,"I Know a Guy",0.2736,0.7414,"ffffffffffffffff"},
+    [95325]={36,40,16591,0,"We've Been Robbed!",0,1434,3945,"Caravaneer Ruzzgot",95322,nil,nil,"Get the Goods",0.2743,0.7415,"ffffffffffffffff"},
+    [95349]={7,13,16593,0,"The Earthen Ring",2,2521,251968,"Ayessa Dawnsinger",93090,nil,nil,"What Comes Next",0.5912,0.7975,"aa2aaaaa4e0ab3b2"},
+    [95383]={36,40,16591,0,"Shipping and Handling",0,1446,260405,"Wharfmaster Steamfizzle",95296,nil,nil,"Shipping and Handling",0.6756,0.2314,"ffffffffffffffff"},
+    [95418]={36,40,16591,0,"Spread the Word",2,2548,260931,"Clubtoe",95427,nil,nil,"Twilight No More!",0.4991,0.4715,"aa2aaaaa4e0ab3b2"},
+    [95420]={36,40,16591,0,"Land of Giants",2,2548,256710,"Tran'gul",95418,nil,nil,"Spread the Word",0.5948,0.4411,"aa2aaaaa4e0ab3b2"},
+    [95472]={36,40,16591,0,"Consolation Prize",0,1446,260857,"Tazzik",95321,nil,nil,"Tazzik's Dues",0.674,0.2394,"ffffffffffffffff"},
+    [95774]={14,20,17,0,"Her Name Is Olgra",2,1413,3432,"Mankrik",4921,nil,nil,"Lost in Battle",0.5198,0.316,"aa2aaaaa4e0ab3b2"},
+    [95955]={36,39,16591,0,"Stick 'Em",2,2548,263190,"Tan'jani",95951,nil,nil,"Fetch 'n' Fletch",0.5817,0.4531,"aa2aaaaa4e0ab3b2"},
+    [95984]={36,39,16591,0,"Song of the Strider",1,2548,259352,"Watcher Cornelius",95983,nil,nil,"A Feast for Buzzards",0.5956,0.6397,"55155555b1354c4d"},
+    [96010]={35,41,16651,0,"Fragments of the Pylons",0,2652,253471,"Mordent Evenshade",92914,nil,nil,"Strange Pylons",0.3496,0.4657,"ffffffffffffffff"},
+    [96018]={35,43,16651,0,"Powering the Pylons",0,2652,253471,"Mordent Evenshade",96010,nil,nil,"Fragments of the Pylons",0.3496,0.4657,"ffffffffffffffff"},
+    [96104]={36,39,16591,0,"Song of the Strider",2,2548,258031,"Neza Bloodsnout",96103,nil,nil,"A Feast for Buzzards",0.6052,0.4798,"aa2aaaaa4e0ab3b2"},
+    [96108]={36,40,16591,0,"Poison Tips",2,2548,258031,"Neza Bloodsnout",96107,nil,nil,"Feathers for Fletching",0.6052,0.4798,"aa2aaaaa4e0ab3b2"},
+    [96109]={36,40,16591,0,"A Hunter's Quiver",2,2548,258031,"Neza Bloodsnout",96108,nil,nil,"Poison Tips",0.6052,0.4798,"aa2aaaaa4e0ab3b2"},
+    [96131]={54,58,616,0,"An Oldstone But An Old Friend",0,2482,257753,"Curious Crow",96321,nil,nil,"The Dying God",0.4825,0.8566,"ffffffffffffffff"},
+    [96209]={54,58,2361,0,"The Ancient, Orokai",0,1450,11802,"Dendrite Starblaze",92612,nil,nil,"Aid from Moonglade",0.5622,0.305,"ffffffffffffffff"},
+    [96796]={54,56,616,0,"Woods Workshop",0,2482,256222,"Ketharas",94479,nil,nil,"One Person's Trash",0.7331,0.8185,"ffffffffffffffff"},
+    [96896]={10,12,85,0,"A Righteous Cause",0,1420,267008,"Leonid Barthalomew the Revered",96899,nil,nil,"Bandarion Keep",0.2203,0.448,"aa2aaaaa4e0ab3b2"},
+    [96930]={54,58,616,0,"The Capricious Corvid",0,2482,256222,"Ketharas",93773,nil,nil,"The Pact",0.7328,0.8202,"ffffffffffffffff"},
+    [96931]={54,58,616,0,"Heading Up the Mountain",0,2482,257753,"Curious Crow",96930,nil,nil,"The Capricious Corvid",0.4827,0.8584,"ffffffffffffffff"},
+    [96939]={54,58,616,0,"The Balance of Life and Death",0,2482,267158,"Jereman",96931,nil,nil,"Heading Up the Mountain",0.4158,0.4564,"ffffffffffffffff"},
+    [96964]={54,59,616,0,"A Clever Creature",0,2482,267158,"Jereman",96931,nil,nil,"Heading Up the Mountain",0.4158,0.4564,"ffffffffffffffff"},
+    [96971]={54,59,616,0,"To Outfox a Demon",0,2482,259695,"Renalard",96964,nil,nil,"A Clever Creature",0.6,0.4922,"ffffffffffffffff"},
+    [96978]={54,57,616,0,"Violent Venison",0,2482,267158,"Jereman",96931,nil,nil,"Heading Up the Mountain",0.4158,0.4564,"ffffffffffffffff"},
+    [96999]={54,58,616,0,"Wrap Return",2,2482,244511,"Zet'gan",96998,nil,nil,"Tribal Colors",0.1391,0.5476,"aa2aaaaa4e0ab3b2"},
+    [97010]={56,59,616,0,"Blind Vengeance",0,2482,267097,"Maerion Thaelemaches",97009,nil,nil,"Maerion's Misery",0.6332,0.2592,"ffffffffffffffff"},
+    [97249]={5,15,1637,0,"Favorite Food",2,1454,3368,"Borstan",97246,nil,nil,"Meal Appeal",0.5748,0.5346,"aa2aaaaa4e0ab3b2"},
+    [97290]={15,21,1497,0,"Unending Torment",2,1458,271613,"Unfinished Abomination",97289,nil,nil,"Unending Torment",0.4603,0.6194,"aa2aaaaa4e0ab3b2"},
+    [97291]={15,21,16611,0,"Unending Torment",2,1458,2055,"Master Apothecary Faranell",97290,nil,nil,"Unending Torment",0.4849,0.6936,"aa2aaaaa4e0ab3b2"},
+    [97292]={15,21,16611,0,"Unending Torment",2,1458,2055,"Master Apothecary Faranell",97291,nil,nil,"Unending Torment",0.4849,0.6936,"aa2aaaaa4e0ab3b2"},
+    [98065]={1,11,141,0,"Crown of the Earth",1,1457,4092,"Lariia",98046,nil,nil,"Crown of the Earth",0.4043,0.884,"ffffffffffffffff"},
+    [98095]={19,25,267,0,"Valuable Vantages",2,1424,270438,"Deathstalker Masoj",98094,nil,nil,"Scout Support",0.6413,0.5394,"aa2aaaaa4e0ab3b2"},
+    [98209]={22,29,11,0,"Bloom of the Heavens",1,1437,270844,"Sylessa Duskwhisper",98208,nil,nil,"Bloom of the Heavens",0.0796,0.559,"ffffffffffffffff"},
+    [98298]={9,16,130,0,"Arugal's Folly",2,1421,1938,"Dalar Dawnweaver",99,nil,nil,"Arugal's Folly",0.4415,0.3991,"ffffffffffffffff"},
+    [98392]={6,12,141,0,"Darkness in the Glade",1,1438,3519,"Sentinel Arynia Cloudsbreak",937,nil,nil,"The Enchanted Glade",0.3829,0.3439,"55155555b1354c4d"},
+    [98545]={10,12,85,0,"Leonid's Letter",0,1420,267008,"Leonid Barthalomew the Revered",96896,nil,nil,"A Righteous Cause",0.2203,0.448,"aa2aaaaa4e0ab3b2"},
+    [99050]={4,10,141,0,"The Great Tree Provides",1,1438,6094,"Byancie",99047,nil,nil,"Not Dead Yet",0.5533,0.5679,"55155555b1354c4d"},
+    [99080]={4,11,215,0,"Drive Them Out",2,1412,2993,"Baine Bloodhoof",99101,nil,nil,"Our Ancient Enemy",0.4661,0.6347,"aa2aaaaa4e0ab3b2"},
+    [99082]={4,11,215,0,"The High Chieftain",2,1412,2993,"Baine Bloodhoof",99080,nil,nil,"Drive Them Out",0.4661,0.6347,"aa2aaaaa4e0ab3b2"},
+    [99101]={4,9,215,0,"Our Ancient Enemy",2,1412,3222,"Brave Wildrunner",99081,nil,nil,"Grim Tidings",0.4683,0.6383,"aa2aaaaa4e0ab3b2"},
+}
+local function verifiedOutdoorWitness(q,d,place,rule)
+    if not (rule and d and place.kind=="zone" and place.map==rule[7] and d[5]==rule[16]) then return end
+    local earlier=field(AT.ForeverLevelGuideQuests,rule[10])
+    if not earlier or earlier[9]~=rule[13] or earlier[8]~=0 then return end
+    local version,raw=safe(GetBuildInfo)
+    local build=plain(raw) and (type(raw)=="string" or type(raw)=="number") and tonumber(raw)
+    if version~="1.60.1" or build~=71139 and build~=71309 and build~=71346 then return end
+    -- Do not enforce historical evidence on a redefined repeatable where
+    -- completion semantics no longer match the original one-time payout.
+    if safe(Q and Q.IsRepeatableQuest,rule[10])==true or safe(Q and Q.IsQuestReplayable,rule[10])==true then return end
+    if not outdoorAlternativeStarter(q,rule,{x=rule[14],y=rule[15]},rule[6]) then return end
+    return rule
+end
 function AT.GetLevelGuideOutdoorPaidPrior(q,d,place)
     local rule=outdoorPaidPrior[q] or outdoorPaidGroup[q] or outdoorPaidAlternative[q]
+        or verifiedOutdoorWitness(q,d,place,outdoorWitnessedPaid[q])
     if rule and d and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end

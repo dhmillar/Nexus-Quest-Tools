@@ -427,17 +427,17 @@ local function buildPanel()
         shellText(card,label,13,-12,14,{.95,.75,.42})
         return card
     end
-    characterCard(-66,-241,"EQUIPPED GEAR")
-    characterCard(-251,-434,"STATS & LAYOUT")
+    local gearCard=characterCard(-66,-241,"EQUIPPED GEAR")
+    local statsCard=characterCard(-251,-434,"STATS & LAYOUT")
     option(character,"characterGearILVL","Enable Ilvl on Gear",-20,
         "Show each equipped item's effective item level at the bottom center of its icon in your Character window.",26,500)
     option(character,"characterShowEnchants","Enable Show Enchants",-55,
         "Show enchant names beside equipped gear. Red marks a confirmed missing enchant or gem; green marks an applied enchant.",26,500)
     shellText(character,"Green: applied enchant. Red: missing enchant or gem.",61,-169,13,{.78,.72,.61})
     option(character,"characterStatsEdit","Enable Stats Edit",-176,
-        "Turn on NQT's customizable Character stats pane. Use the gear at the top of the stats panel to choose what is shown. Turning this off restores the default pane.",26,500)
-    option(character,"characterStatsWide","Enable Wide Stat Panel",-207,
-        "Use two columns when the custom stats panel has room to extend right. Only affects the Character window while Enable Stats Edit is on.",26,500)
+        "Turn on NQT's customizable Character stats pane. Use the gear next to the Pet tab in the Character window to choose what is shown. Turning this off restores the default pane.",26,500)
+    option(character,"characterStatsWide","Enable Drop Down Stats",-207,
+        "Extend the Character window downward for more stats. In Edit, drag section headings to reorder them or move them between the side and lower panels.",26,500)
     shellText(character,"Text size and spacing apply to the NQT stats panel only.",26,-417,13,{.78,.72,.61})
     shellText(character,"These options affect your Character window, not the group item-level list.",20,-449,13,{.78,.72,.61})
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
@@ -638,15 +638,27 @@ local function buildPanel()
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
     option(nameplates, "friendlyBars", "Friendly Bars", -155,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page)
+    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card)
         page=page or nameplates
         x,width=x or 300,width or 220
-        local value=makeText(page,"GameFontHighlightSmall",y,caption)
-        value:ClearAllPoints();value:SetPoint("TOPLEFT",x,controlY(y));value:SetWidth(width+5)
-        local slider=CreateFrame("Slider",nil,page,"BackdropTemplate")
+        -- The Character cards are child frames: their backdrops render above regions owned by the page.
+        local owner=card or page
+        local value=makeText(owner,"GameFontHighlightSmall",y,caption)
+        value:ClearAllPoints()
+        if card then
+            value:SetPoint("TOPLEFT",page,"TOPLEFT",x,controlY(y))
+            value:SetTextColor(.97,.87,.68,1)
+            if value.SetWordWrap then value:SetWordWrap(false) end
+        else
+            value:SetPoint("TOPLEFT",x,controlY(y))
+        end
+        value:SetWidth(width+5)
+        local slider=CreateFrame("Slider",nil,owner,"BackdropTemplate")
         if not slider.SetOrientation then return end
         slider:SetOrientation("HORIZONTAL")
-        slider:SetPoint("TOPLEFT",x,controlY(y-18));slider:SetSize(width,11)
+        if card then slider:SetPoint("TOPLEFT",page,"TOPLEFT",x,controlY(y-18))
+        else slider:SetPoint("TOPLEFT",x,controlY(y-18)) end
+        slider:SetSize(width,11)
         surface(slider,.09,.075,.055)
         slider:SetThumbTexture("Interface/Buttons/UI-SliderBar-Button-Horizontal")
         slider:SetMinMaxValues(minimum,maximum);slider:SetValueStep(step)
@@ -672,13 +684,13 @@ local function buildPanel()
         if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
     end
     sizeSlider("characterGearILVLTextSize","Item level text",-105,9,16,1,12," pt",
-        "Change the size of the item level on each equipped gear icon.",applyCharacterGearSizes,26,224,character)
+        "Change the size of the item level on each equipped gear icon.",applyCharacterGearSizes,26,224,character,gearCard)
     sizeSlider("characterEnhancementTextSize","Enchant & gem text",-105,9,15,1,11," pt",
-        "Change the text size of enhancements and their warnings beside equipment.",applyCharacterGearSizes,305,224,character)
+        "Change the text size of enhancements and their warnings beside equipment.",applyCharacterGearSizes,305,224,character,gearCard)
     sizeSlider("characterStatsTextScale","Stats text size",-246,100,160,5,100,"%",
-        "Resize text throughout the custom stats panel, including labels, values and controls.",applyCharacterStatsSizes,26,224,character)
+        "Resize text throughout the custom stats panel, including labels, values and controls.",applyCharacterStatsSizes,26,224,character,statsCard)
     sizeSlider("characterStatsLayoutScale","Stats layout size",-246,85,150,5,100,"%",
-        "Resize row spacing and controls within the custom stats pane without changing the WoW window.",applyCharacterStatsSizes,305,224,character)
+        "Resize row spacing and controls within the custom stats pane without changing the WoW window.",applyCharacterStatsSizes,305,224,character,statsCard)
     local function ammoThreshold(key,y,fallback,help,refresh)
         shellText(hunter,"Ammo at or below",19,controlY(y)-6,13,{.87,.78,.62})
         local input=CreateFrame("EditBox",nil,hunter,"InputBoxTemplate")

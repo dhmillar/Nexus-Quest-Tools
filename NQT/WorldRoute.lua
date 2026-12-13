@@ -1180,7 +1180,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     end
 
     -- The controller can display only independently audited direct
-    -- OpenMap dry approaches on paths 301 and outbound 285.
+    -- OpenMap dry approaches on paths 301, 302 and outbound 285.
     -- Its actual waypoint remains the layered far berth, never a stop
     -- that this painter (or these routes) can claim to reach.
     local stage=pad and walk and snapshot.path.gromgolApproach
@@ -1188,7 +1188,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local padStage=clean(stagePin) and type(stagePin)=="table" and clean(stagePin.stageOpenOwner)
         and type(stagePin.stageOpenOwner)=="table" and finite(stagePin.stageOpenEpoch)
         and (stage.source==1434 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1434
-            or stage.direct285==true and stage.source==1434 and stagePin.map==1411)
+            or stage.direct285==true and stage.source==1434 and stagePin.map==1411
+            or stage.direct302==true
+                and (stage.source==1411 and stagePin.map==1420 or stage.source==1420 and stagePin.map==1411))
     if pad and (not walk or snapshot.caveStaging or snapshot.path.roadAware or snapshot.path.caveStaging
         or snapshot.path.freewindApproach or snapshot.path.gromgolApproach and not padStage or snapshot.path.measuredFloorOrigin
         or snapshot.path.surveyedNarrowOrigin or snapshot.path.durotarFloorArc or snapshot.path.teldrassilFloorArc

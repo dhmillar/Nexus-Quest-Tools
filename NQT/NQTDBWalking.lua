@@ -12210,7 +12210,8 @@ local function gromgolStagePath(from,goal)
     if d~=D or a~=A or b~=B or again~=order or not sameZeppelinOpenAuthority(raw,latest) then return end
     return {waypoints=p,cumulativeYards=c,yards=dist,navVersion=api.NavVersion(),roadAware=false,targetIndex=1,
         gromgolApproach={goal=raw,maps=maps,character=character,source=rule and from.map or nil,
-            atlas=rule and D or nil,tiles=rule and D.tiles or nil,direct285=rule==directPath285 or nil}}
+            atlas=rule and D or nil,tiles=rule and D.tiles or nil,direct285=rule==directPath285 or nil,
+            direct302=rule~=nil and rule==orgrimmarUndercityStages[from.map] and raw.stageOpenOwner~=nil or nil}}
 end
 
 function AT.IsGromgolWalkStageCurrent(path,from)
