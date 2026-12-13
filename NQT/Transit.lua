@@ -2044,6 +2044,7 @@ local function createPinCard()
                     or checkedPoint(pinCardStock) and pinCardStock.map==native.map
                         and pinCardStock.x==native.x and pinCardStock.y==native.y) or nil
             AT.HidePinnedFerryCard()
+            safe(AT.HideOpenMapCrossingNotice)
         end
     end)
     local title=card:CreateFontString(nil,"ARTWORK","GameFontNormal")
@@ -2064,6 +2065,12 @@ local function acceptPinCardGoal(goal)
         pinCardDismissedNative=nil
     end
     return pinCardDismissed~=key
+end
+-- The controller notice shares the floating card's explicit dismissal.
+-- A read alone must not replace card ownership or clear the dismissal.
+function AT.IsPinnedTravelNoticeDismissed(goal)
+    if not checkedPoint(goal) or not rawequal(pinCardCharacter,AT.char) then return false end
+    return pinCardDismissed==("%d:%.9f:%.9f"):format(goal.map,goal.x,goal.y)
 end
 local function samePinPoint(a,b)
     return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y

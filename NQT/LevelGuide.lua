@@ -1005,6 +1005,27 @@ end
 -- charts, and coordinates are rechecked against NQT's exact Forever data.
 -- Facts, not reward amounts: this branch cannot create a confirmable offer.
 local outdoorWitnessedPaid={
+    -- Additional Forever payout witnesses for outdoor elite and late-band
+    -- offers. Neither the quest tag nor quest difficulty proves eligibility.
+    [91752]={1,3,9,1,"The Big Picture",1,1429,247226,"Kelsey Fargo",91745,nil,nil,"Mining Consultant",0.4719,0.323,"ffffffffffffffff"},
+    [91775]={1,6,12,1,"Book Return",1,1429,240,"Marshal Dughan",91772,nil,nil,"Shhh! We're Hunting Kobolds",0.4216,0.6602,"ffffffffffffffff"},
+    [91777]={1,7,12,1,"Rare Books",1,1429,240,"Marshal Dughan",91775,nil,nil,"Book Return",0.4216,0.6602,"ffffffffffffffff"},
+    [92169]={54,59,616,1,"Paying Back the Pact",0,2482,40833,"Tiala Whitemane",90647,nil,nil,"The Staff of the Mountain",0.6893,0.5061,"ffffffffffffffff"},
+    [92329]={54,60,616,1,"Drum Up Trouble",0,2482,249235,"Kaylaena Springwhisper",92328,nil,nil,"Siegecraft",0.601,0.614,"ffffffffffffffff"},
+    [92833]={54,60,616,1,"Ve'han's Fall",0,2482,40833,"Tiala Whitemane",92169,nil,nil,"Paying Back the Pact",0.6893,0.5061,"ffffffffffffffff"},
+    [93547]={57,60,616,0,"A Thorny Solution",0,2482,40833,"Tiala Whitemane",93407,nil,nil,"A Thorn in the Paw",0.6893,0.5061,"ffffffffffffffff"},
+    [93848]={54,60,616,0,"Work Well Done",0,2482,40833,"Tiala Whitemane",92833,nil,nil,"Ve'han's Fall",0.6893,0.5061,"ffffffffffffffff"},
+    [94670]={36,41,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94669,nil,nil,"Pay to Play",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [94739]={36,42,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94670,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [94962]={36,42,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94739,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [94964]={36,43,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94962,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [94965]={36,44,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94737,nil,nil,"A Treat for a Friend",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [95063]={36,45,16591,1,"Bloodmaster's Ring",0,2548,257062,"Jezap Jinglesprocket",94965,nil,nil,"Bloodmaster's Ring",0.6562,0.2137,"aa2aaaaa4e0ab3b2"},
+    [96105]={36,41,16591,1,"King of the Wild Plains",2,2548,258031,"Neza Bloodsnout",96104,nil,nil,"Song of the Strider",0.6052,0.4798,"aa2aaaaa4e0ab3b2"},
+    [96983]={56,60,616,1,"Yashiro's Windwalk",0,2482,267121,"Yashiro",96959,nil,nil,"Blademaster's Bonfires",0.4939,0.3266,"ffffffffffffffff"},
+    [98427]={5,12,215,1,"Ceasing Operations",2,1412,2988,"Morin Cloudstalker",98424,nil,nil,"Fizsprocket's Notes",0.5222,0.6369,"aa2aaaaa4e0ab3b2"},
+    [99156]={10,13,85,1,"Rear Guard Patrol",2,1420,1495,"Deathguard Linnea",356,nil,nil,"Rear Guard Patrol",0.6557,0.6022,"aa2aaaaa4e0ab3b2"},
+    [99258]={35,43,16651,1,"Mana Mania",0,2652,255486,"Historian Biraxas",99257,nil,nil,"A Heart of Crystal",0.459,0.783,"ffffffffffffffff"},
     [91745]={1,3,9,0,"Mining Consultant",1,1429,951,"Brother Paxton",91743,nil,nil,"Rascally Rodents",0.4952,0.405,"ffffffffffffffff"},
     [91758]={1,4,9,0,"Follow That Kobold!",1,1429,197,"Marshal McBride",91752,nil,nil,"The Big Picture",0.4886,0.4169,"ffffffffffffffff"},
     [91772]={1,4,9,0,"Shhh! We're Hunting Kobolds",1,1429,248415,"Tordrin Sternblade",91758,nil,nil,"Follow That Kobold!",0.512,0.4092,"ffffffffffffffff"},

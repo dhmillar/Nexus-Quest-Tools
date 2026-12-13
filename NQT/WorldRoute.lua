@@ -3,7 +3,7 @@ local overlay, canvas, legend, lines
 local projectedPath, projectedMap, points
 local stitch,viewBounds,mapWise,mapWiseKey
 local surfaces={}
-local controller
+local controller,crossingNoticeViewport
 
 local function clean(v)
     return not issecretvalue or not issecretvalue(v)
@@ -1104,6 +1104,122 @@ function AT.GetPinnedTravelCardDecision(status,quest,allowGoal)
     local text,isFerry,mode=flightInstruction(status,quest,"waypoint",nil,origin,goal,stock,recovered)
     return text,isFerry,mode,stock and stock.native
 end
+-- A controller map can show an independently verified travel option
+-- even when there is no continuous walking route to paint. Use viewport
+-- rather than the moving/zoomed world canvas, and never place a route.
+function AT.HideOpenMapCrossingNotice()
+    if crossingNoticeViewport and rawequal(canvas,crossingNoticeViewport) then
+        suspendWorldProjection("OpenMap travel notice dismissed")
+    end
+    crossingNoticeViewport=nil
+end
+
+local function renderControllerCrossing(map,status,quest)
+    if quest~=-1 or not optionStatus(status) or not controllerWalkPhase()
+        or call(InCombatLockdown)~=false then return false end
+    local pad=controllerSurface(map)
+    local maps,settings,character=C_Map,AT.db,AT.char
+    local selectPin,readRaw,readAdvice,crossings=AT.GetSelectedUserWaypoint,AT.GetNativeUserWaypoint,
+        AT.GetTravelAdvicePoints,AT.GetOverseasPinCrossings
+    if not (pad and settings and settings.enabled~=false and settings.showQuestRoute~=false
+        and settings.showQuestFlightAdvice~=false and character) then return false end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if (build~="71139" and build~="71309" and build~="71346") or (side~="Alliance" and side~="Horde") then return false end
+    local goal,openOwner,rawChart=call(selectPin)
+    if not (clean(goal) and type(goal)=="table" and finite(goal.map) and fraction(goal.x,goal.y)
+        and controllerPinOwner(goal,openOwner,rawChart)) then return false end
+    local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
+    local raw=finite(rawChart) and call(readRaw) or nil
+    if not finite(epoch) or finite(rawChart) and not (owner and raw and sameTravelPoint(raw,goal)) then return false end
+    local read,show,resolve=pad.module.WaypointPoint,pad.api.Showing,OpenMap.GetModule
+    local get,has,best,pose,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,
+        maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
+    local body,ground,vector=UnitPosition,AT.IsRecoveredWaypointOriginGround,CreateVector2D
+    local w,h=call(pad.host.GetWidth,pad.host),call(pad.host.GetHeight,pad.host)
+    if not finite(w) or not finite(h) then return false end
+    local bounds={controllerBounds(pad,w,h)}
+    if not bounds[1] or bounds[3]<320 or bounds[4]<100 then return false end
+    local function sameScene()
+        local q,kind=call(AT.GetWalkingNavigationID)
+        local _,stamp=call(GetBuildInfo)
+        return rawequal(AT.char,character) and rawequal(AT.db,settings)
+            and settings.enabled~=false and settings.showQuestRoute~=false and settings.showQuestFlightAdvice~=false
+            and rawequal(maps,C_Map) and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+            and rawequal(best,maps.GetBestMapForUnit) and rawequal(pose,maps.GetPlayerMapPosition)
+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(selectPin,AT.GetSelectedUserWaypoint) and rawequal(readRaw,AT.GetNativeUserWaypoint)
+            and rawequal(readAdvice,AT.GetTravelAdvicePoints) and rawequal(crossings,AT.GetOverseasPinCrossings)
+            and rawequal(body,UnitPosition) and rawequal(ground,AT.IsRecoveredWaypointOriginGround) and rawequal(vector,CreateVector2D)
+            and rawequal(read,pad.module.WaypointPoint) and rawequal(show,pad.api.Showing)
+            and OpenMap and rawequal(resolve,OpenMap.GetModule) and rawequal(map,WorldMapFrame)
+            and finite(q) and q==quest and kind=="waypoint" and stamp==build and call(UnitFactionGroup,"player")==side
+            and controllerWalkPhase() and call(InCombatLockdown)==false
+            and call(AT.IsPinnedTravelNoticeDismissed,goal)==false
+    end
+    local function samePin()
+        local g,o,r=call(selectPin)
+        local n,e=call(AT.GetSignedOverviewPinEpoch)
+        return sameTravelPoint(g,goal) and rawequal(o,openOwner) and r==rawChart
+            and rawequal(n,owner) and e==epoch and controllerPinOwner(g,o,r)
+            and (not raw or sameTravelPoint(raw,call(readRaw)))
+    end
+    if not sameScene() then return false end
+    local origin,target,stock,recovered=call(readAdvice,quest,"waypoint",nil,crossingOriginKey)
+    if not sameScene() then return false end
+    if not sameTravelPoint(goal,target) or not origin then return false end
+    local sw,s=call(forward,origin.map,call(vector,origin.x,origin.y))
+    local gw=call(forward,target.map,call(vector,target.x,target.y))
+    local X,Y=travelXY(s)
+    local startX,startY,startZ,startWorld=call(body,"player")
+    if not ((sw==0 or sw==1) and (gw==0 or gw==1) and sw~=gw and startWorld==sw
+        and finite(X) and finite(Y) and finite(startX) and finite(startY) and finite(startZ)
+        and (startX-X)^2+(startY-Y)^2<=.10^2 and call(best,"player")==origin.map
+        and call(ground,origin,sw,startX,startY,startZ)==true) then return false end
+    local options=ferryChoices(origin,target,stock,recovered)
+    local first=clean(options) and type(options)=="table" and rawget(options,1)
+    if not (clean(first) and type(first)=="table" and first.complete==false
+        and (first.mode=="ferry_option" or first.mode=="zeppelin_option")
+        and (first.stage=="crossing_option" or first.stage=="ferry_transfer_option" or first.stage=="named_crossing_option")
+        and sameTravelPoint(first.goal,goal) and first.board and first.land and not first.eta and not first.waypoints
+        and clean(first.instruction) and type(first.instruction)=="string" and #first.instruction>0
+        and #first.instruction<=510 and not first.instruction:find("[%c|]")) then return false end
+    local function current()
+        local latest=controllerSurface(map)
+        if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
+            or latest.zoom~=pad.zoom or latest.top~=pad.top then return false end
+        local box={controllerBounds(latest,w,h)}
+        for i=1,8 do if box[i]~=bounds[i] then return false end end
+        if not samePin() or not sameScene() or call(best,"player")~=origin.map then return false end
+        local a,b,c,d=call(body,"player")
+        if not (finite(a) and finite(b) and finite(c) and d==startWorld
+            and (a-startX)^2+(b-startY)^2<=.10^2 and math.abs(c-startZ)<=.20
+            and call(ground,origin,sw,a,b,c)==true) then return false end
+        local ok,q=pcall(pose,origin.map,"player")
+        if not ok or not clean(q) then return false end
+        local u,v=travelXY(q)
+        if (not fraction(u,v) or (u==0 and v==0)) then
+            if not recovered or not (q==nil or u==0 and v==0) then return false end
+        elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
+        return samePin() and sameScene()
+    end
+    if not current() or not setup(pad.port) then return false end
+    crossingNoticeViewport=pad.port
+    overlay:Hide()
+    legend:ClearAllPoints()
+    legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
+    legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
+    legend:SetJustifyH("CENTER")
+    legend:SetWordWrap(true)
+    legend:SetTextColor(.62,.88,1)
+    legend:SetText(first.instruction)
+    overlay:SetFrameLevel(math.max(pad.top+2,(call(pad.port.GetFrameLevel,pad.port) or 0)+15))
+    if not current() then return false end
+    worldRouteDisplay="travel advice only (OpenMap controller)"
+    overlay:Show()
+    return true
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
@@ -1139,6 +1255,12 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     if not mw and not nativeVisible then suspendWorldProjection("closed or unavailable");return end
     local pad
     if not mw and AT.IsOpenMapPadSurfaceActive() then
+        if waypoint and optionStatus(status) then
+            if not call(renderControllerCrossing,map,status,quest) then
+                suspendWorldProjection("OpenMap crossing unavailable")
+            end
+            return
+        end
         -- The controller can display a previously solved manual walk or
         -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.
