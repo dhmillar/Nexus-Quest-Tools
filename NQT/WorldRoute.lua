@@ -1131,11 +1131,66 @@ local function renderControllerCrossing(map,status,quest)
         and controllerPinOwner(goal,openOwner,rawChart)) then return false end
     local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
     local raw=finite(rawChart) and call(readRaw) or nil
-    if not finite(epoch) or finite(rawChart) and not (owner and raw and sameTravelPoint(raw,goal)) then return false end
+    local aliasWorld=raw and not sameTravelPoint(raw,goal) and overviewWorld[rawChart]
+    if not finite(epoch) or finite(rawChart) and not (owner and raw and (sameTravelPoint(raw,goal) or aliasWorld~=nil and aliasWorld~=false)) then
+        return false
+    end
     local read,show,resolve=pad.module.WaypointPoint,pad.api.Showing,OpenMap.GetModule
     local get,has,best,pose,forward,inverse=maps.GetUserWaypoint,maps.HasUserWaypoint,maps.GetBestMapForUnit,
         maps.GetPlayerMapPosition,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
     local body,ground,vector=UnitPosition,AT.IsRecoveredWaypointOriginGround,CreateVector2D
+    local scoped,hit,info,city,cell=maps.GetUserWaypointPositionForMap,maps.GetMapInfoAtPosition,maps.GetMapInfo,
+        maps.IsCityMap,AT.IsBundledRawStockWaypointCell
+    local alias=aliasWorld==0 or aliasWorld==1
+    local initialX,initialY
+    local function overviewSame()
+        if not alias then return true end
+        -- Only an already resolved, native continent placement can show
+        -- the existing option for its exact ordinary Zone. Stock absence
+        -- on the competing provider, a fresh child projection and a
+        -- positive independent native hit are not interchangeable.
+        local function typed(row,id,kind,parent)
+            if not (clean(row) and type(row)=="table") then return false end
+            local m,t,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(m) and m==id and finite(t) and t==kind and finite(p) and p==parent
+        end
+        local function apiSame()
+            return rawequal(info,maps.GetMapInfo) and rawequal(hit,maps.GetMapInfoAtPosition)
+                and rawequal(scoped,maps.GetUserWaypointPositionForMap) and rawequal(city,maps.IsCityMap)
+                and rawequal(cell,AT.IsBundledRawStockWaypointCell) and rawequal(read,pad.module.WaypointPoint)
+        end
+        local types=Enum and Enum.UIMapType
+        local zone,continent=types and types.Zone or 3,types and types.Continent or 2
+        if raw.map~=rawChart or not apiSame() or type(read)~="function" or not clean(read)
+            or call(AT.IsTeldrassilTravelChart,goal.map)~=false or call(city,goal.map)~=false
+            or not typed(call(info,rawChart),rawChart,continent,947)
+            or not typed(call(info,goal.map),goal.map,zone,rawChart)
+            or not typed(call(hit,rawChart,raw.x,raw.y),goal.map,zone,rawChart) then return false end
+        local ok,a,b,c,o=pcall(read)
+        if not (ok and clean(a) and a==nil and clean(b) and b==nil and clean(c) and c==nil
+            and clean(o) and (o==nil or o==false)) then return false end
+        local world,v=call(forward,rawChart,call(vector,raw.x,raw.y))
+        local x,y=travelXY(v)
+        if not finite(world) or world~=aliasWorld or not finite(x) or not finite(y)
+            or initialX and (initialX-x)^2+(initialY-y)^2>1e-10 then return false end
+        local parent,p=call(inverse,world,v,rawChart)
+        local u,k=travelXY(p)
+        if not (finite(parent) and parent==rawChart and fraction(u,k)
+            and math.abs(u-raw.x)<=1e-7 and math.abs(k-raw.y)<=1e-7) then return false end
+        local child,r=call(inverse,world,v,goal.map)
+        local U,V=travelXY(r)
+        local sa,sb=travelXY(call(scoped,goal.map))
+        if not (finite(child) and child==goal.map and fraction(U,V) and fraction(sa,sb)
+            and math.abs(U-goal.x)<=1e-7 and math.abs(V-goal.y)<=1e-7
+            and math.abs(sa-goal.x)<=1e-7 and math.abs(sb-goal.y)<=1e-7) then return false end
+        local other,otherPoint=call(forward,goal.map,call(vector,sa,sb))
+        local X,Y=travelXY(otherPoint)
+        if not (finite(other) and other==world and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.02^2
+            and call(cell,goal,world,x,y)==true and apiSame()) then return false end
+        initialX,initialY=initialX or x,initialY or y
+        return true
+    end
+    if not overviewSame() then return false end
     local w,h=call(pad.host.GetWidth,pad.host),call(pad.host.GetHeight,pad.host)
     if not finite(w) or not finite(h) then return false end
     local bounds={controllerBounds(pad,w,h)}
@@ -1174,6 +1229,7 @@ local function renderControllerCrossing(map,status,quest)
     local startX,startY,startZ,startWorld=call(body,"player")
     local islandChart=AT.IsTeldrassilTravelChart
     local islandOrigin=call(islandChart,origin.map)==true
+    if alias and (stock or recovered or sw==gw or islandOrigin or call(maps.IsCityMap,origin.map)~=false) then return false end
     local sameIslandCrossing=sw==1 and gw==1 and side=="Alliance"
         and islandOrigin~=(call(islandChart,goal.map)==true)
     if not ((sw==0 or sw==1) and (gw==0 or gw==1) and (sw~=gw or sameIslandCrossing) and startWorld==sw
@@ -1214,6 +1270,16 @@ local function renderControllerCrossing(map,status,quest)
             and sameTravelPoint(v.board,first.board) and sameTravelPoint(v.land,first.land)
             and v.instruction==first.instruction and not v.eta and not v.waypoints
     end
+    local function overviewOptionStillCurrent()
+        if not alias then return true end
+        local options=ferryChoices(origin,target,nil,nil)
+        local next=clean(options) and type(options)=="table" and rawget(options,1)
+        return clean(next) and type(next)=="table" and next.complete==false and not next.eta and not next.waypoints
+            and next.stage==first.stage and next.mode==first.mode and next.instruction==first.instruction
+            and sameTravelPoint(next.goal,goal) and sameTravelPoint(next.board,first.board) and sameTravelPoint(next.land,first.land)
+            and not next.transfer and not first.transfer
+            and (not next.via and not first.via or sameTravelPoint(next.via,first.via))
+    end
     local function current(confirmOption)
         local latest=controllerSurface(map)
         if not sameControllerBasis(pad,latest) or latest.u~=pad.u or latest.v~=pad.v
@@ -1231,7 +1297,8 @@ local function renderControllerCrossing(map,status,quest)
         if (not fraction(u,v) or (u==0 and v==0)) then
             if not recovered or not (q==nil or u==0 and v==0) then return false end
         elseif math.abs(u-origin.x)>1e-7 or math.abs(v-origin.y)>1e-7 then return false end
-        return (not confirmOption or islandStillCurrent()) and samePin() and sameScene()
+        return (not confirmOption or islandStillCurrent() and overviewOptionStillCurrent() and overviewSame())
+            and samePin() and sameScene()
     end
     if not current() or not setup(pad.port) then return false end
     crossingNoticeViewport=pad.port

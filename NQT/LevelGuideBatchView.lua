@@ -7356,21 +7356,25 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.summary:SetText(work.personal and work.detail and (work.quest.name.."\n"..work.detail) or work.label)
         local handin,pickup=work.stage=="turn_in",work.stage=="pickup"
         local exit=work.stage=="after_run_turn_in"
-        if exit then
+        local preparation=work.stage=="quest_preparation"
+        if preparation then self.title:SetText("Your next dungeon step") end
+        if exit or preparation then
             local width=self:GetWidth()
             place(self,parent,14,14,width,226);place(stripe,self,0,0,3,226)
             place(self.summary,self,15,69,width-31,64)
             place(self.next,self,15,139,width-31,39)
         end
         self.next:SetText(exit and "Keep playing your current run. Review the verified recipient before leaving."
+            or preparation and "For this quest only. This does not plot a route or change your tracking."
             or handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
             or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
             or work.personal and "Review your objectives on this floor. Party readiness and routes aren't verified."
             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
-        self.dungeonWork.caption:SetText(exit and "Review after-run hand-in" or handin and "Review hand-in" or pickup and "Review current pickup"
+        self.dungeonWork.caption:SetText(exit and "Review after-run hand-in" or preparation and "Review quest step"
+            or handin and "Review hand-in" or pickup and "Review current pickup"
             or work.personal and "Review your quest" or "Review current quest")
         self.action:Hide()
-        place(self.dungeonWork,self,15,exit and 184 or 154,exit and 200 or 160,28)
+        place(self.dungeonWork,self,15,(exit or preparation) and 184 or 154,exit and 200 or 160,28)
         self.dungeonWork:Show()
     end
     function pane:PaintStalledWork(work)

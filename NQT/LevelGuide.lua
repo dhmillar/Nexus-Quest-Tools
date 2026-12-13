@@ -15224,12 +15224,21 @@ function AT.GetLevelGuideCurrentDungeonObjective(result,place,floor,rows)
                 -- bounded and reject outdoor substeps or another wing.
                 attempts=attempts+1
                 local p=safe(AT.GetLevelGuideDungeonPlan,result,place,q.id,{intent=true})
-                local step=field(p,"next")
-                if field(field(p,"arrival"),"floorID")==floor and field(step,"kind")=="objectives"
-                    and field(step,"questID")==q.id and field(step,"mapID")==floor and validName(field(step,"label")) then
-                    local text=step.label
+                local step,prep=field(p,"next"),field(p,"preparation")
+                local kind,map,text=field(step,"kind"),field(step,"mapID"),field(step,"label")
+                -- Signed dungeon tools/summons have their own typed step.
+                -- The scope and exact counters must already be proven by
+                -- the active detail, and the native destination above must
+                -- match. No outdoor/other-wing phase or approach is inferred.
+                local exactPrep=kind=="quest_preparation" and field(step,"evidenceKind")=="exact_quest_requirements"
+                    and field(step,"canRoute")==false and (map==nil or map==floor)
+                    and field(prep,"phase")=="objectives" and field(prep,"scope")=="quest_only"
+                    and field(prep,"isEntranceRequirement")==false and field(prep,"questID")==q.id
+                    and field(prep,"activeLabel")==text
+                if field(field(p,"arrival"),"floorID")==floor and field(step,"questID")==q.id and validName(text)
+                    and (kind=="objectives" and map==floor or exactPrep) then
                     if not text:find(q.name,1,true) then text=q.name..": "..text end
-                    return text,q
+                    return text,q,exactPrep==true or nil
                 end
                 if attempts>=3 then break end
             end
@@ -15268,13 +15277,13 @@ function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
     if not rosterKey and allowPersonal~=true then return end
     for _,place in ipairs(result.places or {}) do
         if place.id==placeID and place.kind=="dungeon" then
-            local text,q=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,AT.GetDungeonGuideQuestList(place,false))
+            local text,q,preparation=AT.GetLevelGuideCurrentDungeonObjective(result,place,currentFloor,AT.GetDungeonGuideQuestList(place,false))
             if q and safe(Q and Q.IsQuestFlaggedCompleted,q.id)==false
                 and (safe(Q and Q.ReadyForTurnIn,q.id)==false)
                 and not (field(field(result,"completed"),q.id)==true or field(field(result,"hiddenQuestIDs"),q.id)
                     or field(field(result,"retiredPending"),q.id) or characterAcceptances()[q.id]==false) then
                 local detail
-                if not rosterKey then
+                if not rosterKey and not preparation then
                     local objectives=safe(Q and Q.GetQuestObjectives,q.id)
                     if type(objectives)=="table" and #objectives<=24 then
                         for _,row in ipairs(objectives) do
@@ -15289,7 +15298,7 @@ function AT.GetLevelGuideCurrentPartyWork(result,allowPersonal)
                     end
                 end
                 return {place=place,quest=q,label=text,mapID=currentFloor,roster=rosterKey,
-                    personal=not rosterKey or nil,detail=detail,
+                    personal=not rosterKey or nil,detail=detail,stage=preparation and "quest_preparation" or nil,
                     owner=AT.char,guid=who,faction=faction,level=result.level,questID=q.id}
             end
             break

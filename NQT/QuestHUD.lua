@@ -4078,31 +4078,41 @@ end
 -- drop estimates, source actor IDs, or assumptions about layer entry.
 -- objective ID, item, required quantity, build mask (71139/71309/71346),
 -- exact stock caption, native quest title, paraphrased local directions.
+-- The last flag marks revalidated/added b71346 item work from current quest
+-- templates (Efficient Games, CC BY 4.0, d74e924305bd6b602a99ee6973e0d3b0c6b6ea89).
+-- Gathering text describes what the quest asks; it never checks skill or routes.
 lifecycle.incursionLandmarkProfiles={
-    [81733]={448719,219776,1,3,"Intelligence Report: Vul'gol Ogre Mound","Duskwood Mission IV: Ogre Intelligence","Speak to Dreamwarden Thalinar deep inside the Vul'gol Ogre Mound."},
-    [81734]={448720,219778,1,3,"Intelligence Report: Rotting Orchard","Duskwood Mission V: Worgen Intelligence","Speak to Dreamwarden Dorilar in the Rotting Orchard barn."},
-    [81735]={448722,219803,1,3,"Intelligence Report: Yorgen Farmstead","Duskwood Mission VI: Dragon Intelligence","Speak to Dreamwarden Amalia in the Yorgen Farmstead farmhouse."},
+    [81733]={448719,219776,1,7,"Intelligence Report: Vul'gol Ogre Mound","Duskwood Mission IV: Ogre Intelligence","Speak to Dreamwarden Thalinar deep inside the Vul'gol Ogre Mound.",true},
+    [81734]={448720,219778,1,7,"Intelligence Report: Rotting Orchard","Duskwood Mission V: Worgen Intelligence","Speak to Dreamwarden Dorilar in the Rotting Orchard barn.",true},
+    [81735]={448722,219803,1,7,"Intelligence Report: Yorgen Farmstead","Duskwood Mission VI: Dragon Intelligence","Speak to Dreamwarden Amalia in the Yorgen Farmstead farmhouse.",true},
     [81736]={448723,219404,1,7,"Shadowscythe","Duskwood Mission VII: Recover Shadowscythe","Search upstairs in the Rotting Orchard farmhouse for the Shadowscythe."},
     [81737]={448725,219405,1,7,"Ogre Magi Text","Duskwood Mission VIII: Recover Ogre Magi text","Search inside the Vul'gol Ogre Mound for the Ogre Magi Text."},
     [81738]={448726,219406,1,7,"Unhatched Green Dragon Egg","Duskwood Mission IX: Recover Dragon Egg","Look by the large stump in the Yorgen Farmstead fields for the dragon egg."},
     [81771]={448806,219924,1,1,"Intelligence Report: Forest Song","Ashenvale Mission IV: Dragon Intelligence","Meet Dreamwarden Ellodar on the bridge to Forest Song's ancient tower."},
-    [81772]={448807,219925,1,1,"Intelligence Report: Satyrnaar","Ashenvale Mission V: Satyr Intelligence","Meet Dreamwarden Mandoran at Satyrnaar's ritual circle."},
+    [81772]={448807,219925,1,5,"Intelligence Report: Satyrnaar","Ashenvale Mission V: Satyr Intelligence","Meet Dreamwarden Mandoran at Satyrnaar's ritual circle.",true},
     [81773]={448808,219926,1,7,"Intelligence Report: Warsong Lumber Camp","Ashenvale Mission VI: Treant Intelligence","Find Dreamwarden Lanaria inside Kargathia Keep at the Warsong Lumber Camp."},
-    [81774]={448809,219448,1,3,"Dreamengine","Ashenvale Mission VII: Recover Dreamengine","Recover the Dreamengine at the Warsong Lumber Camp forge."},
+    [81774]={448809,219448,1,7,"Dreamengine","Ashenvale Mission VII: Recover Dreamengine","Recover the Dreamengine at the Warsong Lumber Camp forge.",true},
     [81775]={448810,219449,1,3,"Azsharan Prophecy","Ashenvale Mission VIII: Recover Azsharan Prophecy","Look in the small tent at Satyrnaar for the Azsharan Prophecy."},
     [81776]={448811,219447,1,3,"Dream-Touched Dragon Egg","Ashenvale Mission IX: Recover Dream-Touched Dragonegg","Look for the dragon egg at the central Forest Song ruin."},
     [81789]={448825,219928,1,7,"Intelligence Report: Agol'watha","Hinterlands Mission IV: Dragon Intelligence","Meet Dreamwarden Laninar at the Agol'watha archway."},
     [81817]={448855,219937,1,7,"Intelligence Report: Shaol'watha","Hinterlands Mission V: Turtle Intelligence","Find Dreamwarden Sanathel behind the drum in Shaol'watha."},
     [81820]={448857,219938,1,7,"Intelligence Report: Skulk Rock","Hinterlands Mission VI: Moonkin Intelligence","Find Dreamwarden Valori by the underground lake inside Skulk Rock."},
     [81826]={448864,219488,1,3,"Star-Touched Dragonegg","Hinterlands Mission VII: Recover Star-Touched Dragonegg","Look for the dragon egg in the central hut at Agol'wath."},
-    [81830]={448869,219490,1,3,"Elunar Relic","Hinterlands Mission VIII: Recover Elunar Relic","Search the high ledge inside Skulk Rock for the Elunar Relic."},
+    [81830]={448869,219490,1,7,"Elunar Relic","Hinterlands Mission VIII: Recover Elunar Relic","Search the high ledge inside Skulk Rock for the Elunar Relic.",true},
     [81832]={448871,219491,1,3,"Dreampearl","Hinterlands Mission IX: Recover Dreampearl","Look for the Dreampearl at a snake fountain in Shaol'watha."},
-    [81858]={448907,219957,1,3,"Intelligence Report: Oneiros","Feralas Mission IV: Dragon Intelligence","Find Dreamwarden Sheldryn at the southernmost ruins in Oneiros."},
+    [81858]={448907,219957,1,7,"Intelligence Report: Oneiros","Feralas Mission IV: Dragon Intelligence","Find Dreamwarden Sheldryn at the southernmost ruins in Oneiros.",true},
     [81859]={448908,219958,1,7,"Intelligence Report: Twin Colossals","Feralas Mission V: Cenarion Intelligence","Meet Dreamwarden Gorlas near the Twin Colossals waterfall."},
     [81860]={448914,219959,1,7,"Intelligence Report: Ruins of Ravenwind","Feralas Mission VI: Harpy Intelligence","Find Dreamwarden Anadelle at the broken gazebo in the Ruins of Ravenwind."},
     [81861]={448916,219520,1,7,"Moonglow Dragonegg","Feralas Mission VII: Recover Moonglow Dragonegg","Look for the Moonglow Dragonegg at the Oneiros gazebo."},
-    [81863]={448920,219519,1,3,"Mad Keeper's Notes","Feralas Mission VIII: Recover Keeper's Notes","Find the notes on the east slope of the western Twin Colossal."},
+    [81863]={448920,219519,1,7,"Mad Keeper's Notes","Feralas Mission VIII: Recover Keeper's Notes","Find the notes on the east slope of the western Twin Colossal.",true},
     [81864]={448923,219518,1,7,"Harpy Screed","Feralas Mission IX: Recover Harpy Screed","Search the southwestern gazebo in the Ruins of Ravenwind for the Harpy Screed."},
+    [81739]={448727,219399,10,4,"Nightmare Moss","Duskwood Mission X: Nightmare Moss","Enter through the Twilight Grove portal. Ask an herbalist to help gather Nightmare Moss inside.",true},
+    [81741]={448729,219402,10,4,"Dream-Touched Dragonscale","Duskwood Mission XII: Dream-Touched Dragonscale","Enter through the Twilight Grove portal. Ask a skinner to help gather scales from dragonkin inside.",true},
+    [81779]={448814,219446,10,4,"Dream-Infused Dragonscale","Ashenvale Mission XII: Dream-Infused Dragonscale","Enter through the Bough Shadow portal. Ask a skinner to help gather scales from dragonkin inside.",true},
+    [81833]={448872,219454,10,4,"Star Lotus","Hinterlands Mission X: Star Lotus","Enter through the Seradane portal. Ask an herbalist to help gather Star Lotus inside.",true},
+    [81834]={448873,219486,10,4,"Starsilver Ore","Hinterlands Mission XI: Starsilver Ore","Enter through the Seradane portal. Ask a miner to help gather Starsilver Ore inside.",true},
+    [81835]={448874,219487,10,4,"Starshell","Hinterlands Mission XII: Starshells","Enter through the Seradane portal. Ask a skinner to help gather shells from the giant turtles inside.",true},
+    [81865]={448924,219514,10,4,"Moonroot","Feralas Mission X: Moonroot","Enter through the Dream Bough portal. Ask an herbalist to help gather Moonroot inside.",true},
 }
 lifecycle.incursionLandmarkBuildBits={[71139]=1,[71309]=2,[71346]=4}
 function lifecycle.incursionItemLandmark(row,o,item,objectives)
@@ -4113,6 +4123,21 @@ function lifecycle.incursionItemLandmark(row,o,item,objectives)
     local version,build=call(GetBuildInfo)
     local bit=(is(build,"string") or id(build)) and lifecycle.incursionLandmarkBuildBits[tonumber(build)]
     if not is(version,"string") or version~="1.60.1" or not bit or math.floor(p[4]/bit)%2~=1 then return end
+    if bit==4 and p[8] then
+        local side,held=call(UnitFactionGroup,"player"),call(Q and Q.IsOnQuest,row.id)
+        if not is(side,"string") or (side~="Alliance" and side~="Horde")
+            or not is(held,"boolean") or not held or not is(o,"table") then return end
+        local index=call(Q.GetLogIndexForQuestID,row.id)
+        local info=id(index) and call(Q.GetInfo,index)
+        if field(info,"questID")~=row.id or field(info,"title")~=p[6] then return end
+        for _,k in ipairs({"isHidden","isHeader"}) do
+            if not ordinary(info[k]) or (info[k]~=nil and info[k]~=false) then return end
+        end
+        for _,k in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+            local state=o[k]
+            if not ordinary(state) or state~=nil and (not is(state,"boolean") or state==(k~="isAvailable")) then return end
+        end
+    end
     local title=call(Q and Q.GetTitleForQuestID,row.id)
     if row.title~=p[6] or not is(title,"string") or title~=p[6] then return end
     local caption,record,need=lifecycle.vendorObjectiveProof(row.id,o,p[2],p[5])
