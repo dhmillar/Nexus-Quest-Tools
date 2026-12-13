@@ -322,22 +322,50 @@ do
         if regular then appendRows(t,regular,count) end
         if sources then appendRows(t,sources,count) end
     end
+    local function worldCursorOwner(t,info,unit,guid)
+        local data=info.tooltipData
+        -- Native GetUnit resolves a unit token from this GUID. Recheck it
+        -- against the live unit; a recycled token is not a displayed actor.
+        if plain(info.getterName)~="GetWorldCursor" or not readable(data) or type(data)~="table"
+            or plain(data.guid)~=guid then return end
+        local owner=read(t.GetOwner,t)
+        if not owner then return end
+        if owner==UIParent or owner==WorldFrame then return owner end
+        local plate=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
+        if plate and owner==plate then return owner end
+    end
     local function refreshVisibleTooltip()
         local old,t=watchedTooltip,GameTooltip
-        if not old then return end
-        if not t or read(t.IsShown,t)~=true or nativeUnitInfo(t)~=old.info then
-            watchedTooltip=nil;return
-        end
+        if not old and (not active or not next(byNPC) and not next(lootByNPC)) then return end
+        if not t or read(t.IsShown,t)~=true then watchedTooltip=nil;return end
+        local info=nativeUnitInfo(t)
+        if not info or old and (info~=old.info
+                or old.firstOwner and read(t.GetOwner,t)~=old.firstOwner) then watchedTooltip=nil;return end
         local _,unit=read(t.GetUnit,t)
         unit=plain(unit)
         local id,guid=npc(unit)
-        if not id or unit~=old.unit or guid~=old.guid then watchedTooltip=nil;return end
+        if not id or old and (unit~=old.unit or guid~=old.guid) then watchedTooltip=nil;return end
         local regular,sources=tooltipRows(id)
-        if old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) then return end
+        if not old then
+            -- The tooltip may have opened before this exact creature became
+            -- needed. Only adopt a currently shown native Unit tooltip when
+            -- the freshly indexed objective actually adds an eligible line.
+            if not regular and not sources then return end
+            local owner=worldCursorOwner(t,info,unit,guid)
+            if not owner then return end
+            old={info=info,unit=unit,guid=guid,firstOwner=owner}
+            watchedTooltip=old
+        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) then
+            return
+        end
         -- Let Blizzard do its ordinary next-update rebuild. It keeps native
         -- content/owner selection and reruns the safe Unit tooltip post-call.
         -- No ClearLines, SetUnit, named region rewrite, or new ticking job.
-        old.pending=pcall(t.RefreshDataNextUpdate,t)
+        old.pending=true
+        if not pcall(t.RefreshDataNextUpdate,t) and watchedTooltip==old then
+            old.pending=nil
+            if old.firstOwner then watchedTooltip=nil end
+        end
     end
     local function rebuild()
         index();refreshPlates();refreshVisibleTooltip()
