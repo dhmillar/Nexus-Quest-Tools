@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.1854
+## Nexus Quest Tools 1.5.1855
 
-- **OpenMap:** Restores existing verified walking approaches to the Freewind Post lift staging points and the Durotar pre-tower stop when you place a Blizzard map pin. This draws the dry walking route only; it does not claim boarding or travel across the lift or zeppelin.
-- **Level Guide:** Main shows actual XP from your latest confirmed quest turn-in, separate from XP still available. Zero XP and an unreported reward are labeled differently.
-- **Rank Quest:** When the game confirms the original Craftsman's Writ is in your personal bank, the card says so instead of just saying it's missing. With the bank closed it labels the count as last seen.
+- **Flight advice:** When the flight board's hop list contradicts its suggested landing, NQT can point to a separately verified alternative. It doesn't change your pin, click a flight, or guess travel times.
+- **Level Guide:** In Auto party mode, Leveling and Compare recheck nearby qualified party members before counting group quest XP. Manual Solo, party size, and plan previews are unchanged.
+- **Rank Quest:** Nine activity quests now show whole criteria as pending or credited instead of misleading 0/1 counters. Match completions, kills, victory conditions, and exploration targets are labeled separately; real partial counts still show.
 
 Verified with offline fixtures on Forever builds 71346, 71139, and 71309. No live WoW session was used in testing.
