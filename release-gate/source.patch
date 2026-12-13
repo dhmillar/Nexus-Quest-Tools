@@ -1,1822 +1,613 @@
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -832,6 +832,21 @@
-     [5515]={55,60,2057,"Krastinov's Bag of Horrors",0,1422,11216,"Eva Sarkhoff",{5382},"scholomance"},
-     [6565]={17,26,719,"Allegiance to the Old Gods",2,1440,12736,"Je'neu Sancrea",{6564},"blackfathom deeps"},
- }
-+function AT.GetLevelGuideQuestSearchDungeonEdges()
-+    local edges={}
-+    for q,r in pairs(dungeonPrerequisites) do
-+        local d=(AT.ForeverLevelGuideQuests or {})[q]
-+        local signed=AT.GetLevelGuideDungeonPrerequisite(q,d,{kind="dungeon",id="dungeon:"..r[10]})
-+        if signed then
-+            local any=#r[9]>1
-+            for _,prior in ipairs(r[9]) do
-+                edges[#edges+1]={from=prior,to=q,kind=any and "hard_any" or "hard_all",
-+                    group=any and ("dungeon:"..q) or nil}
-+            end
-+        end
-+    end
-+    return edges
-+end
- function AT.GetLevelGuideDungeonPrerequisite(q,d,place)
-     local r=dungeonPrerequisites[q]
-     if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==81 and d[9]==r[4]
-@@ -989,6 +1004,22 @@
-         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
-         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
- end
-+-- Project only signed Guide relationships into the read-only catalog. A
-+-- faction-specific alternative is a separate branch, not another required turn-in.
-+function AT.GetLevelGuideQuestSearchOutdoorEdges()
-+    local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+    for _,rules in ipairs({outdoorPaidPrior,outdoorPaidGroup,outdoorPaidAlternative}) do
-+        for q,r in pairs(rules) do
-+            if AT.GetLevelGuideOutdoorPaidPrior(q,data[q],{kind="zone",map=r[7]}) then
-+                for _,prior in ipairs(type(r[10])=="table" and r[10] or {r[10]}) do
-+                    edges[#edges+1]={from=prior,to=q,kind=r[11] and "hard_any" or "hard_all",
-+                        group=r[11] and ("outdoor:"..q) or nil}
-+                end
-+            end
-+        end
-+    end
-+    return edges
-+end
- local function outdoorPriorPaid(id,done,held)
-     local live=safe(Q and Q.IsOnQuest,id)
-     if held[id] or live==true then return false end
-@@ -1280,6 +1311,67 @@
-     end
-     return places,zones,categories,dungeonAreas,dungeons,map,areasByName,dungeonMaps,current
- end
-+
-+-- Quest Search groups by authored zone/category, not by current availability.
-+-- A broad area label is never repurposed as a quest location or map pin.
-+function AT.GetLevelGuideQuestSearchZoneResolver()
-+    local _,zones,categories,dungeonAreas,dungeons,_,names=mapSet()
-+    local fromArea={}
-+    local extra={[616]=2482,[16591]=2548,[16593]=2521}
-+    local starts={}
-+    for chart,list in pairs(AT.ObservedQuestStarts or {}) do
-+        for _,entry in ipairs(list) do
-+            local q=entry[1]
-+            if positive(q) then
-+                local place=zones[chart]
-+                if starts[q]==nil then starts[q]=place or false
-+                elseif starts[q]~=place then starts[q]=false end
-+            end
-+        end
-+    end
-+    local givers={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},AT.NQTDB and AT.NQTDB.ClassicStarts or {}}
-+    return function(area,q)
-+        local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
-+        if linked and #linked==1 then
-+            local dungeon=dungeons[dungeonKey(linked[1])]
-+            if dungeon then return {key=dungeon.id,label=dungeon.name} end
-+        end
-+        if positive(area) then
-+            local cached=fromArea[area]
-+            if cached==nil then
-+                local p=categories[area] or dungeonAreas[area] or zones[extra[area]]
-+                if not p then
-+                    local name=safe(M and M.GetAreaInfo,area)
-+                    local chart=validName(name) and names[key(name)]
-+                    p=chart and zones[chart]
-+                    if not p and validName(name) then p={id="area:"..area,name=name} end
-+                end
-+                cached=p and {key=p.id,label=p.name} or false
-+                fromArea[area]=cached
-+            end
-+            if cached then return cached end
-+        end
-+        -- Some profession/class quests have no AreaTable category. A unique
-+        -- recorded starter area can group them; never pick between rival maps.
-+        if linked and #linked>0 then return end
-+        local found=starts[q]
-+        if found==false then return end
-+        local campaign=AT.GetLevelGuideCampaignRule(q,(AT.ForeverLevelGuideQuests or {})[q])
-+        if campaign then
-+            local mapped=zones[campaign[8]]
-+            if found and mapped~=found then return end
-+            found=mapped
-+        end
-+        for _,source in ipairs(givers) do
-+            for _,row in ipairs(source[q] or {}) do
-+                local place=zones[row[1]]
-+                if not place or found and place~=found then return end
-+                found=place
-+            end
-+        end
-+        if found then return {key=found.id,label=found.name} end
-+    end
-+end
- -- Rank Quest's geography census is intentionally independent of For You:
- -- a pickup need not be available right now to count toward zone completion.
- local zoneCensus,zoneCensusData,zoneCompleted,zoneBulkLoaded
-@@ -1337,6 +1429,13 @@
-     local b=safe(_G.IsQuestFlaggedCompleted,q)
-     if b==true then return true end
-     if a==false or b==false then return false end
-+end
-+-- Keep Quest Search on the same modern/legacy completion rules as Guide.
-+function AT.ReadLevelGuideQuestSearchHistory()
-+    return completedQuestIDs()
-+end
-+function AT.ReadLevelGuideQuestSearchFlag(q)
-+    return completionFlag(q)
- end
- local function rememberTurnIn(q)
-     if not AT.char then return end
-@@ -14668,10 +14767,13 @@
- end
- render=function()
-     local w=guide
--    if not w or not w:IsShown() or not w.result then return end
--    w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion()
-+    if not w or not w:IsShown() then return end
-     local journey=w.batchView and w.batchView:IsShown()
--    if not journey then
-+    local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
-+    if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
-+    if not w.result and not questSearch then return end
-+    if not questSearch then w.scarletIllusionActive=AT.LevelGuideHasScarletIllusion() end
-+    if not journey and not questSearch then
-         if w.mode=="dungeons" then
-             w.hideHeld=w.dungeonHideHeld
-             if w.HasDungeonBrowseLogChanged and w:HasDungeonBrowseLogChanged(w.selection or w.renderedPlaceID)
-@@ -14679,13 +14781,13 @@
-         else w.hideHeld=w.zoneHideHeld end
-         if w.inQuestLog then w.inQuestLog:SetChecked(w.hideHeld) end
-     end
--    local result=w.result
-+    local result=w.result or {}
-     local ranking=journey and w.batchView.IsTopZonesShown and w.batchView:IsTopZonesShown()
-     -- Separate tab ownership, not an overlay: Browse rows and map controls
-     -- must neither draw outside Journey nor receive input behind it.
--    w.browseLayer:SetShown(not journey)
--    if w.inQuestLog then w.inQuestLog:SetShown(not journey) end
--    if journey then w.npcMenu:Hide() end
-+    w.browseLayer:SetShown(not (journey or questSearch))
-+    if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch)) end
-+    if journey or questSearch then w.npcMenu:Hide() end
-     -- Party pace is shared by Journey and Browse; update the header before
-     -- Journey returns to its own renderer.
-     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
-@@ -14696,9 +14798,14 @@
-     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
-     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
-     local section=journey and (ranking and "Top 10 Zones" or "Leveling")
--        or w.mode=="dungeons" and "Dungeons" or "Zone details"
-+        or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
-     w.headerSub:SetText(section.."   /   "..levelText)
-     w.RefreshSuntaraRecovery()
-+    if questSearch then
-+        w.dalaranBrowseAccess=nil
-+        questSearch:Refresh(AT.char,safe(UnitGUID,"player"))
-+        return
-+    end
-     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
-     local manual=w.mode~="forYou"
-     local browseChoice=manual and rememberedBrowseQuest(w,result)
-@@ -15996,6 +16103,25 @@
-                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",2)
+@@ -1334,7 +1334,7 @@
+         local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
+         if linked and #linked==1 then
+             local dungeon=dungeons[dungeonKey(linked[1])]
+-            if dungeon then return {key=dungeon.id,label=dungeon.name} end
++            if dungeon then return {key=dungeon.id,label=dungeon.name,previewMap=dungeon.artMap} end
+         end
+         if positive(area) then
+             local cached=fromArea[area]
+@@ -1346,7 +1346,7 @@
+                     p=chart and zones[chart]
+                     if not p and validName(name) then p={id="area:"..area,name=name} end
+                 end
+-                cached=p and {key=p.id,label=p.name} or false
++                cached=p and {key=p.id,label=p.name,previewMap=p.kind=="zone" and p.map or p.artMap} or false
+                 fromArea[area]=cached
+             end
+             if cached then return cached end
+@@ -1369,7 +1369,7 @@
+                 found=place
              end
          end
-+    end
-+    if AT.CreateLevelGuideQuestSearch then
-+        w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
-+        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function()
-+            if w.batchView then
-+                local p=w.batchView.areaPicker
-+                if p and p.expeditionFollow then p.expeditionFollow:PauseForReview() end
-+                w.batchView:Hide()
-+            end
-+            rememberCurrentBrowseTab()
-+            w.temporaryDungeonReview,w.openDungeonPrerequisite=nil,nil
-+            w.mode="questSearch"
-+            if w.partyMenu then w.partyMenu:Hide() end
-+            if w.scaleMenu then w.scaleMenu:Hide() end
-+            w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-+            if w.layout then w.layout() end
-+            render()
-+        end)
-+        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",4)
+-        if found then return {key=found.id,label=found.name} end
++        if found then return {key=found.id,label=found.name,previewMap=found.map} end
      end
-     w.ShowCurrentDungeonWork=function(work)
-         if not (w.batchView and w.batchView:IsShown() and type(work)=="table" and work.owner==AT.char
-@@ -16626,6 +16752,7 @@
-         local rail=w.sectionNav:Layout(ww,hh)
-         page:ClearAllPoints();page:SetPoint("TOPLEFT",canvas,"TOPLEFT",rail,0)
-         page:SetSize(ww-rail,hh)
-+        if w.questSearchPanel then w.questSearchPanel:Layout(ww-rail,hh) end
-         local gutter,edge=8,17
-         local usable=ww-rail-edge*2-gutter*2
-         -- Match the traced section boundaries: Location 20%, Map 52%, right rail 28%.
-@@ -16727,7 +16854,7 @@
-         local section=w.sectionNav.current
-         -- Remember only the visible section within this character/session.
-         -- A transient zone detail and a quest preview never become a default.
--        w.closedSection=not w.temporaryDungeonReview and (section=="rank" or section=="dungeons") and validName(who)
-+        w.closedSection=not w.temporaryDungeonReview and (section=="rank" or section=="dungeons" or section=="questSearch") and validName(who)
-             and {name=section,character=who,owner=AT.char} or nil
-         if w.batchView then
-             safe(w.batchView.RememberClosedBagOffer,w.batchView)
-@@ -16737,6 +16864,13 @@
-         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-     end)
-     w:SetScript("OnEvent",function(_,event,qid,second)
-+        local searchPanel=w.questSearchPanel
-+        if searchPanel and searchPanel:IsVisible() and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED"
-+            or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" or event=="QUEST_COMPLETE"
-+            or event=="QUEST_QUERY_COMPLETE" or event=="PLAYER_ENTERING_WORLD") then
-+            if event=="QUEST_TURNED_IN" then safe(AT.NoteLevelGuideQuestSearchTurnIn,qid) end
-+            searchPanel:InvalidateProgress()
+ end
+ -- Rank Quest's geography census is intentionally independent of For You:
+@@ -6145,6 +6145,88 @@
+     end
+     if M and type(M.SetUserWaypoint)=="function" and not known then return "unavailable" end
+ end
++-- An explicit Quest Search pin is a location bookmark, NOT an instruction
++-- to accept, track or turn in a quest. Use the normal native waypoint route.
++-- Only our own Quest Search pin can be replaced without confirmation.
++do
++local function sameSearchPin(a,b)
++    return a and b and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
++        and rawequal(a.owner,b.owner)
++end
++function AT.GetLevelGuideQuestSearchPinBlock(map)
++    if not AT.db or AT.db.enabled==false then return "off" end
++    if safe(InCombatLockdown)~=false then return "combat" end
++    local pointAPI=_G.UiMapPoint or _G.MapPoint
++    if not (M and type(M.SetUserWaypoint)=="function" and type(M.GetUserWaypoint)=="function"
++        and pointAPI and type(pointAPI.CreateFromCoordinates)=="function") then return "unavailable" end
++    if not positive(map) or type(M.CanSetUserWaypointOnMap)=="function" and safe(M.CanSetUserWaypointOnMap,map)~=true then
++        return "unsupported"
++    end
++    local external=safe(AT.HasPriorityWaypoint,true)
++    if external~=true and external~=false then return "unavailable" end
++    local ok,current=pcall(M.GetUserWaypoint)
++    if not ok or not plain(current) then return "unavailable" end
++    if current~=nil then
++        local prior=trackedGiver
++        if prior and prior.questSearch and prior.native and prior.owner==safe(UnitGUID,"player") and sameWaypoint(prior) then return end
++        local mapID,position=field(current,"uiMapID"),field(current,"position")
++        local x,y=safe(position and position.GetXY,position)
++        if not (positive(mapID) and validPoint(x,y)) then return "unavailable" end
++        return "replace",{kind="native",map=mapID,x=x,y=y}
++    end
++    if type(M.HasUserWaypoint)=="function" and safe(M.HasUserWaypoint)~=false then return "unavailable" end
++    if external then
++        local active=safe(AT.GetWorldWaypointClearTarget)
++        local kind=field(active,"kind")
++        if not ((kind=="openmap" or kind=="town") and positive(field(active,"map"))
++            and validPoint(field(active,"x"),field(active,"y")) and field(active,"owner")) then return "unavailable" end
++        -- The provider's pin is never deleted: confirmed native navigation
++        -- takes precedence without modifying OpenMap or Services collections.
++        return "switch",{kind=kind,map=active.map,x=active.x,y=active.y,owner=active.owner}
++    end
++end
++function AT.IsLevelGuideQuestSearchGiverPinned(q,choice)
++    local prior=trackedGiver
++    return choice and prior and prior.questSearch and prior.id==q and prior.npc==choice.npc
++        and prior.owner==safe(UnitGUID,"player") and sameWaypoint(choice) or false
++end
++function AT.PinLevelGuideQuestSearchGiver(q,choice,owner,character,confirmation)
++    if not (owner and owner==AT.char and validName(character) and character==safe(UnitGUID,"player")
++        and positive(q) and q%1==0 and type(choice)=="table" and positive(choice.npc)
++        and positive(choice.map) and validPoint(choice.x,choice.y)) then return "stale" end
++    local known=safe(AT.GetLevelGuideQuestSearchGivers,q)
++    local g
++    for _,source in ipairs(known and known.owner==character and known.options or {}) do
++        if source.npc==choice.npc and source.map==choice.map and source.x==choice.x and source.y==choice.y then g=source;break end
++    end
++    if not g then return "stale" end
++    local block,old=AT.GetLevelGuideQuestSearchPinBlock(g.map)
++    if block=="replace" or block=="switch" then
++        if not (confirmation and confirmation.q==q and confirmation.owner==owner and confirmation.character==character
++            and confirmation.npc==g.npc and confirmation.map==g.map and confirmation.x==g.x and confirmation.y==g.y
++            and sameSearchPin(confirmation.old,old)) then
++            return block,{q=q,owner=owner,character=character,npc=g.npc,map=g.map,x=g.x,y=g.y,old=old}
 +        end
-         if event=="FACTION_STANDING_CHANGED" then
-             if positive(qid) and (qid==92 or qid==93 or qid==576) then queueRefresh() end
-             return
-@@ -16788,6 +16922,7 @@
-             return
-         end
-         if event=="PLAYER_XP_UPDATE" then
-+            if w.questSearchPanel and w.questSearchPanel:IsShown() then return end
-             if qid=="player" and w:IsShown() and w.result then
-                 local journey=w.batchView
-                 if journey and journey:IsShown() and journey.UpdateAreaProgress then
-@@ -17121,7 +17256,8 @@
-             w.closedSection=nil
-             local same=saved and saved.owner==AT.char and saved.character==safe(UnitGUID,"player")
-             local resume=same and (saved.name=="rank" and w.batchView:IsShown() and w.batchView:IsTopZonesShown()
--                or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons")
-+                or saved.name=="dungeons" and not w.batchView:IsShown() and w.mode=="dungeons"
-+                or saved.name=="questSearch" and not w.batchView:IsShown() and w.mode=="questSearch")
-             if not resume then
-                 if w.batchView.ShowLeveling then w.batchView:ShowLeveling()
-                 elseif w.batchView.ShowJourney then w.batchView:ShowJourney()
---- /dev/null
++    elseif block then return block end
++    local prior=trackedGiver
++    if prior and prior.questSearch and prior.id==q and prior.npc==g.npc and sameWaypoint(g) then return "pinned" end
++    local pointAPI=_G.UiMapPoint or _G.MapPoint
++    local point=safe(pointAPI.CreateFromCoordinates,g.map,g.x,g.y)
++    if not point then return "unsupported" end
++    settingWaypoint=true
++    safe(M.SetUserWaypoint,point)
++    local placed=sameWaypoint(g)
++    if placed then
++        trackedGiver={id=q,map=g.map,x=g.x,y=g.y,name=g.name,npc=g.npc,owner=character,native=true,questSearch=true}
++        safe(C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint,true)
++    end
++    settingWaypoint=nil
++    if not placed then return "failed" end
++    refreshRoute()
++    return "pinned"
++end
++end
++
+ local function blockedGuidePickup(id)
+     return characterAcceptances()[id]~=nil or logIdentity(id) or completionFlag(id)==true
+         or AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[id]==true
+--- a/NQT/LevelGuideQuestSearch.lua
 +++ b/NQT/LevelGuideQuestSearch.lua
-@@ -0,0 +1,662 @@
-+local _,AT=...
-+local floor,min,max=math.floor,math.min,math.max
-+local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
-+local cold={.64,.65,.67,1}
-+local tone={
-+    completed={"Completed",cold},
-+    in_progress={"In progress",{.40,.82,.92,1}},
-+    failed={"Failed",{.96,.53,.45,1}},
-+    ready={"Ready to turn in",{.58,.89,.65,1}},
-+    not_completed={"Not completed",gold},
-+    unknown={"Progress unknown",muted},
-+}
-+local edgeTone={hard_all={.75,.59,.34,1},hard_any={.69,.60,.87,1},
-+    breadcrumb={.47,.65,.66,1},sequence={.53,.55,.57,1}}
-+local function payload(v,t)
-+    return (not issecretvalue or not issecretvalue(v)) and type(v)==t
-+end
-+local function idOf(v)
-+    return payload(v,"number") and v>0 and v<2147483648 and floor(v)==v and v
-+end
-+local function s(v,d)
-+    return payload(v,"string") and v~="" and v or d
-+end
-+local function tab(v)
-+    if payload(v,"table") then return v end
-+end
-+local function invoke(f,...)
-+    if type(f)~="function" then return end
-+    local ok,res=pcall(f,...)
-+    if ok then return res end
-+end
-+local function place(o,host,x,y,w,h)
-+    o:ClearAllPoints();o:SetPoint("TOPLEFT",host,"TOPLEFT",x,-y)
-+    o:SetSize(max(1,w),max(1,h))
-+end
-+local function trim(v)
-+    return (v:gsub("^%s+",""):gsub("%s+$",""))
-+end
-+local function clipped(t,v,w)
-+    t:SetWidth(max(1,w));t:SetText(v or "")
-+end
-+local function tip(frame,title,detail)
-+    if not GameTooltip or not title then return end
-+    GameTooltip:SetOwner(frame,"ANCHOR_BOTTOMRIGHT")
-+    GameTooltip:SetText(title)
-+    if detail then GameTooltip:AddLine(detail,.85,.82,.76,true) end
-+    GameTooltip:Show()
-+end
-+local function hideTip(frame)
-+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
-+end
+@@ -26,8 +26,8 @@
+ end
+ local function invoke(f,...)
+     if type(f)~="function" then return end
+-    local ok,res=pcall(f,...)
+-    if ok then return res end
++    local ok,res,extra=pcall(f,...)
++    if ok then return res,extra end
+ end
+ local function place(o,host,x,y,w,h)
+     o:ClearAllPoints();o:SetPoint("TOPLEFT",host,"TOPLEFT",x,-y)
+@@ -240,6 +240,217 @@
+     local jumpCurrent=command(right,"Current",function() pane:JumpTo(pane.tree and pane.tree.current) end)
+     pane.chainTitle,pane.chainMeta,pane.chainLegend,pane.chainEmpty=chainTitle,chainMeta,chainLegend,chainEmpty
+     pane.chainPrev,pane.chainNext,pane.chainStart,pane.chainMatch,pane.chainCurrent=chainPrev,chainNext,jumpStart,jumpMatch,jumpCurrent
++    local giverView=sheet(pane,{.071,.066,.054,1});pane.giverView=giverView
++    local giverTitle=font(giverView,"GIVER MAP",gold)
++    local chartLabel=font(giverView,"Select a quest",ink);chartLabel:SetJustifyH("CENTER")
++    local mapCanvas=sheet(giverView,{.042,.049,.048,1});pane.giverCanvas=mapCanvas
++    local mapEmpty=font(mapCanvas,"",muted);mapEmpty:SetJustifyH("CENTER");mapEmpty:SetWordWrap(true)
++    if mapEmpty.SetMaxLines then mapEmpty:SetMaxLines(2) end
++    local markerPool,tiles={},{};pane.giverMarkers=markerPool
++    local location=font(giverView,"",muted);pane.giverLocation=location
++    local chartPrev=command(giverView,"<",function() pane:MoveGiverChart(-1) end)
++    local chartNext=command(giverView,">",function() pane:MoveGiverChart(1) end)
++    local giverPrev=command(giverView,"<",function() pane:MoveGiverChoice(-1) end)
++    local giverNext=command(giverView,">",function() pane:MoveGiverChoice(1) end)
++    local pin=command(giverView,"Pin quest giver",function(self)
++        if not (absolute(self) and pane:IsShown() and pane.giverQuest==pane.selected and pane.giverChoice) then return end
++        local outcome,confirmation=invoke(AT.PinLevelGuideQuestSearchGiver,pane.selected,pane.giverChoice,
++            pane.owner,pane.character,pane.giverConfirm)
++        pane.giverOutcome,pane.giverConfirm=outcome or "unavailable",confirmation
++        pane:PaintGiver()
++    end)
++    local cancelPin=command(giverView,"Cancel",function(self)
++        if absolute(self) then pane.giverConfirm=nil;pane.giverOutcome=nil;pane:PaintGiver() end
++    end)
++    pane.giverCancelPin=cancelPin
++    pane.giverChartLabel,pane.giverPin=chartLabel,pin
++    pane.giverChartPrev,pane.giverChartNext,pane.giverPrev,pane.giverNext=chartPrev,chartNext,giverPrev,giverNext
++    local giverWhy={
++        internal="Internal entry; no playable giver.", character="Character information unavailable.",
++        restricted="Not for your race or class.", item="Starts from an item, not an NPC.",
++        object="Starts at a world object, not an NPC.", faction="No recorded giver for your faction.",
++        chart="No verified giver map or floor.", missing="No verified NPC location.",
++    }
++    local pinWhy={
++        replace="Replace active map pin…", switch="Use this map pin…", combat="Cannot pin in combat.",
++        unsupported="This map does not support map pins.", unavailable="Waypoint status is unavailable.",
++        failed="The game did not place the pin.", stale="Giver information changed. Select the quest again.",
++        off="NQT is disabled.",
++    }
++    local function coordinate(v)
++        return payload(v,"number") and v>=0 and v<=1
++    end
++    local function giverDetail(g)
++        return ("%s  /  %.1f, %.1f\n%s"):format(g.area,g.x*100,g.y*100,
++            g.source=="current" and "Confirmed on the game's offer map." or "Recorded starter location; availability may vary.")
++    end
++    for _,ctrl in ipairs({chartLabel,location}) do
++        -- Labels are not interactive; the adjacent map marker and pin
++        -- offer the full area name and coordinates in their tooltips.
++        ctrl:SetWordWrap(false)
++    end
++    local function giverControlHint(f,title,body)
++        f:SetScript("OnEnter",function(self) tip(self,title,body) end)
++        f:SetScript("OnLeave",hideTip)
++    end
++    giverControlHint(chartPrev,"Previous giver map","Preview this chart only. Does not change your map or waypoint.")
++    giverControlHint(chartNext,"Next giver map","Preview this chart only. Does not change your map or waypoint.")
++    giverControlHint(giverPrev,"Previous NPC","Choose a named quest giver on this map without placing a pin.")
++    giverControlHint(giverNext,"Next NPC","Choose a named quest giver on this map without placing a pin.")
++    pin:SetScript("OnEnter",function(self)
++        local g=pane.giverChoice
++        if g then
++            local block=invoke(AT.GetLevelGuideQuestSearchPinBlock,g.map)
++            local expl=block=="replace" and "The existing Blizzard pin is replaced only after confirmation."
++                or block=="switch" and "This becomes active only after confirmation. Your other pin is not deleted."
++                or "Click to place a standard map pin."
++            tip(self,g.name,giverDetail(g).."\n"..expl)
++        end
++    end)
++    pin:SetScript("OnLeave",hideTip)
 +
-+-- Only explicit provider edges attach branches. Each quest appears once; additional
-+-- parents are described by ID and witness kind rather than a fictional serial step.
-+local function witness(row)
-+    if row.observedBuild then return "  /  Seen in build "..row.observedBuild end
-+    return ""
-+end
-+local function readTree(data,selected)
-+    local result={rows={},index={},related={},current=nil,tail=false}
-+    if not data then return result end
-+    local nodes={}
-+    for _,node in ipairs(tab(data.nodes) or {}) do
-+        if tab(node) and idOf(node.id) and not nodes[node.id] then
-+            local state=s(node.status,"unknown")
-+            nodes[node.id]={id=node.id,title=s(node.title,("Quest #%d"):format(node.id)),
-+                observedBuild=idOf(node.observedBuild),zoneLabel=s(node.zoneLabel,"Unknown area"),state=tone[state] and state or "unknown",incoming={},after={}}
-+        end
++    local function mapArt(map)
++        if not idOf(map) or not C_Map then return end
++        local layers=tab(invoke(C_Map.GetMapArtLayers,map))
++        local layer=layers and tab(layers[1])
++        if not layer then return end
++        local w,h,tw,th=idOf(layer.layerWidth),idOf(layer.layerHeight),idOf(layer.tileWidth),idOf(layer.tileHeight)
++        if not (w and h and tw and th) then return end
++        local cols,rows=math.ceil(w/tw),math.ceil(h/th)
++        if cols*rows>144 then return end
++        local files=tab(invoke(C_Map.GetMapArtLayerTextures,map,1))
++        if not files or #files~=cols*rows then return end
++        for _,file in ipairs(files) do if not idOf(file) then return end end
++        return {w=w,h=h,tw=tw,th=th,cols=cols,files=files}
 +    end
-+    local dedup,joinCount={},0
-+    for _,e in ipairs(tab(data.edges) or {}) do
-+        if tab(e) and idOf(e.from) and idOf(e.to) and e.from~=e.to and nodes[e.from] and nodes[e.to]
-+            and edgeTone[s(e.kind,"")] then
-+            local group=s(e.group,nil) or (idOf(e.group) and tostring(e.group))
-+            local sig=e.from..":"..e.to..":"..e.kind..":"..(group or "")
-+            if not dedup[sig] then
-+                dedup[sig]=true
-+                local link={from=e.from,to=e.to,kind=e.kind,group=group,witnessBuild=idOf(e.witnessBuild)}
-+                local child,parent=nodes[e.to],nodes[e.from]
-+                child.incoming[#child.incoming+1]=link
-+                parent.after[#parent.after+1]=link
-+                joinCount=joinCount+1
-+            end
-+        end
-+    end
-+    local order,roots={},{}
-+    for id,node in pairs(nodes) do
-+        order[#order+1]=id
-+        if #node.incoming==0 then roots[#roots+1]=id end
-+        table.sort(node.after,function(a,b)
-+            if a.to~=b.to then return a.to<b.to end
-+            return a.kind<b.kind
++    local function newGiverMarker()
++        local f=command(mapCanvas,"",function(self)
++            if not (absolute(self) and pane.giverQuest==pane.selected and self.choice) then return end
++            pane.giverChoice=self.choice;pane.giverOutcome=nil;pane.giverConfirm=nil;pane:PaintGiver()
 +        end)
-+        table.sort(node.incoming,function(a,b)
-+            if a.from~=b.from then return a.from<b.from end
-+            return a.kind<b.kind
-+        end)
-+    end
-+    table.sort(roots);table.sort(order)
-+    local pending,queue,built={},{},{}
-+    for id,node in pairs(nodes) do pending[id]=#node.incoming end
-+    for _,id in ipairs(roots) do queue[#queue+1]=id end
-+    local function show(id,link)
-+        local row=nodes[id]
-+        local parent=link and nodes[link.from]
-+        row.relation,row.depth=link,parent and parent.depth+1 or 0
-+        row.parents,row.last={},true
-+        if parent then
-+            for j=1,5 do row.parents[j]=parent.parents[j] end
-+            if parent.depth>0 and parent.depth<=5 then row.parents[parent.depth]=not parent.last end
-+            for _,sibling in ipairs(parent.after) do
-+                if sibling.to~=id and not built[sibling.to] then row.last=false;break end
-+            end
-+        end
-+        built[id]=true
-+        result.rows[#result.rows+1]=row
-+        result.index[id]=#result.rows
-+    end
-+    local cursor=1
-+    while cursor<=#queue do
-+        local id=queue[cursor];cursor=cursor+1
-+        local best
-+        for _,e in ipairs(nodes[id].incoming) do
-+            if not best or result.index[e.from]>result.index[best.from] then best=e end
-+        end
-+        show(id,best)
-+        for _,e in ipairs(nodes[id].after) do
-+            pending[e.to]=pending[e.to]-1
-+            if pending[e.to]==0 then queue[#queue+1]=e.to end
-+        end
-+    end
-+    -- Cycle/contradictory ordering: retain exact IDs and evidence references,
-+    -- but don't draw a directional branch or suggest a valid start path.
-+    for _,id in ipairs(order) do
-+        if not built[id] then result.cycle=true;show(id,nil) end
-+    end
-+    local current=idOf(data.currentQuestID)
-+    local currentNode=current and nodes[current]
-+    if currentNode and (currentNode.state=="in_progress" or currentNode.state=="ready") then result.current=current end
-+    local seen={}
-+    for _,row in ipairs(tab(data.related) or {}) do
-+        if tab(row) and idOf(row.id) and row.id~=selected and not nodes[row.id] and not seen[row.id] then
-+            seen[row.id]=true
-+            result.related[#result.related+1]={id=row.id,title=s(row.title,("Quest #%d"):format(row.id)),zoneLabel=s(row.zoneLabel,"Unknown area")}
-+        end
-+    end
-+    result.edgeCount=joinCount
-+    local coverage=tab(data.chainCoverage)
-+    result.tail=coverage and coverage.truncated==true or data.truncated==true or data.chainCoverage=="partial"
-+    result.cycle=result.cycle or data.hasCycle==true
-+    return result
-+end
-+
-+local function edgeCopy(row)
-+    if #row.incoming==0 then return "Earliest linked step here" end
-+    local groups,ordered={},{}
-+    local function add(k,label,n)
-+        local g=groups[k]
-+        if not g then g={label=label,ids={}};groups[k]=g;ordered[#ordered+1]=g end
-+        g.ids[#g.ids+1]="#"..n
-+    end
-+    for _,e in ipairs(row.incoming) do
-+        local label=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Any of"
-+            or e.kind=="breadcrumb" and "Optional lead from" or "Recorded after"
-+        if e.witnessBuild then label="Build "..e.witnessBuild.." after" end
-+        add(e.kind..":"..(e.group or e.witnessBuild or ""),label,e.from)
-+    end
-+    local out={}
-+    for _,g in ipairs(ordered) do out[#out+1]=g.label.." "..table.concat(g.ids,g.label=="Any of" and " OR " or ", ") end
-+    return table.concat(out,"  /  ")
-+end
-+
-+function AT.CreateLevelGuideQuestSearch(host,theme)
-+    local label,fill,button=theme.label,theme.fill,theme.button
-+    local pane=CreateFrame("Frame",nil,host)
-+    local function sheet(host,color)
-+        local f=CreateFrame("Frame",nil,host)
-+        fill(f,"BACKGROUND",color or {.074,.070,.058,1}):SetAllPoints()
-+        f.rule=fill(f,"BORDER",{.39,.32,.22,1})
-+        return f
-+    end
-+    local function font(host,value,c,template)
-+        local o=label(host,template or "GameFontHighlightSmall",value,c or ink)
-+        o:SetWordWrap(false)
-+        if o.SetMaxLines then o:SetMaxLines(1) end
-+        return o
-+    end
-+    local function field(host,limit)
-+        local f=CreateFrame("EditBox",nil,host,"InputBoxTemplate")
-+        f:SetAutoFocus(false);f:SetMaxLetters(limit)
-+        f:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-+        f:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
-+        return f
-+    end
-+    local function command(host,caption,callback)
-+        local f=button(host,caption,30,20,0,0,callback)
-+        f.caption:SetWordWrap(false)
-+        return f
-+    end
-+    local function textAt(f,host,x,y,w,h,v)
-+        place(f,host,x,y,w,h)
-+        if v then f:SetText(v) end
-+    end
-+    local function available(f,yes)
-+        if yes then f:Enable() else f:Disable() end
-+        if f.SetAlpha then f:SetAlpha(yes and 1 or .43) end
-+    end
-+    local function absolute(f)
-+        return type(f.IsVisible)=="function" and f:IsVisible() or type(f.IsVisible)~="function" and pane:IsShown()
-+    end
-+    local left,right=sheet(pane),sheet(pane,{.054,.052,.044,1})
-+    pane.results,pane.chain=left,right
-+    local title=font(pane,"Quest Search",gold,"GameFontNormalLarge")
-+    local subtitle=font(pane,"Find an exact quest. See its verified chain and your character's progress.",muted)
-+    local findTitle=font(left,"FIND QUESTS",gold)
-+    local search=field(left,120);pane.search=search
-+    local searchHint=font(left,"Name or #quest ID",muted)
-+    local zoneButton=command(left,"All zones",function() pane:ToggleZones() end);pane.zoneButton=zoneButton
-+    zoneButton:SetScript("OnEnter",function(self) tip(self,pane.zoneLabel or "All zones","Filter results only. A verified chain still shows all linked zones.") end)
-+    zoneButton:SetScript("OnLeave",hideTip)
-+    local resultsTitle=font(left,"QUEST CATALOG",gold)
-+    local resultTally=font(left,"",muted)
-+    local resultEmpty=font(left,"",muted);resultEmpty:SetWordWrap(true);if resultEmpty.SetMaxLines then resultEmpty:SetMaxLines(3) end
-+    local previous=command(left,"Prev",function() pane:StepResults(-1) end)
-+    local nextPage=command(left,"Next",function() pane:StepResults(1) end)
-+    pane.resultPrev,pane.resultNext=previous,nextPage
-+    local resultsNav=font(left,"",muted);resultsNav:SetJustifyH("CENTER")
-+    local rows,branches,zoneRows={},{},{}
-+    pane.resultRows,pane.branchRows,pane.zoneRows=rows,branches,zoneRows
-+    local chainKicker=font(right,"QUEST CHAIN",gold)
-+    local chainTitle=font(right,"Select a quest",ink,"GameFontNormalLarge")
-+    local chainMeta=font(right,"",muted)
-+    local chainLegend=font(right,"",muted)
-+    local chainEmpty=font(right,"",muted);chainEmpty:SetWordWrap(true);if chainEmpty.SetMaxLines then chainEmpty:SetMaxLines(3) end
-+    local chainStatus=font(right,"",muted);chainStatus:SetJustifyH("CENTER")
-+    local chainPrev=command(right,"Prev",function() pane:StepTree(-1) end)
-+    local chainNext=command(right,"Next",function() pane:StepTree(1) end)
-+    local jumpStart=command(right,"Start",function() pane.treeOffset=0;pane:PaintTree() end)
-+    local jumpMatch=command(right,"Match",function() pane:JumpTo(pane.selected) end)
-+    local jumpCurrent=command(right,"Current",function() pane:JumpTo(pane.tree and pane.tree.current) end)
-+    pane.chainTitle,pane.chainMeta,pane.chainLegend,pane.chainEmpty=chainTitle,chainMeta,chainLegend,chainEmpty
-+    pane.chainPrev,pane.chainNext,pane.chainStart,pane.chainMatch,pane.chainCurrent=chainPrev,chainNext,jumpStart,jumpMatch,jumpCurrent
-+    local zoneMenu=sheet(left,{.101,.088,.063,1});pane.zoneMenu=zoneMenu
-+    if zoneMenu.SetFrameLevel and left.GetFrameLevel then zoneMenu:SetFrameLevel(left:GetFrameLevel()+12) end
-+    zoneMenu:EnableMouse(true)
-+    local zoneTitle=font(zoneMenu,"FILTER BY ZONE",gold)
-+    local zoneSearch=field(zoneMenu,64);pane.zoneSearch=zoneSearch
-+    local zoneClose=command(zoneMenu,"Close",function() pane:CloseZones() end)
-+    local zoneFooter=font(zoneMenu,"",muted);zoneFooter:SetJustifyH("CENTER")
-+    local zp=command(zoneMenu,"Prev",function() pane:StepZones(-1) end)
-+    local zn=command(zoneMenu,"Next",function() pane:StepZones(1) end)
-+    zoneMenu:Hide()
-+    pane.zone="all"
-+    pane.resultOffset,pane.treeOffset,pane.zoneOffset=0,0,0
-+    pane.resultCap,pane.treeCap,pane.zoneCap=1,1,1
-+
-+    function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
-+    function pane:ToggleZones()
-+        if zoneMenu:IsShown() then self:CloseZones();return end
-+        search:ClearFocus()
-+        zoneSearch:SetText("")
-+        self.zoneOffset=0
-+        zoneMenu:Show()
-+        self:PaintZones()
-+        if zoneSearch.SetFocus then zoneSearch:SetFocus() end
-+    end
-+    local function newResult()
-+        local f=command(left,"",function(self)
-+            if not (absolute(self) and pane:IsShown() and not zoneMenu:IsShown() and self.quest) then return end
-+            hideTip(self)
-+            pane:Select(self.quest)
-+        end)
-+        f.caption:SetJustifyH("LEFT")
-+        f.meta=font(f,"",muted)
-+        f.rule=fill(f,"BORDER",gold)
++        f.caption:SetTextColor(unpack(gold))
 +        f:SetScript("OnEnter",function(self)
-+            local q=self.quest
-+            if q then tip(self,q.title,q.zoneLabel.."  /  #"..q.id..witness(q)) end
++            local g=self.choice
++            if g then tip(self,g.name,giverDetail(g)) end
 +        end)
 +        f:SetScript("OnLeave",hideTip)
 +        return f
 +    end
-+    local function newBranch()
-+        local f=command(right,"",function(self)
-+            if absolute(self) and pane:IsShown() and self.row and self.row.id then
-+                hideTip(self);pane:Select(self.row)
-+            end
-+        end)
-+        f.caption:SetJustifyH("LEFT")
-+        f.status=font(f,"",muted);f.status:SetJustifyH("RIGHT")
-+        f.detail=font(f,"",muted)
-+        f.posts={}
-+        for i=1,5 do f.posts[i]=fill(f,"ARTWORK",{.29,.27,.24,1}) end
-+        f.fork=fill(f,"ARTWORK",gold)
-+        f.stem=fill(f,"ARTWORK",gold)
-+        f.dot=fill(f,"ARTWORK",gold)
-+        f:SetScript("OnEnter",function(self)
-+            local q=self.row
-+            if q and q.id then
-+                local status=q.state and tone[q.state][1] or "Related; chain link not verified"
-+                tip(self,q.title,("#%d  /  %s\n%s\n%s"):format(q.id,q.zoneLabel..witness(q),status,q.state and edgeCopy(q) or "Different eligibility or conflicting order. Not a verified continuation."))
-+            end
-+        end)
-+        f:SetScript("OnLeave",hideTip)
-+        return f
++    function pane:MoveGiverChart(delta)
++        local groups=self.giverCharts or {}
++        if not absolute(giverView) or #groups<2 then return end
++        self.giverChart=((self.giverChart or 1)-1+delta)%#groups+1
++        self.giverChoice=nil
++        self.giverOutcome=nil;self.giverConfirm=nil;self:PaintGiver()
 +    end
-+    local function newZone()
-+        local f=command(zoneMenu,"",function(self)
-+            if not (absolute(self) and zoneMenu:IsShown() and self.item) then return end
-+            pane.zone,pane.resultOffset=self.item.key,0
-+            pane:CloseZones();pane:RefreshResults()
-+        end)
-+        f.caption:SetJustifyH("LEFT")
-+        f:SetScript("OnEnter",function(self)
-+            if self.item then tip(self,self.item.label,self.item.count and (self.item.count.." cataloged quests") or nil) end
-+        end)
-+        f:SetScript("OnLeave",hideTip)
-+        return f
++    function pane:MoveGiverChoice(delta)
++        local active=self.giverCharts and self.giverCharts[self.giverChart]
++        if not absolute(giverView) or not active or #active.options==0 then return end
++        local i=delta<0 and (#active.options+1) or 0
++        for j,g in ipairs(active.options) do if g==self.giverChoice then i=j;break end end
++        self.giverChoice=active.options[(i-1+delta)%#active.options+1]
++        self.giverOutcome=nil;self.giverConfirm=nil;self:PaintGiver()
++    end
++    function pane:LoadGiver()
++        if self.giverQuest~=self.selected then self.giverOutcome=nil;self.giverConfirm=nil end
++        local prior=self.giverQuest==self.selected and self.giverChoice
++        local shown=self.giverQuest==self.selected and self.giverCharts and self.giverCharts[self.giverChart]
++        self.giverQuest=self.selected
++        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchGivers,self.selected))
++        local groups,byMap={},{}
++        local chosen
++        for _,g in ipairs(data and tab(data.options) or {}) do
++            if idOf(g.map) and idOf(g.npc) and s(g.name) and s(g.area) and coordinate(g.x) and coordinate(g.y) then
++                local group=byMap[g.map]
++                if not group then
++                    group={map=g.map,name=g.area,options={},index=#groups+1};groups[#groups+1]=group;byMap[g.map]=group
++                end
++                group.options[#group.options+1]=g
++                if prior and prior.map==g.map and prior.npc==g.npc and prior.x==g.x and prior.y==g.y then chosen=g end
++            end
++        end
++        if #groups==0 and data and idOf(data.previewMap) and s(data.previewName) then
++            groups[1]={map=data.previewMap,name=data.previewName,options={},index=1}
++        end
++        local active=byMap[chosen and chosen.map or shown and shown.map or data and data.previewMap or 0] or groups[1]
++        self.giverCharts,self.giverChart,self.giverData=groups,active and active.index or nil,data
++        self.giverChoice=chosen or active and data and #data.options==1 and active.options[1] or nil
++    end
++    function pane:PaintGiver()
++        if not self.giverW then return end
++        local groups,data=self.giverCharts or {},self.giverData
++        local active=groups[self.giverChart or 0]
++        local map,choice=active and active.map,self.giverChoice
++        local w,h=self.giverW,self.giverH
++        local cw,ch=w-12,h-87
++        if map~=self.giverMap or map and not self.giverArt then
++            self.giverMap,self.giverArt=map,mapArt(map)
++        end
++        local src=map and self.giverArt
++        chartLabel:SetText(active and (#groups>1 and ("%s  (%d/%d)"):format(active.name,active.index,#groups)
++            or active.name) or self.selected and "No chart available" or "Select a quest")
++        chartPrev:SetShown(#groups>1);chartNext:SetShown(#groups>1)
++        for _,f in ipairs(tiles) do f:Hide() end
++        for _,f in ipairs(markerPool) do hideTip(f);f.choice=nil;f:Hide() end
++        self.giverGeometry=nil
++        if src then
++            local scale=min((cw-20)/src.w,(ch-20)/src.h)
++            if scale>0 then
++                local physicalW,physicalH=src.w*scale,src.h*scale
++                local x0,y0=(cw-physicalW)*.5,(ch-physicalH)*.5
++                self.giverGeometry={x=x0,y=y0,w=physicalW,h=physicalH}
++                for i,file in ipairs(src.files) do
++                    local x,y=((i-1)%src.cols)*src.tw,floor((i-1)/src.cols)*src.th
++                    local tw,th=min(src.tw,src.w-x),min(src.th,src.h-y)
++                    local t=tiles[i]
++                    if not t then t=mapCanvas:CreateTexture(nil,"ARTWORK");tiles[i]=t end
++                    if t.file~=file then t:SetTexture(file);t.file=file end
++                    t:SetTexCoord(0,tw/src.tw,0,th/src.th)
++                    place(t,mapCanvas,x0+x*scale,y0+y*scale,tw*scale,th*scale);t:Show()
++                end
++                for i,g in ipairs(active.options) do
++                    local f=markerPool[i]
++                    if not f then f=newGiverMarker();markerPool[i]=f end
++                    local picked=g==choice
++                    f.choice=g;f.caption:SetText(#active.options>1 and tostring(i) or "!")
++                    f.bg:SetColorTexture(picked and .26 or .10,picked and .16 or .085,picked and .045 or .064,1)
++                    local d=picked and #active.options>9 and 19 or 16
++                    place(f,mapCanvas,x0+g.x*physicalW-d*.5,y0+g.y*physicalH-d*.5,d,d)
++                    f:Show()
++                end
++            end
++        end
++        mapEmpty:SetText(not self.selected and "Select a quest to see its giver map."
++            or active and "Map artwork unavailable" or "No verified zone chart.")
++        mapEmpty:SetShown(not self.giverGeometry)
++        local options=active and active.options or {}
++        local many=#options>1 or #options==1 and data and #data.options>1
++        giverPrev:SetShown(many);giverNext:SetShown(many)
++        location:SetWidth(many and w-67 or w-14)
++        location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
++            or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
++        local block,old
++        if choice then block,old=invoke(AT.GetLevelGuideQuestSearchPinBlock,choice.map) end
++        local confirm=self.giverConfirm
++        if confirm and not (old and confirm.old and confirm.old.kind==old.kind and confirm.old.map==old.map
++            and confirm.old.x==old.x and confirm.old.y==old.y and rawequal(confirm.old.owner,old.owner)) then
++            confirm=nil;self.giverConfirm=nil
++        end
++        local outcome=self.giverOutcome
++        if outcome=="pinned" and not invoke(AT.IsLevelGuideQuestSearchGiverPinned,self.selected,choice) then
++            self.giverOutcome=nil;outcome=nil
++        end
++        local action=confirm and "Confirm pin" or block and pinWhy[block] or outcome=="pinned" and "Pinned on world map"
++            or (outcome~="replace" and outcome~="switch") and pinWhy[outcome] or "Pin quest giver"
++        -- A transient error remains legible, but can be retried directly.
++        local pinW=w-12-(confirm and 66 or 0)
++        place(pin,giverView,6,h-23,pinW,19);pin.caption:SetWidth(pinW-10)
++        cancelPin:SetShown(confirm~=nil)
++        pin.caption:SetText(action)
++        pin:SetShown(#options>0)
++        available(pin,choice~=nil and (not block or block=="replace" or block=="switch"))
 +    end
 +
-+    function pane:PaintZones()
-+        local needle=string.lower(trim(zoneSearch:GetText() or ""))
-+        local filtered={}
-+        for _,zone in ipairs(self.zones or {{key="all",label="All zones"}}) do
-+            if needle=="" or string.lower(zone.label):find(needle,1,true) then filtered[#filtered+1]=zone end
-+        end
-+        self.zoneMatched=#filtered
-+        self.zoneOffset=max(0,min(self.zoneOffset,max(0,#filtered-1)))
-+        for i=1,self.zoneCap do
-+            local row=zoneRows[i]
-+            if not row then row=newZone();zoneRows[i]=row end
-+            local item=filtered[i+self.zoneOffset]
-+            row.item=item;row:SetShown(item~=nil)
-+            if item then
-+                local prefix=item.key==self.zone and ">  " or "    "
-+                place(row,zoneMenu,8,60+(i-1)*23,self.leftW-32,21)
-+                textAt(row.caption,row,5,2,self.leftW-43,17,prefix..item.label..(item.count and ("  (%d)"):format(item.count) or ""))
-+            end
-+        end
-+        for i=self.zoneCap+1,#zoneRows do zoneRows[i]:Hide() end
-+        zoneFooter:SetText(#filtered==0 and "No zones match" or ("%d–%d of %d"):format(self.zoneOffset+1,min(#filtered,self.zoneOffset+self.zoneCap),#filtered))
-+        available(zp,self.zoneOffset>0);available(zn,self.zoneOffset+self.zoneCap<#filtered)
-+    end
-+    function pane:StepZones(dir)
-+        if not pane:IsShown() or not zoneMenu:IsShown() then return end
-+        local n=self.zoneOffset+dir*self.zoneCap
-+        if n<0 then n=0 elseif n>=self.zoneMatched then return end
-+        self.zoneOffset=n;self:PaintZones()
-+    end
-+    function pane:StepResults(dir)
-+        if not pane:IsShown() or zoneMenu:IsShown() then return end
-+        local n=self.resultOffset+dir*self.resultCap
-+        if n<0 then n=0 elseif n>=self.resultTotal then return end
-+        self.resultOffset=n;self:RefreshResults()
-+    end
-+    function pane:StepTree(dir)
-+        if not pane:IsShown() or not self.tree or (self.treeCount or 0)==0 then return end
-+        self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),self.treeOffset+dir*self.treeCap))
-+        self:PaintTree()
-+    end
-+    function pane:RefreshResults()
-+        if not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
-+        local q=trim(search:GetText() or "")
-+        local data,err
-+        if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
-+            and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
-+        elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
-+            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap))
-+            if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
-+        end
-+        if not data then err="Quest catalog not available yet." end
-+        local validTotal=data and data.total
-+        self.resultTotal=payload(validTotal,"number") and validTotal>=0 and validTotal<2147483648 and floor(validTotal)==validTotal and validTotal or 0
-+        if data and self.resultTotal>0 and self.resultOffset>=self.resultTotal then
-+            self.resultOffset=0;self.cachedResults=nil;self:RefreshResults();return
-+        end
-+        local picks={}
-+        for _,raw in ipairs(data and tab(data.rows) or {}) do
-+            if tab(raw) and idOf(raw.id) then
-+                local group=s(raw.zoneKey,nil) or (idOf(raw.zoneKey) and raw.zoneKey) or "unknown"
-+                picks[#picks+1]={id=raw.id,title=s(raw.title,("Quest #%d"):format(raw.id)),zoneKey=group,
-+                    source=s(raw.source,nil),observedBuild=idOf(raw.observedBuild),zoneLabel=s(raw.zoneLabel,"Unknown area"),level=idOf(raw.level)}
-+            end
-+            if #picks>=self.resultCap then break end
-+        end
-+        self.zones={{key="all",label="All zones"}}
-+        local zoneKeys={all=true}
-+        for _,raw in ipairs(data and tab(data.zones) or {}) do
-+            if tab(raw) then
-+                local key=s(raw.key,nil) or idOf(raw.key)
-+                local name=s(raw.label,nil)
-+                if key and name and not zoneKeys[key] then
-+                    zoneKeys[key]=true
-+                    self.zones[#self.zones+1]={key=key,label=name,count=idOf(raw.count)}
-+                end
-+            end
-+        end
-+        if self.zone~="all" then
-+            for _,menu in ipairs(self.zones) do
-+                if menu.key==self.zone then self.zoneLabel=menu.label;break end
-+            end
-+        else self.zoneLabel=nil end
-+        zoneButton.caption:SetText(self.zoneLabel or "All zones")
-+        resultTally:SetText(data and ("%d quests"):format(self.resultTotal) or "Waiting")
-+        if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests by name or ID. Links show recorded order, not availability."):format(data.catalogCount))
-+        else subtitle:SetText("Find an exact quest. See its verified chain and your character\'s progress.") end
-+        resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
-+        resultEmpty:SetShown(#picks==0)
-+        -- Open an exact title immediately. Named variants stay selectable.
-+        -- A page change, resize or status update must not reset the selection.
-+        local preview=self.previewPending and data and idOf(data.exactMatchID)
-+        self.previewPending=nil
-+        if preview and picks[1] and picks[1].id==preview then
-+            self.selected,self.selectedRow,self.treeOffset=preview,picks[1],0
-+            self:RefreshTree(true)
-+        end
-+        local priorZone
-+        for i=1,self.resultCap do
-+            local r=rows[i]
-+            if not r then r=newResult();rows[i]=r end
-+            local hit=picks[i]
-+            r.quest=hit;r:SetShown(hit~=nil)
-+            if hit then
-+                local width,h=self.leftW-18,40
-+                place(r,left,9,110+(i-1)*43,width,h)
-+                local selected=self.selected==hit.id
-+                r.bg:SetColorTexture(selected and .21 or .095,selected and .167 or .087,selected and .106 or .068,1)
-+                r.rule:SetShown(selected)
-+                place(r.rule,r,0,0,3,h)
-+                r.caption:SetTextColor(unpack(selected and gold or ink))
-+                textAt(r.caption,r,9,3,width-17,17,hit.title)
-+                local zoneText=priorZone~=hit.zoneKey and hit.zoneLabel.."  /  " or ""
-+                textAt(r.meta,r,9,21,width-17,15,zoneText.."#"..hit.id..(hit.level and ("  /  Lv %d"):format(hit.level) or "")..(hit.observedBuild and "  /  Older" or ""))
-+                priorZone=hit.zoneKey
-+            end
-+        end
-+        for i=self.resultCap+1,#rows do rows[i].quest=nil;rows[i]:Hide() end
-+        resultsNav:SetText(#picks>0 and ("%d–%d of %d"):format(self.resultOffset+1,self.resultOffset+#picks,self.resultTotal) or "0 results")
-+        available(previous,self.resultOffset>0);available(nextPage,self.resultOffset+self.resultCap<self.resultTotal)
-+        if zoneMenu:IsShown() then self:PaintZones() end
-+    end
-+    function pane:Select(quest)
-+        if not pane:IsShown() or not idOf(quest.id) then return end
-+        self.selected,self.selectedRow=quest.id,quest
-+        self.treeOffset=0
-+        self:RefreshTree(true)
-+        self:RefreshResults()
-+    end
-+    function pane:JumpTo(id)
-+        local found=id and self.tree and self.tree.index[id]
-+        if not found or not pane:IsShown() then return end
-+        self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),found-1-floor(self.treeCap/2)))
-+        self:PaintTree()
-+    end
-+    function pane:RefreshTree(focusMatch)
-+        if not self.rightW or not pane:IsShown() then return end
-+        if self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-+            and self.chainProvider==AT.GetLevelGuideQuestSearchChain and not focusMatch then return end
-+        local snapshot=self.selected and invoke(AT.GetLevelGuideQuestSearchSnapshot)
-+        local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchChain,self.selected,snapshot))
-+        self.treeQuest,self.treeRevision,self.chainProvider=self.selected,self.progressRevision,AT.GetLevelGuideQuestSearchChain
-+        self.tree=readTree(data,self.selected)
-+        if self.selected and #self.tree.rows==0 and self.selectedRow then
-+            local row=self.selectedRow
-+            self.tree.rows[1]={id=row.id,title=row.title,zoneLabel=row.zoneLabel,state="unknown",incoming={},depth=0,parents={}}
-+            self.tree.index[row.id]=1
-+        end
-+        local count=#self.tree.rows+#self.tree.related+(#self.tree.related>0 and 1 or 0)
-+        self.treeCount=count
-+        self.treeOffset=max(0,min(self.treeOffset,max(0,count-self.treeCap)))
-+        if focusMatch and self.selected then self:JumpTo(self.selected) else self:PaintTree() end
-+    end
-+    function pane:PaintTree()
-+        local tree,detail=self.tree,self.selectedRow
-+        if not tree or not self.rightW then return end
-+        local rows,extra=tree.rows,tree.related
-+        local width=self.rightW
-+        local current=tree.current and tree.rows[tree.index[tree.current]]
-+        local focus=detail and tree.index[detail.id] and rows[tree.index[detail.id]]
-+        clipped(chainTitle,focus and focus.title or detail and detail.title or "Select a quest",width-22)
-+        local count=#rows
-+        local visibleStatus
-+        if current then visibleStatus=("Current: #%d %s"):format(current.id,current.title)
-+        elseif detail then
-+            local held=0
-+            for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" then held=held+1 end end
-+            visibleStatus=held==0 and "No current step verified" or (held.." in log; no single current step verified")
-+        end
-+        local coverage=not detail and "Search by name or quest ID from the catalog on the left."
-+            or (tree.edgeCount or 0)>0 and ("%d linked quests  /  %d recorded links"):format(count,tree.edgeCount)
-+            or detail.source=="internal" and "Internal catalog entry. Not a playable quest recommendation."
-+            or "No verified chain links for this quest."
-+        if tree.cycle then coverage=coverage.."  /  Order conflict" elseif tree.tail then coverage=coverage.."  /  Partial evidence" end
-+        clipped(chainMeta,coverage,width-22)
-+        clipped(chainLegend,visibleStatus or "A name match is not proof of a prerequisite.",width-22)
-+        chainLegend:SetTextColor(unpack(current and tone[current.state][2] or muted))
-+        chainEmpty:SetText("Pick a result to see the verified chain across zones, from earlier steps to later branches.")
-+        chainEmpty:SetShown(not detail)
-+        jumpStart:SetShown(detail~=nil);jumpMatch:SetShown(detail~=nil);jumpCurrent:SetShown(current~=nil)
-+        local visibleCount=self.treeCount or 0
-+        self.treeOffset=max(0,min(self.treeOffset,max(0,visibleCount-self.treeCap)))
-+        for i=1,self.treeCap do
-+            local f=branches[i]
-+            if not f then f=newBranch();branches[i]=f end
-+            local index=i+self.treeOffset
-+            local relatedIndex=index-count-1
-+            local section=(#extra>0 and index==count+1)
-+            local row=rows[index] or extra[relatedIndex]
-+            f.row=row;f:SetShown(row~=nil or section)
-+            if row then f:Enable() else f:Disable() end
-+            if row or section then
-+                local y=119+(i-1)*47
-+                local indent=row and min(row.depth or 0,5) or 0
-+                local spacer=indent*12
-+                local paintW=width-22
-+                -- Keep the entire indentation lane per card, so continued
-+                -- sibling posts and edge angles never extend beyond hit rects.
-+                place(f,right,11,y,paintW,44)
-+                local state=row and row.state and tone[row.state]
-+                local selected=row and self.selected==row.id
-+                local live=row and tree.current==row.id
-+                f.bg:SetColorTexture(section and .085 or selected and .21 or .083,section and .075 or selected and .164 or .077,
-+                    section and .061 or selected and .103 or .065,1)
-+                local textColor=state and state[2] or muted
-+                f.caption:SetTextColor(unpack(textColor))
-+                local status=live and "Current" or state and state[1] or ""
-+                f.status:SetText(status)
-+                local measured=invoke(f.status.GetUnboundedStringWidth,f.status)
-+                local statusW=min(floor(paintW*.36),max(105,payload(measured,"number") and measured>0
-+                    and math.ceil(measured)+4 or 147))
-+                textAt(f.status,f,paintW-statusW-7,4,statusW,16)
-+                f.status:SetTextColor(unpack(textColor))
-+                local textX=19+spacer
-+                local titleW=paintW-textX-(status~="" and statusW+13 or 10)
-+                textAt(f.caption,f,textX,4,titleW,17,section and "RELATED ONLY  •  NOT REQUIRED" or row.title)
-+                local link=row and row.state and (tree.edgeCount or 0)>0 and edgeCopy(row)
-+                local key=row and ("#%d · %s"):format(row.id,row.zoneLabel) or ""
-+                if link then key=key.."  /  "..link end
-+                if row then key=key..witness(row) end
-+                if live then key=state[1].."  /  "..key end
-+                textAt(f.detail,f,textX,23,paintW-textX-7,16,key)
-+                for p,post in ipairs(f.posts) do
-+                    local show=row and row.parents and row.parents[p] and p<=indent
-+                    post:SetShown(not not show)
-+                    if show then place(post,f,8+(p-1)*12,0,1,44) end
-+                end
-+                local linkColor=row and row.relation and edgeTone[row.relation.kind]
-+                local nested=linkColor~=nil and indent>0
-+                f.fork:SetShown(nested);f.stem:SetShown(nested);f.dot:SetShown(row~=nil)
-+                if nested then
-+                    f.fork:SetColorTexture(unpack(linkColor));f.stem:SetColorTexture(unpack(linkColor))
-+                    place(f.fork,f,8+(indent-1)*12,12,12,1)
-+                    place(f.stem,f,8+(indent-1)*12,0,1,row.last and 13 or 44)
-+                end
-+                if row then
-+                    f.dot:SetColorTexture(unpack(textColor))
-+                    place(f.dot,f,8+spacer,9,6,6)
-+                end
-+            end
-+        end
-+        for i=self.treeCap+1,#branches do branches[i].row=nil;branches[i]:Hide() end
-+        chainStatus:SetText(visibleCount>0 and ("%d–%d of %d rows"):format(self.treeOffset+1,min(self.treeOffset+self.treeCap,visibleCount),visibleCount)
-+            or "Select a quest")
-+        available(chainPrev,self.treeOffset>0);available(chainNext,self.treeOffset+self.treeCap<visibleCount)
-+    end
-+
-+    function pane:InvalidateProgress()
-+        self.progressRevision=(self.progressRevision or 0)+1
-+    end
-+    pane:SetScript("OnShow",function() pane:InvalidateProgress() end)
-+    function pane:Refresh(owner,character)
-+        if self.owner~=owner or self.character~=character then
-+            self.owner,self.character=owner,character
-+            self.selected,self.selectedRow,self.tree,self.cachedResults=nil,nil,nil,nil
-+            self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
-+            self:CloseZones()
-+            self.rebinding=true;search:SetText("");self.rebinding=nil
-+        end
-+        self:RefreshResults();self:RefreshTree(false)
-+    end
-+    function pane:Layout(w,h)
-+        local pad,header,gap=17,94,12
-+        local pw,ph=floor(w-pad*2),floor(h-header-14)
-+        if pw<500 or ph<205 then return end
-+        local leftW=max(201,min(306,floor(pw*.36)))
-+        local rightW=pw-leftW-gap
-+        self.leftW,self.rightW=leftW,rightW
-+        place(pane,host,pad,header,pw,ph)
-+        textAt(title,pane,0,0,pw,22)
-+        textAt(subtitle,pane,0,23,pw,17)
-+        local sheetTop=49
-+        local innerH=ph-sheetTop
-+        place(left,pane,0,sheetTop,leftW,innerH)
-+        place(right,pane,leftW+gap,sheetTop,rightW,innerH)
-+        place(left.rule,left,0,0,leftW,1);place(right.rule,right,0,0,rightW,1)
-+        textAt(findTitle,left,10,9,leftW-20,16)
-+        place(search,left,12,28,leftW-25,23)
-+        textAt(searchHint,left,17,30,leftW-34,18)
-+        place(zoneButton,left,9,55,leftW-18,23)
-+        textAt(zoneButton.caption,zoneButton,7,3,leftW-32,17)
-+        textAt(resultsTitle,left,10,87,leftW-19,17)
-+        textAt(resultTally,left,leftW-97,87,87,17);resultTally:SetJustifyH("RIGHT")
-+        textAt(resultEmpty,left,10,113,leftW-19,55)
-+        local footer=innerH-30
-+        place(previous,left,9,footer,43,22);place(nextPage,left,leftW-52,footer,43,22)
-+        textAt(resultsNav,left,56,footer+3,leftW-112,16)
-+        textAt(chainKicker,right,11,9,rightW-22,16)
-+        textAt(chainTitle,right,11,28,rightW-22,25)
-+        textAt(chainMeta,right,11,55,rightW-22,18)
-+        textAt(chainLegend,right,11,73,rightW-22,18)
-+        place(jumpStart,right,11,94,54,20)
-+        place(jumpMatch,right,71,94,60,20)
-+        place(jumpCurrent,right,137,94,74,20)
-+        textAt(chainEmpty,right,11,120,rightW-22,54)
-+        place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
-+        textAt(chainStatus,right,58,footer+3,rightW-116,16)
-+        self.resultCap=max(1,min(32,floor((innerH-143)/43)))
-+        self.treeCap=max(1,min(30,floor((innerH-154)/47)))
-+        place(zoneMenu,left,5,49,leftW-10,innerH-56)
-+        local zW,zH=leftW-10,innerH-56
-+        place(zoneMenu.rule,zoneMenu,0,0,zW,1)
-+        textAt(zoneTitle,zoneMenu,8,8,zW-67,17)
-+        place(zoneClose,zoneMenu,zW-49,4,42,21)
-+        place(zoneSearch,zoneMenu,11,30,zW-23,21)
-+        place(zp,zoneMenu,7,zH-28,42,20);place(zn,zoneMenu,zW-49,zH-28,42,20)
-+        textAt(zoneFooter,zoneMenu,51,zH-25,zW-102,16)
-+        self.zoneCap=max(1,min(32,floor((zH-87)/23)))
-+        -- Preserve the current branch or page when resized; if the selected
-+        -- match was visible on first paint it is not silently cleared.
-+        if self:IsShown() then self:RefreshResults();self:PaintTree() end
-+    end
-+    search:SetScript("OnTextChanged",function(self)
-+        searchHint:SetShown(self:GetText()=="" and not (self.HasFocus and self:HasFocus()))
-+        if pane.rebinding then return end
-+        pane.resultOffset=0
-+        local input=trim(self:GetText() or "")
-+        pane.previewPending=input~="" and not input:match("^#?%d+$")
-+        pane:RefreshResults()
-+    end)
-+    search:SetScript("OnEnterPressed",function(self)
-+        self:ClearFocus()
-+        local first=pane.resultRows[1]
-+        if pane:IsShown() and first and first:IsVisible() and first.quest then pane:Select(first.quest) end
-+    end)
-+    search:SetScript("OnEditFocusGained",function() searchHint:Hide() end)
-+    search:SetScript("OnEditFocusLost",function() searchHint:SetShown(search:GetText()=="") end)
-+    zoneSearch:SetScript("OnTextChanged",function()
-+        if not zoneMenu:IsShown() then return end
-+        pane.zoneOffset=0;pane:PaintZones()
-+    end)
-+    zoneSearch:SetScript("OnEscapePressed",function() pane:CloseZones() end)
-+    theme.wheel(left,function(_,d) pane:StepResults(d>0 and -1 or 1) end)
-+    theme.wheel(right,function(_,d) pane:StepTree(d>0 and -1 or 1) end)
-+    theme.wheel(zoneMenu,function(_,d) pane:StepZones(d>0 and -1 or 1) end)
-+    pane:SetScript("OnHide",function()
-+        search:ClearFocus()
-+        pane:CloseZones()
-+        for _,pool in ipairs({rows,branches,zoneRows}) do for _,row in ipairs(pool) do hideTip(row) end end
-+    end)
-+    pane:Hide()
-+    return pane
-+end
---- /dev/null
+     local zoneMenu=sheet(left,{.101,.088,.063,1});pane.zoneMenu=zoneMenu
+     if zoneMenu.SetFrameLevel and left.GetFrameLevel then zoneMenu:SetFrameLevel(left:GetFrameLevel()+12) end
+     zoneMenu:EnableMouse(true)
+@@ -441,6 +652,7 @@
+     end
+     function pane:Select(quest)
+         if not pane:IsShown() or not idOf(quest.id) then return end
++        self.giverConfirm=nil
+         self.selected,self.selectedRow=quest.id,quest
+         self.treeOffset=0
+         self:RefreshTree(true)
+@@ -460,6 +672,7 @@
+         local data=self.selected and tab(invoke(AT.GetLevelGuideQuestSearchChain,self.selected,snapshot))
+         self.treeQuest,self.treeRevision,self.chainProvider=self.selected,self.progressRevision,AT.GetLevelGuideQuestSearchChain
+         self.tree=readTree(data,self.selected)
++        self:LoadGiver()
+         if self.selected and #self.tree.rows==0 and self.selectedRow then
+             local row=self.selectedRow
+             self.tree.rows[1]={id=row.id,title=row.title,zoneLabel=row.zoneLabel,state="unknown",incoming={},depth=0,parents={}}
+@@ -499,6 +712,7 @@
+         jumpStart:SetShown(detail~=nil);jumpMatch:SetShown(detail~=nil);jumpCurrent:SetShown(current~=nil)
+         local visibleCount=self.treeCount or 0
+         self.treeOffset=max(0,min(self.treeOffset,max(0,visibleCount-self.treeCap)))
++        self:PaintGiver()
+         for i=1,self.treeCap do
+             local f=branches[i]
+             if not f then f=newBranch();branches[i]=f end
+@@ -573,6 +787,7 @@
+             self.owner,self.character=owner,character
+             self.selected,self.selectedRow,self.tree,self.cachedResults=nil,nil,nil,nil
+             self.zone,self.resultOffset,self.treeOffset,self.zoneOffset="all",0,0,0
++            self.giverQuest,self.giverChoice,self.giverMap,self.giverArt,self.giverOutcome,self.giverConfirm=nil,nil,nil,nil,nil,nil
+             self:CloseZones()
+             self.rebinding=true;search:SetText("");self.rebinding=nil
+         end
+@@ -582,16 +797,34 @@
+         local pad,header,gap=17,94,12
+         local pw,ph=floor(w-pad*2),floor(h-header-14)
+         if pw<500 or ph<205 then return end
+-        local leftW=max(201,min(306,floor(pw*.36)))
+-        local rightW=pw-leftW-gap
++        local wide=pw>=870
++        local leftW=wide and max(205,min(270,floor(pw*.255))) or max(201,min(306,floor(pw*.36)))
++        local viewW=wide and max(231,min(334,floor(pw*.285))) or leftW
++        local rightW=pw-leftW-gap-(wide and viewW+gap or 0)
+         self.leftW,self.rightW=leftW,rightW
+         place(pane,host,pad,header,pw,ph)
+         textAt(title,pane,0,0,pw,22)
+         textAt(subtitle,pane,0,23,pw,17)
+         local sheetTop=49
+         local innerH=ph-sheetTop
+-        place(left,pane,0,sheetTop,leftW,innerH)
++        local mapH=wide and innerH or max(151,min(214,floor(innerH*.46)))
++        local listH=wide and innerH or innerH-mapH-8
++        place(left,pane,0,sheetTop,leftW,listH)
+         place(right,pane,leftW+gap,sheetTop,rightW,innerH)
++        place(giverView,pane,wide and pw-viewW or 0,wide and sheetTop or sheetTop+listH+8,viewW,mapH)
++        self.giverW,self.giverH=viewW,mapH
++        place(giverView.rule,giverView,0,0,viewW,1)
++        textAt(giverTitle,giverView,7,5,viewW-14,14)
++        place(chartPrev,giverView,6,21,21,17);place(chartNext,giverView,viewW-27,21,21,17)
++        textAt(chartLabel,giverView,30,21,viewW-60,17)
++        place(mapCanvas,giverView,6,40,viewW-12,mapH-87)
++        place(mapCanvas.rule,mapCanvas,0,0,viewW-12,1)
++        textAt(mapEmpty,mapCanvas,6,max(0,floor((mapH-87-32)*.5)),viewW-24,32)
++        textAt(location,giverView,7,mapH-43,viewW-14,18)
++        place(giverPrev,giverView,viewW-51,mapH-43,20,17);place(giverNext,giverView,viewW-28,mapH-43,21,17)
++        place(pin,giverView,6,mapH-23,viewW-12,19)
++        pin.caption:SetWidth(viewW-22)
++        place(cancelPin,giverView,viewW-69,mapH-23,63,19)
+         place(left.rule,left,0,0,leftW,1);place(right.rule,right,0,0,rightW,1)
+         textAt(findTitle,left,10,9,leftW-20,16)
+         place(search,left,12,28,leftW-25,23)
+@@ -602,8 +835,9 @@
+         textAt(resultTally,left,leftW-97,87,87,17);resultTally:SetJustifyH("RIGHT")
+         textAt(resultEmpty,left,10,113,leftW-19,55)
+         local footer=innerH-30
+-        place(previous,left,9,footer,43,22);place(nextPage,left,leftW-52,footer,43,22)
+-        textAt(resultsNav,left,56,footer+3,leftW-112,16)
++        local listFooter=listH-30
++        place(previous,left,9,listFooter,43,22);place(nextPage,left,leftW-52,listFooter,43,22)
++        textAt(resultsNav,left,56,listFooter+3,leftW-112,16)
+         textAt(chainKicker,right,11,9,rightW-22,16)
+         textAt(chainTitle,right,11,28,rightW-22,25)
+         textAt(chainMeta,right,11,55,rightW-22,18)
+@@ -614,7 +848,7 @@
+         textAt(chainEmpty,right,11,120,rightW-22,54)
+         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
+         textAt(chainStatus,right,58,footer+3,rightW-116,16)
+-        self.resultCap=max(1,min(32,floor((innerH-143)/43)))
++        self.resultCap=max(1,min(32,floor((listH-143)/43)))
+         self.treeCap=max(1,min(30,floor((innerH-154)/47)))
+         place(zoneMenu,left,5,49,leftW-10,innerH-56)
+         local zW,zH=leftW-10,innerH-56
+@@ -655,6 +889,9 @@
+     pane:SetScript("OnHide",function()
+         search:ClearFocus()
+         pane:CloseZones()
++        pane.giverConfirm=nil
++        hideTip(pin)
++        for _,f in ipairs(markerPool) do hideTip(f) end
+         for _,pool in ipairs({rows,branches,zoneRows}) do for _,row in ipairs(pool) do hideTip(row) end end
+     end)
+     pane:Hide()
+--- a/NQT/LevelGuideQuestSearchData.lua
 +++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -0,0 +1,328 @@
-+-- Read-only catalog for the Level Guide's Quest Search view.
-+-- Stock character data is captured only when the visible search UI asks for it.
-+local _, AT = ...
-+local function plain(x) return not issecretvalue or not issecretvalue(x) end
-+local function call(fn,...)
-+    if not plain(fn) or type(fn)~="function" then return end
-+    local ok,v=pcall(fn,...);if ok and plain(v) then return v end
+@@ -64,7 +64,7 @@
+             key,label=key or "unknown",label or unknown
+             local level=field(live,2) or field(old,2)
+             if not id(level) then level=nil end
+-            local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,
++            local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,previewMap=not development and field(place,"previewMap") or nil,
+                 source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
+             byID[q]=row
+             if not development then
+@@ -212,6 +212,140 @@
+     local guid=call(UnitGUID,"player")
+     if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") then return guid end
+ end
++-- Reads only exact, typed NPC offer records for the selected quest. An
++-- objective, historical Classic relationship, rounded preview lead, or turn-in
++-- can never supply coordinates here. "Recorded giver" does not assert that
++-- this character can accept the quest today.
++do
++local function coords(x,y)
++    return type(x)=="number" and x>=0 and x<=1 and type(y)=="number" and y>=0 and y<=1 and (x~=0 or y~=0)
 +end
-+local function field(t,k)
-+    if plain(t) and type(t)=="table" then local v=t[k];if plain(v) then return v end end
++local function chart(map)
++    if not id(map) then return end
++    local info=call(C_Map and C_Map.GetMapInfo,map)
++    local kind,name=field(info,"mapType"),caption(field(info,"name"))
++    local own=field(info,"mapID")
++    if not name or own~=nil and own~=map then return end
++    if kind==3 or kind==4 or kind==5 or kind==2 and map>=1453 and map<=1458 then
++        return name
++    end
 +end
-+local function id(x) return plain(x) and type(x)=="number" and x>0 and x<2147483648 and x%1==0 end
-+local function caption(x)
-+    if plain(x) and type(x)=="string" and #x>0 and #x<=240 and not x:find("[%z\1-\31\127]") then return x end
++local function raceID()
++    if type(UnitRace)~="function" then return end
++    local ok,_,_,race=pcall(UnitRace,"player")
++    return ok and id(race) and race or nil
 +end
-+local function fold(x)
-+    return x:lower():gsub("’","'"):gsub("‘","'"):gsub("[%s%p]+"," "):gsub("^ ",""):gsub(" $","")
++local function allows(q,side)
++    local d=(AT.ForeverLevelGuideQuests or {})[q]
++    local mask=caption(field(d,5))
++    if mask and not (mask:match("^0+$") or #mask==16 and mask:match("^[fF]+$")) then
++        local race=raceID()
++        if not race then return nil end
++        if call(AT.QuestCatalogRaceAllows,mask,race,side)~=true then return false end
++    end
++    local classes=call(AT.GetLevelingGuideClassMask,q,d)
++    if type(classes)=="number" and classes>0 and classes<2^53 and classes%1==0 then
++        local class=call(AT.ReadLevelGuideClassIdentity)
++        if not id(class) or class>53 then return nil end
++        if math.floor(classes/2^(class-1))%2~=1 then return false end
++    end
++    return true
 +end
-+local function internal(q,name)
-+    -- Explicit source tags only. Genuine "Test of Lore" and "Target Dummy"
-+    -- must stay searchable. Diagnostics are isolated, never chain members.
-+    local n=name:lower():match("^%s*(.*)$")
-+    return (AT.QuestSearchInternal or {})[q]==true or n:match("^<unused>") or n:match("^<nyi>")
-+        or n:match("^<test>") or n:match("^%[never used%]") or n:match("^<txt>")
-+end
-+local function titleOrder(a,b)
-+    if a.normalized~=b.normalized then return a.normalized<b.normalized end
-+    return a.id<b.id
-+end
-+local function zoneOrder(a,b)
-+    if a.key=="unknown" or b.key=="unknown" then return a.key~=b.key and b.key=="unknown" end
-+    if a.label~=b.label then return a.label<b.label end
-+    return a.key<b.key
-+end
-+local unknown="Unsorted"
-+local cache
-+local function build()
-+    if cache then return cache end
-+    local base=AT.ForeverLevelGuideQuests or {}
-+    local supplemental,nextFor,older=AT.QuestSearchObservedQuests or {},AT.QuestSearchObservedNext or {},AT.QuestSearchOlder or {}
-+    if AT.GetQuestSearchSupplement then supplemental,nextFor,older=AT.GetQuestSearchSupplement() end
-+    local ids={}
-+    for k in pairs(base) do if id(k) then ids[k]=true end end
-+    for k in pairs(supplemental) do if id(k) then ids[k]=true end end
-+    local classify=call(AT.GetLevelGuideQuestSearchZoneResolver)
-+    local ordered,byID,byZone,zones={},{},{},{}
-+    for q in pairs(ids) do
-+        local live,old=supplemental[q],base[q]
-+        local name=caption(field(live,1)) or caption(field(old,9))
-+        if name then
-+            local development=not not internal(q,name)
-+            local area=field(live,3) or field(old,3)
-+            -- This is a catalog association, not a pickup, entry or reachability claim.
-+            local place=call(classify,area,q)
-+            local key,label=caption(field(place,"key")),caption(field(place,"label"))
-+            if not key or not label then
-+                local linked=call(AT.ForeverDungeonsForQuest,q)
-+                if type(linked)=="table" and #linked==1 then
-+                    local dungeon=caption(field(linked,1))
-+                    if dungeon then key,label="dungeon:"..fold(dungeon),dungeon end
-+                end
-+            end
-+            if development then key,label="internal","Internal catalog records" end
-+            key,label=key or "unknown",label or unknown
-+            local level=field(live,2) or field(old,2)
-+            if not id(level) then level=nil end
-+            local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,
-+                source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
-+            byID[q]=row
-+            if not development then
-+                ordered[#ordered+1]=row
-+                local group=byZone[key]
-+                if not group then group={key=key,label=label,hits={}};byZone[key]=group;zones[#zones+1]=group end
-+                group.hits[#group.hits+1]=row
-+            end
++local function nativeContact(q,row,side)
++    local w=(AT.ForeverObservedOfferContacts or {})[q]
++    if not w or w[3]~=side or w[5]~=row.title then return end
++    if type(GetBuildInfo)~="function" then return end
++    local ok,version,b=pcall(GetBuildInfo)
++    local build=plain(b) and tonumber(b)
++    local locale=call(GetLocale)
++    if not (ok and plain(version) and version=="1.60.1" and build and build>=w[6] and
++        (build==71139 or build==71309 or build==71346) and (locale=="enUS" or locale=="enGB")) then return end
++    local matches=call(C_QuestLog and C_QuestLog.GetQuestsOnMap,w[2])
++    if type(matches)~="table" or #matches>2000 then return end
++    local here
++    for _,r in ipairs(matches) do
++        if field(r,"questID")==q then
++            local x,y=field(r,"x"),field(r,"y")
++            local who=field(r,"questGiverName")
++            if not (field(r,"isQuestStart")==true and field(r,"inProgress")==false and field(r,"mapID")==w[2]
++                and call(AT.LevelGuideMapOfferOwnsChart,r,w[2],w[2])==true and plain(r.questGiverName)
++                and (who==nil or who==w[4]) and coords(x,y) and math.abs(x-w[7])+math.abs(y-w[8])<=.004
++                and plain(r.isHidden) and plain(r.isAccountCompleted) and plain(r.isOnQuest)
++                and not (field(r,"isHidden") or field(r,"isAccountCompleted") or field(r,"isOnQuest"))) then return end
++            if here and (math.abs(here[2]-x)+math.abs(here[3]-y)>.0001) then return end
++            here={w[2],x,y,side,w[1],w[4],0}
 +        end
 +    end
-+    -- An empty search is a true zone directory. Named results retain exact
-+    -- title/prefix/substring/term order, then title and quest ID for ties.
-+    table.sort(zones,zoneOrder)
-+    table.sort(ordered,titleOrder)
-+    local directory={}
-+    for _,group in ipairs(zones) do
-+        table.sort(group.hits,titleOrder);group.count=#group.hits
-+        for _,row in ipairs(group.hits) do directory[#directory+1]=row end
++    return here
++end
++function AT.GetLevelGuideQuestSearchGivers(q)
++    local row=id(q) and build().byID[q]
++    if not row then return end
++    local previewMap=row.previewMap
++    local label=chart(previewMap)
++    local data={options={},previewMap=label and previewMap or nil,previewName=label,owner=player()}
++    if row.source=="internal" then data.reason="internal";data.previewMap=nil;return data end
++    local f=call(UnitFactionGroup,"player")
++    local side=f=="Alliance" and 1 or f=="Horde" and 2
++    if not (data.owner and side) then data.reason="character";return data end
++    local compatible=allows(q,side)
++    if compatible~=true then data.reason=compatible==false and "restricted" or "character";return data end
++
++    local db=AT.NQTDB or {}
++    if field(AT.LevelGuideItemStarts,q) or field(db.ItemStarterWitnesses,q) then
++        data.reason="item";return data
 +    end
-+    local byNode,seen,unresolved={},{},{}
-+    local function edge(from,to,kind,group)
-+        if not id(from) or not id(to) then return end
-+        if from==to then unresolved[from]=true;return end
-+        if not byID[from] or not byID[to] or byID[from].source=="internal" or byID[to].source=="internal" then
-+            if byID[from] then unresolved[from]=true end;if byID[to] then unresolved[to]=true end
++    local items=AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}
++    local extra=AT.LevelGuideMoreOffers and AT.LevelGuideMoreOffers[q] or {}
++    local authored=db.Starts and db.Starts[q] or {}
++    local opposing={}
++    for _,src in ipairs({items,extra,authored}) do
++        for _,r in ipairs(src) do
++            if r[4]==3-side and (r[7]==nil or r[7]==0) and id(r[5]) then opposing[r[5]]=true end
++        end
++    end
++    local object,other,invalid
++    local function offer(r,provenance)
++        local map,x,y,sideOf,npc,name,kind=unpack(r)
++        if sideOf~=0 and sideOf~=side then
++            if sideOf==3-side then other=true end
 +            return
 +        end
-+        local k=from..":"..to..":"..kind..":"..(group or "")
-+        if seen[k] then return end;seen[k]=true
-+        local e={from=from,to=to,kind=kind,group=group,
-+            witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
-+        for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
-+    end
-+    local hard={}
-+    local function prerequisite(from,to,k,g)
-+        if id(from) and id(to) and byID[from] and byID[to] then hard[from..":"..to]=true end
-+        edge(from,to,k,g)
-+    end
-+    local db=AT.NQTDB or {}
-+    for to,list in pairs(db.RecordedStartPrerequisites or {}) do
-+        for _,from in ipairs(list) do prerequisite(from,to,"hard_all") end
-+    end
-+    for _,e in ipairs(call(AT.GetLevelGuideQuestSearchDungeonEdges) or {}) do
-+        prerequisite(e.from,e.to,e.kind,e.group)
-+    end
-+    for _,e in ipairs(call(AT.GetLevelGuideQuestSearchOutdoorEdges) or {}) do
-+        prerequisite(e.from,e.to,e.kind,e.group)
-+    end
-+    if AT.GetLevelGuideCampaignRule then
-+        for to,d in pairs(base) do
-+            local rule=AT.GetLevelGuideCampaignRule(to,d)
-+            if rule and rule[7] then
-+                for _,from in ipairs(rule[7]) do prerequisite(from,to,"hard_all") end
-+            end
++        if kind==1 then object=true;return end
++        if kind~=0 and kind~=nil or not id(npc) or not caption(name) or not coords(x,y) then return end
++        if sideOf==0 and opposing[npc] then other=true;return end
++        local area=chart(map)
++        if not area then invalid=true;return end
++        for _,g in ipairs(data.options) do
++            -- Repeated or translated captures of the same actor at the
++            -- same spot are one choice. Keep genuinely distinct locations.
++            if g.map==map and g.npc==npc and math.abs(x-g.x)+math.abs(y-g.y)<=.004 then return end
 +        end
++        data.options[#data.options+1]={map=map,x=x,y=y,npc=npc,name=name,area=area,source=provenance}
 +    end
-+    -- Exact client nextQuestId is order evidence, not an unlock requirement.
-+    -- If a more recent record names an alternative, never silently stitch an older link onto it.
-+    local related={}
-+    local different=AT.QuestSearchDifferentEligibility or {}
-+    local heldBack=AT.QuestSearchUnpaired or {}
-+    local function rel(a,b)
-+        if not byID[a] or not byID[b] or byID[a].source=="internal" or byID[b].source=="internal" then return end
-+        related[a]=related[a] or {};related[b]=related[b] or {}
-+        related[a][b]=true;related[b][a]=true
++    for _,src in ipairs({items,extra,authored}) do
++        for _,r in ipairs(src) do offer(r,"recorded") end
 +    end
-+    for to,list in pairs(db.GuideChainPredecessors or {}) do
-+        for _,from in ipairs(list) do
-+            if not hard[from..":"..to] then
-+                if heldBack[from]==to then unresolved[from]=true
-+                elseif different[from]==to or id(nextFor[from]) and nextFor[from]~=to then rel(from,to)
-+                else edge(from,to,"sequence") end
-+            end
-+        end
++    if #data.options==0 and not (other or object or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
++        local native=nativeContact(q,row,side)
++        if native then offer(native,"current") end
 +    end
-+    for from,to in pairs(nextFor) do
-+        if heldBack[from]==to then unresolved[from]=true
-+        elseif different[from]==to then rel(from,to)
-+        elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end
++    table.sort(data.options,function(a,b)
++        if a.area~=b.area then return a.area<b.area end
++        if a.map~=b.map then return a.map<b.map end
++        if a.name~=b.name then return a.name<b.name end
++        if a.npc~=b.npc then return a.npc<b.npc end
++        if a.x~=b.x then return a.x<b.x end
++        return a.y<b.y
++    end)
++    if #data.options==0 then
++        data.reason=(object or field(AT.LevelGuideWorldStartAreas,q)) and "object" or other and "faction"
++            or invalid and "chart" or "missing"
 +    end
-+    cache={ordered=ordered,directory=directory,byZone=byZone,byID=byID,zones=zones,byNode=byNode,related=related,unresolved=unresolved}
-+    return cache
++    return data
++end
 +end
 +
-+local function rowCopy(x)
-+    return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild}
-+end
-+function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit)
-+    local c=build()
-+    if not plain(query) or type(query)~="string" then query="" end
-+    local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
-+    local literal=tonumber(input:match("^#?(%d+)$"))
-+    local normalized=fold(input)
-+    if not plain(zoneKey) or type(zoneKey)~="string" or zoneKey=="all" then zoneKey=nil end
-+    if not plain(offset) or type(offset)~="number" or offset~=offset or offset<0 then offset=0 end
-+    if not plain(limit) or type(limit)~="number" or limit~=limit or limit<1 then limit=40 end
-+    offset=math.min(100000,math.floor(offset));limit=math.min(100,math.floor(limit))
-+    local bands={{},{},{},{}}
-+    local total=0
-+    local terms={}
-+    for t in normalized:gmatch("%S+") do terms[#terms+1]=t end
-+    local function check(row)
-+        if zoneKey and zoneKey~=row.zoneKey then return end
-+        if row.source=="internal" and row.id~=literal then return end
-+        local score
-+        if literal then if row.id==literal then score=1 end
-+        elseif normalized~="" then
-+            if row.normalized==normalized then score=1
-+            elseif row.normalized:sub(1,#normalized)==normalized then score=2
-+            elseif row.normalized:find(normalized,1,true) then score=3
-+            else
-+                local all=true
-+                for _,t in ipairs(terms) do if not row.normalized:find(t,1,true) then all=false;break end end
-+                if all and #terms>0 then score=4 end
-+            end
-+        end
-+        if score then total=total+1;local b=bands[score];b[#b+1]=row end
-+    end
-+    local group=zoneKey and c.byZone[zoneKey]
-+    local bucket=group and group.hits or not zoneKey and c.directory or {}
-+    local found,i={},0
-+    if literal then local q=c.byID[literal];if q then check(q) end
-+    elseif input=="" then
-+        total=#bucket
-+        for j=offset+1,math.min(total,offset+limit) do found[#found+1]=rowCopy(bucket[j]) end
-+    else
-+        for _,q in ipairs(zoneKey and bucket or c.ordered) do check(q) end
-+    end
-+    for _,b in ipairs(bands) do
-+        for _,x in ipairs(b) do
-+            i=i+1
-+            if i>offset and #found<limit then found[#found+1]=rowCopy(x) end
-+            if #found==limit then break end
-+        end
-+        if #found==limit then break end
-+    end
-+    local zones={}
-+    for i,z in ipairs(c.zones) do zones[i]={key=z.key,label=z.label,count=z.count} end
-+    return {rows=found,total=total,zones=zones,catalogCount=#c.ordered,
-+        exactMatchID=offset==0 and bands[1][1] and bands[1][1].id or nil}
-+end
-+
-+local ownerKey,ownerRef,turnInEvidence
-+local function player()
-+    local guid=call(UnitGUID,"player")
-+    if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") then return guid end
-+end
-+function AT.GetLevelGuideQuestSearchSnapshot()
-+    local guid=player()
-+    if not guid then return {logged={},completed={},status={}} end
-+    if ownerKey~=guid or ownerRef~=AT.char then ownerKey,ownerRef,turnInEvidence=guid,AT.char,{} end
-+    local q=C_QuestLog
-+    local active,paid={},call(AT.ReadLevelGuideQuestSearchHistory)
-+    local list
-+    if type(paid)~="table" then paid={};list=call(q and q.GetAllCompletedQuestIDs) end
-+    if type(list)=="table" then
-+        for k,v in pairs(list) do
-+            if id(v) then paid[v]=true
-+            elseif plain(v) and v==true and id(k) then paid[k]=true end
-+        end
-+    end
-+    for k in pairs(turnInEvidence) do paid[k]=true end
-+    local count=call(q and q.GetNumQuestLogEntries)
-+    if type(count)=="number" and count>=0 and count<=1000 then
-+        for idx=1,math.floor(count) do
-+            local row=call(q and q.GetInfo,idx);local n=field(row,"questID")
-+            if id(n) and field(row,"isHeader")~=true and field(row,"isHidden")~=true then
-+                local done=call(q and q.ReadyForTurnIn,n)
-+                local bit=field(row,"isComplete")
-+                local failed=bit==-1 or field(row,"isFailed")==true or call(q and q.IsFailed,n)==true
-+                active[n]=failed and "failed" or (done==true or done~=false and (bit==true or bit==1)) and "ready" or "in_progress"
-+            end
-+        end
-+    end
-+    return {guid=guid,owner=AT.char,logged=active,completed=paid,status={}}
-+end
-+function AT.NoteLevelGuideQuestSearchTurnIn(q)
-+    local guid=player()
-+    if not guid or not id(q) then return end
-+    if ownerKey~=guid or ownerRef~=AT.char then ownerKey,ownerRef,turnInEvidence=guid,AT.char,{} end
-+    turnInEvidence[q]=true
-+end
-+local function progress(q,s)
-+    if not s then return "unknown" end
-+    local active=s.logged[q]
-+    if active then return active end
-+    -- If the log index is temporarily incomplete, a positive native exact
-+    -- held witness still takes precedence over old completion history.
-+    local api=C_QuestLog
-+    if call(api and api.IsOnQuest,q)==true then
-+        if call(api.IsFailed,q)==true then return "failed" end
-+        return call(api.ReadyForTurnIn,q)==true and "ready" or "in_progress"
-+    end
-+    if s.completed[q] or field(field(s.owner,"levelGuideTurnIns"),q)==true then return "completed" end
-+    local cached=s.status[q]
-+    if cached then return cached end
-+    local fn=AT.ReadLevelGuideQuestSearchFlag or C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
-+    local yes=call(fn,q)
-+    if yes==nil then yes=call(_G.IsQuestFlaggedCompleted,q) end
-+    local state=yes==true and "completed" or yes==false and "not_completed" or "unknown"
-+    s.status[q]=state
-+    return state
-+end
-+function AT.GetLevelGuideQuestSearchChain(q,snapshot)
-+    if not id(q) then return end
-+    local c=build()
-+    if not c.byID[q] then return end
-+    local ids,have,allEdges,got={q},{[q]=true},{},{}
-+    local partial=false
-+    for _,v in ipairs(ids) do
-+        if c.unresolved[v] then partial=true end
-+        for _,e in ipairs(c.byNode[v] or {}) do
-+            if not got[e] then got[e]=true;allEdges[#allEdges+1]=e end
-+            local n=e.from==v and e.to or e.from
-+            if not have[n] then have[n]=true;ids[#ids+1]=n end
-+        end
-+    end
-+    table.sort(ids)
-+    table.sort(allEdges,function(a,b) if a.from~=b.from then return a.from<b.from end
-+        if a.to~=b.to then return a.to<b.to end
-+        return a.kind<b.kind end)
-+    local incoming,outgoing,depth,roots={},{},{},{}
-+    for _,v in ipairs(ids) do incoming[v]=0;outgoing[v]={} end
-+    for _,e in ipairs(allEdges) do
-+        incoming[e.to]=incoming[e.to]+1
-+        outgoing[e.from][#outgoing[e.from]+1]=e.to
-+    end
-+    for _,v in ipairs(ids) do if incoming[v]==0 then roots[#roots+1]=v;depth[v]=0 end end
-+    local ordered={}
-+    for _,v in ipairs(roots) do
-+        ordered[#ordered+1]=v
-+        for _,n in ipairs(outgoing[v]) do
-+            depth[n]=math.max(depth[n] or 0,depth[v]+1)
-+            incoming[n]=incoming[n]-1
-+            if incoming[n]==0 then roots[#roots+1]=n end
-+        end
-+    end
-+    local cyclic=#ordered<#ids
-+    if cyclic then
-+        local displayed={}
-+        for _,v in ipairs(ordered) do displayed[v]=true end
-+        for _,v in ipairs(ids) do if not displayed[v] then ordered[#ordered+1]=v;depth[v]=nil end end
-+    end
-+    local s=snapshot or AT.GetLevelGuideQuestSearchSnapshot()
-+    if not plain(s) or type(s)~="table" or not field(s,"guid") or player()~=s.guid or s.owner~=AT.char or type(s.logged)~="table"
-+        or type(s.completed)~="table" or type(s.status)~="table" then s=nil end
-+    local nodes,edges,relatedSet,current,nCurrent={},{},{},nil,0
-+    for _,v in ipairs(ordered) do
-+        local row=rowCopy(c.byID[v])
-+        row.status,row.depth,row.selected=row.source=="internal" and "unknown" or progress(v,s),depth[v],v==q
-+        nodes[#nodes+1]=row
-+        if row.status=="in_progress" or row.status=="ready" then current=v;nCurrent=nCurrent+1 end
-+        for key in pairs(c.related[v] or {}) do if not have[key] then relatedSet[key]=true end end
-+    end
-+    for _,e in ipairs(allEdges) do edges[#edges+1]={from=e.from,to=e.to,kind=e.kind,group=e.group,witnessBuild=e.witnessBuild} end
-+    local related={}
-+    for v in pairs(relatedSet) do related[#related+1]=rowCopy(c.byID[v]) end
-+    table.sort(related,function(a,b)return a.id<b.id end)
-+    return {nodes=nodes,edges=edges,currentQuestID=nCurrent==1 and current or nil,related=related,
-+        chainCoverage=(partial or cyclic) and "partial" or #edges==0 and "unknown" or "connected",hasCycle=cyclic}
-+end
+ function AT.GetLevelGuideQuestSearchSnapshot()
+     local guid=player()
+     if not guid then return {logged={},completed={},status={}} end
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1783
-+## Version: 1.5.1784
+-## Version: 1.5.1784
++## Version: 1.5.1785
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -90,6 +90,9 @@
- LevelingActivityPlanner.lua
- LevelGuidePlanBoard.lua
- LevelGuideBatchView.lua
-+QuestSearchObservedQuests.lua
-+LevelGuideQuestSearchData.lua
-+LevelGuideQuestSearch.lua
- LevelGuide.lua
- TownServices.lua
- DungeonPosition.lua
---- /dev/null
-+++ b/NQT/QuestSearchObservedQuests.lua
-@@ -0,0 +1,547 @@
-+-- Data from Efficient Games (https://efficient.games), CC BY 4.0.
-+-- https://creativecommons.org/licenses/by/4.0/
-+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf
-+-- enUS 1.60.1 builds 70532, 70790, 70840, 70862, 70888, 70938, 70959, 71037, 71091, 71139, 71309, 71346.
-+-- Adapted: deduplicated names, levels, AreaTable associations and observed order.
-+-- QuestSort IDs are not areas. A positive nextQuestId indicates order, not
-+-- eligibility. The #5482 self-edge is retained only to flag incomplete evidence.
-+-- Only build these supplemental tables on first search, not on every login.
-+local _,AT=...
-+function AT.GetQuestSearchSupplement()
-+    AT.QuestSearchInternal={
-+        [1]=true,[73]=true,[137]=true,[241]=true,[242]=true,[259]=true,[352]=true,[406]=true,
-+        [462]=true,[497]=true,[534]=true,[548]=true,[807]=true,[810]=true,[814]=true,[820]=true,
-+        [839]=true,[856]=true,[946]=true,[988]=true,[989]=true,[1155]=true,[1156]=true,[1157]=true,
-+        [1158]=true,[1161]=true,[1162]=true,[1163]=true,[1277]=true,[1278]=true,[1279]=true,[1280]=true,
-+        [1290]=true,[1291]=true,[1292]=true,[1293]=true,[1294]=true,[1295]=true,[1296]=true,[1297]=true,
-+        [1298]=true,[1299]=true,[1300]=true,[1441]=true,[1460]=true,[1461]=true,[1533]=true,[1659]=true,
-+        [1660]=true,[1662]=true,[1663]=true,[1664]=true,[2868]=true,[2971]=true,[3023]=true,[3064]=true,
-+        [3241]=true,[3383]=true,[3384]=true,[3401]=true,[3403]=true,[3404]=true,[3405]=true,[3422]=true,
-+        [3423]=true,[3424]=true,[3425]=true,[3482]=true,[3515]=true,[3529]=true,[3622]=true,[3885]=true,
-+        [4299]=true,[4323]=true,[4541]=true,[4905]=true,[5101]=true,[5205]=true,[5207]=true,[5208]=true,
-+        [5209]=true,[5506]=true,[5512]=true,[5516]=true,[5520]=true,[5523]=true,[5530]=true,[5532]=true,
-+        [5653]=true,[5659]=true,[5666]=true,[5667]=true,[5669]=true,[5670]=true,[5671]=true,[5685]=true,
-+        [5686]=true,[5687]=true,[5688]=true,[5691]=true,[5692]=true,[5693]=true,[5701]=true,[5704]=true,
-+        [5705]=true,[5706]=true,[5707]=true,[5708]=true,[6003]=true,[6165]=true,[6201]=true,[6841]=true,
-+        [6842]=true,[7069]=true,[7681]=true,[7682]=true,[7869]=true,[7870]=true,[7904]=true,[8230]=true,
-+        [8247]=true,[8248]=true,[8444]=true,[8445]=true,[8458]=true,[8459]=true,[9031]=true,[9411]=true,
-+        [9412]=true,[9413]=true,[9414]=true,[60863]=true,[60864]=true,[60865]=true,[60866]=true,[60868]=true,
-+        [63769]=true,[92480]=true,[94049]=true,[94559]=true,
-+    }
-+    -- Explicit non-overlapping race masks: related records, not personal sequence.
-+    AT.QuestSearchDifferentEligibility={
-+        [91610]=89015,[94013]=6101,[94494]=1530,[94913]=5930,[94914]=5929,[94978]=6101,[94979]=6101,[95955]=95913,
-+        [98341]=98342,
-+    }
-+    AT.QuestSearchUnpaired={
-+        [810]=811,[988]=995,[989]=994,[1288]=1289,[3515]=3516,[5666]=5664,[5667]=5664,[5669]=5668,
-+        [5670]=5668,[5671]=5668,[5686]=5685,[5692]=5691,[5706]=5704,[5708]=5707,[6963]=6983,[7062]=7063,
-+        [7490]=7491,[7785]=7786,[8904]=8979,[9250]=9251,[85442]=85441,[92727]=92727,[93160]=93161,[93172]=93161,
-+        [94049]=6101,[95555]=95556,[96265]=96266,
-+    }
-+    AT.QuestSearchPriorWitness={
-+        [12]=71139,[13]=71139,[80]=71309,[86]=71309,[130]=71139,[135]=71309,[136]=71139,[148]=71309,
-+        [154]=71309,[218]=71309,[262]=71309,[265]=71309,[266]=71309,[285]=71309,[298]=71139,[319]=71309,
-+        [328]=71309,[389]=71309,[395]=71309,[415]=71309,[419]=71309,[436]=71139,[458]=71309,[468]=71139,
-+        [475]=71309,[476]=71309,[511]=71309,[514]=71139,[561]=71309,[594]=71139,[726]=71309,[727]=71309,
-+        [730]=71309,[739]=71309,[757]=71309,[777]=71309,[783]=71139,[918]=71309,[955]=71309,[966]=71309,
-+        [973]=71309,[1001]=71309,[1065]=71139,[1126]=71309,[1239]=71309,[1363]=71309,[1398]=71139,[1456]=71037,
-+        [1469]=71309,[1478]=71309,[1512]=71309,[1640]=71309,[1679]=71139,[1684]=71309,[1686]=71139,[1688]=71309,
-+        [1702]=71309,[1703]=71309,[1758]=71309,[1784]=71309,[1803]=71309,[1819]=71309,[1823]=71309,[1841]=71309,
-+        [1859]=71309,[1879]=71309,[1898]=71309,[1919]=71309,[1950]=71309,[1953]=71309,[1959]=71309,[1963]=71309,
-+        [2218]=71139,[2279]=71309,[2378]=71139,[2379]=71139,[2479]=71037,[2622]=71309,[2661]=71309,[2743]=71309,
-+        [2783]=71309,[2869]=71309,[2870]=71309,[2934]=71309,[2949]=71309,[2963]=71309,[3125]=71139,[3130]=71309,
-+        [3377]=71309,[3379]=71309,[3448]=71139,[3453]=71309,[3518]=71309,[3625]=71309,[3627]=71309,[3824]=71309,
-+        [3904]=71139,[4127]=71309,[4128]=71309,[4131]=71309,[4185]=71309,[4342]=71309,[4489]=71309,[4493]=71139,
-+        [4783]=71309,[4784]=71309,[4967]=71309,[4968]=71139,[4969]=71309,[5023]=71309,[5085]=71309,[5216]=71309,
-+        [5219]=71309,[5228]=71309,[5230]=71309,[5233]=71309,[5245]=71139,[5264]=71139,[5464]=71309,[5533]=71139,
-+        [5626]=71309,[5742]=71309,[5926]=71309,[5927]=71309,[5928]=71139,[5929]=71309,[5932]=71139,[6066]=71309,
-+        [6072]=71037,[6082]=71309,[6124]=71309,[6147]=71309,[6361]=71139,[6568]=71309,[7222]=71309,[7383]=71309,
-+        [7602]=71309,[7790]=71309,[8256]=71309,[8314]=71309,[8331]=71139,[8411]=71309,[8424]=71309,[8871]=71309,
-+        [8874]=71309,[8926]=71309,[8932]=71309,[8933]=71309,[8934]=71309,[8935]=71309,[8938]=71309,[8939]=71309,
-+        [8941]=71309,[8955]=71309,[8956]=71309,[8957]=71309,[8958]=71309,[8964]=71309,[8986]=71309,[8987]=71309,
-+        [9016]=71139,[9032]=71309,[9063]=71309,[79945]=71309,[79963]=71309,[81885]=71309,[84165]=71309,[84168]=71309,
-+        [84170]=71309,[84171]=71309,[84173]=71309,[84176]=71309,[84180]=71139,[84184]=71309,[84185]=71309,[84189]=71309,
-+        [86752]=71309,[86927]=71309,[89038]=71309,[91569]=71309,[92702]=71309,[92844]=71309,[92893]=71309,[93016]=71309,
-+        [93062]=71309,[93089]=71139,[93173]=71309,[93450]=71309,[93461]=71309,[93567]=71309,[93601]=71139,[94369]=71309,
-+        [94497]=71309,[94503]=71309,[94892]=71139,[94946]=71139,[94947]=71309,[94997]=71139,[95147]=71309,[95196]=71139,
-+        [95283]=71309,[95751]=70938,[95957]=71309,[96264]=71309,[96992]=71309,[97178]=71309,[97183]=71309,[98190]=71309,
-+        [98322]=71309,[98391]=71309,
-+    }
-+    local quests={
-+        [259]={"<UNUSED>",nil,nil},
-+        [946]={"<UNUSED>",nil,nil},
-+        [1036]={"Avast Ye, Scallywag",60,33},
-+        [1279]={"<nyi> <TXT>The Centaur Hoofprints",nil,nil},
-+        [1280]={"<nyi> <TXT>The Centaur Hoofprints",nil,15},
-+        [1291]={"<nyi> <TXT> Centaur Hoofprints",nil,nil},
-+        [1292]={"<nyi><TXT> Centaur Hoofprints",nil,15},
-+        [1293]={"<nyi> <TXT> Centaur Hoofprints",nil,15},
-+        [1294]={"<nyi> <TXT>Centaur Sympathies",nil,15},
-+        [1295]={"<nyi> <TXT> Course of Action",nil,15},
-+        [1296]={"<nyi> <TXT> Course of Action",nil,15},
-+        [1297]={"<nyi> <TXT> Course of Action",nil,15},
-+        [1298]={"<nyi> <TXT> Thrall's Dirty Work",nil,nil},
-+        [1299]={"<nyi> <TXT> Thrall's Dirty Work",nil,nil},
-+        [1300]={"<nyi> <TXT> Lorn Grim Totem",nil,nil},
-+        [4295]={"Rocknot's Ale",1,1584},
-+        [4541]={"<NYI> <TXT>",nil,nil},
-+        [4621]={"Avast Ye, Admiral!",60,33},
-+        [4905]={"<UNUSED>",nil,nil},
-+        [5063]={"Cap of the Scarlet Savant",60,618},
-+        [5068]={"Breastplate of Bloodthirst",60,618},
-+        [5519]={"The Gordok Ogre Suit",60,2557},
-+        [5524]={"Chromatic Mantle of the Dawn",60,28},
-+        [5532]={"<NYI> <TXT> Ring of the Dawn",58,139},
-+        [5667]={"<UNUSED>",15,nil},
-+        [5670]={"<NYI> A Blessing of Light",15,nil},
-+        [5685]={"<NYI> <TXT> The Light Protects You",25,nil},
-+        [5708]={"<NYI> Flirting With Darkness",35,nil},
-+        [6201]={"<UNUSED> The Legacy of the Ashbringer",65,2017},
-+        [6841]={"<UNUSED>",55,1497},
-+        [6843]={"Da Foo",nil,nil},
-+        [7069]={"<UNUSED>",nil,nil},
-+        [7491]={"For All To See",60,1637},
-+        [7493]={"The Journey Has Just Begun",60,1637},
-+        [7869]={"test quest - do not use",nil,nil},
-+        [7870]={"test quest2 - do not use",nil,nil},
-+        [7938]={"Your Fortune Awaits You...",60,nil},
-+        [8115]={"Control Five Bases",60,3358},
-+        [8122]={"Take Five Bases",60,3358},
-+        [8230]={"Collin's Test Quest",nil,nil},
-+        [8247]={"<UNUSED>",nil,nil},
-+        [8248]={"<UNUSED>",nil,nil},
-+        [8316]={"Armaments of War",60,1377},
-+        [8376]={"Armaments of War",60,1377},
-+        [8377]={"Armaments of War",60,1377},
-+        [8378]={"Armaments of War",60,1377},
-+        [8380]={"Armaments of War",60,1377},
-+        [8381]={"Armaments of War",60,1377},
-+        [8382]={"Armaments of War",60,1377},
-+        [8484]={"The Brokering of Peace",60,1769},
-+        [8856]={"Desert Survival Kits",nil,1377},
-+        [8951]={"Anthion's Parting Words",60,1537},
-+        [9000]={"Saving the Best for Last",60,1537},
-+        [9001]={"Saving the Best for Last",60,1537},
-+        [9002]={"Saving the Best for Last",60,1537},
-+        [9004]={"Saving the Best for Last",60,1537},
-+        [9005]={"Saving the Best for Last",60,1537},
-+        [9006]={"Saving the Best for Last",60,1537},
-+        [9008]={"Saving the Best for Last",60,1637},
-+        [9009]={"Saving the Best for Last",60,1637},
-+        [9010]={"Saving the Best for Last",60,1637},
-+        [9011]={"Saving the Best for Last",60,1637},
-+        [9012]={"Saving the Best for Last",60,1637},
-+        [9013]={"Saving the Best for Last",60,1637},
-+        [9014]={"Saving the Best for Last",60,1637},
-+        [9185]={"Craftsman's Writ - Rugged Armor Kit",60,139},
-+        [9186]={"Craftsman's Writ - Wicked Leather Belt",60,139},
-+        [9205]={"Craftsman's Writ - Plated Armorfish",60,139},
-+        [9233]={"Omarion's Handbook",60,3456},
-+        [9259]={"Traitor to the Bloodsail",60,33},
-+        [9272]={"Dressing the Part",55,33},
-+        [63769]={"[DNT] Holiday Quests Tracker",nil,nil},
-+        [66286]={"Book of Deathstones",60,3456},
-+        [66287]={"Book of Deathstones",60,3456},
-+        [66288]={"Book of Deathstones",60,3456},
-+        [66290]={"Book of Deathstones",60,3456},
-+        [66291]={"Book of Deathstones",60,3456},
-+        [66292]={"Book of Deathstones",60,3456},
-+        [66293]={"Book of Deathstones",60,3456},
-+        [66295]={"Book of Deathstones",60,3456},
-+        [66317]={"Book of Deathstones",60,3456},
-+        [66318]={"Book of Deathstones",60,3456},
-+        [84196]={"Saving the Best for Last",60,1537},
-+        [84201]={"Saving the Best for Last",60,1537},
-+        [84551]={"The Light and How To Swing It",60,2557},
-+        [86326]={"Desert Power",60,3428},
-+        [87362]={"Hope Begins in the Dark",60,nil},
-+        [89224]={"Food Shortage",60,16335},
-+        [89381]={"Pin Cushion",60,16335},
-+        [91736]={"Applejack Still",nil,12},
-+        [92521]={"The Demon Tower",nil,616},
-+        [93686]={"Kum'isha's Endeavors",55,4},
-+        [94399]={"Ravasaur Provisions",60,490},
-+        [96266]={"Secret of the Barrow Deeps",60,618},
-+        [96351]={"Skill Issue",60,616},
-+        [96414]={"Choice Ammunition",60,616},
-+        [96422]={"Dust to Dust",60,616},
-+        [96601]={"CLUCK! CLUCK!",54,nil},
-+        [96654]={"Forever (E)",nil,nil},
-+        [96735]={"Toast!?",nil,nil},
-+        [96915]={"Field of Honor: Week 4",60,3358},
-+        [96916]={"Field of Honor: Week 5",60,3358},
-+        [96917]={"Field of Honor: Week 6",60,16606},
-+        [97235]={"A Ring of Gems",60,618},
-+        [97267]={"Unsullied Owl Statuette",60,16871},
-+        [98685]={"Libram of Binding",60,2557},
-+        [98898]={"Darkspear Islands Clash",49,16606},
-+        [98900]={"Darkspear Islands Clash",59,16606},
-+        [98902]={"Darkspear Islands Clash",60,16606},
-+        [100360]={"You're Hired!",60,44},
-+        [100361]={"You're Hired!",60,17},
-+        [100362]={"Special Deliveries",60,44},
-+        [100363]={"Special Deliveries",60,44},
-+    }
-+    local sequence={
-+        [5]=93,[10]=110,[12]=13,[13]=14,[15]=21,[20]=19,[26]=29,[27]=28,
-+        [28]=30,[29]=272,[30]=31,[35]=37,[37]=45,[39]=59,[40]=35,[45]=71,
-+        [48]=49,[49]=50,[50]=51,[51]=53,[56]=57,[57]=58,[60]=61,[62]=76,
-+        [63]=100,[65]=132,[66]=67,[67]=68,[68]=69,[69]=70,[70]=72,[71]=39,
-+        [72]=74,[74]=75,[75]=78,[78]=79,[79]=80,[80]=97,[84]=87,[85]=86,
-+        [86]=84,[93]=240,[94]=248,[95]=230,[97]=98,[99]=98298,[100]=96,[106]=111,
-+        [107]=112,[110]=113,[111]=107,[118]=119,[120]=121,[124]=126,[129]=130,[130]=131,
-+        [132]=135,[133]=134,[134]=160,[135]=141,[136]=138,[138]=139,[139]=140,[141]=142,
-+        [143]=144,[145]=146,[148]=149,[149]=154,[154]=157,[155]=166,[156]=159,[157]=158,
-+        [158]=156,[159]=133,[160]=251,[161]=274,[173]=221,[174]=175,[175]=177,[177]=181,
-+        [182]=218,[185]=186,[186]=187,[187]=188,[190]=191,[191]=192,[192]=193,[194]=195,
-+        [195]=196,[196]=197,[199]=161,[200]=328,[207]=205,[210]=627,[215]=200,[218]=282,
-+        [221]=222,[222]=223,[225]=227,[227]=228,[228]=229,[229]=231,[230]=262,[232]=238,
-+        [233]=234,[238]=243,[239]=11,[243]=379,[244]=246,[250]=199,[257]=258,[259]=260,
-+        [261]=1052,[262]=265,[265]=266,[266]=453,[268]=323,[269]=270,[270]=321,[271]=531,
-+        [272]=5061,[273]=454,[274]=278,[275]=98283,[276]=277,[277]=275,[278]=280,[279]=281,
-+        [280]=283,[281]=284,[282]=420,[284]=285,[285]=286,[286]=98189,[287]=291,[288]=289,
-+        [289]=290,[290]=292,[292]=293,[294]=295,[295]=296,[298]=301,[299]=98216,[301]=302,
-+        [302]=273,[305]=306,[310]=311,[317]=318,[318]=319,[319]=320,[321]=324,[322]=325,
-+        [323]=269,[324]=322,[325]=55,[328]=329,[329]=330,[330]=331,[335]=336,[337]=538,
-+        [343]=344,[344]=345,[345]=347,[347]=346,[350]=2745,[351]=648,[355]=408,[356]=99156,
-+        [357]=366,[359]=360,[363]=364,[365]=407,[366]=409,[367]=368,[368]=369,[369]=492,
-+        [370]=371,[371]=372,[373]=389,[380]=381,[381]=382,[382]=383,[389]=391,[391]=392,
-+        [392]=393,[393]=350,[394]=395,[395]=396,[401]=252,[405]=357,[409]=411,[413]=414,
-+        [415]=413,[419]=417,[421]=422,[422]=423,[423]=424,[424]=99,[427]=370,[428]=429,
-+        [429]=430,[430]=91920,[434]=394,[435]=449,[436]=297,[437]=438,[438]=439,[439]=443,
-+        [440]=441,[441]=530,[443]=444,[446]=448,[447]=450,[448]=442,[449]=3221,[450]=451,
-+        [453]=268,[458]=459,[460]=461,[461]=491,[463]=276,[464]=465,[465]=474,[467]=466,
-+        [468]=455,[469]=484,[473]=464,[475]=476,[476]=483,[477]=478,[478]=481,[479]=480,
-+        [481]=482,[482]=479,[483]=486,[484]=471,[485]=836,[495]=518,[496]=499,[500]=504,
-+        [501]=502,[503]=506,[506]=507,[507]=508,[509]=513,[510]=512,[511]=514,[513]=515,
-+        [514]=525,[515]=517,[517]=524,[518]=519,[519]=520,[520]=521,[522]=523,[525]=537,
-+        [526]=322,[527]=528,[528]=529,[529]=532,[532]=539,[533]=503,[536]=559,[538]=540,
-+        [539]=541,[540]=542,[541]=550,[544]=545,[551]=554,[552]=553,[559]=560,[560]=561,
-+        [561]=562,[562]=563,[568]=569,[570]=572,[571]=573,[572]=571,[574]=202,[577]=628,
-+        [578]=601,[581]=582,[588]=589,[589]=591,[594]=630,[595]=597,[597]=599,[599]=604,
-+        [601]=602,[603]=610,[604]=608,[605]=600,[606]=607,[607]=609,[610]=611,[615]=8554,
-+        [616]=578,[624]=625,[625]=626,[627]=622,[631]=632,[632]=633,[633]=634,[638]=639,
-+        [639]=640,[641]=643,[642]=651,[643]=644,[644]=645,[645]=646,[649]=650,[650]=77,
-+        [651]=652,[653]=687,[654]=864,[655]=672,[658]=657,[659]=658,[660]=661,[665]=666,
-+        [666]=668,[668]=669,[669]=670,[672]=674,[674]=675,[675]=701,[676]=677,[677]=678,
-+        [678]=679,[686]=689,[687]=692,[688]=687,[694]=695,[695]=696,[696]=697,[698]=699,
-+        [699]=1422,[701]=702,[707]=738,[710]=711,[711]=712,[713]=714,[718]=733,[720]=721,
-+        [721]=722,[722]=723,[723]=724,[725]=726,[726]=762,[727]=735,[728]=736,[730]=729,
-+        [731]=741,[732]=717,[734]=777,[735]=737,[736]=737,[738]=739,[739]=704,[741]=942,
-+        [749]=751,[750]=780,[752]=753,[753]=755,[755]=757,[757]=763,[760]=98435,[767]=771,
-+        [772]=773,[773]=775,[775]=776,[777]=778,[782]=793,[783]=7,[784]=825,[785]=786,
-+        [787]=788,[790]=804,[792]=794,[794]=805,[809]=924,[810]=811,[819]=821,[821]=822,
-+        [828]=827,[829]=809,[830]=831,[834]=835,[838]=964,[840]=842,[843]=846,[844]=845,
-+        [845]=903,[846]=849,[851]=852,[860]=844,[867]=875,[869]=3281,[870]=877,[874]=873,
-+        [875]=876,[877]=880,[879]=906,[881]=905,[882]=907,[886]=870,[887]=890,[890]=892,
-+        [892]=888,[894]=900,[900]=901,[901]=902,[903]=881,[905]=3261,[907]=913,[913]=874,
-+        [916]=917,[918]=922,[920]=921,[921]=928,[922]=923,[928]=929,[929]=933,[932]=98403,
-+        [933]=7383,[934]=935,[936]=3761,[937]=98392,[939]=4441,[940]=952,[942]=943,[944]=949,
-+        [947]=948,[948]=944,[949]=950,[954]=955,[955]=956,[956]=957,[964]=5514,[965]=966,
-+        [966]=967,[967]=970,[969]=975,[973]=1140,[974]=980,[977]=5163,[978]=979,[980]=4842,
-+        [983]=1001,[984]=985,[988]=995,[989]=994,[991]=1023,[992]=82,[1000]=1123,[1001]=1002,
-+        [1002]=1003,[1004]=1123,[1015]=6761,[1016]=1017,[1018]=1123,[1019]=6761,[1021]=1031,[1022]=1037,
-+        [1024]=1026,[1026]=1027,[1027]=1028,[1028]=1055,[1029]=1030,[1030]=1045,[1036]=4621,[1037]=1038,
-+        [1038]=1039,[1039]=1040,[1040]=1041,[1041]=1042,[1042]=1043,[1043]=1044,[1045]=1046,[1047]=6761,
-+        [1055]=1029,[1057]=1059,[1061]=1062,[1064]=1065,[1065]=1066,[1070]=1085,[1072]=1073,[1073]=1074,
-+        [1075]=1076,[1082]=1081,[1085]=1071,[1087]=1088,[1088]=1089,[1090]=1092,[1093]=1094,[1094]=1095,
-+        [1095]=1096,[1100]=1101,[1106]=1108,[1109]=1113,[1111]=1112,[1115]=1116,[1116]=1117,[1123]=1124,
-+        [1124]=1125,[1125]=1126,[1126]=6844,[1130]=1131,[1132]=1133,[1140]=1167,[1143]=981,[1145]=1146,
-+        [1146]=1147,[1148]=1184,[1149]=1150,[1150]=1151,[1151]=1152,[1152]=1154,[1154]=6627,[1156]=1159,
-+        [1159]=1160,[1160]=6628,[1167]=1143,[1170]=1171,[1171]=1172,[1176]=1178,[1178]=1180,[1180]=1181,
-+        [1181]=1182,[1182]=1183,[1183]=1186,[1186]=1187,[1187]=1188,[1188]=1189,[1190]=1194,[1195]=1196,
-+        [1196]=1197,[1198]=1200,[1201]=1202,[1204]=1258,[1218]=1206,[1219]=1220,[1239]=1240,[1241]=1242,
-+        [1242]=1243,[1243]=1244,[1244]=1245,[1245]=1246,[1246]=1447,[1247]=1248,[1248]=1249,[1250]=1264,
-+        [1251]=1321,[1252]=1259,[1253]=1319,[1259]=1285,[1260]=1204,[1261]=1262,[1264]=1265,[1265]=1266,
-+        [1274]=1241,[1285]=1286,[1286]=1287,[1288]=1289,[1301]=1302,[1319]=1320,[1321]=1322,[1322]=1323,
-+        [1339]=1338,[1359]=1358,[1361]=1362,[1363]=1364,[1367]=1369,[1368]=1370,[1369]=92743,[1370]=1373,
-+        [1372]=1383,[1373]=93034,[1382]=1384,[1384]=1370,[1385]=1386,[1386]=1369,[1388]=1391,[1396]=1421,
-+        [1398]=1425,[1418]=1420,[1421]=1398,[1422]=1426,[1424]=1429,[1426]=1427,[1429]=1444,[1431]=1432,
-+        [1433]=1435,[1437]=1465,[1438]=1439,[1444]=1445,[1447]=1247,[1448]=1449,[1449]=1450,[1450]=1451,
-+        [1451]=1452,[1454]=1455,[1455]=1456,[1456]=1457,[1458]=1459,[1459]=1466,[1466]=1467,[1469]=1475,
-+        [1473]=1471,[1476]=1474,[1477]=1395,[1478]=1473,[1480]=1481,[1481]=1482,[1483]=1093,[1485]=1499,
-+        [1489]=1490,[1490]=914,[1498]=1502,[1499]=794,[1501]=1504,[1502]=1503,[1505]=1498,[1506]=1501,
-+        [1508]=1509,[1509]=1510,[1510]=1511,[1511]=1515,[1512]=1513,[1515]=1512,[1516]=1517,[1517]=1518,
-+        [1519]=1520,[1520]=1521,[1522]=1524,[1523]=1524,[1524]=1525,[1525]=1526,[1526]=1527,[1528]=1530,
-+        [1529]=1530,[1530]=1535,[1534]=220,[1535]=1536,[1536]=1534,[1579]=1580,[1638]=1639,[1639]=1640,
-+        [1640]=1665,[1642]=1643,[1643]=1644,[1644]=1780,[1646]=1647,[1647]=1648,[1648]=1778,[1649]=1650,
-+        [1651]=1652,[1652]=1653,[1653]=1654,[1654]=1806,[1666]=1667,[1678]=1680,[1679]=1678,[1680]=1681,
-+        [1684]=1683,[1685]=1688,[1686]=1692,[1688]=1689,[1690]=1691,[1698]=1699,[1700]=1705,[1702]=1701,
-+        [1703]=1710,[1704]=1708,[1712]=1713,[1717]=1716,[1718]=1719,[1738]=1739,[1758]=1802,[1778]=1779,
-+        [1779]=1783,[1780]=1781,[1781]=1786,[1783]=1784,[1784]=1785,[1786]=1787,[1787]=1788,[1791]=1712,
-+        [1796]=4781,[1798]=1758,[1799]=4961,[1801]=1803,[1802]=1804,[1803]=1805,[1804]=1795,[1805]=1795,
-+        [1818]=1819,[1819]=1820,[1820]=1821,[1823]=1824,[1824]=1825,[1825]=1838,[1839]=1842,[1840]=1844,
-+        [1841]=1846,[1859]=1963,[1860]=1861,[1879]=1880,[1881]=1882,[1883]=1884,[1885]=1886,[1886]=1898,
-+        [1898]=1899,[1899]=1978,[1918]=824,[1919]=1920,[1920]=1921,[1938]=1940,[1939]=1938,[1943]=1944,
-+        [1944]=1945,[1949]=1950,[1950]=1951,[1953]=1954,[1954]=1955,[1955]=1956,[1956]=1957,[1959]=1960,
-+        [1960]=1961,[1963]=1858,[1998]=1999,[2039]=2038,[2041]=2040,[2098]=2078,[2118]=2138,[2198]=2199,
-+        [2199]=2200,[2200]=2201,[2201]=2204,[2218]=2238,[2238]=2239,[2258]=2202,[2259]=2260,[2279]=2439,
-+        [2281]=2282,[2283]=2284,[2284]=2318,[2299]=2298,[2318]=2338,[2340]=2341,[2359]=2607,[2360]=2359,
-+        [2378]=2379,[2379]=2382,[2380]=2379,[2382]=2381,[2398]=2240,[2438]=2459,[2460]=2458,[2478]=2479,
-+        [2479]=2480,[2498]=2499,[2518]=2520,[2519]=2518,[2541]=2561,[2605]=2606,[2606]=2641,[2621]=2622,
-+        [2622]=2623,[2661]=2662,[2681]=2702,[2702]=2701,[2721]=2743,[2742]=2782,[2743]=2744,[2744]=3141,
-+        [2745]=2746,[2757]=2760,[2758]=2759,[2759]=2760,[2766]=2767,[2769]=2770,[2783]=2801,[2784]=2621,
-+        [2801]=2681,[2842]=2843,[2844]=2845,[2861]=2846,[2862]=2863,[2863]=2902,[2864]=2865,[2866]=2867,
-+        [2869]=2870,[2870]=2871,[2872]=2873,[2873]=2874,[2879]=2942,[2902]=2903,[2923]=2922,[2925]=2924,
-+        [2931]=2930,[2933]=2934,[2934]=2935,[2935]=2936,[2936]=2937,[2940]=2941,[2941]=2944,[2944]=2943,
-+        [2947]=80131,[2949]=2950,[2963]=2946,[2965]=2966,[2967]=2968,[2973]=2974,[2974]=2976,[2975]=2980,
-+        [2977]=2964,[2978]=2979,[2979]=3002,[2981]=2975,[2983]=1524,[2984]=1524,[2985]=1530,[2986]=1530,
-+        [2988]=2989,[2989]=2990,[2990]=2991,[2991]=2992,[2992]=2993,[2993]=2994,[3121]=3122,[3123]=3124,
-+        [3124]=3125,[3125]=3126,[3126]=3127,[3130]=2869,[3141]=3508,[3181]=3182,[3221]=1359,[3261]=882,
-+        [3367]=3368,[3368]=3371,[3371]=3372,[3377]=3378,[3379]=3385,[3380]=3444,[3385]=3402,[3442]=3443,
-+        [3443]=3452,[3445]=3444,[3448]=3449,[3449]=3461,[3450]=3451,[3452]=3453,[3453]=3454,[3462]=3463,
-+        [3501]=3502,[3505]=91497,[3508]=3509,[3509]=3510,[3510]=3511,[3511]=3602,[3513]=3514,[3515]=3516,
-+        [3518]=3562,[3519]=3521,[3520]=3527,[3521]=3522,[3523]=3525,[3524]=4681,[3527]=4787,[3541]=3563,
-+        [3542]=3564,[3561]=3565,[3621]=3625,[3625]=3626,[3626]=3627,[3627]=3628,[3631]=4490,[3638]=3639,
-+        [3640]=3641,[3642]=3643,[3702]=3701,[3762]=3761,[3763]=3764,[3765]=1275,[3781]=3785,[3782]=3786,
-+        [3783]=977,[3784]=3761,[3787]=3791,[3788]=3791,[3789]=3764,[3790]=3764,[3801]=3802,[3821]=3822,
-+        [3823]=3824,[3824]=3825,[3841]=3842,[3843]=4297,[3844]=3845,[3845]=3908,[3903]=3904,[3904]=3905,
-+        [3906]=3907,[3909]=3912,[3912]=3913,[3913]=3914,[3914]=3941,[3921]=3922,[3923]=3924,[3942]=4084,
-+        [3961]=3962,[3981]=3982,[3982]=4001,[4001]=4002,[4002]=4003,[4003]=4004,[4022]=4024,[4023]=4024,
-+        [4061]=4062,[4062]=4063,[4084]=4005,[4124]=4125,[4125]=4127,[4127]=4129,[4128]=4126,[4130]=4131,
-+        [4131]=4135,[4133]=4134,[4135]=4265,[4141]=4142,[4142]=4143,[4145]=4147,[4147]=4146,[4182]=4183,
-+        [4183]=4184,[4184]=4185,[4185]=4186,[4186]=4223,[4223]=4224,[4224]=4241,[4241]=4242,[4243]=4244,
-+        [4262]=4263,[4264]=4282,[4265]=4266,[4266]=4267,[4290]=4291,[4291]=4292,[4297]=4298,[4322]=6402,
-+        [4324]=4136,[4342]=4361,[4361]=4362,[4362]=4363,[4449]=4450,[4487]=4490,[4488]=4490,[4489]=4490,
-+        [4493]=4496,[4494]=4496,[4508]=4510,[4509]=4511,[4521]=4741,[4542]=4841,[4641]=788,[4726]=4808,
-+        [4736]=1796,[4737]=1796,[4738]=1796,[4739]=1796,[4741]=4721,[4742]=4743,[4761]=4762,[4764]=4765,
-+        [4766]=4764,[4769]=4768,[4781]=4782,[4782]=4783,[4783]=4784,[4784]=4786,[4787]=3528,[4808]=4809,
-+        [4809]=4810,[4811]=4812,[4812]=4813,[4861]=4863,[4863]=4864,[4865]=5062,[4881]=4966,[4882]=4883,
-+        [4903]=4941,[4907]=4734,[4921]=95774,[4941]=4974,[4961]=4976,[4965]=1799,[4967]=1799,[4968]=1799,
-+        [4969]=1799,[4981]=4982,[4982]=4983,[4984]=4985,[5001]=5002,[5002]=5081,[5022]=5048,[5023]=5049,
-+        [5048]=5050,[5049]=5050,[5050]=5051,[5054]=5055,[5055]=5056,[5065]=4788,[5066]=5092,[5083]=5084,
-+        [5084]=5085,[5085]=5086,[5086]=5087,[5087]=5121,[5089]=5102,[5090]=5092,[5091]=5092,[5093]=5096,
-+        [5094]=5096,[5095]=5096,[5103]=5124,[5142]=5149,[5152]=5153,[5153]=5154,[5155]=5157,[5157]=5158,
-+        [5159]=5165,[5160]=5161,[5161]=5162,[5162]=5164,[5203]=5204,[5204]=5385,[5206]=5941,[5210]=5181,
-+        [5212]=5213,[5215]=5216,[5216]=5217,[5217]=5219,[5219]=5220,[5220]=5222,[5222]=5223,[5223]=5225,
-+        [5225]=5226,[5228]=5229,[5229]=5230,[5230]=5231,[5231]=5232,[5232]=5233,[5233]=5234,[5234]=5235,
-+        [5235]=5236,[5244]=5245,[5245]=5246,[5246]=5247,[5248]=5252,[5249]=5244,[5250]=5244,[5252]=5253,
-+        [5261]=33,[5262]=5263,[5264]=5265,[5281]=5282,[5341]=5342,[5343]=5344,[5381]=5581,[5382]=5515,
-+        [5383]=5384,[5441]=6394,[5461]=5462,[5462]=5463,[5463]=5464,[5464]=5465,[5465]=5466,[5481]=5482,
-+        [5482]=5482,[5514]=5802,[5515]=5384,[5522]=5531,[5527]=5526,[5531]=4771,[5533]=5537,[5537]=5538,
-+        [5538]=5801,[5601]=5149,[5622]=5621,[5623]=5624,[5626]=5625,[5649]=5648,[5651]=5650,[5653]=5652,
-+        [5659]=5658,[5666]=5664,[5667]=5664,[5669]=5668,[5670]=5668,[5671]=5668,[5686]=5685,[5687]=5685,
-+        [5692]=5691,[5693]=5691,[5705]=5704,[5706]=5704,[5708]=5707,[5721]=5942,[5722]=5724,[5727]=5728,
-+        [5728]=5729,[5729]=5730,[5741]=6027,[5742]=5781,[5781]=5845,[5801]=5803,[5802]=5804,[5845]=5846,
-+        [5846]=5848,[5848]=5861,[5861]=5862,[5901]=5902,[5902]=6390,[5903]=5904,[5904]=6389,[5921]=5929,
-+        [5922]=5930,[5923]=5921,[5924]=5921,[5925]=5921,[5926]=5922,[5927]=5922,[5928]=5922,[5929]=5931,
-+        [5930]=5932,[5931]=6001,[5932]=6002,[5941]=5721,[6004]=6023,[6023]=6025,[6026]=6041,[6061]=6087,
-+        [6062]=6083,[6063]=6101,[6064]=6084,[6065]=6061,[6066]=6061,[6067]=6061,[6068]=6062,[6069]=6062,
-+        [6070]=6062,[6071]=6063,[6072]=6063,[6073]=6063,[6074]=6064,[6075]=6064,[6076]=6064,[6082]=6081,
-+        [6083]=6082,[6084]=6085,[6085]=6086,[6087]=6088,[6088]=6089,[6101]=6102,[6102]=6103,[6121]=6122,
-+        [6122]=6123,[6123]=6124,[6124]=6125,[6126]=6127,[6127]=6128,[6128]=6129,[6129]=6130,[6141]=261,
-+        [6144]=6145,[6145]=6146,[6146]=6147,[6147]=6148,[6181]=6281,[6182]=6183,[6183]=6184,[6184]=6185,
-+        [6185]=6186,[6186]=6187,[6261]=6285,[6281]=6261,[6282]=6283,[6321]=6323,[6322]=6324,[6323]=6322,
-+        [6341]=6342,[6342]=6343,[6344]=6341,[6361]=6362,[6362]=6363,[6363]=6364,[6365]=6384,[6384]=6385,
-+        [6385]=6386,[6387]=6391,[6388]=6392,[6391]=6388,[6403]=6501,[6501]=6502,[6522]=6521,[6523]=6401,
-+        [6541]=6543,[6542]=6543,[6548]=6629,[6562]=6563,[6564]=6565,[6566]=6567,[6567]=6568,[6568]=6569,
-+        [6569]=6570,[6585]=6601,[6601]=6602,[6603]=5082,[6605]=4505,[6627]=1159,[6628]=1394,[6721]=6063,
-+        [6722]=6063,[6761]=6762,[6762]=1124,[6844]=6845,[6963]=6983,[6964]=7061,[7042]=7043,[7062]=7063,
-+        [7221]=7141,[7222]=7142,[7383]=935,[7461]=7877,[7490]=7491,[7492]=7489,[7494]=7488,[7495]=7496,
-+        [7508]=7509,[7562]=7563,[7563]=7564,[7601]=7602,[7602]=7603,[7623]=7624,[7624]=7625,[7625]=7629,
-+        [7637]=7639,[7639]=7640,[7641]=7642,[7643]=7644,[7644]=7646,[7646]=7647,[7667]=8258,[7781]=7782,
-+        [7783]=7784,[7785]=7786,[7790]=8152,[7841]=7842,[7842]=7843,[7845]=7846,[7846]=7847,[8151]=8153,
-+        [8152]=97986,[8153]=8231,[8231]=8232,[8233]=8234,[8234]=8235,[8235]=8236,[8251]=8252,[8252]=8253,
-+        [8254]=8255,[8255]=8256,[8256]=8257,[8275]=8280,[8276]=8280,[8279]=8287,[8280]=8281,[8284]=8285,
-+        [8285]=8279,[8304]=8306,[8307]=8313,[8313]=8317,[8314]=8315,[8320]=8321,[8322]=8409,[8331]=8332,
-+        [8332]=8349,[8410]=8412,[8411]=8412,[8415]=8414,[8416]=8418,[8417]=8423,[8419]=8421,[8420]=8421,
-+        [8421]=8422,[8423]=8424,[8424]=8425,[8446]=8447,[8458]=1482,[8553]=8554,[8801]=8802,[8867]=8883,
-+        [8870]=8867,[8871]=8867,[8872]=8867,[8873]=8867,[8874]=8867,[8875]=8867,[8903]=9024,[8904]=8979,
-+        [8921]=8924,[8922]=8921,[8923]=8921,[8924]=8925,[8925]=8928,[8926]=8929,[8927]=8930,[8929]=8945,
-+        [8930]=8945,[8931]=8929,[8932]=8929,[8933]=8929,[8934]=8929,[8935]=8929,[8936]=8929,[8937]=8929,
-+        [8938]=8930,[8939]=8930,[8940]=8930,[8941]=8930,[8942]=8930,[8943]=8930,[8944]=8930,[8945]=8946,
-+        [8946]=8947,[8947]=8948,[8948]=8949,[8949]=8950,[8951]=8960,[8952]=8960,[8953]=8960,[8954]=8960,
-+        [8955]=8960,[8956]=8960,[8957]=8960,[8958]=8960,[8959]=8960,[8960]=8961,[8962]=8966,[8963]=8967,
-+        [8964]=8968,[8965]=8969,[8966]=8970,[8967]=8970,[8968]=8970,[8969]=8970,[8985]=8990,[8986]=8989,
-+        [8987]=8991,[8988]=8992,[8989]=8994,[8990]=8994,[8991]=8994,[8992]=8994,[8994]=8995,[8995]=8996,
-+        [9016]=8960,[9017]=8960,[9018]=8960,[9019]=8960,[9020]=8960,[9021]=8960,[9022]=8960,[9032]=8961,
-+        [9051]=9053,[9052]=9051,[9063]=9052,[9250]=9251,[9362]=9364,[9415]=9419,[9416]=9422,[65593]=65597,
-+        [65601]=65610,[65602]=65603,[65610]=65604,[78088]=78089,[78089]=78090,[78091]=78092,[78092]=78093,[78261]=78307,
-+        [79007]=79192,[79008]=79192,[79192]=79980,[79229]=79235,[79358]=96135,[79360]=79364,[79361]=79366,[79364]=79361,
-+        [79366]=79442,[79482]=79484,[79483]=79485,[79939]=79940,[79945]=79946,[79946]=79963,[79963]=79970,[79974]=79975,
-+        [79975]=79976,[79980]=79974,[80241]=2759,[80411]=80453,[80453]=80454,[80454]=80455,[80526]=80411,[81762]=81764,
-+        [81764]=81765,[81766]=96476,[81885]=82135,[81900]=81917,[81917]=81919,[84137]=84138,[84163]=8929,[84164]=8929,
-+        [84165]=8929,[84166]=8929,[84167]=8929,[84168]=8929,[84169]=8929,[84170]=8929,[84171]=8930,[84172]=8930,
-+        [84173]=8930,[84174]=8930,[84175]=8930,[84176]=8930,[84177]=8930,[84178]=8930,[84179]=8960,[84180]=8960,
-+        [84181]=8960,[84182]=8960,[84183]=8960,[84184]=8960,[84185]=8960,[84186]=8960,[84187]=8960,[84188]=8960,
-+        [84189]=8960,[84190]=8960,[84191]=8960,[84192]=8960,[84193]=8960,[84194]=8960,[84318]=84319,[84319]=84330,
-+        [84330]=84414,[84377]=97883,[84414]=84332,[85442]=85441,[86752]=86791,[86777]=86797,[86792]=86797,[86796]=86797,
-+        [86797]=86798,[86798]=87346,[86799]=86804,[86804]=86925,[86812]=86813,[86814]=92065,[86925]=86926,[86926]=86927,
-+        [86927]=86812,[87346]=86814,[88809]=88813,[88812]=88813,[88821]=88917,[88884]=89037,[88917]=88884,[89037]=89038,
-+        [89038]=89053,[89228]=89015,[90647]=92169,[90789]=9364,[91208]=91209,[91282]=90902,[91285]=91294,[91497]=91500,
-+        [91500]=91531,[91538]=91547,[91547]=91548,[91569]=91685,[91610]=89015,[91734]=3517,[91735]=3517,[91737]=3517,
-+        [91741]=91743,[91743]=91745,[91745]=91752,[91752]=91758,[91758]=91772,[91772]=91775,[91775]=91777,[91858]=91859,
-+        [91859]=91860,[91860]=91861,[91861]=91862,[91862]=96204,[91920]=91921,[92008]=92009,[92009]=92011,[92011]=92328,
-+        [92014]=96992,[92015]=92014,[92064]=96559,[92094]=92702,[92102]=93567,[92109]=92110,[92111]=93831,[92169]=92833,
-+        [92171]=92500,[92328]=92329,[92345]=92344,[92346]=92343,[92415]=95161,[92432]=92458,[92434]=96984,[92458]=92459,
-+        [92460]=92461,[92464]=92465,[92465]=92469,[92466]=92467,[92469]=92470,[92470]=92472,[92471]=92470,[92514]=92517,
-+        [92528]=92550,[92529]=92528,[92550]=92579,[92593]=96494,[92612]=96209,[92640]=93065,[92643]=92644,[92644]=94568,
-+        [92646]=93836,[92679]=92682,[92693]=92703,[92702]=92064,[92727]=92727,[92743]=92841,[92833]=93848,[92834]=92860,
-+        [92840]=92834,[92841]=92844,[92844]=92847,[92846]=92847,[92847]=92873,[92849]=92850,[92850]=99260,[92873]=92894,
-+        [92881]=92643,[92893]=93066,[92894]=93066,[92914]=96010,[92960]=96003,[93016]=93394,[93030]=99187,[93034]=93035,
-+        [93035]=93041,[93036]=92529,[93037]=93041,[93041]=93044,[93044]=93045,[93058]=93122,[93062]=93122,[93065]=92947,
-+        [93066]=93072,[93072]=93188,[93089]=94946,[93090]=95349,[93122]=93128,[93129]=93188,[93160]=93161,[93172]=93161,
-+        [93173]=93161,[93188]=93196,[93197]=93406,[93314]=99600,[93404]=93601,[93406]=93269,[93407]=93547,[93450]=93546,
-+        [93451]=93546,[93461]=92517,[93464]=93465,[93546]=96060,[93551]=93567,[93567]=96558,[93594]=93404,[93601]=93604,
-+        [93679]=93684,[93684]=93685,[93737]=93738,[93773]=96930,[93786]=93787,[93788]=93976,[93791]=93797,[93835]=94369,
-+        [93836]=93090,[93926]=93927,[93976]=95288,[94007]=94978,[94013]=6101,[94049]=6101,[94369]=93089,[94373]=94374,
-+        [94374]=94375,[94434]=94435,[94435]=94436,[94436]=94438,[94438]=94440,[94440]=94441,[94449]=94465,[94465]=94466,
-+        [94466]=94467,[94467]=94468,[94479]=96796,[94480]=94481,[94494]=1530,[94495]=94497,[94497]=94499,[94499]=94500,
-+        [94500]=94501,[94501]=94502,[94502]=94503,[94503]=94505,[94568]=92640,[94613]=94615,[94615]=94617,[94668]=94669,
-+        [94669]=94670,[94670]=94739,[94680]=94727,[94733]=94734,[94734]=94737,[94737]=94965,[94739]=94962,[94789]=96264,
-+        [94792]=94863,[94829]=94858,[94863]=94864,[94864]=94793,[94885]=94887,[94887]=94892,[94890]=94891,[94892]=94893,
-+        [94907]=94984,[94913]=5930,[94914]=5929,[94925]=94928,[94928]=95288,[94946]=94947,[94947]=93963,[94961]=94963,
-+        [94962]=94964,[94964]=94733,[94965]=95063,[94973]=94974,[94978]=6101,[94979]=6101,[94980]=94981,[94983]=94997,
-+        [94997]=94998,[95006]=93773,[95034]=95036,[95036]=95111,[95111]=95125,[95125]=95126,[95147]=95148,[95183]=96026,
-+        [95194]=95196,[95196]=95198,[95198]=95262,[95262]=95263,[95283]=95284,[95284]=95285,[95285]=95309,[95288]=95293,
-+        [95294]=95296,[95295]=95322,[95296]=95383,[95312]=95321,[95318]=95319,[95321]=95472,[95322]=95325,[95349]=95350,
-+        [95350]=93739,[95383]=95312,[95417]=95601,[95418]=95420,[95424]=95417,[95425]=95417,[95427]=95418,[95428]=94744,
-+        [95431]=95424,[95432]=95433,[95433]=95424,[95454]=96369,[95494]=95495,[95495]=95621,[95507]=95495,[95555]=95556,
-+        [95561]=95913,[95601]=95427,[95602]=95427,[95647]=95809,[95663]=95682,[95664]=98823,[95751]=95753,[95810]=98824,
-+        [95816]=95817,[95817]=95818,[95819]=95820,[95820]=95821,[95883]=95885,[95884]=95883,[95913]=95961,[95951]=95955,
-+        [95955]=95913,[95957]=95975,[95981]=480,[95983]=95984,[95984]=95986,[95988]=95957,[96010]=96018,[96018]=93016,
-+        [96027]=96026,[96028]=96026,[96103]=96104,[96104]=96105,[96107]=96108,[96108]=96109,[96131]=92612,[96135]=96016,
-+        [96204]=95034,[96209]=95006,[96243]=94373,[96255]=96322,[96264]=79358,[96265]=96266,[96321]=96131,[96335]=95263,
-+        [96351]=96344,[96369]=95483,[96391]=96393,[96392]=96390,[96408]=96392,[96414]=96415,[96422]=96423,[96435]=96255,
-+        [96438]=79939,[96494]=96529,[96529]=96676,[96559]=93383,[96638]=96101,[96781]=96782,[96796]=92008,[96799]=96812,
-+        [96811]=96799,[96896]=98545,[96899]=96896,[96930]=96931,[96931]=92335,[96939]=92317,[96959]=96983,[96964]=92335,
-+        [96984]=97287,[96992]=92593,[96998]=96999,[97009]=97010,[97022]=94971,[97168]=97169,[97174]=97175,[97175]=97177,
-+        [97176]=97182,[97177]=97176,[97178]=97179,[97183]=97184,[97184]=97185,[97205]=96996,[97220]=97222,[97234]=97237,
-+        [97242]=97222,[97245]=97257,[97246]=97249,[97249]=97222,[97281]=97282,[97288]=97289,[97289]=97290,[97290]=97291,
-+        [97291]=97292,[97328]=97332,[97329]=97331,[97331]=97332,[97412]=8930,[97413]=8960,[97448]=8929,[97449]=8960,
-+        [97539]=92519,[97894]=982,[97914]=97926,[97986]=98109,[98046]=98065,[98072]=98240,[98094]=98095,[98109]=97987,
-+        [98155]=98156,[98189]=98190,[98190]=98191,[98208]=98209,[98216]=98310,[98221]=465,[98240]=98245,[98247]=100360,
-+        [98248]=100361,[98251]=98252,[98310]=98313,[98319]=98323,[98322]=98319,[98340]=98341,[98341]=98342,[98342]=98739,
-+        [98386]=19,[98387]=19,[98391]=2519,[98392]=98398,[98393]=98394,[98394]=98396,[98396]=98731,[98398]=940,
-+        [98404]=98738,[98405]=98342,[98417]=98418,[98424]=98427,[98512]=92644,[98731]=98397,[98739]=98362,[98815]=484,
-+        [99046]=99047,[99047]=99050,[99079]=99081,[99080]=99082,[99081]=99101,[99101]=99080,[99203]=96996,[99257]=99258,
-+        [99260]=92840,[99435]=6501,[100360]=100362,
-+    }
-+    local previous={
-+        [12]=71309,[13]=71139,[46]=71309,[80]=71309,[86]=71309,[103]=71309,[130]=71309,[135]=71309,
-+        [136]=71139,[142]=71309,[148]=71309,[152]=71309,[153]=71309,[154]=71309,[179]=71309,[198]=71309,
-+        [211]=71309,[218]=71309,[254]=71037,[258]=71309,[262]=71309,[265]=71309,[266]=71309,[285]=71309,
-+        [291]=71139,[298]=71309,[308]=71139,[313]=71309,[319]=71309,[328]=71309,[334]=71309,[336]=71309,
-+        [346]=71309,[349]=71309,[384]=71309,[389]=71309,[395]=71309,[400]=71309,[403]=71139,[410]=71037,
-+        [412]=71309,[415]=71309,[419]=71309,[431]=71037,[436]=71309,[458]=71309,[468]=71139,[475]=71309,
-+        [476]=71309,[488]=71309,[497]=71309,[511]=71309,[512]=71309,[514]=71309,[523]=71309,[524]=71309,
-+        [531]=71139,[534]=71309,[535]=71309,[542]=71309,[548]=71309,[561]=71309,[573]=71309,[593]=71309,
-+        [594]=71139,[614]=71309,[620]=71309,[636]=71309,[667]=71309,[726]=71309,[727]=71309,[730]=71309,
-+        [737]=71139,[739]=71309,[757]=71309,[769]=71309,[777]=71309,[779]=71037,[781]=71309,[783]=71139,
-+        [795]=71037,[810]=71139,[813]=71139,[814]=71139,[820]=71309,[841]=71309,[856]=71309,[918]=71309,
-+        [926]=71139,[955]=71309,[960]=71139,[961]=71139,[966]=71309,[972]=71037,[973]=71309,[988]=71037,
-+        [989]=71309,[996]=71037,[998]=71037,[1001]=71309,[1032]=71309,[1065]=71139,[1092]=71309,[1096]=71309,
-+        [1103]=71037,[1117]=71309,[1119]=71309,[1126]=71309,[1127]=71037,[1157]=71309,[1163]=71309,[1191]=71037,
-+        [1192]=71037,[1193]=71309,[1202]=71309,[1222]=71309,[1239]=71309,[1258]=71309,[1262]=71309,[1279]=71309,
-+        [1282]=71309,[1284]=71309,[1288]=71139,[1290]=71309,[1294]=71309,[1298]=71309,[1299]=71309,[1300]=71309,
-+        [1363]=71309,[1398]=71139,[1423]=71037,[1425]=71309,[1441]=71309,[1442]=71139,[1456]=71139,[1462]=71037,
-+        [1463]=71037,[1464]=71037,[1468]=71309,[1469]=71309,[1478]=71309,[1504]=71309,[1512]=71309,[1514]=71037,
-+        [1533]=70888,[1582]=71309,[1640]=71309,[1645]=71037,[1655]=71139,[1662]=71037,[1663]=70888,[1665]=71309,
-+        [1667]=71309,[1679]=71139,[1681]=71309,[1684]=71309,[1686]=71309,[1688]=71309,[1689]=71309,[1702]=71309,
-+        [1703]=71309,[1713]=71139,[1714]=71037,[1716]=71309,[1758]=71309,[1784]=71309,[1789]=71037,[1790]=71037,
-+        [1793]=71139,[1794]=71037,[1803]=71309,[1819]=71309,[1821]=71309,[1823]=71309,[1841]=71309,[1842]=71309,
-+        [1843]=71139,[1859]=71309,[1878]=71037,[1879]=71309,[1880]=71309,[1898]=71309,[1919]=71309,[1940]=71309,
-+        [1950]=71309,[1953]=71309,[1959]=71309,[1963]=71309,[2139]=71309,[2206]=71309,[2218]=71309,[2260]=71309,
-+        [2279]=71309,[2298]=71309,[2300]=71309,[2378]=71309,[2379]=71139,[2383]=71309,[2399]=71309,[2459]=71309,
-+        [2479]=71309,[2499]=71139,[2523]=70938,[2582]=71139,[2584]=71139,[2586]=71139,[2602]=71037,[2604]=71037,
-+        [2607]=71309,[2622]=71309,[2661]=71309,[2662]=71309,[2743]=71309,[2747]=71309,[2748]=71309,[2749]=71309,
-+        [2750]=71309,[2754]=71309,[2783]=71309,[2868]=71139,[2869]=71309,[2870]=71309,[2875]=71309,[2878]=70938,
-+        [2881]=70938,[2934]=71309,[2946]=71309,[2949]=71309,[2952]=71309,[2963]=71309,[2972]=71309,[3023]=71037,
-+        [3062]=71309,[3089]=71139,[3092]=71309,[3114]=71309,[3125]=71309,[3130]=71309,[3363]=71037,[3377]=71309,
-+        [3379]=71309,[3381]=71309,[3382]=71309,[3383]=71309,[3405]=71309,[3421]=71037,[3425]=71309,[3441]=71309,
-+        [3448]=71139,[3453]=71309,[3483]=71037,[3503]=71037,[3515]=71309,[3518]=71309,[3522]=71309,[3526]=71309,
-+        [3529]=71309,[3563]=71309,[3567]=70938,[3625]=71309,[3627]=71309,[3632]=71309,[3633]=71309,[3641]=71309,
-+        [3644]=71037,[3645]=71037,[3646]=70938,[3647]=70938,[3701]=71309,[3791]=71309,[3792]=70938,[3803]=71037,
-+        [3804]=71037,[3824]=71309,[3842]=71309,[3885]=71309,[3904]=71309,[3941]=71309,[4041]=71309,[4102]=71309,
-+        [4103]=70938,[4104]=71037,[4105]=71037,[4106]=70938,[4107]=70938,[4108]=71037,[4109]=71037,[4110]=70938,
-+        [4111]=71037,[4112]=71037,[4113]=71037,[4114]=70938,[4115]=70938,[4116]=70938,[4117]=71037,[4118]=71037,
-+        [4119]=71139,[4127]=71309,[4128]=71309,[4131]=71309,[4185]=71309,[4221]=71037,[4222]=71037,[4242]=71309,
-+        [4261]=71309,[4283]=71309,[4295]=71139,[4341]=71309,[4342]=71309,[4343]=70938,[4381]=71139,[4382]=71037,
-+        [4383]=71037,[4384]=71037,[4385]=71037,[4386]=70938,[4401]=70938,[4403]=70938,[4443]=70938,[4444]=70938,
-+        [4445]=70938,[4446]=70938,[4447]=71139,[4448]=71139,[4461]=71037,[4462]=71139,[4463]=71037,[4464]=71037,
-+        [4465]=71037,[4466]=70938,[4467]=71037,[4481]=70938,[4482]=71037,[4483]=71037,[4484]=71037,[4489]=71309,
-+        [4493]=71139,[4495]=71309,[4561]=71309,[4604]=71139,[4621]=71309,[4642]=71309,[4661]=71139,[4722]=71309,
-+        [4723]=71309,[4725]=71309,[4727]=71309,[4733]=71309,[4783]=71309,[4784]=71309,[4785]=70938,[4786]=71309,
-+        [4801]=70938,[4802]=70938,[4803]=70938,[4804]=70938,[4805]=70938,[4806]=71037,[4807]=71037,[4810]=71309,
-+        [4864]=71309,[4967]=71309,[4968]=71139,[4969]=71309,[4970]=71139,[4973]=71139,[5021]=71309,[5023]=71309,
-+        [5059]=71139,[5085]=71309,[5092]=71309,[5150]=71139,[5205]=71309,[5216]=71309,[5218]=70938,[5219]=71309,
-+        [5221]=71037,[5224]=70938,[5228]=71309,[5230]=71309,[5233]=71309,[5242]=71309,[5245]=71139,[5247]=71309,
-+        [5264]=71139,[5301]=71309,[5402]=70938,[5403]=70938,[5404]=70938,[5406]=71309,[5407]=71309,[5408]=71309,
-+        [5421]=71139,[5464]=71309,[5508]=71309,[5509]=71309,[5510]=71309,[5519]=71139,[5521]=71309,[5523]=71309,
-+        [5525]=71309,[5530]=71309,[5533]=71139,[5624]=71309,[5626]=71309,[5631]=71309,[5633]=71037,[5634]=71309,
-+        [5640]=71309,[5645]=71309,[5658]=71309,[5661]=71309,[5666]=71139,[5667]=71139,[5669]=71309,[5670]=71309,
-+        [5671]=71309,[5677]=71309,[5679]=71309,[5686]=70938,[5688]=70938,[5691]=70959,[5692]=71037,[5701]=70938,
-+        [5704]=71309,[5706]=70888,[5708]=71309,[5742]=71309,[5847]=71309,[5883]=71309,[5892]=70938,[5926]=71309,
-+        [5927]=71309,[5928]=71139,[5929]=71309,[5932]=71139,[6003]=71139,[6066]=71309,[6072]=71037,[6081]=71309,
-+        [6082]=71309,[6124]=71309,[6147]=71309,[6187]=71309,[6285]=71309,[6343]=71309,[6361]=71309,[6392]=71309,
-+        [6421]=71309,[6481]=71309,[6545]=70938,[6546]=70959,[6547]=70938,[6568]=71309,[6581]=71037,[6612]=71309,
-+        [6624]=71309,[6625]=71309,[6662]=71309,[6701]=70938,[6741]=70938,[6781]=70938,[6801]=70938,[6825]=71037,
-+        [6826]=70938,[6827]=70938,[6846]=70938,[6881]=70938,[6941]=70938,[6942]=70938,[6943]=70938,[6961]=71309,
-+        [6963]=71139,[6982]=71037,[7001]=71309,[7002]=70938,[7026]=70938,[7027]=70938,[7062]=71309,[7122]=71309,
-+        [7162]=71309,[7163]=71309,[7168]=71309,[7169]=71309,[7181]=71309,[7202]=71309,[7222]=71309,[7282]=71309,
-+        [7301]=71309,[7341]=71139,[7342]=71139,[7367]=71309,[7383]=71309,[7385]=71037,[7386]=70938,[7462]=71139,
-+        [7483]=71309,[7484]=71309,[7485]=71309,[7490]=71139,[7501]=71309,[7541]=71309,[7581]=71309,[7602]=71309,
-+        [7628]=71309,[7630]=71309,[7648]=71139,[7653]=71309,[7654]=71309,[7655]=71309,[7656]=71309,[7657]=71309,
-+        [7666]=71309,[7669]=71037,[7725]=71309,[7726]=71139,[7738]=71139,[7741]=71309,[7785]=71309,[7789]=71309,
-+        [7790]=71309,[7796]=71037,[7801]=71037,[7806]=70938,[7810]=71309,[7812]=71037,[7818]=71309,[7819]=70938,
-+        [7825]=70938,[7832]=71037,[7834]=71309,[7837]=70938,[7838]=70938,[7865]=71139,[7881]=71309,[7882]=71309,
-+        [7883]=71309,[7884]=71309,[7885]=71139,[7889]=71309,[7890]=71309,[7891]=71309,[7892]=71309,[7893]=70938,
-+        [7894]=71309,[7895]=71309,[7896]=71309,[7897]=71309,[7898]=70938,[7899]=71309,[7901]=71309,[7902]=71309,
-+        [7903]=70938,[7904]=71309,[7908]=71139,[7938]=71309,[7939]=70938,[7941]=70938,[7942]=70938,[7943]=70938,
-+        [7946]=71309,[7961]=71309,[8053]=71309,[8054]=71139,[8055]=71309,[8056]=71309,[8063]=71309,[8066]=71309,
-+        [8070]=71309,[8075]=71309,[8121]=71309,[8122]=71309,[8149]=71309,[8161]=71309,[8162]=71309,[8168]=71309,
-+        [8183]=71309,[8221]=71309,[8222]=70938,[8223]=70938,[8224]=71309,[8225]=71309,[8228]=71309,[8229]=71037,
-+        [8230]=71139,[8237]=71309,[8239]=71037,[8240]=71309,[8248]=71309,[8256]=71309,[8259]=71309,[8260]=71139,
-+        [8264]=71309,[8268]=71309,[8272]=71309,[8287]=71309,[8291]=71309,[8294]=71309,[8312]=71139,[8314]=71309,
-+        [8324]=71091,[8331]=71139,[8378]=71309,[8382]=71309,[8383]=71309,[8384]=70938,[8385]=70938,[8386]=70938,
-+        [8388]=71037,[8389]=70938,[8390]=71037,[8391]=70938,[8392]=70938,[8397]=70938,[8398]=71037,[8400]=71309,
-+        [8404]=70938,[8405]=70938,[8406]=70938,[8407]=70938,[8408]=70938,[8411]=71309,[8424]=71309,[8431]=71037,
-+        [8432]=71037,[8433]=71037,[8434]=71037,[8435]=70938,[8437]=71309,[8440]=70938,[8441]=70938,[8442]=70938,
-+        [8443]=70938,[8459]=71309,[8466]=71037,[8467]=71037,[8469]=71309,[8515]=71309,[8517]=71309,[8526]=71309,
-+        [8532]=71309,[8604]=71309,[8613]=71309,[8617]=71309,[8635]=71309,[8645]=71139,[8650]=71309,[8654]=71309,
-+        [8671]=71309,[8676]=71139,[8679]=71309,[8681]=71309,[8721]=71309,[8726]=71309,[8744]=71309,[8746]=71309,
-+        [8768]=71309,[8794]=71309,[8811]=71037,[8812]=71037,[8813]=70938,[8814]=70938,[8815]=71037,[8816]=71037,
-+        [8817]=71037,[8818]=71037,[8819]=70938,[8820]=70938,[8821]=70938,[8822]=70938,[8823]=70938,[8824]=70938,
-+        [8825]=70938,[8826]=70938,[8830]=71037,[8831]=70938,[8832]=70938,[8833]=70938,[8834]=70938,[8835]=70938,
-+        [8836]=70938,[8837]=70938,[8838]=70938,[8839]=70938,[8840]=70938,[8841]=70938,[8842]=71037,[8843]=71037,
-+        [8844]=71037,[8845]=71037,[8846]=71037,[8847]=71037,[8848]=71037,[8849]=70938,[8850]=71037,[8851]=70938,
-+        [8852]=70938,[8853]=70938,[8854]=70938,[8856]=71139,[8859]=71309,[8862]=71309,[8866]=71309,[8871]=71309,
-+        [8874]=71309,[8893]=70938,[8899]=71309,[8900]=71037,[8902]=71037,[8904]=71139,[8908]=71309,[8911]=71309,
-+        [8926]=71309,[8932]=71309,[8933]=71309,[8934]=71309,[8935]=71309,[8938]=71309,[8939]=71309,[8941]=71309,
-+        [8955]=71309,[8956]=71309,[8957]=71309,[8958]=71309,[8964]=71309,[8981]=70938,[8986]=71309,[8987]=71309,
-+        [8993]=70938,[8997]=71309,[9000]=71309,[9008]=71139,[9011]=71309,[9012]=71309,[9014]=71309,[9016]=71139,
-+        [9032]=71309,[9063]=71309,[9121]=71309,[9126]=71309,[9128]=71309,[9141]=71309,[9165]=70938,[9185]=71139,
-+        [9186]=71139,[9204]=71139,[9205]=71139,[9247]=71309,[9250]=71309,[9259]=71309,[9263]=71309,[9264]=71309,
-+        [9265]=71309,[9272]=71309,[9295]=71309,[9300]=71309,[9301]=71309,[9302]=71309,[9326]=71309,[9364]=71309,
-+        [9665]=71309,[60865]=71309,[60866]=71309,[66281]=71309,[66287]=71309,[66288]=71309,[66289]=71309,[66290]=71309,
-+        [66293]=71309,[66294]=71309,[66317]=71309,[66318]=71309,[77690]=71309,[78132]=71309,[78270]=70938,[79731]=71309,
-+        [79940]=71309,[79945]=71309,[79963]=71309,[81740]=71309,[81743]=71309,[81768]=71139,[81769]=71309,[81771]=71139,
-+        [81775]=71309,[81776]=71309,[81777]=71309,[81778]=71309,[81780]=71139,[81781]=71309,[81782]=71309,[81783]=71309,
-+        [81784]=71309,[81826]=71309,[81832]=71309,[81837]=71309,[81852]=71139,[81856]=71309,[81866]=71309,[81867]=71309,
-+        [81870]=71309,[81885]=71309,[81944]=71139,[81949]=71309,[82060]=71309,[82068]=71309,[82083]=71139,[82657]=71309,
-+        [82662]=71309,[84153]=71309,[84165]=71309,[84168]=71309,[84170]=71309,[84171]=71309,[84173]=71309,[84176]=71309,
-+        [84180]=71139,[84184]=71309,[84185]=71309,[84189]=71309,[84196]=71309,[84548]=71309,[85442]=71309,[85713]=71309,
-+        [86620]=71309,[86747]=70938,[86752]=71309,[86791]=71309,[86927]=71309,[87295]=71309,[87362]=71309,[88807]=71309,
-+        [89038]=71309,[89381]=71309,[91569]=71309,[91746]=71309,[91751]=71309,[91882]=71139,[92454]=71309,[92481]=71309,
-+        [92699]=71309,[92702]=71309,[92727]=71139,[92749]=71309,[92751]=71309,[92755]=71309,[92811]=71309,[92812]=71309,
-+        [92814]=71309,[92817]=71309,[92844]=71309,[92893]=71309,[92910]=71309,[93016]=71309,[93062]=71309,[93089]=71309,
-+        [93163]=71309,[93173]=71309,[93341]=71309,[93450]=71309,[93459]=71139,[93461]=71309,[93521]=71309,[93567]=71309,
-+        [93601]=71139,[93686]=71139,[93689]=71309,[93832]=71309,[93925]=71139,[93958]=71139,[94049]=71309,[94239]=71309,
-+        [94257]=71309,[94260]=71309,[94261]=71309,[94267]=71309,[94269]=71309,[94277]=71309,[94279]=71309,[94288]=71309,
-+        [94298]=71309,[94301]=71309,[94305]=71309,[94308]=71309,[94311]=71309,[94314]=71309,[94317]=71309,[94320]=71309,
-+        [94322]=71309,[94324]=71309,[94335]=71309,[94338]=71309,[94339]=71309,[94345]=71309,[94351]=71309,[94369]=71309,
-+        [94472]=70938,[94473]=71037,[94488]=71309,[94497]=71309,[94503]=71309,[94616]=70938,[94776]=71309,[94818]=71309,
-+        [94843]=71309,[94892]=71139,[94913]=71139,[94931]=71309,[94946]=71139,[94947]=71309,[94992]=71309,[94997]=71309,
-+        [95042]=71037,[95147]=71309,[95196]=71139,[95212]=71309,[95217]=71309,[95283]=71309,[95326]=71309,[95555]=71309,
-+        [95613]=71309,[95751]=70938,[95753]=71309,[95885]=71309,[95957]=71309,[95986]=71139,[96102]=71309,[96264]=71309,
-+        [96265]=71309,[96301]=71309,[96476]=71139,[96561]=71309,[96601]=71309,[96602]=71037,[96783]=71309,[96784]=71309,
-+        [96798]=71309,[96991]=71309,[96992]=71309,[97065]=71139,[97066]=71139,[97067]=71139,[97178]=71309,[97182]=71139,
-+        [97183]=71309,[97264]=71309,[97583]=71139,[97933]=71309,[97937]=71309,[97963]=71139,[97977]=71309,[98013]=71309,
-+        [98021]=71309,[98190]=71309,[98191]=71309,[98192]=71309,[98322]=71309,[98323]=71309,[98391]=71309,[98426]=71309,
-+        [98462]=71309,[98529]=71139,[98685]=71309,[98738]=71309,[98888]=71139,[98890]=71037,[98896]=71139,[98898]=71309,
-+        [98899]=71309,[98900]=71309,[98902]=71309,[98906]=71309,[98910]=71309,[98918]=71309,[99073]=71309,[99158]=71309,
-+        [99193]=71309,[99195]=70938,[99200]=71037,[99210]=71309,[99218]=71309,[99233]=71309,[99366]=71309,
-+    }
-+    return quests,sequence,previous
-+end
