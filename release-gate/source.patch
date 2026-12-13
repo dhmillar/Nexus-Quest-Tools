@@ -1,472 +1,313 @@
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
-index a67ea77..e1db6ff 100644
+index e1db6ff..4a37941 100644
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -10877,13 +10877,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
-     -- The outdoor rank remains meaningful, but a verified immediate
-     -- level-up is a better first action in Auto than starting a new trip.
-     -- Use the same native reward/recipient proof as Compare; never prefer
--    -- an estimated, distant, unaffordable or unready hand-in.
-+    -- an estimated, distant, unaffordable or unready hand-in. An exact
-+    -- native Accept window already opened by the player is an in-progress
-+    -- choice, not a request to replace it with a different ready quest.
-     function frame:AutomaticLevelingPayout()
-         local payout=self.activityDecision and self.activityDecision.payout
-         if not (payout and payout.disposition=="actionable" and payout.evidence.coversNextLevel
-             and self.areaMode=="leveling" and emptyPane and emptyPane.compare and desk
-             and not (areaChoice or nextAreaPreviewRecord or planBoard and planBoard:IsShown()
--                or desk.focusStamp or desk.reading or desk.chosen or desk.chapterRun or desk.preview
-+                or desk.autoOpenPickup or desk.focusStamp or desk.reading or desk.chosen or desk.chapterRun or desk.preview
-                 or desk.roadbook or desk.followHere)) then return end
-         local follow=areaPicker.expeditionFollow
-         if not (follow and follow:HasAcceptedIntent()) then return payout end
+@@ -11370,22 +11370,26 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+         -- offers even below the first two zones. Discover newly indexed
+         -- holds in one bounded native log walk, not per-quest chart reads.
+         -- A same-size swap is still new work if the exact ID changed.
+-        local known,paidChecks={},{}
++        local known,paidChecks,deferredChecks={},{},{}
+         for i=1,math.min(10,#(prospectRank or {})) do
+             local a=prospectRank[i]
+-            local perArea=0
++            local perArea,deferred=0,0
+             for j,row in ipairs(a.rows) do
+-                if j>16 or not row.actionable then break end
++                if j>24 or not row.actionable then break end
+                 local q=row.id
+                 if id(q) and not checked[q] and not known[q] and row.action=="pick_up"
+-                    and not row.partyDeferred and not s.listedQuestIDs[q]
++                    and (j<=16 or row.partyDeferred) and not s.listedQuestIDs[q]
+                     and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q])
+                     and s.completed and s.completed[q]==false then
+                     known[q]=row.name
+-                    -- Keep a separate budget for exact paid-but-no-longer-held
+-                    -- flags; no log scan can find these. Don't spend the
+-                    -- whole budget on a single large nearby zone.
+-                    if perArea<3 and #paidChecks<24 then
++                    -- An unsuitable group suggestion is still shown as an
++                    -- offer until accepted/paid. Recheck it independently
++                    -- so it cannot consume the ordinary XP plan's budget.
++                    if row.partyDeferred then
++                        if deferred<2 and #deferredChecks<16 then
++                            deferredChecks[#deferredChecks+1]=q;deferred=deferred+1
++                        end
++                    elseif perArea<3 and #paidChecks<24 then
+                         paidChecks[#paidChecks+1]=q;perArea=perArea+1
+                     end
+                 end
+@@ -11405,9 +11409,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
+                     and read(Q.IsQuestDisabledForSession,q)==false then return true end
+             end
+         end
+-        for _,q in ipairs(paidChecks) do
+-            if read(Q.IsQuestFlaggedCompleted,q)==true and exactFreshRedemption(Q,s,q)
+-                and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true then return true end
++        for _,budget in ipairs({paidChecks,deferredChecks}) do
++            for _,q in ipairs(budget) do
++                if read(Q.IsQuestFlaggedCompleted,q)==true and exactFreshRedemption(Q,s,q)
++                    and read(Q.IsRepeatableQuest,q)==false and read(Q.IsQuestReplayable,q)~=true then return true end
++            end
+         end
+         return false
+     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
-index 5c241cc..f62bf80 100644
+index f62bf80..b8fcf55 100644
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.1857
-+## Version: 1.5.1858
+-## Version: 1.5.1858
++## Version: 1.5.1859
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
-index e0ce4fe..399d418 100644
---- a/NQT/QuestMobs.lua
-+++ b/NQT/QuestMobs.lua
-@@ -1165,7 +1165,15 @@ local function rankTalkObjectivePending(o,label)
-     return not (have and need and have>=need)
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+index 7e4fcfd..bc78bc2 100644
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -13704,6 +13704,38 @@ function AT.IsReciprocalWaypointSeamStep(origin,world,x,y,z,X,Y,H,openSameCell)
+     return false
  end
  
-+local signedRankContact
- function AT.GetRankQuestObjectiveNPC(qid,objective,label,objectives)
-+    if signedRankContact then
-+        local claimed,name,npc,display=signedRankContact(qid,objective,label,objectives)
-+        if claimed then
-+            if name then return name,npc,display,"exact" end
-+            return
-+        end
-+    end
-     if public(objective,"table") and public(objective.type,"string") and objective.type=="talkTo"
-         and not rankTalkObjectivePending(objective,label) then return end
-     return AT.GetQuestObjectiveNPC(qid,objective,label,objectives)
-@@ -3202,6 +3210,147 @@ local fieldCriteriaSubject={"criteriaTreeID","criteriaTreeId"}
- local fieldItemSubject={"itemID","itemId"}
- local fieldNonSubjects={"gameObjectID","gameObjectId","worldObjectID","worldObjectId","spellID","spellId"}
- local fieldTypedSubjects={fieldNPCSubject,fieldAreaSubject,fieldCriteriaSubject,fieldItemSubject,fieldNonSubjects}
-+-- Exact pending dialogue roles from English Forever 1.60.1.71346 native
-+-- quest templates and corroborated actor identities (Efficient Games, CC BY
-+-- 4.0). Only the Rank wrapper uses this data. The existing secure exact-ID
-+-- selector still requires a real nearby creature and a hardware click.
-+do
-+local verifiedRankContacts={
-+    [79242]={"No Honor Among Thieves",405,"ffffffffffffffff","",0,{
-+        {445980,215655,"found illari duskfeather",3,1,"Illari Duskfeather",1,0},
-+    }},
-+    [79970]={"Aeonas the Vindicated",0,"55155555b1354c4d","Alliance",2,{
-+        {446941,218160,"meet aeonas at the cathedral of light in stormwind",3,0,"Aeonas",1,0},
-+    }},
-+    [86326]={"Desert Power",3428,"ffffffffffffffff","",0,{
-+        {456492,234539,"speak to selestrasza",3,0,"Selestrasza",1,0},
-+    }},
-+    [91208]={"Coming to Terms",0,"0000000000000010","Horde",2,{
-+        {462326,246143,"offer aid to the frightened paladin",0,1,"Frightened Paladin",1,0},
-+    }},
-+    [92595]={"The Windshapers",16593,"aa2aaaaa4e0ab3b2","Horde",0,{
-+        {465192,251902,"listen to illaya",0,0,"Illaya Amberwind",1,0},
-+    }},
-+    [92596]={"The High Order",16593,"55155555b1354c4d","Alliance",0,{
-+        {465191,251903,"listen to rathiril sunlance",0,0,"Rathiril Sunlance",1,0},
-+    }},
-+    [93739]={"Exploring the Horde",1637,"0000000200000000","Horde",0,{
-+        {467266,3230,"obtain instructions from nazgrel",0,0,"Nazgrel",1,0},
-+        {479027,10181,"speak with lady sylvanas windrunner",0,3,"Lady Sylvanas Windrunner",1,467266},
-+    }},
-+    [93963]={"Exploring the Alliance",1519,"0000000100000000","Alliance",0,{
-+        {479017,275491,"receive instructions from randal emerson",0,0,"Randal Emerson",1,0},
-+    }},
-+    [95034]={"The Debt",0,"0000000000000010","Horde",2,{
-+        {469647,259620,"speak with lumina windsinger",0,3,"Lumina Windsinger",1,0},
-+    }},
-+    [96799]={"A Heavy Responsibility",4,"55155555b1354c4d","Alliance",0,{
-+        {474290,266593,"speak with sergeant danneth",3,0,"Sergeant Danneth",1,0},
-+    }},
 +
-+}
-+local function rankContactCounter(o,q,r,done)
-+    if not public(o,"table") or not public(o.type,"string") or not public(o.text,"string") or #o.text>190
-+        or not public(o.finished,"boolean") or o.finished~=done or o.text:find("|H",1,true) then return end
-+    local t=r[4]
-+    if t==0 and o.type~="monster" or t==3 and o.type~="talkTo" and o.type~="talk" then return end
-+    local n,h=o.numRequired,o.numFulfilled
-+    if not public(n,"number") or n~=r[7] or not public(h,"number") or h~=(done and n or 0)
-+        or cleanObjective(o.text)~=r[3] then return end
-+    local sh,sn=o.text:match("(%d+)%s*/%s*(%d+)")
-+    if sh and (tonumber(sh)~=h or tonumber(sn)~=n) then return end
-+    if not nativeActionIdentity(o,fieldRecordFields,r[1]) or not nativeActionIdentity(o,fieldNPCSubject,r[2])
-+        or not nativeActionIdentity(o,fieldGenericSubject,r[2]) or not nativeActionIdentity(o,{"questID","questId"},q) then return end
-+    for _,fields in ipairs(fieldTypedSubjects) do
-+        if fields~=fieldNPCSubject then
-+            for _,k in ipairs(fields) do if not public(o[k],"nil") then return end end
-+        end
++-- The two pieces of an existing route can meet at a signed junction as
++-- the current native zone settles. This proves the corner itself; do
++-- not substitute the straight chord or supply a height for either body.
++function AT.ProveReciprocalWaypointSeamTurn(origin,world,x,y,z,vertex,Vx,Vy,X,Y,H)
++    local api,atlas,step=C_Map,AT.NQTDB,AT.IsReciprocalWaypointSeamStep
++    local D=eligible(origin)
++    if not (D and D.world==world and D.cells==67 and D.topologyProof==dryFeederTopology[world]
++        and type(step)=="function" and finite(Vx) and finite(Vy)) then return end
++    local worlds,tiles=atlas.RouteWorlds,D.tiles
++    local V=projectOut(world,Vx,Vy,origin.map)
++    if not (V and vertex and V.map==origin.map
++        and finite(vertex.map) and finite(vertex.x) and finite(vertex.y)) then return end
++    local W,P,Q=project(vertex)
++    if W~=world or not (finite(P) and finite(Q)) or (P-Vx)^2+(Q-Vy)^2>1e-10 then return end
++    W,P,Q=project(V)
++    if W~=world or not (finite(P) and finite(Q)) or (P-Vx)^2+(Q-Vy)^2>1e-10 then return end
++    local cellX=floor(Vx/TILE*D.cells)-D.tx*D.cells
++    local cellY=floor(Vy/TILE*D.cells)-D.ty*D.cells
++    local mask,floorZ,layered,narrow=bits(D,cellX,cellY)
++    if not (finite(mask) and mask>0 and finite(floorZ) and not layered and not narrow
++        and component(D,cellX,cellY)~=nil
++        and step(origin,world,x,y,z,Vx,Vy,floorZ,true)==true
++        and step(origin,world,Vx,Vy,floorZ,X,Y,H,true)==true) then return end
++    local function stable()
++        return rawequal(C_Map,api) and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
++            and rawequal(worlds[world],D) and rawequal(D.tiles,tiles)
++            and rawequal(AT.IsReciprocalWaypointSeamStep,step)
 +    end
-+    for _,k in ipairs({"objectiveType","typeID","typeId"}) do
-+        local v=o[k]
-+        if not (public(v,"nil") or public(v,"number") and v==t) then return end
-+    end
-+    for _,k in ipairs({"storageIndex","objectiveStorageIndex"}) do
-+        local v=o[k]
-+        if not (public(v,"nil") or public(v,"number") and v==r[5]) then return end
-+    end
-+    for _,k in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
-+        local v=o[k]
-+        if not (public(v,"nil") or public(v,"boolean") and v==(k=="isAvailable")) then return end
-+    end
-+    return true
-+end
-+signedRankContact=function(q,o,label,list)
-+    local p=pos(q) and verifiedRankContacts[q]
-+    if not p then return end
-+    local locale=value(GetLocale)
-+    local build,version=cohortClientBuild()
-+    if locale~="enUS" and locale~="enGB" or build~=71346
-+        or not public(version,"string") or version~="1.60.1" then return end
-+    local line=public(label,"string") and #label<=190 and cleanObjective(label)
-+    local r
-+    for _,row in ipairs(p[6]) do
-+        if row[3]==line then r=row;break end
-+    end
-+    if not r then return end
-+    -- A recognized exact current contact never falls back to a different
-+    -- same-named actor if this particular record is stale or contradictory.
-+    if not rankContactCounter(o,q,r,false) or not public(list,"table") or #list<1 or #list>12 then return true end
-+    local Q=C_QuestLog
-+    if not Q or value(Q.IsOnQuest,q)~=true or value(Q.GetTitleForQuestID,q)~=p[1] then return true end
-+    for _,key in ipairs({"ReadyForTurnIn","IsQuestFlaggedCompleted","IsFailed","IsQuestDisabledForSession"}) do
-+        if value(Q[key],q)~=false then return true end
-+    end
-+    local complete=value(Q.IsComplete,q)
-+    if not (public(complete,"boolean") and not complete or public(complete,"number") and complete==0) then return true end
-+    local index=value(Q.GetLogIndexForQuestID,q)
-+    local info=pos(index) and value(Q.GetInfo,index)
-+    if not public(info,"table") or not pos(info.questID) or info.questID~=q
-+        or not public(info.title,"string") or info.title~=p[1] then return true end
-+    for _,key in ipairs({"isHidden","isHeader","isBounty","isTask","isAutoComplete","isComplete"}) do
-+        local v=info[key]
-+        if not (public(v,"nil") or public(v,"boolean") and not v
-+            or key=="isComplete" and public(v,"number") and v==0) then return true end
-+    end
-+    local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
-+    if def and (def[3]~=p[2] or def[5]~=p[3] or def[9]~=p[1]) then return true end
-+    local side=value(UnitFactionGroup,"player")
-+    if not public(side,"string") or side~="Alliance" and side~="Horde" or p[4]~="" and side~=p[4] then return true end
-+    if p[3]~="ffffffffffffffff" then
-+        if type(UnitRace)~="function" then return true end
-+        local ok,_,_,race=pcall(UnitRace,"player")
-+        if not ok or not pos(race) or (race>64 and race~=95 and race~=96)
-+            or value(AT.QuestCatalogRaceAllows,p[3],race,side=="Alliance" and 1 or 2)~=true then return true end
-+    end
-+    if p[5]>0 then
-+        if type(UnitClass)~="function" then return true end
-+        local ok,_,_,class=pcall(UnitClass,"player")
-+        if not ok or not pos(class) or class~=p[5] then return true end
-+    end
-+    local before
-+    if r[8]~=0 then
-+        for _,row in ipairs(p[6]) do if row[1]==r[8] then before=row;break end end
-+        if not before then return true end
-+    end
-+    local occurrences,prior,member=0,0,false
-+    for index,live in pairs(list) do
-+        if not pos(index) or index>#list or not public(live,"table") or not public(live.text,"string") then return true end
-+        if live==o then member=true end
-+        local caption=cleanObjective(live.text)
-+        if caption==r[3] then
-+            occurrences=occurrences+1
-+        elseif before and caption==before[3] then
-+            if not rankContactCounter(live,q,before,true) then return true end
-+            prior=prior+1
-+        end
-+    end
-+    if not member or occurrences~=1 or before and prior~=1 then return true end
-+    local model=mob(r[2])
-+    local display=model and normalize(model[1])==normalize(r[6]) and model[5] or nil
-+    return true,r[6],r[2],display
-+end
++    if stable() then return stable end
 +end
 +
- -- Exact English Forever MinReputation counters (not rewards, War toggles, or
- -- addon gates); extracted from pinned native 71139/71309/71346, CC BY 4.0.
- local rankReputationRequirements={
-diff --git a/NQT/Route.lua b/NQT/Route.lua
-index dd4e167..95bd89a 100644
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -210,6 +210,155 @@ local function routeMapSize(map)
-     return -a[4],-a[5]
+ -- Check that the independent stock point and its original raw overview
+ -- really name the same signed ordinary cell; neither sample opens a floor.
+ function AT.IsBundledRawStockWaypointCell(point,world,rawX,rawY)
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+index ca02d1d..8f1de94 100644
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -3428,6 +3428,15 @@ local function showObjectiveMobTip(owner,liveCombat)
+         inspected=inspectedCorpseNote(qid,item,r,live,list)
+         if inspected then loot=loot and (loot.."\n"..inspected) or inspected end
+     end
++    if not loot and owner.allowLootSample and id(npc) and not owner.sharedDropPortrait
++        and not owner.vendorItem and not owner.npcObjective and not owner.objectiveAction
++        and (lifecycle.hasRecentPortraitEvidence(qid,item) or lifecycle.hasExactChoiceOpenedEvidence(qid,item)) then
++        local ok,live,list=lifecycle.lootClickCurrent(owner)
++        if ok then
++            loot=lifecycle.otherModeRecentCreatureTip(qid,item,live,list,npc,name)
++            showComparison=loot~=nil
++        end
++    end
+     tip.sparseOpenedReceipt=not not recent or recorded~=nil or sparse~=nil
+     tip.exactChoiceOpenedReceipt=not not recent or recorded~=nil
+     tip.publishedLootReceipt=not not recent or sample~=nil or showComparison or source~=nil or inspected~=nil
+@@ -3531,10 +3540,18 @@ function lifecycle.vendorObjectiveProof(qid,o,item,signedCaption,allowFulfilled)
+     return caption,record,need,have
  end
  
-+-- A direct manual pin can still have two independently readable map
-+-- observations while the dimension API and its usual center probe load.
-+-- Recover only the current chart's measured cardinal scale, never a route
-+-- point or a replacement pin. Both endpoints must already stand on ground.
-+local function manualMapMetrics(map,u,v)
-+    local maps,ownerReader,body=C_Map,AT.GetManualTaxiWalkingPin,UnitPosition
-+    if not maps or type(ownerReader)~="function" or type(body)~="function" or not frac(u,v)
-+        or u==0 and v==0 or (map>=1453 and map<=1458) then return end
-+    local info,best,position,city,size,forward,inverse=maps.GetMapInfo,maps.GetBestMapForUnit,maps.GetPlayerMapPosition,
-+        maps.IsCityMap,maps.GetMapWorldSize,maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos
-+    if type(size)~="function" or type(inverse)~="function" or type(forward)~="function" then return end
-+    local vector,ground,endpoint=CreateVector2D,AT.IsRecoveredWaypointOriginGround,AT.IsBundledColdOutdoorPin
-+    local char,settings=AT.char,AT.db
-+    local side=call(UnitFactionGroup,"player")
-+    local _,build=call(GetBuildInfo)
-+    if not ordinary(side) or (side~="Alliance" and side~="Horde") or not ordinary(build)
-+        or (build~="71139" and build~="71309" and build~="71346") then return end
-+    local function off(fn,...)
-+        local r=call(fn,...)
-+        return ordinary(r) and r==false
+-function lifecycle.currentVendorQuest(qid)
++function lifecycle.currentVendorQuest(qid,requireVisible)
+     local index=call(Q and Q.GetLogIndexForQuestID,qid)
+     local info=id(index) and call(Q.GetInfo,index)
+     if field(info,"questID")~=qid then info=nil end
++    if requireVisible then
++        local title=field(info,"title")
++        if not info or not is(title,"string") or title~=call(Q.GetTitleForQuestID,qid) then return end
++        for _,key in ipairs({"isHidden","isHeader","isTask","isBounty","isAutoComplete"}) do
++            local v=info[key]
++            if not ordinary(v) or v~=nil and v~=false then return end
++        end
 +    end
-+    local function typed(id,world)
-+        local q=call(info,id)
-+        if not ordinary(q) or type(q)~="table" then return end
-+        local i,k,p=rawget(q,"mapID"),rawget(q,"mapType"),rawget(q,"parentMapID")
-+        local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+        return finite(i) and i==id and finite(k) and k==zone and finite(p)
-+            and (world==0 and p==1415 or world==1 and p==1414) and off(city,id)
+     return Q and lifecycle.supplementalToolStillActive(qid,info)
+ end
+ 
+@@ -4577,7 +4594,7 @@ function lifecycle.professionReceiptPhase(qid,o,entry,liveRows)
+     return matched==1
+ end
+ 
+-function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
++function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows,otherMode)
+     local byItem=bucket and id(qid) and bucket[qid]
+     local entry=byItem and id(item) and byItem[item]
+     if not entry or not lifecycle.wants() or AT.db.rankQuestDropRates==false
+@@ -4626,7 +4643,7 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
+         if containers and containers[qid] and containers[qid][item] then return end
+     end
+     if recentKind=="creature" then
+-        if not lifecycle.currentVendorQuest(qid) then return end
++        if not lifecycle.currentVendorQuest(qid,otherMode==true) then return end
+         for _,key in ipairs({"typeId","typeID","questId","questID"}) do
+             local v=o[key]
+             local want=(key=="typeId" or key=="typeID") and 1 or qid
+@@ -4652,6 +4669,7 @@ function lifecycle.verifiedOpenedEvidence(bucket,qid,item,o,recentKind,liveRows)
+     end
+     if recentKind=="profession" and not lifecycle.professionReceiptPhase(qid,o,entry,liveRows) then return end
+     local mode=group and 1 or 0
++    if otherMode==true then mode=1-mode end
+     local rows=entry[mode]
+     if recentKind=="material" then
+         -- Keep each positive source in its original observed build and mode.
+@@ -4721,6 +4739,57 @@ function lifecycle.exactChoiceOpenedTip(qid,item,o,npc)
+     end
+ end
+ 
++-- A different group mode never supplies a current drop rate or a new target.
++-- Read only the exact pending item and the already displayed creature.
++function lifecycle.otherModeRecentCreatureTip(qid,item,live,list,npc,name)
++    local recent=AT.RankQuestRecentCreatureEvidence
++    local exact=AT.RankQuestExactChoiceOpenedEvidence
++    if not AT.db or AT.db.questHUDCollapsed or not id(npc) or not is(name,"string") or not (lifecycle.hasRecentPortraitEvidence(qid,item)
++        or lifecycle.hasExactChoiceOpenedEvidence(qid,item)) or not is(list,"table") or #list<1 or #list>32
++        or not is(live,"table") then return end
++    for _,key in ipairs({"hidden","isHidden","isLocked","isAvailable"}) do
++        local v=live[key]
++        if not ordinary(v) or v~=nil and v~=(key=="isAvailable") then return end
 +    end
-+    local function currentPhase(w)
-+        if not (rawequal(maps,C_Map) and rawequal(AT.char,char) and rawequal(AT.db,settings)
-+            and rawequal(body,UnitPosition) and rawequal(ground,AT.IsRecoveredWaypointOriginGround)
-+            and rawequal(endpoint,AT.IsBundledColdOutdoorPin) and rawequal(ownerReader,AT.GetManualTaxiWalkingPin)
-+            and rawequal(info,maps.GetMapInfo) and rawequal(city,maps.IsCityMap) and rawequal(best,maps.GetBestMapForUnit)
-+            and rawequal(position,maps.GetPlayerMapPosition) and rawequal(size,maps.GetMapWorldSize)
-+            and rawequal(forward,maps.GetWorldPosFromMapPos) and rawequal(inverse,maps.GetMapPosFromWorldPos)
-+            and rawequal(vector,CreateVector2D) and settings and settings.enabled~=false and settings.showQuestRoute~=false
-+            and off(IsIndoors) and off(IsInInstance) and off(IsSwimming) and off(IsFlying) and off(IsFalling)
-+            and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
-+            and off(InCombatLockdown) and typed(map,w)) then return false end
-+        local chart,faction=call(best,"player"),call(UnitFactionGroup,"player")
-+        local _,b=call(GetBuildInfo)
-+        local nav,source=call(AT.GetWalkingNavigationID)
-+        return finite(chart) and chart==map and ordinary(faction) and faction==side and ordinary(b) and b==build
-+            and finite(nav) and nav==-1 and ordinary(source) and source=="waypoint"
++    local signature,record=lifecycle.overflowSignature(live)
++    if not signature then return end
++    local count,member=0,false
++    for i=1,#list do
++        local o=list[i]
++        if not is(o,"table") then return end
++        if o==live then member=true end
++        local sig,other=lifecycle.overflowSignature(o)
++        if sig==signature or record and other==record then count=count+1 end
 +    end
-+    local function sizeState()
-+        local ok,w,h=pcall(size,map)
-+        if not ok or not ordinary(w) or not ordinary(h) then return end
-+        if w==nil and h==nil or finite(w) and finite(h) and w==0 and h==0 then return "blank" end
-+        if finite(w) and finite(h) and w>0 and h>0 then return "native",w,h end
++    if not member or count~=1 then return end
++    local best,bestMode
++    local function consider(bucket,day)
++        local rows,mode,build=lifecycle.verifiedOpenedEvidence(bucket,qid,item,live,"creature",nil,true)
++        local sample
++        for _,r in ipairs(rows or {}) do
++            if r[1]==npc then
++                if sample then return end
++                sample=r
++            end
++        end
++        if sample and build==71346 and sample[5]==name and id(sample[2]) and id(sample[3]) then
++            local observedDay=sample[7] or day
++            if not best or observedDay>best[1] then
++                best,bestMode={observedDay,sample[2],sample[3]},mode
++            end
++        end
 +    end
-+    if sizeState()~="blank" then return end
-+    local function xy(p)
-+        if ordinary(p) and p then return call(p.GetXY,p) end
++    consider(exact,12)
++    consider(recent,11)
++    if best then
++        -- Published observations record slots, not kills that dropped the item.
++        -- Keep each sample separate and do not interpret a tiny sample as a rate.
++        return ("Other mode only: %s · Forever b71346\n%d item slot%s / %d opened loot window%s\nRecorded sample, not a drop chance."):format(
++            bestMode==1 and "party" or "solo",best[2],best[2]==1 and "" or "s",
++            best[3],best[3]==1 and "" or "s")
 +    end
-+    local function stock()
-+        local a,b=xy(call(position,map,"player"))
-+        return finite(a) and finite(b) and a==u and b==v
-+    end
-+    local ok,x,y,z,w=pcall(body,"player")
-+    if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and (x~=0 or y~=0)
-+        and currentPhase(w) and stock()) then return end
-+    local read,goal,owner,epoch,source=pcall(ownerReader,map)
-+    if not (read and ordinary(owner) and type(owner)=="table" and finite(epoch) and ordinary(goal) and type(goal)=="table"
-+        and ordinary(source) and (source=="native" or source=="openmap") and finite(goal.map) and (goal.map<1453 or goal.map>1458)
-+        and typed(goal.map,w) and frac(goal.x,goal.y) and (goal.x~=0 or goal.y~=0)) then return end
-+    local gm,gu,gv=goal.map,goal.x,goal.y
-+    local function samePin()
-+        local ok,p,token,revision,mode=pcall(ownerReader,map)
-+        return ok and ordinary(p) and type(p)=="table" and p.map==gm and p.x==gu and p.y==gv
-+            and ordinary(token) and rawequal(token,owner) and finite(revision) and revision==epoch and ordinary(mode) and mode==source
-+    end
-+    local a=zoneChart(map,{})
-+    if not a or a[8]~=w or math.abs(a[3])>.05 or math.abs(a[6])>.05
-+        or a[4]>=-1 or a[5]>=-1 then return end
-+    local width,height=-a[4],-a[5]
-+    local cx,cy=a[1]+(a[3]+a[5])*.25,a[2]+(a[4]+a[6])*.25
-+    local function centerState()
-+        local p=call(vector,cx,cy)
-+        if not ordinary(p) or not p then return end
-+        local ok,i,v=pcall(inverse,w,p,map)
-+        if not ok or not ordinary(i) or not ordinary(v) then return end
-+        if v==nil and (i==nil or i==map) then return "blank" end
-+        if not finite(i) or i~=map then return end
-+        local u,v=xy(v)
-+        if frac(u,v) and math.abs(u-.5)*width<=.10 and math.abs(v-.5)*height<=.10 then return "native" end
-+    end
-+    if centerState()~="blank" then return end
-+    local function observed(id,px,py)
-+        local world,p=call(forward,id,call(vector,px,py))
-+        local x,y=xy(p)
-+        if finite(world) and world==w and finite(x) and finite(y) and (x~=0 or y~=0) then return x,y end
-+    end
-+    local function verifiedInverse(id,x,y)
-+        local map,p=call(inverse,w,call(vector,x,y),id)
-+        if not finite(map) or map~=id then return end
-+        local u,v=xy(p)
-+        if not frac(u,v) or u==0 and v==0 then return end
-+        local a,b=observed(id,u,v)
-+        if a and (a-x)^2+(b-y)^2<=.10^2 then return u,v end
-+    end
-+    local X,Y=observed(map,u,v)
-+    local a0,b0=verifiedInverse(map,x,y)
-+    local U,V=observed(gm,gu,gv)
-+    if not X or (X-x)^2+(Y-y)^2>.10^2 or not a0
-+        or math.abs(a0-u)*width>.10 or math.abs(b0-v)*height>.10
-+        or not U or (U-x)^2+(V-y)^2<=12^2 then return end
-+    local lu,lv=verifiedInverse(gm,U,V)
-+    if not lu or math.abs(lu-gu)>1e-7 or math.abs(lv-gv)>1e-7 then return end
-+    local q,r=lu,lv
-+    if gm~=map then q,r=verifiedInverse(map,U,V) end
-+    -- Do not validate a scale solely at its invariant midpoint. Repetitive
-+    -- north/south routes may have the same east/west coordinate, but a
-+    -- real observation away from each midpoint still checks both axes.
-+    if not q or not frac(q,r) or math.max(math.abs(q-.5),math.abs(u-.5))*width<=8
-+        or math.max(math.abs(r-.5),math.abs(v-.5))*height<=8 then return end
-+    local function predicts(u,v,x,y)
-+        local s,t=u-.25,v-.25
-+        local X,Y=a[1]+s*a[3]+t*a[5],a[2]+s*a[4]+t*a[6]
-+        return (X-x)^2+(Y-y)^2<=.10^2
-+    end
-+    if not predicts(u,v,x,y) or not predicts(q,r,U,V)
-+        or call(ground,{map=map,x=u,y=v},w,x,y,z)~=true
-+        or call(endpoint,goal,w)~=true then return end
-+    local function current()
-+        if not currentPhase(w) or not typed(gm,w) or not stock() then return false end
-+        local mode,ww,hh=sizeState()
-+        if mode=="native" then
-+            if math.abs(ww-width)>.10 or math.abs(hh-height)>.10 then return false end
-+        elseif mode~="blank" or not centerState() then return false end
-+        -- The map object can stay intact while its readers settle. Keep
-+        -- the two physical positions and both measured axes current.
-+        local A,B=observed(map,u,v)
-+        local C,D=observed(gm,gu,gv)
-+        local E,F=observed(map,.75,.25)
-+        local G,H=observed(map,.25,.75)
-+        if not A or (A-x)^2+(B-y)^2>.10^2 or not C or (C-U)^2+(D-V)^2>.10^2
-+            or not E or not predicts(.75,.25,E,F) or not G or not predicts(.25,.75,G,H)
-+            or not samePin() then return false end
-+        local ok,a,b,c,world=pcall(body,"player")
-+        return ok and finite(a) and finite(b) and finite(c) and finite(world)
-+            and world==w and c==z and (a-x)^2+(b-y)^2<=.10^2
-+            and rawequal(maps,C_Map) and rawequal(position,maps.GetPlayerMapPosition)
-+            and currentPhase(w) and stock() and samePin()
-+    end
-+    if current() then return width,height,current,gm,gu,gv end
 +end
 +
- local function hide()
-     if frame then frame:Hide() end
- end
-@@ -846,6 +995,11 @@ local function data(quest)
+ function lifecycle.sparseOpenedTip(qid,item,o,npc)
+     local rows,mode,b=lifecycle.verifiedOpenedEvidence(AT.RankQuestSparseOpenedEvidence,qid,item,o)
+     if not id(npc) then return end
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+index 95bf9fd..bc0ccc9 100644
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4716,15 +4716,47 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+         local t,s=match(k,x,y),match(k,X,Y)
+         if t and s and s>t and (s-t)*(costs[k+1]-costs[k])<=18.01 then found=found or k end
      end
-     if manualExit and (recovered or px~=manualExit.x or py~=manualExit.y) then return nil,"position_conflict" end
-     local w,h=routeMapSize(playerMap)
-+    local metrics,metricMap,metricX,metricY
-+    if not finite(w) and scopeWaypoint and playerMap==rawChart and not (manualExit or recovered or coldGround
-+        or coldCapital or surveyedNarrow or bodyX or bodyY) then
-+        w,h,metrics,metricMap,metricX,metricY=manualMapMetrics(playerMap,px,py)
-+    end
-     if not (frac(px, py) and (px ~= 0 or py ~= 0) and finite(w) and finite(h) and w > 0 and h > 0) then return end
-     local rotating = rotateEnabled()
-     local minimapProjection=ordinary(rotating) and type(rotating)=="boolean"
-@@ -871,6 +1025,10 @@ local function data(quest)
-         staging,original=nil,nil
-     end
-     if AT.GetFocusedQuestWalkingPath then path, selected, why = AT.GetFocusedQuestWalkingPath(quest, origin, w, h) end
-+    if metrics and path and (not selected or selected.map~=metricMap or selected.x~=metricX or selected.y~=metricY
-+        or path.roadAware~=false or path.coldForwardWaypoint or path.measuredFloorOrigin or path.surveyedNarrowOrigin
-+        or path.gromgolApproach or path.freewindApproach or path.durotarFloorArc or path.teldrassilFloorArc
-+        or path.signedAlternative or not metrics()) then return nil,"position_conflict" end
-     local bodyGoal=coldGoal or readyBody
-     if bodyGoal and path and not sameColdQuestPath(path,selected,bodyGoal) then path,selected,why=nil,nil,"position" end
-     if manualExit and path and (not selected or selected.map~=manualExit.goal.map
-@@ -898,7 +1056,8 @@ local function data(quest)
-         end
-     end
-     return {quest=quest, origin=origin, w=w, h=h, cosine=math.cos(heading), sine=math.sin(heading),
--        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection, recoveredOrigin=recovered,
-+        path=path, selected=original or selected, reason=why, minimapProjection=minimapProjection,
-+        recoveredOrigin=recovered, metricWitness=metrics,
-         readyBody=readyBody,zeroAuto=zeroAuto==true,
-         coldGround=coldGround==true,caveStaging=staging~=nil, rotating=minimapProjection and rotating,bodyX=bodyX,bodyY=bodyY,bodyCurrent=bodyCurrent,
-         rawPlayerChart=rawChart}
-@@ -1677,7 +1836,7 @@ end
- 
- local function visualRetread(d,segment,fraction,best,high,atHigh)
-     local path=d.path
--    if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.caveStaging or path.roadAware~=false
-+    if not scopeWaypoint or best>.10^2 or d.recoveredOrigin or d.metricWitness or d.caveStaging or path.roadAware~=false
-         or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
-         or path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.questSurveyPhase
-         or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach
-@@ -1889,7 +2048,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
-             return 0,"zeppelin_staging"
-         end
-     end
--    if d.recoveredOrigin then arrival=nil
-+    if d.recoveredOrigin or d.metricWitness then arrival=nil
-     elseif d.path.freewindApproach or d.path.gromgolApproach then
-         arrival=nil
-         if remaining<=6 then return 0,d.path.gromgolApproach and "zeppelin_staging" or "lift_staging" end
-@@ -1905,6 +2064,7 @@ local function walk(d, scale, xLimit, yLimit, mask)
-     candidate,fraction=trimSegment,trimFraction
-     mapRoute={path=d.path, selected=d.selected, segment=candidate, fraction=fraction, quest=d.quest,caveStaging=d.caveStaging}
-     if d.zeroAuto then mapRoute.zeroAutoOrigin={map=d.origin.map,x=d.origin.x,y=d.origin.y} end
-+    mapRoute.metricWitness=d.metricWitness
-     mapRoute.worldRetread=visualRetread(d,liveSegment,liveFraction,best,candidate,fraction)
-     if not scale then return end -- World-map snapshot does not need a drawable minimap.
-     -- A real reversal can put the high-water trim beyond the safe join cap.
-@@ -2638,6 +2798,11 @@ local function draw()
-         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
-         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
-         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering}
-+    if d.metricWitness and not d.metricWitness() then
-+        mapRoute,painted,travelDetail=nil,nil,nil
-+        routeStatus="position_conflict"
-+        hide();return
-+    end
-     if not count then
-         -- World-map progress continues; retain the last minimap geometry
-         -- only briefly when rotation data, not the whole path, drops out.
-@@ -2734,6 +2899,13 @@ refresh=function()
-                 segment=proof.segment,fraction=proof.fraction,caveStaging=mapRoute.caveStaging}
-         end
-         local mapOK,mapError=pcall(AT.RenderWorldQuestRoute, routeStatus, statusQuest, visual)
-+        if mapOK and mapError==false and visual and visual.metricWitness then
-+            -- A late ownership change detected by the world canvas must
-+            -- not leave its earlier supplemental-scale minimap visible.
-+            mapRoute,painted,travelDetail=nil,nil,nil
-+            routeStatus="position_conflict"
-+            hide()
++    local turnStill,turnReader,turnEpoch
++    if not found and not overview and not stockOverview and not aliasEnd
++        and not saved.path.observedApproach and not saved.path.verifiedTurnInApproach
++        and not saved.path.questSurveyPhase then
++        local k=r.segment
++        local a,b,c=points[k],points[k+1],points[k+2]
++        local t,s=match(k,x,y),c and match(k+1,X,Y)
++        local A,V,B=costs[k],costs[k+1],costs[k+2]
++        local gx,gy=toWorld(saved.target)
++        if gx and (gx-X)^2+(gy-Y)^2>12^2 and finite(B) and finite(saved.path.yards)
++            and saved.path.yards-B>12 and t and s and t>0 and t<1 and s>0 and s<1 and not match(k+1,x,y) and not match(k,X,Y)
++            and finite(A) and finite(V) and finite(B) and A<V and V<B
++            and (1-t)*(V-A)+s*(B-V)<=18.01 then
++            local ax,ay=toWorld(a)
++            local vx,vy=toWorld(b)
++            local cx,cy=toWorld(c)
++            if ax and vx and cx then
++                local dx,dy,DX,DY=vx-ax,vy-ay,cx-vx,cy-vy
++                local scale=math.sqrt((dx*dx+dy*dy)*(DX*DX+DY*DY))
++                local dot=dx*DX+dy*DY
++                if scale>0 and dot>-.5*scale and dot<.95*scale
++                    and inverse(r.from.map,vx,vy) and inverse(id,vx,vy) then
++                    turnReader,turnEpoch=AT.ProveReciprocalWaypointSeamTurn,nativePinPlacementRevision
++                    turnStill=safe(turnReader,from,world,x,y,floorZ,b,vx,vy,X,Y,h)
++                    if clean(turnStill) and type(turnStill)=="function" then found=k+1
++                    else turnStill=nil end
++                end
++            end
 +        end
-         if not mapOK and ordinary(mapError) and type(mapError)=="string" then
-             drawFailure="world map: " .. mapError:sub(1,125)
-         end
-@@ -2799,7 +2971,7 @@ local function fastMinimap()
-         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and call(frame.IsShown,frame)~=false) then return false end
-     local cached=p.minimapData
-     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected
--        or p.faction~=routeFaction() then return false end
-+        or p.faction~=routeFaction() or cached.metricWitness and not cached.metricWitness() then return false end
-     local nav,source=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID)
-     if not finite(nav) or nav~=statusQuest or not ordinary(source) or source~=selectionSource
-         or call(AT.GetWalkingTravelSuspension) or call(IsIndoors)==true then return false end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
-index 7c2f560..c2beaed 100644
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -2639,6 +2639,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
-             return
-         end
-     end
-+    if snapshot and snapshot.metricWitness and call(snapshot.metricWitness)~=true then
-+        suspendWorldProjection("world-map placement or calibrated scale changed")
-+        return false
 +    end
-     if recoveryUsed and recoveryUsed()~=true then
-         suspendWorldProjection("world-map placement or ground changed during preview recovery")
-         return
+     if not found then return false end
+     for k=math.max(1,found-3),math.min(#points-1,found+3) do
+         local t=math.abs(k-found)>1 and match(k,X,Y)
+         if t then return false end
++        if turnStill and k~=found-1 and match(k,x,y) then return false end
++        if turnStill and k~=found and match(k,X,Y) then return false end
+     end
+     -- A native Zone boundary can settle inside one packed ground
+     -- cell. Only the exact direct OpenMap owner above may retain
+-    -- this already-solved segment without a lattice crossing.
+-    if safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then return false end
++    -- a single already-solved segment without a lattice crossing.
++    if not turnStill and safe(AT.IsReciprocalWaypointSeamStep,from,world,x,y,floorZ,X,Y,h,open and true or false)~=true then return false end
+     local function providers()
+         return rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint) and rawequal(best,maps.GetBestMapForUnit)
+             and rawequal(pose,maps.GetPlayerMapPosition) and rawequal(forward,maps.GetWorldPosFromMapPos)
+@@ -4734,6 +4766,24 @@ local function canCarryProvenWaypointSeam(saved,from,cache,now)
+     local z,W,P,Q=currentFloorSample()
+     if not (finite(z) and W==world and (P-p)^2+(Q-q)^2<=.03^2 and math.abs(z-h)<=.20
+         and current() and providers() and samePin()) then return false end
++    if turnStill then
++        -- Never turn two live samples into a durable navigation grant.
++        -- This receipt can only preserve the old direct pin, not a
++        -- service/Guide owner, a projected pin, or current arrival.
++        if turnEpoch~=nativePinPlacementRevision or not rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn)
++            or safe(turnStill)~=true or not off(AT.IsActiveTownServiceWaypoint,saved.target)
++            or AT.IsLevelGuideNativeWaypoint and not off(AT.IsLevelGuideNativeWaypoint,saved.target)
++            or not current() then return false end
++        local U,V=inverse(root,X,Y)
++        if not U or not typed(safe(hit,root,U,V),id,zone,root)
++            or not zoneChart(r.from.map) or not zoneChart(id)
++            or not typed(safe(info,root),root,kind and kind.Continent or 2,947)
++            or not samePin() or not current() then return false end
++        local Z,J,X2,Y2=currentFloorSample()
++        return finite(Z) and J==world and (X2-p)^2+(Y2-q)^2<=.03^2 and math.abs(Z-h)<=.20
++            and providers() and turnEpoch==nativePinPlacementRevision
++            and rawequal(turnReader,AT.ProveReciprocalWaypointSeamTurn) and safe(turnStill)==true
++    end
+     if stockOverview then
+         -- The final hit/scoped stock projection can itself be followed
+         -- by a floor or phase change. Never retag the solved ground until
