@@ -2,6 +2,7 @@ local _,AT=...
 local frame,window,shortcut,scroll,body,summary,hooked
 local active,ownRequest=false,false
 local ordered,roster,cache,attempted,rows,retries={},{},{},{},{},{}
+local gearCache,gearLoads={},{}
 local pending,timer,hover,nextInspect,rangeUntil,busyTimer
 local generation=0
 local interval,timeout,ttl=2.25,4,120
@@ -86,6 +87,7 @@ local function rebuild(reset)
         for i=1,math.min(n-1,4) do add("party"..i) end
     end
     for k in pairs(cache) do if reset or not roster[k] then cache[k]=nil end end
+    for k in pairs(gearCache) do if reset or not roster[k] then gearCache[k]=nil end end
     for k in pairs(attempted) do if reset or not roster[k] then attempted[k]=nil end end
     for k in pairs(retries) do if reset or not roster[k] then retries[k]=nil end end
 end
@@ -384,7 +386,111 @@ local function statsCells(a)
         (m==2 and "Ranged AP " or "Melee AP ")..roundText(a[m==2 and 9 or 8])}
 end
 
+-- Remote player totals are not an Inspect API. Snapshot only equipped
+-- links returned for our current INSPECT_READY and use native item-stat
+-- keys. Item ratings remain ratings; combat percentages are not implied.
+local combatSlots={1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,18}
+local gearTTL=120
+local function canReadGear()
+    return type(GetInventoryItemLink)=="function" and C_Item and type(C_Item.GetItemStats)=="function"
+end
+local function equippedLink(link)
+    if type(link)~="string" or #link>480 then return end
+    local item=link:match("|Hitem:(%d+)[^|]*|h")
+    if not item and link:match("^item:[%d:%-]+$") then item=link:match("^item:(%d+)") end
+    item=item and tonumber(item)
+    return item and item>0 and item<2147483648 and item or nil
+end
+local function gearStat(a,k)
+    local v=a[k]
+    return plain(v) and finite(v) and v~=0 and math.abs(v)<=100000 and v or nil
+end
+local function addBonus(a,k,v)
+    if v then a[k]=(a[k] or 0)+v end
+end
+local function scoreItemGear(values,link)
+    local a=safe(C_Item and C_Item.GetItemStats,link)
+    if type(a)~="table" then return end
+    addBonus(values,1,gearStat(a,"ITEM_MOD_CRIT_RATING_SHORT"))
+    addBonus(values,2,gearStat(a,"ITEM_MOD_HIT_RATING_SHORT"))
+    -- Some builds use a spell-damage alias. Take one witness per item,
+    -- never sum both or treat healing or school-specific buffs as generic.
+    addBonus(values,3,gearStat(a,"ITEM_MOD_SPELL_POWER_SHORT") or gearStat(a,"ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"))
+    addBonus(values,4,gearStat(a,"ITEM_MOD_ATTACK_POWER_SHORT"))
+    addBonus(values,5,gearStat(a,"ITEM_MOD_RANGED_ATTACK_POWER_SHORT"))
+    return true
+end
+local function gearFor(r)
+    local p=r and gearCache[r.guid]
+    if p and p.untilTime>now() and p.owner==AT.char and p.player==id("player")
+        and id(r.unit)==r.guid and safe(UnitIsConnected,r.unit)~=false then return p end
+end
+local function captureGear(r,request)
+    if not (statsVisible() and canReadGear() and r and r.unit~="player" and request.unit==r.unit
+        and now()<request.deadline and available(r) and not combat() and not inspectBusy()) then return end
+    local t=now()
+    for i,due in pairs(gearLoads) do if due<=t then gearLoads[i]=nil end end
+    local p={owner=AT.char,player=id("player"),untilTime=t+gearTTL,values={},waiting={},read=0,links=0}
+    if not p.player then return end
+    gearCache[r.guid]=p
+    local loads={}
+    for _,slot in ipairs(combatSlots) do
+        local link=safe(GetInventoryItemLink,r.unit,slot)
+        local item=equippedLink(link)
+        if item then
+            p.links=p.links+1
+            if safe(C_Item.IsItemDataCachedByID,item)~=false and scoreItemGear(p.values,link) then p.read=p.read+1
+            elseif type(C_Item.RequestLoadItemDataByID)=="function" then
+                local entries=p.waiting[item]
+                if not entries then entries={};p.waiting[item]=entries end
+                entries[#entries+1]=link
+                if not gearLoads[item] then gearLoads[item]=t+45;loads[#loads+1]=item end
+            end
+        end
+    end
+    -- Fetch only the inspect-owned item IDs that the client didn't have.
+    -- Replays use the captured links, not the now-global inspect target.
+    for _,item in ipairs(loads) do safe(C_Item.RequestLoadItemDataByID,item) end
+    return true
+end
+local function gearLoaded(item,success)
+    if not (statsVisible() and canReadGear() and plain(item) and plain(success)
+        and finite(item) and item>0 and item%1==0 and (success==true or success==false)) then return end
+    local changed=false
+    for guid,p in pairs(gearCache) do
+        local entries=p.waiting[item]
+        if entries then
+            p.waiting[item]=nil
+            if success and gearFor(roster[guid])==p then
+                for _,link in ipairs(entries) do
+                    if scoreItemGear(p.values,link) then p.read=p.read+1;changed=true end
+                end
+            end
+        end
+    end
+    if changed then queueStatsPaint() end
+end
+local function gearCells(p,width)
+    local v=p.values
+    local suffix=width<350 and "r" or " rtg"
+    local function value(key,endText)
+        return v[key] and roundText(v[key])..(endText or "") or "–"
+    end
+    -- Generic AP is reported as such. Don't infer conversions from
+    -- primary stats or treat generic AP as a second ranged-only bonus.
+    local range=stats.mode==2 and v[5]~=nil
+    local apName=range and (width<360 and "Rng AP " or "Ranged AP ") or (width<360 and "AP " or "Attack Power ")
+    return {"Crit "..value(1,suffix),"Hit "..value(2,suffix),"Spell Power "..value(3),apName..value(range and 5 or 4)}
+end
+
 local function retireStatsView(revoke)
+    if revoke then gearCache,gearLoads={},{}
+    else
+        -- No deferred item reads after closing. Finished snapshots can
+        -- survive a toggle; incomplete receipts need a fresh inspect.
+        for guid,p in pairs(gearCache) do if next(p.waiting) then gearCache[guid]=nil end end
+    end
+    if frame and frame.UnregisterEvent then frame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
     if revoke then resetStatsScope()
     else
         stats.request,stats.data,stats.refreshAfterCombat=nil,{},nil
@@ -399,6 +505,22 @@ local function activateStatsView()
     if not statsVisible() then return end
     for _,e in ipairs(statEvents) do pcall(frame.RegisterEvent,frame,e) end
     if statsPrefix() then pcall(frame.RegisterEvent,frame,"CHAT_MSG_ADDON") end
+    if canReadGear() then
+        pcall(frame.RegisterEvent,frame,"ITEM_DATA_LOAD_RESULT")
+        -- Existing item-level results should not impose the old attempt's
+        -- 15-second backoff on the newly requested gear snapshot.
+        local supplement
+        for guid,r in pairs(roster) do
+            if r.unit~="player" and current(r) and not gearFor(r) and (not pending or pending.guid~=guid) then
+                attempted[guid],retries[guid]=nil,nil
+                supplement=true
+            end
+        end
+        -- Do not wait for a range-only retry; the normal worker still
+        -- enforces ownership, combat, distance and the existing cadence.
+        if supplement and not pending then clearTimer() end
+        rangeUntil=now()+60;schedule()
+    end
     stats.self=nil;requestStats()
 end
 queueStatsPaint=function(sample)
@@ -490,12 +612,15 @@ paint=function(geometryOnly)
             row:SetPoint("TOPLEFT",body,"TOPLEFT",0,-(i-1)*stride)
             row:SetPoint("TOPRIGHT",body,"TOPRIGHT",0,-(i-1)*stride)
             row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",8,extra and -5 or -4)
-            row.name:SetWidth(math.max(112,math.min(240,row.width-102)))
+            row.name:SetWidth(math.max(70,math.min(240,row.width-(extra and 166 or 102))))
             row.value:ClearAllPoints();row.value:SetPoint("TOPRIGHT",-8,extra and -5 or -4)
         end
         if extra then
             if not row.stats then
                 row.stats={}
+                row.statSource=label(row)
+                row.statSource:SetPoint("RIGHT",row.value,"LEFT",-8,0)
+                row.statSource:SetTextColor(.68,.69,.65)
                 for k=1,4 do
                     local f=label(row)
                     f:SetJustifyH("LEFT");f:SetWordWrap(false);f:SetTextColor(.87,.78,.63)
@@ -505,17 +630,29 @@ paint=function(geometryOnly)
             local reply=stats.request
             local a=r.unit=="player" and stats.self or reply and now()<reply.expires
                 and safe(UnitIsConnected,r.unit)==true and id(r.unit)==r.guid and stats.data[r.guid]
-            local text=a and next(a) and statsCells(a)
-            local available=row.width-16
+            local live=a and next(a)
+            local gear=not live and r.unit~="player" and gearFor(r)
+            local text=live and statsCells(a) or gear and next(gear.values) and gearCells(gear,row.width)
+            local source=live and "Live" or text and "Gear only" or nil
+            row.statSource:SetText(source or "")
+            row.statSource:SetShown(source~=nil)
+            local cellWidth=row.width-16
             local fractions={0,.205,.405,.728,1}
             for k,f in ipairs(row.stats) do
-                f:ClearAllPoints();f:SetPoint("TOPLEFT",8+math.floor(available*fractions[k]),-23)
-                f:SetWidth(text and math.floor(available*(fractions[k+1]-fractions[k]))-2 or available)
+                f:ClearAllPoints();f:SetPoint("TOPLEFT",8+math.floor(cellWidth*fractions[k]),-23)
+                f:SetWidth(text and math.floor(cellWidth*(fractions[k+1]-fractions[k]))-2 or cellWidth)
                 f:SetText(text and text[k] or k==1 and (r.unit=="player" and "Stats unavailable"
-                    or safe(UnitIsConnected,r.unit)==false and "Offline" or "Stats not shared") or "")
+                    or safe(UnitIsConnected,r.unit)==false and "Offline" or gear and "No verified gear bonuses"
+                    or canReadGear() and (inspectBusy() and "Inspect in use" or combat() and "After combat"
+                        or not available(r) and "Gear out of range" or tried(r) and pending and pending.guid==r.guid and "Inspecting gear…"
+                        or (retries[r.guid] or 0)>=2 and "Gear stats unavailable" or "Waiting for gear inspection")
+                    or "Gear stats unavailable") or "")
                 f:SetShown(not not (text or k==1))
             end
-        elseif row.stats then for _,f in ipairs(row.stats) do f:Hide() end end
+        elseif row.stats then
+            row.statSource:Hide()
+            for _,f in ipairs(row.stats) do f:Hide() end
+        end
         if not geometryOnly or row.owner~=r.guid then
             row.owner=r.guid
             local color=RAID_CLASS_COLORS and r.class and RAID_CLASS_COLORS[r.class]
@@ -570,6 +707,9 @@ end
 local function interest()
     return shown(window) or (hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid])
 end
+local function needsInspect(r)
+    return not current(r) or statsVisible() and canReadGear() and not gearFor(r)
+end
 local hookedInspectFrames=setmetatable({},{__mode="k"})
 local function inspectClosed()
     if not active or not interest() or inspectBusy() then return end
@@ -599,7 +739,7 @@ worker=function()
         return
     end
     local function eligible(r)
-        return r and r.unit~="player" and not current(r) and not tried(r)
+        return r and r.unit~="player" and needsInspect(r) and not tried(r)
             and (retries[r.guid] or 0)<2 and available(r)
     end
     local r=hover and shown(GameTooltip) and tooltipUnit(GameTooltip)==hover.guid and roster[hover.guid]
@@ -614,7 +754,7 @@ worker=function()
         if shown(window) and t<(rangeUntil or 0) then
             local future
             for _,p in ipairs(ordered) do
-                if p.unit~="player" and not current(p) and safe(UnitIsConnected,p.unit)~=false
+                if p.unit~="player" and needsInspect(p) and safe(UnitIsConnected,p.unit)~=false
                     and (retries[p.guid] or 0)<2 then
                     local due=tried(p) and math.max(.1,attempted[p.guid]-t) or 4
                     future=future and math.min(future,due) or due
@@ -627,7 +767,7 @@ worker=function()
     if t<(nextInspect or 0) then schedule(nextInspect-t);return end
     attempted[r.guid]=t+15
     retries[r.guid]=(retries[r.guid] or 0)+1
-    pending={guid=r.guid,deadline=t+timeout}
+    pending={guid=r.guid,unit=r.unit,deadline=t+timeout}
     nextInspect=t+interval
     ownRequest=true;local ok=pcall(NotifyInspect,r.unit);ownRequest=false
     if not ok then pending=nil end
@@ -637,6 +777,7 @@ end
 local function event(_,e,guid,...)
     if not active then return end
     if e=="CHAT_MSG_ADDON" then statsMessage(guid,...);return end
+    if e=="ITEM_DATA_LOAD_RESULT" then gearLoaded(guid,...);return end
     if e=="DISPLAY_SIZE_CHANGED" or e=="UI_SCALE_CHANGED" then
         if window then finishResize();fitWindow();layoutStats();paint(true) end
         return
@@ -653,11 +794,13 @@ local function event(_,e,guid,...)
     end
     if e=="INSPECT_READY" then
         if not plain(guid) or not pending or guid~=pending.guid then return end
-        local r=roster[guid]
+        local r,request=roster[guid],pending
         pending=nil;clearTimer()
         if r and id(r.unit)==guid and not inspectBusy() and not combat() then
             local value=level(safe(C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel,r.unit))
-            if value then cache[guid]={value=value,untilTime=now()+ttl};retries[guid]=nil end
+            if value then cache[guid]={value=value,untilTime=now()+ttl} end
+            local tookGear=not gearFor(r) and captureGear(r,request)
+            if tookGear or value and not (statsVisible() and canReadGear() and not gearFor(r)) then retries[guid]=nil end
         end
         paintHover();paint();schedule()
         return
@@ -716,6 +859,7 @@ local function makeWindow()
         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
         rebuild(true)
         if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
+        if statsVisible() and canReadGear() and not pending then clearTimer() end
         rangeUntil=now()+60;stats.self=nil
         if combat() and statsVisible() then
             local proof=groupProof()
@@ -770,9 +914,9 @@ local function makeWindow()
         stats.mode=stats.mode%#modeNames+1;paint()
     end)
     if AT.AttachSettingsTooltip then
-        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","See your live stats and recent snapshots other NQT users share. Use Refresh to check again.")
-        AT.AttachSettingsTooltip(stats.shareCheck,"Share with this group","Reply to this group's NQT stat requests even with this window closed. Sharing stops when you turn it off, disable Player ILVL, or your group changes.")
-        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Click to switch Melee, Ranged and Spell crit and hit. Hit is your bonus, not a chance against a particular enemy. Spell Power is the lowest damage bonus across nonphysical schools.")
+        AT.AttachSettingsTooltip(stats.viewCheck,"Show stats","No sharing needed to see gear bonuses. Gear only shows a recent inspection of direct stats from readable pieces. r / rtg means rating, not percent. It does not include talents, buffs or unverified effects. Live means your own stats or an optional shared snapshot.")
+        AT.AttachSettingsTooltip(stats.shareCheck,"Share with this group","Optional: share live stats, not required for gear inspection. Sharing works with this window closed and stops when switched off, Player ILVL is disabled, or the group changes.")
+        AT.AttachSettingsTooltip(stats.modeButton,"Stat view","Switch Melee, Ranged and Spell live stats. Gear only shows explicit ratings and power on the items; it does not calculate live percentages. In Ranged mode an explicit ranged-only AP bonus is identified separately.")
     end
     window:SetScript("OnHide",function()
         rangeUntil=nil;finishResize();retireStatsView()
