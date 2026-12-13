@@ -1140,9 +1140,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
     local pad
     if not mw and AT.IsOpenMapPadSurfaceActive() then
         -- The controller can display a previously solved manual walk or
-        -- the one exact current native nearby objective. Neither supplies
+        -- the exact current nearby objective or static native hand-in. Neither supplies
         -- a target, changes focus, or grants any route/arrival authority.
-        local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and kind=="nearby"
+        local auto=not waypoint and finite(nav) and nav==quest and clean(kind) and (kind=="nearby" or kind=="nearby-turn-in")
         if (waypoint or auto) and status=="routed" and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
@@ -1164,7 +1164,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
     if pad and not waypoint then
-        pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module)
+        pad.autoSource=kind
+        pad.auto=walk and call(AT.CaptureOpenMapNativeObjectivePaint,snapshot.path,quest,snapshot.selected,pad.module,
+            kind=="nearby-turn-in")
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
     if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
@@ -1608,7 +1610,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot)
         if pad.auto then
             local q,source=call(AT.GetWalkingNavigationID)
             local _,epoch=call(AT.GetSignedOverviewPinEpoch)
-            if not finite(q) or q~=quest or not clean(source) or source~="nearby" or not finite(epoch) or epoch~=pad.epoch
+            if not finite(q) or q~=quest or not clean(source) or source~=pad.autoSource or not finite(epoch) or epoch~=pad.epoch
                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
                 or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()

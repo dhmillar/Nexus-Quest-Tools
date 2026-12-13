@@ -6772,6 +6772,53 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             return {id=q.id,phase=phase,name=q.name}
         end
     end
+    local function reputationLocalWork(q,s,Q,map,raw,guid,reactions)
+        local stamp=s.levelingOfferIdentity
+        if not (q.levelingStandingGate and (q.status=="Turn in" or q.status=="In log")
+            and q.journeyNativeMap==map and raw==map and stamp and stamp.rawMapID==raw
+            and stamp.owner==AT.char and stamp.guid==guid and stamp.level==s.level
+            and stamp.faction==read(UnitFactionGroup,"player")
+            and s.listedQuestIDs and s.listedQuestIDs[q.id] and not (s.hiddenQuestIDs and s.hiddenQuestIDs[q.id]
+                or s.completed and s.completed[q.id] or s.retiredPending and s.retiredPending[q.id]
+                or q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.journeyDialogActor
+                or q.levelingStandingGate=="objective" and q.status=="In log")
+            and read(Q and Q.IsOnQuest,q.id)==true and read(Q and Q.IsQuestFlaggedCompleted,q.id)==false
+            and read(Q and Q.IsFailed,q.id)==false and read(Q and Q.IsQuestDisabledForSession,q.id)==false
+            and read(AT.GetLevelGuidePlayerZoneChart,read(Q and Q.GetQuestUiMapID,q.id,true))==map) then return end
+        local i=read(Q.GetLogIndexForQuestID,q.id)
+        local row=id(i) and read(Q.GetInfo,i)
+        if not (type(row)=="table" and ordinary(row) and id(row.questID) and row.questID==q.id
+            and ordinary(row.isHeader) and row.isHeader~=true and ordinary(row.isHidden) and row.isHidden~=true
+            and ordinary(row.isTask) and row.isTask~=true and safeTitle(row.title)==q.name) then return end
+        local delay,hint=read(AT.GetLevelGuideHeldStandingBlock,q.id,reactions)
+        if not (delay and safeTitle(hint)) then return end
+        local now=read(Q.ReadyForTurnIn,q.id)
+        local ready=now==true or now==1
+        local objective
+        if not ready then
+            local defs=AT.ForeverLevelGuideQuests
+            local template=defs and defs[q.id] and defs[q.id][10]
+            local live=read(Q.GetQuestObjectives,q.id)
+            if type(live)=="table" and type(template)=="table" and #live==#template and #live<=8 then
+                -- Order only the exact native ordinary counters, and do
+                -- not invent a target or skip an unreadable earlier task.
+                for j,o in ipairs(live) do
+                    if not ordinary(o) or type(o)~="table" or not ordinary(o.type) or not ordinary(o.finished) then break end
+                    local t=template[j]
+                    local kind=t and (t[1]==1 and "monster" or t[1]==2 and "item")
+                    if kind and o.finished==false then
+                        local label=safeTitle(o.text)
+                        local n=o.numFulfilled
+                        if label and kind==o.type and id(o.numRequired) and o.numRequired==t[3]
+                            and ordinary(n) and type(n)=="number" and n>=0 and n%1==0 and n<o.numRequired
+                            and read(AT.IsScriptedQuestObjective,q.id,o,label)==false then objective=label end
+                        break
+                    end
+                end
+            end
+        end
+        return {id=q.id,name=q.name,ready=ready,delay=delay,hint=hint,objective=objective}
+    end
     function pane:ReadCurrentWork()
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
@@ -6780,15 +6827,22 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if not (guid and AT.db and AT.db.enabled and id(map) and s.level==read(AT.GetLiveLevelGuideLevel)
             and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
             and read(AT.GetLevelGuidePlayerZoneChart,raw)==map) then return end
-        local best,stalled
+        local best,stalled,reputation
+        local reactions={}
         for _,a in ipairs(s.places or {}) do
             if a.kind=="zone" then
                 for _,q in ipairs(a.quests or {}) do
                     local phase=q.status=="Turn in" and "turn_in" or q.status=="In log" and "objectives"
                     local here=phase=="turn_in" or q.journeyNativeMap==map or q.journeyLocalObjectiveMap==map
+                    local standing
                     if here and q.held and q.confirmed and q.journeyUnavailable then
                         stalled=stalledLocalWork(q,a,s,Q,map,raw,guid,stalled) or stalled
+                    elseif here and q.held and q.confirmed and q.levelingStandingGate and not q.lowXP then
+                        standing=reputationLocalWork(q,s,Q,map,raw,guid,reactions)
+                        if standing and (not reputation or standing.ready and not reputation.ready
+                            or standing.ready==reputation.ready and standing.id<reputation.id) then reputation=standing end
                     end
+                    if phase and here and standing then phase=nil end
                     if phase and here and q.held and q.confirmed and not (q.lowXP or q.journeyActiveRepeat or q.levelingPayoutDelay
                         or q.journeyFailed or q.journeyUnavailable or q.waitingForWool or q.waitingForSilk
                         or s.hiddenQuestIDs and s.hiddenQuestIDs[q.id] or s.completed and s.completed[q.id]
@@ -6834,7 +6888,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 end
             end
         end
-        return best,stalled
+        return best,stalled,reputation
     end
     local function sameWork(a,b)
         return a and b and a.id==b.id and a.phase==b.phase and a.actor==b.actor and a.map==b.map and a.raw==b.raw
@@ -6975,6 +7029,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.summary:SetText(work.name)
         self.next:SetText(work.phase=="failed" and "Check the quest log for how to retry. No XP or route is counted."
             or "WoW reports this quest unavailable for this session. No XP or route is counted.")
+    end
+    function pane:PaintReputationWork(work)
+        self.tag:SetText("ALREADY IN YOUR LOG / REPUTATION")
+        self.title:SetText(work.ready and "Reputation before hand-in" or "Reputation for your current quest")
+        self.summary:SetText(work.name..(work.objective and ("\nNext: "..work.objective) or ""))
+        self.next:SetText(work.hint.." XP is not counted while the requirement is unmet or unverified.")
+        local width=self:GetWidth()
+        place(self,parent,14,14,width,220);place(stripe,self,0,0,3,220)
+        place(self.summary,self,15,69,width-31,51)
+        place(self.next,self,15,125,width-31,69)
     end
     function pane:RenderGate()
         local g=self.unlockGate
@@ -10058,6 +10122,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
+        if s.rawPlayerMap==s.currentMap and type(s.levelingHeldStanding)=="table" then
+            local reactions={}
+            for q,record in pairs(s.levelingHeldStanding) do
+                local held,row=exactVisibleNativeHold(Q,q)
+                if held and ordinary(row.isTask) and row.isTask~=true and safeTitle(row.title)==record.name
+                    and read(Q.IsFailed,q)==false and read(Q.IsQuestFlaggedCompleted,q)==false
+                    and read(AT.GetLevelGuidePlayerZoneChart,read(Q.GetQuestUiMapID,q,true))==s.currentMap then
+                    local delay,_,typed=read(AT.GetLevelGuideHeldStandingBlock,q,reactions)
+                    local phase=delay and (record.objectiveOnly and "objective" or delay) or false
+                    if typed and phase~=record.phase then return true end
+                end
+            end
+        end
         return false
     end
     -- A paid gate can become readable without changing the already
@@ -10520,10 +10597,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if canReviewDungeon or pickup then handin,fees=read(AT.GetLevelGuideCurrentDungeonReadyWork,w.result) end
             emptyPane.dungeonFees=fees
             local partyWork=handin or pickup or canReviewDungeon and read(AT.GetLevelGuideCurrentPartyWork,w.result,true)
-            local outdoorWork,stalledWork
+            local outdoorWork,stalledWork,reputationWork
             if planner and knownLevel and knownLocation and not capped
                 and not (chapterReview or autoNext or payout or bag or frame.dungeonManualOwner or partyWork) then
-                outdoorWork,stalledWork=emptyPane:ReadCurrentWork()
+                outdoorWork,stalledWork,reputationWork=emptyPane:ReadCurrentWork()
             end
             if chapterReview then
                 emptyPane:PaintChapter(chapterReview,#topZones>0)
@@ -10549,6 +10626,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif stalledWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
                 or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
                 emptyPane:PaintStalledWork(stalledWork)
+            elseif reputationWork and not (outdoorWork or gate or heldReview or dungeonPlan or scoutRecovery=="full"
+                or scoutRecovery=="local_unreadable" or scoutRecovery=="group_deferred") then
+                emptyPane:PaintReputationWork(reputationWork)
             elseif gate or outdoorWork or scoutRecovery and not (autoNext or heldReview) then
                 emptyPane:PaintScoutRecovery(scoutRecovery or "scout",#areas>0,areas,gate,outdoorWork)
             elseif bag and emptyPane.compare and (bag==autoNext or not dungeonPlan) then

@@ -2389,24 +2389,33 @@ end
 -- OpenMap controller. A rendered line is not a new target, tracking,
 -- route solve, pin/arrival authority, or permission to use recorded-only
 -- or protected positions.
-function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module)
+function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module,turnIn)
     local saved,c=lastPublished,candidateCache
     local warm=c and c.warmNative
-    local issued=saved and saved.autoController
+    local issued=saved and (turnIn and saved.readyController or not turnIn and saved.autoController)
     local maps,log,stock,settings,character=C_Map,C_QuestLog,C_SuperTrack,AT.db,AT.char
-    if not (saved and c and warm and issued and finite(quest) and quest>0 and goodPlace(goal)
-        and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.turnIn and not saved.road
-        and c.quest==quest and c.map==goal.map and c.key==saved.key and not c.turnIn and not c.stale
-        and exactDryRetryGoal(saved.target,goal) and exactDryRetryGoal(saved.autoAuthority,goal)
-        and exactDryRetryGoal(c.autoAuthority,goal) and clean(path) and type(path)=="table" and path.roadAware==false
+    if not (saved and c and issued and finite(quest) and quest>0 and goodPlace(goal)
+        and saved.path==path and saved.quest==quest and saved.map==goal.map and not saved.road
+        and c.quest==quest and c.map==goal.map and c.key==saved.key and not c.stale
+        and exactDryRetryGoal(saved.target,goal) and clean(path) and type(path)=="table" and path.roadAware==false
         and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
             or path.questSurveyPhase or path.nearbyApproach or path.observedApproach or path.verifiedTurnInApproach
             or path.durotarFloorArc or path.teldrassilFloorArc or path.gromgolApproach or path.freewindApproach)) then return end
+    if turnIn then
+        warm=issued.owner
+        if not (saved.turnIn and c.turnIn and not c.liveUnit and #c.points==1
+            and exactDryRetryGoal(saved.primary,goal) and exactDryRetryGoal(c.points[1],goal)) then return end
+    elseif not (warm and not saved.turnIn and not c.turnIn and exactDryRetryGoal(saved.autoAuthority,goal)
+        and exactDryRetryGoal(c.autoAuthority,goal)) then return end
+    local scene=turnIn and safe(AT.CaptureOpenMapStaticReadyPaint,quest,goal)
+    if not warm or turnIn and type(scene)~="function" then return end
     local points=path.waypoints
-    if not clean(points) or type(points)~="table" or #points<2 or #points>512 then return end
+    if not clean(points) or type(points)~="table" or #points<2 or #points>(turnIn and 128 or 512) then return end
+    local trace=turnIn and {} or nil
     for i=1,#points do
         local p=points[i]
         if not goodPlace(p) or p.map~=goal.map then return end
+        if trace then trace[i]={p,p.map,p.x,p.y} end
     end
     local side=warm.side
     local api,addon=OpenMapAPI,OpenMap
@@ -2426,6 +2435,7 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module)
     local build,atlas,worlds,terrain,tiles=issued.build,issued.atlas,issued.worlds,issued.terrain,issued.tiles
     local epoch=nativePinPlacementRevision
     local startX,startY,startZ,startWorld
+    local sourceMode=turnIn and "nearby-turn-in" or "nearby"
     local function same()
         return rawequal(lastPublished,saved) and rawequal(candidateCache,c) and rawequal(path.waypoints,points)
             and rawequal(AT.NQTDB,atlas) and rawequal(atlas.RouteWorlds,worlds)
@@ -2460,6 +2470,15 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module)
             and id==nil and x==nil and y==nil and (own==nil or own==false)
     end
     local function pointCurrent()
+        if turnIn then
+            if safe(scene)~=true or #trace~=#points then return false end
+            for i=1,#trace do
+                local p,issued=points[i],trace[i]
+                if not rawequal(p,issued[1]) or not goodPlace(p)
+                    or p.map~=issued[2] or p.x~=issued[3] or p.y~=issued[4] then return false end
+            end
+            return true
+        end
         local map=goal.map
         local a,b=safe(localRead,quest,map)
         local m,u,v=safe(globalRead,quest)
@@ -2484,8 +2503,9 @@ function AT.CaptureOpenMapNativeObjectivePaint(path,quest,goal,module)
         local playerSide=safe(UnitFactionGroup,"player")
         local tracked=safe(watch)
         if not (same() and clean(stamp) and stamp==build and clean(playerSide) and playerSide==side
-            and finite(id) and id==quest and clean(source) and source=="nearby" and finite(tracked) and tracked==quest
-            and safe(tracking)==true and safe(held,quest)==true and off(ready,quest)
+            and finite(id) and id==quest and clean(source) and source==sourceMode and finite(tracked) and tracked==quest
+            and safe(tracking)==true and safe(held,quest)==true
+            and (turnIn and safe(ready,quest)==true or not turnIn and off(ready,quest))
             and finite(active) and active==goal.map and off(city,active) and verifiedOutdoors()
             and off(IsSwimming) and off(IsFlying) and off(IsFalling) and off(UnitOnTaxi,"player")
             and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player") and off(InCombatLockdown)
@@ -4560,19 +4580,28 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height)
                 end
             end
         end
-        if not state.turnIn and not state.road and exactDryRetryGoal(state.autoAuthority,state.best) then
-            -- Cache the real build and terrain owner only once for this
-            -- verified ordinary publication, not during route polling.
+        local objectiveProof=not state.turnIn and exactDryRetryGoal(state.autoAuthority,state.best)
+        local readyProof=state.turnIn and not cache.liveUnit and #cache.points==1
+            and not state.path.nearbyApproach and not state.path.verifiedTurnInApproach
+            and exactDryRetryGoal(state.primaryTargets[1],state.best)
+        if not state.road and (objectiveProof or readyProof) then
+            -- Only remember the original build, character and atlas of
+            -- the ordinary path. This is not a native marker or new authority.
             local atlas,world=AT.NQTDB,state.originWorld
             local worlds=atlas and atlas.RouteWorlds
             local terrain=worlds and (world==0 or world==1) and worlds[world]
             if terrain and terrain.tiles then
                 local _,build=safe(GetBuildInfo)
                 if clean(build) and (build=="71139" or build=="71309" or build=="71346") then
-                    lastPublished.autoController={build=build,atlas=atlas,worlds=worlds,world=world,terrain=terrain,tiles=terrain.tiles}
+                    local issued={build=build,atlas=atlas,worlds=worlds,world=world,terrain=terrain,tiles=terrain.tiles}
+                    if objectiveProof then lastPublished.autoController=issued else
+                        issued.owner={generation=warmNativeGeneration,owner=AT.char,settings=AT.db,maps=C_Map,
+                            log=C_QuestLog,stock=C_SuperTrack,side=state.faction==1 and "Alliance" or state.faction==2 and "Horde"}
+                        lastPublished.readyController=issued
+                    end
                 end
             end
-            safe(AT.NoteSolvedNativeObjectiveChart,quest,state.best)
+            if objectiveProof then safe(AT.NoteSolvedNativeObjectiveChart,quest,state.best) end
         end
         publishedPinChangedFloor(lastPublished,quest,from.map) -- initialize the current floor, not the dispatch floor
     end

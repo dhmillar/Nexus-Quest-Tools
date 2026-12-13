@@ -2005,6 +2005,37 @@ function AT.GetQuestTurnInPoint(id,viewMap)
     return recordedTurnInPoint(id)
 end
 
+-- Read-only authority for an OpenMap redraw of a solved native hand-in.
+-- No recorded-only, moving or live-sighting marker can direct this paint.
+function AT.CaptureOpenMapStaticReadyPaint(id,point)
+    local a=focusTurnIn
+    if not (validID(id) and a and not a.liveSight and not a.nativePacket
+        and not seasonalDarkmoon(id) and not roamingTurnIn(id) and not holdMovingReadyRoute(id)
+        and not focusFromOrder and not manualHUDQuest and focus==id and ownedSuper==id
+        and a.autoRouteOwner==AT.char and a.autoRouteSettings==AT.db
+        and a[1]==point.map and a[2]==point.x and a[3]==point.y and a[1]==autoFocusArea) then return end
+    local _,build=call(GetBuildInfo)
+    local side=call(UnitFactionGroup,"player")
+    if not (build=="71139" or build=="71309" or build=="71346") or side~="Alliance" and side~="Horde" then return end
+    local t={quest=id,map=point.map,point=a,db=AT.db,owner=AT.char,side=side,build=build}
+    local px,py=point.x,point.y
+    local poi,scoped,global=Q.GetQuestsOnMap,Q.GetNextWaypointForMap,Q.GetNextWaypoint
+    local function current()
+        return rawequal(focusTurnIn,a) and ownedSuper==id and not focusFromOrder and not manualHUDQuest
+            and not a.liveSight and not a.nativePacket and not holdMovingReadyRoute(id)
+            and a[1]==t.map and a[2]==px and a[3]==py
+            and rawequal(poi,Q.GetQuestsOnMap) and rawequal(scoped,Q.GetNextWaypointForMap)
+            and rawequal(global,Q.GetNextWaypoint) and movingReadyScope(t)
+    end
+    return function()
+        if not current() then return false end
+        -- This existing verifier requires paired exact native waypoints,
+        -- a sole non-hidden ready POI and one named faction-side recipient.
+        local x,y=readPaidSuccessorPoint(t,id)
+        return x==px and y==py and current()
+    end
+end
+
 -- Displaying a destination should never select the quest, watch it, or change GPS.
 -- This reference can label a ready quest even if no floor pin is available.
 -- Never return it as a waypoint or expose untranslated macro target names.

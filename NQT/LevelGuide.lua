@@ -2715,6 +2715,23 @@ end
 function AT.GetLevelGuideCentaurPayoutState(r,reactions,owner)
     return centaurPayoutDelay(r,reactions,owner)
 end
+-- Only typed authored payout/standing requirements. The caller owns
+-- current player/location and exact log scope; this does not prove readiness.
+function AT.GetLevelGuideHeldStandingBlock(q,reactions)
+    local defs=AT.ForeverLevelGuideQuests
+    local d=defs and defs[q]
+    if not reputationBuild() then return end
+    local t=AT.GetLevelGuideTimbermawRequirement(q,d)
+    if t and t[6]=="payout" then
+        local delay,hint=timbermawDelay(t,reactions,true)
+        return delay,hint,true
+    end
+    local r=AT.GetLevelGuideCentaurPayoutRule(q,d)
+    if r then
+        local delay,hint=centaurPayoutDelay(r,reactions,true)
+        return delay,hint,true
+    end
+end
 end
 
 -- These exact Camping 101 follow-ups teach a first profession campsite
@@ -4538,6 +4555,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.potential,score.exactXP,score.efficiency=0,nil,0
                         end
                     end
+                    if h and p.kind=="zone" and (timbermaw and timbermaw[6]=="payout" or centaur) then
+                        score.levelingStandingGate=centaur and centaur[9] and "objective" or "payout"
+                    end
                     score.journeyActiveRepeat=repeatHeld or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
                     score.journeyOffers=liveOffer and offerEvidence[q] or nil
@@ -4797,7 +4817,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local freeSlots=safe(AT.GetLevelGuideFreeSlots,Q,{pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount})
     local pickupCapacity=freeSlots==0 and "full"
         or freeSlots==nil and type(AT.GetLevelGuideFreeSlots)=="function" and "unknown" or nil
-    local readyTurnInsHere,readyTurnInsElsewhere,levelingLocalHeldPhases={},{},{}
+    local readyTurnInsHere,readyTurnInsElsewhere,levelingLocalHeldPhases,levelingHeldStanding={},{},{},{}
     for _,p in ipairs(places) do
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
         p.exactXP,p.xpKnown,p.progressCount=0,0,0
@@ -4867,6 +4887,14 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local phase=q.journeyFailed and "failed" or q.journeyUnavailable and "disabled" or q.status
                 levelingLocalHeldPhases[q.id]={phase=phase,name=q.name}
             end
+            if currentArea and currentArea.kind=="zone" and p.kind=="zone" and rawCurrent==currentMap
+                and q.journeyNativeMap==currentMap and q.levelingStandingGate and q.held and q.confirmed
+                and listedQuestIDs[q.id] and not hiddenQuestIDs[q.id] and q.fits and not q.lowXP
+                and not (q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.journeyDialogActor) then
+                levelingHeldStanding[q.id]={name=q.name,
+                    phase=q.levelingPayoutDelay or q.levelingStandingGoal and "objective" or false,
+                    objectiveOnly=q.levelingStandingGate=="objective" and q.status=="In log"}
+            end
             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
                 and not (q.status=="Turn in" and q.levelingPayoutDelay)
                 and not q.waitingForSpace and not q.waitingForWool and not q.waitingForSilk then
@@ -4919,7 +4947,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             and not (plain(currentPOIs) and type(currentPOIs)=="table") or nil,
         offerKey=AT.LevelingOfferKey(currentPOIs),microKey=handoffPOIs.microKey,
         completed=completed,historyLoaded=historyLoaded,pendingAccepted=pending,readyTurnInsHere=readyTurnInsHere,readyTurnInsElsewhere=readyTurnInsElsewhere,
-        levelingLocalHeldPhases=levelingLocalHeldPhases,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
+        levelingLocalHeldPhases=levelingLocalHeldPhases,levelingHeldStanding=levelingHeldStanding,retiredPending=retired,hiddenQuestIDs=hiddenQuestIDs,woolPair=woolPair,woolTier=woolTier,silkPair=silkPair,silkTier=silkTier,capturedPOIs=capturedPOIs,capturedReadyPOIs=capturedReadyPOIs,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         paymentDialog=currentArea and currentArea.paymentDialog,
         suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil

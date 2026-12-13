@@ -6098,8 +6098,8 @@ function lifecycle.localAutomaticTurnIn(activeID,source)
 end
 
 -- Display only native elapsed time on the character's visible held quests.
--- The recorded Level Guide window can find candidates on clients without
--- GetQuestTimers, but never supplies a duration or starts a timer here.
+-- The recorded Level Guide window can limit discovery when the timer index
+-- is unavailable or missing a known row. It never supplies a duration.
 function lifecycle.clockRunning()
     return lifecycle.wants() and hud and not AT.db.questHUDCollapsed
         and call(hud.IsShown,hud)==true and call(hud.body.IsShown,hud.body)==true
@@ -6119,7 +6119,9 @@ function lifecycle.clockTitleSpace(row,timerWidth)
 end
 
 function lifecycle.clockHide(row)
-    if not row or not row.clockShown then return end
+    if not row then return end
+    row.clockUnlistedTitle=nil
+    if not row.clockShown then return end
     row.clockShown,row.clockSeconds=nil,nil
     row.clock:Hide()
     row.clock:SetText("")
@@ -6137,20 +6139,35 @@ function lifecycle.clockStop()
     end
 end
 
-function lifecycle.clockTime(qid)
+function lifecycle.clockTime(qid,unlistedTitle)
     if not id(qid) or not Q then return end
     local owned=call(Q.IsOnQuest,qid)
     if not is(owned,"boolean") or not owned then return end
-    local failed,ready,complete,disabled=call(Q.IsFailed,qid),call(Q.ReadyForTurnIn,qid),
-        call(Q.IsComplete,qid),call(Q.IsQuestDisabledForSession,qid)
-    if not (ordinary(failed) and ordinary(ready) and ordinary(complete) and ordinary(disabled))
-        or failed==true or failed==1 or ready==true or ready==1 or complete==true or complete==1
-        or disabled==true then return end
+    if unlistedTitle then
+        -- The current Blizzard objective tracker reads this per-quest clock
+        -- directly. Do not mistake missing index membership for its absence,
+        -- but require the current exact indexed quest and an underway clock.
+        local idx=call(Q.GetLogIndexForQuestID,qid)
+        local info=id(idx) and call(Q.GetInfo,idx)
+        local title,ready=call(Q.GetTitleForQuestID,qid),call(Q.ReadyForTurnIn,qid)
+        if field(info,"questID")~=qid or field(info,"title")~=unlistedTitle
+            or not is(title,"string") or title~=unlistedTitle
+            or not (ordinary(info.isHidden) and (info.isHidden==nil or info.isHidden==false))
+            or not is(ready,"boolean") or ready
+            or not lifecycle.supplementalToolStillActive(qid,info) then return end
+    else
+        local failed,ready,complete,disabled=call(Q.IsFailed,qid),call(Q.ReadyForTurnIn,qid),
+            call(Q.IsComplete,qid),call(Q.IsQuestDisabledForSession,qid)
+        if not (ordinary(failed) and ordinary(ready) and ordinary(complete) and ordinary(disabled))
+            or failed==true or failed==1 or ready==true or ready==1 or complete==true or complete==1
+            or disabled==true then return end
+    end
     local total,elapsed=call(Q.GetTimeAllowed,qid)
     -- Native convention is total duration and elapsed seconds, not a
     -- persisted end timestamp. Invalid or completed native clocks vanish.
     if not is(total,"number") or not is(elapsed,"number")
-        or not (total>0 and total<=86400 and elapsed>=0 and elapsed<total) then return end
+        or not (total>0 and total<=86400 and elapsed>=0 and elapsed<total)
+        or unlistedTitle and elapsed==0 then return end
     return math.ceil(total-elapsed)
 end
 
@@ -6203,7 +6220,8 @@ function lifecycle.clockTick()
         lifecycle.clockStop();return
     end
     for row,qid in pairs(rows) do
-        local seconds=row.qid==qid and lifecycle.clockVisible(row,top,top+height) and lifecycle.clockTime(qid)
+        local seconds=row.qid==qid and lifecycle.clockVisible(row,top,top+height)
+            and lifecycle.clockTime(qid,row.clockUnlistedTitle)
         if not seconds or not lifecycle.clockPaint(row,seconds) then
             lifecycle.clockHide(row);rows[row]=nil
         end
@@ -6227,20 +6245,33 @@ function lifecycle.clockViewport()
     if not candidates then lifecycle.clockStop();return end
     local listed=call(Q.GetQuestTimers)
     local possible={}
+    local recorded=AT.ForeverLevelingCompletionWindows
     if is(listed,"table") then
         for i=1,math.min(#listed,40) do
             local qid=field(listed[i],"questID")
             if id(qid) and candidates[qid] then possible[qid]=true end
         end
+        local version,build=call(GetBuildInfo)
+        local locale=call(GetLocale)
+        if is(version,"string") and version=="1.60.1" and (is(build,"string") or id(build)) and tonumber(build)==71346
+            and is(locale,"string") and (locale=="enUS" or locale=="enGB") then
+            for qid in pairs(candidates) do
+                local known=recorded and recorded[qid]
+                if not possible[qid] and known and is(known[5],"string") then possible[qid]=known[5] end
+            end
+        end
     else
-        local recorded=AT.ForeverLevelingCompletionWindows
         for qid in pairs(candidates) do if recorded and recorded[qid] then possible[qid]=true end end
     end
     local rows={}
-    for qid in pairs(possible) do
+    for qid,proof in pairs(possible) do
         local row=candidates[qid]
-        local seconds=lifecycle.clockTime(qid)
-        if seconds and lifecycle.clockPaint(row,seconds) then rows[row]=qid end
+        local unlistedTitle=is(proof,"string") and proof or nil
+        local seconds=lifecycle.clockTime(qid,unlistedTitle)
+        if seconds and lifecycle.clockPaint(row,seconds) then
+            rows[row]=qid
+            row.clockUnlistedTitle=unlistedTitle
+        end
     end
     for row in pairs(lifecycle.clockRows or {}) do
         if not rows[row] then lifecycle.clockHide(row) end
