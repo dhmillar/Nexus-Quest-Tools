@@ -1075,7 +1075,7 @@ end
 
 local function attachLowerArt(p)
     p.skinJoin,p.skinCurve={},{}
-    for i=1,11 do
+    for i=1,13 do
         p.skinJoin[i]=rect(p,"BACKGROUND",extensionBody)
         p.skinJoin[i]:SetDrawLayer("BACKGROUND",1);p.skinJoin[i]:Hide()
     end
@@ -1141,15 +1141,22 @@ local function positionLowerArt(p)
 
     local scale=number(call(ch.GetEffectiveScale,ch)) or 1
     local pixel=max(.55,min(1.4,1/scale))
-    local seam=exact and max(.5,b.t+pixel) or 0
-    local seamBottom=exact and min(-pixel,b.b-pixel) or 0
-    key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
+    -- UV bounds describe the full metal atlas, including transparent
+    -- padding. They can be dozens of units taller than the visible rule.
+    -- Keep the rail geometry; opaque paint may cross the character edge
+    -- by at most three screen pixels, whatever the atlas and UI scale.
+    local railJoin=exact and max(.5,b.t+pixel) or 0
+    local fence=min(4,3/max(.1,scale))
+    local seam=min(railJoin,fence)
+    local seamBottom=exact and min(-pixel,max(-fence,b.b-pixel)) or 0
+    key[#key+1]=railJoin;key[#key+1]=seam;key[#key+1]=seamBottom;key[#key+1]=pixel
     local obstacles={}
     -- A low weapon button in the middle of the model may not erase the
     -- mask on the far left/right. Only its own horizontal span is clipped.
     if root and exact then
         for _,f in ipairs({_G.CharacterMainHandSlot or false,_G.CharacterSecondaryHandSlot or false,
-            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,UI.panel and UI.panel.collapse or false}) do
+            _G.CharacterRangedSlot or false,_G.CharacterAmmoSlot or false,
+            UI.panel and UI.panel.collapse or false,UI.panel and UI.panel.viewport or false}) do
             local a=projectionBounds(f or nil,ch)
             if a and a.b-root.b<seam and a.t-root.b>seamBottom then
                 a={l=a.l-root.l-pixel,r=a.r-root.l+pixel,b=a.b-root.b-pixel}
@@ -1187,7 +1194,10 @@ local function positionLowerArt(p)
         for _,t in ipairs(p.lowerTrim) do t:Hide() end
         return
     end
-    p.trimFloor=min(52,max(6,max(b.t,l.t,r.t)+2))
+    -- Size from the small opaque foot, not the padded atlas corners.
+    -- The outer pieces below are unchanged; only the content box shrinks.
+    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
+    p.trimFloor=max(5,min(10,math.ceil(max(0,floorY)+4)))
     p.trimPad=max(6,min(40,max(le.r,w-re.l)+2))
 
     for i,t in ipairs(p.lowerTrim) do nativeArt(t,style[i]) end
@@ -1196,15 +1206,14 @@ local function positionLowerArt(p)
     for i=1,3 do
         local a=slices[i];rim(p.lowerTrim[i],a.l,a.r,bl,a.t,a.b)
     end
-    rim(p.lowerTrim[4],le.l,le.r,tl,seam,le.b)
-    rim(p.lowerTrim[5],re.l,re.r,tl,seam,re.b)
+    rim(p.lowerTrim[4],le.l,le.r,tl,railJoin,le.b)
+    rim(p.lowerTrim[5],re.l,re.r,tl,railJoin,re.b)
 
     -- Opaque inset runs just under the visible bevel, rather than starting
     -- at the far edge of the texture's transparent/overlaid padding.
     local marginL=max(1.5,min(5,(le.r-le.l)*.22))
     local marginR=max(1.5,min(5,(re.r-re.l)*.22))
     local il,ir=le.l+marginL,re.r-marginR
-    local floorY=b.b+max(2,min(5,(b.t-b.b)*.46))
     local radiusL=min(12,max(4,min(l.r-l.l,l.t-l.b)*.28))
     local radiusR=min(12,max(4,min(r.r-r.l,r.t-r.b)*.28))
     local roundedH=max(radiusL,radiusR)
@@ -1225,8 +1234,8 @@ local function positionLowerArt(p)
     end
 
     -- The old horizontal edge runs through both corner interiors; bridge
-    -- the entire inset on that one measured y plane. Never add a separate
-    -- darker rectangle over the stock character or stats area.
+    -- the entire inset on that one clipped join. No opaque part of the
+    -- extension reaches into the stock character/model or the stat rows.
     local cuts={il,ir}
     for _,o in ipairs(obstacles) do
         if o.r>il and o.l<ir then
